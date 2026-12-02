@@ -25,7 +25,12 @@ export type UnitActivityBindingWriteStatus = 'created' | 'updated' | 'replayed' 
 
 export interface UnitActivityBindingRepository {
   read(key: UnitActivityBindingKey): Promise<UnitActivityBinding | null>;
-  bindCandidate(binding: UnitActivityBinding): Promise<UnitActivityBindingWriteStatus>;
+  readBookBindings?(
+    ownerId: string,
+    bookId: string,
+    options?: { readonly strict?: boolean },
+  ): Promise<Readonly<Record<string, Readonly<Record<string, UnitActivityBinding>>>>>;
+  bindCandidate(binding: UnitActivityBinding, options?: { expectedCandidateId: string | null }): Promise<UnitActivityBindingWriteStatus>;
   recordPublication(input: UnitActivityBindingKey & {
     readonly activityId: string;
     readonly candidateId: string;
