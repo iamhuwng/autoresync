@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BookHomeworkPreviewDraft } from '../../services/book-homework/bookHomeworkPreview.service';
 import type { BookHomeworkAssignmentPreviewSource } from '../../services/book-homework/bookHomeworkAssignmentIntent';
 import type { HomeworkContentRef, HomeworkTarget } from '../../types/homework.types';
@@ -82,7 +82,7 @@ export type HomeworkAssignmentIntent =
       readonly kind: 'book-preview';
       readonly source: BookHomeworkAssignmentPreviewSource;
       readonly bookRecoveryStore?: BookRecoveryStore;
-      readonly onConfirm?: (draft: BookHomeworkPreviewDraft) => Promise<void> | void;
+      readonly onConfirm?: (draft: BookHomeworkPreviewDraft) => Promise<string | void> | string | void;
       readonly onForkBeforeAssign?: () => void;
     };
 
@@ -128,14 +128,14 @@ const mapAudienceToModalProps = (
   };
 };
 
+const getInitialLockedBatchTarget = (audience?: HomeworkAudience): HomeworkTarget | null =>
+  audience?.mode === 'preselected' && audience.locked ? audience.target : null;
+
 export function HomeworkAssignmentFlow({ intent, onFinish }: HomeworkAssignmentFlowProps) {
   const [fallbackBookRecoveryStore] = useState<BookRecoveryStore>(() => createBookRecoveryStore());
   const [batchSession, setBatchSession] = useState<BulkHomeworkSession | null>(() =>
     intent?.kind === 'batch'
-      ? createBulkHomeworkSession(
-          intent.items,
-          intent.audience?.mode === 'preselected' ? intent.audience.target : null,
-        )
+      ? createBulkHomeworkSession(intent.items, getInitialLockedBatchTarget(intent.audience))
       : null,
   );
 
@@ -154,13 +154,11 @@ export function HomeworkAssignmentFlow({ intent, onFinish }: HomeworkAssignmentF
     uncertain: boolean;
     error: string;
   } | null>(null);
-  const committedIdsRef = useRef<string[]>([]);
   const finishedCurrentIntentRef = useRef(false);
 
   // Reset per-intent session tracking when intent opens, closes, or switches batch items
   useEffect(() => {
     finishedCurrentIntentRef.current = false;
-    committedIdsRef.current = [];
     lastBatchFailureRef.current = null;
     batchAdvanceGuardRef.current = null;
 
@@ -169,10 +167,7 @@ export function HomeworkAssignmentFlow({ intent, onFinish }: HomeworkAssignmentF
         batchItemsRef.current = intent.items;
         batchSubmissionRef.current = createBulkHomeworkSubmissionState(intent.items);
         setBatchSession(
-          createBulkHomeworkSession(
-            intent.items,
-            intent.audience?.mode === 'preselected' ? intent.audience.target : null,
-          ),
+          createBulkHomeworkSession(intent.items, getInitialLockedBatchTarget(intent.audience)),
         );
       }
     } else {
@@ -218,22 +213,27 @@ export function HomeworkAssignmentFlow({ intent, onFinish }: HomeworkAssignmentF
     emitFinishOnce({
       status: 'cancelled',
       kind: intent.kind,
-      committedIds: [...committedIdsRef.current],
+      committedIds: [],
     });
   }, [emitFinishOnce, intent]);
 
-  const handleSuccess = useCallback(() => {
-    if (!intent) return;
-    const ids =
-      intent.kind === 'batch'
-        ? [...(batchSubmissionRef.current?.committedIds ?? [])]
-        : [...committedIdsRef.current];
-    emitFinishOnce({
-      status: 'committed',
-      kind: intent.kind,
-      assignmentIds: ids,
-    });
-  }, [emitFinishOnce, intent]);
+  const handleSuccess = useCallback(
+    (committedAssignmentId?: string) => {
+      if (!intent) return;
+      const ids =
+        intent.kind === 'batch'
+          ? [...(batchSubmissionRef.current?.committedIds ?? [])]
+          : committedAssignmentId
+            ? [committedAssignmentId]
+            : [];
+      emitFinishOnce({
+        status: 'committed',
+        kind: intent.kind,
+        assignmentIds: ids,
+      });
+    },
+    [emitFinishOnce, intent],
+  );
 
   const handleBatchTargetConfirmed = useCallback((target: HomeworkTarget) => {
     setBatchSession((current) => (current ? setBulkHomeworkTarget(current, target) : current));
@@ -303,23 +303,6 @@ export function HomeworkAssignmentFlow({ intent, onFinish }: HomeworkAssignmentF
     [batchSession, intent],
   );
 
-  const wrappedSingleCreateAssignment = useMemo(() => {
-    if (!intent || (intent.kind !== 'browse' && intent.kind !== 'material')) {
-      return undefined;
-    }
-    if (!intent.createHomeworkAssignment) {
-      return undefined;
-    }
-    const delegate = intent.createHomeworkAssignment;
-    return async (input: BulkHomeworkDraftInput) => {
-      const id = await delegate(input);
-      if (id) {
-        committedIdsRef.current = [id];
-      }
-      return id;
-    };
-  }, [intent]);
-
   if (!intent) {
     return null;
   }
@@ -332,7 +315,7 @@ export function HomeworkAssignmentFlow({ intent, onFinish }: HomeworkAssignmentF
         onSuccess={handleSuccess}
         preselectedMaterialFilter={intent.initialFilter}
         readBookCurrentPublication={intent.readBookCurrentPublication}
-        createHomeworkAssignment={wrappedSingleCreateAssignment}
+        createHomeworkAssignment={intent.createHomeworkAssignment}
         {...mapAudienceToModalProps(intent.audience)}
       />
     );
@@ -350,7 +333,7 @@ export function HomeworkAssignmentFlow({ intent, onFinish }: HomeworkAssignmentF
         preselectedContentRef={intent.contentRef}
         preselectedReadingPassage={intent.readingPassage}
         preselectedReadingPassageSet={intent.readingPassageSet}
-        createHomeworkAssignment={wrappedSingleCreateAssignment}
+        createHomeworkAssignment={intent.createHomeworkAssignment}
         {...mapAudienceToModalProps(intent.audience)}
       />
     );
@@ -389,13 +372,12 @@ export function HomeworkAssignmentFlow({ intent, onFinish }: HomeworkAssignmentF
   }
 
   // Batch intent
+  const isAudienceLocked =
+    intent.audience?.mode === 'preselected' && Boolean(intent.audience.locked);
   const activeSession =
     batchSession && batchSession.items === intent.items
       ? batchSession
-      : createBulkHomeworkSession(
-          intent.items,
-          intent.audience?.mode === 'preselected' ? intent.audience.target : null,
-        );
+      : createBulkHomeworkSession(intent.items, getInitialLockedBatchTarget(intent.audience));
   const currentItem = activeSession.items[activeSession.index];
   if (!currentItem) {
     return null;
@@ -404,12 +386,16 @@ export function HomeworkAssignmentFlow({ intent, onFinish }: HomeworkAssignmentF
   const targetProps = activeSession.target
     ? {
         preselectedTarget: activeSession.target,
-        skipTargetSelection: true,
+        skipTargetSelection:
+          isAudienceLocked ||
+          activeSession.index > 0 ||
+          Boolean(activeSession.drafts[activeSession.index]),
       }
     : mapAudienceToModalProps(intent.audience);
 
   return (
     <HomeworkCreateModal
+      key={`batch-${activeSession.index}-${currentItem.contentRef.contentKind}-${currentItem.contentRef.contentId}`}
       isOpen
       onClose={handleClose}
       onSuccess={handleSuccess}

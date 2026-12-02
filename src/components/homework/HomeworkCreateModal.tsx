@@ -85,7 +85,7 @@ export type { BookHomeworkRecoveryState };
 export interface HomeworkCreateModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: () => void | boolean | Promise<void | boolean>;
+  onSuccess: (committedAssignmentId?: string) => void | boolean | Promise<void | boolean>;
   preselectedMaterialId?: string;
   preselectedMaterial?: Material;
   preselectedMaterialFilter?: 'all' | 'test' | 'thcs-test' | 'reading-passage' | 'reading-passage-set' | 'book';
@@ -128,7 +128,7 @@ export interface HomeworkCreateModalProps {
     bookTitle: string;
   };
   loadBookHomeworkPreviewSource?: typeof createBookHomeworkPreviewSource;
-  onBookHomeworkConfirm?: (draft: BookHomeworkPreviewDraft) => Promise<void> | void;
+  onBookHomeworkConfirm?: (draft: BookHomeworkPreviewDraft) => Promise<string | void> | string | void;
   onBookHomeworkForkBeforeAssign?: () => void;
   bookHomeworkRecovery?: BookHomeworkRecoveryState | null;
   onBookHomeworkRecoveryChange?: (state: BookHomeworkRecoveryState | null) => void;
@@ -470,31 +470,6 @@ export function HomeworkCreateModal({
   }, []);
 
   const effectiveBookHomeworkHandoff = bookHomeworkHandoff ?? selectedBookHandoff;
-  const recoveredBookHomework = bookRecoveryStore
-    ? storeBookRecovery
-    : bookHomeworkRecovery === undefined
-      ? bookHomeworkCommandIds.current
-      : bookHomeworkRecovery;
-  const contextBookId =
-    preselectedBookHomework?.delivery.book.bookId ?? effectiveBookHomeworkHandoff?.bookId;
-  const activeBookHomeworkRecovery = matchBookHomeworkRecovery(recoveredBookHomework, {
-    ownerId: user?.uid,
-    bookId: contextBookId,
-  });
-  const setBookHomeworkRecovery = (next: BookHomeworkRecoveryState | null): void => {
-    bookHomeworkCommandIds.current = next;
-    if (bookRecoveryStore) {
-      bookRecoveryStore.setState(next);
-    } else if (bookHomeworkRecovery !== undefined) {
-      onBookHomeworkRecoveryChange?.(next);
-    }
-    const retryable = Boolean(next);
-    bookHomeworkRetryReady.current = false;
-    if (isMountedRef.current) {
-      setBookHomeworkRetryAvailable(retryable && isOpen);
-    }
-  };
-
   const bookHomeworkContextKey = preselectedBookHomework
     ? [
         'source',
@@ -511,8 +486,36 @@ export function HomeworkCreateModal({
           effectiveBookHomeworkHandoff.bookId,
           effectiveBookHomeworkHandoff.unitKey,
           effectiveBookHomeworkHandoff.bookTitle,
+          selectedClass?.id || '',
+          selectedStudents.join(','),
         ].join(':')
       : 'none';
+  const recoveredBookHomework = bookRecoveryStore
+    ? storeBookRecovery
+    : bookHomeworkRecovery === undefined
+      ? bookHomeworkCommandIds.current
+      : bookHomeworkRecovery;
+  const contextBookId =
+    preselectedBookHomework?.delivery.book.bookId ?? effectiveBookHomeworkHandoff?.bookId;
+  const activeBookHomeworkRecovery = matchBookHomeworkRecovery(recoveredBookHomework, {
+    ownerId: user?.uid,
+    bookId: contextBookId,
+    contextKey: bookHomeworkContextKey,
+    source: preselectedBookHomework ?? bookHomeworkSource,
+  });
+  const setBookHomeworkRecovery = (next: BookHomeworkRecoveryState | null): void => {
+    bookHomeworkCommandIds.current = next;
+    if (bookRecoveryStore) {
+      bookRecoveryStore.setState(next);
+    } else if (bookHomeworkRecovery !== undefined) {
+      onBookHomeworkRecoveryChange?.(next);
+    }
+    const retryable = Boolean(next);
+    bookHomeworkRetryReady.current = false;
+    if (isMountedRef.current) {
+      setBookHomeworkRetryAvailable(retryable && isOpen);
+    }
+  };
 
   // Reset cleanly whenever modal transitions from open -> closed externally
   useEffect(() => {
@@ -642,17 +645,17 @@ export function HomeworkCreateModal({
     ) {
       bookHomeworkCommandIds.current = null;
     }
-    const recovery = hasExternalBookRecovery
-      ? activeBookHomeworkRecovery
-      : bookHomeworkCommandIds.current;
-    setBookHomeworkRetryAvailable(Boolean(isOpen && recovery));
+    setBookHomeworkRetryAvailable(Boolean(isOpen && activeBookHomeworkRecovery));
+  }, [activeBookHomeworkRecovery, bookHomeworkContextKey, bookHomeworkRecovery, bookRecoveryStore, isOpen]);
+
+  useEffect(() => {
     bookPreviewRequestId.current += 1;
     setBookHomeworkSource(null);
     setBookPreviewLoading(false);
     return () => {
       bookPreviewRequestId.current += 1;
     };
-  }, [activeBookHomeworkRecovery, bookHomeworkContextKey, bookHomeworkRecovery, bookRecoveryStore, isOpen]);
+  }, [bookHomeworkContextKey, isOpen]);
 
   useEffect(() => {
     const source = preselectedBookHomework || bookHomeworkSource;
@@ -1046,6 +1049,7 @@ export function HomeworkCreateModal({
         return;
       }
 
+      let committedAssignmentId: string | undefined;
       if (onSubmitHomework) {
         await onSubmitHomework(assignmentInput);
       } else {
@@ -1069,6 +1073,7 @@ export function HomeworkCreateModal({
         } else {
           homeworkId = await createHomework(homeworkInput);
         }
+        committedAssignmentId = homeworkId;
 
         if (selectedMaterial.type === 'thcs-test') {
           trackAction('assignHomework', { homeworkId, materialType: 'thcs-test' });
@@ -1082,7 +1087,7 @@ export function HomeworkCreateModal({
         }
       }
 
-      const shouldClose = (await onSuccess()) !== false;
+      const shouldClose = (await onSuccess(committedAssignmentId)) !== false;
       if (shouldClose) {
         handleClose(true);
       }
@@ -1202,10 +1207,14 @@ export function HomeworkCreateModal({
     setSubmitting(true);
     setError(null);
     try {
+      let committedAssignmentId: string | undefined;
       if (onBookHomeworkConfirm) {
-        await onBookHomeworkConfirm(draft);
+        const confirmed = await onBookHomeworkConfirm(draft);
+        if (typeof confirmed === 'string' && confirmed) {
+          committedAssignmentId = confirmed;
+        }
       } else if (bookRecoveryStore) {
-        const source = preselectedBookHomework || bookHomeworkSource || activeBookHomeworkRecovery?.source;
+        const source = preselectedBookHomework || bookHomeworkSource;
         if (!source || !user?.uid) {
           throw new Error(
             'Book Homework assignment requires an authenticated teacher and trusted preview context.',
@@ -1239,8 +1248,9 @@ export function HomeworkCreateModal({
           toast.error(commitResult.error.message);
           return;
         }
+        committedAssignmentId = commitResult.assignmentId;
       } else {
-        const source = preselectedBookHomework || bookHomeworkSource || activeBookHomeworkRecovery?.source;
+        const source = preselectedBookHomework || bookHomeworkSource;
         if (!source || !user?.uid) {
           throw new Error(
             'Book Homework assignment requires an authenticated teacher and trusted preview context.',
@@ -1289,6 +1299,7 @@ export function HomeworkCreateModal({
           toast.warning(notice);
           return;
         }
+        committedAssignmentId = result.assignmentId || recovery.assignmentId;
       }
       if (!bookRecoveryStore) {
         setBookHomeworkRecovery(null);
@@ -1298,7 +1309,7 @@ export function HomeworkCreateModal({
           ? 'Book Homework preview confirmed for assignment handoff.'
           : 'Book Homework assignment created.',
       );
-      onSuccess();
+      onSuccess(committedAssignmentId);
       if (isMountedRef.current) {
         handleClose(true);
       }
@@ -1477,8 +1488,7 @@ export function HomeworkCreateModal({
       )
     : students;
 
-  const activeBookHomeworkSource =
-    preselectedBookHomework || bookHomeworkSource || activeBookHomeworkRecovery?.source;
+  const activeBookHomeworkSource = preselectedBookHomework || bookHomeworkSource;
   const isBookHomeworkFlow = Boolean(activeBookHomeworkSource || effectiveBookHomeworkHandoff);
 
   // Adaptive stepper

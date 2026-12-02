@@ -58,8 +58,10 @@ export interface BookRecoveryStore {
   getActiveFor(params: {
     ownerId?: string | null;
     bookId?: string | null;
+    contextKey?: string | null;
+    source?: BookHomeworkAssignmentPreviewSource | null;
   }): BookHomeworkRecoveryState | null;
-  hasPendingCommit(bookId?: string): boolean;
+  hasPendingCommit(bookId?: string, contextKey?: string): boolean;
   isInFlight(): boolean;
   subscribe(listener: () => void): () => void;
   setState(next: BookHomeworkRecoveryState | null): void;
@@ -72,18 +74,35 @@ export const isDefinitiveBookHomeworkRejection = (error: unknown): boolean => {
   return typeof status === 'number' && status >= 400 && status < 500;
 };
 
+const buildBookSourceIdentityKey = (source: BookHomeworkAssignmentPreviewSource): string =>
+  [
+    source.identity?.createdByCommandId ?? '',
+    source.identity?.manifestVersionId ?? '',
+    source.delivery?.bindingId ?? '',
+    source.delivery?.bindingRevision ?? '',
+    source.classId ?? '',
+    [...(source.selectedRecipientIds ?? [])].join(','),
+  ].join(':');
+
 export function matchBookHomeworkRecovery(
   state: BookHomeworkRecoveryState | null | undefined,
-  params: { ownerId?: string | null; bookId?: string | null },
+  params: {
+    ownerId?: string | null;
+    bookId?: string | null;
+    contextKey?: string | null;
+    source?: BookHomeworkAssignmentPreviewSource | null;
+  },
 ): BookHomeworkRecoveryState | null {
-  if (!state || !params.ownerId || !params.bookId) {
+  if (!state || !params.ownerId || !params.bookId || !params.contextKey || !params.source) {
     return null;
   }
   if (
     state.ownerId === params.ownerId &&
     state.bookId === params.bookId &&
+    state.contextKey === params.contextKey &&
     state.command.assignmentId === state.assignmentId &&
-    state.command.intent.bookId === state.bookId
+    state.command.intent.bookId === state.bookId &&
+    buildBookSourceIdentityKey(state.source) === buildBookSourceIdentityKey(params.source)
   ) {
     return state;
   }
@@ -117,9 +136,10 @@ export function createBookRecoveryStore(
   return {
     getState: () => currentState,
     getActiveFor: (params) => matchBookHomeworkRecovery(currentState, params),
-    hasPendingCommit: (bookId?: string) => {
+    hasPendingCommit: (bookId?: string, contextKey?: string) => {
       if (!currentState) return false;
       if (bookId && currentState.bookId !== bookId) return false;
+      if (contextKey && currentState.contextKey !== contextKey) return false;
       return true;
     },
     isInFlight: () => inFlight,
@@ -169,6 +189,8 @@ export function createBookRecoveryStore(
       const cached = matchBookHomeworkRecovery(currentState, {
         ownerId,
         bookId: source.delivery.book.bookId,
+        contextKey,
+        source,
       });
 
       if (

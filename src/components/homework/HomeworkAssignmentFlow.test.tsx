@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { act, render } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HomeworkCreateModalProps } from './HomeworkCreateModal';
@@ -9,9 +10,13 @@ import {
 import { createBookRecoveryStore } from './bookRecoveryStore';
 
 const capturedProps: HomeworkCreateModalProps[] = [];
+let modalMountCount = 0;
 
 vi.mock('./HomeworkCreateModal', () => ({
   HomeworkCreateModal: (props: HomeworkCreateModalProps) => {
+    useEffect(() => {
+      modalMountCount += 1;
+    }, []);
     capturedProps.push(props);
     return null;
   },
@@ -20,6 +25,7 @@ vi.mock('./HomeworkCreateModal', () => ({
 describe('HomeworkAssignmentFlow', () => {
   beforeEach(() => {
     capturedProps.length = 0;
+    modalMountCount = 0;
   });
 
   it('renders nothing when intent is null and maps browse + preselected locked audience cleanly', async () => {
@@ -27,7 +33,6 @@ describe('HomeworkAssignmentFlow', () => {
     const { rerender } = render(<HomeworkAssignmentFlow intent={null} onFinish={onFinish} />);
     expect(capturedProps).toHaveLength(0);
 
-    const createHomeworkAssignment = vi.fn().mockResolvedValue('hw-browse-1');
     const intent: HomeworkAssignmentIntent = {
       kind: 'browse',
       audience: {
@@ -36,7 +41,6 @@ describe('HomeworkAssignmentFlow', () => {
         locked: true,
       },
       initialFilter: 'test',
-      createHomeworkAssignment,
     };
 
     rerender(<HomeworkAssignmentFlow intent={intent} onFinish={onFinish} />);
@@ -51,17 +55,9 @@ describe('HomeworkAssignmentFlow', () => {
     expect(props.skipTargetSelection).toBe(true);
     expect(props.preselectedMaterialFilter).toBe('test');
 
-    // Committing captures the returned assignmentId and ignores the follow-up modal onClose
-    await props.createHomeworkAssignment!({
-      materialId: 'm1',
-      materialType: 'test',
-      title: 'Test 1',
-      target: { type: 'class', classId: 'class-9a', className: 'Class 9A' },
-      dueDate: new Date('2026-12-10T23:59:00Z'),
-      config: { lateSubmissionAllowed: false, feedbackTiming: 'after_completion' },
-    });
+    // Built-in modal commit passes committedAssignmentId via onSuccess and ignores follow-up onClose
     act(() => {
-      props.onSuccess();
+      props.onSuccess('hw-browse-builtin-1');
       props.onClose();
     });
 
@@ -69,7 +65,7 @@ describe('HomeworkAssignmentFlow', () => {
     expect(onFinish).toHaveBeenCalledWith({
       status: 'committed',
       kind: 'browse',
-      assignmentIds: ['hw-browse-1'],
+      assignmentIds: ['hw-browse-builtin-1'],
     });
   });
 
@@ -97,6 +93,7 @@ describe('HomeworkAssignmentFlow', () => {
     };
 
     render(<HomeworkAssignmentFlow intent={intent} onFinish={onFinish} />);
+    expect(modalMountCount).toBe(1);
 
     // Confirm target -> advance from slot 0 -> slot 1
     act(() => {
@@ -122,8 +119,11 @@ describe('HomeworkAssignmentFlow', () => {
       expect(advanced).toBe(true);
     });
 
+    // Advancing to slot 1 must mount a fresh HomeworkCreateModal instance
+    expect(modalMountCount).toBe(2);
     const slot1Props = capturedProps.at(-1)!;
     expect(slot1Props.preselectedMaterialId).toBe('t1');
+    expect(slot1Props.skipTargetSelection).toBe(true);
     expect(slot1Props.batchProgress).toEqual({ current: 2, total: 2 });
     expect(slot1Props.initialDraft?.instructions).toBe('Carry me');
     expect(slot1Props.nextButtonLabel).toBe('Review assignments →');
@@ -147,7 +147,43 @@ describe('HomeworkAssignmentFlow', () => {
     });
   });
 
-  it('passes scoped BookRecoveryStore for book-handoff intents without global state', () => {
+  it('does not lock batch target selection when preselected audience.locked is false', () => {
+    const onFinish = vi.fn();
+    const items = [
+      { kind: 'test', contentRef: { contentKind: 'ielts_listening_test' as const, contentId: 'l1', title: 'L1' } },
+      { kind: 'test', contentRef: { contentKind: 'thcs_test' as const, contentId: 't1', title: 'T1' } },
+    ] as const;
+
+    render(
+      <HomeworkAssignmentFlow
+        intent={{
+          kind: 'batch',
+          items,
+          audience: {
+            mode: 'preselected',
+            target: { type: 'class', classId: 'c1', className: 'Class 1' },
+            locked: false,
+          },
+          mapItemToModalProps: (item) => ({
+            preselectedMaterialId: item.contentRef.contentId,
+            preselectedContentRef: item.contentRef,
+          }),
+          submitItem: vi.fn().mockResolvedValue('hw-1'),
+        }}
+        onFinish={onFinish}
+      />,
+    );
+
+    const slot0Props = capturedProps.at(-1)!;
+    expect(slot0Props.preselectedTarget).toEqual({
+      type: 'class',
+      classId: 'c1',
+      className: 'Class 1',
+    });
+    expect(slot0Props.skipTargetSelection).toBe(false);
+  });
+
+  it('passes scoped BookRecoveryStore for book-handoff intents and propagates committed assignmentId', () => {
     const onFinish = vi.fn();
     const store = createBookRecoveryStore();
     render(
@@ -172,12 +208,14 @@ describe('HomeworkAssignmentFlow', () => {
     expect(props.bookRecoveryStore).toBe(store);
 
     act(() => {
+      props.onSuccess('book-assign-42');
       props.onClose();
     });
+    expect(onFinish).toHaveBeenCalledTimes(1);
     expect(onFinish).toHaveBeenCalledWith({
-      status: 'cancelled',
+      status: 'committed',
       kind: 'book-handoff',
-      committedIds: [],
+      assignmentIds: ['book-assign-42'],
     });
   });
 });

@@ -625,7 +625,7 @@ describe('HomeworkCreateModal', () => {
                 }),
             }));
         });
-        expect(onSuccess).toHaveBeenCalled();
+        expect(onSuccess).toHaveBeenCalledWith('homework-1');
     });
 
     it('normalizes a stale Reading V2 full-test content ref to the selected Reading Passage identity', async () => {
@@ -2105,10 +2105,82 @@ describe('HomeworkCreateModal', () => {
         fireEvent.click(await screen.findByRole('button', { name: /Retry exact assignment/i }));
 
         await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+        expect(onSuccess).toHaveBeenCalledWith(submittedAssignmentId);
         expect(store.getState()).toBeNull();
         expect(vi.mocked(createBookHomeworkAssignmentViaWorker)).toHaveBeenCalledTimes(2);
         const firstCmd = vi.mocked(createBookHomeworkAssignmentViaWorker).mock.calls[0][0];
         const secondCmd = vi.mocked(createBookHomeworkAssignmentViaWorker).mock.calls[1][0];
         expect(secondCmd.assignmentId).toBe(firstCmd.assignmentId);
+    });
+
+    it('clears handoff recovery preview on Back to Recipients and allocates a fresh command for changed recipients', async () => {
+        mockGetClasses.mockResolvedValue([{ id: 'class-1', name: 'Book Class', studentCount: 2 }]);
+        mockGetClass.mockResolvedValue({
+            students: {
+                'student-1': { id: 'student-1', name: 'Ada', email: 'ada@test.com', status: 'active' },
+                'student-2': { id: 'student-2', name: 'Lin', email: 'lin@test.com', status: 'active' },
+            },
+        });
+        mockLoadBookHomeworkPreviewSource.mockImplementation(async ({ classId, selectedRecipientIds }) => ({
+            ...bookPreviewWorkerSource,
+            classId,
+            selectedRecipientIds,
+        }));
+        vi.mocked(createBookHomeworkAssignmentViaWorker)
+            .mockRejectedValueOnce(new Error('Network interrupted'))
+            .mockResolvedValueOnce({
+                status: 'committed',
+                assignmentId: 'assignment-new-recipients',
+                operationId: '00000000-0000-4000-8000-000000000099',
+                state: 'committed',
+                visibility: 'committed',
+                recipientCount: 2,
+                committedRecipientCount: 2,
+                revision: 1,
+            });
+
+        const store = createBookRecoveryStore();
+        const onSuccess = vi.fn();
+
+        render(
+            <HomeworkCreateModal
+                isOpen
+                onClose={vi.fn()}
+                onSuccess={onSuccess}
+                bookHomeworkHandoff={{
+                    bookId: 'book-1',
+                    unitKey: 'unit-1',
+                    bookTitle: 'Book Preview Fixture',
+                }}
+                bookRecoveryStore={store}
+                loadBookHomeworkPreviewSource={mockLoadBookHomeworkPreviewSource}
+            />,
+        );
+
+        fireEvent.change(await screen.findByLabelText('Book Homework class'), { target: { value: 'class-1' } });
+        fireEvent.click(await screen.findByLabelText(/Ada/i));
+        fireEvent.click(screen.getByRole('button', { name: /Load Preview/i }));
+
+        fireEvent.change(await screen.findByLabelText('Due Date'), { target: { value: '2026-08-01T12:00' } });
+        fireEvent.click(screen.getByRole('button', { name: /confirm preview/i }));
+        expect(await screen.findByRole('button', { name: /Retry exact assignment/i })).toBeInTheDocument();
+        const firstCmd = vi.mocked(createBookHomeworkAssignmentViaWorker).mock.calls[0][0];
+
+        // Returning to Recipients invalidates the preview and hides the stale recovery banner
+        fireEvent.click(screen.getByRole('button', { name: '← Recipients' }));
+        expect(await screen.findByLabelText(/Lin/i)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Retry exact assignment/i })).not.toBeInTheDocument();
+
+        // Changing recipients and loading a fresh preview allocates a new command identity
+        fireEvent.click(screen.getByLabelText(/Lin/i));
+        fireEvent.click(screen.getByRole('button', { name: /Load Preview/i }));
+        fireEvent.change(await screen.findByLabelText('Due Date'), { target: { value: '2026-08-01T12:00' } });
+        expect(screen.queryByRole('button', { name: /Retry exact assignment/i })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /confirm preview/i }));
+
+        await waitFor(() => expect(createBookHomeworkAssignmentViaWorker).toHaveBeenCalledTimes(2));
+        const secondCmd = vi.mocked(createBookHomeworkAssignmentViaWorker).mock.calls[1][0];
+        expect(secondCmd.assignmentId).not.toBe(firstCmd.assignmentId);
+        await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(secondCmd.assignmentId));
     });
 });

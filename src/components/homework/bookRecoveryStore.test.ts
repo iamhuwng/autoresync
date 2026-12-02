@@ -180,7 +180,103 @@ describe('createBookRecoveryStore', () => {
     });
 
     expect(storeA.hasPendingCommit('book-1')).toBe(true);
+    expect(storeA.hasPendingCommit('book-1', 'ctx-a')).toBe(true);
+    expect(storeA.hasPendingCommit('book-1', 'ctx-b')).toBe(false);
     expect(storeB.hasPendingCommit('book-1')).toBe(false);
     expect(storeB.getState()).toBeNull();
+  });
+
+  it('does not match or reuse recovery across different contextKey, publication, or recipient sets', async () => {
+    const store = createBookRecoveryStore();
+    const sourceUnit1 = {
+      ...makeSource('teacher-1', 'book-1'),
+      classId: 'class-1',
+      selectedRecipientIds: ['stu-1'],
+    } as unknown as BookHomeworkAssignmentPreviewSource;
+    const sourceDifferentRecipients = {
+      ...makeSource('teacher-1', 'book-1'),
+      classId: 'class-1',
+      selectedRecipientIds: ['stu-2'],
+    } as unknown as BookHomeworkAssignmentPreviewSource;
+
+    const createIntent = vi
+      .fn()
+      .mockReturnValueOnce(makeCommand('assign-unit-1'))
+      .mockReturnValueOnce(makeCommand('assign-unit-2'))
+      .mockReturnValueOnce(makeCommand('assign-recip-2'));
+
+    // First attempt on unit-1 fails ambiguously
+    await store.runCommit({
+      ownerId: 'teacher-1',
+      source: sourceUnit1,
+      draft: makeDraft(),
+      contextKey: 'handoff:book-1:unit-1:Book',
+      createIntent,
+      executeCommand: vi.fn().mockRejectedValue(new Error('Timeout')),
+    });
+    expect(store.getState()?.assignmentId).toBe('assign-unit-1');
+
+    // Absent source must NOT match recovery even with matching ownerId/bookId/contextKey
+    expect(
+      store.getActiveFor({
+        ownerId: 'teacher-1',
+        bookId: 'book-1',
+        contextKey: 'handoff:book-1:unit-1:Book',
+        source: null,
+      }),
+    ).toBeNull();
+
+    // Matching ownerId/bookId/contextKey/source DOES match recovery
+    expect(
+      store.getActiveFor({
+        ownerId: 'teacher-1',
+        bookId: 'book-1',
+        contextKey: 'handoff:book-1:unit-1:Book',
+        source: sourceUnit1,
+      })?.assignmentId,
+    ).toBe('assign-unit-1');
+
+    // Different unit contextKey must NOT match or reuse assign-unit-1
+    expect(
+      store.getActiveFor({
+        ownerId: 'teacher-1',
+        bookId: 'book-1',
+        contextKey: 'handoff:book-1:unit-2:Book',
+        source: sourceUnit1,
+      }),
+    ).toBeNull();
+
+    const executeUnit2 = vi.fn().mockRejectedValue(new Error('Timeout unit 2'));
+    await store.runCommit({
+      ownerId: 'teacher-1',
+      source: sourceUnit1,
+      draft: makeDraft(),
+      contextKey: 'handoff:book-1:unit-2:Book',
+      createIntent,
+      executeCommand: executeUnit2,
+    });
+    expect(executeUnit2).toHaveBeenCalledWith(makeCommand('assign-unit-2'));
+
+    // Same contextKey but different recipient set must NOT match or reuse assign-unit-2
+    expect(
+      store.getActiveFor({
+        ownerId: 'teacher-1',
+        bookId: 'book-1',
+        contextKey: 'handoff:book-1:unit-2:Book',
+        source: sourceDifferentRecipients,
+      }),
+    ).toBeNull();
+
+    const executeDifferentRecipients = vi.fn().mockResolvedValue({ status: 'committed' });
+    const result = await store.runCommit({
+      ownerId: 'teacher-1',
+      source: sourceDifferentRecipients,
+      draft: makeDraft(),
+      contextKey: 'handoff:book-1:unit-2:Book',
+      createIntent,
+      executeCommand: executeDifferentRecipients,
+    });
+    expect(result).toEqual({ status: 'committed', assignmentId: 'assign-recip-2' });
+    expect(executeDifferentRecipients).toHaveBeenCalledWith(makeCommand('assign-recip-2'));
   });
 });
