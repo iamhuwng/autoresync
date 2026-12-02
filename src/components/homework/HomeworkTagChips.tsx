@@ -1,4 +1,5 @@
 import type { HomeworkTag } from '../../hooks/useHomeworkTags';
+import { resolveTagChipStyle } from './homeworkTagColors';
 
 interface HomeworkTagChipsProps {
     allTags: HomeworkTag[];
@@ -13,24 +14,6 @@ function getTagConfig(tagId: string, allTags: HomeworkTag[]): HomeworkTag {
         id: tagId,
         label: tagId,
         color: '#64748b',
-    };
-}
-
-function buildChipColors(color?: string, active = false): { background: string; border: string; text: string } {
-    const baseColor = color ?? '#64748b';
-
-    if (active) {
-        return {
-            background: baseColor,
-            border: baseColor,
-            text: '#ffffff',
-        };
-    }
-
-    return {
-        background: `${baseColor}14`,
-        border: `${baseColor}33`,
-        text: baseColor,
     };
 }
 
@@ -69,7 +52,7 @@ export function HomeworkTagChips({
                 </button>
                 {allTags.map((tag) => {
                     const isActive = selectedTag === tag.id;
-                    const colors = buildChipColors(tag.color, isActive);
+                    const colors = resolveTagChipStyle(tag.color, isActive);
 
                     return (
                         <button
@@ -108,7 +91,7 @@ export function HomeworkTagChips({
         >
             {tags.map((tagId) => {
                 const tag = getTagConfig(tagId, allTags);
-                const colors = buildChipColors(tag.color, false);
+                const colors = resolveTagChipStyle(tag.color, false);
 
                 return (
                     <span

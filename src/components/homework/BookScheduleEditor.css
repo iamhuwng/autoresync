@@ -2,7 +2,9 @@
   display: grid;
   gap: 1rem;
   border: 1px solid #d7dee8;
-  background: #fff;
+  border-color: var(--hw-border, #d7dee8);
+  border-radius: var(--hw-radius-section, 8px);
+  background: var(--hw-bg-canvas, #ffffff);
   padding: 1rem;
 }
 
@@ -24,12 +26,15 @@
 }
 
 .book-schedule-editor__heading > span {
-  border-radius: 999px;
-  background: #eef5ff;
-  color: #125ea8;
-  font-size: 0.75rem;
+  border-radius: 4px;
+  border: 1px solid #c7d2fe;
+  background: var(--hw-bg-accent-soft, #eef2ff);
+  color: var(--hw-accent-hover, #3f34d6);
+  font-size: 0.72rem;
   font-weight: 700;
-  padding: 0.35rem 0.65rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 0.25rem 0.55rem;
   white-space: nowrap;
 }
 
@@ -46,24 +51,32 @@
 
 .book-schedule-editor label > span,
 .book-schedule-editor legend {
-  font-weight: 700;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--hw-text-primary, #1e293b);
 }
 
 .book-schedule-editor input,
 .book-schedule-editor button {
   min-height: 44px;
-  border: 1px solid #aeb8c5;
-  border-radius: 0.25rem;
-  background: #fff;
-  color: inherit;
+  border: 1px solid #94a3b8;
+  border-color: var(--hw-border-strong, #94a3b8);
+  border-radius: var(--hw-radius-control, 6px);
+  background: var(--hw-bg-canvas, #ffffff);
+  color: var(--hw-text-primary, #1e293b);
   font: inherit;
-  padding: 0.55rem 0.7rem;
+  padding: 0.55rem 0.75rem;
 }
 
 .book-schedule-editor button {
   align-self: end;
   cursor: pointer;
-  font-weight: 700;
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+
+.book-schedule-editor button:hover:not(:disabled) {
+  background: var(--hw-bg-muted, #f1f4f6);
 }
 
 .book-schedule-editor button:disabled {
@@ -72,38 +85,53 @@
 }
 
 .book-schedule-editor :is(input, button):focus-visible {
-  outline: 3px solid #0b63ce;
+  outline: 3px solid var(--hw-accent, #4d44e3);
   outline-offset: 2px;
 }
 
 .book-schedule-editor__authority {
-  border-left: 4px solid #1769aa;
-  background: #eaf3fb;
-  padding: 0.75rem;
+  border: 1px solid #c7d2fe;
+  border-left: 4px solid #4d44e3;
+  border-left-color: var(--hw-accent, #4d44e3);
+  border-radius: var(--hw-radius-control, 6px);
+  background: var(--hw-bg-accent-soft, #eef2ff);
+  color: var(--hw-text-primary, #1e293b);
+  font-size: 0.8125rem;
+  padding: 0.7rem 0.85rem;
 }
 
 .book-schedule-editor__conflict {
+  border: 1px solid #f5c2c0;
+  border-color: var(--hw-danger-border, #f5c2c0);
   border-left: 4px solid #b42318;
-  background: #fff0ee;
-  color: #7a271a;
-  padding: 0.75rem;
+  border-left-color: var(--hw-danger, #b42318);
+  border-radius: var(--hw-radius-control, 6px);
+  background: var(--hw-danger-bg, #fff1f0);
+  color: var(--hw-danger, #b42318);
+  font-size: 0.875rem;
+  padding: 0.7rem 0.85rem;
 }
 
 .book-schedule-editor fieldset {
   min-width: 0;
   border: 1px solid #d7dee8;
-  padding: 0.75rem;
+  border-color: var(--hw-border, #d7dee8);
+  border-radius: var(--hw-radius-section, 8px);
+  background: var(--hw-bg-subtle, #f8f9fa);
+  padding: 0.85rem;
 }
 
 .book-schedule-editor fieldset p,
 .book-schedule-editor small {
-  color: #5b6472;
+  color: var(--hw-text-muted, #64748b);
+  font-size: 0.8125rem;
   overflow-wrap: anywhere;
 }
 
 .book-schedule-editor__windows {
   width: 100%;
   border-collapse: collapse;
+  font-size: 0.875rem;
 }
 
 .book-schedule-editor__windows caption {
@@ -114,9 +142,18 @@
 
 .book-schedule-editor__windows :is(th, td) {
   border: 1px solid #d7dee8;
+  border-color: var(--hw-border, #d7dee8);
   padding: 0.6rem;
   text-align: left;
   overflow-wrap: anywhere;
+}
+
+.book-schedule-editor__windows thead th {
+  background: var(--hw-bg-subtle, #f8f9fa);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--hw-text-secondary, #475569);
 }
 
 @media (max-width: 700px) {

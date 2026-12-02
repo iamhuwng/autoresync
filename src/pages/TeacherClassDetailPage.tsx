@@ -980,6 +980,7 @@ const TeacherClassDetailPage: React.FC = () => {
           void refetchHomework();
         }}
         preselectedTarget={homeworkTarget}
+        skipTargetSelection
       />
 
       <style>{`

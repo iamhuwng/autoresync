@@ -983,6 +983,114 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     expect(screen.getAllByText('Some student homework notices could not be delivered.')).toHaveLength(1);
   });
 
+  it('restores Material 1 saved draft on bulk Previous material and guards duplicate advance', async () => {
+    const user = userEvent.setup();
+    const dueOne = new Date('2027-02-10T16:59:00.000Z');
+    const dueTwo = new Date('2027-02-15T16:59:00.000Z');
+    mocks.tests = [
+      {
+        id: 'bulk-prev-1',
+        title: 'Bulk Prev Test 1',
+        testType: 'IELTS',
+        skill: 'Listening',
+        ownerId: 'teacher-1',
+        status: 'published',
+        isComplete: true,
+        deliveryProjectionReady: true,
+        questions: [{ id: 'q1' }],
+      },
+      {
+        id: 'bulk-prev-2',
+        title: 'Bulk Prev Test 2',
+        testType: 'THCS-THPT',
+        ownerId: 'teacher-1',
+        status: 'published',
+        isComplete: true,
+        metadata: { title: 'Bulk Prev Test 2', gradeLevel: 10 },
+        questions: [{ id: 'q1' }],
+      },
+    ];
+    mocks.createHomework.mockResolvedValueOnce('hw-1').mockResolvedValueOnce('hw-2');
+
+    renderTeacherLobbyWithToasts();
+    await user.click(await screen.findByTestId('material-list-row-bulk-prev-1'));
+    await user.click(await screen.findByTestId('material-list-row-bulk-prev-2'));
+    await user.click(screen.getByRole('button', { name: 'Assign homework' }));
+
+    const mat1Input = {
+      materialId: 'bulk-prev-1',
+      materialTitle: 'Bulk Prev Test 1',
+      dueDate: dueOne,
+      instructions: 'Read carefully for Test 1',
+      config: { timerMinutes: 50, maxAttempts: 2, feedbackTiming: 'after_completion', lateSubmissionAllowed: false },
+    };
+
+    // Rapid duplicate advance from slot 0 should only advance once
+    const firstModalProps = mocks.homeworkModalProps.at(-1);
+    act(() => {
+      firstModalProps.onConfigureNext(mat1Input);
+      firstModalProps.onConfigureNext(mat1Input);
+    });
+
+    await waitFor(() => {
+      expect(mocks.homeworkModalProps.at(-1)).toEqual(expect.objectContaining({
+        preselectedMaterialId: 'bulk-prev-2',
+        batchCurrentIndex: 1,
+        initialDraft: expect.objectContaining({
+          dueDate: dueOne,
+          instructions: 'Read carefully for Test 1',
+        }),
+      }));
+    });
+
+    // Step back to Material 1 — its exact saved draft must be restored (NOT wiped)
+    act(() => {
+      mocks.homeworkModalProps.at(-1).onPreviousMaterial();
+    });
+
+    await waitFor(() => {
+      expect(mocks.homeworkModalProps.at(-1)).toEqual(expect.objectContaining({
+        preselectedMaterialId: 'bulk-prev-1',
+        batchCurrentIndex: 0,
+        initialDraft: expect.objectContaining({
+          dueDate: dueOne,
+          instructions: 'Read carefully for Test 1',
+          config: expect.objectContaining({ timerMinutes: 50, maxAttempts: 2 }),
+        }),
+      }));
+    });
+
+    // Advance again with updated instructions, then submit slot 1 -> submits both in order without duplicates
+    const updatedMat1Input = { ...mat1Input, instructions: 'Updated Test 1 note' };
+    act(() => {
+      mocks.homeworkModalProps.at(-1).onConfigureNext(updatedMat1Input);
+    });
+
+    await waitFor(() => {
+      expect(mocks.homeworkModalProps.at(-1).preselectedMaterialId).toBe('bulk-prev-2');
+    });
+
+    await act(async () => {
+      await mocks.homeworkModalProps.at(-1).onSubmitHomework({
+        materialId: 'bulk-prev-2',
+        materialTitle: 'Bulk Prev Test 2',
+        dueDate: dueTwo,
+        instructions: 'Listening note',
+        config: { timerMinutes: 30, maxAttempts: 1, feedbackTiming: 'after_completion', lateSubmissionAllowed: false },
+      });
+    });
+
+    expect(mocks.createHomework).toHaveBeenCalledTimes(2);
+    expect(mocks.createHomework.mock.calls[0][0]).toEqual(expect.objectContaining({
+      materialId: 'bulk-prev-1',
+      instructions: 'Updated Test 1 note',
+    }));
+    expect(mocks.createHomework.mock.calls[1][0]).toEqual(expect.objectContaining({
+      materialId: 'bulk-prev-2',
+      instructions: 'Listening note',
+    }));
+  });
+
   it('enables mixed Listening and THCS batch assignment and advances into THCS settings', async () => {
     const user = userEvent.setup();
     mocks.tests = [
@@ -1045,6 +1153,70 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
         preselectedMaterialFilter: 'thcs-test',
         preselectedTarget: expect.objectContaining({ classId: 'class-1' }),
         skipTargetSelection: true,
+      }));
+    });
+
+    // Advancing from THCS A to fresh THCS B carries forward THCS policy while stripping versionKey
+    act(() => {
+      mocks.homeworkModalProps.at(-1).onConfigureNext({
+        materialId: 'bulk-thcs-a',
+        materialTitle: 'Bulk THCS A',
+        materialType: 'thcs-test',
+        thcsConfig: {
+          lateSubmissionPolicy: 'penalty',
+          penaltyPercent: 20,
+          maxAttempts: 3,
+          feedbackTiming: 'manual',
+          pinToVersion: true,
+          versionKey: 'v-a-only',
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(mocks.homeworkModalProps.at(-1)).toEqual(expect.objectContaining({
+        preselectedMaterialId: 'bulk-thcs-b',
+        initialDraft: expect.objectContaining({
+          thcsConfig: expect.objectContaining({
+            lateSubmissionPolicy: 'penalty',
+            penaltyPercent: 20,
+            maxAttempts: 3,
+            feedbackTiming: 'manual',
+            versionKey: undefined,
+          }),
+        }),
+      }));
+    });
+
+    // Jumping directly back to slot 0 via onEditBatchItem preserves slot 2's in-progress draft
+    act(() => {
+      mocks.homeworkModalProps.at(-1).onEditBatchItem(0, {
+        materialId: 'bulk-thcs-b',
+        materialTitle: 'Bulk THCS B',
+        materialType: 'thcs-test',
+        instructions: 'Saved slot 2 draft',
+      });
+    });
+
+    await waitFor(() => {
+      expect(mocks.homeworkModalProps.at(-1)).toEqual(expect.objectContaining({
+        preselectedMaterialId: 'bulk-listening',
+        batchCurrentIndex: 0,
+      }));
+    });
+
+    // Jumping back to slot 2 restores slot 2's saved draft
+    act(() => {
+      mocks.homeworkModalProps.at(-1).onEditBatchItem(2);
+    });
+
+    await waitFor(() => {
+      expect(mocks.homeworkModalProps.at(-1)).toEqual(expect.objectContaining({
+        preselectedMaterialId: 'bulk-thcs-b',
+        batchCurrentIndex: 2,
+        initialDraft: expect.objectContaining({
+          instructions: 'Saved slot 2 draft',
+        }),
       }));
     });
   });

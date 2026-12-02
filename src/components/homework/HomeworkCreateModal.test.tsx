@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HomeworkCreateModal, type BookHomeworkRecoveryState } from './HomeworkCreateModal';
+import { HomeworkModalShell } from './HomeworkModalShell';
 import { createHomework } from '../../services/homeworkManager';
 import { createBookHomeworkAssignmentViaWorker, createHomeworkAssignmentViaWorker } from '../../services/homeworkAssignmentClient';
 import type { BookHomeworkPreviewSource } from '../../services/book-homework/bookHomeworkPreview.service';
@@ -151,6 +154,7 @@ vi.mock('./StudentGroupSelector', () => ({
 
 vi.mock('./AntiCheatConfigSection', () => ({
     AntiCheatConfigSection: () => <div>Anti cheat config</div>,
+    summarizeAntiCheatConfig: () => 'Standard',
 }));
 
 vi.mock('./TemplateSaveModal', () => ({
@@ -266,9 +270,7 @@ describe('HomeworkCreateModal', () => {
                 />
             );
 
-            fireEvent.change(await screen.findByLabelText(/Due Date/i), {
-                target: { value: '2027-01-15T10:00' },
-            });
+            fireEvent.click(await screen.findByRole('button', { name: '+1 week' }));
             fireEvent.click(screen.getByRole('button', { name: /Next/i }));
             fireEvent.click(screen.getByRole('button', { name: /Create Homework/i }));
 
@@ -326,9 +328,7 @@ describe('HomeworkCreateModal', () => {
 
         fireEvent.click(screen.getByRole('button', { name: /Next/i }));
         expect(mockTrackAction).toHaveBeenCalledWith('confirmHomeworkTarget', { targetType: 'class' });
-        fireEvent.change(screen.getByLabelText(/Due Date/i), {
-            target: { value: '2026-06-15T10:00' },
-        });
+        fireEvent.click(screen.getByRole('button', { name: '+1 week' }));
         fireEvent.click(screen.getByRole('button', { name: /Next/i }));
         expect(mockTrackAction).toHaveBeenCalledWith('configureHomework', { materialType: 'test' });
         fireEvent.click(screen.getByRole('button', { name: /Create Homework/i }));
@@ -384,9 +384,7 @@ describe('HomeworkCreateModal', () => {
 
         expect(screen.queryByText(/Select Target/)).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Back/ })).not.toBeInTheDocument();
-        fireEvent.change(await screen.findByLabelText('Due Date'), {
-            target: { value: '2026-06-15T10:00' },
-        });
+        fireEvent.click(await screen.findByRole('button', { name: '+1 week' }));
         fireEvent.click(screen.getByRole('button', { name: /Next/i }));
         fireEvent.click(screen.getByRole('button', { name: /Create Homework/i }));
         fireEvent.click(container.querySelector('.homework-create-modal-overlay')!);
@@ -480,9 +478,7 @@ describe('HomeworkCreateModal', () => {
             />
         );
 
-        fireEvent.change(await screen.findByLabelText('Due Date'), {
-            target: { value: '2026-06-15T10:00' },
-        });
+        fireEvent.click(await screen.findByRole('button', { name: '+1 week' }));
         fireEvent.click(screen.getByRole('button', { name: /Next/i }));
         fireEvent.click(screen.getByRole('button', { name: /Create Homework/i }));
 
@@ -522,9 +518,7 @@ describe('HomeworkCreateModal', () => {
             />
         );
 
-        fireEvent.change(await screen.findByLabelText('Due Date'), {
-            target: { value: '2026-06-16T10:00' },
-        });
+        fireEvent.click(await screen.findByRole('button', { name: '+1 week' }));
         fireEvent.click(screen.getByRole('button', { name: 'Next material →' }));
 
         await waitFor(() => {
@@ -571,9 +565,7 @@ describe('HomeworkCreateModal', () => {
         });
 
         fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-        fireEvent.change(screen.getByLabelText(/Due Date/i), {
-            target: { value: '2026-06-15T10:00' },
-        });
+        fireEvent.click(screen.getByRole('button', { name: '+1 week' }));
         fireEvent.click(screen.getByRole('button', { name: /Next/i }));
         fireEvent.click(screen.getByRole('button', { name: /Create Homework/i }));
 
@@ -615,9 +607,7 @@ describe('HomeworkCreateModal', () => {
         });
 
         fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-        fireEvent.change(screen.getByLabelText(/Due Date/i), {
-            target: { value: '2026-06-15T10:00' },
-        });
+        fireEvent.click(screen.getByRole('button', { name: '+1 week' }));
         fireEvent.click(screen.getByRole('button', { name: /Next/i }));
         fireEvent.click(screen.getByRole('button', { name: /Create Homework/i }));
 
@@ -676,9 +666,7 @@ describe('HomeworkCreateModal', () => {
         });
 
         fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-        fireEvent.change(screen.getByLabelText(/Due Date/i), {
-            target: { value: '2026-09-20T10:00' },
-        });
+        fireEvent.click(screen.getByRole('button', { name: '+1 week' }));
         fireEvent.click(screen.getByRole('button', { name: /Next/i }));
         fireEvent.click(screen.getByRole('button', { name: /Create Homework/i }));
 
@@ -883,7 +871,7 @@ describe('HomeworkCreateModal', () => {
         expect(await screen.findByText(/Network request failed\./)).toBeInTheDocument();
         const first = vi.mocked(createBookHomeworkAssignmentViaWorker).mock.calls[0]?.[0];
 
-        fireEvent.click(screen.getByRole('button', { name: '✕' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
         expect(onClose).toHaveBeenCalledTimes(1);
         rerender(<HomeworkCreateModal {...props} isOpen={false} />);
         rerender(<HomeworkCreateModal {...props} isOpen={true} />);
@@ -932,7 +920,7 @@ describe('HomeworkCreateModal', () => {
         expect(await screen.findByText(/Network request failed\./)).toBeInTheDocument();
         const firstCommand = vi.mocked(createBookHomeworkAssignmentViaWorker).mock.calls[0]?.[0];
 
-        fireEvent.click(screen.getByRole('button', { name: '✕' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
         rerender(<HomeworkCreateModal {...props} isOpen={false} />);
         rerender(<HomeworkCreateModal {...props} isOpen={true} />);
         fireEvent.click(await screen.findByRole('button', { name: 'Retry exact assignment' }));
@@ -1166,10 +1154,10 @@ describe('HomeworkCreateModal', () => {
         const confirm = screen.getByRole('button', { name: /confirm preview/i });
         fireEvent.click(confirm);
         await waitFor(() => expect(createBookHomeworkAssignmentViaWorker).toHaveBeenCalledTimes(1));
-        expect(screen.getByRole('button', { name: '✕' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Close dialog' })).toBeDisabled();
 
         fireEvent.click(confirm);
-        fireEvent.click(screen.getByRole('button', { name: '✕' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
         fireEvent.click(container.querySelector('.homework-create-modal-overlay')!);
         expect(createBookHomeworkAssignmentViaWorker).toHaveBeenCalledTimes(1);
         expect(onClose).not.toHaveBeenCalled();
@@ -1288,7 +1276,7 @@ describe('HomeworkCreateModal', () => {
         resolvePreview(bookPreviewWorkerSource);
 
         await waitFor(() => {
-            expect(screen.queryByText('Book Preview Fixture')).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /confirm preview/i })).not.toBeInTheDocument();
         });
         expect(screen.getByRole('button', { name: /Load Preview/i })).toBeInTheDocument();
     });
@@ -1329,7 +1317,7 @@ describe('HomeworkCreateModal', () => {
         resolvePreview(bookPreviewWorkerSource);
 
         await waitFor(() => {
-            expect(screen.queryByText('Book Preview Fixture')).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /confirm preview/i })).not.toBeInTheDocument();
         });
     });
 
@@ -1430,9 +1418,7 @@ describe('HomeworkCreateModal', () => {
         });
 
         fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-        fireEvent.change(screen.getByLabelText(/Due Date/i), {
-            target: { value: '2026-06-15T10:00' },
-        });
+        fireEvent.click(screen.getByRole('button', { name: '+1 week' }));
         fireEvent.click(screen.getByRole('button', { name: /Next/i }));
         fireEvent.click(screen.getByRole('button', { name: /Create Homework/i }));
 
@@ -1506,7 +1492,7 @@ describe('HomeworkCreateModal', () => {
                 'Publish at least one Unit in this Book before assigning it as homework.',
             );
         });
-        expect(screen.queryByText('📚 Assign Book Homework')).not.toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'Assign Book Homework' })).not.toBeInTheDocument();
     });
 
     it('enters Book Homework handoff from a published PDF book, switches units, and supports returning to materials', async () => {
@@ -1555,7 +1541,7 @@ describe('HomeworkCreateModal', () => {
         fireEvent.click(await screen.findByText('Book Preview Fixture'));
         fireEvent.click(screen.getByRole('button', { name: /Next/i }));
 
-        expect(await screen.findByText('📚 Assign Book Homework')).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { name: 'Assign Book Homework' })).toBeInTheDocument();
         expect(mockTrackAction).toHaveBeenCalledWith('selectBookHomeworkMaterial', {
             bookId: 'book-1',
             unitCount: 2,
@@ -1594,9 +1580,9 @@ describe('HomeworkCreateModal', () => {
         fireEvent.click(await screen.findByRole('button', { name: 'Books' }));
         fireEvent.click(await screen.findByText('Book Preview Fixture'));
         fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-        expect(await screen.findByText('📚 Assign Book Homework')).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { name: 'Assign Book Homework' })).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: /Back to materials/i }));
-        expect(await screen.findByText('📚 Select Material')).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { name: 'Select Material' })).toBeInTheDocument();
     });
 
     it('falls back to all materials when preselectedMaterialFilter is book while Books picker is disabled', async () => {
@@ -1615,6 +1601,445 @@ describe('HomeworkCreateModal', () => {
         expect(await screen.findByText('Owned Private Test')).toBeInTheDocument();
         expect(screen.getByText('Shared Public Test')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Books' })).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'All' })).toHaveClass('active');
+        expect(screen.getByRole('button', { name: 'All' })).toHaveClass('is-active');
+    });
+
+    it('adapts the progress stepper when material is preselected and removes dead Writing controls', async () => {
+        render(
+            <HomeworkCreateModal
+                isOpen
+                onClose={vi.fn()}
+                onSuccess={vi.fn()}
+                preselectedTarget={{ type: 'class', classId: 'class-1', className: 'IELTS Writing' }}
+                skipTargetSelection
+                batchProgress={{ current: 2, total: 3 }}
+                preselectedMaterial={{
+                    id: 'writing-1',
+                    title: 'IELTS Writing Task 1 & 2',
+                    type: 'test',
+                    skill: 'writing',
+                    questionCount: 2,
+                }}
+            />,
+        );
+
+        expect(await screen.findByText('Material 2 of 3')).toBeInTheDocument();
+        const nav = screen.getByRole('navigation', { name: 'Assignment progress' });
+        expect(within(nav).queryByText('Material')).not.toBeInTheDocument();
+        expect(within(nav).queryByText('Target')).not.toBeInTheDocument();
+        expect(within(nav).getByText('Configure')).toBeInTheDocument();
+        expect(within(nav).getByText('Review')).toBeInTheDocument();
+
+        // Dead Writing word-minimum toggle is removed
+        expect(screen.queryByText(/Enforce word minimum/i)).not.toBeInTheDocument();
+
+        // One-click due-date preset enables Next immediately
+        fireEvent.click(screen.getByRole('button', { name: '+3 days' }));
+        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+        expect(await screen.findByRole('heading', { name: 'Review Assignment' })).toBeInTheDocument();
+        // Writing Review hides Feedback Timing
+        expect(screen.queryByText('Feedback')).not.toBeInTheDocument();
+    });
+
+    it('runs THCS assignment in-shell without stacking a second modal overlay', async () => {
+        mockGetClasses.mockResolvedValue([{ id: 'class-1', name: 'Grade 9A', studentCount: 20 }]);
+        mockGetAllTests.mockResolvedValue([
+            {
+                id: 'thcs-in-shell',
+                testType: 'THCS-THPT',
+                ownerId: 'teacher-1',
+                metadata: { title: 'Midterm Grade 9', gradeLevel: 9, duration: 45 },
+                sections: [{ questions: [{ id: 'q1' }] }],
+            },
+        ]);
+
+        render(
+            <HomeworkCreateModal
+                isOpen
+                onClose={vi.fn()}
+                onSuccess={vi.fn()}
+            />,
+        );
+
+        fireEvent.click(await screen.findByText('Midterm Grade 9'));
+        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+        // Single modal dialog remains — no stacked THCS dialog overlay
+        expect(screen.getAllByRole('dialog')).toHaveLength(1);
+        fireEvent.click(await screen.findByText('Grade 9A'));
+        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+        expect(await screen.findByText('Timer Mode')).toBeInTheDocument();
+        expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    });
+
+    it('hides the embedded THCS form CSS rule cleanly when [hidden] is set during Review', () => {
+        const css = readFileSync(resolve(__dirname, './HomeworkCreateModal.css'), 'utf8');
+        expect(css).toMatch(/\.hw-step-content\[hidden\]\s*\{[^}]*display:\s*none;/);
+    });
+
+    it('closes only the topmost nested HomeworkModalShell when pressing Escape', () => {
+        const onParentClose = vi.fn();
+        const onChildClose = vi.fn();
+
+        const { rerender } = render(
+            <>
+                <HomeworkModalShell isOpen={true} onClose={onParentClose} title="Parent Modal">
+                    <button type="button">Parent Action</button>
+                </HomeworkModalShell>
+                <HomeworkModalShell isOpen={true} onClose={onChildClose} title="Child Modal">
+                    <button type="button">Child Action</button>
+                </HomeworkModalShell>
+            </>,
+        );
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(onChildClose).toHaveBeenCalledTimes(1);
+        expect(onParentClose).not.toHaveBeenCalled();
+
+        rerender(
+            <>
+                <HomeworkModalShell isOpen={true} onClose={onParentClose} title="Parent Modal">
+                    <button type="button">Parent Action</button>
+                </HomeworkModalShell>
+                <HomeworkModalShell isOpen={false} onClose={onChildClose} title="Child Modal">
+                    <button type="button">Child Action</button>
+                </HomeworkModalShell>
+            </>,
+        );
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(onParentClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows aggregate bulk review list, Create N Assignments CTA, per-row Edit, and Previous material back navigation', async () => {
+        const onPreviousMaterial = vi.fn();
+        const onEditBatchItem = vi.fn();
+        const priorDue = Date.parse('2026-09-10T16:59:00.000Z');
+
+        render(
+            <HomeworkCreateModal
+                isOpen
+                onClose={vi.fn()}
+                onSuccess={vi.fn()}
+                preselectedTarget={{ type: 'class', classId: 'class-1', className: 'IELTS 6.5' }}
+                skipTargetSelection
+                batchProgress={{ current: 2, total: 2 }}
+                batchCurrentIndex={1}
+                onPreviousMaterial={onPreviousMaterial}
+                onEditBatchItem={onEditBatchItem}
+                configuredBatchItems={[
+                    {
+                        materialId: 'test-1',
+                        materialTitle: 'Cambridge 18 Reading Test 1',
+                        materialType: 'test',
+                        materialSkill: 'reading',
+                        target: { type: 'class', classId: 'class-1', className: 'IELTS 6.5' },
+                        dueDate: new Date(priorDue),
+                        config: {
+                            timerMinutes: 60,
+                            maxAttempts: 2,
+                            feedbackTiming: 'after_completion',
+                            lateSubmissionAllowed: false,
+                        },
+                    },
+                ]}
+                preselectedMaterial={{
+                    id: 'test-2',
+                    title: 'Cambridge 18 Listening Test 2',
+                    type: 'test',
+                    skill: 'listening',
+                    questionCount: 40,
+                }}
+            />,
+        );
+
+        const prevBtn = await screen.findByRole('button', { name: /Previous material/i });
+        fireEvent.click(prevBtn);
+        expect(onPreviousMaterial).toHaveBeenCalledTimes(1);
+
+        fireEvent.click(screen.getByRole('button', { name: '+3 days' }));
+        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+        expect(await screen.findByRole('heading', { name: 'Review 2 Assignments' })).toBeInTheDocument();
+        expect(screen.getByText('Cambridge 18 Reading Test 1')).toBeInTheDocument();
+        expect(screen.getAllByText('Cambridge 18 Listening Test 2').length).toBeGreaterThanOrEqual(1);
+        expect(screen.getByRole('button', { name: 'Create 2 Assignments' })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Edit Cambridge 18 Reading Test 1' }));
+        expect(onEditBatchItem).toHaveBeenCalledWith(
+            0,
+            expect.objectContaining({ materialId: 'test-2' }),
+        );
+    });
+
+    it('supports returning from Book preview back to Recipients without clearing selected students', async () => {
+        mockGetClasses.mockResolvedValue([{ id: 'class-1', name: 'Book Class', studentCount: 2 }]);
+        mockGetClass.mockResolvedValue({
+            students: {
+                'student-1': { id: 'student-1', name: 'Ada', email: 'ada@test.com', status: 'active' },
+                'student-2': { id: 'student-2', name: 'Lin', email: 'lin@test.com', status: 'active' },
+            },
+        });
+        mockLoadBookHomeworkPreviewSource.mockResolvedValue(bookPreviewSource);
+
+        render(
+            <HomeworkCreateModal
+                isOpen
+                onClose={vi.fn()}
+                onSuccess={vi.fn()}
+                bookHomeworkHandoff={{
+                    bookId: 'book-1',
+                    unitKey: 'unit-1',
+                    bookTitle: 'Book Preview Fixture',
+                }}
+                loadBookHomeworkPreviewSource={mockLoadBookHomeworkPreviewSource}
+            />,
+        );
+
+        fireEvent.change(await screen.findByLabelText('Book Homework class'), { target: { value: 'class-1' } });
+        fireEvent.click(await screen.findByLabelText(/Ada/i));
+        fireEvent.click(screen.getByRole('button', { name: /Load Preview/i }));
+
+        const backToRecipients = await screen.findByRole('button', { name: '← Recipients' });
+        expect(backToRecipients.closest('.hw-modal-footer')).not.toBeNull();
+        expect(document.querySelector('.book-homework-preview__actions')).toBeNull();
+        fireEvent.click(backToRecipients);
+
+        expect(await screen.findByLabelText(/Ada/i)).toBeChecked();
+        expect(screen.getByRole('button', { name: /Load Preview/i })).toBeEnabled();
+    });
+
+    it('defaults Available From to 00:00 and Due Date to 23:59 when selecting a calendar day', async () => {
+        render(
+            <HomeworkCreateModal
+                isOpen
+                onClose={vi.fn()}
+                onSuccess={vi.fn()}
+                preselectedTarget={{ type: 'class', classId: 'class-1', className: 'IELTS 7.0' }}
+                skipTargetSelection
+                preselectedMaterial={{
+                    id: 'reading-default-time',
+                    title: 'Reading Time Defaults',
+                    type: 'test',
+                    skill: 'reading',
+                    questionCount: 10,
+                }}
+            />,
+        );
+
+        const availableCalendar = (await screen.findByText('Available From')).closest('.hw-dt-picker') as HTMLElement;
+        fireEvent.click(within(availableCalendar).getByText('Select date & time...'));
+        fireEvent.click(within(availableCalendar).getByRole('button', { name: '›' }));
+        fireEvent.click(within(availableCalendar).getByRole('button', { name: '10' }));
+        expect(within(availableCalendar).getByLabelText('Available From time')).toHaveValue('00:00');
+        fireEvent.click(within(availableCalendar).getByRole('button', { name: 'Done' }));
+
+        const dueCalendar = screen.getByText('Due Date').closest('.hw-dt-picker') as HTMLElement;
+        fireEvent.click(within(dueCalendar).getByText('Select date & time...'));
+        fireEvent.click(within(dueCalendar).getByRole('button', { name: '›' }));
+        fireEvent.click(within(dueCalendar).getByRole('button', { name: '15' }));
+        expect(within(dueCalendar).getByLabelText('Due Date time')).toHaveValue('23:59');
+    });
+
+    it('shows footer readiness hints without untouched red alerts and locks rapid double-click Next', async () => {
+        let resolveConfigure: ((value: boolean) => void) | undefined;
+        const onConfigureNext = vi.fn(
+            () =>
+                new Promise<boolean>((resolve) => {
+                    resolveConfigure = resolve;
+                }),
+        );
+
+        render(
+            <HomeworkCreateModal
+                isOpen
+                onClose={vi.fn()}
+                onSuccess={vi.fn()}
+                preselectedTarget={{ type: 'class', classId: 'class-1', className: 'IELTS 7.0' }}
+                skipTargetSelection
+                nextButtonLabel="Next material →"
+                onConfigureNext={onConfigureNext}
+                preselectedMaterial={{
+                    id: 'writing-hint-lock',
+                    title: 'Writing Hint & Lock Test',
+                    type: 'test',
+                    skill: 'writing',
+                    questionCount: 2,
+                }}
+            />,
+        );
+
+        // Untouched Config step shows subtle footer readiness hint, NOT a red role="alert" error banner
+        expect(await screen.findByRole('status')).toHaveTextContent('Due date is required.');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Next material →' })).toBeDisabled();
+
+        // Invalid numeric draft shows inline field alert and keeps Next disabled
+        fireEvent.click(screen.getByRole('button', { name: '+3 days' }));
+        fireEvent.change(screen.getByLabelText(/Time Limit/i), { target: { value: '12.5' } });
+        expect(screen.getByRole('alert')).toHaveTextContent(/positive whole number/i);
+        expect(screen.getByRole('button', { name: 'Next material →' })).toBeDisabled();
+
+        // Clearing invalid numeric input enables Next and clears readiness hint
+        fireEvent.change(screen.getByLabelText(/Time Limit/i), { target: { value: '45' } });
+        const nextBtn = screen.getByRole('button', { name: 'Next material →' });
+        expect(nextBtn).toBeEnabled();
+
+        // Rapid double-click invokes onConfigureNext only once while in flight
+        fireEvent.click(nextBtn);
+        fireEvent.click(nextBtn);
+        expect(onConfigureNext).toHaveBeenCalledTimes(1);
+
+        resolveConfigure?.(true);
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Next material →' })).toBeEnabled());
+    });
+
+    it('resets embedded THCS settings on material switch without losing the selected target', async () => {
+        mockGetAllTests.mockResolvedValue([
+            {
+                id: 'thcs-a',
+                title: 'THCS Test A',
+                testType: 'THCS-THPT',
+                ownerId: 'teacher-1',
+                questions: [{ id: 'q1' }],
+                metadata: { duration: 45, gradeLevel: 9 },
+            },
+            {
+                id: 'thcs-b',
+                title: 'THCS Test B',
+                testType: 'THCS-THPT',
+                ownerId: 'teacher-1',
+                questions: [{ id: 'q1' }],
+                metadata: { duration: 60, gradeLevel: 10 },
+            },
+        ]);
+        mockGetClasses.mockResolvedValue([{ id: 'class-1', name: 'Grade 9A', studentCount: 25 }]);
+
+        render(<HomeworkCreateModal isOpen onClose={vi.fn()} onSuccess={vi.fn()} />);
+
+        // Pick THCS Test A -> Target (auto-selected single class) -> Config
+        fireEvent.click(await screen.findByText('THCS Test A'));
+        fireEvent.click(screen.getByRole('button', { name: 'Next →' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Next →' }));
+
+        // No untouched red error banner on THCS Config; footer shows readiness hint
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('Due date is required.');
+
+        const instructionsBox = await screen.findByLabelText(/Instructions for Students/i);
+        fireEvent.change(instructionsBox, { target: { value: 'Custom note for Test A' } });
+        expect(instructionsBox).toHaveValue('Custom note for Test A');
+
+        // Go back to Material via stepper, pick THCS Test B, return to Config
+        fireEvent.click(screen.getByRole('button', { name: /Material/i }));
+        fireEvent.click(await screen.findByText('THCS Test B'));
+        fireEvent.click(screen.getByRole('button', { name: 'Next →' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Next →' }));
+
+        // Test A's stale instructions were reset, AND Class 1 target stayed intact (no target deadlock)
+        const resetInstructionsBox = await screen.findByLabelText(/Instructions for Students/i);
+        expect(resetInstructionsBox).toHaveValue('');
+        fireEvent.click(screen.getByRole('button', { name: '+3 days' }));
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Next →' })).toBeEnabled());
+    });
+
+    it('includes position: fixed focusable controls inside HomeworkModalShell Tab trap', () => {
+        render(
+            <HomeworkModalShell isOpen onClose={vi.fn()} title="Fixed Trap Dialog">
+                <button type="button">First Button</button>
+                <button type="button" style={{ position: 'fixed', top: 20, left: 20 }}>
+                    Fixed Control
+                </button>
+            </HomeworkModalShell>,
+        );
+
+        const closeBtn = screen.getByRole('button', { name: 'Close dialog' });
+        const fixedBtn = screen.getByRole('button', { name: 'Fixed Control' });
+        closeBtn.focus();
+
+        // Shift+Tab from first focusable wraps to the last focusable (the fixed-position button)
+        fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+        expect(document.activeElement).toBe(fixedBtn);
+    });
+
+    it('isolates lower stacked HomeworkModalShell overlays via aria-hidden and restores them on close', () => {
+        const { rerender } = render(
+            <>
+                <HomeworkModalShell isOpen onClose={vi.fn()} title="Parent Dialog" overlayClassName="parent-shell">
+                    <p>Parent body</p>
+                </HomeworkModalShell>
+                <HomeworkModalShell isOpen onClose={vi.fn()} title="Child Dialog" overlayClassName="child-shell">
+                    <p>Child body</p>
+                </HomeworkModalShell>
+            </>,
+        );
+
+        const parentOverlay = document.querySelector('.parent-shell') as HTMLElement;
+        const childOverlay = document.querySelector('.child-shell') as HTMLElement;
+        expect(parentOverlay).toHaveAttribute('aria-hidden', 'true');
+        expect(childOverlay).not.toHaveAttribute('aria-hidden');
+
+        rerender(
+            <>
+                <HomeworkModalShell isOpen onClose={vi.fn()} title="Parent Dialog" overlayClassName="parent-shell">
+                    <p>Parent body</p>
+                </HomeworkModalShell>
+                <HomeworkModalShell isOpen={false} onClose={vi.fn()} title="Child Dialog" overlayClassName="child-shell">
+                    <p>Child body</p>
+                </HomeworkModalShell>
+            </>,
+        );
+
+        expect(parentOverlay).not.toHaveAttribute('aria-hidden');
+    });
+
+    it('preserves standard anti-cheat preset when carried into an embedded THCS bulk material', async () => {
+        render(
+            <HomeworkCreateModal
+                isOpen
+                onClose={vi.fn()}
+                onSuccess={vi.fn()}
+                preselectedMaterialId="thcs-carry-1"
+                preselectedMaterialFilter="thcs-test"
+                preselectedMaterial={{
+                    id: 'thcs-carry-1',
+                    title: 'THCS Carry Test',
+                    type: 'thcs-test',
+                    gradeLevel: 9,
+                    questionCount: 1,
+                }}
+                preselectedContentRef={{
+                    contentKind: 'thcs_test',
+                    contentId: 'thcs-carry-1',
+                    title: 'THCS Carry Test',
+                }}
+                preselectedTarget={{ type: 'class', classId: 'class-1', className: 'Class 1' }}
+                skipTargetSelection
+                initialDraft={{
+                    dueDate: new Date('2026-12-10T23:59:00'),
+                    antiCheatConfig: {
+                        preset: 'standard',
+                        detectTabSwitch: true,
+                        detectCopyPaste: true,
+                        detectRightClick: true,
+                        detectFullscreenExit: false,
+                        detectKeyboardShortcuts: true,
+                        enableStudentWarnings: true,
+                        enableAutoSubmit: true,
+                        autoSubmitThreshold: 5,
+                        requireFullscreen: false,
+                        shuffleQuestions: true,
+                        shuffleOptions: true,
+                        nullifyRemainingAttempts: false,
+                    },
+                }}
+            />,
+        );
+
+        const antiCheatSelect = await screen.findByLabelText(/Anti-Cheat Preset/i);
+        expect(antiCheatSelect).toHaveValue('standard');
+        expect(screen.getByText('1 question')).toBeInTheDocument();
     });
 });

@@ -1,1011 +1,961 @@
 /**
- * THCSHomeworkAssignDialog — THCS Homework Assignment Dialog (Phase 3, Task 2.3)
+ * THCSHomeworkAssignDialog — Unified Compact THCS-THPT Homework Assignment Dialog
  *
- * A dialog for assigning THCS tests as homework. Supports:
- * - Target selection (class/course/individual students)
- * - Timer mode override
- * - Schedule (availableFrom + dueDate)
- * - Late submission policy (accept/accept-late/reject/penalty)
- * - Max attempts (1-5)
- * - Feedback timing
- * - Version pinning
- * - Teacher instructions
- *
- * ⚠️ Rule 8: This component must be integrated into BOTH TeacherLobbyPage.jsx (Task 2.1)
- * and TeacherHomeworkListPage.tsx (Task 2.2).
+ * Uses HomeworkModalShell when standalone and renders compact inline form sections
+ * when embedded inside HomeworkCreateModal (both single and bulk flows).
  */
 
-import { useState, useCallback, useEffect, useMemo } from 'react';
-import { createPortal } from 'react-dom';
+import { useState, useCallback, useEffect, useMemo, useId, useRef } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { createHomework, type CreateHomeworkInput } from '../../services/homeworkManager';
 import { notifyCommittedEvent } from '../../services/notificationProducerClient';
-
-
 import { getClasses, getClass } from '../../services/classManager';
 import { DateTimeCalendar } from '../common/DateTimeCalendar';
-import { Button, Input, Textarea } from '../modern';
+import { HomeworkModalShell } from '../homework/HomeworkModalShell';
+import { ScheduleQuickPresets } from '../homework/ScheduleQuickPresets';
 import type { HomeworkContentRef, HomeworkTarget } from '../../types/homework.types';
-import type { AntiCheatPreset } from '../../types/integrity.types';
+import type { AntiCheatConfig, AntiCheatPreset } from '../../types/integrity.types';
 import { getContextDefaults, resolvePreset } from '../../utils/antiCheatPresets';
 import { toast } from '../modern/ToastNotification';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../../config/featureRegistry';
-
-// ============================================================================
-// Types
-// ============================================================================
+import { parsePositiveIntegerDraft, validateHomeworkSchedule } from '../homework/homeworkValidation';
 
 interface THCSHomeworkAssignDialogProps {
-    isOpen: boolean;
-    onClose: () => void;
-    onSuccess?: () => void | boolean | Promise<void | boolean>;
-    /** The THCS test ID (published test ID in RTDB) */
-    testId: string;
-    /** Test title for display */
-    testTitle: string;
-    /** Current version key from test._changelog (if available) */
-    versionKey?: string;
-    /** Test metadata for display */
-    testMetadata?: {
-        timerMode?: 'strict' | 'informational' | 'none';
-        duration?: number;
-        gradeLevel?: number;
-        examType?: string;
-    };
-    contentRef?: HomeworkContentRef;
-    createHomeworkAssignment?: (input: CreateHomeworkInput & { contentRef?: HomeworkContentRef }) => Promise<string>;
-    preselectedTarget?: HomeworkTarget;
-    onTargetConfirmed?: (target: HomeworkTarget) => void;
-    skipTargetSelection?: boolean;
-    nextButtonLabel?: string;
-    onConfigureNext?: (input: CreateHomeworkInput & { contentRef?: HomeworkContentRef }) =>
-        boolean | void | Promise<boolean | void>;
-    onSubmitHomework?: (input: CreateHomeworkInput & { contentRef?: HomeworkContentRef }) => Promise<void>;
-    embedded?: boolean;
-    onValidityChange?: (valid: boolean) => void;
+  isOpen: boolean;
+  onClose: () => void;
+  onSuccess?: () => void | boolean | Promise<void | boolean>;
+  testId: string;
+  testTitle: string;
+  versionKey?: string;
+  testMetadata?: {
+    timerMode?: 'strict' | 'informational' | 'none';
+    duration?: number;
+    gradeLevel?: number;
+    examType?: string;
+  };
+  contentRef?: HomeworkContentRef;
+  createHomeworkAssignment?: (input: CreateHomeworkInput & { contentRef?: HomeworkContentRef }) => Promise<string>;
+  preselectedTarget?: HomeworkTarget;
+  onTargetConfirmed?: (target: HomeworkTarget) => void;
+  skipTargetSelection?: boolean;
+  nextButtonLabel?: string;
+  initialSchedule?: {
+    availableFrom?: Date | null;
+    dueDate?: Date | null;
+  };
+  initialDraft?: {
+    availableFrom?: Date | null;
+    dueDate?: Date | null;
+    instructions?: string;
+    antiCheatConfig?: AntiCheatConfig;
+    thcsConfig?: CreateHomeworkInput['thcsConfig'];
+  };
+  onConfigureNext?: (input: CreateHomeworkInput & { contentRef?: HomeworkContentRef }) =>
+    boolean | void | Promise<boolean | void>;
+  onSubmitHomework?: (input: CreateHomeworkInput & { contentRef?: HomeworkContentRef }) => Promise<void>;
+  embedded?: boolean;
+  onValidityChange?: (valid: boolean, blockingReason?: string | null) => void;
 }
 
 type LateSubmissionPolicy = 'accept' | 'accept-late' | 'reject' | 'penalty';
 type FeedbackTimingOption = 'after-submission' | 'after-deadline' | 'manual';
 
-// ============================================================================
-// Component
-// ============================================================================
+function resolveInitialThcsAntiCheatPreset(config?: AntiCheatConfig): AntiCheatPreset {
+  if (!config) return 'none';
+  if (config.preset === 'none' || config.preset === 'standard' || config.preset === 'strict') {
+    return config.preset;
+  }
+  if (config.requireFullscreen) return 'strict';
+  if (
+    config.enableAutoSubmit ||
+    config.detectTabSwitch ||
+    config.detectCopyPaste ||
+    config.detectRightClick ||
+    config.enableStudentWarnings
+  ) {
+    return 'standard';
+  }
+  return 'none';
+}
 
 export function THCSHomeworkAssignDialog({
-    isOpen,
-    onClose,
-    onSuccess,
-    testId,
-    testTitle,
-    versionKey,
-    testMetadata,
-    contentRef,
-    createHomeworkAssignment,
-    preselectedTarget,
-    onTargetConfirmed,
-    skipTargetSelection = false,
-    nextButtonLabel = 'Assign Homework',
-    onConfigureNext,
-    onSubmitHomework,
-    embedded = false,
-    onValidityChange,
+  isOpen,
+  onClose,
+  onSuccess,
+  testId,
+  testTitle,
+  versionKey,
+  testMetadata,
+  contentRef,
+  createHomeworkAssignment,
+  preselectedTarget,
+  onTargetConfirmed,
+  skipTargetSelection = false,
+  nextButtonLabel = 'Assign Homework',
+  initialSchedule,
+  initialDraft,
+  onConfigureNext,
+  onSubmitHomework,
+  embedded = false,
+  onValidityChange,
 }: THCSHomeworkAssignDialogProps) {
-    const { user } = useAuth();
-    const { trackAction } = useFeatureTracking(FEATURE_IDS.homework);
+  const { user } = useAuth();
+  const { trackAction } = useFeatureTracking(FEATURE_IDS.homework);
 
-    // Form state
-    const [targetType, setTargetType] = useState<'class' | 'students'>('class');
-    const [classId, setClassId] = useState('');
-    const [className, setClassName] = useState('');
-    const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
-    const [timerModeOverride, setTimerModeOverride] = useState<'strict' | 'informational' | 'none' | ''>(
-        ''
-    );
-    const [availableFrom, setAvailableFrom] = useState<Date | null>(new Date());
-    const [dueDate, setDueDate] = useState<Date | null>(null);
-    const [latePolicy, setLatePolicy] = useState<LateSubmissionPolicy>('accept-late');
-    const [penaltyPercent, setPenaltyPercent] = useState<number>(10);
-    const [maxAttempts, setMaxAttempts] = useState<number>(1);
-    const [feedbackTiming, setFeedbackTiming] = useState<FeedbackTimingOption>('after-submission');
-    const [antiCheatPreset, setAntiCheatPreset] = useState<AntiCheatPreset>('none');
-    const [nullifyRemainingAttempts, setNullifyRemainingAttempts] = useState(false);
-    const [instructions, setInstructions] = useState('');
-    const [pinToVersion, setPinToVersion] = useState(true);
-    const [submitting, setSubmitting] = useState(false);
-    const [studentSearch, setStudentSearch] = useState('');
+  const classSelectId = useId();
+  const studentSearchId = useId();
+  const timerModeId = useId();
+  const penaltyId = useId();
+  const maxAttemptsId = useId();
+  const feedbackTimingId = useId();
+  const antiCheatId = useId();
+  const instructionsId = useId();
 
-    // Class & student search data
-    const [loadingClasses, setLoadingClasses] = useState(false);
-    const [classOptions, setClassOptions] = useState<{ value: string; label: string }[]>([]);
-    const [studentOptions, setStudentOptions] = useState<{ value: string; label: string }[]>([]);
+  const initialAvailableFrom = initialDraft?.availableFrom ?? initialSchedule?.availableFrom ?? null;
+  const initialDueDate = initialDraft?.dueDate ?? initialSchedule?.dueDate ?? null;
 
-    // Fetch teacher's classes and students on modal open
-    useEffect(() => {
-        if (!isOpen || !user?.uid) return;
-        let cancelled = false;
+  const [targetType, setTargetType] = useState<'class' | 'students'>(() =>
+    preselectedTarget?.type === 'students' ? 'students' : 'class',
+  );
+  const [classId, setClassId] = useState(() =>
+    preselectedTarget?.type === 'class' ? preselectedTarget.classId : '',
+  );
+  const [className, setClassName] = useState(() =>
+    preselectedTarget?.type === 'class' ? preselectedTarget.className || '' : '',
+  );
+  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>(() =>
+    preselectedTarget?.type === 'students' ? [...preselectedTarget.studentIds] : [],
+  );
+  const [timerModeOverride, setTimerModeOverride] = useState<'strict' | 'informational' | 'none' | ''>(
+    () => initialDraft?.thcsConfig?.timerModeOverride ?? '',
+  );
+  const [availableFrom, setAvailableFrom] = useState<Date | null>(
+    () => initialAvailableFrom ?? new Date(),
+  );
+  const [dueDate, setDueDate] = useState<Date | null>(() => initialDueDate);
+  const [latePolicy, setLatePolicy] = useState<LateSubmissionPolicy>(
+    () => initialDraft?.thcsConfig?.lateSubmissionPolicy ?? 'accept-late',
+  );
+  const [penaltyPercentText, setPenaltyPercentText] = useState(() =>
+    initialDraft?.thcsConfig?.penaltyPercent != null
+      ? String(initialDraft.thcsConfig.penaltyPercent)
+      : '10',
+  );
+  const [maxAttemptsText, setMaxAttemptsText] = useState(() =>
+    initialDraft?.thcsConfig?.maxAttempts != null
+      ? String(initialDraft.thcsConfig.maxAttempts)
+      : '1',
+  );
+  const [feedbackTiming, setFeedbackTiming] = useState<FeedbackTimingOption>(
+    () => initialDraft?.thcsConfig?.feedbackTiming ?? 'after-submission',
+  );
+  const [antiCheatPreset, setAntiCheatPreset] = useState<AntiCheatPreset>(() =>
+    resolveInitialThcsAntiCheatPreset(initialDraft?.antiCheatConfig),
+  );
+  const [nullifyRemainingAttempts, setNullifyRemainingAttempts] = useState(() =>
+    Boolean(initialDraft?.antiCheatConfig?.nullifyRemainingAttempts),
+  );
+  const [instructions, setInstructions] = useState(
+    () => initialDraft?.thcsConfig?.instructions ?? initialDraft?.instructions ?? '',
+  );
+  const [pinToVersion, setPinToVersion] = useState(
+    () => initialDraft?.thcsConfig?.pinToVersion ?? true,
+  );
+  const [submitting, setSubmitting] = useState(false);
+  const [studentSearch, setStudentSearch] = useState('');
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const submitInFlightRef = useRef(false);
 
-        const fetchData = async () => {
-            setLoadingClasses(true);
-            try {
-                const classes = await getClasses(user.uid);
-                if (cancelled) return;
+  const [loadingClasses, setLoadingClasses] = useState(false);
+  const [loadingStudents, setLoadingStudents] = useState(false);
+  const [studentsLoaded, setStudentsLoaded] = useState(false);
+  const [rawClasses, setRawClasses] = useState<Array<{ id: string; name: string }>>([]);
+  const [classOptions, setClassOptions] = useState<{ value: string; label: string }[]>([]);
+  const [studentOptions, setStudentOptions] = useState<{ value: string; label: string }[]>([]);
+  const materialIdentityRef = useRef(`${testId}:${versionKey ?? ''}`);
 
-                // Build class options
-                const cOpts = classes.map(c => ({
-                    value: c.id || c.classCode,
-                    label: `${c.name} (${c.studentCount} students)`,
-                }));
-                setClassOptions(cOpts);
+  // Fetch classes when standalone modal opens
+  useEffect(() => {
+    if (!isOpen || !user?.uid || skipTargetSelection) return;
+    let cancelled = false;
 
-                // Fetch full class data for student lists
-                const allStudents: { value: string; label: string }[] = [];
-                const seenUids = new Set<string>();
+    const fetchClasses = async () => {
+      setLoadingClasses(true);
+      try {
+        const classes = await getClasses(user.uid);
+        if (cancelled) return;
 
-                for (const cls of classes) {
-                    const fullClass = await getClass(cls.id || cls.classCode);
-                    if (cancelled) return;
-                    if (!fullClass?.students) continue;
-
-                    for (const [key, student] of Object.entries(fullClass.students)) {
-                        const uid = (student as any).uid || key;
-                        if (seenUids.has(uid)) continue;
-                        seenUids.add(uid);
-                        const name = (student as any).name || (student as any).email || uid;
-                        allStudents.push({
-                            value: uid,
-                            label: `${name} — ${cls.name}`,
-                        });
-                    }
-                }
-
-                setStudentOptions(allStudents);
-            } catch (err) {
-                console.error('[THCSHomework] Failed to fetch classes:', err);
-            } finally {
-                if (!cancelled) setLoadingClasses(false);
-            }
-        };
-
-        fetchData();
-        return () => { cancelled = true; };
-    }, [isOpen, user?.uid]);
-
-    useEffect(() => {
-        if (!isOpen || !preselectedTarget) return;
-
-        if (preselectedTarget.type === 'class') {
-            setTargetType('class');
-            setClassId(preselectedTarget.classId);
-            setClassName(preselectedTarget.className || '');
-            setSelectedStudentIds([]);
-            return;
-        }
-
-        if (preselectedTarget.type !== 'students') return;
-
-        setTargetType('students');
-        setSelectedStudentIds([...preselectedTarget.studentIds]);
-        setClassId('');
-        setClassName('');
-    }, [isOpen, preselectedTarget]);
-
-    // Derived
-
-    const resetForm = useCallback(() => {
-        setTargetType('class');
-        setClassId('');
-        setClassName('');
-        setSelectedStudentIds([]);
-        setTimerModeOverride('');
-        setAvailableFrom(new Date());
-        setDueDate(null);
-        setLatePolicy('accept-late');
-        setPenaltyPercent(10);
-        setMaxAttempts(1);
-        setFeedbackTiming('after-submission');
-        setAntiCheatPreset('none');
-        setNullifyRemainingAttempts(false);
-        setInstructions('');
-        setPinToVersion(true);
-        setStudentSearch('');
-    }, []);
-
-    const filteredStudentOptions = useMemo(() => {
-        if (!studentSearch.trim()) {
-            return studentOptions;
-        }
-
-        const query = studentSearch.toLowerCase();
-        return studentOptions.filter((option) => option.label.toLowerCase().includes(query));
-    }, [studentOptions, studentSearch]);
-
-    // Validation
-    const getValidationErrors = (): string[] => {
-        const errors: string[] = [];
-        if (!dueDate) errors.push('Due date is required.');
-        if (availableFrom && dueDate && dueDate <= availableFrom) {
-            errors.push('Due date must be after the available date.');
-        }
-        if (targetType === 'class' && !classId.trim()) {
-            errors.push('Please select a class.');
-        }
-        if (targetType === 'students' && selectedStudentIds.length === 0) {
-            errors.push('Please select at least one student.');
-        }
-        if (maxAttempts < 1 || maxAttempts > 5) {
-            errors.push('Max attempts must be between 1 and 5.');
-        }
-        if (latePolicy === 'penalty' && (penaltyPercent < 1 || penaltyPercent > 100)) {
-            errors.push('Penalty percentage must be between 1 and 100.');
-        }
-        return errors;
-    };
-
-    const getSelectedTarget = (): HomeworkTarget | null => {
-        if (targetType === 'class' && classId.trim()) {
-            return {
-                type: 'class',
-                classId: classId.trim(),
-                ...(className.trim() ? { className: className.trim() } : {}),
-            };
-        }
-
-        if (targetType === 'students' && selectedStudentIds.length > 0) {
-            const preselectedStudentNames = preselectedTarget?.type === 'students'
-                ? preselectedTarget.studentNames || []
-                : [];
-            const studentNames = selectedStudentIds.map((id, index) => {
-                const option = studentOptions.find(o => o.value === id);
-                return option ? option.label.split(' — ')[0] || id : preselectedStudentNames[index] || id;
-            });
-            return { type: 'students', studentIds: selectedStudentIds, studentNames };
-        }
-
-        return null;
-    };
-
-    const configValid = getValidationErrors().length === 0;
-    useEffect(() => {
-        onValidityChange?.(configValid);
-    }, [configValid, onValidityChange]);
-
-    const handleSubmit = async () => {
-        const errors = getValidationErrors();
-        if (errors.length > 0) {
-            toast.error(errors.join(' '));
-            return;
-        }
-
-        if (!user?.uid || !dueDate) return;
-
-        setSubmitting(true);
-        try {
-            // Build target
-            let target: HomeworkTarget;
-            const selectedTarget = getSelectedTarget();
-            if (!selectedTarget) return;
-            target = selectedTarget;
-
-            const homeworkInput: CreateHomeworkInput = {
-                materialId: testId,
-                materialTitle: testTitle,
-                materialType: 'thcs-test',
-                materialSkill: 'reading', // THCS tests are multi-skill but we default to 'reading'
-                teacherId: user.uid,
-                target,
-                config: {
-                    timerMinutes: testMetadata?.duration || 45,
-                    maxAttempts: maxAttempts,
-                    feedbackTiming: feedbackTiming === 'after-submission' ? 'after_completion' : feedbackTiming === 'after-deadline' ? 'after_deadline' : 'never',
-                    lateSubmissionAllowed: latePolicy !== 'reject',
-                },
-                availableFrom: availableFrom || undefined,
-                dueDate: dueDate,
-                instructions: instructions || '',
-                title: testTitle,
-                antiCheatConfig: antiCheatPreset === 'none'
-                    ? undefined
-                    : {
-                        ...resolvePreset(antiCheatPreset),
-                        ...getContextDefaults('homework'),
-                        nullifyRemainingAttempts,
-                    },
-                thcsConfig: {
-                    ...(timerModeOverride ? { timerModeOverride } : {}),
-                    lateSubmissionPolicy: latePolicy,
-                    ...(latePolicy === 'penalty' ? { penaltyPercent } : {}),
-                    maxAttempts,
-                    feedbackTiming,
-                    ...(instructions ? { instructions } : {}),
-                    ...(versionKey ? { versionKey } : {}),
-                    pinToVersion,
-                },
-            };
-
-            const assignmentInput = { ...homeworkInput, contentRef };
-            if (onTargetConfirmed && !preselectedTarget) {
-                onTargetConfirmed(target);
-            }
-
-            if (onConfigureNext) {
-                const handled = await onConfigureNext(assignmentInput);
-                if (handled) {
-                    return;
-                }
-            }
-
-            if (onSubmitHomework) {
-                await onSubmitHomework(assignmentInput);
-            } else {
-                let homeworkId: string;
-                if (createHomeworkAssignment) {
-                    homeworkId = await createHomeworkAssignment(assignmentInput);
-                } else {
-                    homeworkId = await createHomework(homeworkInput);
-                }
-
-                trackAction('assignHomework', { homeworkId, materialType: 'thcs-test' });
-                void notifyCommittedEvent({ eventKind: 'thcs-homework-assigned', homeworkId })
-                    .catch(err => console.warn('[THCSHomework] Notification failed:', err));
-                toast.success('Homework assigned.');
-            }
-
-            const shouldClose = (await onSuccess?.()) !== false;
-            if (shouldClose) {
-                resetForm();
-                onClose();
-            }
-        } catch (error) {
-            console.error('[THCSHomework] Error creating homework:', error);
-            toast.error('Failed to assign homework. Please try again.');
-        } finally {
-            setSubmitting(false);
-        }
-    };
-
-    const timerModeLabel = (mode: string) => {
-        switch (mode) {
-            case 'strict': return 'Strict (auto-submit at 0:00)';
-            case 'informational': return 'Informational (timer shown, no auto-submit)';
-            case 'none': return 'No timer';
-            default: return mode;
-        }
-    };
-
-
-    const toggleStudentSelection = (studentId: string) => {
-        setSelectedStudentIds((current) =>
-            current.includes(studentId)
-                ? current.filter((id) => id !== studentId)
-                : [...current, studentId]
+        const normalized = classes.map((c) => ({
+          id: c.id || c.classCode,
+          name: c.name,
+          studentCount: c.studentCount ?? 0,
+        }));
+        setRawClasses(normalized.map((c) => ({ id: c.id, name: c.name })));
+        setClassOptions(
+          normalized.map((c) => ({
+            value: c.id,
+            label: `${c.name} (${c.studentCount} students)`,
+          })),
         );
+      } catch (err) {
+        console.error('[THCSHomework] Failed to fetch classes:', err);
+      } finally {
+        if (!cancelled) setLoadingClasses(false);
+      }
     };
 
-    const handleRequestClose = () => {
-        if (submitting) {
-            return;
+    void fetchClasses();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, skipTargetSelection, user?.uid]);
+
+  // Lazy + parallel student fetch only when Individual Students tab is selected
+  useEffect(() => {
+    if (!isOpen || skipTargetSelection || targetType !== 'students' || studentsLoaded || rawClasses.length === 0) {
+      return;
+    }
+    let cancelled = false;
+
+    const fetchStudents = async () => {
+      setLoadingStudents(true);
+      try {
+        const fullClasses = await Promise.all(
+          rawClasses.map(async (cls) => ({ cls, full: await getClass(cls.id) })),
+        );
+        if (cancelled) return;
+
+        const allStudents: { value: string; label: string }[] = [];
+        const seenUids = new Set<string>();
+
+        for (const { cls, full } of fullClasses) {
+          if (!full?.students) continue;
+          for (const [key, student] of Object.entries(full.students)) {
+            const uid = (student as any).uid || key;
+            if (seenUids.has(uid)) continue;
+            seenUids.add(uid);
+            const name = (student as any).name || (student as any).email || uid;
+            allStudents.push({ value: uid, label: `${name} — ${cls.name}` });
+          }
         }
 
+        setStudentOptions(allStudents);
+        setStudentsLoaded(true);
+      } catch (err) {
+        console.error('[THCSHomework] Failed to fetch students:', err);
+      } finally {
+        if (!cancelled) setLoadingStudents(false);
+      }
+    };
+
+    void fetchStudents();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, rawClasses, skipTargetSelection, studentsLoaded, targetType]);
+
+  useEffect(() => {
+    if (!isOpen || !preselectedTarget) return;
+
+    if (preselectedTarget.type === 'class') {
+      setTargetType('class');
+      setClassId(preselectedTarget.classId);
+      setClassName(preselectedTarget.className || '');
+      setSelectedStudentIds([]);
+      return;
+    }
+
+    if (preselectedTarget.type !== 'students') return;
+
+    setTargetType('students');
+    setSelectedStudentIds([...preselectedTarget.studentIds]);
+    setClassId('');
+    setClassName('');
+  }, [isOpen, preselectedTarget]);
+
+  const resetForm = useCallback(() => {
+    if (preselectedTarget?.type === 'class') {
+      setTargetType('class');
+      setClassId(preselectedTarget.classId);
+      setClassName(preselectedTarget.className || '');
+      setSelectedStudentIds([]);
+    } else if (preselectedTarget?.type === 'students') {
+      setTargetType('students');
+      setSelectedStudentIds([...preselectedTarget.studentIds]);
+      setClassId('');
+      setClassName('');
+    } else {
+      setTargetType('class');
+      setClassId('');
+      setClassName('');
+      setSelectedStudentIds([]);
+    }
+    setTimerModeOverride(initialDraft?.thcsConfig?.timerModeOverride ?? '');
+    setAvailableFrom(initialAvailableFrom ?? new Date());
+    setDueDate(initialDueDate);
+    setLatePolicy(initialDraft?.thcsConfig?.lateSubmissionPolicy ?? 'accept-late');
+    setPenaltyPercentText(
+      initialDraft?.thcsConfig?.penaltyPercent != null
+        ? String(initialDraft.thcsConfig.penaltyPercent)
+        : '10',
+    );
+    setMaxAttemptsText(
+      initialDraft?.thcsConfig?.maxAttempts != null
+        ? String(initialDraft.thcsConfig.maxAttempts)
+        : '1',
+    );
+    setFeedbackTiming(initialDraft?.thcsConfig?.feedbackTiming ?? 'after-submission');
+    setAntiCheatPreset(resolveInitialThcsAntiCheatPreset(initialDraft?.antiCheatConfig));
+    setNullifyRemainingAttempts(Boolean(initialDraft?.antiCheatConfig?.nullifyRemainingAttempts));
+    setInstructions(initialDraft?.thcsConfig?.instructions ?? initialDraft?.instructions ?? '');
+    setPinToVersion(initialDraft?.thcsConfig?.pinToVersion ?? true);
+    setStudentSearch('');
+    setStudentsLoaded(false);
+    setValidationError(null);
+  }, [initialAvailableFrom, initialDraft, initialDueDate, preselectedTarget]);
+
+  // Embedded instances remain mounted while the parent moves between Config
+  // and Review. Reset only when the material identity changes.
+  useEffect(() => {
+    const identity = `${testId}:${versionKey ?? ''}`;
+    if (materialIdentityRef.current === identity) return;
+    materialIdentityRef.current = identity;
+    resetForm();
+  }, [resetForm, testId, versionKey]);
+
+  const filteredStudentOptions = useMemo(() => {
+    if (!studentSearch.trim()) return studentOptions;
+    const query = studentSearch.toLowerCase();
+    return studentOptions.filter((option) => option.label.toLowerCase().includes(query));
+  }, [studentOptions, studentSearch]);
+
+  const parsedMaxAttempts = parsePositiveIntegerDraft(maxAttemptsText, {
+    label: 'Max attempts',
+    min: 1,
+    max: 5,
+  });
+  const parsedPenaltyPercent = parsePositiveIntegerDraft(penaltyPercentText, {
+    label: 'Penalty percentage',
+    min: 1,
+    max: 100,
+  });
+  const timerDurationValidation = testMetadata?.duration === undefined
+    ? { value: 45, error: null as string | null }
+    : parsePositiveIntegerDraft(testMetadata.duration, { label: 'Timer duration' });
+
+  const scheduleValidation = validateHomeworkSchedule({
+    availableFrom,
+    dueDate,
+    requireFutureDueDate: true,
+  });
+
+  const getValidationErrors = (): string[] => {
+    const errors: string[] = [];
+    errors.push(...scheduleValidation.errors);
+    if (targetType === 'class' && !classId.trim()) {
+      errors.push('Please select a class.');
+    }
+    if (targetType === 'students' && selectedStudentIds.length === 0) {
+      errors.push('Please select at least one student.');
+    }
+    if (parsedMaxAttempts.error) errors.push(parsedMaxAttempts.error);
+    if ((timerModeOverride || testMetadata?.timerMode || 'strict') !== 'none' && timerDurationValidation.error) {
+      errors.push(timerDurationValidation.error);
+    }
+    if (latePolicy === 'penalty' && parsedPenaltyPercent.error) errors.push(parsedPenaltyPercent.error);
+    return errors;
+  };
+
+  // Only show a live red banner for actual invalid entered schedule values (never untouched empty Due Date).
+  // Numeric fields display their own inline field-level alerts right beneath their inputs.
+  const inlineScheduleError = scheduleValidation.activeErrors[0] ?? null;
+
+  const getSelectedTarget = (): HomeworkTarget | null => {
+    if (targetType === 'class' && classId.trim()) {
+      return {
+        type: 'class',
+        classId: classId.trim(),
+        ...(className.trim() ? { className: className.trim() } : {}),
+      };
+    }
+
+    if (targetType === 'students' && selectedStudentIds.length > 0) {
+      const preselectedStudentNames =
+        preselectedTarget?.type === 'students' ? preselectedTarget.studentNames || [] : [];
+      const studentNames = selectedStudentIds.map((id, index) => {
+        const option = studentOptions.find((o) => o.value === id);
+        return option ? option.label.split(' — ')[0] || id : preselectedStudentNames[index] || id;
+      });
+      return { type: 'students', studentIds: selectedStudentIds, studentNames };
+    }
+
+    return null;
+  };
+
+  const validationErrors = getValidationErrors();
+  const configValid = validationErrors.length === 0;
+  const firstBlockingReason = validationErrors[0] ?? null;
+  const scheduleMinDate = scheduleValidation.minDate;
+  useEffect(() => {
+    onValidityChange?.(configValid, firstBlockingReason);
+  }, [configValid, firstBlockingReason, onValidityChange]);
+
+  const handleSubmit = async () => {
+    if (submitInFlightRef.current) return;
+    submitInFlightRef.current = true;
+    const errors = getValidationErrors();
+    if (errors.length > 0) {
+      const message = errors.join(' ');
+      setValidationError(message);
+      toast.error(message);
+      submitInFlightRef.current = false;
+      return;
+    }
+
+    if (!user?.uid || !dueDate || parsedMaxAttempts.value === null) {
+      submitInFlightRef.current = false;
+      return;
+    }
+
+    setValidationError(null);
+    setSubmitting(true);
+    try {
+      const selectedTarget = getSelectedTarget();
+      if (!selectedTarget) return;
+
+      const effectiveTimerMode = timerModeOverride || testMetadata?.timerMode || 'strict';
+      const resolvedTimerMinutes =
+        effectiveTimerMode === 'none' ? null : timerDurationValidation.value;
+
+      const homeworkInput: CreateHomeworkInput = {
+        materialId: testId,
+        materialTitle: testTitle,
+        materialType: 'thcs-test',
+        materialSkill: 'reading',
+        teacherId: user.uid,
+        target: selectedTarget,
+        config: {
+          timerMinutes: resolvedTimerMinutes,
+          maxAttempts: parsedMaxAttempts.value,
+          feedbackTiming:
+            feedbackTiming === 'after-submission'
+              ? 'after_completion'
+              : feedbackTiming === 'after-deadline'
+                ? 'after_deadline'
+                : 'never',
+          lateSubmissionAllowed: latePolicy !== 'reject',
+        },
+        availableFrom: availableFrom || undefined,
+        dueDate,
+        instructions: instructions || '',
+        title: testTitle,
+        antiCheatConfig:
+          antiCheatPreset === 'none'
+            ? undefined
+            : {
+                ...resolvePreset(antiCheatPreset),
+                ...getContextDefaults('homework'),
+                nullifyRemainingAttempts,
+              },
+        thcsConfig: {
+          ...(timerModeOverride ? { timerModeOverride } : {}),
+          lateSubmissionPolicy: latePolicy,
+          ...(latePolicy === 'penalty' && parsedPenaltyPercent.value !== null
+            ? { penaltyPercent: parsedPenaltyPercent.value }
+            : {}),
+          maxAttempts: parsedMaxAttempts.value,
+          feedbackTiming,
+          ...(instructions ? { instructions } : {}),
+          ...(versionKey ? { versionKey } : {}),
+          pinToVersion,
+        },
+      };
+
+      const assignmentInput = { ...homeworkInput, contentRef };
+      if (onTargetConfirmed && !preselectedTarget) {
+        onTargetConfirmed(selectedTarget);
+      }
+
+      if (onConfigureNext) {
+        const handled = await onConfigureNext(assignmentInput);
+        if (handled) {
+          return;
+        }
+      }
+
+      if (onSubmitHomework) {
+        await onSubmitHomework(assignmentInput);
+      } else {
+        const homeworkId = createHomeworkAssignment
+          ? await createHomeworkAssignment(assignmentInput)
+          : await createHomework(homeworkInput);
+
+        trackAction('assignHomework', { homeworkId, materialType: 'thcs-test' });
+        void notifyCommittedEvent({ eventKind: 'thcs-homework-assigned', homeworkId }).catch((err) =>
+          console.warn('[THCSHomework] Notification failed:', err),
+        );
+        toast.success('Homework assigned.');
+      }
+
+      const shouldClose = (await onSuccess?.()) !== false;
+      if (shouldClose) {
         resetForm();
         onClose();
-    };
-
-    useEffect(() => {
-        if (!isOpen) {
-            return;
-        }
-
-        const handleEscape = (event: KeyboardEvent) => {
-            if (event.key === 'Escape' && !submitting) {
-                handleRequestClose();
-            }
-        };
-
-        window.addEventListener('keydown', handleEscape);
-        return () => window.removeEventListener('keydown', handleEscape);
-    }, [isOpen, submitting]);
-
-    if (!isOpen) {
-        return null;
+      }
+    } catch (error) {
+      console.error('[THCSHomework] Error creating homework:', error);
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : 'Failed to assign homework. Please try again.';
+      setValidationError(message);
+      toast.error(message);
+    } finally {
+      setSubmitting(false);
+      submitInFlightRef.current = false;
     }
+  };
 
-    const formContent = (
-                <div
-                    style={{
-                        padding: '1.5rem',
-                        overflowY: 'auto',
-                        display: 'grid',
-                        gap: '1.25rem',
-                    }}
-                >
-                    {/* Test info (read-only) */}
-                    <div
-                        style={{
-                            padding: '0.95rem 1rem',
-                            background: 'rgba(139, 92, 246, 0.08)',
-                            borderRadius: '1rem',
-                            border: '1px solid rgba(139, 92, 246, 0.18)',
-                        }}
-                    >
-                        <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', marginBottom: '0.55rem' }}>
-                            <span
-                                style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    padding: '0.26rem 0.65rem',
-                                    borderRadius: '999px',
-                                    fontSize: '0.74rem',
-                                    fontWeight: 700,
-                                    background: 'rgba(124,58,237,0.12)',
-                                    color: '#7c3aed',
-                                }}
-                            >
-                                THCS-THPT
-                            </span>
-                            {testMetadata?.gradeLevel ? (
-                                <span
-                                    style={{
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        padding: '0.26rem 0.65rem',
-                                        borderRadius: '999px',
-                                        fontSize: '0.74rem',
-                                        fontWeight: 700,
-                                        background: 'rgba(59,130,246,0.12)',
-                                        color: '#2563eb',
-                                    }}
-                                >
-                                    Grade {testMetadata.gradeLevel}
-                                </span>
-                            ) : null}
-                            {testMetadata?.duration ? (
-                                <span
-                                    style={{
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        padding: '0.26rem 0.65rem',
-                                        borderRadius: '999px',
-                                        fontSize: '0.74rem',
-                                        fontWeight: 700,
-                                        background: 'rgba(16,185,129,0.12)',
-                                        color: '#059669',
-                                    }}
-                                >
-                                    {testMetadata.duration} min
-                                </span>
-                            ) : null}
-                        </div>
-                        <div style={{ fontSize: '1.03rem', fontWeight: 700, color: '#0f172a' }}>{testTitle}</div>
-                        <div style={{ marginTop: '0.25rem', fontSize: '0.84rem', color: '#64748b' }}>
-                            Default timer: {timerModeLabel(testMetadata?.timerMode || 'strict')}
-                        </div>
-                    </div>
-
-
-                    <div
-                        style={{
-                            fontSize: '0.83rem',
-                            fontWeight: 800,
-                            color: '#475569',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.05em',
-                        }}
-                    >
-                        {skipTargetSelection ? 'Target Students (shared)' : 'Target Students'}
-                    </div>
-
-                    {/* Target selection */}
-                    {!skipTargetSelection && <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                        <button
-                            type="button"
-                            onClick={() => setTargetType('class')}
-                            style={{
-                                padding: '0.65rem 0.95rem',
-                                borderRadius: '0.9rem',
-                                border: targetType === 'class' ? '1px solid rgba(79,70,229,0.35)' : '1px solid rgba(203,213,225,0.95)',
-                                background: targetType === 'class' ? 'rgba(99,102,241,0.12)' : 'rgba(255,255,255,0.85)',
-                                color: targetType === 'class' ? '#4338ca' : '#475569',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                            }}
-                        >
-                            Class
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setTargetType('students')}
-                            style={{
-                                padding: '0.65rem 0.95rem',
-                                borderRadius: '0.9rem',
-                                border: targetType === 'students' ? '1px solid rgba(79,70,229,0.35)' : '1px solid rgba(203,213,225,0.95)',
-                                background: targetType === 'students' ? 'rgba(99,102,241,0.12)' : 'rgba(255,255,255,0.85)',
-                                color: targetType === 'students' ? '#4338ca' : '#475569',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                            }}
-                        >
-                            Individual Students
-                        </button>
-                    </div>}
-
-                    {skipTargetSelection ? (
-                        <div style={{
-                            padding: '0.85rem 1rem',
-                            borderRadius: '0.9rem',
-                            border: '1px solid rgba(99,102,241,0.2)',
-                            background: 'rgba(99,102,241,0.08)',
-                            color: '#3730a3',
-                            fontWeight: 700,
-                        }}>
-                            {targetType === 'class'
-                                ? `Shared class: ${className || classId}`
-                                : `Shared students: ${selectedStudentIds.length}`}
-                        </div>
-                    ) : targetType === 'class' ? (
-                        <div style={{ display: 'grid', gap: '0.4rem' }}>
-                            <label style={{ fontSize: '0.9rem', fontWeight: 700, color: '#1e293b' }}>
-                                Select Class
-                            </label>
-                            <select
-                                value={classId}
-                                onChange={(event) => {
-                                    const value = event.target.value;
-                                    setClassId(value);
-                                    const selected = classOptions.find((option) => option.value === value);
-                                    setClassName(selected?.label?.split(' (')[0] || '');
-                                }}
-                                disabled={loadingClasses}
-                                style={{
-                                    width: '100%',
-                                    minHeight: '44px',
-                                    borderRadius: '0.9rem',
-                                    border: '1px solid rgba(203,213,225,0.95)',
-                                    padding: '0.75rem 0.9rem',
-                                    background: '#fff',
-                                    color: '#1e293b',
-                                }}
-                            >
-                                <option value="">
-                                    {loadingClasses ? 'Loading classes...' : 'Select a class'}
-                                </option>
-                                {classOptions.map((option) => (
-                                    <option key={option.value} value={option.value}>
-                                        {option.label}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-                    ) : (
-                        <div style={{ display: 'grid', gap: '0.85rem' }}>
-                            <Input
-                                label="Search Students"
-                                placeholder={loadingClasses ? 'Loading students...' : 'Search by name or class...'}
-                                value={studentSearch}
-                                onChange={(event) => setStudentSearch(event.target.value)}
-                                fullWidth
-                                disabled={loadingClasses}
-                            />
-                            <div
-                                style={{
-                                    borderRadius: '1rem',
-                                    border: '1px solid rgba(203,213,225,0.9)',
-                                    background: 'rgba(255,255,255,0.92)',
-                                    maxHeight: '240px',
-                                    overflowY: 'auto',
-                                    padding: '0.35rem',
-                                }}
-                            >
-                                {filteredStudentOptions.length > 0 ? (
-                                    filteredStudentOptions.map((option) => {
-                                        const checked = selectedStudentIds.includes(option.value);
-                                        return (
-                                            <label
-                                                key={option.value}
-                                                style={{
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    gap: '0.75rem',
-                                                    padding: '0.7rem 0.8rem',
-                                                    borderRadius: '0.85rem',
-                                                    cursor: 'pointer',
-                                                    background: checked ? 'rgba(99,102,241,0.08)' : 'transparent',
-                                                }}
-                                            >
-                                                <input
-                                                    type="checkbox"
-                                                    checked={checked}
-                                                    onChange={() => toggleStudentSelection(option.value)}
-                                                />
-                                                <span style={{ color: '#1e293b', fontSize: '0.92rem' }}>{option.label}</span>
-                                            </label>
-                                        );
-                                    })
-                                ) : (
-                                    <div style={{ padding: '1rem', textAlign: 'center', color: '#64748b' }}>
-                                        {loadingClasses ? 'Loading students...' : 'No students found'}
-                                    </div>
-                                )}
-                            </div>
-                            <div style={{ fontSize: '0.84rem', color: '#64748b' }}>
-                                Selected students: {selectedStudentIds.length}
-                            </div>
-                        </div>
-                    )}
-
-                    <div
-                        style={{
-                            fontSize: '0.83rem',
-                            fontWeight: 800,
-                            color: '#475569',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.05em',
-                        }}
-                    >
-                        Schedule
-                    </div>
-
-                    {/* Schedule — custom visual calendar picker */}
-                    <div
-                        style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-                            gap: '1rem',
-                        }}
-                    >
-                        <DateTimeCalendar
-                            label="Available From"
-                            value={availableFrom}
-                            onChange={setAvailableFrom}
-                        />
-                        <DateTimeCalendar
-                            label="Due Date"
-                            value={dueDate}
-                            onChange={setDueDate}
-                            required
-                            minDate={availableFrom || undefined}
-                        />
-                    </div>
-
-                    <div
-                        style={{
-                            fontSize: '0.83rem',
-                            fontWeight: 800,
-                            color: '#475569',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.05em',
-                        }}
-                    >
-                        Settings
-                    </div>
-
-                    {/* Timer Mode Override */}
-                    <div style={{ display: 'grid', gap: '0.4rem' }}>
-                        <label style={{ fontSize: '0.9rem', fontWeight: 700, color: '#1e293b' }}>
-                            Timer Mode
-                        </label>
-                        <select
-                            value={timerModeOverride}
-                            onChange={(event) => setTimerModeOverride(event.target.value as 'strict' | 'informational' | 'none' | '')}
-                            style={{
-                                width: '100%',
-                                minHeight: '44px',
-                                borderRadius: '0.9rem',
-                                border: '1px solid rgba(203,213,225,0.95)',
-                                padding: '0.75rem 0.9rem',
-                                background: '#fff',
-                                color: '#1e293b',
-                            }}
-                        >
-                            <option value="">{`Use test default (${testMetadata?.timerMode || 'strict'})`}</option>
-                            <option value="strict">⏱️ Strict — auto-submit at 0:00</option>
-                            <option value="informational">🕐 Informational — timer shown, student decides</option>
-                            <option value="none">🚫 No timer</option>
-                        </select>
-                        <div style={{ fontSize: '0.82rem', color: '#64748b' }}>
-                            Test default: {timerModeLabel(testMetadata?.timerMode || 'strict')}
-                        </div>
-                    </div>
-
-                    {/* Late Submission Policy */}
-                    <div style={{ display: 'grid', gap: '0.65rem' }}>
-                        <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#1e293b' }}>
-                            Late Submission Policy
-                        </div>
-                        <div style={{ fontSize: '0.82rem', color: '#64748b' }}>
-                            What happens when a student submits after the deadline.
-                        </div>
-                        {([
-                            ['accept', 'Accept — no penalty, no "Late" badge'],
-                            ['accept-late', 'Accept — marked as "Late" (badge shown to teacher)'],
-                            ['reject', 'Reject — block submission after deadline'],
-                            ['penalty', 'Penalty — accept but deduct from score'],
-                        ] as Array<[LateSubmissionPolicy, string]>).map(([value, label]) => (
-                            <label
-                                key={value}
-                                style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '0.7rem',
-                                    padding: '0.72rem 0.85rem',
-                                    borderRadius: '0.9rem',
-                                    border: latePolicy === value ? '1px solid rgba(79,70,229,0.28)' : '1px solid rgba(226,232,240,0.95)',
-                                    background: latePolicy === value ? 'rgba(99,102,241,0.08)' : 'rgba(255,255,255,0.92)',
-                                    cursor: 'pointer',
-                                }}
-                            >
-                                <input
-                                    type="radio"
-                                    name="latePolicy"
-                                    value={value}
-                                    checked={latePolicy === value}
-                                    onChange={() => setLatePolicy(value)}
-                                />
-                                <span style={{ color: '#1e293b', fontSize: '0.92rem' }}>{label}</span>
-                            </label>
-                        ))}
-                    </div>
-
-                    {latePolicy === 'penalty' ? (
-                        <Input
-                            type="number"
-                            label="Penalty Percentage"
-                            helperText="Deducted from final score (for example: 10% turns 8.0 into 7.2)."
-                            value={penaltyPercent}
-                            onChange={(event) => setPenaltyPercent(Number(event.target.value) || 10)}
-                            min={1}
-                            max={100}
-                            fullWidth
-                        />
-                    ) : null}
-
-                    <div
-                        style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                            gap: '1rem',
-                        }}
-                    >
-                        <Input
-                            type="number"
-                            label="Max Attempts"
-                            helperText="How many times a student can submit (1-5)."
-                            value={maxAttempts}
-                            onChange={(event) => setMaxAttempts(Number(event.target.value) || 1)}
-                            min={1}
-                            max={5}
-                            fullWidth
-                        />
-                        <div style={{ display: 'grid', gap: '0.4rem' }}>
-                            <label style={{ fontSize: '0.9rem', fontWeight: 700, color: '#1e293b' }}>
-                                Feedback Timing
-                            </label>
-                            <select
-                                value={feedbackTiming}
-                                onChange={(event) => setFeedbackTiming(event.target.value as FeedbackTimingOption)}
-                                style={{
-                                    width: '100%',
-                                    minHeight: '44px',
-                                    borderRadius: '0.9rem',
-                                    border: '1px solid rgba(203,213,225,0.95)',
-                                    padding: '0.75rem 0.9rem',
-                                    background: '#fff',
-                                    color: '#1e293b',
-                                }}
-                            >
-                                <option value="after-submission">📊 After submission (immediate)</option>
-                                <option value="after-deadline">📅 After deadline</option>
-                                <option value="manual">👨‍🏫 Manual release by teacher</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div style={{ display: 'grid', gap: '0.65rem' }}>
-                        <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#1e293b' }}>
-                            Anti-Cheat Preset
-                        </div>
-                        <select
-                            value={antiCheatPreset}
-                            onChange={(event) => setAntiCheatPreset(event.target.value as AntiCheatPreset)}
-                            style={{
-                                width: '100%',
-                                minHeight: '44px',
-                                borderRadius: '0.9rem',
-                                border: '1px solid rgba(203,213,225,0.95)',
-                                padding: '0.75rem 0.9rem',
-                                background: '#fff',
-                                color: '#1e293b',
-                            }}
-                        >
-                            <option value="none">None</option>
-                            <option value="standard">Standard</option>
-                            <option value="strict">Strict</option>
-                        </select>
-                        <div style={{ fontSize: '0.82rem', color: '#64748b' }}>
-                            Standard enables monitoring and event logging. Strict also requires fullscreen and lowers the auto-submit threshold.
-                        </div>
-                        {antiCheatPreset !== 'none' ? (
-                            <label
-                                style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '0.65rem',
-                                    color: '#475569',
-                                    fontSize: '0.88rem',
-                                }}
-                            >
-                                <input
-                                    type="checkbox"
-                                    checked={nullifyRemainingAttempts}
-                                    onChange={(event) => setNullifyRemainingAttempts(event.currentTarget.checked)}
-                                />
-                                Nullify remaining attempts if the anti-cheat auto-submit path is triggered.
-                            </label>
-                        ) : null}
-                    </div>
-
-                    {/* Instructions */}
-                    <Textarea
-                        label="Instructions for Students (optional)"
-                        placeholder="Special instructions or notes for this assignment..."
-                        value={instructions}
-                        onChange={(event) => setInstructions(event.currentTarget.value)}
-                        rows={4}
-                        fullWidth
-                    />
-
-                    {/* Version Pinning */}
-                    <label
-                        style={{
-                            display: 'flex',
-                            gap: '0.8rem',
-                            alignItems: 'flex-start',
-                            padding: '0.95rem 1rem',
-                            borderRadius: '1rem',
-                            border: '1px solid rgba(226,232,240,0.95)',
-                            background: 'rgba(255,255,255,0.94)',
-                            cursor: 'pointer',
-                        }}
-                    >
-                        <input
-                            type="checkbox"
-                            checked={pinToVersion}
-                            onChange={(event) => setPinToVersion(event.currentTarget.checked)}
-                            style={{ marginTop: '0.2rem' }}
-                        />
-                        <div>
-                            <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#1e293b' }}>
-                                Pin to current version
-                            </div>
-                            <div style={{ marginTop: '0.2rem', fontSize: '0.84rem', color: '#64748b' }}>
-                                {versionKey
-                                    ? `Students will see version: ${versionKey}`
-                                    : 'Students will always see the latest version'}
-                            </div>
-                        </div>
-                    </label>
-
-                    {!embedded && <div
-                        style={{
-                            display: 'flex',
-                            justifyContent: 'flex-end',
-                            gap: '0.75rem',
-                            flexWrap: 'wrap',
-                            paddingTop: '0.5rem',
-                            borderTop: '1px solid rgba(226,232,240,0.9)',
-                        }}
-                    >
-                        <Button
-                            variant="outline"
-                            onClick={handleRequestClose}
-                            disabled={submitting}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            variant="primary"
-                            onClick={handleSubmit}
-                            disabled={submitting}
-                            style={{
-                                background: submitting
-                                    ? '#9ca3af'
-                                    : 'linear-gradient(135deg, #7c3aed 0%, #6366f1 100%)',
-                                minWidth: '170px',
-                            }}
-                        >
-                            {submitting ? 'Assigning...' : nextButtonLabel}
-                        </Button>
-                    </div>}
-                </div>
+  const toggleStudentSelection = (studentId: string) => {
+    setSelectedStudentIds((current) =>
+      current.includes(studentId)
+        ? current.filter((id) => id !== studentId)
+        : [...current, studentId],
     );
+  };
 
-    const dialog = (
-        <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Assign THCS Homework"
-            onClick={(event) => {
-                if (event.target === event.currentTarget) {
-                    handleRequestClose();
-                }
-            }}
-            style={{
-                position: 'fixed',
-                inset: 0,
-                zIndex: 2200,
-                background: 'rgba(15, 23, 42, 0.55)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: '1.5rem',
-                backdropFilter: 'blur(8px)',
-            }}
-        >
-            <div
-                style={{
-                    width: 'min(960px, 100%)',
-                    maxHeight: '92vh',
-                    background: 'linear-gradient(180deg, rgba(255,255,255,0.98), rgba(248,250,252,0.98))',
-                    borderRadius: '1.5rem',
-                    border: '1px solid rgba(226,232,240,0.9)',
-                    boxShadow: '0 24px 70px rgba(15,23,42,0.28)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    overflow: 'hidden',
-                }}
-            >
-                <div
-                    style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: '1rem',
-                        padding: '1.25rem 1.5rem',
-                        borderBottom: '1px solid rgba(226,232,240,0.9)',
-                    }}
-                >
-                    <div>
-                        <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#0f172a' }}>
-                            📋 Assign THCS Homework
-                        </div>
-                        <div style={{ marginTop: '0.2rem', fontSize: '0.9rem', color: '#64748b' }}>
-                            Configure targets, schedule, and submission rules for this THCS-THPT assignment.
-                        </div>
-                    </div>
-                    <button
-                        type="button"
-                        onClick={handleRequestClose}
-                        disabled={submitting}
-                        style={{
-                            border: 'none',
-                            background: 'transparent',
-                            color: '#64748b',
-                            fontSize: '1.5rem',
-                            cursor: submitting ? 'not-allowed' : 'pointer',
-                            lineHeight: 1,
-                        }}
-                    >
-                        ×
-                    </button>
-                </div>
+  const handleRequestClose = () => {
+    if (submitting) return;
+    resetForm();
+    onClose();
+  };
 
-                {formContent}
-            </div>
+  if (!isOpen) return null;
+
+  const targetSummary =
+    targetType === 'class'
+      ? className || (classId ? 'Class selected' : 'No class selected')
+      : `${selectedStudentIds.length} student${selectedStudentIds.length === 1 ? '' : 's'}`;
+
+  const dueSummary = dueDate
+    ? dueDate.toLocaleDateString(undefined, { day: '2-digit', month: 'short' })
+    : 'No due date';
+
+  const activeError = validationError || inlineScheduleError;
+
+  const formContent = (
+    <>
+      {embedded && activeError ? (
+        <div role="alert" className="hw-banner hw-banner--error">
+          {activeError}
         </div>
-    );
+      ) : null}
 
-    if (embedded) {
-        return (
-            <form id="thcs-homework-config" onSubmit={(event) => {
-                event.preventDefault();
-                void handleSubmit();
-            }}>
-                {formContent}
-            </form>
-        );
-    }
-    return createPortal(dialog, document.body);
+      {!embedded ? (
+        <div className="hw-context-strip">
+          <div className="hw-context-strip-main">
+            <h3 className="hw-context-strip-title">{testTitle}</h3>
+            <div className="hw-context-strip-meta">
+              <span className="hw-badge hw-badge--accent">THCS-THPT</span>
+              {testMetadata?.gradeLevel ? <span className="hw-badge">Grade {testMetadata.gradeLevel}</span> : null}
+              {testMetadata?.duration ? <span className="hw-badge">{testMetadata.duration} min</span> : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Target section (hidden when embedded in HomeworkCreateModal, which owns Target) */}
+      {!embedded ? (
+        <section className="hw-section">
+          <div className="hw-section-header">
+            <h3 className="hw-section-eyebrow">
+              {skipTargetSelection ? 'Target Students (shared)' : 'Target Students'}
+            </h3>
+            {skipTargetSelection ? (
+              <span className="hw-badge hw-badge--accent">
+                {targetType === 'class'
+                  ? `Class: ${className || classId}`
+                  : `${selectedStudentIds.length} students`}
+              </span>
+            ) : null}
+          </div>
+
+          {!skipTargetSelection ? (
+            <>
+              <div className="hw-segmented" role="group" aria-label="Target type">
+                <button
+                  type="button"
+                  className={`hw-segmented-btn${targetType === 'class' ? ' is-active' : ''}`}
+                  aria-pressed={targetType === 'class'}
+                  onClick={() => setTargetType('class')}
+                >
+                  Class
+                </button>
+                <button
+                  type="button"
+                  className={`hw-segmented-btn${targetType === 'students' ? ' is-active' : ''}`}
+                  aria-pressed={targetType === 'students'}
+                  onClick={() => setTargetType('students')}
+                >
+                  Individual Students
+                </button>
+              </div>
+
+              {targetType === 'class' ? (
+                <div className="hw-field">
+                  <label htmlFor={classSelectId} className="hw-label">
+                    Select Class <span className="hw-required" aria-hidden="true">*</span>
+                  </label>
+                  <select
+                    id={classSelectId}
+                    className="hw-select"
+                    value={classId}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setClassId(value);
+                      const selected = classOptions.find((option) => option.value === value);
+                      setClassName(selected?.label?.split(' (')[0] || '');
+                    }}
+                    disabled={loadingClasses}
+                  >
+                    <option value="">{loadingClasses ? 'Loading classes...' : 'Select a class'}</option>
+                    {classOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div className="hw-field">
+                  <div className="hw-label-row">
+                    <label htmlFor={studentSearchId} className="hw-label">
+                      Search Students
+                    </label>
+                    <span className="hw-hint">{selectedStudentIds.length} selected</span>
+                  </div>
+                  <input
+                    id={studentSearchId}
+                    type="search"
+                    className="hw-input"
+                    placeholder={loadingStudents ? 'Loading students...' : 'Search by name or class...'}
+                    value={studentSearch}
+                    onChange={(event) => setStudentSearch(event.target.value)}
+                    disabled={loadingStudents}
+                  />
+                  <div
+                    style={{
+                      borderRadius: 'var(--hw-radius-section, 8px)',
+                      border: '1px solid #d7dee8',
+                      borderColor: 'var(--hw-border, #d7dee8)',
+                      maxHeight: '180px',
+                      overflowY: 'auto',
+                      padding: '0.35rem',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.3rem',
+                    }}
+                  >
+                    {filteredStudentOptions.length > 0 ? (
+                      filteredStudentOptions.map((option) => {
+                        const checked = selectedStudentIds.includes(option.value);
+                        return (
+                          <label key={option.value} className="hw-checkbox-row">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleStudentSelection(option.value)}
+                            />
+                            <span className="hw-checkbox-title">{option.label}</span>
+                          </label>
+                        );
+                      })
+                    ) : (
+                      <p className="hw-hint" style={{ padding: '0.65rem', textAlign: 'center' }}>
+                        {loadingStudents || loadingClasses ? 'Loading students...' : 'No students found.'}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
+          ) : null}
+        </section>
+      ) : null}
+
+      {/* Schedule section with 1-click presets */}
+      <section className="hw-section">
+        <div className="hw-section-header">
+          <h3 className="hw-section-eyebrow">Schedule</h3>
+          <ScheduleQuickPresets
+            baseDate={availableFrom}
+            value={dueDate}
+            onSelect={setDueDate}
+            disabled={submitting}
+          />
+        </div>
+        <div className="hw-field-grid">
+          <DateTimeCalendar
+            label="Available From"
+            value={availableFrom}
+            onChange={setAvailableFrom}
+            defaultTime={{ hours: 0, minutes: 0 }}
+          />
+          <DateTimeCalendar
+            label="Due Date"
+            value={dueDate}
+            onChange={setDueDate}
+            required
+            defaultTime={{ hours: 23, minutes: 59 }}
+            minDate={scheduleMinDate}
+          />
+        </div>
+      </section>
+
+      {/* Compact Assessment Policy & Integrity */}
+      <section className="hw-section">
+        <h3 className="hw-section-eyebrow">Policy &amp; Integrity</h3>
+
+        <div className="hw-field-grid">
+          <div className="hw-field">
+            <label htmlFor={timerModeId} className="hw-label">
+              Timer Mode
+            </label>
+            <select
+              id={timerModeId}
+              className="hw-select"
+              value={timerModeOverride}
+              onChange={(event) =>
+                setTimerModeOverride(event.target.value as 'strict' | 'informational' | 'none' | '')
+              }
+            >
+              <option value="">{`Test default (${testMetadata?.timerMode || 'strict'})`}</option>
+              <option value="strict">Strict — auto-submit at 0:00</option>
+              <option value="informational">Informational — no auto-submit</option>
+              <option value="none">No timer</option>
+            </select>
+          </div>
+
+          <div className="hw-field">
+            <label htmlFor={feedbackTimingId} className="hw-label">
+              Feedback Timing
+            </label>
+            <select
+              id={feedbackTimingId}
+              className="hw-select"
+              value={feedbackTiming}
+              onChange={(event) => setFeedbackTiming(event.target.value as FeedbackTimingOption)}
+            >
+              <option value="after-submission">After submission (immediate)</option>
+              <option value="after-deadline">After deadline</option>
+              <option value="manual">Manual release by teacher</option>
+            </select>
+          </div>
+
+          <div className="hw-field">
+            <label htmlFor={maxAttemptsId} className="hw-label">
+              Max Attempts (1–5)
+            </label>
+            <input
+              id={maxAttemptsId}
+              type="number"
+              step="1"
+              className="hw-input"
+              value={maxAttemptsText}
+              onChange={(event) => setMaxAttemptsText(event.target.value)}
+              min={1}
+              max={5}
+              aria-invalid={Boolean(parsedMaxAttempts.error)}
+              aria-describedby={parsedMaxAttempts.error ? `${maxAttemptsId}-error` : undefined}
+            />
+            {parsedMaxAttempts.error ? <p id={`${maxAttemptsId}-error`} role="alert" className="hw-field-error">{parsedMaxAttempts.error}</p> : null}
+          </div>
+
+          <div className="hw-field">
+            <label htmlFor={antiCheatId} className="hw-label">
+              Anti-Cheat Preset
+            </label>
+            <select
+              id={antiCheatId}
+              className="hw-select"
+              value={antiCheatPreset}
+              onChange={(event) => setAntiCheatPreset(event.target.value as AntiCheatPreset)}
+            >
+              <option value="none">None</option>
+              <option value="standard">Standard (logging &amp; monitoring)</option>
+              <option value="strict">Strict (fullscreen + auto-submit)</option>
+            </select>
+          </div>
+        </div>
+
+        {antiCheatPreset !== 'none' ? (
+          <label className="hw-checkbox-row">
+            <input
+              type="checkbox"
+              checked={nullifyRemainingAttempts}
+              onChange={(event) => setNullifyRemainingAttempts(event.currentTarget.checked)}
+            />
+            <span className="hw-checkbox-title">
+              Lock remaining attempts if anti-cheat auto-submit triggers.
+            </span>
+          </label>
+        ) : null}
+
+        <fieldset className="hw-fieldset">
+          <legend>Late Submission Policy</legend>
+          <div className="hw-radio-grid--2">
+            {(
+              [
+                ['accept-late', 'Accept (mark as Late)', 'Flagged for teacher review'],
+                ['reject', 'Reject after deadline', 'Block late submissions'],
+                ['penalty', 'Accept with penalty', 'Deduct percentage from score'],
+                ['accept', 'Accept without penalty', 'No late badge or deduction'],
+              ] as Array<[LateSubmissionPolicy, string, string]>
+            ).map(([value, title, desc]) => (
+              <label
+                key={value}
+                className={`hw-radio-option${latePolicy === value ? ' hw-radio-option--selected' : ''}`}
+              >
+                <input
+                  type="radio"
+                  name="latePolicy"
+                  value={value}
+                  checked={latePolicy === value}
+                  onChange={() => setLatePolicy(value)}
+                />
+                <span className="hw-radio-copy">
+                  <span className="hw-radio-title">{title}</span>
+                  <span className="hw-radio-hint">{desc}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        {latePolicy === 'penalty' ? (
+          <div className="hw-field">
+            <label htmlFor={penaltyId} className="hw-label">
+              Penalty Percentage (%)
+            </label>
+            <input
+              id={penaltyId}
+              type="number"
+              step="1"
+              className="hw-input"
+              value={penaltyPercentText}
+              onChange={(event) => setPenaltyPercentText(event.target.value)}
+              min={1}
+              max={100}
+              aria-invalid={Boolean(parsedPenaltyPercent.error)}
+              aria-describedby={parsedPenaltyPercent.error ? `${penaltyId}-error` : undefined}
+            />
+            {parsedPenaltyPercent.error ? <p id={`${penaltyId}-error`} role="alert" className="hw-field-error">{parsedPenaltyPercent.error}</p> : null}
+            <p className="hw-hint">Deducted from final score (for example: 10% turns 8.0 into 7.2).</p>
+          </div>
+        ) : null}
+      </section>
+
+      {/* Instructions & Version Pinning */}
+      <section className="hw-section">
+        <h3 className="hw-section-eyebrow">Instructions &amp; Version</h3>
+        <div className="hw-field">
+          <label htmlFor={instructionsId} className="hw-label">
+            Instructions for Students (optional)
+          </label>
+          <textarea
+            id={instructionsId}
+            className="hw-textarea"
+            placeholder="Special instructions or notes for this assignment..."
+            value={instructions}
+            onChange={(event) => setInstructions(event.target.value)}
+            rows={2}
+          />
+        </div>
+
+        <label className="hw-checkbox-row">
+          <input
+            type="checkbox"
+            checked={pinToVersion}
+            onChange={(event) => setPinToVersion(event.target.checked)}
+          />
+          <span className="hw-checkbox-text">
+            <span className="hw-checkbox-title">Pin to current version</span>
+            <span className="hw-checkbox-desc">
+              {versionKey
+                ? `Students will see version: ${versionKey}`
+                : 'Locks this assignment to the current published revision.'}
+            </span>
+          </span>
+        </label>
+      </section>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <form
+        id="thcs-homework-config"
+        className="hw-embedded-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void handleSubmit();
+        }}
+      >
+        {formContent}
+      </form>
+    );
+  }
+
+  return (
+    <HomeworkModalShell
+      isOpen={isOpen}
+      onClose={handleRequestClose}
+      disabledClose={submitting}
+      closeOnBackdropClick={false}
+      title="Assign THCS Homework"
+      ariaLabel="Assign THCS Homework"
+      size="lg"
+      zIndex={2200}
+      usePortal
+      banner={
+        activeError ? (
+          <div role="alert" className="hw-banner hw-banner--error hw-banner--flush">
+            {activeError}
+          </div>
+        ) : null
+      }
+      footer={
+        <>
+          <div className="hw-modal-footer-meta">
+            <button
+              type="button"
+              className="hw-btn hw-btn--secondary"
+              onClick={handleRequestClose}
+              disabled={submitting}
+            >
+              Cancel
+            </button>
+            <span className="hw-footer-summary">
+              {targetSummary} · Due: {dueSummary}
+            </span>
+          </div>
+          <div className="hw-modal-footer-actions">
+            <button
+              type="button"
+              className="hw-btn hw-btn--primary"
+              onClick={() => void handleSubmit()}
+              disabled={submitting}
+            >
+              {submitting ? 'Assigning...' : nextButtonLabel}
+            </button>
+          </div>
+        </>
+      }
+    >
+      {formContent}
+    </HomeworkModalShell>
+  );
 }
 
 export default THCSHomeworkAssignDialog;

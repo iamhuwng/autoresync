@@ -105,7 +105,6 @@ const TestCreationModal = lazyWithRetry(() => import('../components/test-creatio
 const THCSTestEditorModal = lazyWithRetry(() => import('../components/thcs-editor/THCSTestEditorModal'));
 const WritingTestEditModal = lazyWithRetry(() => import('../components/writing/WritingTestEditModal'));
 
-const THCSHomeworkAssignDialog = lazyWithRetry(() => import('../components/thcs-editor/THCSHomeworkAssignDialog'));
 const BOOK_EDITOR_DISABLED_NOTICE = 'book-editor-disabled';
 
 const readingV2AutoPipelineLaneFromParam = (value) => {
@@ -174,6 +173,8 @@ const toTeacherLobbyHomeworkMaterial = (item, contentRef) => ({
   skill: homeworkSkillForContentKind(contentRef.contentKind),
   questionCount: getTeacherLobbyHomeworkQuestionCount(item),
   duration: item?.duration || item?.metadata?.duration || item?.durationMinutes,
+  timerMode: item?.metadata?.timerMode,
+  versionKey: item?._changelog ? Object.keys(item._changelog).pop() : undefined,
   soloConfig: item?.soloConfig,
   testType: item?.testType,
   gradeLevel: item?.metadata?.gradeLevel,
@@ -520,6 +521,7 @@ const TeacherLobbyPage = () => {
   const [standardHomeworkRequest, setStandardHomeworkRequest] = useState(null);
   const [bulkHomeworkRequest, setBulkHomeworkRequest] = useState(null);
   const bulkHomeworkSubmission = useRef({ items: null, completedCount: 0, uncertain: false, noticeWarningShown: false });
+  const bulkAdvanceGuard = useRef(null);
   const bulkHomeworkNoticeChain = useRef(Promise.resolve());
   const [readingPassageArchiveRequest, setReadingPassageArchiveRequest] = useState(null);
   const [readingPassageArchiveAcknowledged, setReadingPassageArchiveAcknowledged] = useState(false);
@@ -2474,10 +2476,11 @@ const TeacherLobbyPage = () => {
     });
 
     if (selectedTests.length > 1) {
+      bulkAdvanceGuard.current = null;
       setBulkHomeworkRequest({
         index: 0,
         target: null,
-        configuredInputs: [],
+        drafts: Array(assignableSelectedTests.length).fill(null),
         items: assignableSelectedTests.map(({ item, assignability }) => ({
           kind: 'test',
           item,
@@ -2619,10 +2622,11 @@ const TeacherLobbyPage = () => {
       return;
     }
 
+    bulkAdvanceGuard.current = null;
     setBulkHomeworkRequest({
       index: 0,
       target: null,
-      configuredInputs: [],
+      drafts: Array(assignableSelectedReadingPassages.length).fill(null),
       items: assignableSelectedReadingPassages.map(({ item, assignability }) => ({
         kind: 'reading-passage',
         item,
@@ -3029,16 +3033,27 @@ const TeacherLobbyPage = () => {
       return false;
     }
 
-    const nextIndex = bulkHomeworkRequest.index + 1;
+    const currentIndex = bulkHomeworkRequest.index;
+    const nextIndex = currentIndex + 1;
     if (nextIndex >= bulkHomeworkRequest.items.length) {
       return false;
     }
 
-    setBulkHomeworkRequest((current) => current ? {
-      ...current,
-      index: nextIndex,
-      configuredInputs: [...current.configuredInputs, input],
-    } : current);
+    const currentRequest = bulkHomeworkRequest;
+    if (
+      bulkAdvanceGuard.current &&
+      bulkAdvanceGuard.current.items === currentRequest.items &&
+      bulkAdvanceGuard.current.index === currentIndex
+    ) {
+      return true;
+    }
+    bulkAdvanceGuard.current = { items: currentRequest.items, index: currentIndex };
+    setBulkHomeworkRequest((current) => {
+      if (!current || current.index !== currentIndex) return current;
+      const drafts = [...current.drafts];
+      drafts[currentIndex] = input;
+      return { ...current, index: nextIndex, drafts };
+    });
     return true;
   }, [bulkHomeworkRequest]);
 
@@ -3081,7 +3096,9 @@ const TeacherLobbyPage = () => {
     if (submission.uncertain) {
       throw new Error('An assignment could not be confirmed. Check Homework before assigning these materials again.');
     }
-    const inputs = [...bulkHomeworkRequest.configuredInputs, finalInput];
+    const inputs = bulkHomeworkRequest.drafts.map((draft, index) =>
+      index === bulkHomeworkRequest.index ? finalInput : draft,
+    ).filter(Boolean);
     for (let index = submission.completedCount; index < inputs.length; index += 1) {
       const input = inputs[index];
       let homeworkId;
@@ -3108,9 +3125,43 @@ const TeacherLobbyPage = () => {
 
     toast.success(`Created ${bulkHomeworkRequest.items.length} homework assignments.`);
     setSelectedMaterialIds([]);
+    bulkAdvanceGuard.current = null;
     setBulkHomeworkRequest(null);
     return true;
   }, [bulkHomeworkRequest]);
+
+  const handleBulkHomeworkPreviousMaterial = useCallback(() => {
+    bulkAdvanceGuard.current = null;
+    setBulkHomeworkRequest((current) => {
+      if (!current || current.index <= 0) {
+        return current;
+      }
+      return {
+        ...current,
+        index: current.index - 1,
+        // Keep every saved slot. The cursor alone determines the active material.
+        drafts: current.drafts,
+      };
+    });
+  }, []);
+
+  const handleBulkHomeworkEditItem = useCallback((targetIndex, currentDraft) => {
+    bulkAdvanceGuard.current = null;
+    setBulkHomeworkRequest((current) => {
+      if (!current || targetIndex < 0 || targetIndex >= current.items.length) {
+        return current;
+      }
+      const drafts = [...current.drafts];
+      if (currentDraft) {
+        drafts[current.index] = currentDraft;
+      }
+      return {
+        ...current,
+        index: targetIndex,
+        drafts,
+      };
+    });
+  }, []);
 
   const bulkHomeworkModalProps = useMemo(() => {
     if (!bulkHomeworkRequest) {
@@ -3128,10 +3179,42 @@ const TeacherLobbyPage = () => {
         skipTargetSelection: true,
       }
       : {};
+    const configuredInputs = bulkHomeworkRequest.drafts
+      .filter((draft, index) => index !== bulkHomeworkRequest.index && draft);
+    const ownDraft = bulkHomeworkRequest.drafts[bulkHomeworkRequest.index];
+    const previousConfigured = ownDraft || [...bulkHomeworkRequest.drafts]
+      .slice(0, bulkHomeworkRequest.index)
+      .reverse()
+      .find(Boolean);
+    const carriedThcsConfig = currentItem.contentRef.contentKind === 'thcs_test'
+      ? (ownDraft?.thcsConfig
+        ?? (previousConfigured?.thcsConfig
+          ? { ...previousConfigured.thcsConfig, versionKey: undefined }
+          : undefined))
+      : undefined;
     const batchStepProps = {
       nextButtonLabel: bulkHomeworkRequest.index < bulkHomeworkRequest.items.length - 1
         ? 'Next material →'
         : 'Review assignments →',
+      batchProgress: {
+        current: bulkHomeworkRequest.index + 1,
+        total: bulkHomeworkRequest.items.length,
+      },
+      configuredBatchItems: configuredInputs,
+      batchCurrentIndex: bulkHomeworkRequest.index,
+      initialDraft: previousConfigured
+        ? {
+          availableFrom: previousConfigured.availableFrom ?? null,
+          dueDate: previousConfigured.dueDate ?? null,
+          config: previousConfigured.config,
+          antiCheatConfig: previousConfigured.antiCheatConfig,
+          instructions: previousConfigured.instructions || '',
+          tags: previousConfigured.tags || [],
+          ...(carriedThcsConfig ? { thcsConfig: carriedThcsConfig } : {}),
+        }
+        : undefined,
+      onPreviousMaterial: bulkHomeworkRequest.index > 0 ? handleBulkHomeworkPreviousMaterial : undefined,
+      onEditBatchItem: handleBulkHomeworkEditItem,
       onConfigureNext: handleBulkHomeworkConfigureNext,
       onSubmitHomework: handleBulkHomeworkSubmit,
     };
@@ -3156,7 +3239,7 @@ const TeacherLobbyPage = () => {
         : 'test',
       preselectedContentRef: currentItem.contentRef,
     };
-  }, [bulkHomeworkRequest, handleBulkHomeworkConfigureNext, handleBulkHomeworkSubmit, toReadingPassageHomeworkCandidate]);
+  }, [bulkHomeworkRequest, handleBulkHomeworkConfigureNext, handleBulkHomeworkEditItem, handleBulkHomeworkPreviousMaterial, handleBulkHomeworkSubmit, toReadingPassageHomeworkCandidate]);
 
   // ---------- Helpers ----------
   const isOwner = useCallback((item) => {
@@ -3950,7 +4033,10 @@ const TeacherLobbyPage = () => {
           <HomeworkCreateModal
             key={`bulk-homework-${bulkHomeworkRequest.index}`}
             isOpen
-            onClose={() => setBulkHomeworkRequest(null)}
+            onClose={() => {
+              bulkAdvanceGuard.current = null;
+              setBulkHomeworkRequest(null);
+            }}
             onSuccess={handleBulkHomeworkSuccess}
             onTargetConfirmed={handleBulkHomeworkTargetConfirmed}
             {...bulkHomeworkModalProps}
@@ -4029,22 +4115,27 @@ const TeacherLobbyPage = () => {
           </Suspense>
         )}
 
-        {/* THCS Homework Dialog */}
-        {modals.state.hwDialog.show && modals.state.hwDialog.test && (
-          <Suspense fallback={<OverlayLoader label="Loading homework assignment dialog..." />}>
-            <THCSHomeworkAssignDialog
-              isOpen={true}
+        {/* THCS Homework Dialog (unified through HomeworkCreateModal shell) */}
+        {modals.state.hwDialog.show && modals.state.hwDialog.test && (() => {
+          const thcsItem = modals.state.hwDialog.test;
+          const thcsContentRef = thcsItem._assignmentContentRef || {
+            contentKind: 'thcs_test',
+            contentId: thcsItem.id,
+            title: thcsItem.metadata?.title || thcsItem.title || 'Untitled THCS Test',
+          };
+          return (
+            <HomeworkCreateModal
+              isOpen
               onClose={modals.closeHwDialog}
               onSuccess={modals.closeHwDialog}
-              testId={modals.state.hwDialog.test.id}
-              testTitle={modals.state.hwDialog.test.metadata?.title || 'Untitled THCS Test'}
-              versionKey={modals.state.hwDialog.test._changelog ? Object.keys(modals.state.hwDialog.test._changelog).pop() : undefined}
-              testMetadata={modals.state.hwDialog.test.metadata}
-              contentRef={modals.state.hwDialog.test._assignmentContentRef}
+              preselectedMaterialId={thcsContentRef.contentId}
+              preselectedMaterial={toTeacherLobbyHomeworkMaterial(thcsItem, thcsContentRef)}
+              preselectedMaterialFilter="thcs-test"
+              preselectedContentRef={thcsContentRef}
               createHomeworkAssignment={createTeacherLobbyHomeworkAssignment}
             />
-          </Suspense>
-        )}
+          );
+        })()}
 
         {/* Use-as-is Modal */}
         <UseAsIsModal
