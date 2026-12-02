@@ -63,8 +63,17 @@ type FeedbackTimingOption = 'after-submission' | 'after-deadline' | 'manual';
 
 function resolveInitialThcsAntiCheatPreset(config?: AntiCheatConfig): AntiCheatPreset {
   if (!config) return 'none';
-  if (config.requireFullscreen || config.enableAutoSubmit) return 'strict';
-  if (config.detectTabSwitch || config.detectCopyPaste || config.detectRightClick || config.enableStudentWarnings) {
+  if (config.preset === 'none' || config.preset === 'standard' || config.preset === 'strict') {
+    return config.preset;
+  }
+  if (config.requireFullscreen) return 'strict';
+  if (
+    config.enableAutoSubmit ||
+    config.detectTabSwitch ||
+    config.detectCopyPaste ||
+    config.detectRightClick ||
+    config.enableStudentWarnings
+  ) {
     return 'standard';
   }
   return 'none';

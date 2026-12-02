@@ -287,6 +287,14 @@ const getMaterialTypeBadge = (material: Pick<Material, 'type' | 'skill'>): strin
   return material.type;
 };
 
+const formatMaterialItemCount = (
+  material: Pick<Material, 'skill' | 'questionCount'>,
+): string | null => {
+  if (!material.questionCount) return null;
+  const unit = material.skill === 'writing' ? 'task' : 'question';
+  return `${material.questionCount} ${material.questionCount === 1 ? unit : `${unit}s`}`;
+};
+
 const formatThcsLatePolicy = (
   policy: string | undefined,
   penaltyPercent?: number,
@@ -1970,10 +1978,13 @@ export function HomeworkCreateModal({
                       <span className="hw-badge">Grade {selectedMaterial.gradeLevel}</span>
                     ) : null}
                     {selectedMaterial.readingPassageSet ? (
-                      <span>{selectedMaterial.readingPassageSet.items.length} passages</span>
+                      <span>
+                        {selectedMaterial.readingPassageSet.items.length}{' '}
+                        {selectedMaterial.readingPassageSet.items.length === 1 ? 'passage' : 'passages'}
+                      </span>
                     ) : null}
-                    {selectedMaterial.questionCount ? (
-                      <span>{selectedMaterial.questionCount} questions</span>
+                    {formatMaterialItemCount(selectedMaterial) ? (
+                      <span>{formatMaterialItemCount(selectedMaterial)}</span>
                     ) : null}
                   </div>
                 </div>
@@ -2067,8 +2078,8 @@ export function HomeworkCreateModal({
                               {material.type === 'thcs-test' && material.gradeLevel ? (
                                 <span className="hw-badge">Grade {material.gradeLevel}</span>
                               ) : null}
-                              {material.questionCount ? (
-                                <span>{material.questionCount} questions</span>
+                              {formatMaterialItemCount(material) ? (
+                                <span>{formatMaterialItemCount(material)}</span>
                               ) : null}
                             </span>
                           </span>

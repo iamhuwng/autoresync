@@ -185,10 +185,16 @@
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  margin: 0;
-  padding: 0;
+  margin: -0.2rem -0.35rem;
+  padding: 0.2rem 0.35rem;
   list-style: none;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.hw-stepper-list::-webkit-scrollbar {
+  display: none;
 }
 
 .hw-stepper-item {

@@ -1994,4 +1994,52 @@ describe('HomeworkCreateModal', () => {
 
         expect(parentOverlay).not.toHaveAttribute('aria-hidden');
     });
+
+    it('preserves standard anti-cheat preset when carried into an embedded THCS bulk material', async () => {
+        render(
+            <HomeworkCreateModal
+                isOpen
+                onClose={vi.fn()}
+                onSuccess={vi.fn()}
+                preselectedMaterialId="thcs-carry-1"
+                preselectedMaterialFilter="thcs-test"
+                preselectedMaterial={{
+                    id: 'thcs-carry-1',
+                    title: 'THCS Carry Test',
+                    type: 'thcs-test',
+                    gradeLevel: 9,
+                    questionCount: 1,
+                }}
+                preselectedContentRef={{
+                    contentKind: 'thcs_test',
+                    contentId: 'thcs-carry-1',
+                    title: 'THCS Carry Test',
+                }}
+                preselectedTarget={{ type: 'class', classId: 'class-1', className: 'Class 1' }}
+                skipTargetSelection
+                initialDraft={{
+                    dueDate: new Date('2026-12-10T23:59:00'),
+                    antiCheatConfig: {
+                        preset: 'standard',
+                        detectTabSwitch: true,
+                        detectCopyPaste: true,
+                        detectRightClick: true,
+                        detectFullscreenExit: false,
+                        detectKeyboardShortcuts: true,
+                        enableStudentWarnings: true,
+                        enableAutoSubmit: true,
+                        autoSubmitThreshold: 5,
+                        requireFullscreen: false,
+                        shuffleQuestions: true,
+                        shuffleOptions: true,
+                        nullifyRemainingAttempts: false,
+                    },
+                }}
+            />,
+        );
+
+        const antiCheatSelect = await screen.findByLabelText(/Anti-Cheat Preset/i);
+        expect(antiCheatSelect).toHaveValue('standard');
+        expect(screen.getByText('1 question')).toBeInTheDocument();
+    });
 });
