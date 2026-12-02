@@ -1,406 +1,494 @@
 /**
- * HomeworkEditModal
- * 
- * Modal for editing an existing homework assignment's settings:
- * - Title & description
- * - Scheduling (available from, due date)
- * - Config (timer, attempts, feedback timing, late submission)
- * - Status
- * 
- * Uses native HTML elements only (NO Mantine).
+ * HomeworkEditModal — Unified Compact Edit Modal
+ *
+ * Uses HomeworkModalShell + DateTimeCalendar + ScheduleQuickPresets + AntiCheatConfigSection
+ * (NO Mantine). Announcements use the shared toast system.
  */
 
-import { useState, useEffect, useCallback } from 'react';
-import { HomeworkTagChips } from './HomeworkTagChips';
+import { useState, useEffect, useCallback, useId } from 'react';
+import { HomeworkModalShell } from './HomeworkModalShell';
+import { ScheduleQuickPresets } from './ScheduleQuickPresets';
+import { AntiCheatConfigSection } from './AntiCheatConfigSection';
+import { DateTimeCalendar } from '../common/DateTimeCalendar';
 import { useHomeworkTags } from '../../hooks/useHomeworkTags';
 import { updateHomework, clearSubsumedOverrides } from '../../services/homeworkManager';
+import { getContextDefaults, resolvePreset } from '../../utils/antiCheatPresets';
 import { toast } from '../modern/ToastNotification';
+import type { AntiCheatConfig } from '../../types/integrity.types';
 import type {
-    HomeworkAssignment,
-    HomeworkConfig,
-    HomeworkScheduling,
-    HomeworkStatus,
+  HomeworkAssignment,
+  HomeworkConfig,
+  HomeworkScheduling,
+  HomeworkStatus,
 } from '../../types/homework.types';
 import './HomeworkEditModal.css';
+import { resolveTagChipStyle } from './homeworkTagColors';
+import { parsePositiveIntegerDraft, validateHomeworkSchedule } from './homeworkValidation';
 
 interface HomeworkEditModalProps {
-    isOpen: boolean;
-    homework: HomeworkAssignment | null;
-    onClose: () => void;
-    onSuccess: () => void;
+  isOpen: boolean;
+  homework: HomeworkAssignment | null;
+  onClose: () => void;
+  onSuccess: () => void;
 }
 
-/** Convert timestamp (ms) → `datetime-local` input value */
-function tsToDateInput(ts: number | undefined): string {
-    if (!ts) return '';
-    const d = new Date(ts);
-    // Adjust for local timezone offset
-    const offset = d.getTimezoneOffset() * 60000;
-    const local = new Date(d.getTime() - offset);
-    return local.toISOString().slice(0, 16);
+function tsToDate(ts: number | undefined): Date | null {
+  return typeof ts === 'number' && Number.isFinite(ts) ? new Date(ts) : null;
 }
 
-/** Convert `datetime-local` input value → timestamp (ms) */
-function dateInputToTs(val: string): number | undefined {
-    if (!val) return undefined;
-    return new Date(val).getTime();
+function formatStatusBadge(status: HomeworkStatus): { label: string; className: string } {
+  switch (status) {
+    case 'draft':
+      return { label: 'Draft', className: 'hw-badge' };
+    case 'scheduled':
+      return { label: 'Scheduled', className: 'hw-badge hw-badge--accent' };
+    case 'active':
+      return { label: 'Active', className: 'hw-badge hw-badge--success' };
+    case 'past_due':
+      return { label: 'Past Due', className: 'hw-badge hw-badge--warning' };
+    case 'closed':
+      return { label: 'Closed', className: 'hw-badge' };
+    default:
+      return { label: String(status), className: 'hw-badge' };
+  }
 }
 
 export function HomeworkEditModal({
-    isOpen,
-    homework,
-    onClose,
-    onSuccess,
+  isOpen,
+  homework,
+  onClose,
+  onSuccess,
 }: HomeworkEditModalProps) {
-    const { tags: availableTags } = useHomeworkTags();
-    // ---------- Form state ----------
-    const [title, setTitle] = useState('');
-    const [description, setDescription] = useState('');
-    const [availableFrom, setAvailableFrom] = useState('');
-    const [dueDate, setDueDate] = useState('');
-    const [timerMinutes, setTimerMinutes] = useState<string>('');
-    const [maxAttempts, setMaxAttempts] = useState<string>('');
-    const [feedbackTiming, setFeedbackTiming] = useState<HomeworkConfig['feedbackTiming']>('after_completion');
-    const [lateSubmissionAllowed, setLateSubmissionAllowed] = useState(false);
-    const [status, setStatus] = useState<HomeworkStatus>('active');
-    const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const { tags: availableTags } = useHomeworkTags();
 
-    const [saving, setSaving] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const titleId = useId();
+  const descId = useId();
+  const timerId = useId();
+  const attemptsId = useId();
+  const feedbackId = useId();
+  const lateId = useId();
 
-    // ---------- Populate form when homework changes ----------
-    const populateForm = useCallback((hw: HomeworkAssignment) => {
-        setTitle(hw.title || hw.materialTitle || '');
-        setDescription(hw.description || '');
-        setAvailableFrom(tsToDateInput(hw.scheduling.availableFrom));
-        setDueDate(tsToDateInput(hw.scheduling.dueDate));
-        setTimerMinutes(hw.config.timerMinutes != null ? String(hw.config.timerMinutes) : '');
-        setMaxAttempts(hw.config.maxAttempts != null ? String(hw.config.maxAttempts) : '');
-        setFeedbackTiming(hw.config.feedbackTiming);
-        setLateSubmissionAllowed(hw.config.lateSubmissionAllowed);
-        setStatus(hw.status);
-        setSelectedTags(hw.tags ?? []);
-        setError(null);
-        setSuccessMsg(null);
-    }, []);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [availableFrom, setAvailableFrom] = useState<Date | null>(null);
+  const [dueDate, setDueDate] = useState<Date | null>(null);
+  const [timerMinutes, setTimerMinutes] = useState<string>('');
+  const [maxAttempts, setMaxAttempts] = useState<string>('');
+  const [feedbackTiming, setFeedbackTiming] = useState<HomeworkConfig['feedbackTiming']>('after_completion');
+  const [lateSubmissionAllowed, setLateSubmissionAllowed] = useState(false);
+  const [antiCheatConfig, setAntiCheatConfig] = useState<AntiCheatConfig>(() => ({
+    ...resolvePreset('none'),
+    ...getContextDefaults('homework'),
+  }));
+  const [antiCheatTouched, setAntiCheatTouched] = useState(false);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
-    useEffect(() => {
-        if (homework && isOpen) {
-            populateForm(homework);
-        }
-    }, [homework, isOpen, populateForm]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-    // ---------- Handlers ----------
-    const handleSave = async () => {
-        if (!homework) return;
-        if ('assignmentKind' in homework && homework.assignmentKind === 'book_activity_bundle') {
-            const message = 'Book schedule updates require the trusted 33D command. No Homework field was changed.';
-            setError(message);
-            toast.warning(message);
-            return;
-        }
-
-        // Validate due date
-        const dueDateTs = dateInputToTs(dueDate);
-        if (!dueDateTs) {
-            setError('Due date is required.');
-            return;
-        }
-
-        const availableFromTs = dateInputToTs(availableFrom);
-        if (availableFromTs && dueDateTs <= availableFromTs) {
-            setError('Due date must be after available date.');
-            return;
-        }
-
-        setError(null);
-        setSuccessMsg(null);
-        setSaving(true);
-
-        try {
-            const updates: Partial<Omit<HomeworkAssignment, 'id' | 'createdAt' | 'createdBy'>> = {
-                title,
-                description,
-                scheduling: {
-                    availableFrom: availableFromTs,
-                    dueDate: dueDateTs,
-                } as HomeworkScheduling,
-                config: {
-                    timerMinutes: timerMinutes === '' ? null : parseInt(timerMinutes, 10),
-                    maxAttempts: maxAttempts === '' ? null : parseInt(maxAttempts, 10),
-                    feedbackTiming,
-                    lateSubmissionAllowed,
-                },
-                status,
-                tags: selectedTags,
-            };
-
-            await updateHomework(homework.id, updates);
-
-            // PRD-0034 Task 11.6 / Edge Case E5 (AC-7.7):
-            // If due date was changed, clear student-level overrides that are now subsumed.
-            const originalDueDate = homework.scheduling.dueDate;
-            if (dueDateTs && dueDateTs !== originalDueDate) {
-                try {
-                    await clearSubsumedOverrides(homework.id, dueDateTs);
-                } catch (overrideErr) {
-                    console.warn('[HomeworkEditModal] clearSubsumedOverrides failed (non-blocking):', overrideErr);
-                }
-            }
-
-            setSuccessMsg('Homework updated successfully!');
-            // Brief delay so user sees the success message
-            setTimeout(() => {
-                onSuccess();
-                onClose();
-            }, 600);
-        } catch (err: any) {
-            console.error('Failed to save homework:', err);
-            setError(err?.message || 'Failed to save changes.');
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const handleOverlayClick = (e: React.MouseEvent<HTMLDivElement>) => {
-        if (e.target === e.currentTarget && !saving) {
-            onClose();
-        }
-    };
-
-    const toggleTagSelection = (tagId: string) => {
-        setSelectedTags((currentTags) => (
-            currentTags.includes(tagId)
-                ? currentTags.filter((currentTag) => currentTag !== tagId)
-                : [...currentTags, tagId]
-        ));
-    };
-
-    // ---------- Render ----------
-    if (!isOpen || !homework) return null;
-
-    const materialTypeLabel =
-        homework.materialType === 'thcs-test'
-            ? 'THCS Test'
-            : homework.materialType === 'test'
-                ? 'IELTS Test'
-                : 'Quiz';
-
-    return (
-        <div className="hw-edit-overlay" onClick={handleOverlayClick}>
-            <div className="hw-edit-modal" onClick={(e) => e.stopPropagation()}>
-                {/* Header */}
-                <div className="hw-edit-header">
-                    <h2>✏️ Edit Homework</h2>
-                    <button
-                        className="hw-edit-close-btn"
-                        onClick={onClose}
-                        disabled={saving}
-                        title="Close"
-                    >
-                        ×
-                    </button>
-                </div>
-
-                {/* Body */}
-                <div className="hw-edit-body">
-                    {/* Error / Success banners */}
-                    {error && <div className="hw-edit-error">{error}</div>}
-                    {successMsg && <div className="hw-edit-success">{successMsg}</div>}
-                    {'assignmentKind' in homework && homework.assignmentKind === 'book_activity_bundle' && (
-                        <div className="hw-edit-error" role="status">
-                            Book schedule controls are intent-only in the Book preview. Protected updates remain disabled until 33D handles the command.
-                        </div>
-                    )}
-
-                    {/* Material info (read-only) */}
-                    <div className="hw-edit-material-info">
-                        <span className="material-icon">
-                            {homework.materialType === 'thcs-test' ? '📝' : '📄'}
-                        </span>
-                        <div className="material-details">
-                            <p className="material-name">{homework.materialTitle}</p>
-                            <span className="material-type-badge">{materialTypeLabel}</span>
-                        </div>
-                    </div>
-
-                    {/* Title */}
-                    <div className="hw-edit-field">
-                        <label htmlFor="hw-edit-title">Title</label>
-                        <input
-                            id="hw-edit-title"
-                            type="text"
-                            value={title}
-                            onChange={(e) => setTitle(e.target.value)}
-                            placeholder="Custom homework title (optional)"
-                        />
-                        <p className="field-hint">Leave blank to use the material title.</p>
-                    </div>
-
-                    {/* Description */}
-                    <div className="hw-edit-field">
-                        <label htmlFor="hw-edit-desc">Instructions / Description</label>
-                        <textarea
-                            id="hw-edit-desc"
-                            value={description}
-                            onChange={(e) => setDescription(e.target.value)}
-                            placeholder="Optional instructions for students…"
-                            rows={3}
-                        />
-                    </div>
-
-                    {/* Scheduling */}
-                    <h3 className="hw-edit-section-title">📅 Scheduling</h3>
-                    <div className="hw-edit-row">
-                        <div className="hw-edit-field">
-                            <label htmlFor="hw-edit-avail">Available From</label>
-                            <input
-                                id="hw-edit-avail"
-                                type="datetime-local"
-                                value={availableFrom}
-                                onChange={(e) => setAvailableFrom(e.target.value)}
-                            />
-                            <p className="field-hint">When students can start.</p>
-                        </div>
-                        <div className="hw-edit-field">
-                            <label htmlFor="hw-edit-due">Due Date *</label>
-                            <input
-                                id="hw-edit-due"
-                                type="datetime-local"
-                                value={dueDate}
-                                onChange={(e) => setDueDate(e.target.value)}
-                                required
-                            />
-                        </div>
-                    </div>
-
-                    {/* Configuration */}
-                    <h3 className="hw-edit-section-title">⚙️ Configuration</h3>
-                    <div className="hw-edit-row">
-                        <div className="hw-edit-field">
-                            <label htmlFor="hw-edit-timer">Time Limit (min)</label>
-                            <input
-                                id="hw-edit-timer"
-                                type="number"
-                                value={timerMinutes}
-                                onChange={(e) => setTimerMinutes(e.target.value)}
-                                placeholder="No limit"
-                                min="1"
-                            />
-                        </div>
-                        <div className="hw-edit-field">
-                            <label htmlFor="hw-edit-attempts">Max Attempts</label>
-                            <input
-                                id="hw-edit-attempts"
-                                type="number"
-                                value={maxAttempts}
-                                onChange={(e) => setMaxAttempts(e.target.value)}
-                                placeholder="Unlimited"
-                                min="1"
-                            />
-                        </div>
-                    </div>
-
-                    <div className="hw-edit-field">
-                        <label htmlFor="hw-edit-feedback">Feedback Timing</label>
-                        <select
-                            id="hw-edit-feedback"
-                            value={feedbackTiming}
-                            onChange={(e) =>
-                                setFeedbackTiming(e.target.value as HomeworkConfig['feedbackTiming'])
-                            }
-                        >
-                            <option value="immediate">Show answers after each question</option>
-                            <option value="after_completion">Show after completion</option>
-                            <option value="after_deadline">Show after deadline</option>
-                            <option value="never">Score only (no answers)</option>
-                        </select>
-                    </div>
-
-                    <label className="hw-edit-checkbox">
-                        <input
-                            type="checkbox"
-                            checked={lateSubmissionAllowed}
-                            onChange={(e) => setLateSubmissionAllowed(e.target.checked)}
-                        />
-                        <span>⏰ Allow late submissions</span>
-                    </label>
-
-                    <h3 className="hw-edit-section-title">🏷️ Tags</h3>
-                    <div className="hw-edit-field">
-                        <label>Tags (optional)</label>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}>
-                            {availableTags.map((tag) => {
-                                const isSelected = selectedTags.includes(tag.id);
-                                return (
-                                    <button
-                                        key={tag.id}
-                                        type="button"
-                                        aria-label={`Toggle tag ${tag.label}`}
-                                        onClick={() => toggleTagSelection(tag.id)}
-                                        style={{
-                                            borderRadius: '999px',
-                                            padding: '0.45rem 0.85rem',
-                                            border: `1px solid ${isSelected ? (tag.color ?? '#6366f1') : `${tag.color ?? '#cbd5e1'}44`}`,
-                                            background: isSelected ? (tag.color ?? '#6366f1') : `${tag.color ?? '#6366f1'}14`,
-                                            color: isSelected ? '#ffffff' : (tag.color ?? '#475569'),
-                                            fontSize: '0.8rem',
-                                            fontWeight: 700,
-                                            cursor: 'pointer',
-                                        }}
-                                    >
-                                        {tag.label}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                        {selectedTags.length > 0 ? (
-                            <div style={{ marginTop: '0.75rem' }}>
-                                <HomeworkTagChips tags={selectedTags} allTags={availableTags} />
-                            </div>
-                        ) : null}
-                    </div>
-
-                    {/* Status */}
-                    <h3 className="hw-edit-section-title">📊 Status</h3>
-                    <div className="hw-edit-field">
-                        <label htmlFor="hw-edit-status">Homework Status</label>
-                        <select
-                            id="hw-edit-status"
-                            value={status}
-                            onChange={(e) => setStatus(e.target.value as HomeworkStatus)}
-                        >
-                            <option value="draft">📝 Draft</option>
-                            <option value="scheduled">⏰ Scheduled</option>
-                            <option value="active">✅ Active</option>
-                            <option value="past_due">⚠️ Past Due</option>
-                            <option value="closed">🔒 Closed</option>
-                        </select>
-                    </div>
-                </div>
-
-                {/* Footer */}
-                <div className="hw-edit-footer">
-                    <button
-                        className="hw-edit-cancel-btn"
-                        onClick={onClose}
-                        disabled={saving}
-                    >
-                        Cancel
-                    </button>
-                    <button
-                        className="hw-edit-save-btn"
-                        onClick={handleSave}
-                        disabled={saving}
-                    >
-                        {saving && <span className="spinner" />}
-                        {saving ? 'Saving…' : '💾 Save Changes'}
-                    </button>
-                </div>
-            </div>
-        </div>
+  const populateForm = useCallback((hw: HomeworkAssignment) => {
+    setTitle(hw.title || hw.materialTitle || '');
+    setDescription(hw.description || '');
+    setAvailableFrom(tsToDate(hw.scheduling.availableFrom));
+    setDueDate(tsToDate(hw.scheduling.dueDate));
+    setTimerMinutes(hw.config.timerMinutes != null ? String(hw.config.timerMinutes) : '');
+    setMaxAttempts(hw.config.maxAttempts != null ? String(hw.config.maxAttempts) : '');
+    setFeedbackTiming(hw.config.feedbackTiming);
+    setLateSubmissionAllowed(hw.config.lateSubmissionAllowed);
+    setAntiCheatConfig(
+      hw.config.antiCheatConfig ?? {
+        ...resolvePreset('none'),
+        ...getContextDefaults('homework'),
+      },
     );
+    setAntiCheatTouched(false);
+    setSelectedTags(hw.tags ?? []);
+    setError(null);
+  }, []);
+
+  useEffect(() => {
+    if (homework && isOpen) {
+      populateForm(homework);
+    }
+  }, [homework, isOpen, populateForm]);
+
+  const handleSave = async () => {
+    if (!homework) return;
+    if ('assignmentKind' in homework && homework.assignmentKind === 'book_activity_bundle') {
+      const message =
+        'Book schedule updates require the trusted 33D command. No Homework field was changed.';
+      setError(message);
+      toast.warning(message);
+      return;
+    }
+
+    const scheduleErrors = validateHomeworkSchedule({ availableFrom, dueDate, requireFutureDueDate: false }).errors;
+    if (scheduleErrors.length > 0 || !dueDate) {
+      setError(scheduleErrors[0] ?? 'Due date is required.');
+      return;
+    }
+
+    const parsedTimer = parsePositiveIntegerDraft(timerMinutes, { label: 'Time limit' });
+    const maxAttemptsMax = homework.materialType === 'thcs-test' ? 5 : undefined;
+    const parsedAttempts = parsePositiveIntegerDraft(maxAttempts, {
+      label: 'Max attempts',
+      min: 1,
+      ...(maxAttemptsMax !== undefined ? { max: maxAttemptsMax } : {}),
+    });
+    if (parsedTimer.error || parsedAttempts.error) {
+      // Field-level inline alerts already announce these errors; avoid duplicating them in the top banner.
+      setError(null);
+      return;
+    }
+
+    setError(null);
+    setSaving(true);
+
+    try {
+      const scheduling: HomeworkScheduling = {
+        dueDate: dueDate.getTime(),
+        ...(availableFrom ? { availableFrom: availableFrom.getTime() } : {}),
+      };
+
+      const nextConfig: HomeworkConfig = {
+        ...homework.config,
+        timerMinutes: parsedTimer.value,
+        maxAttempts: parsedAttempts.value,
+        feedbackTiming,
+        lateSubmissionAllowed,
+      };
+      if (antiCheatTouched || homework.config.antiCheatConfig !== undefined) {
+        nextConfig.antiCheatConfig = antiCheatConfig;
+      }
+
+      const updates: Partial<Omit<HomeworkAssignment, 'id' | 'createdAt' | 'createdBy'>> = {
+        title,
+        description,
+        scheduling,
+        config: nextConfig,
+        tags: selectedTags,
+      };
+
+      await updateHomework(homework.id, updates);
+
+      const originalDueDate = homework.scheduling.dueDate;
+      if (dueDate.getTime() !== originalDueDate) {
+        try {
+          await clearSubsumedOverrides(homework.id, dueDate.getTime());
+        } catch (overrideErr) {
+          console.warn(
+            '[HomeworkEditModal] clearSubsumedOverrides failed (non-blocking):',
+            overrideErr,
+          );
+        }
+      }
+
+      toast.success('Homework updated.');
+      onSuccess();
+      onClose();
+    } catch (err: any) {
+      console.error('Failed to save homework:', err);
+      const message = err?.message || 'Failed to save changes.';
+      setError(message);
+      toast.error(message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleTagSelection = (tagId: string) => {
+    setSelectedTags((currentTags) =>
+      currentTags.includes(tagId)
+        ? currentTags.filter((currentTag) => currentTag !== tagId)
+        : [...currentTags, tagId],
+    );
+  };
+
+  if (!isOpen || !homework) return null;
+
+  const isBookBundle =
+    'assignmentKind' in homework && homework.assignmentKind === 'book_activity_bundle';
+  const isWriting = homework.materialSkill === 'writing';
+  const isThcs = homework.materialType === 'thcs-test';
+  const fieldsDisabled = saving || isBookBundle;
+  const statusMeta = formatStatusBadge(homework.status);
+  const timerValidation = parsePositiveIntegerDraft(timerMinutes, { label: 'Time limit' });
+  const attemptsValidation = parsePositiveIntegerDraft(maxAttempts, {
+    label: 'Max attempts',
+    min: 1,
+    ...(isThcs ? { max: 5 } : {}),
+  });
+
+  const materialTypeLabel =
+    homework.materialType === 'thcs-test'
+      ? 'THCS-THPT'
+      : homework.materialType === 'reading-passage'
+        ? 'Reading Passage'
+        : homework.materialType === 'reading-passage-set'
+          ? 'Passage Set'
+          : homework.materialType === 'test'
+            ? isWriting
+              ? 'IELTS Writing'
+              : 'IELTS Test'
+            : 'Quiz';
+
+  return (
+    <HomeworkModalShell
+      isOpen={isOpen}
+      onClose={onClose}
+      disabledClose={saving}
+      closeOnBackdropClick={false}
+      title="Edit Homework"
+      headerBadges={<span className="hw-badge hw-badge--accent">{materialTypeLabel}</span>}
+      size="md"
+      overlayClassName="hw-edit-overlay"
+      modalClassName="hw-edit-modal"
+      footerEndAligned
+      banner={
+        <>
+          {error ? (
+            <div role="alert" className="hw-banner hw-banner--error hw-banner--flush">
+              {error}
+            </div>
+          ) : null}
+          {isBookBundle ? (
+            <div role="status" className="hw-banner hw-banner--warning hw-banner--flush">
+              Book schedule controls are intent-only in the Book preview. Protected updates remain disabled until 33D handles the command.
+            </div>
+          ) : null}
+        </>
+      }
+      footer={
+        <>
+          <button
+            type="button"
+            className="hw-btn hw-btn--secondary"
+            onClick={onClose}
+            disabled={saving}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="hw-btn hw-btn--primary"
+            onClick={() => void handleSave()}
+            disabled={saving || (!isBookBundle && Boolean(timerValidation.error || attemptsValidation.error))}
+          >
+            {saving ? 'Saving...' : 'Save Changes'}
+          </button>
+        </>
+      }
+    >
+      {/* Context strip */}
+      <div className="hw-context-strip">
+        <div className="hw-context-strip-main">
+          <h3 className="hw-context-strip-title">{homework.materialTitle}</h3>
+          <div className="hw-context-strip-meta">
+            <span className={statusMeta.className}>{statusMeta.label}</span>
+            {homework.target.type === 'class' ? (
+              <span>Class: {homework.target.className || homework.target.classId}</span>
+            ) : homework.target.type === 'students' ? (
+              <span>{homework.target.studentIds.length} student(s)</span>
+            ) : homework.target.type === 'group' ? (
+              <span>Group: {homework.target.groupName}</span>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      {/* Details */}
+      <section className="hw-section">
+        <h3 className="hw-section-eyebrow">Details</h3>
+        <div className="hw-field">
+          <label htmlFor={titleId} className="hw-label">
+            Title
+          </label>
+          <input
+            id={titleId}
+            type="text"
+            className="hw-input"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Custom homework title (optional)"
+            disabled={fieldsDisabled}
+          />
+        </div>
+
+        <div className="hw-field">
+          <label htmlFor={descId} className="hw-label">
+            Instructions (optional)
+          </label>
+          <textarea
+            id={descId}
+            className="hw-textarea"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Optional instructions for students..."
+            rows={2}
+            disabled={fieldsDisabled}
+          />
+        </div>
+      </section>
+
+      {/* Schedule */}
+      <section className="hw-section">
+        <div className="hw-section-header">
+          <h3 className="hw-section-eyebrow">Schedule</h3>
+          <ScheduleQuickPresets
+            baseDate={availableFrom}
+            value={dueDate}
+            onSelect={setDueDate}
+            disabled={fieldsDisabled}
+          />
+        </div>
+        <div className="hw-field-grid">
+          <DateTimeCalendar
+            label="Available From"
+            value={availableFrom}
+            onChange={setAvailableFrom}
+            defaultTime={{ hours: 0, minutes: 0 }}
+            disabled={fieldsDisabled}
+          />
+          <DateTimeCalendar
+            label="Due Date"
+            value={dueDate}
+            onChange={setDueDate}
+            defaultTime={{ hours: 23, minutes: 59 }}
+            required
+            minDate={availableFrom ?? undefined}
+            disabled={fieldsDisabled}
+          />
+        </div>
+        <p className="hw-hint">
+          Status updates automatically based on Available From and Due Date.
+        </p>
+      </section>
+
+      {/* Policy */}
+      <section className="hw-section">
+        <h3 className="hw-section-eyebrow">Assessment Policy</h3>
+        <div className={isWriting ? 'hw-field-grid' : 'hw-field-grid--3'}>
+          <div className="hw-field">
+            <label htmlFor={timerId} className="hw-label">
+              Time Limit (min)
+            </label>
+            <input
+              id={timerId}
+              type="number"
+              inputMode="numeric"
+              step={1}
+              className="hw-input"
+              value={timerMinutes}
+              onChange={(e) => setTimerMinutes(e.target.value)}
+              placeholder="No limit"
+              min="1"
+              disabled={fieldsDisabled}
+              aria-invalid={Boolean(timerValidation.error)}
+              aria-describedby={timerValidation.error ? `${timerId}-error` : undefined}
+            />
+            {timerValidation.error ? <p id={`${timerId}-error`} role="alert" className="hw-field-error">{timerValidation.error}</p> : null}
+          </div>
+          <div className="hw-field">
+            <label htmlFor={attemptsId} className="hw-label">
+              Max Attempts
+            </label>
+            <input
+              id={attemptsId}
+              type="number"
+              inputMode="numeric"
+              step={1}
+              className="hw-input"
+              value={maxAttempts}
+              onChange={(e) => setMaxAttempts(e.target.value)}
+              placeholder="Unlimited"
+              min="1"
+              max={isThcs ? 5 : undefined}
+              disabled={fieldsDisabled}
+              aria-invalid={Boolean(attemptsValidation.error)}
+              aria-describedby={attemptsValidation.error ? `${attemptsId}-error` : undefined}
+            />
+            {attemptsValidation.error ? <p id={`${attemptsId}-error`} role="alert" className="hw-field-error">{attemptsValidation.error}</p> : null}
+          </div>
+          {!isWriting ? (
+            <div className="hw-field">
+              <label htmlFor={feedbackId} className="hw-label">
+                Feedback Timing
+              </label>
+              <select
+                id={feedbackId}
+                className="hw-select"
+                value={feedbackTiming}
+                onChange={(e) =>
+                  setFeedbackTiming(e.target.value as HomeworkConfig['feedbackTiming'])
+                }
+                disabled={fieldsDisabled}
+              >
+                <option value="immediate">After each question</option>
+                <option value="after_completion">After completion</option>
+                <option value="after_deadline">After deadline</option>
+                <option value="never">Score only (no answers)</option>
+              </select>
+            </div>
+          ) : null}
+        </div>
+
+        <label htmlFor={lateId} className="hw-checkbox-row">
+          <input
+            id={lateId}
+            type="checkbox"
+            checked={lateSubmissionAllowed}
+            onChange={(e) => setLateSubmissionAllowed(e.target.checked)}
+            disabled={fieldsDisabled}
+          />
+          <span className="hw-checkbox-title">Allow late submissions</span>
+        </label>
+      </section>
+
+      {/* Integrity / Anti-cheat */}
+      {!isBookBundle ? (
+        <section className="hw-section">
+          <AntiCheatConfigSection
+            config={antiCheatConfig}
+            onChange={(next) => {
+              setAntiCheatConfig(next);
+              setAntiCheatTouched(true);
+            }}
+          />
+        </section>
+      ) : null}
+
+      {/* Tags */}
+      {availableTags.length > 0 ? (
+        <section className="hw-section">
+          <h3 className="hw-section-eyebrow">Tags</h3>
+          <div className="hw-tag-picker">
+            {availableTags.map((tag) => {
+              const isSelected = selectedTags.includes(tag.id);
+              const colors = resolveTagChipStyle(tag.color, isSelected);
+              return (
+                <button
+                  key={tag.id}
+                  type="button"
+                  aria-label={`Toggle tag ${tag.label}`}
+                  aria-pressed={isSelected}
+                  className="hw-tag-chip"
+                  disabled={fieldsDisabled}
+                  onClick={() => toggleTagSelection(tag.id)}
+                  style={{
+                    border: `1px solid ${colors.border}`,
+                    background: colors.background,
+                    color: colors.text,
+                  }}
+                >
+                  {tag.label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+    </HomeworkModalShell>
+  );
 }
 
 export default HomeworkEditModal;

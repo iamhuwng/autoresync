@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import type { BookHomeworkSelectionTarget } from '../../types/homework.types';
 import {
   buildBookHomeworkPreview,
@@ -24,14 +24,28 @@ export type BookHomeworkScheduleEditor = (
   props: BookHomeworkScheduleEditorProps,
 ) => ReactNode;
 
+export interface BookHomeworkPreviewActionsHandle {
+  readonly confirm: () => void;
+  readonly cancel: () => void;
+}
+
+export interface BookHomeworkPreviewFooterState {
+  readonly canConfirm: boolean;
+  readonly targetRefreshing: boolean;
+}
+
 interface BookHomeworkPreviewPanelProps {
   readonly source: BookHomeworkPreviewSource;
   readonly renderScheduleEditor: BookHomeworkScheduleEditor;
   readonly onConfirm: (draft: BookHomeworkPreviewDraft) => void | Promise<void>;
   readonly onCancel: () => void;
+  readonly onBack?: () => void;
   readonly onForkBeforeAssign?: () => void;
   readonly onAction?: (action: string, metadata?: Record<string, unknown>) => void;
   readonly loadTargetPreview?: (target: BookHomeworkSelectionTarget) => Promise<BookHomeworkPreviewSource>;
+  readonly hideActions?: boolean;
+  readonly actionsRef?: MutableRefObject<BookHomeworkPreviewActionsHandle | null>;
+  readonly onFooterStateChange?: (state: BookHomeworkPreviewFooterState) => void;
 }
 
 type TargetOption = {
@@ -70,9 +84,13 @@ const BookHomeworkPreviewPanel = ({
   renderScheduleEditor,
   onConfirm,
   onCancel,
+  onBack,
   onForkBeforeAssign,
   onAction,
   loadTargetPreview,
+  hideActions = false,
+  actionsRef,
+  onFooterStateChange,
 }: BookHomeworkPreviewPanelProps) => {
   const [resolvedSource, setResolvedSource] = useState(source);
   const refreshSequence = useRef(0);
@@ -260,6 +278,22 @@ const BookHomeworkPreviewPanel = ({
     onAction?.('bookHomeworkPreviewCanceled', { target: selectedTargetValue });
     onCancel();
   };
+
+  const canConfirmPreview = Boolean(preview?.canConfirm && compiledSchedule);
+
+  if (actionsRef) {
+    actionsRef.current = { confirm: handleConfirm, cancel: handleCancel };
+  }
+
+  useEffect(() => {
+    return () => {
+      if (actionsRef) actionsRef.current = null;
+    };
+  }, [actionsRef]);
+
+  useEffect(() => {
+    onFooterStateChange?.({ canConfirm: canConfirmPreview, targetRefreshing });
+  }, [canConfirmPreview, onFooterStateChange, targetRefreshing]);
 
   const handleTargetChange = (value: string): void => {
     setSelectedTargetValue(value);
@@ -501,17 +535,26 @@ const BookHomeworkPreviewPanel = ({
       )}
 
       <p className="book-homework-preview__no-score">Preview creates no whole-Book attempt, grade, manifest record, Homework record, or Delivery mutation.</p>
-      <div className="book-homework-preview__actions">
-        <button type="button" onClick={handleCancel}>Cancel preview</button>
-        <button
-          type="button"
-          className="is-primary"
-          disabled={targetRefreshing || !preview?.canConfirm || !compiledSchedule}
-          onClick={handleConfirm}
-        >
-          Confirm preview for assignment handoff
-        </button>
-      </div>
+      {!hideActions ? (
+        <div className="book-homework-preview__actions">
+          {onBack && (
+            <button type="button" className="book-homework-preview__back" onClick={onBack}>
+              ← Recipients
+            </button>
+          )}
+          <div className="book-homework-preview__actions-right">
+            <button type="button" onClick={handleCancel}>Cancel preview</button>
+            <button
+              type="button"
+              className="is-primary"
+              disabled={targetRefreshing || !canConfirmPreview}
+              onClick={handleConfirm}
+            >
+              Confirm preview for assignment handoff
+            </button>
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 };

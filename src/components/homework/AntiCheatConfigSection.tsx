@@ -1,32 +1,20 @@
 /**
- * AntiCheatConfigSection — Collapsible Anti-Cheat Settings for Homework
+ * AntiCheatConfigSection — Collapsible Integrity / Anti-Cheat Settings for Homework
  *
- * PRD-0036: Anti-Cheating & Test Integrity System (Task 5.1, 5.2)
- *
- * Rendered in the HomeworkCreateModal's configuration step.
- * Provides preset-based and custom toggle configuration for
- * homework-specific anti-cheat behavior.
- *
- * @module components/homework/AntiCheatConfigSection
+ * Derives active preset directly from the controlled `config` prop so navigating
+ * across wizard steps never desynchronizes the badge, and preserves homework
+ * context defaults whenever a preset is chosen.
  */
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useId, useMemo } from 'react';
 import type { AntiCheatConfig, AntiCheatPreset } from '../../types/integrity.types';
-import { resolvePreset } from '../../utils/antiCheatPresets';
+import { getContextDefaults, resolvePreset } from '../../utils/antiCheatPresets';
 import './AntiCheatConfigSection.css';
-
-// ============================================================================
-// TYPES
-// ============================================================================
 
 interface AntiCheatConfigSectionProps {
   config: AntiCheatConfig;
   onChange: (config: AntiCheatConfig) => void;
 }
-
-// ============================================================================
-// TOGGLE DEFINITIONS
-// ============================================================================
 
 const TOGGLE_FIELDS: Array<{
   key: keyof AntiCheatConfig;
@@ -44,9 +32,41 @@ const TOGGLE_FIELDS: Array<{
   { key: 'shuffleOptions', label: 'Shuffle answer options' },
 ];
 
-// ============================================================================
-// COMPONENT
-// ============================================================================
+const COMPARE_KEYS: Array<keyof AntiCheatConfig> = [
+  'detectTabSwitch',
+  'detectCopyPaste',
+  'detectRightClick',
+  'requireFullscreen',
+  'detectKeyboardShortcuts',
+  'enableStudentWarnings',
+  'enableAutoSubmit',
+  'autoSubmitThreshold',
+  'nullifyRemainingAttempts',
+  'shuffleQuestions',
+  'shuffleOptions',
+];
+
+const matchesPreset = (config: AntiCheatConfig, candidate: AntiCheatPreset): boolean => {
+  const baseline = { ...resolvePreset(candidate), ...getContextDefaults('homework') };
+  const raw = resolvePreset(candidate);
+  return (
+    COMPARE_KEYS.every((key) => Boolean(config[key]) === Boolean(baseline[key]) && config[key] === baseline[key]) ||
+    COMPARE_KEYS.every((key) => Boolean(config[key]) === Boolean(raw[key]) && config[key] === raw[key])
+  );
+};
+
+export function inferAntiCheatPreset(config?: AntiCheatConfig): AntiCheatPreset | 'custom' {
+  if (!config) return 'none';
+  if (matchesPreset(config, 'none')) return 'none';
+  if (matchesPreset(config, 'standard')) return 'standard';
+  if (matchesPreset(config, 'strict')) return 'strict';
+  return 'custom';
+}
+
+export function summarizeAntiCheatConfig(config?: AntiCheatConfig): string {
+  const inferred = inferAntiCheatPreset(config);
+  return inferred.charAt(0).toUpperCase() + inferred.slice(1);
+}
 
 export const AntiCheatConfigSection: React.FC<AntiCheatConfigSectionProps> = ({
   config,
@@ -54,27 +74,25 @@ export const AntiCheatConfigSection: React.FC<AntiCheatConfigSectionProps> = ({
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [showCustomize, setShowCustomize] = useState(false);
-  const [preset, setPreset] = useState<AntiCheatPreset | 'custom'>('standard');
+  const contentId = useId();
+  const presetId = useId();
 
-  // Determine which preset badge to show
-  const getPresetLabel = (): string => {
-    if (preset === 'custom') return 'Custom';
-    return preset.charAt(0).toUpperCase() + preset.slice(1);
-  };
-
-  const isActive = preset !== 'none';
+  const derivedPreset = useMemo(() => inferAntiCheatPreset(config), [config]);
+  const presetLabel = derivedPreset.charAt(0).toUpperCase() + derivedPreset.slice(1);
+  const isActive = derivedPreset !== 'none';
 
   const handlePresetChange = useCallback(
     (newPreset: AntiCheatPreset) => {
-      setPreset(newPreset);
-      onChange(resolvePreset(newPreset));
+      onChange({
+        ...resolvePreset(newPreset),
+        ...getContextDefaults('homework'),
+      });
     },
     [onChange],
   );
 
   const handleToggle = useCallback(
     (key: keyof AntiCheatConfig, value: boolean) => {
-      setPreset('custom');
       onChange({ ...config, [key]: value });
     },
     [config, onChange],
@@ -82,7 +100,6 @@ export const AntiCheatConfigSection: React.FC<AntiCheatConfigSectionProps> = ({
 
   const handleThresholdChange = useCallback(
     (value: number) => {
-      setPreset('custom');
       onChange({
         ...config,
         autoSubmitThreshold: Math.max(1, Math.min(20, value)),
@@ -93,38 +110,35 @@ export const AntiCheatConfigSection: React.FC<AntiCheatConfigSectionProps> = ({
 
   return (
     <div className="anticheat-section">
-      {/* Section Header */}
       <button
         className="anticheat-header"
         onClick={() => setIsExpanded(!isExpanded)}
         type="button"
+        aria-expanded={isExpanded}
+        aria-controls={contentId}
       >
-        <span className={`anticheat-chevron ${isExpanded ? 'expanded' : ''}`}>
+        <span className={`anticheat-chevron ${isExpanded ? 'expanded' : ''}`} aria-hidden="true">
           ▸
         </span>
-        <span className="anticheat-header-text">🔒 Anti-Cheat Settings</span>
-        <span className={`anticheat-header-badge ${isActive ? 'active' : ''}`}>
-          {getPresetLabel()}
+        <span className="anticheat-header-text">Integrity &amp; Anti-Cheat</span>
+        <span className={`hw-badge ${isActive ? 'hw-badge--accent' : ''} anticheat-header-badge`}>
+          {presetLabel}
         </span>
       </button>
 
-      {/* Expandable Content */}
-      <div className={`anticheat-content ${isExpanded ? 'expanded' : ''}`}>
+      <div id={contentId} className={`anticheat-content ${isExpanded ? 'expanded' : ''}`} hidden={!isExpanded}>
         <div className="anticheat-inner">
-          {/* Preset Dropdown */}
-          <div className="ac-preset-group">
-            <label className="ac-preset-label" htmlFor="ac-preset">
+          <div className="hw-field">
+            <label className="hw-label" htmlFor={presetId}>
               Preset
             </label>
             <select
-              id="ac-preset"
-              className="ac-preset-select"
-              value={preset}
+              id={presetId}
+              className="hw-select"
+              value={derivedPreset}
               onChange={(e) => {
                 const val = e.target.value;
-                if (val === 'custom') {
-                  setPreset('custom');
-                } else {
+                if (val !== 'custom') {
                   handlePresetChange(val as AntiCheatPreset);
                 }
               }}
@@ -136,24 +150,23 @@ export const AntiCheatConfigSection: React.FC<AntiCheatConfigSectionProps> = ({
             </select>
           </div>
 
-          {/* Customize Sub-Toggle */}
           <button
             className="ac-customize-btn"
             onClick={() => setShowCustomize(!showCustomize)}
             type="button"
+            aria-expanded={showCustomize}
           >
-            <span className={`anticheat-chevron ${showCustomize ? 'expanded' : ''}`}>
+            <span className={`anticheat-chevron ${showCustomize ? 'expanded' : ''}`} aria-hidden="true">
               ▸
             </span>
-            Customize
+            Customize individual rules
           </button>
 
-          {/* Toggle List */}
-          {showCustomize && (
+          {showCustomize ? (
             <div className="ac-toggle-list">
               {TOGGLE_FIELDS.map(({ key, label }) => (
                 <React.Fragment key={key}>
-                  <div className="ac-toggle-row">
+                  <label className="ac-toggle-row">
                     <span className="ac-toggle-label">{label}</span>
                     <input
                       type="checkbox"
@@ -161,28 +174,27 @@ export const AntiCheatConfigSection: React.FC<AntiCheatConfigSectionProps> = ({
                       checked={Boolean(config[key])}
                       onChange={(e) => handleToggle(key, e.target.checked)}
                     />
-                  </div>
-                  {/* Threshold input when auto-submit is enabled */}
-                  {key === 'enableAutoSubmit' && config.enableAutoSubmit && (
+                  </label>
+                  {key === 'enableAutoSubmit' && config.enableAutoSubmit ? (
                     <div className="ac-threshold-row">
-                      <span>After</span>
+                      <span>Auto-submit after</span>
                       <input
                         type="number"
+                        step="1"
+                        aria-label="Violation threshold"
                         className="ac-threshold-input"
                         value={config.autoSubmitThreshold}
                         min={1}
                         max={20}
-                        onChange={(e) =>
-                          handleThresholdChange(parseInt(e.target.value) || 5)
-                        }
+                        onChange={(e) => handleThresholdChange(parseInt(e.target.value, 10) || 5)}
                       />
                       <span>violations</span>
                     </div>
-                  )}
+                  ) : null}
                 </React.Fragment>
               ))}
             </div>
-          )}
+          ) : null}
         </div>
       </div>
     </div>
