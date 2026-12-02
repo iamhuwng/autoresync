@@ -5,6 +5,7 @@ import '@testing-library/jest-dom';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HomeworkCreateModal, type BookHomeworkRecoveryState } from './HomeworkCreateModal';
+import { createBookRecoveryStore } from './bookRecoveryStore';
 import { HomeworkModalShell } from './HomeworkModalShell';
 import { createHomework } from '../../services/homeworkManager';
 import { createBookHomeworkAssignmentViaWorker, createHomeworkAssignmentViaWorker } from '../../services/homeworkAssignmentClient';
@@ -2041,5 +2042,73 @@ describe('HomeworkCreateModal', () => {
         const antiCheatSelect = await screen.findByLabelText(/Anti-Cheat Preset/i);
         expect(antiCheatSelect).toHaveValue('standard');
         expect(screen.getByText('1 question')).toBeInTheDocument();
+    });
+
+    it('settles Book Homework recovery via scoped bookRecoveryStore even when modal unmounts mid-flight', async () => {
+        let rejectInFlight!: (err: Error) => void;
+        vi.mocked(createBookHomeworkAssignmentViaWorker)
+            .mockImplementationOnce(
+                () =>
+                    new Promise((_resolve, reject) => {
+                        rejectInFlight = reject;
+                    }),
+            )
+            .mockResolvedValueOnce({
+                status: 'committed',
+                assignmentId: 'assignment-store-retried',
+                operationId: '00000000-0000-4000-8000-000000000099',
+                state: 'committed',
+                visibility: 'committed',
+                recipientCount: 1,
+                committedRecipientCount: 1,
+                revision: 2,
+            });
+
+        const store = createBookRecoveryStore();
+        const onSuccess = vi.fn();
+        const Host = () => {
+            const [open, setOpen] = useState(true);
+            return (
+                <>
+                    {open ? (
+                        <HomeworkCreateModal
+                            isOpen
+                            onClose={() => setOpen(false)}
+                            onSuccess={onSuccess}
+                            preselectedBookHomework={bookPreviewWorkerSource}
+                            bookRecoveryStore={store}
+                        />
+                    ) : null}
+                    <button type="button" onClick={() => setOpen(false)}>Unmount modal</button>
+                    <button type="button" onClick={() => setOpen(true)}>Remount modal</button>
+                </>
+            );
+        };
+
+        render(<Host />);
+        fireEvent.change(screen.getByLabelText('Due Date'), { target: { value: '2026-08-01T12:00' } });
+        fireEvent.click(screen.getByRole('button', { name: /confirm preview/i }));
+        await waitFor(() => expect(store.getState()?.outcome).toBe('pending'));
+        const submittedAssignmentId = store.getState()!.assignmentId;
+
+        // Unmount modal while Worker call is still pending
+        fireEvent.click(screen.getByRole('button', { name: 'Unmount modal' }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+        // Worker fails after unmount -> store still settles pending -> ambiguous
+        rejectInFlight(new Error('Network interrupted after unmount'));
+        await waitFor(() => expect(store.getState()?.outcome).toBe('ambiguous'));
+        expect(store.getState()?.assignmentId).toBe(submittedAssignmentId);
+
+        // Remount modal -> picks up settled ambiguous recovery and retries exact command identity
+        fireEvent.click(screen.getByRole('button', { name: 'Remount modal' }));
+        fireEvent.click(await screen.findByRole('button', { name: /Retry exact assignment/i }));
+
+        await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+        expect(store.getState()).toBeNull();
+        expect(vi.mocked(createBookHomeworkAssignmentViaWorker)).toHaveBeenCalledTimes(2);
+        const firstCmd = vi.mocked(createBookHomeworkAssignmentViaWorker).mock.calls[0][0];
+        const secondCmd = vi.mocked(createBookHomeworkAssignmentViaWorker).mock.calls[1][0];
+        expect(secondCmd.assignmentId).toBe(firstCmd.assignmentId);
     });
 });
