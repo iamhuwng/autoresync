@@ -1,0 +1,591 @@
+import {
+  isTextEntryTaskGroup,
+  type ListeningV2Document,
+  type ListeningV2Interaction,
+  type ListeningV2OptionSet,
+  type ListeningV2PartNumber,
+  type ListeningV2TaskGroup,
+} from '../../types/listeningV2.types';
+import type { ListeningV2CanonicalTaskType } from '../../types/listeningV2Taxonomy';
+import { deriveListeningV2Numbers } from './listeningV2Numbering.service';
+import {
+  expandOptionalParentheticals,
+  normalizeListeningAnswerText,
+  normalizeWhitespace,
+  satisfiesListeningWordLimit,
+} from './listeningV2TextNormalization';
+
+export type ListeningV2RawAnswer = string | readonly string[] | null | undefined;
+export type ListeningV2RawAnswers = Readonly<Record<string, ListeningV2RawAnswer>>;
+
+export type ListeningV2MatchedRule =
+  | 'exact'
+  | 'variant'
+  | 'optional-word'
+  | 'number-format'
+  | 'partial'
+  | 'word-limit-exceeded'
+  | 'duplicate-ignored'
+  | 'mismatch'
+  | 'unanswered';
+
+export interface ListeningV2GradedItem {
+  readonly interactionId: string;
+  readonly taskGroupId: string;
+  readonly partId: string;
+  readonly partNumber: ListeningV2PartNumber;
+  readonly taskType: ListeningV2CanonicalTaskType;
+  readonly numbers: readonly number[];
+  readonly start: number;
+  readonly end: number;
+  readonly displayRange: string;
+  readonly earnedScore: number;
+  readonly maxScore: number;
+  readonly isCorrect: boolean;
+  readonly studentAnswer: string | readonly string[];
+  readonly canonicalAnswers: readonly string[];
+  readonly resolvedStudentDisplay: string;
+  readonly resolvedCorrectDisplay: string;
+  readonly matchedRule: ListeningV2MatchedRule;
+  /** The exact canonical pattern or variant that matched (for §4.1 Result Review). */
+  readonly matchedPattern?: string;
+  readonly wordLimitViolated: boolean;
+  readonly duplicateSelectionCount: number;
+}
+
+export interface ListeningV2GradingResult {
+  readonly totalQuestions: number;
+  readonly correctCount: number;
+  /** Official IELTS band score for 40-question tests; `null` for non-40 practice sets. */
+  readonly bandScore: number | null;
+  readonly items: readonly ListeningV2GradedItem[];
+}
+
+/** Official IELTS Listening 40-question band conversion table; returns `null` if total !== 40. */
+export function convertListeningRawScoreToBand(
+  correctCount: number,
+  totalQuestions: number,
+): number | null {
+  if (totalQuestions !== 40) return null;
+  if (correctCount <= 0) return 0;
+  if (correctCount >= 39) return 9.0;
+  if (correctCount >= 37) return 8.5;
+  if (correctCount >= 35) return 8.0;
+  if (correctCount >= 32) return 7.5;
+  if (correctCount >= 30) return 7.0;
+  if (correctCount >= 26) return 6.5;
+  if (correctCount >= 23) return 6.0;
+  if (correctCount >= 18) return 5.5;
+  if (correctCount >= 16) return 5.0;
+  if (correctCount >= 13) return 4.5;
+  if (correctCount >= 10) return 4.0;
+  if (correctCount >= 8) return 3.5;
+  if (correctCount >= 6) return 3.0;
+  if (correctCount >= 4) return 2.5;
+  if (correctCount >= 2) return 2.0;
+  return 1.0;
+}
+
+function getOptionSetForInteraction(
+  doc: ListeningV2Document,
+  group: ListeningV2TaskGroup,
+  interaction: ListeningV2Interaction,
+): ListeningV2OptionSet | undefined {
+  if (group.taskType === 'multiple-choice') {
+    const item = group.items.find((entry) => entry.interactionId === interaction.interactionId);
+    const id = item?.optionSetId ?? interaction.optionSetId;
+    return id ? doc.optionSets[id] : undefined;
+  }
+  if (
+    group.taskType === 'multiple-select'
+    || group.taskType === 'matching'
+    || group.taskType === 'summary-completion-list'
+    || group.taskType === 'flowchart-completion-list'
+  ) {
+    return doc.optionSets[group.optionSetId];
+  }
+  if (group.taskType === 'visual-labelling' && group.optionSetId) {
+    return doc.optionSets[group.optionSetId];
+  }
+  return interaction.optionSetId ? doc.optionSets[interaction.optionSetId] : undefined;
+}
+
+function formatOptionLabelDisplay(
+  label: string,
+  optionSet: ListeningV2OptionSet | undefined,
+): string {
+  const trimmed = label.trim();
+  if (!trimmed) return '';
+  if (!optionSet) return trimmed;
+  const match = optionSet.items.find(
+    (item) => item.label.trim().toUpperCase() === trimmed.toUpperCase(),
+  );
+  if (!match) return trimmed;
+  return match.text.trim() ? `${match.label} — ${match.text.trim()}` : match.label;
+}
+
+interface TextMatchOutcome {
+  readonly matched: boolean;
+  readonly matchedRule: 'exact' | 'variant' | 'optional-word' | 'number-format' | 'mismatch';
+  readonly matchedPattern?: string;
+}
+
+function matchSingleTextAgainstPattern(
+  studentRaw: string,
+  pattern: string,
+  isPrimaryCanonical: boolean,
+  options: { caseSensitive: boolean; allowThousandsNormalization: boolean },
+): TextMatchOutcome {
+  const strictStudent = normalizeListeningAnswerText(studentRaw, {
+    caseSensitive: options.caseSensitive,
+    allowThousandsNormalization: false,
+  });
+  const relaxedStudent = normalizeListeningAnswerText(studentRaw, {
+    caseSensitive: options.caseSensitive,
+    allowThousandsNormalization: options.allowThousandsNormalization,
+  });
+
+  const { hasOptional, variants } = expandOptionalParentheticals(pattern);
+
+  if (!hasOptional) {
+    const strictTarget = normalizeListeningAnswerText(pattern, {
+      caseSensitive: options.caseSensitive,
+      allowThousandsNormalization: false,
+    });
+    if (strictStudent === strictTarget) {
+      return {
+        matched: true,
+        matchedRule: isPrimaryCanonical ? 'exact' : 'variant',
+        matchedPattern: pattern,
+      };
+    }
+    const relaxedTarget = normalizeListeningAnswerText(pattern, {
+      caseSensitive: options.caseSensitive,
+      allowThousandsNormalization: options.allowThousandsNormalization,
+    });
+    if (options.allowThousandsNormalization && relaxedStudent === relaxedTarget) {
+      return { matched: true, matchedRule: 'number-format', matchedPattern: pattern };
+    }
+    return { matched: false, matchedRule: 'mismatch' };
+  }
+
+  for (const expanded of variants) {
+    const strictExpanded = normalizeListeningAnswerText(expanded, {
+      caseSensitive: options.caseSensitive,
+      allowThousandsNormalization: false,
+    });
+    if (strictStudent === strictExpanded) {
+      return { matched: true, matchedRule: 'optional-word', matchedPattern: pattern };
+    }
+    const relaxedExpanded = normalizeListeningAnswerText(expanded, {
+      caseSensitive: options.caseSensitive,
+      allowThousandsNormalization: options.allowThousandsNormalization,
+    });
+    if (options.allowThousandsNormalization && relaxedStudent === relaxedExpanded) {
+      return { matched: true, matchedRule: 'number-format', matchedPattern: pattern };
+    }
+  }
+
+  return { matched: false, matchedRule: 'mismatch' };
+}
+
+function matchTextAgainstAcceptedList(
+  studentRaw: string,
+  acceptedAnswers: readonly string[],
+  options: { caseSensitive: boolean; allowThousandsNormalization: boolean },
+): TextMatchOutcome {
+  for (let i = 0; i < acceptedAnswers.length; i += 1) {
+    const pattern = acceptedAnswers[i]!;
+    const outcome = matchSingleTextAgainstPattern(studentRaw, pattern, i === 0, options);
+    if (outcome.matched) return outcome;
+  }
+  return { matched: false, matchedRule: 'mismatch' };
+}
+
+/**
+ * Exact maximum bipartite matching (augmenting path DFS) between student entries
+ * and distinct synonym groups so each group can be credited at most once.
+ */
+function maxBipartiteMatchCount(adjacency: readonly (readonly number[])[], rightSize: number): number {
+  const matchRight = new Array<number>(rightSize).fill(-1);
+
+  const dfs = (leftIdx: number, visited: Set<number>): boolean => {
+    for (const rightIdx of adjacency[leftIdx]!) {
+      if (visited.has(rightIdx)) continue;
+      visited.add(rightIdx);
+      if (matchRight[rightIdx] === -1 || dfs(matchRight[rightIdx]!, visited)) {
+        matchRight[rightIdx] = leftIdx;
+        return true;
+      }
+    }
+    return false;
+  };
+
+  let matched = 0;
+  for (let leftIdx = 0; leftIdx < adjacency.length; leftIdx += 1) {
+    if (dfs(leftIdx, new Set<number>())) {
+      matched += 1;
+    }
+  }
+  return matched;
+}
+
+function toMultiSelectArray(raw: ListeningV2RawAnswer): string[] {
+  if (raw === null || raw === undefined) return [];
+  if (Array.isArray(raw)) {
+    return raw.map((entry) => normalizeWhitespace(String(entry ?? ''))).filter(Boolean);
+  }
+  const str = normalizeWhitespace(String(raw));
+  if (!str) return [];
+  if (str.includes(',')) {
+    return str.split(',').map(normalizeWhitespace).filter(Boolean);
+  }
+  return [str];
+}
+
+/** Does NOT split plain strings on commas so values like `"1,500"` remain intact. */
+function toMultiSlotTextArray(raw: ListeningV2RawAnswer): string[] {
+  if (raw === null || raw === undefined) return [];
+  if (Array.isArray(raw)) {
+    return raw.map((entry) => normalizeWhitespace(String(entry ?? ''))).filter(Boolean);
+  }
+  const str = normalizeWhitespace(String(raw));
+  return str ? [str] : [];
+}
+
+function toSingleStringAnswer(raw: ListeningV2RawAnswer): string {
+  if (raw === null || raw === undefined) return '';
+  if (Array.isArray(raw)) {
+    return normalizeWhitespace(String(raw[0] ?? ''));
+  }
+  return normalizeWhitespace(String(raw));
+}
+
+/**
+ * Dedicated schema-selected LisV2 grader (pure TypeScript, zero browser/Firebase deps).
+ * Dispatches strictly on `group.taskType` (+ `group.presentation` for visual-labelling).
+ * Never touches legacy `markTest`.
+ */
+export function gradeListeningV2Submission(
+  doc: ListeningV2Document,
+  rawAnswers: ListeningV2RawAnswers,
+): ListeningV2GradingResult {
+  const numbering = deriveListeningV2Numbers(doc);
+  const items: ListeningV2GradedItem[] = [];
+  let correctCount = 0;
+
+  for (const derived of numbering.orderedInteractions) {
+    const group = doc.taskGroups[derived.taskGroupId];
+    const interaction = doc.interactions[derived.interactionId];
+    if (!group || !interaction) continue;
+
+    const maxScore = derived.numbers.length;
+    const raw = rawAnswers[derived.interactionId];
+    const acceptedAnswers = interaction.scoringRule.acceptedAnswers;
+    const caseSensitive = interaction.scoringRule.caseSensitive === true;
+    const allowThousandsNormalization = interaction.scoringRule.allowThousandsNormalization !== false;
+    const optionSet = getOptionSetForInteraction(doc, group, interaction);
+
+    // 1. Multi-select (`Choose TWO / THREE`) — order-independent 1-to-1 scoring
+    if (group.taskType === 'multiple-select') {
+      const limit = group.selectionLimit;
+      const submitted = toMultiSelectArray(raw);
+      const seen = new Set<string>();
+      const uniqueSubmitted: string[] = [];
+      let duplicateSelectionCount = 0;
+
+      for (const value of submitted) {
+        const key = value.toUpperCase();
+        if (seen.has(key)) {
+          duplicateSelectionCount += 1;
+        } else {
+          seen.add(key);
+          uniqueSubmitted.push(key);
+        }
+      }
+
+      const evaluated = uniqueSubmitted.slice(0, limit);
+      const canonicalPool = new Set(acceptedAnswers.map((ans) => ans.trim().toUpperCase()));
+      let earnedScore = 0;
+      for (const choice of evaluated) {
+        if (canonicalPool.has(choice)) {
+          earnedScore += 1;
+        }
+      }
+
+      const matchedRule: ListeningV2MatchedRule =
+        submitted.length === 0
+          ? 'unanswered'
+          : duplicateSelectionCount > 0 && earnedScore < maxScore
+            ? 'duplicate-ignored'
+            : earnedScore === maxScore
+              ? 'exact'
+              : earnedScore > 0
+                ? 'partial'
+                : 'mismatch';
+
+      correctCount += earnedScore;
+      items.push({
+        interactionId: derived.interactionId,
+        taskGroupId: derived.taskGroupId,
+        partId: derived.partId,
+        partNumber: derived.partNumber,
+        taskType: group.taskType,
+        numbers: derived.numbers,
+        start: derived.start,
+        end: derived.end,
+        displayRange: derived.displayRange,
+        earnedScore,
+        maxScore,
+        isCorrect: earnedScore === maxScore,
+        studentAnswer: uniqueSubmitted,
+        canonicalAnswers: acceptedAnswers,
+        resolvedStudentDisplay: uniqueSubmitted
+          .map((label) => formatOptionLabelDisplay(label, optionSet))
+          .join('; '),
+        resolvedCorrectDisplay: acceptedAnswers
+          .map((label) => formatOptionLabelDisplay(label, optionSet))
+          .join('; '),
+        matchedRule,
+        wordLimitViolated: false,
+        duplicateSelectionCount,
+      });
+      continue;
+    }
+
+    // 2. Multi-slot Short-Answer (`List TWO / THREE`) — 1-to-1 per distinct synonym group
+    if (group.taskType === 'short-answer' && maxScore > 1) {
+      const submitted = toMultiSlotTextArray(raw);
+      const evaluated = submitted.slice(0, maxScore);
+      const answerGroups: readonly (readonly string[])[] =
+        interaction.scoringRule.acceptedAnswerGroups && interaction.scoringRule.acceptedAnswerGroups.length > 0
+          ? interaction.scoringRule.acceptedAnswerGroups
+          : acceptedAnswers.map((ans) => [ans]);
+
+      const uniqueEntries: string[] = [];
+      const seenNormalized = new Set<string>();
+      let duplicateSelectionCount = 0;
+      let wordLimitViolated = false;
+
+      for (const entry of evaluated) {
+        const normKey = normalizeListeningAnswerText(entry, {
+          caseSensitive,
+          allowThousandsNormalization,
+        });
+        if (seenNormalized.has(normKey)) {
+          duplicateSelectionCount += 1;
+          continue;
+        }
+        seenNormalized.add(normKey);
+        uniqueEntries.push(entry);
+      }
+
+      const adjacency: number[][] = [];
+      const matchedPatterns: string[] = [];
+
+      for (const entry of uniqueEntries) {
+        const matchingGroupIndices: number[] = [];
+        for (let groupIdx = 0; groupIdx < answerGroups.length; groupIdx += 1) {
+          const outcome = matchTextAgainstAcceptedList(entry, answerGroups[groupIdx]!, {
+            caseSensitive,
+            allowThousandsNormalization,
+          });
+          if (outcome.matched) {
+            matchingGroupIndices.push(groupIdx);
+            if (outcome.matchedPattern) matchedPatterns.push(outcome.matchedPattern);
+          }
+        }
+        const violatesLimit =
+          Boolean(group.wordLimitRule) && !satisfiesListeningWordLimit(entry, group.wordLimitRule!);
+        if (violatesLimit && matchingGroupIndices.length === 0) {
+          wordLimitViolated = true;
+          adjacency.push([]);
+        } else {
+          adjacency.push(matchingGroupIndices);
+        }
+      }
+
+      const earnedScore = Math.min(
+        maxScore,
+        maxBipartiteMatchCount(adjacency, answerGroups.length),
+      );
+
+      const matchedRule: ListeningV2MatchedRule =
+        submitted.length === 0
+          ? 'unanswered'
+          : duplicateSelectionCount > 0 && earnedScore < maxScore
+            ? 'duplicate-ignored'
+            : wordLimitViolated && earnedScore === 0
+              ? 'word-limit-exceeded'
+              : earnedScore === maxScore
+                ? 'exact'
+                : earnedScore > 0
+                  ? 'partial'
+                  : 'mismatch';
+
+      const canonicalDisplay = answerGroups.map((grp) => grp.join(' / '));
+      correctCount += earnedScore;
+      items.push({
+        interactionId: derived.interactionId,
+        taskGroupId: derived.taskGroupId,
+        partId: derived.partId,
+        partNumber: derived.partNumber,
+        taskType: group.taskType,
+        numbers: derived.numbers,
+        start: derived.start,
+        end: derived.end,
+        displayRange: derived.displayRange,
+        earnedScore,
+        maxScore,
+        isCorrect: earnedScore === maxScore,
+        studentAnswer: evaluated,
+        canonicalAnswers: canonicalDisplay,
+        resolvedStudentDisplay: evaluated.join('; '),
+        resolvedCorrectDisplay: canonicalDisplay.join('; '),
+        matchedRule,
+        ...(matchedPatterns.length > 0 ? { matchedPattern: Array.from(new Set(matchedPatterns)).join('; ') } : {}),
+        wordLimitViolated,
+        duplicateSelectionCount,
+      });
+      continue;
+    }
+
+    // 3. Single-slot Option-based (MCQ, Matching, Summary/Flowchart List, Visual Labelling matrix/hotspot)
+    if (!isTextEntryTaskGroup(group)) {
+      const studentValue = toSingleStringAnswer(raw);
+      const normalizedStudent = studentValue.toUpperCase();
+      const matchedIndex = acceptedAnswers.findIndex(
+        (ans) => ans.trim().toUpperCase() === normalizedStudent,
+      );
+      const earnedScore = studentValue && matchedIndex !== -1 ? 1 : 0;
+      const matchedRule: ListeningV2MatchedRule =
+        !studentValue
+          ? 'unanswered'
+          : matchedIndex === 0
+            ? 'exact'
+            : matchedIndex > 0
+              ? 'variant'
+              : 'mismatch';
+
+      correctCount += earnedScore;
+      items.push({
+        interactionId: derived.interactionId,
+        taskGroupId: derived.taskGroupId,
+        partId: derived.partId,
+        partNumber: derived.partNumber,
+        taskType: group.taskType,
+        numbers: derived.numbers,
+        start: derived.start,
+        end: derived.end,
+        displayRange: derived.displayRange,
+        earnedScore,
+        maxScore: 1,
+        isCorrect: earnedScore === 1,
+        studentAnswer: studentValue,
+        canonicalAnswers: acceptedAnswers,
+        resolvedStudentDisplay: formatOptionLabelDisplay(studentValue, optionSet),
+        resolvedCorrectDisplay: acceptedAnswers
+          .map((label) => formatOptionLabelDisplay(label, optionSet))
+          .join(' / '),
+        matchedRule,
+        ...(matchedIndex !== -1 ? { matchedPattern: acceptedAnswers[matchedIndex] } : {}),
+        wordLimitViolated: false,
+        duplicateSelectionCount: 0,
+      });
+      continue;
+    }
+
+    // 4. Single-slot Text-Entry (Form/Note/Table/Sentence/Summary-Text/Flowchart-Text/Visual-Text/Short-Answer)
+    const studentValue = toSingleStringAnswer(raw);
+    if (!studentValue) {
+      items.push({
+        interactionId: derived.interactionId,
+        taskGroupId: derived.taskGroupId,
+        partId: derived.partId,
+        partNumber: derived.partNumber,
+        taskType: group.taskType,
+        numbers: derived.numbers,
+        start: derived.start,
+        end: derived.end,
+        displayRange: derived.displayRange,
+        earnedScore: 0,
+        maxScore: 1,
+        isCorrect: false,
+        studentAnswer: '',
+        canonicalAnswers: acceptedAnswers,
+        resolvedStudentDisplay: '',
+        resolvedCorrectDisplay: acceptedAnswers.join(' / '),
+        matchedRule: 'unanswered',
+        wordLimitViolated: false,
+        duplicateSelectionCount: 0,
+      });
+      continue;
+    }
+
+    const matchOutcome = matchTextAgainstAcceptedList(studentValue, acceptedAnswers, {
+      caseSensitive,
+      allowThousandsNormalization,
+    });
+
+    const violatesWordLimit =
+      Boolean(group.wordLimitRule)
+      && !satisfiesListeningWordLimit(studentValue, group.wordLimitRule!);
+
+    if (violatesWordLimit && !matchOutcome.matched) {
+      items.push({
+        interactionId: derived.interactionId,
+        taskGroupId: derived.taskGroupId,
+        partId: derived.partId,
+        partNumber: derived.partNumber,
+        taskType: group.taskType,
+        numbers: derived.numbers,
+        start: derived.start,
+        end: derived.end,
+        displayRange: derived.displayRange,
+        earnedScore: 0,
+        maxScore: 1,
+        isCorrect: false,
+        studentAnswer: studentValue,
+        canonicalAnswers: acceptedAnswers,
+        resolvedStudentDisplay: studentValue,
+        resolvedCorrectDisplay: acceptedAnswers.join(' / '),
+        matchedRule: 'word-limit-exceeded',
+        wordLimitViolated: true,
+        duplicateSelectionCount: 0,
+      });
+      continue;
+    }
+
+    const earnedScore = matchOutcome.matched ? 1 : 0;
+    correctCount += earnedScore;
+    items.push({
+      interactionId: derived.interactionId,
+      taskGroupId: derived.taskGroupId,
+      partId: derived.partId,
+      partNumber: derived.partNumber,
+      taskType: group.taskType,
+      numbers: derived.numbers,
+      start: derived.start,
+      end: derived.end,
+      displayRange: derived.displayRange,
+      earnedScore,
+      maxScore: 1,
+      isCorrect: earnedScore === 1,
+      studentAnswer: studentValue,
+      canonicalAnswers: acceptedAnswers,
+      resolvedStudentDisplay: studentValue,
+      resolvedCorrectDisplay: acceptedAnswers.join(' / '),
+      matchedRule: matchOutcome.matchedRule,
+      ...(matchOutcome.matchedPattern !== undefined ? { matchedPattern: matchOutcome.matchedPattern } : {}),
+      wordLimitViolated: false,
+      duplicateSelectionCount: 0,
+    });
+  }
+
+  return {
+    totalQuestions: numbering.totalQuestions,
+    correctCount,
+    bandScore: convertListeningRawScoreToBand(correctCount, numbering.totalQuestions),
+    items,
+  };
+}
