@@ -13,6 +13,7 @@ import {
 } from 'firebase/auth';
 import { ref, get, set, serverTimestamp, onValue, remove } from 'firebase/database';
 import { auth, database, googleProvider, isLocalDevelopment } from '../services/firebaseCore';
+import { normalizeDisplayName, normalizeNamePart } from '../services/studentRegistrationValidation';
 
 const studentAuthWorkerUrl = () => String(import.meta.env.VITE_R2_UPLOAD_WORKER_URL || '').trim().replace(/\/$/u, '');
 
@@ -29,9 +30,10 @@ const studentAuthError = (code) => {
     email_or_password_invalid: ['auth/invalid-credential', 'The email or password is incorrect, or this account uses Google sign-in.'],
     student_id_unavailable: ['auth/student-id-unavailable', 'That student ID is already in use. Please choose another.'],
     student_id_already_assigned: ['auth/student-id-unavailable', 'This account already has a different student ID.'],
+    registration_in_progress: ['auth/registration-in-progress', 'This account is already being registered. Please wait a moment and try again.'],
     invalid_student_id: ['auth/invalid-argument', 'Use 3–32 letters, numbers, dots, underscores or hyphens for the student ID.'],
     invalid_email: ['auth/invalid-email', 'Enter a valid email address.'],
-    weak_password: ['auth/weak-password', 'Choose a password with at least 6 characters.'],
+    weak_password: ['auth/weak-password', 'Choose a password with 6–128 characters.'],
     invalid_display_name: ['auth/invalid-argument', 'Enter your name.'],
     account_unavailable: ['auth/user-disabled', 'This account is unavailable. Please contact an administrator.'],
     rate_limited: ['auth/too-many-requests', 'Too many attempts. Please wait a moment and try again.'],
@@ -127,6 +129,18 @@ export function AuthProvider({ children }) {
 
   // Track if we're in the process of force logout
   const isForceLoggingOut = useRef(false);
+  const isMountedRef = useRef(true);
+  const authSessionRef = useRef(0);
+  const activeAuthUidRef = useRef(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      authSessionRef.current += 1;
+      activeAuthUidRef.current = null;
+    };
+  }, []);
 
 
   /**
@@ -136,6 +150,8 @@ export function AuthProvider({ children }) {
   const handleForceLogout = useCallback(async (reason, userId) => {
     if (isForceLoggingOut.current) return;
     isForceLoggingOut.current = true;
+    authSessionRef.current += 1;
+    activeAuthUidRef.current = null;
 
     console.warn(`[Security] Force logout triggered: ${reason}`);
     setForceLogoutReason(reason);
@@ -184,6 +200,11 @@ export function AuthProvider({ children }) {
 
     const unsubscribe = onAuthStateChanged(auth, async (authUser) => {
       const currentSession = ++session;
+      const nextUid = authUser?.uid ?? null;
+      if (activeAuthUidRef.current !== nextUid) {
+        authSessionRef.current += 1;
+        activeAuthUidRef.current = nextUid;
+      }
       try {
         if (unsubscribeProfile) {
           unsubscribeProfile();
@@ -305,6 +326,31 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const ensureStudentIdIfMissing = useCallback(async (authUser, expectedSession) => {
+    if (!studentAuthWorkerUrl() || !authUser?.uid || !authUser?.getIdToken) return null;
+    const isCurrentSession = () => (
+      isMountedRef.current
+      && authSessionRef.current === expectedSession
+      && (!auth.currentUser || auth.currentUser.uid === authUser.uid)
+    );
+    try {
+      const existing = await get(ref(database, `student_identifiers/${authUser.uid}`));
+      if (!isCurrentSession()) return null;
+      const existingId = existing?.val?.()?.studentId;
+      if (typeof existingId === 'string' && existingId.trim()) {
+        setStudentId(existingId);
+        return existingId;
+      }
+    } catch {
+      if (!isCurrentSession()) return null;
+      // Fall through to ensure-id if the local read failed transiently.
+    }
+    const assignedStudentId = await ensureStudentId(authUser);
+    if (!isCurrentSession()) return null;
+    if (assignedStudentId) setStudentId(assignedStudentId);
+    return assignedStudentId;
+  }, [ensureStudentId]);
+
   const finalizeAuthenticatedLogin = useCallback(async (result) => {
     const authUser = result.user;
 
@@ -354,18 +400,24 @@ export function AuthProvider({ children }) {
       };
       await set(userRef, userData);
     } else {
-      await set(ref(database, `users/${authUser.uid}/lastLoginAt`), serverTimestamp());
-      await Promise.resolve(remove(ref(database, `users/${authUser.uid}/forceReauth`))).catch(() => { });
+      void Promise.resolve(set(ref(database, `users/${authUser.uid}/lastLoginAt`), serverTimestamp())).catch(() => { });
+      if (userData.forceReauth) {
+        void Promise.resolve(remove(ref(database, `users/${authUser.uid}/forceReauth`))).catch(() => { });
+      }
     }
 
-    if ((userData.role || 'student') === 'student') {
-      const assignedStudentId = await ensureStudentId(authUser);
-      if (assignedStudentId) setStudentId(assignedStudentId);
+    if ((userData.role || 'student') === 'student' && !result.skipEnsureStudentId) {
+      if (activeAuthUidRef.current !== authUser.uid) {
+        authSessionRef.current += 1;
+        activeAuthUidRef.current = authUser.uid;
+      }
+      const loginSession = authSessionRef.current;
+      void ensureStudentIdIfMissing(authUser, loginSession);
     }
 
     logSecurityEventAsync('login', authUser.uid, userData.role || 'student', authUser.email || userData.email);
     return result;
-  }, [ensureStudentId]);
+  }, [ensureStudentIdIfMissing]);
 
   /** Google OAuth login. */
   const login = async () => {
@@ -408,7 +460,7 @@ export function AuthProvider({ children }) {
       } else {
         throw studentAuthError('student_auth_unavailable');
       }
-      return await finalizeAuthenticatedLogin({ ...result, requireVerifiedEmail: true });
+      return await finalizeAuthenticatedLogin({ ...result, requireVerifiedEmail: true, skipEnsureStudentId: true });
     } catch (err) {
       setError(err);
       throw err;
@@ -433,7 +485,7 @@ export function AuthProvider({ children }) {
       } else {
         throw studentAuthError('student_auth_unavailable');
       }
-      await finalizeAuthenticatedLogin({ ...result, requireVerifiedEmail: true });
+      await finalizeAuthenticatedLogin({ ...result, requireVerifiedEmail: true, skipEnsureStudentId: true });
       return result;
     } catch (err) {
       setError(err);
@@ -473,7 +525,9 @@ export function AuthProvider({ children }) {
       await updatePassword(authUser, password);
     }
     await authUser.reload?.();
-    const displayName = `${firstName} ${familyName}`.trim();
+    const normalizedFirstName = normalizeNamePart(firstName);
+    const normalizedFamilyName = normalizeNamePart(familyName);
+    const displayName = normalizeDisplayName(`${normalizedFirstName} ${normalizedFamilyName}`);
     if (registerGoogle) await updateAuthProfile(authUser, { displayName });
     const idToken = await authUser.getIdToken();
     if (auth.currentUser !== authUser) throw studentAuthError('unauthorized');
@@ -481,8 +535,8 @@ export function AuthProvider({ children }) {
     setProfile((currentProfile) => currentProfile ? { ...currentProfile } : currentProfile);
     await callStudentAuthWorker('/auth/student/ensure-id', {
       studentId,
-      firstName,
-      familyName,
+      firstName: normalizedFirstName,
+      familyName: normalizedFamilyName,
       displayName,
       ...(registerGoogle ? { registerGoogle: true } : {}),
     }, idToken);
@@ -496,6 +550,9 @@ export function AuthProvider({ children }) {
    */
   const logout = async () => {
     try {
+      authSessionRef.current += 1;
+      activeAuthUidRef.current = null;
+
       // Log logout event before signing out (Task 6.9)
       if (user?.uid && profile?.role) {
         logSecurityEventAsync('logout', user.uid, profile.role, 'manual');

@@ -1,11 +1,15 @@
 /** Default #59 server composition. All records are read through durable RTDB adapters. */
 import type { NormalizedActivity } from '../../../../src/types/bookActivity.types.ts';
 import type { BookAssemblyCandidateRecord } from '../../../../src/services/book-assembly/unitAssembly.types.ts';
-import type { UnitActivityBindingRepository } from '../../../../src/services/book-assembly/unitActivityBinding.repository.ts';
+import type {
+  UnitActivityBinding,
+  UnitActivityBindingRepository,
+} from '../../../../src/services/book-assembly/unitActivityBinding.repository.ts';
 import type { BookRouteHandlersOptions } from '../book-route-handlers.ts';
 import { FirebaseRestBookActivityAuthoringRepository } from '../book-activity-authoring/repository.ts';
 import { activityMatchesAssemblyContract, createBookActivityAuthoringWorkerHandlers } from '../book-activity-authoring/worker.ts';
 import { validateEditableActivity } from '../../../../src/services/book-activity/activitySchema.service.ts';
+import { defaultBookActivityTaskProfileRegistry } from '../../../../src/services/book-activity/activityTaskProfileRegistry.ts';
 import { createFirebaseClaimTokenProvider, type BookFirebaseClaimTuple } from '../book-activity-authoring/firebase-token.ts';
 import { FirebaseRestBookAssemblyRepository } from './repository.ts';
 import { createBookAssemblyWorkerHandlers } from './worker.ts';
@@ -19,6 +23,11 @@ import {
   type ComponentPdfActivationCommandInput,
 } from '../../../../src/services/book-assembly/componentPdfActivation.service.ts';
 import { canonicalActivityPayloadFingerprint } from '../../../../src/services/book-assembly/unitPreview.service.ts';
+import {
+  allowedActivitySlotAnswerEvidenceRefs,
+  allowedActivitySlotEvidenceRefs,
+  allowedActivitySlotSourceEvidenceRefs,
+} from '../../../../src/services/book-assembly/unitPrompt.service.ts';
 import { FirebaseRestBookAssemblyPreviewApprovalRepository } from './preview-approval-repository.ts';
 import { FirebaseRestUnitActivityBindingRepository } from './unit-activity-binding-repository.ts';
 import { createBookResultReadProductionHandlers } from '../book-results/production-composition.ts';
@@ -81,46 +90,87 @@ const savedActivityMatchesFinalManifest = (
 ): boolean => {
   const unit = manifest.units.find((entry) => entry.unitKey === unitKey);
   const slot = unit?.activitySlots.find((entry) => entry.activityKey === activityKey);
+  const isFullPdf = manifest.sourceSet.sourceStrategy === 'full_pdf';
   const seal = record(record(saved)?.assemblyDraft);
-  if (!unit || !slot || !seal || seal.bookId !== manifest.bookId
-    || seal.unitKey !== unitKey || seal.activityKey !== activityKey
-    || seal.manifestFingerprint !== fingerprintComponentPdfActivationValue(manifest)
+  const expectedManifestFingerprint = fingerprintComponentPdfActivationValue(manifest);
+  const expectedSourceSetFingerprint = fingerprintComponentPdfActivationValue(manifest.sourceSet);
+  const sealMatchesSourceSet = typeof seal?.sourceSetFingerprint === 'string'
+    && seal.sourceSetFingerprint === expectedSourceSetFingerprint;
+  const sealValid = isFullPdf
+    ? Boolean(
+      seal
+      && seal.bookId === manifest.bookId
+      && seal.unitKey === unitKey
+      && seal.activityKey === activityKey
+      && sealMatchesSourceSet,
+    )
+    : Boolean(
+      seal
+      && seal.bookId === manifest.bookId
+      && seal.unitKey === unitKey
+      && seal.activityKey === activityKey
+      && seal.manifestFingerprint === expectedManifestFingerprint,
+    );
+  if (!unit || !slot || !sealValid
     || !activityMatchesAssemblyContract(content, { activityKey, contextRequirement: slot.contextRequirement })) return false;
   const groups = new Map(unit.pageGroups.map((group) => [group.pageGroupKey, group]));
-  const allowedRefs = new Set<string>([`import:${activityKey}`]);
+  const allowedByField: Record<'evidenceRefs' | 'sourceEvidenceRefs' | 'answerEvidenceRefs', Set<string>> = {
+    evidenceRefs: new Set<string>(allowedActivitySlotEvidenceRefs(unit, activityKey)),
+    sourceEvidenceRefs: new Set<string>(allowedActivitySlotSourceEvidenceRefs(unit, activityKey)),
+    answerEvidenceRefs: new Set<string>(allowedActivitySlotAnswerEvidenceRefs(unit, activityKey)),
+  };
   const mappedBookPageRefs: string[] = [];
   for (const pageGroupKey of slot.pageGroupKeys) {
     const group = groups.get(pageGroupKey);
-    if (!group) return false;
-    allowedRefs.add(`pageGroup:${pageGroupKey}`);
+    if (!group || group.mode !== 'activity') return false;
     for (const page of group.pages) {
-      const ref = `source:${group.sourceKey}:page:${page}`;
-      allowedRefs.add(ref);
-      mappedBookPageRefs.push(ref);
+      mappedBookPageRefs.push(`source:${group.sourceKey}:page:${page}`);
     }
   }
-  if (!mappedBookPageRefs.length || !validateEditableActivity(record(saved)?.content, { mappedBookPageRefs }).valid) return false;
+  if ((slot.contextRequirement !== 'none' && !mappedBookPageRefs.length)
+    || !validateEditableActivity(record(saved)?.content, {
+      mappedBookPageRefs,
+      taskProfileRegistry: defaultBookActivityTaskProfileRegistry,
+    }).valid) return false;
   const raw = record(saved);
-  return ['evidenceRefs', 'sourceEvidenceRefs', 'answerEvidenceRefs'].every((key) => {
+  return (['evidenceRefs', 'sourceEvidenceRefs', 'answerEvidenceRefs'] as const).every((key) => {
     const refs = raw?.[key];
     return refs === undefined || (Array.isArray(refs)
-      && refs.every((ref) => typeof ref === 'string' && allowedRefs.has(ref)));
+      && refs.every((ref) => typeof ref === 'string' && allowedByField[key].has(ref)));
   });
 };
 
-/** Authoring-only saved slots; this proves no setup activation or publication. */
-export const readVerifiedDraftActivityKeys = async (
+/** Authoring-only saved slot -> candidateId map; this proves no setup activation or publication. */
+export const readVerifiedDraftActivityCandidateIds = async (
   candidate: BookAssemblyCandidateRecord,
-  bindingRepository: Pick<UnitActivityBindingRepository, 'read'>,
+  bindingRepository: Pick<UnitActivityBindingRepository, 'readBookBindings'>,
   activityRepository: Pick<FirebaseRestBookActivityAuthoringRepository, 'readOwnerRoot'>,
-): Promise<readonly string[]> => {
+  cachedOwnerRoot?: Awaited<ReturnType<FirebaseRestBookActivityAuthoringRepository['readOwnerRoot']>>,
+  cachedBookBindings?: Readonly<Record<string, Readonly<Record<string, UnitActivityBinding>>>>,
+): Promise<Readonly<Record<string, string>>> => {
   const { ownerId, bookId, unitKey, manifest } = candidate;
   const unit = manifest?.units.find((entry) => entry.unitKey === unitKey);
-  if (!manifest || !unit) return [];
-  const root = await activityRepository.readOwnerRoot(ownerId);
-  const savedKeys: string[] = [];
-  for (const { activityKey } of unit.activitySlots) {
-    const binding = await bindingRepository.read({ ownerId, bookId, unitKey, activityKey });
+  if (!manifest || !unit) return {};
+  const root = cachedOwnerRoot ?? await activityRepository.readOwnerRoot(ownerId);
+  const bookBindings = cachedBookBindings ?? await bindingRepository.readBookBindings!(ownerId, bookId);
+  return verifiedUnitCandidateIds(candidate, root, bookBindings);
+};
+
+const verifiedUnitCandidateIds = (
+  candidate: BookAssemblyCandidateRecord,
+  root: Awaited<ReturnType<FirebaseRestBookActivityAuthoringRepository['readOwnerRoot']>>,
+  bookBindings: Readonly<Record<string, Readonly<Record<string, UnitActivityBinding>>>>,
+): Readonly<Record<string, string>> => {
+  const { ownerId, bookId, unitKey, manifest } = candidate;
+  const unit = manifest?.units.find((entry) => entry.unitKey === unitKey);
+  if (!manifest || !unit) return {};
+  const isFullPdf = manifest.sourceSet.sourceStrategy === 'full_pdf';
+  const bindingsBySlot = unit.activitySlots.map(({ activityKey }) => ({
+    activityKey,
+    binding: bookBindings[unitKey]?.[activityKey] ?? null,
+  }));
+  const savedCandidateIds: Record<string, string> = {};
+  for (const { activityKey, binding } of bindingsBySlot) {
     if (!binding || binding.candidateLifecycle !== 'saved'
       || binding.ownerId !== ownerId || binding.bookId !== bookId
       || binding.unitKey !== unitKey || binding.activityKey !== activityKey) continue;
@@ -130,13 +180,33 @@ export const readVerifiedDraftActivityKeys = async (
       ownerId, bookId, candidateId: binding.candidateId,
       activityId: binding.activityId, revision: binding.candidateRevision,
     }, root.activities?.[binding.activityId]);
-    if (seal?.candidateId === candidate.candidateId && seal.candidateRevision === candidate.revision
+    const sealMatches = isFullPdf
+      ? true
+      : seal?.candidateId === candidate.candidateId && seal.candidateRevision === candidate.revision;
+    if (sealMatches
       && content && savedActivityMatchesFinalManifest(saved, manifest, unitKey, activityKey, content)) {
-      savedKeys.push(activityKey);
+      savedCandidateIds[activityKey] = binding.candidateId;
     }
   }
-  return savedKeys;
+  return savedCandidateIds;
 };
+
+/** Authoring-only saved slots; this proves no setup activation or publication. */
+export const readVerifiedDraftActivityKeys = async (
+  candidate: BookAssemblyCandidateRecord,
+  bindingRepository: Pick<UnitActivityBindingRepository, 'readBookBindings'>,
+  activityRepository: Pick<FirebaseRestBookActivityAuthoringRepository, 'readOwnerRoot'>,
+  cachedOwnerRoot?: Awaited<ReturnType<FirebaseRestBookActivityAuthoringRepository['readOwnerRoot']>>,
+  cachedBookBindings?: Readonly<Record<string, Readonly<Record<string, UnitActivityBinding>>>>,
+): Promise<readonly string[]> => Object.keys(
+  await readVerifiedDraftActivityCandidateIds(
+    candidate,
+    bindingRepository,
+    activityRepository,
+    cachedOwnerRoot,
+    cachedBookBindings,
+  ),
+);
 
 export const sourceUploadAccess = (env: Env) => {
   const accountId = typeof env.BOOK_SOURCE_UPLOAD_ACCOUNT_ID === 'string' ? env.BOOK_SOURCE_UPLOAD_ACCOUNT_ID.trim() : '';
@@ -154,6 +224,7 @@ export const sourceUploadAccess = (env: Env) => {
   return { accountId, getAccessToken: () => provider.getAccessToken() };
 };
 
+const assemblyClaimProviderCache = new Map<string, ReturnType<typeof createFirebaseClaimTokenProvider>>();
 type AssemblyClaimService = 'book_assembly' | 'book_assembly_activation' | 'book_assembly_preview' | 'book_assembly_publication';
 const claimProvider = (
   env: Env, ownerId: string, bookId: string, unitKey: string, service: AssemblyClaimService = 'book_assembly', activation?: { operationId: string; setupActivationIndex: string; expectedBookRevision: number; expectedSourceSetRevision: number; inputFingerprint: string },
@@ -163,8 +234,13 @@ const claimProvider = (
   if (!identity.trim() || !key.trim() || typeof env.FIREBASE_PROJECT_ID !== 'string' || typeof env.FIREBASE_WEB_API_KEY !== 'string') {
     throw new Error('book_assembly_production_credentials_unavailable');
   }
-  const provider = createFirebaseClaimTokenProvider({ serviceAccountJson: key, serviceIdentity: identity,
-    firebaseProjectId: env.FIREBASE_PROJECT_ID, firebaseWebApiKey: env.FIREBASE_WEB_API_KEY });
+  const cacheKey = [env.FIREBASE_PROJECT_ID, env.FIREBASE_WEB_API_KEY, identity, key].join('\u0000');
+  let provider = assemblyClaimProviderCache.get(cacheKey);
+  if (!provider) {
+    provider = createFirebaseClaimTokenProvider({ serviceAccountJson: key, serviceIdentity: identity,
+      firebaseProjectId: env.FIREBASE_PROJECT_ID, firebaseWebApiKey: env.FIREBASE_WEB_API_KEY });
+    assemblyClaimProviderCache.set(cacheKey, provider);
+  }
   const claims: BookFirebaseClaimTuple = service === 'book_assembly_publication'
     ? { service, ownerId, bookId }
     : service === 'book_assembly_activation'
@@ -186,8 +262,13 @@ const approvalClaimProvider = (
   if (!identity.trim() || !key.trim() || typeof env.FIREBASE_PROJECT_ID !== 'string' || typeof env.FIREBASE_WEB_API_KEY !== 'string') {
     throw new Error('book_assembly_production_credentials_unavailable');
   }
-  const provider = createFirebaseClaimTokenProvider({ serviceAccountJson: key, serviceIdentity: identity,
-    firebaseProjectId: env.FIREBASE_PROJECT_ID, firebaseWebApiKey: env.FIREBASE_WEB_API_KEY });
+  const cacheKey = [env.FIREBASE_PROJECT_ID, env.FIREBASE_WEB_API_KEY, identity, key].join('\u0000');
+  let provider = assemblyClaimProviderCache.get(cacheKey);
+  if (!provider) {
+    provider = createFirebaseClaimTokenProvider({ serviceAccountJson: key, serviceIdentity: identity,
+      firebaseProjectId: env.FIREBASE_PROJECT_ID, firebaseWebApiKey: env.FIREBASE_WEB_API_KEY });
+    assemblyClaimProviderCache.set(cacheKey, provider);
+  }
   return () => provider({ service, ownerId, bookId, unitKey, approvalId });
 };
 
@@ -384,7 +465,8 @@ const activities = async (
       ? await bindings(env).read({ ownerId, bookId, unitKey, activityKey })
       : activeComponentPdfActivation(bookAuthority ?? {})?.activities.find((item) =>
         item.unitKey === unitKey && item.activityKey === activityKey);
-    const content = reference ? readExactSavedActivityContent(root.candidates?.[reference.candidateId ?? reference.activityCandidateId], {
+    const savedRecord = reference ? root.candidates?.[reference.candidateId ?? reference.activityCandidateId] : undefined;
+    const content = reference ? readExactSavedActivityContent(savedRecord, {
       ownerId,
       bookId,
       candidateId: reference.candidateId ?? reference.activityCandidateId,
@@ -393,6 +475,11 @@ const activities = async (
     }, root.activities?.[reference.activityId]) : null;
     if (!reference || !content || (bookAuthority?.sourceSet.sourceStrategy === 'component_pdfs'
       && canonicalActivityPayloadFingerprint(content) !== reference.activityPayloadFingerprint)) return {};
+    if (bookAuthority?.sourceSet.sourceStrategy === 'full_pdf' && qualified.manifest) {
+      if (!savedActivityMatchesFinalManifest(savedRecord, qualified.manifest, unitKey, activityKey, content)) {
+        return {};
+      }
+    }
     output[activityKey] = {
       activityKey,
       ownerId,
@@ -402,6 +489,62 @@ const activities = async (
     };
   }
   return output;
+};
+
+export const selectCommittedComponentPdfLineage = (
+  publicationScope: Awaited<ReturnType<FirebaseRestBookAssemblyPublicationRepository['readScope']>>,
+  ownerId: string,
+  bookId: string,
+  unitKey: string,
+  activatedActivities: readonly { readonly unitKey: string; readonly activityKey: string; readonly activityId: string }[],
+): Record<string, { activityId: string; lastActivityVersionId?: string; lastActivityVersion?: number }> => {
+  const currentManifestVersionId = publicationScope.current?.manifestVersionId ?? null;
+  // Require commit evidence before treating any persisted activity_versions row
+  // as a predecessor: prepared rows left behind by an interrupted publish before
+  // the pointer commit must never advance lineage on retry.
+  const committedManifestVersionIds = new Set<string>();
+  if (currentManifestVersionId) committedManifestVersionIds.add(currentManifestVersionId);
+  for (const op of Object.values(publicationScope.operations ?? {})) {
+    if (op.ownerId === ownerId
+      && op.result?.status === 'published'
+      && op.result.pointer?.bookId === bookId
+      && typeof op.result.pointer.manifestVersionId === 'string') {
+      committedManifestVersionIds.add(op.result.pointer.manifestVersionId);
+    }
+  }
+  for (const audit of Object.values(publicationScope.audits ?? {})) {
+    if (audit.ownerId === ownerId
+      && audit.bookId === bookId
+      && audit.action === 'publish'
+      && audit.status === 'committed'
+      && typeof audit.manifestVersionId === 'string') {
+      committedManifestVersionIds.add(audit.manifestVersionId);
+    }
+  }
+  const result: Record<string, { activityId: string; lastActivityVersionId?: string; lastActivityVersion?: number }> = {};
+  activatedActivities
+    .filter((activity) => activity.unitKey === unitKey)
+    .forEach((activity) => {
+      const committedVersions = Object.values(publicationScope.activityVersions ?? {})
+        .filter((entry) => entry.ownerId === ownerId
+          && entry.bookId === bookId
+          && entry.activityId === activity.activityId
+          && committedManifestVersionIds.has(entry.manifestVersionId));
+      const prev = (currentManifestVersionId
+        ? committedVersions
+          .filter((entry) => entry.manifestVersionId === currentManifestVersionId)
+          .sort((left, right) => right.activityVersion - left.activityVersion)[0]
+        : undefined)
+        ?? committedVersions.sort((left, right) => right.activityVersion - left.activityVersion)[0];
+      result[activity.activityKey] = prev
+        ? {
+          activityId: prev.activityId,
+          lastActivityVersionId: prev.activityVersionId,
+          lastActivityVersion: prev.activityVersion,
+        }
+        : { activityId: activity.activityId };
+    });
+  return result;
 };
 
 const lineage = async (
@@ -420,11 +563,27 @@ const lineage = async (
   if (bookAuthority?.sourceSet.sourceStrategy === 'full_pdf') {
     const candidate = suppliedCandidate ?? await authoringCandidate(env, ownerId, bookId, unitKey, bookAuthority);
     const slots = candidate?.manifest?.units.find((unit) => unit.unitKey === unitKey)?.activitySlots;
-    const result: Record<string, { activityId: string }> = {};
+    const publicationScope = suppliedComponentCache?.publicationScope
+      ?? await new FirebaseRestBookAssemblyPublicationRepository({ env: env as never, ownerId }).readScope(bookId);
+    const currentManifestVersionId = publicationScope.current?.manifestVersionId ?? null;
+    const result: Record<string, { activityId: string; lastActivityVersionId?: string; lastActivityVersion?: number }> = {};
     for (const slot of slots ?? []) {
       const binding = await bindings(env).read({ ownerId, bookId, unitKey, activityKey: slot.activityKey });
       if (!binding || binding.candidateLifecycle !== 'saved') return {};
-      result[slot.activityKey] = { activityId: binding.activityId };
+      const prev = currentManifestVersionId
+        ? Object.values(publicationScope.activityVersions ?? {})
+          .filter((entry) => entry.manifestVersionId === currentManifestVersionId
+            && entry.unitKey === unitKey
+            && entry.activityKey === slot.activityKey)
+          .sort((left, right) => right.activityVersion - left.activityVersion)[0]
+        : undefined;
+      result[slot.activityKey] = prev
+        ? {
+          activityId: prev.activityId,
+          lastActivityVersionId: prev.activityVersionId,
+          lastActivityVersion: prev.activityVersion,
+        }
+        : { activityId: binding.activityId };
     }
     return result;
   }
@@ -434,17 +593,18 @@ const lineage = async (
     assemblyScope: suppliedComponentCache?.assemblyScope,
   });
   if (!qualified) return {};
-  const result: Record<string, { activityId: string; lastActivityVersionId?: string; lastActivityVersion?: number }> = {};
-  qualified.activation.activities
-    .filter((activity) => activity.unitKey === unitKey)
-    .forEach((activity) => { result[activity.activityKey] = { activityId: activity.activityId }; });
-  return result;
+  const publicationScope = suppliedComponentCache?.publicationScope
+    ?? await new FirebaseRestBookAssemblyPublicationRepository({ env: env as never, ownerId }).readScope(bookId);
+  return selectCommittedComponentPdfLineage(
+    publicationScope,
+    ownerId,
+    bookId,
+    unitKey,
+    qualified.activation.activities,
+  );
 };
 
-const assemblyDraftActivityContext = async (
-  env: Env, ownerId: string, bookId: string, unitKey: string, activityKey: string,
-) => {
-  const candidate = await authoringCandidate(env, ownerId, bookId, unitKey);
+const contextFromCandidate = (candidate: BookAssemblyCandidateRecord | null, bookId: string, unitKey: string, activityKey: string) => {
   const unit = candidate?.manifest?.units.find((entry) => entry.unitKey === unitKey);
   const slot = unit?.activitySlots.find((entry) => entry.activityKey === activityKey);
   if (!candidate?.manifest || !unit || !slot) return null;
@@ -459,9 +619,15 @@ const assemblyDraftActivityContext = async (
       bookId, unitKey, activityKey, candidateId: candidate.candidateId,
       candidateRevision: candidate.revision,
       manifestFingerprint: fingerprintComponentPdfActivationValue(candidate.manifest),
+      sourceSetFingerprint: fingerprintComponentPdfActivationValue(candidate.manifest.sourceSet),
     },
     contract: { activityKey, contextRequirement: slot.contextRequirement },
     mappedBookPageRefs,
+    allowedEvidenceRefs: {
+      legacy: allowedActivitySlotEvidenceRefs(unit, activityKey),
+      source: allowedActivitySlotSourceEvidenceRefs(unit, activityKey),
+      answer: allowedActivitySlotAnswerEvidenceRefs(unit, activityKey),
+    },
   };
 };
 
@@ -681,8 +847,55 @@ export const createProductionBookAssemblyRouteOptions = (): Pick<BookRouteHandle
       : null,
     bindingRepositoryFactory: (env) => bindings(env as Env),
     activateComponentPdf: (input, env) => activateComponentPdfInProduction(input, env as Env),
-    verifyDraftActivities: ({ env, candidate }) => readVerifiedDraftActivityKeys(candidate,
-      bindings(env as Env), new FirebaseRestBookActivityAuthoringRepository({ env: env as never })),
+    verifyDraftActivities: async ({ env, candidate, requestCache }) => {
+      const activityRepo = new FirebaseRestBookActivityAuthoringRepository({ env: env as never });
+      const bindingRepo = bindings(env as Env);
+      const ownerCacheKey = `ownerRoot:${candidate.ownerId}`;
+      let ownerRootPromise = requestCache?.get(ownerCacheKey) as Promise<Awaited<ReturnType<FirebaseRestBookActivityAuthoringRepository['readOwnerRoot']>>> | undefined;
+      if (!ownerRootPromise) {
+        ownerRootPromise = activityRepo.readOwnerRoot(candidate.ownerId);
+        requestCache?.set(ownerCacheKey, ownerRootPromise);
+      }
+      const bindingsCacheKey = `bookBindings:${candidate.ownerId}:${candidate.bookId}`;
+      let bookBindingsPromise = requestCache?.get(bindingsCacheKey) as Promise<Readonly<Record<string, Readonly<Record<string, UnitActivityBinding>>>>> | undefined;
+      if (!bookBindingsPromise && typeof bindingRepo.readBookBindings === 'function') {
+        bookBindingsPromise = bindingRepo.readBookBindings(candidate.ownerId, candidate.bookId);
+        requestCache?.set(bindingsCacheKey, bookBindingsPromise);
+      }
+      const [ownerRoot, cachedBookBindings] = await Promise.all([
+        ownerRootPromise,
+        bookBindingsPromise ?? Promise.resolve(undefined),
+      ]);
+      return readVerifiedDraftActivityKeys(candidate, bindingRepo, activityRepo, ownerRoot, cachedBookBindings);
+    },
+    verifyDraftActivityCandidateIds: async ({ env, candidate, requestCache }) => {
+      const activityRepo = new FirebaseRestBookActivityAuthoringRepository({ env: env as never });
+      const bindingRepo = bindings(env as Env);
+      const ownerCacheKey = `ownerRoot:${candidate.ownerId}`;
+      let ownerRootPromise = requestCache?.get(ownerCacheKey) as Promise<Awaited<ReturnType<FirebaseRestBookActivityAuthoringRepository['readOwnerRoot']>>> | undefined;
+      if (!ownerRootPromise) {
+        ownerRootPromise = activityRepo.readOwnerRoot(candidate.ownerId);
+        requestCache?.set(ownerCacheKey, ownerRootPromise);
+      }
+      const bindingsCacheKey = `bookBindings:${candidate.ownerId}:${candidate.bookId}`;
+      let bookBindingsPromise = requestCache?.get(bindingsCacheKey) as Promise<Readonly<Record<string, Readonly<Record<string, UnitActivityBinding>>>>> | undefined;
+      if (!bookBindingsPromise && typeof bindingRepo.readBookBindings === 'function') {
+        bookBindingsPromise = bindingRepo.readBookBindings(candidate.ownerId, candidate.bookId);
+        requestCache?.set(bindingsCacheKey, bookBindingsPromise);
+      }
+      const [ownerRoot, cachedBookBindings] = await Promise.all([
+        ownerRootPromise,
+        bookBindingsPromise ?? Promise.resolve(undefined),
+      ]);
+      return readVerifiedDraftActivityCandidateIds(candidate, bindingRepo, activityRepo, ownerRoot, cachedBookBindings);
+    },
+    isCandidatePublished: async ({ env, ownerId, bookId, candidateId }) => {
+      const scope = await new FirebaseRestBookAssemblyPublicationRepository({
+        env: env as never,
+        ownerId,
+      }).readScope(bookId);
+      return Object.values(scope.versions ?? {}).some((version) => version.candidateId === candidateId);
+    },
     verifyActivatedActivities: async ({ env, ownerId, bookId, unitKey, activityKeys }) =>
       Object.keys(await activities(env as Env, ownerId, bookId, unitKey, activityKeys)).length === activityKeys.length,
   }),
@@ -705,7 +918,10 @@ export const createProductionBookAssemblyRouteOptions = (): Pick<BookRouteHandle
     },
     bindingRepositoryFactory: (env) => bindings(env as Env),
     readAssemblyDraftActivityContext: async ({ env, ownerId, bookId: scopedBookId, unitKey, activityKey }) =>
-      assemblyDraftActivityContext(env as Env, ownerId, scopedBookId, unitKey, activityKey),
+      contextFromCandidate(await authoringCandidate(env as Env, ownerId, scopedBookId, unitKey), scopedBookId, unitKey, activityKey),
+    readImportCandidate: ({ env, ownerId, bookId, unitKey }) => authoringCandidate(env as Env, ownerId, bookId, unitKey),
+    verifiedUnitCandidateIds,
+    contextFromCandidate,
     isCandidateActivated: async ({ env, ownerId, bookId, candidateId, candidateRevision }) => {
       const bookAuthority = await authority(env as Env, ownerId, bookId, 'authoring');
       return activeComponentPdfActivation(bookAuthority ?? {})?.activities.some((activity) =>

@@ -1,3 +1,4 @@
+import type { UnitSlotReview } from '../../services/book-activity/activityAuthoring.repository';
 import { type CSSProperties, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { FEATURE_IDS } from '../../config/featureRegistry';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
@@ -23,8 +24,31 @@ import { fingerprintBookAssemblyOperation } from '../../services/book-assembly/p
 import type { CandidateUnitPreviewProjection } from '../../services/book-assembly/unitPreview.service';
 import { parsePhysicalPageList, reorderActivitySlot, upsertPageGroupMapping } from '../../services/book-assembly/pageGroup.service';
 import { missingRequiredSourceContext } from '../../services/book-assembly/sourceContextRequirement.service';
-import { bookScopedActivityTargetId, discardStagedUnitActivities, parseUnitActivityImportBundle, stageUnitActivityImportBundle, UnitActivityImportConflictError, UnitActivityImportError } from '../../services/book-assembly/unitActivityImport.service';
-import { buildUnitActivityImportPrompt } from '../../services/book-assembly/unitPrompt.service';
+import {
+  bookScopedActivityTargetId,
+  detectBulkUnitActivityPayload,
+  parseBulkUnitActivityImportBundles,
+  parseUnitActivityImportBundle,
+  stageUnitActivityImportBundle,
+  UnitActivityImportConflictError,
+  UnitActivityImportError,
+  UnitActivityImportPartialCommitError,
+} from '../../services/book-assembly/unitActivityImport.service';
+import type { PreviousSlotSnapshot } from '../../services/book-assembly/unitActivityImport.service';
+import {
+  buildBulkUnitActivityImportPrompt,
+  buildUnitActivityImportPrompt,
+} from '../../services/book-assembly/unitPrompt.service';
+import {
+  buildBookStructurePrompt,
+  parseAndNormalizeBookStructureJson,
+} from '../../services/book-assembly/bookStructureImport.service';
+import {
+  formatUnitLabel,
+  getUnitProgressList,
+  hasExactUnitActivities,
+  type BookPdfAssemblySection,
+} from './bookPdfWorkflowState';
 import type {
   BookAssemblyCandidateRecord,
   BookAssemblyMutationResult,
@@ -73,8 +97,14 @@ export interface BookAssemblyWorkspaceProps {
   /** Persisted material Book source set, used only to resume a verified source. */
   readonly initialSourceSet?: SourceSetCandidate | null;
   readonly initialCandidate?: BookAssemblyCandidateRecord | null;
+  /** Per-unit saved Assembly drafts discovered for multi-unit Full-PDF / Component books. */
+  readonly initialCandidatesByUnit?: Readonly<Record<string, BookAssemblyCandidateRecord>>;
   /** Exact saved Unit-Activity bindings returned with the current Assembly draft. */
   readonly initialSavedActivityKeysByUnit?: Readonly<Record<string, readonly string[]>>;
+  /** Optional saved 12C candidate IDs per Unit slot so multi-slot replace can load rollback snapshots. */
+  readonly initialSavedCandidateIdsByUnit?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /** Units already published in the Book's current publication. */
+  readonly publishedUnitKeys?: readonly string[];
   readonly repository?: UnitAssemblyRepository;
   readonly migrationClient?: BookAssemblyMigrationClient | null;
   readonly componentPdfActivationClient?: ComponentPdfActivationClient | null;
@@ -92,6 +122,13 @@ export interface BookAssemblyWorkspaceProps {
   readonly onAction?: (action: string, metadata?: Record<string, unknown>) => void;
   readonly onDirtyChange?: (dirty: boolean) => void;
   readonly onCandidateChange?: (candidate: BookAssemblyCandidateRecord | null) => void;
+  readonly onSelectedUnitChange?: (unitKey: string | null) => void;
+  readonly onNavigateSection?: (section: BookPdfAssemblySection) => void;
+  readonly onWorkflowSummaryChange?: (summary: {
+    readonly hasStructure: boolean;
+    readonly totalUnits: number;
+    readonly readyUnits: number;
+  }) => void;
   /** When the guided PDF flow saves, immediately run the trusted candidate validation command. */
   readonly validateCandidateAfterSave?: boolean;
   /** Optional #115 composition input; planning stays absent until trusted facts are supplied. */
@@ -184,7 +221,7 @@ export const applyCurrentReconciliationChoiceToDraft = (
     activityKeys: currentKeys.has(group.pageGroupKey)
       ? [...new Set([...group.activityKeys.filter((key) => key !== target.activityKey), target.activityKey])]
       : group.activityKeys.filter((key) => key !== target.activityKey),
-  })).filter((group) => group.mode === 'reference_only' || group.activityKeys.length > 0);
+  })).filter((group) => group.mode !== 'activity' || group.activityKeys.length > 0);
   currentUnit.pageGroups.filter((group) => currentKeys.has(group.pageGroupKey)
     && !proposedGroups.some((entry) => entry.pageGroupKey === group.pageGroupKey))
     .forEach((group) => proposedGroups.push({ ...group, activityKeys: [...new Set([...group.activityKeys, target.activityKey])] }));
@@ -369,7 +406,10 @@ const BookAssemblyWorkspace = ({
   sourceVersions,
   initialSourceSet,
   initialCandidate,
+  initialCandidatesByUnit = {},
   initialSavedActivityKeysByUnit = {},
+  initialSavedCandidateIdsByUnit = {},
+  publishedUnitKeys = [],
   repository,
   migrationClient,
   componentPdfActivationClient,
@@ -383,6 +423,9 @@ const BookAssemblyWorkspace = ({
   onAction,
   onDirtyChange,
   onCandidateChange,
+  onSelectedUnitChange,
+  onNavigateSection,
+  onWorkflowSummaryChange,
   validateCandidateAfterSave = false,
   replacementPlanClient,
   replacementPlanRequest,
@@ -407,7 +450,11 @@ const BookAssemblyWorkspace = ({
   const [nodes, setNodes] = useState<readonly DraftNode[]>(initial.nodes);
   const [sources, setSources] = useState<readonly DraftSource[]>(initial.sourceSet.sources);
   const [units, setUnits] = useState<BookAssemblyManifestCandidate['units']>(initial.units);
-  const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(initial.nodes[0]?.nodeKey ?? null);
+  const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(() => (
+    initialCandidate && initial.nodes.some((node) => node.nodeKey === initialCandidate.unitKey)
+      ? initialCandidate.unitKey
+      : (initial.nodes[0]?.nodeKey ?? null)
+  ));
   const [mappingSourceKey, setMappingSourceKey] = useState(initial.sourceSet.sources[0]?.sourceKey ?? '');
   const [mappingPages, setMappingPages] = useState('1');
   const [mappingDefaultPage, setMappingDefaultPage] = useState('1');
@@ -417,11 +464,30 @@ const BookAssemblyWorkspace = ({
   const [mappingContextRequirement, setMappingContextRequirement] = useState<ActivityContextRequirement>('required');
   const [mappingMode, setMappingMode] = useState<PageGroupMode>('activity');
   const [candidate, setCandidate] = useState<BookAssemblyCandidateRecord | null>(initialCandidate ?? null);
+  const [candidatesByUnit, setCandidatesByUnit] = useState<Readonly<Record<string, BookAssemblyCandidateRecord>>>(() => ({
+    ...initialCandidatesByUnit,
+    ...(initialCandidate ? { [initialCandidate.unitKey]: initialCandidate } : {}),
+  }));
   const [selectedPreviewSourceVersionId, setSelectedPreviewSourceVersionId] = useState<string | null>(null);
   const [dismissedRuntimePreviewIdentity, setDismissedRuntimePreviewIdentity] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'conflict' | 'error'>('idle');
   const [activationBusy, setActivationBusy] = useState(false);
-  const [unitImportText, setUnitImportText] = useState('');
+  const [structureImportText, setStructureImportText] = useState('');
+  const [structureDropActive, setStructureDropActive] = useState(false);
+  const [activityScope, setActivityScope] = useState<'unit' | 'bulk'>('unit');
+  const [bulkPromptFilter, setBulkPromptFilter] = useState<'missing' | 'all'>('missing');
+  const [bulkImportText, setBulkImportText] = useState('');
+  const [bulkReview, setBulkReview] = useState<{ text: string; slots: (UnitSlotReview & { unitKey: string; selected: boolean })[] } | null>(null);
+  const [bulkUnitResults, setBulkUnitResults] = useState<readonly {
+    readonly unitKey: string;
+    readonly label: string;
+    readonly status: 'pending' | 'importing' | 'done' | 'conflict' | 'error';
+    readonly slotCount?: number;
+    readonly message?: string;
+    readonly conflictActivityKey?: string;
+    readonly conflictRevision?: number;
+  }[]>([]);
+  const [unitImportTextByUnit, setUnitImportTextByUnit] = useState<Readonly<Record<string, string>>>({});
   const [unitImportBusy, setUnitImportBusy] = useState(false);
   const [unitImportCancelable, setUnitImportCancelable] = useState(false);
   const [importedActivityKeysByUnit, setImportedActivityKeysByUnit] = useState<Readonly<Record<string, readonly string[]>>>(
@@ -432,6 +498,9 @@ const BookAssemblyWorkspace = ({
   const [migrationRequestedStrategy, setMigrationRequestedStrategy] = useState<BookSourceStrategy | null>(null);
   const [unitImportStatus, setUnitImportStatus] = useState<string | null>(null);
   const [unitImportConflict, setUnitImportConflict] = useState<UnitImportConflict | null>(null);
+  const [unitImportExpectedRevisionsByUnit, setUnitImportExpectedRevisionsByUnit] = useState<
+    Readonly<Record<string, Readonly<Record<string, number>>>>
+  >({});
   const [manualCopyFallback, setManualCopyFallback] = useState(false);
   const [structurePromptManualFallback, setStructurePromptManualFallback] = useState(false);
   const [mockupUnitToolsOpen, setMockupUnitToolsOpen] = useState(false);
@@ -449,9 +518,20 @@ const BookAssemblyWorkspace = ({
   const nodeButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const pendingFocusNodeKeyRef = useRef<string | null>(null);
   const unitImportAbortRef = useRef<AbortController | null>(null);
+  const savedSlotSnapshotsRef = useRef<Record<string, Record<string, PreviousSlotSnapshot>>>({});
+  const savedCandidateIdsRef = useRef<Record<string, Record<string, string>>>({});
   const structureImportInputRef = useRef<HTMLInputElement | null>(null);
   const persistenceBusyRef = useRef(false);
   persistenceBusyRef.current = status === 'saving' || unitImportBusy || activationBusy;
+
+  useEffect(() => {
+    for (const [unitKey, slots] of Object.entries(initialSavedCandidateIdsByUnit)) {
+      savedCandidateIdsRef.current[unitKey] = {
+        ...(savedCandidateIdsRef.current[unitKey] ?? {}),
+        ...slots,
+      };
+    }
+  }, [initialSavedCandidateIdsByUnit]);
 
   useEffect(() => {
     setEffectiveBookRevision((current) => Math.max(current, bookRevision));
@@ -496,8 +576,18 @@ const BookAssemblyWorkspace = ({
     () => selectedUnit ? missingRequiredSourceContext(selectedUnit) : [],
     [selectedUnit],
   );
+  const unitImportText = unitImportTextByUnit[selectedUnitKey ?? ''] ?? '';
+  const activeCandidate = useMemo(() => {
+    if (selectedUnitKey) {
+      if (candidatesByUnit[selectedUnitKey]) {
+        return candidatesByUnit[selectedUnitKey]!;
+      }
+      return candidate?.unitKey === selectedUnitKey ? candidate : null;
+    }
+    return candidate;
+  }, [candidate, candidatesByUnit, selectedUnitKey]);
   const currentPreviewDocuments = useMemo(() => {
-    if (!candidate) return [];
+    if (!activeCandidate) return [];
     const sourceVersionIds = normalizedSources.map((source) => source.sourceVersionId);
     return previewDocuments.filter((document) =>
       normalizedSources.some((source) =>
@@ -505,27 +595,27 @@ const BookAssemblyWorkspace = ({
         && source.sourceVersionId === document.sourceVersionId)
       && isCurrentBookTeacherAssemblyDocument(document, {
         bookId,
-        bookRevision,
-        sourceSetRevision,
-        candidateId: candidate.candidateId,
-        candidateRevision: candidate.revision,
-        candidateLifecycle: candidate.lifecycle,
+        bookRevision: effectiveBookRevision,
+        sourceSetRevision: effectiveSourceSetRevision,
+        candidateId: activeCandidate.candidateId,
+        candidateRevision: activeCandidate.revision,
+        candidateLifecycle: activeCandidate.lifecycle,
         sourceVersionIds,
       }));
   }, [
+    activeCandidate,
     bookId,
-    bookRevision,
-    candidate,
+    effectiveBookRevision,
+    effectiveSourceSetRevision,
     normalizedSources,
     previewDocuments,
-    sourceSetRevision,
   ]);
   const currentRuntimePreview = useMemo(() => {
-    if (!candidate || !candidateRuntimePreview || candidateRuntimePreview.bookId !== bookId ||
-      candidateRuntimePreview.candidateId !== candidate.candidateId ||
-      candidateRuntimePreview.candidateRevision !== candidate.revision ||
-      candidateRuntimePreview.sourceSetRevision !== candidate.sourceSetRevision ||
-      candidateRuntimePreview.sourceSetRevision !== sourceSetRevision ||
+    if (!activeCandidate || !candidateRuntimePreview || candidateRuntimePreview.bookId !== bookId ||
+      candidateRuntimePreview.candidateId !== activeCandidate.candidateId ||
+      candidateRuntimePreview.candidateRevision !== activeCandidate.revision ||
+      candidateRuntimePreview.sourceSetRevision !== activeCandidate.sourceSetRevision ||
+      candidateRuntimePreview.sourceSetRevision !== effectiveSourceSetRevision ||
       candidateRuntimePreview.unitKey !== selectedUnitKey) {
       return null;
     }
@@ -539,23 +629,23 @@ const BookAssemblyWorkspace = ({
       ? null
       : { identity, preview: candidateRuntimePreview };
   }, [
+    activeCandidate,
     bookId,
-    candidate,
     candidateRuntimePreview,
     dismissedRuntimePreviewIdentity,
+    effectiveSourceSetRevision,
     selectedUnitKey,
-    sourceSetRevision,
   ]);
   const hasExactActivityContent = (unit: BookAssemblyManifestCandidate['units'][number]): boolean => {
-    if (unit.activitySlots.length === 0) return false;
-    const expected = new Set(unit.activitySlots.map((slot) => slot.activityKey));
-    const imported = importedActivityKeysByUnit[unit.unitKey] ?? [];
     const previewed = currentRuntimePreview?.preview.unitKey === unit.unitKey
       ? currentRuntimePreview.preview.activities.map((activity) => activity.activityKey)
       : [];
-    const actual = new Set([...imported, ...previewed]);
-    return actual.size === expected.size && [...expected].every((activityKey) => actual.has(activityKey));
+    return hasExactUnitActivities(unit, importedActivityKeysByUnit, previewed);
   };
+  const unitProgressList = useMemo(
+    () => getUnitProgressList(units, importedActivityKeysByUnit, publishedUnitKeys),
+    [importedActivityKeysByUnit, publishedUnitKeys, units],
+  );
   const manifest = useMemo<AssemblyEditorDraft>(() => ({
     bookId,
     sourceSet: {
@@ -587,16 +677,26 @@ const BookAssemblyWorkspace = ({
   })();
   const reconciliationReport = useMemo(() => analyzeBookAssemblyReconciliation({
     manifest: manifest as unknown as BookAssemblyManifestCandidate,
-    currentManifest: candidate?.manifest ?? null,
+    currentManifest: activeCandidate?.manifest ?? null,
     sourceVersionAuthority: sourceAuthority,
-    expectedBookRevision: candidate?.bookRevision,
-    bookRevision,
-    expectedSourceSetRevision: candidate?.sourceSetRevision,
-    sourceSetRevision,
-    expectedCandidateRevision: candidate?.revision,
-    candidateRevision: candidate?.revision,
+    expectedBookRevision: activeCandidate?.bookRevision,
+    bookRevision: effectiveBookRevision,
+    expectedSourceSetRevision: activeCandidate?.sourceSetRevision,
+    sourceSetRevision: effectiveSourceSetRevision,
+    expectedCandidateRevision: activeCandidate?.revision,
+    candidateRevision: activeCandidate?.revision,
     resolvedChangeIds: resolvedReconciliationChoices,
-  }), [bookRevision, candidate?.bookRevision, candidate?.revision, candidate?.sourceSetRevision, manifest, resolvedReconciliationChoices, sourceAuthority, sourceSetRevision]);
+  }), [
+    activeCandidate?.bookRevision,
+    activeCandidate?.manifest,
+    activeCandidate?.revision,
+    activeCandidate?.sourceSetRevision,
+    effectiveBookRevision,
+    effectiveSourceSetRevision,
+    manifest,
+    resolvedReconciliationChoices,
+    sourceAuthority,
+  ]);
   const unitPromptText = useMemo(() => {
     if (!selectedUnitKey) return '';
     try {
@@ -610,35 +710,46 @@ const BookAssemblyWorkspace = ({
       return '';
     }
   }, [bookTitle, manifest, selectedUnitKey, sourceVersions]);
+  const unitsWithSlots = useMemo(
+    () => unitProgressList.filter((item) => item.totalSlots > 0),
+    [unitProgressList],
+  );
+  const missingUnitKeys = useMemo(
+    () => unitsWithSlots.filter((item) => !item.hasAllActivities).map((item) => item.unitKey),
+    [unitsWithSlots],
+  );
+  const bulkTargetUnitKeys = useMemo(
+    () => (bulkPromptFilter === 'missing' && missingUnitKeys.length > 0
+      ? missingUnitKeys
+      : unitsWithSlots.map((item) => item.unitKey)),
+    [bulkPromptFilter, missingUnitKeys, unitsWithSlots],
+  );
+  const bulkPromptText = useMemo(() => {
+    if (bulkTargetUnitKeys.length === 0) return '';
+    try {
+      return buildBulkUnitActivityImportPrompt({
+        bookTitle,
+        manifest: manifest as unknown as BookAssemblyManifestCandidate,
+        unitKeys: bulkTargetUnitKeys,
+        sourceVersions,
+      });
+    } catch {
+      return '';
+    }
+  }, [bookTitle, bulkTargetUnitKeys, manifest, sourceVersions]);
   const structurePromptContext = useMemo(() => {
     if (strategy !== 'full_pdf' || normalizedSources.length !== 1) return null;
     const source = normalizedSources[0]!;
     const trusted = sourceVersions.find((version) => version.sourceVersionId === source.sourceVersionId);
     if (!trusted?.verifiedUsable) return null;
-    const example = {
-      nodes: [
-        { nodeKey: 'section-1', parentNodeKey: null, nodeType: 'section', order: 1 },
-        { nodeKey: 'unit-1', parentNodeKey: 'section-1', nodeType: 'unit', order: 1 },
-      ],
-      units: [{
-        unitKey: 'unit-1',
-        activitySlots: [{ activityKey: 'activity-unit-1-1', order: 1, contextRequirement: 'required', pageGroupKeys: ['pages-unit-1-1'] }],
-        pageGroups: [{ pageGroupKey: 'pages-unit-1-1', sourceKey: source.sourceKey, pages: [1], activityKeys: ['activity-unit-1-1'], mode: 'activity', defaultPhysicalPageNumber: 1 }],
-      }],
-    };
     return {
       sourceKey: source.sourceKey,
       physicalPageCount: trusted.physicalPageCount,
-      promptText: [
-        'Analyze the attached PDF and create its LuyenTap Book structure.',
-        JSON.stringify({ promptVersion: 'book-structure-json-v1', title: bookTitle, sourceKey: source.sourceKey, physicalPageCount: trusted.physicalPageCount }, null, 2),
-        `Return JSON only, with exactly the "nodes" and "units" shape shown here:\n${JSON.stringify(example, null, 2)}`,
-        `Allowed nodeType values: ${BOOK_CONTENT_NODE_TYPES.join(', ')}.`,
-        `Allowed contextRequirement values: ${ACTIVITY_CONTEXT_REQUIREMENTS.join(', ')}. Allowed Page Group modes: ${PAGE_GROUP_MODES.join(', ')}.`,
-        'Use unique readable logical keys, valid parent links, and positive sibling order. Every Unit node needs one matching units entry.',
-        'Map every Activity slot reciprocally to at least one Page Group. Use the exact sourceKey above and one-based physical pages no greater than physicalPageCount.',
-        'Do not include Activity content, answers, bookId, sourceSet, sourceVersionId, ownership, storage data, system IDs, Markdown, or commentary.',
-      ].join('\n\n'),
+      promptText: buildBookStructurePrompt({
+        bookTitle,
+        sourceKey: source.sourceKey,
+        physicalPageCount: trusted.physicalPageCount,
+      }),
     };
   }, [bookTitle, normalizedSources, sourceVersions, strategy]);
 
@@ -671,35 +782,111 @@ const BookAssemblyWorkspace = ({
     });
   };
 
+  const importStructureText = (rawText: string) => {
+    if (persistenceBusyRef.current) return;
+    const effectiveSourceSet = manifest.sourceSet as SourceSetCandidate;
+    const result = parseAndNormalizeBookStructureJson(rawText, {
+      bookId,
+      sourceSet: effectiveSourceSet,
+      sourceVersionAuthority: sourceAuthority,
+    });
+    if (!result.ok) {
+      setValidationMessage(result.message);
+      setErrorMessage(null);
+      toast.error('Book outline JSON could not be imported.');
+      return;
+    }
+    setNodes(result.nodes);
+    setUnits(result.units);
+    setStructureImportText('');
+    requestNodeFocus(result.nodes.find((node) => node.nodeType === 'unit')?.nodeKey ?? result.nodes[0]?.nodeKey ?? null);
+    setValidationMessage(null);
+    setErrorMessage(null);
+    const mergeNote = result.stats.mergedPageGroupCount > 0
+      ? ` Combined ${result.stats.mergedPageGroupCount} shared-page group${result.stats.mergedPageGroupCount === 1 ? '' : 's'}.`
+      : '';
+    toast.success(`Imported ${result.stats.unitCount} unit${result.stats.unitCount === 1 ? '' : 's'} (${result.stats.activityCount} activities).${mergeNote} Save changes when ready.`);
+    emit('teacher_materials_book_assembly_structure_imported', {
+      unitCount: result.stats.unitCount,
+      activityCount: result.stats.activityCount,
+      mergedPageGroupCount: result.stats.mergedPageGroupCount,
+    });
+  };
+
   const importMockupStructure = async (file: File | undefined) => {
     if (!file || persistenceBusyRef.current) return;
     try {
-      const parsed: unknown = JSON.parse(await file.text());
+      const text = await file.text();
       if (persistenceBusyRef.current) return;
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid');
-      const record = parsed as Record<string, unknown>;
-      const rawNodes = Array.isArray(record.nodes) ? record.nodes : [];
-      const rawUnits = Array.isArray(record.units) ? record.units : [];
-      const importedNodes = rawNodes.filter((value): value is DraftNode => {
-        if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-        const node = value as Record<string, unknown>;
-        return typeof node.nodeKey === 'string'
-          && (node.parentNodeKey === null || typeof node.parentNodeKey === 'string')
-          && typeof node.nodeType === 'string'
-          && (BOOK_CONTENT_NODE_TYPES as readonly string[]).includes(node.nodeType)
-          && Number.isSafeInteger(node.order);
-      });
-      if (importedNodes.length === 0 || rawUnits.length === 0) throw new Error('empty');
-      setNodes(normalizeNodeOrders(importedNodes));
-      setUnits(rawUnits as BookAssemblyManifestCandidate['units']);
-      requestNodeFocus(importedNodes.find((node) => node.nodeType === 'unit')?.nodeKey ?? importedNodes[0]?.nodeKey ?? null);
-      setValidationMessage(null);
-      setErrorMessage(null);
-      toast.success('Book structure imported. Save the draft when you are ready.');
+      importStructureText(text);
     } catch {
-      setValidationMessage('Choose a valid Book structure JSON file with nodes and units.');
-      toast.error('Book structure could not be imported.');
+      setValidationMessage('Could not read the selected JSON file.');
+      toast.error('Book outline file could not be read.');
     }
+  };
+
+  const addActivitySlotToSelectedUnit = () => {
+    if (!selectedUnitKey || persistenceBusyRef.current) return;
+    const sourceKey = availableMappingSources[0]?.sourceKey;
+    if (!sourceKey) {
+      setValidationMessage('Attach a verified PDF file before adding an activity.');
+      return;
+    }
+    const existingUnit = units.find((unit) => unit.unitKey === selectedUnitKey);
+    const nextOrder = (existingUnit?.activitySlots.length ?? 0) + 1;
+    const activityKey = generatedId(`activity-${selectedUnitKey}`);
+    const existingPage1Group = existingUnit?.pageGroups.find(
+      (group) => group.mode === 'activity' && group.sourceKey === sourceKey && group.pages.length === 1 && group.pages[0] === 1,
+    );
+    const pageGroupKey = existingPage1Group?.pageGroupKey ?? generatedId('pages');
+    setUnits((current) => current.map((unit) => {
+      if (unit.unitKey !== selectedUnitKey) return unit;
+      const nextSlot = {
+        activityKey,
+        order: nextOrder,
+        contextRequirement: 'required' as const,
+        pageGroupKeys: [pageGroupKey],
+      };
+      const nextPageGroups = existingPage1Group
+        ? unit.pageGroups.map((group) => group.pageGroupKey === pageGroupKey
+          ? { ...group, activityKeys: [...group.activityKeys, activityKey] }
+          : group)
+        : [
+            ...unit.pageGroups,
+            {
+              pageGroupKey,
+              sourceKey,
+              pages: [1],
+              activityKeys: [activityKey],
+              mode: 'activity' as const,
+              defaultPhysicalPageNumber: 1,
+            },
+          ];
+      return {
+        ...unit,
+        activitySlots: [...unit.activitySlots, nextSlot],
+        pageGroups: nextPageGroups,
+      };
+    }));
+    setValidationMessage(null);
+    toast.info(`Added activity to ${formatUnitLabel(units, selectedUnitKey)}. Update its PDF page in Page mapping if needed.`);
+    emit('teacher_materials_book_assembly_activity_slot_added', { unitKey: selectedUnitKey, activityKey });
+  };
+
+  const removeReferencePageGroup = (pageGroupKey: string) => {
+    if (!selectedUnitKey || persistenceBusyRef.current) return;
+    const removed = selectedUnit?.pageGroups.find((group) => group.pageGroupKey === pageGroupKey && group.mode !== 'activity');
+    if (!removed) return;
+    setUnits((current) => current.map((unit) => unit.unitKey === selectedUnitKey
+      ? { ...unit, pageGroups: unit.pageGroups.filter((group) => !(group.pageGroupKey === pageGroupKey && group.mode !== 'activity')) }
+      : unit));
+    setValidationMessage(null);
+    toast.info(
+      removed.mode === 'teacher_only'
+        ? 'Teacher-only pages removed. Save changes to keep this update.'
+        : 'Reference pages removed. Save changes to keep this update.',
+    );
+    emit('teacher_materials_book_assembly_reference_group_removed', { unitKey: selectedUnitKey, pageGroupKey, mode: removed.mode });
   };
 
   const addComponentStructure = (sourceVersionId: string) => {
@@ -748,6 +935,7 @@ const BookAssemblyWorkspace = ({
   };
 
   const requestNodeFocus = (nodeKey: string | null) => {
+    if (unitImportBusy) return;
     pendingFocusNodeKeyRef.current = nodeKey;
     setSelectedNodeKey(nodeKey);
   };
@@ -758,6 +946,9 @@ const BookAssemblyWorkspace = ({
     setNodes(draft.nodes);
     setUnits(draft.units);
     setCandidate(nextCandidate);
+    if (nextCandidate) {
+      setCandidatesByUnit((prev) => ({ ...prev, [nextCandidate.unitKey]: nextCandidate }));
+    }
     setMigrationRequestedStrategy(null);
     setSavedSnapshot(draftSnapshot(draft.sourceSet.sourceStrategy, draft.nodes, draft.sourceSet.sources, draft.units));
     setValidationMessage(null);
@@ -770,8 +961,20 @@ const BookAssemblyWorkspace = ({
   }, [currentSnapshot, onDirtyChange, savedSnapshot]);
 
   useEffect(() => {
-    onCandidateChange?.(candidate);
-  }, [candidate, onCandidateChange]);
+    onCandidateChange?.(activeCandidate);
+  }, [activeCandidate, onCandidateChange]);
+
+  useEffect(() => {
+    onSelectedUnitChange?.(selectedUnitKey);
+  }, [onSelectedUnitChange, selectedUnitKey]);
+
+  useEffect(() => {
+    onWorkflowSummaryChange?.({
+      hasStructure: nodes.length > 0 && units.length > 0,
+      totalUnits: units.length,
+      readyUnits: unitProgressList.filter((item) => item.hasAllActivities && item.hasAllPagesMapped).length,
+    });
+  }, [nodes.length, onWorkflowSummaryChange, unitProgressList, units.length]);
 
   useEffect(() => {
     if (!strategyOverride || strategyOverride === strategy) return;
@@ -1005,7 +1208,12 @@ const BookAssemblyWorkspace = ({
       setValidationMessage('Choose an activity from this Unit before connecting pages.');
       return;
     }
-    const pageGroupKey = `pages-${sourceKey}-${parsedPages.pages.join('-')}-${mappingMode === 'reference_only' ? 'reference' : 'activity'}`;
+    const modeSlug = mappingMode === 'teacher_only'
+      ? 'teacher-only'
+      : mappingMode === 'reference_only'
+        ? 'reference'
+        : 'activity';
+    const pageGroupKey = `${selectedUnitKey}-pages-${sourceKey}-${parsedPages.pages.join('-')}-${modeSlug}`;
     setUnits((current) => {
       const currentUnit = current.find((unit) => unit.unitKey === selectedUnitKey);
       const nextUnit = upsertPageGroupMapping({
@@ -1062,16 +1270,19 @@ const BookAssemblyWorkspace = ({
       bookRevision: effectiveBookRevision,
       sourceSetRevision: effectiveSourceSetRevision,
     },
-  ): Promise<BookAssemblyMutationResult> => (
-    candidate?.unitKey === unitKey
+    unitCandidatesMap: Readonly<Record<string, BookAssemblyCandidateRecord>> = candidatesByUnit,
+  ): Promise<BookAssemblyMutationResult> => {
+    const existingForUnit = unitCandidatesMap[unitKey]
+      ?? (candidate?.unitKey === unitKey ? candidate : null);
+    return existingForUnit
       ? repository!.replace({
           operationId: operationId(),
           bookId,
           expectedBookRevision: authority.bookRevision,
           expectedSourceSetRevision: authority.sourceSetRevision,
           unitKey,
-          candidateId: candidate.candidateId,
-          expectedCandidateRevision: candidate.revision,
+          candidateId: existingForUnit.candidateId,
+          expectedCandidateRevision: existingForUnit.revision,
           manifest: validManifest,
         })
       : repository!.create({
@@ -1081,24 +1292,39 @@ const BookAssemblyWorkspace = ({
           expectedSourceSetRevision: authority.sourceSetRevision,
           unitKey,
           manifest: validManifest,
-        })
-  );
+        });
+  };
 
   const persistAndValidateManifest = async (
     validManifest: BookAssemblyManifestCandidate,
     unitKey: string,
-  ): Promise<Pick<BookAssemblyMutationResult, 'status' | 'candidate'> & Partial<Pick<BookAssemblyMutationResult, 'receipt'>>> => {
-    let authority = {
-      bookRevision: effectiveBookRevision,
-      sourceSetRevision: effectiveSourceSetRevision,
-    };
+    sessionContext?: {
+      authority: { bookRevision: number; sourceSetRevision: number };
+      attachedSourceSet: SourceSetCandidate | null;
+      candidatesByUnit: Record<string, BookAssemblyCandidateRecord>;
+    },
+  ): Promise<
+    Pick<BookAssemblyMutationResult, 'status' | 'candidate'>
+    & Partial<Pick<BookAssemblyMutationResult, 'receipt'>>
+    & {
+      readonly createdNewCandidate: boolean;
+      readonly authority: { readonly bookRevision: number; readonly sourceSetRevision: number };
+    }
+  > => {
+    let authority = sessionContext
+      ? { ...sessionContext.authority }
+      : {
+          bookRevision: effectiveBookRevision,
+          sourceSetRevision: effectiveSourceSetRevision,
+        };
+    const currentAttachedSourceSet = sessionContext ? sessionContext.attachedSourceSet : attachedSourceSet;
     if (componentPdfActivationRecovery && (!componentPdfActivationClient || !matchingComponentPdfActivationRecovery)) {
       throw new Error('component_pdf_activation_recovery_invalid');
     }
     if (validManifest.sourceSet.sourceStrategy === 'component_pdfs'
       && componentPdfActivationClient
       && (componentPdfActivationRecovery
-        || (attachedSourceSet && authority.sourceSetRevision > 0 && componentStudentDocumentSourceVersionId))) {
+        || (currentAttachedSourceSet && authority.sourceSetRevision > 0 && componentStudentDocumentSourceVersionId))) {
       const recovery = matchingComponentPdfActivationRecovery;
       const activationHash = fingerprintBookAssemblyOperation({
         bookId,
@@ -1132,6 +1358,11 @@ const BookAssemblyWorkspace = ({
         throw new Error('component_pdf_activation_readback_mismatch');
       }
       authority = { bookRevision: receipt.bookRevision, sourceSetRevision: receipt.sourceSetRevision };
+      if (sessionContext) {
+        sessionContext.authority = authority;
+        sessionContext.attachedSourceSet = receipt.sourceSet;
+        sessionContext.candidatesByUnit[unitKey] = loaded.candidate;
+      }
       setEffectiveBookRevision(receipt.bookRevision);
       setEffectiveSourceSetRevision(receipt.sourceSetRevision);
       setAttachedSourceSet(receipt.sourceSet);
@@ -1139,6 +1370,8 @@ const BookAssemblyWorkspace = ({
       return {
         status: 'validated',
         candidate: loaded.candidate,
+        createdNewCandidate: false,
+        authority,
         receipt: {
           operationId: activationOperationId,
           fingerprint: receipt.inputFingerprint,
@@ -1151,7 +1384,7 @@ const BookAssemblyWorkspace = ({
     }
     if (sourceSetAttachmentClient
       && validManifest.sourceSet.sourceStrategy !== 'component_pdfs'
-      && JSON.stringify(attachedSourceSet) !== JSON.stringify(validManifest.sourceSet)) {
+      && JSON.stringify(currentAttachedSourceSet) !== JSON.stringify(validManifest.sourceSet)) {
       const attachment = await sourceSetAttachmentClient.attachSourceSet({
         bookId,
         operationId: operationId(),
@@ -1163,6 +1396,10 @@ const BookAssemblyWorkspace = ({
         bookRevision: attachment.bookRevision,
         sourceSetRevision: attachment.sourceSetRevision,
       };
+      if (sessionContext) {
+        sessionContext.authority = authority;
+        sessionContext.attachedSourceSet = attachment.sourceSet;
+      }
       setEffectiveBookRevision(attachment.bookRevision);
       setEffectiveSourceSetRevision(attachment.sourceSetRevision);
       setAttachedSourceSet(attachment.sourceSet);
@@ -1182,14 +1419,17 @@ const BookAssemblyWorkspace = ({
       if (validManifest.units.length > 1 && !repository!.discoverDrafts) {
         throw new Error('component_pdf_draft_discovery_unavailable');
       }
-      const saveUnit = async (key: string): Promise<Pick<BookAssemblyMutationResult, 'status' | 'candidate'>> => {
+      const saveUnit = async (key: string): Promise<
+        Pick<BookAssemblyMutationResult, 'status' | 'candidate'>
+        & { readonly createdNewCandidate: boolean; readonly authority: { readonly bookRevision: number; readonly sourceSetRevision: number } }
+      > => {
         const existing = existingByUnit.get(key);
         if (existing?.bookId === bookId && existing.unitKey === key
           && existing.bookRevision === authority.bookRevision && existing.sourceSetRevision === authority.sourceSetRevision
           && existing.lifecycle === 'validated' && existing.manifest
           && fingerprintBookAssemblyOperation(existing.manifest) === fingerprintBookAssemblyOperation(validManifest)
           && (repository!.discoverDrafts || current?.candidate === existing)) {
-          return { status: 'validated', candidate: existing };
+          return { status: 'validated', candidate: existing, createdNewCandidate: false, authority };
         }
         let saved = existing ? await repository!.replace({
           operationId: operationId(), bookId, unitKey: key,
@@ -1200,6 +1440,7 @@ const BookAssemblyWorkspace = ({
           operationId: operationId(), bookId, unitKey: key,
           expectedBookRevision: 0, expectedSourceSetRevision: 0, manifest: validManifest,
         });
+        const createdHere = !existing && Boolean(saved.candidate) && saved.status !== 'conflict';
         if (saved.candidate && saved.status !== 'conflict' && saved.candidate.lifecycle !== 'validated') {
           saved = await repository!.validate({
             operationId: operationId(), bookId, unitKey: key,
@@ -1207,7 +1448,10 @@ const BookAssemblyWorkspace = ({
             expectedCandidateRevision: saved.candidate.revision,
           });
         }
-        return saved;
+        if (saved.candidate && sessionContext) {
+          sessionContext.candidatesByUnit[key] = saved.candidate;
+        }
+        return { ...saved, createdNewCandidate: createdHere, authority };
       };
       for (const unit of validManifest.units.filter((entry) => entry.unitKey !== unitKey)) {
         const saved = await saveUnit(unit.unitKey);
@@ -1215,7 +1459,17 @@ const BookAssemblyWorkspace = ({
       }
       return saveUnit(unitKey);
     }
-    let result = await persistManifest(validManifest, unitKey, authority);
+    const unitCandidatesMap = sessionContext?.candidatesByUnit ?? candidatesByUnit;
+    const hadExistingForUnit = Boolean(
+      unitCandidatesMap[unitKey] ?? (candidate?.unitKey === unitKey ? candidate : null),
+    );
+    let result = await persistManifest(
+      validManifest,
+      unitKey,
+      authority,
+      unitCandidatesMap,
+    );
+    const createdNewCandidate = !hadExistingForUnit && Boolean(result.candidate) && result.status !== 'conflict';
     if (validateCandidateAfterSave && result.candidate && result.candidate.lifecycle !== 'validated') {
       result = await repository!.validate({
         operationId: operationId(),
@@ -1225,7 +1479,10 @@ const BookAssemblyWorkspace = ({
         expectedCandidateRevision: result.candidate.revision,
       });
     }
-    return result;
+    if (result.candidate && sessionContext) {
+      sessionContext.candidatesByUnit[unitKey] = result.candidate;
+    }
+    return { ...result, createdNewCandidate, authority };
   };
 
   const finishComponentSetup = async () => {
@@ -1289,28 +1546,28 @@ const BookAssemblyWorkspace = ({
     if (status === 'saving' || unitImportBusy || activationBusy) return;
     if (access !== 'owner' && access !== 'administrator') return;
     if (reconciliationReport.requiresTeacherChoice) {
-      setValidationMessage('Resolve every reconciliation choice before saving this handoff.');
+      setValidationMessage('Review and confirm the highlighted changes above before saving.');
       setStatus('error');
-      toast.warning('Resolve every reconciliation choice before saving.');
+      toast.warning('Review the highlighted changes before saving.');
       return;
     }
     const validation = validateBookAssemblyManifestCandidate(manifest, sourceAuthority);
     if (!validation.valid) {
       setValidationMessage(errorText(validation));
       setStatus('error');
-      toast.error('Assembly changes need correction before saving.');
+      toast.error('Please fix the highlighted Book outline issues before saving.');
       return;
     }
     if (!repository) {
-      setValidationMessage('Assembly save is unavailable until the trusted 13A route is configured.');
+      setValidationMessage('Saving is temporarily unavailable because the Book service is not configured.');
       setStatus('error');
       return;
     }
-    const unitKey = strategy === 'full_pdf' ? FULL_PDF_PRIMARY_UNIT_KEY : selectedUnitKey;
+    const unitKey = selectedUnitKey ?? units[0]?.unitKey ?? null;
     if (!unitKey) {
-      setValidationMessage('Select or add a Unit before saving an Assembly candidate.');
+      setValidationMessage('Add or select a Unit before saving.');
       setStatus('error');
-      toast.error('Select a Unit before saving the Assembly draft.');
+      toast.error('Add a Unit before saving.');
       return;
     }
     const validManifest = manifest as unknown as BookAssemblyManifestCandidate;
@@ -1321,7 +1578,7 @@ const BookAssemblyWorkspace = ({
       const result = await persistAndValidateManifest(validManifest, unitKey);
       if (result.status === 'conflict') {
         setStatus('conflict');
-        toast.warning('Assembly changed elsewhere. Reload, retry, or discard local changes.');
+        toast.warning('This Book changed elsewhere. Reload, retry, or discard local changes.');
         return;
       }
       if (!result.candidate || (validManifest.sourceSet.sourceStrategy === 'component_pdfs'
@@ -1334,21 +1591,22 @@ const BookAssemblyWorkspace = ({
         return;
       }
       setCandidate(result.candidate);
+      setCandidatesByUnit((prev) => ({ ...prev, [result.candidate!.unitKey]: result.candidate! }));
       setSavedSnapshot(draftSnapshot(validManifest.sourceSet.sourceStrategy, validManifest.nodes, validManifest.sourceSet.sources, validManifest.units));
       onDirtyChange?.(false);
       setStatus('saved');
-      toast.success('Assembly draft saved.');
+      toast.success('Book draft saved.');
       emit('teacher_materials_book_assembly_saved', { candidateId: result.candidate.candidateId, revision: result.candidate.revision });
     } catch (error) {
       setStatus('error');
-      setErrorMessage(error instanceof Error ? error.message : 'Assembly save failed.');
-      toast.error('Assembly draft could not be saved.');
+      setErrorMessage(error instanceof Error ? error.message : 'Book draft could not be saved.');
+      toast.error('Book draft could not be saved.');
     }
   };
 
   const applyExactReconciliationRepair = async () => {
     const repairedManifest = reconciliationReport.repairedManifest;
-    const unitKey = strategy === 'full_pdf' ? FULL_PDF_PRIMARY_UNIT_KEY : selectedUnitKey;
+    const unitKey = selectedUnitKey ?? units[0]?.unitKey ?? null;
     if (!repairedManifest || !unitKey || !repository || reconciliationBusy) return;
     setReconciliationBusy(true);
     setStatus('saving');
@@ -1396,19 +1654,12 @@ const BookAssemblyWorkspace = ({
     }
   };
 
-  const recordTeacherChoiceNeeded = () => {
-    toast.info('Choose the intended source and Activity mapping before saving.');
-    emit('teacher_materials_book_assembly_reconciliation_teacher_choice_recorded', {
-      issueCount: reconciliationReport.issues.filter((entry) => entry.repair === 'teacher-choice').length,
-    });
-  };
-
   const recordReconciliationChoice = (change: BookAssemblyReconciliationChange) => {
     setResolvedReconciliationChoices((current) => new Set(current).add(change.id));
   };
 
   const useCurrentReconciliationValue = (change: BookAssemblyReconciliationChange) => {
-    const current = candidate?.manifest;
+    const current = activeCandidate?.manifest;
     if (!current) return;
     const next = applyCurrentReconciliationChoiceToDraft(manifest as BookAssemblyManifestCandidate, current, change);
     if (!next) return;
@@ -1420,24 +1671,53 @@ const BookAssemblyWorkspace = ({
     setErrorMessage(null);
     recordReconciliationChoice(change);
     toast.info('Current saved value kept.');
+    emit('teacher_materials_book_assembly_reconciliation_keep_current', {
+      changeId: change.id,
+      changeClass: change.changeClass,
+      itemKey: change.itemKey,
+    });
   };
 
   const useProposedReconciliationValue = (change: BookAssemblyReconciliationChange) => {
     if (!change.target) return;
     recordReconciliationChoice(change);
     toast.info('Proposed value selected.');
+    emit('teacher_materials_book_assembly_reconciliation_use_proposed', {
+      changeId: change.id,
+      changeClass: change.changeClass,
+      itemKey: change.itemKey,
+    });
   };
 
   const copyUnitPrompt = (copied: boolean) => {
     if (copied) {
       setManualCopyFallback(false);
       toast.success('Unit prompt copied.');
-      emit('teacher_materials_book_assembly_unit_prompt_copied', { unitKey: selectedUnitKey });
+      emit('teacher_materials_book_assembly_unit_prompt_copied', { unitKey: selectedUnitKey, scope: 'unit' });
       return;
     }
     setManualCopyFallback(true);
     toast.warning('Clipboard was blocked. Manual copy fallback is available.');
-    emit('teacher_materials_book_assembly_unit_prompt_manual_copy_shown', { unitKey: selectedUnitKey });
+    emit('teacher_materials_book_assembly_unit_prompt_manual_copy_shown', { unitKey: selectedUnitKey, scope: 'unit' });
+  };
+
+  const copyBulkPrompt = (copied: boolean) => {
+    if (copied) {
+      setManualCopyFallback(false);
+      toast.success(`Bulk prompt copied (${bulkTargetUnitKeys.length} ${bulkTargetUnitKeys.length === 1 ? 'unit' : 'units'}).`);
+      emit('teacher_materials_book_assembly_unit_prompt_copied', {
+        scope: 'bulk',
+        unitCount: bulkTargetUnitKeys.length,
+        filter: bulkPromptFilter,
+      });
+      return;
+    }
+    setManualCopyFallback(true);
+    toast.warning('Clipboard was blocked. Manual copy fallback is available.');
+    emit('teacher_materials_book_assembly_unit_prompt_manual_copy_shown', {
+      scope: 'bulk',
+      unitCount: bulkTargetUnitKeys.length,
+    });
   };
 
   const copyBookStructurePrompt = async () => {
@@ -1467,9 +1747,8 @@ const BookAssemblyWorkspace = ({
       return;
     }
     unitImportAbortRef.current?.abort();
-    setUnitImportBusy(false);
     setUnitImportCancelable(false);
-    setUnitImportStatus('Import canceled. Existing draft was kept.');
+    setUnitImportStatus('Canceling import and cleaning up staged activities…');
     toast.info('Unit Activity import canceled.');
     emit('teacher_materials_book_assembly_unit_import_canceled', { unitKey: selectedUnitKey });
   };
@@ -1481,6 +1760,92 @@ const BookAssemblyWorkspace = ({
       unitKey: selectedUnitKey,
       code: 'file-read-failed',
     });
+  };
+
+  const loadPreviousSnapshotsForUnit = async (
+    unitKey: string,
+    slotActivityKeys: readonly string[],
+    expectedActivityRevisions: Readonly<Record<string, number>>,
+  ): Promise<Readonly<Record<string, PreviousSlotSnapshot>> | undefined> => {
+    if (!activityAuthoring) return undefined;
+    const snapshots: Record<string, PreviousSlotSnapshot> = {};
+    const missingKeys: string[] = [];
+    for (const activityKey of slotActivityKeys) {
+      const cached = savedSlotSnapshotsRef.current[unitKey]?.[activityKey];
+      if (cached) {
+        snapshots[activityKey] = cached;
+      } else {
+        missingKeys.push(activityKey);
+      }
+    }
+    if (missingKeys.length > 0) {
+      const needsLookup = missingKeys.some((activityKey) => (
+        !savedCandidateIdsRef.current[unitKey]?.[activityKey]
+        && ((expectedActivityRevisions[activityKey] ?? 0) > 0
+          || (importedActivityKeysByUnit[unitKey] ?? []).includes(activityKey))
+      ));
+      if (needsLookup && repository?.loadCurrent) {
+        try {
+          const currentDraft = await repository.loadCurrent(bookId, unitKey);
+          for (const [draftUnitKey, slotCandidates] of Object.entries(currentDraft?.savedCandidateIdsByUnit ?? {})) {
+            savedCandidateIdsRef.current[draftUnitKey] = {
+              ...(savedCandidateIdsRef.current[draftUnitKey] ?? {}),
+              ...slotCandidates,
+            };
+          }
+        } catch {
+          // Best-effort snapshot hydration must never block an import.
+        }
+      }
+      for (const activityKey of missingKeys) {
+        const candidateId = savedCandidateIdsRef.current[unitKey]?.[activityKey];
+        if (!candidateId || typeof activityAuthoring.loadCandidate !== 'function') continue;
+        try {
+          const loaded = await activityAuthoring.loadCandidate(candidateId);
+          if (loaded.status === 'loaded' && loaded.candidate.lifecycle === 'saved') {
+            const snapshot: PreviousSlotSnapshot = {
+              content: loaded.candidate.content,
+              evidenceRefs: loaded.candidate.evidenceRefs,
+              sourceEvidenceRefs: loaded.candidate.sourceEvidenceRefs,
+              answerEvidenceRefs: loaded.candidate.answerEvidenceRefs,
+            };
+            snapshots[activityKey] = snapshot;
+            savedSlotSnapshotsRef.current[unitKey] = {
+              ...(savedSlotSnapshotsRef.current[unitKey] ?? {}),
+              [activityKey]: snapshot,
+            };
+          }
+        } catch {
+          // Best-effort snapshot hydration must never block an import.
+        }
+      }
+    }
+    return Object.keys(snapshots).length > 0 ? snapshots : undefined;
+  };
+
+  const rememberImportedSlotSnapshots = (
+    unitKey: string,
+    importResult: Awaited<ReturnType<typeof stageUnitActivityImportBundle>>,
+  ) => {
+    const nextSnapshots: Record<string, PreviousSlotSnapshot> = {
+      ...(savedSlotSnapshotsRef.current[unitKey] ?? {}),
+    };
+    for (const slot of importResult.bundle.slots) {
+      nextSnapshots[slot.activityKey] = {
+        content: slot.content,
+        evidenceRefs: slot.evidenceRefs,
+        sourceEvidenceRefs: slot.sourceEvidenceRefs,
+        answerEvidenceRefs: slot.answerEvidenceRefs,
+      };
+    }
+    savedSlotSnapshotsRef.current[unitKey] = nextSnapshots;
+    const nextCandidateIds: Record<string, string> = {
+      ...(savedCandidateIdsRef.current[unitKey] ?? {}),
+    };
+    for (const stagedEntry of importResult.staged) {
+      nextCandidateIds[stagedEntry.unitActivityBinding.activityKey] = stagedEntry.candidateId;
+    }
+    savedCandidateIdsRef.current[unitKey] = nextCandidateIds;
   };
 
   const importUnitJson = async (expectedActivityRevisions: Readonly<Record<string, number>> = {}) => {
@@ -1514,16 +1879,23 @@ const BookAssemblyWorkspace = ({
     emit('teacher_materials_book_assembly_unit_import_started', { unitKey });
     try {
       const validManifest = manifest as unknown as BookAssemblyManifestCandidate;
+      const rawUnitText = unitImportTextByUnit[unitKey] ?? '';
       // Validate the bundle shape before mutating the Assembly contract. The
       // Worker performs the authoritative schema/context validation afterward.
-      parseUnitActivityImportBundle(unitImportText, validManifest, unitKey);
+      const parsedBundle = parseUnitActivityImportBundle(rawUnitText, validManifest, unitKey);
+      const previousCandidate = candidatesByUnit[unitKey] ?? (candidate?.unitKey === unitKey ? candidate : null);
+      const previousManifest = previousCandidate?.manifest ?? null;
+      const previousSnapshot = previousManifest
+        ? draftSnapshot(previousManifest.sourceSet.sourceStrategy, previousManifest.nodes, previousManifest.sourceSet.sources, previousManifest.units)
+        : null;
+      const nextSnapshot = draftSnapshot(validManifest.sourceSet.sourceStrategy, validManifest.nodes, validManifest.sourceSet.sources, validManifest.units);
+      const manifestWasMutated = previousSnapshot !== null && previousSnapshot !== nextSnapshot;
       setUnitImportCancelable(false);
-      const candidateUnitKey = strategy === 'full_pdf' ? FULL_PDF_PRIMARY_UNIT_KEY : unitKey;
-      const assemblyResult = await persistAndValidateManifest(validManifest, candidateUnitKey);
+      const assemblyResult = await persistAndValidateManifest(validManifest, unitKey);
       if (assemblyResult.status === 'conflict') {
         setStatus('conflict');
-        setUnitImportStatus('Assembly changed elsewhere. Reload or retry before importing Activities.');
-        toast.warning('Assembly changed elsewhere. Reload before importing Activities.');
+        setUnitImportStatus('This Book changed elsewhere. Reload or retry before importing Activities.');
+        toast.warning('This Book changed elsewhere. Reload before importing Activities.');
         return;
       }
       if (!assemblyResult.candidate || (validManifest.sourceSet.sourceStrategy === 'component_pdfs'
@@ -1539,38 +1911,136 @@ const BookAssemblyWorkspace = ({
       // Keep the persisted Assembly contract as the trusted page-map authority
       // for the subsequent Activity authoring mutations.
       setCandidate(assemblyResult.candidate);
-      setSavedSnapshot(draftSnapshot(validManifest.sourceSet.sourceStrategy, validManifest.nodes, validManifest.sourceSet.sources, validManifest.units));
+      setCandidatesByUnit((prev) => ({ ...prev, [assemblyResult.candidate!.unitKey]: assemblyResult.candidate! }));
+      setSavedSnapshot(nextSnapshot);
       onDirtyChange?.(false);
       setUnitImportStatus('Validating Unit JSON...');
       setUnitImportCancelable(true);
-      const importResult = await stageUnitActivityImportBundle({
-        text: unitImportText,
-        manifest: validManifest,
+      const previousSnapshotsBySlot = await loadPreviousSnapshotsForUnit(
         unitKey,
-        activityAuthoring,
+        parsedBundle.slots.map((slot) => slot.activityKey),
         expectedActivityRevisions,
-        resolveActivityTargetId: (slot) => {
-          const unit = validManifest.units.find((entry) => entry.unitKey === unitKey);
-          return unit?.activitySlots.some((entry) => entry.activityKey === slot.activityKey)
-            ? bookScopedActivityTargetId(validManifest.bookId, slot.activityKey)
-            : null;
-        },
-        signal: controller.signal,
-      });
-      if (controller.signal.aborted) return;
-      setUnitImportCancelable(false);
-      if (controller.signal.aborted) {
-        await discardStagedUnitActivities(activityAuthoring, importResult.staged);
-        setUnitImportStatus('Import canceled. Existing draft was kept.');
-        return;
+      );
+      let importResult: Awaited<ReturnType<typeof stageUnitActivityImportBundle>>;
+      try {
+        importResult = await stageUnitActivityImportBundle({
+          text: rawUnitText,
+          manifest: validManifest,
+          unitKey,
+          activityAuthoring,
+          expectedActivityRevisions,
+          previousSnapshotsBySlot,
+          resolveActivityTargetId: (slot) => {
+            const unit = validManifest.units.find((entry) => entry.unitKey === unitKey);
+            return unit?.activitySlots.some((entry) => entry.activityKey === slot.activityKey)
+              ? bookScopedActivityTargetId(validManifest.bookId, slot.activityKey)
+              : null;
+          },
+          onCommitPhaseStart: () => setUnitImportCancelable(false),
+          signal: controller.signal,
+        });
+      } catch (importError) {
+        const hasRemainingCommittedSlots = importError instanceof UnitActivityImportPartialCommitError
+          && importError.committedActivityKeys.some((key) => !importError.rolledBackActivityKeys.includes(key));
+        if (hasRemainingCommittedSlots) {
+          const remainingCommittedKeys = importError.committedActivityKeys.filter(
+            (key) => !importError.rolledBackActivityKeys.includes(key),
+          );
+          if (remainingCommittedKeys.length > 0) {
+            setImportedActivityKeysByUnit((current) => ({
+              ...current,
+              [unitKey]: [...new Set([...(current[unitKey] ?? []), ...remainingCommittedKeys])],
+            }));
+          }
+          throw importError;
+        }
+        if (!(importError instanceof UnitActivityImportConflictError)) {
+          if (manifestWasMutated && previousManifest) {
+            let restored: BookAssemblyMutationResult;
+            try {
+              restored = await repository.replace({
+                operationId: operationId(),
+                bookId: validManifest.bookId,
+                unitKey,
+                candidateId: assemblyResult.candidate.candidateId,
+                expectedCandidateRevision: assemblyResult.candidate.revision,
+                expectedBookRevision: assemblyResult.authority.bookRevision,
+                expectedSourceSetRevision: assemblyResult.authority.sourceSetRevision,
+                manifest: previousManifest,
+              });
+            } catch (rollbackError) {
+              const primaryCause = importError instanceof Error ? importError.message : 'Unit Activity import failed.';
+              const rollbackCause = rollbackError instanceof Error ? rollbackError.message : 'Manifest restore failed.';
+              throw new UnitActivityImportError(
+                'manifest-rollback-failed',
+                `${primaryCause} Manifest changes could not be reverted (${rollbackCause}) and remain saved at revision ${assemblyResult.candidate.revision}.`,
+              );
+            }
+            if (!restored.candidate) {
+              const primaryCause = importError instanceof Error ? importError.message : 'Unit Activity import failed.';
+              throw new UnitActivityImportError(
+                'manifest-rollback-failed',
+                `${primaryCause} Manifest changes could not be reverted (${mutationErrorMessage(restored)}) and remain saved at revision ${assemblyResult.candidate.revision}.`,
+              );
+            }
+            setCandidate(restored.candidate);
+            setCandidatesByUnit((prev) => ({ ...prev, [unitKey]: restored.candidate! }));
+            setSavedSnapshot(previousSnapshot);
+            onDirtyChange?.(true);
+          } else if (!previousCandidate && assemblyResult.createdNewCandidate) {
+            try {
+              const discarded = await repository.discard({
+                operationId: operationId(),
+                bookId: validManifest.bookId,
+                unitKey,
+                candidateId: assemblyResult.candidate.candidateId,
+                expectedCandidateRevision: assemblyResult.candidate.revision,
+                ...(assemblyResult.candidate.lifecycle === 'validated'
+                  ? { allowUnpublishedValidatedRollback: true as const }
+                  : {}),
+              });
+              if (!['discarded', 'replayed'].includes(discarded.status)) {
+                throw new Error(mutationErrorMessage(discarded));
+              }
+              setCandidate(null);
+              setCandidatesByUnit((prev) => {
+                const next = { ...prev };
+                delete next[unitKey];
+                return next;
+              });
+              setSavedSnapshot('');
+              onDirtyChange?.(true);
+            } catch (rollbackError) {
+              const primaryCause = importError instanceof Error ? importError.message : 'Unit Activity import failed.';
+              const rollbackCause = rollbackError instanceof Error ? rollbackError.message : 'Candidate cleanup failed.';
+              throw new UnitActivityImportError(
+                'manifest-rollback-failed',
+                `${primaryCause} Newly created Unit draft could not be discarded (${rollbackCause}) and remains saved at revision ${assemblyResult.candidate.revision}.`,
+              );
+            }
+          }
+        }
+        throw importError;
       }
+      setUnitImportCancelable(false);
+      rememberImportedSlotSnapshots(unitKey, importResult);
       setImportedActivityKeysByUnit((current) => ({
         ...current,
         [unitKey]: importResult.bundle.slots.map((slot) => slot.activityKey),
       }));
       setUnitImportConflict(null);
-      setUnitImportText('');
-      setUnitImportStatus(`Imported ${importResult.staged.length} Activity slot${importResult.staged.length === 1 ? '' : 's'}.`);
+      setUnitImportExpectedRevisionsByUnit((current) => {
+        if (!Object.hasOwn(current, unitKey)) return current;
+        const next = { ...current };
+        delete next[unitKey];
+        return next;
+      });
+      setUnitImportTextByUnit((current) => ({ ...current, [unitKey]: '' }));
+      setUnitImportStatus(
+        controller.signal.aborted
+          ? `Imported ${importResult.staged.length} Activity slot${importResult.staged.length === 1 ? '' : 's'} (already committed before cancel).`
+          : `Imported ${importResult.staged.length} Activity slot${importResult.staged.length === 1 ? '' : 's'}.`,
+      );
       onDirtyChange?.(false);
       setStatus('saved');
       toast.success('Unit Activity JSON imported.');
@@ -1581,6 +2051,13 @@ const BookAssemblyWorkspace = ({
         slotCount: importResult.staged.length,
       });
     } catch (error) {
+      if (controller.signal.aborted
+        && !(error instanceof UnitActivityImportPartialCommitError)
+        && !(error instanceof UnitActivityImportError && error.code === 'manifest-rollback-failed')) {
+        setStatus('idle');
+        setUnitImportStatus('Import canceled. Existing draft was kept.');
+        return;
+      }
       if (error instanceof UnitActivityImportConflictError) {
         // The prerequisite Assembly save succeeded; keep that status distinct
         // from the blocked Activity replacement decision below.
@@ -1620,21 +2097,228 @@ const BookAssemblyWorkspace = ({
     }
   };
 
+  const importBulkJson = async () => {
+    if (persistenceBusyRef.current) return;
+    if (!repository || !activityAuthoring?.importUnit) {
+      setValidationMessage('Unit import is unavailable until trusted routes are configured.');
+      setStatus('error');
+      toast.error('Unit Activity import route is unavailable.');
+      return;
+    }
+    const validation = validateBookAssemblyManifestCandidate(manifest, sourceAuthority);
+    if (!validation.valid) {
+      setValidationMessage(errorText(validation));
+      setStatus('error');
+      toast.error('Fix outline issues before importing Activities.');
+      return;
+    }
+    const controller = new AbortController();
+    unitImportAbortRef.current = controller;
+    setUnitImportBusy(true);
+    setUnitImportCancelable(true);
+    setUnitImportConflict(null);
+    setUnitImportStatus('Validating bulk JSON…');
+    setStatus('saving');
+    setValidationMessage(null);
+    setErrorMessage(null);
+    try {
+      const validManifest = manifest as unknown as BookAssemblyManifestCandidate;
+      const bundles = parseBulkUnitActivityImportBundles(bulkImportText, validManifest);
+      const review = bulkReview?.text === bulkImportText ? bulkReview : null;
+      if (!review && activityAuthoring.inspectUnit) {
+        const slots: (UnitSlotReview & { unitKey: string; selected: boolean })[] = [];
+        for (const bundle of bundles) {
+          const draft = candidatesByUnit[bundle.unitKey];
+          if (!draft?.manifest || draft.lifecycle !== 'validated' || !importedActivityKeysByUnit[bundle.unitKey]?.length) continue;
+          if (controller.signal.aborted) return;
+          const rows = await activityAuthoring.inspectUnit({ bundle, candidateId: draft.candidateId, candidateRevision: draft.revision });
+          slots.push(...rows.filter((row) => row.status !== 'missing').map((row) => ({ ...row, unitKey: bundle.unitKey, selected: false })));
+        }
+        if (slots.length) {
+          setBulkReview({ text: bulkImportText, slots });
+          setUnitImportStatus('Saved activities are kept. Select any different drafts you want to replace, then apply the import.');
+          setStatus('idle');
+          return;
+        }
+      }
+      const pendingBundles = bundles;
+      emit('teacher_materials_book_assembly_unit_import_started', {
+        scope: 'bulk',
+        unitCount: pendingBundles.length,
+      });
+      setBulkUnitResults(bundles.map((entry) => ({ unitKey: entry.unitKey, label: formatUnitLabel(units, entry.unitKey), status: 'pending' })));
+      const sessionContext = {
+        authority: {
+          bookRevision: effectiveBookRevision,
+          sourceSetRevision: effectiveSourceSetRevision,
+        },
+        attachedSourceSet,
+        candidatesByUnit: { ...candidatesByUnit },
+      };
+      let totalSlots = 0;
+      let preservedSlots = 0;
+      let importedUnits = 0;
+      for (let index = 0; index < pendingBundles.length; index += 1) {
+        const bundle = pendingBundles[index]!;
+        const unitLabel = formatUnitLabel(units, bundle.unitKey);
+        if (controller.signal.aborted) {
+          setStatus('idle');
+          setUnitImportStatus(`Canceled after ${importedUnits} of ${pendingBundles.length} units.`);
+          return;
+        }
+        setUnitImportStatus(`Importing ${unitLabel} (${index + 1}/${pendingBundles.length})…`);
+        setBulkUnitResults((current) => current.map((item) => (
+          item.unitKey === bundle.unitKey ? { ...item, status: 'importing' } : item
+        )));
+        const previousBulkCandidate = sessionContext.candidatesByUnit[bundle.unitKey] ?? null;
+        const previousBulkManifest = previousBulkCandidate?.manifest ?? null;
+        const previousBulkSnapshot = previousBulkManifest
+          ? draftSnapshot(previousBulkManifest.sourceSet.sourceStrategy, previousBulkManifest.nodes, previousBulkManifest.sourceSet.sources, previousBulkManifest.units)
+          : null;
+        const nextBulkSnapshot = draftSnapshot(validManifest.sourceSet.sourceStrategy, validManifest.nodes, validManifest.sourceSet.sources, validManifest.units);
+        setUnitImportCancelable(false);
+        const reuseDraft = previousBulkCandidate?.lifecycle === 'validated'
+          && previousBulkSnapshot === nextBulkSnapshot && previousBulkCandidate.bookRevision === sessionContext.authority.bookRevision
+          && previousBulkCandidate.sourceSetRevision === sessionContext.authority.sourceSetRevision;
+        const assemblyResult = reuseDraft
+          ? { status: 'validated' as const, candidate: previousBulkCandidate, createdNewCandidate: false }
+          : await persistAndValidateManifest(validManifest, bundle.unitKey, sessionContext);
+        if (assemblyResult.status === 'conflict') {
+          setStatus('conflict');
+          const message = `${unitLabel}: Book changed elsewhere. Reload before retrying.`;
+          setBulkUnitResults((current) => current.map((item) => (
+            item.unitKey === bundle.unitKey ? { ...item, status: 'error', message } : item
+          )));
+          setUnitImportStatus(message);
+          toast.warning(message);
+          return;
+        }
+        if (!assemblyResult.candidate || (validManifest.sourceSet.sourceStrategy === 'component_pdfs'
+          && sessionContext.authority.bookRevision === 0 && sessionContext.authority.sourceSetRevision === 0
+          && (assemblyResult.candidate.lifecycle !== 'validated' || !['validated', 'replaced', 'replayed'].includes(assemblyResult.status)))) {
+          const message = mutationErrorMessage(assemblyResult);
+          setStatus('error');
+          setErrorMessage(message);
+          setBulkUnitResults((current) => current.map((item) => (
+            item.unitKey === bundle.unitKey ? { ...item, status: 'error', message } : item
+          )));
+          setUnitImportStatus(`${unitLabel}: ${message}`);
+          toast.error(message);
+          return;
+        }
+        setCandidate(assemblyResult.candidate);
+        setCandidatesByUnit((prev) => ({ ...prev, [assemblyResult.candidate!.unitKey]: assemblyResult.candidate! }));
+        setSavedSnapshot(nextBulkSnapshot);
+        onDirtyChange?.(false);
+        let added: number;
+        try {
+          added = await activityAuthoring.importUnit({
+            replacements: Object.fromEntries((review?.slots ?? []).filter((row) => row.unitKey === bundle.unitKey && row.selected)
+              .map((row) => [row.activityKey, { candidateId: row.candidateId!, revision: row.revision! }])),
+            bundle, candidateId: assemblyResult.candidate.candidateId, candidateRevision: assemblyResult.candidate.revision,
+          });
+        } catch (error) {
+          const message = `${unitLabel}: ${error instanceof Error ? error.message : 'Unit import failed.'} Saved progress is kept. Retry to resume.`;
+          setBulkUnitResults((current) => current.map((item) => item.unitKey === bundle.unitKey
+            ? { ...item, status: 'error', message } : item));
+          throw new UnitActivityImportError('unit-import-failed', message);
+        }
+        importedUnits += 1;
+        totalSlots += added;
+        preservedSlots += bundle.slots.length - added;
+        setImportedActivityKeysByUnit((current) => ({ ...current, [bundle.unitKey]: bundle.slots.map((slot) => slot.activityKey) }));
+        setBulkUnitResults((current) => current.map((item) => item.unitKey === bundle.unitKey
+          ? { ...item, status: 'done', slotCount: bundle.slots.length } : item));
+        setUnitImportCancelable(true);
+      }
+      setBulkReview(null);
+      setBulkImportText('');
+      setUnitImportConflict(null);
+      setUnitImportExpectedRevisionsByUnit({});
+      const summary = preservedSlots ? `Completed ${importedUnits} units. Saved ${totalSlots} activities and kept ${preservedSlots} saved activities.`
+        : `Imported ${importedUnits} ${importedUnits === 1 ? 'unit' : 'units'} (${totalSlots} activities).`;
+      setUnitImportStatus(summary);
+      onDirtyChange?.(false);
+      setStatus('saved');
+      toast.success(summary);
+      emit('teacher_materials_book_assembly_unit_import_staged', {
+        scope: 'bulk',
+        unitCount: importedUnits,
+        slotCount: totalSlots,
+      });
+    } catch (error) {
+      if (controller.signal.aborted) {
+        setStatus('idle');
+        setUnitImportStatus('Import canceled.');
+        return;
+      }
+      const message = error instanceof UnitActivityImportError
+        ? error.message
+        : error instanceof Error
+          ? error.message
+          : 'Bulk Unit Activity import failed.';
+      setStatus('error');
+      setUnitImportStatus(message);
+      setErrorMessage(message);
+      toast.error(message);
+      emit('teacher_materials_book_assembly_unit_import_failed', {
+        scope: 'bulk',
+        code: error instanceof UnitActivityImportError ? error.code : 'unknown',
+      });
+    } finally {
+      if (unitImportAbortRef.current === controller) unitImportAbortRef.current = null;
+      setUnitImportCancelable(false);
+      setUnitImportBusy(false);
+    }
+  };
+
   const replaceConflictingUnitActivity = () => {
     const conflict = unitImportConflict;
-    if (!conflict || conflict.unitKey !== selectedUnitKey || unitImportBusy) return;
+    if (!conflict || unitImportBusy) return;
+    const nextForUnit: Readonly<Record<string, number>> = {
+      ...(unitImportExpectedRevisionsByUnit[conflict.unitKey] ?? {}),
+      [conflict.activityKey]: conflict.currentRevision,
+    };
+    const nextAll: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+      ...unitImportExpectedRevisionsByUnit,
+      [conflict.unitKey]: nextForUnit,
+    };
+    setUnitImportExpectedRevisionsByUnit(nextAll);
+    if (conflict.unitKey !== selectedUnitKey) return;
     emit('teacher_materials_book_assembly_unit_import_replacement_selected', {
       unitKey: conflict.unitKey,
       activityKey: conflict.activityKey,
       currentRevision: conflict.currentRevision,
     });
     setUnitImportConflict(null);
-    void importUnitJson({ [conflict.activityKey]: conflict.currentRevision });
+    void importUnitJson(nextForUnit);
   };
 
   const updateUnitImportText = (text: string) => {
     setUnitImportConflict(null);
-    setUnitImportText(text);
+    if (units.length > 1 && detectBulkUnitActivityPayload(text)) {
+      setUnitImportExpectedRevisionsByUnit({});
+      setBulkImportText(text);
+      setActivityScope('bulk');
+      setUnitImportStatus('Multi-unit JSON detected — switched to Bulk import.');
+      return;
+    }
+    const key = selectedUnitKey ?? '';
+    setUnitImportExpectedRevisionsByUnit((current) => {
+      if (!Object.hasOwn(current, key)) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    setUnitImportTextByUnit((current) => ({ ...current, [key]: text }));
+  };
+
+  const updateBulkImportText = (text: string) => {
+    setBulkReview(null);
+    setUnitImportConflict(null);
+    setUnitImportExpectedRevisionsByUnit({});
+    setBulkUnitResults([]);
+    setBulkImportText(text);
   };
 
   const reload = async () => {
@@ -1704,49 +2388,143 @@ const BookAssemblyWorkspace = ({
     const rows = selectedUnit?.activitySlots ?? [];
     const groupFor = (slot: typeof rows[number]) => selectedUnit?.pageGroups.find((pageGroup) =>
       slot.pageGroupKeys.includes(pageGroup.pageGroupKey) && pageGroup.pages.length > 0);
+    const referenceGroups = selectedUnit?.pageGroups.filter((pageGroup) => pageGroup.mode === 'reference_only') ?? [];
+    const teacherOnlyGroups = selectedUnit?.pageGroups.filter((pageGroup) => pageGroup.mode === 'teacher_only') ?? [];
     const missingMappings = rows.filter((slot) => !groupFor(slot)).map((slot) => slot.activityKey);
     const hasUnsavedChanges = currentSnapshot !== savedSnapshot;
-    const unitOptions = units.map((unit, index) => ({
-      unit,
-      label: `Unit ${index + 1}`,
-      selected: unit.unitKey === selectedUnitKey,
-    }));
+    const activeCandidateSnapshot = activeCandidate?.manifest
+      ? draftSnapshot(
+        activeCandidate.manifest.sourceSet.sourceStrategy,
+        activeCandidate.manifest.nodes,
+        activeCandidate.manifest.sourceSet.sources,
+        activeCandidate.manifest.units,
+      )
+      : null;
+    const selectedUnitMatchesActiveCandidate = Boolean(
+      activeCandidate
+      && activeCandidate.unitKey === selectedUnitKey
+      && activeCandidateSnapshot === currentSnapshot,
+    );
+    const selectedUnitProgress = unitProgressList.find((item) => item.unitKey === selectedUnitKey) ?? null;
+    const selectedUnitNeedsSave = Boolean(selectedUnitKey && (!selectedUnitMatchesActiveCandidate || hasUnsavedChanges));
+    const hasEmptyInitialOutline = !activeCandidate && nodes.length === 0 && units.length === 0;
+    const needsReconciliationAttention = !hasEmptyInitialOutline && (
+      reconciliationReport.releaseBlocking
+      || reconciliationReport.requiresTeacherChoice
+      || reconciliationReport.changes.some((change) => change.resolution !== 'automatic')
+    );
+    const advisoryIssues = reconciliationReport.issues.filter((entry) => entry.severity !== 'blocker');
     const selectedNode = nodes.find((node) => node.nodeKey === selectedNodeKey);
     const unitParent = selectedNode?.nodeType === 'section' || selectedNode?.nodeType === 'chapter'
       ? selectedNode.nodeKey
       : selectedNode?.nodeType === 'unit'
         ? selectedNode.parentNodeKey
         : null;
+    const reconciliationBlock = needsReconciliationAttention ? (
+      <BookAssemblyReconciliationPanel
+        busy={reconciliationBusy}
+        report={reconciliationReport}
+        onApplyExactRepair={() => void applyExactReconciliationRepair()}
+        onUseCurrent={useCurrentReconciliationValue}
+        onUseProposed={useProposedReconciliationValue}
+      />
+    ) : null;
     const saveBar = (
       <footer className="book-assembly-edit__savebar">
         <span role="status" className={`pbf-status${hasUnsavedChanges ? ' is-warn' : status === 'saved' ? ' is-good' : ''}`}>
-          {status === 'saving' ? 'Saving…' : hasUnsavedChanges ? 'Unsaved changes' : status === 'saved' ? 'Saved' : 'No unsaved changes'}
+          {status === 'saving' ? 'Saving…' : hasUnsavedChanges ? 'Unsaved changes' : status === 'saved' ? 'Saved' : 'Up to date'}
         </span>
-        <button type="button" className="pbf-button pbf-button-primary" onClick={() => void save()} disabled={status === 'saving' || !repository || (!hasUnsavedChanges && !matchingComponentPdfActivationRecovery)}>
-          {status === 'saving' ? 'Saving…' : 'Save changes'}
-        </button>
-        {componentSetupButton}
+        <div className="pbf-actions">
+          <button
+            type="button"
+            className="pbf-button pbf-button-primary"
+            onClick={() => void save()}
+            disabled={status === 'saving' || !repository || (!selectedUnitNeedsSave && !matchingComponentPdfActivationRecovery)}
+          >
+            {status === 'saving' ? 'Saving…' : 'Save changes'}
+          </button>
+          {editingPanel === 'content-tree' && units.length > 0 && onNavigateSection && (
+            <button type="button" className="pbf-button" onClick={() => onNavigateSection('activity-json')}>
+              Next: Unit activities →
+            </button>
+          )}
+          {editingPanel === 'activity-json' && selectedUnitProgress?.hasAllActivities && onNavigateSection && (
+            <button type="button" className="pbf-button" onClick={() => onNavigateSection('preview')}>
+              Next: Preview &amp; publish →
+            </button>
+          )}
+          {editingPanel === 'page-mapping' && rows.length > 0 && missingMappings.length === 0 && onNavigateSection && (
+            <button type="button" className="pbf-button" onClick={() => onNavigateSection('preview')}>
+              Next: Preview &amp; publish →
+            </button>
+          )}
+          {componentSetupButton}
+        </div>
       </footer>
     );
     const feedback = (validationMessage || errorMessage) && (
       <p className="book-assembly-guided__error" role="alert">{validationMessage ?? errorMessage}</p>
     );
+    const readyUnitsCount = unitProgressList.filter((item) => item.hasAllActivities).length;
+    const isBulkActivityMode = editingPanel === 'activity-json' && activityScope === 'bulk' && units.length > 1;
     const unitNavigation = (
       <aside className="book-assembly-edit__sidebar" aria-label="Book Units">
+        {editingPanel === 'activity-json' && units.length > 1 && (
+          <>
+            <div className="book-assembly-edit__unit-list">
+              <button
+                type="button"
+                className={isBulkActivityMode ? 'is-selected' : undefined}
+                aria-pressed={isBulkActivityMode}
+                disabled={unitImportBusy}
+                onClick={() => {
+                  if (unitImportBusy) return;
+                  setActivityScope('bulk');
+                  setUnitImportConflict(null);
+                }}
+              >
+                <strong>All units (Bulk)</strong>
+                <small>{readyUnitsCount}/{unitProgressList.length} ready</small>
+              </button>
+            </div>
+            <div className="book-assembly-edit__sidebar-divider" />
+          </>
+        )}
         <div className="book-assembly-edit__sidebar-heading">
           <h3>Units</h3>
-          <span>{unitOptions.length}</span>
+          <span>{unitProgressList.length}</span>
         </div>
-        {unitOptions.length > 0 ? (
+        {unitProgressList.length > 0 ? (
           <div className="book-assembly-edit__unit-list">
-            {unitOptions.map(({ unit, label, selected }) => (
-              <button key={unit.unitKey} type="button" className={selected ? 'is-selected' : undefined} aria-pressed={selected} onClick={() => requestNodeFocus(unit.unitKey)}>
-                <strong>{label}</strong>
-                <small>{unit.activitySlots.length} {unit.activitySlots.length === 1 ? 'activity' : 'activities'}</small>
-              </button>
-            ))}
+            {unitProgressList.map((item) => {
+              const selected = !isBulkActivityMode && item.unitKey === selectedUnitKey;
+              const statusNote = item.isPublished
+                ? 'Published'
+                : item.totalSlots === 0
+                  ? 'No activities'
+                  : item.hasAllActivities
+                    ? `${item.savedSlots}/${item.totalSlots} ready`
+                    : `${item.savedSlots}/${item.totalSlots}`;
+              return (
+                <button
+                  key={item.unitKey}
+                  type="button"
+                  className={selected ? 'is-selected' : undefined}
+                  aria-pressed={selected}
+                  disabled={unitImportBusy}
+                  onClick={() => {
+                    if (unitImportBusy) return;
+                    if (editingPanel === 'activity-json') setActivityScope('unit');
+                    requestNodeFocus(item.unitKey);
+                  }}
+                >
+                  <strong>{item.label}</strong>
+                  <small>{statusNote}</small>
+                </button>
+              );
+            })}
           </div>
-        ) : <p className="book-assembly-edit__empty">Add a Unit in Content tree first.</p>}
+        ) : <p className="book-assembly-edit__empty">Add a Unit in Book outline.</p>}
       </aside>
     );
 
@@ -1755,15 +2533,15 @@ const BookAssemblyWorkspace = ({
         <section className="book-assembly-edit" aria-label="Book content tree editor">
           <div className="book-assembly-edit__layout">
             <aside className="book-assembly-edit__sidebar" aria-label="PDF sections">
-              <div className="book-assembly-edit__sidebar-heading"><h3>PDF sections</h3><span>{normalizedSources.length}</span></div>
+              <div className="book-assembly-edit__sidebar-heading"><h3>PDF source</h3><span>{normalizedSources.length}</span></div>
               <div className="book-assembly-edit__source-list">
-                {normalizedSources.map((source, index) => {
+                {normalizedSources.map((source) => {
                   const ownerUnit = strategy === 'component_pdfs' ? componentUnitForSource(source) : units[0];
                   if (strategy === 'full_pdf') {
                     return (
                       <div key={source.sourceVersionId} className="book-assembly-edit__source-summary is-selected">
                         <strong>{mockupSourceLabel(source.sourceKey)}</strong>
-                        <small>{units.length > 0 ? `Used across ${units.length} ${units.length === 1 ? 'Unit' : 'Units'}` : 'Used for the whole Book'}</small>
+                        <small>{units.length > 0 ? `${units.length} ${units.length === 1 ? 'unit' : 'units'}` : 'No outline yet'}</small>
                       </div>
                     );
                   }
@@ -1771,7 +2549,7 @@ const BookAssemblyWorkspace = ({
                     <div key={source.sourceVersionId} className={ownerUnit?.unitKey === selectedUnitKey ? 'is-selected' : undefined}>
                       <button type="button" disabled={!ownerUnit} aria-pressed={ownerUnit?.unitKey === selectedUnitKey} onClick={() => ownerUnit && requestNodeFocus(ownerUnit.unitKey)}>
                         <strong>{mockupSourceLabel(source.sourceKey)}</strong>
-                        <small>{ownerUnit ? `Assigned to Unit ${units.findIndex((unit) => unit.unitKey === ownerUnit.unitKey) + 1}` : 'Not assigned'}</small>
+                        <small>{ownerUnit ? `Unit ${units.findIndex((unit) => unit.unitKey === ownerUnit.unitKey) + 1}` : 'Unassigned'}</small>
                       </button>
                       {strategy === 'component_pdfs' && !ownerUnit && <button type="button" className="pbf-button" onClick={() => addComponentStructure(source.sourceVersionId)}>Add structure</button>}
                     </div>
@@ -1780,31 +2558,97 @@ const BookAssemblyWorkspace = ({
               </div>
             </aside>
             <div className="book-assembly-edit__main pbf-surface">
-              <div className="pbf-row"><div><h3>Book hierarchy</h3><p className="pbf-muted">Select a node to add content beneath it.</p></div><span className="pbf-status">{visibleTreeItems.length} nodes</span></div>
+              <div className="pbf-row">
+                <h3>Outline JSON</h3>
+                <span className={`pbf-status${units.length > 0 ? ' is-good' : ''}`}>
+                  {units.length > 0 ? `${units.length} ${units.length === 1 ? 'unit' : 'units'}` : 'Empty'}
+                </span>
+              </div>
+              <input ref={structureImportInputRef} hidden type="file" accept="application/json,.json" aria-label="Book structure JSON file" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void importMockupStructure(file); }} />
+              <div className="pbf-actions" style={{ marginTop: 10 }}>
+                {structurePromptContext && (
+                  <button type="button" className="pbf-button" onClick={() => void copyBookStructurePrompt()}>
+                    Copy structure prompt
+                  </button>
+                )}
+                <button type="button" className="pbf-button" onClick={() => structureImportInputRef.current?.click()}>
+                  Import structure JSON
+                </button>
+                <button
+                  type="button"
+                  className="pbf-button pbf-button-primary"
+                  disabled={!structureImportText.trim() || status === 'saving'}
+                  onClick={() => importStructureText(structureImportText)}
+                >
+                  Apply pasted JSON
+                </button>
+              </div>
+              {structurePromptManualFallback && structurePromptContext && (
+                <label className="book-assembly-workspace__manual-copy" style={{ marginTop: 10 }}>
+                  Manual copy Book structure prompt
+                  <textarea readOnly value={structurePromptContext.promptText} spellCheck={false} rows={6} />
+                </label>
+              )}
+              <div
+                className={`book-assembly-workspace__import-drop-wrap${structureDropActive ? ' is-active' : ''}`}
+                style={{ marginTop: 10 }}
+                onDragEnter={(event) => { event.preventDefault(); setStructureDropActive(true); }}
+                onDragOver={(event) => event.preventDefault()}
+                onDragLeave={() => setStructureDropActive(false)}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setStructureDropActive(false);
+                  const file = event.dataTransfer.files[0];
+                  if (file) void importMockupStructure(file);
+                }}
+              >
+                <textarea
+                  aria-label="Paste Book structure JSON"
+                  className="book-assembly-workspace__json-textarea"
+                  value={structureImportText}
+                  onChange={(event) => setStructureImportText(event.target.value)}
+                  placeholder='Paste outline JSON or drop .json file…  {"nodes":[...],"units":[...]}'
+                  spellCheck={false}
+                  rows={5}
+                />
+              </div>
+
+              <div className="pbf-divider" />
+
+              <div className="pbf-row"><h3>Book hierarchy</h3><span className="pbf-status">{visibleTreeItems.length} nodes</span></div>
               {visibleTreeItems.length > 0 ? (
                 <ul className="book-assembly-edit__tree" role="tree" aria-label="Book hierarchy">
                   {visibleTreeItems.map(({ node, level }, index) => {
                     const unitNumber = visibleTreeItems.slice(0, index + 1).filter(({ node: item }) => item.nodeType === 'unit').length;
                     const sectionNumber = visibleTreeItems.slice(0, index + 1).filter(({ node: item }) => item.nodeType === 'section').length;
+                    const unitSlotCount = node.nodeType === 'unit'
+                      ? (units.find((u) => u.unitKey === node.nodeKey)?.activitySlots.length ?? 0)
+                      : null;
                     const label = node.nodeType === 'unit' ? `Unit ${unitNumber}` : node.nodeType === 'section' ? `Section ${sectionNumber}` : node.nodeType;
                     return (
                       <li key={node.nodeKey} role="treeitem" aria-selected={selectedNodeKey === node.nodeKey} style={{ paddingInlineStart: `${Math.max(0, level - 1) * 1.25}rem` }}>
-                        <button type="button" onClick={() => requestNodeFocus(node.nodeKey)}><strong>{label}</strong><small translate="no">{node.nodeKey}</small></button>
+                        <button type="button" onClick={() => requestNodeFocus(node.nodeKey)}>
+                          <strong>{label}</strong>
+                          <small translate="no">
+                            {unitSlotCount !== null ? `${node.nodeKey} · ${unitSlotCount} ${unitSlotCount === 1 ? 'activity' : 'activities'}` : node.nodeKey}
+                          </small>
+                        </button>
                       </li>
                     );
                   })}
                 </ul>
-              ) : <p className="book-assembly-edit__empty">No hierarchy yet. Import a structure or add the first section.</p>}
-              <input ref={structureImportInputRef} hidden type="file" accept="application/json,.json" aria-label="Book structure JSON file" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void importMockupStructure(file); }} />
+              ) : <p className="book-assembly-edit__empty">Paste outline JSON above or add a section.</p>}
               <div className="pbf-actions book-assembly-edit__actions">
-                <button type="button" className="pbf-button" onClick={() => structureImportInputRef.current?.click()}>Import structure JSON</button>
                 <button type="button" className="pbf-button" onClick={() => addNode('section', null)}>Add section</button>
                 <button type="button" className="pbf-button" onClick={() => addNode('unit', unitParent)}>Add Unit</button>
+                <button type="button" className="pbf-button" disabled={!selectedUnitKey || availableMappingSources.length === 0} onClick={addActivitySlotToSelectedUnit}>Add activity</button>
                 <button type="button" className="pbf-button" disabled={!selectedNodeKey} onClick={() => moveNode(-1)}>Move up</button>
                 <button type="button" className="pbf-button" disabled={!selectedNodeKey} onClick={() => moveNode(1)}>Move down</button>
+                <button type="button" className="pbf-button" disabled={!selectedNodeKey} onClick={deleteNode}>Delete</button>
               </div>
             </div>
           </div>
+          {reconciliationBlock}
           {feedback}
           {saveBar}
         </section>
@@ -1812,17 +2656,156 @@ const BookAssemblyWorkspace = ({
     }
 
     if (editingPanel === 'activity-json') {
+      const selectedLabel = formatUnitLabel(units, selectedUnitKey);
       return (
         <section className="book-assembly-edit" aria-label="Activity JSON editor">
           <div className="book-assembly-edit__layout">
             {unitNavigation}
             <div className="book-assembly-edit__main pbf-surface">
-              <div className="pbf-row"><div><h3>{selectedUnitKey ? `Activity JSON for Unit ${Math.max(1, units.findIndex((unit) => unit.unitKey === selectedUnitKey) + 1)}` : 'Activity JSON'}</h3><p className="pbf-muted">Import a complete Unit bundle. Validation happens before anything is saved.</p></div>{selectedUnit && <span className={`pbf-status${selectedUnit.activitySlots.length > 0 ? ' is-good' : ''}`}>{selectedUnit.activitySlots.length} {selectedUnit.activitySlots.length === 1 ? 'activity' : 'activities'}</span>}</div>
-              {selectedUnitKey ? (
-                <UnitActivityImportControls guided busy={unitImportBusy} canCancel={unitImportCancelable} conflict={unitImportConflict?.unitKey === selectedUnitKey ? unitImportConflict : null} importText={unitImportText} manualCopyFallback={manualCopyFallback} onCancel={cancelUnitImport} onCopyPrompt={copyUnitPrompt} onFileReadError={handleUnitImportFileReadError} onImport={() => void importUnitJson()} onImportTextChange={updateUnitImportText} onReplaceExisting={replaceConflictingUnitActivity} promptText={unitPromptText} selectedUnitKey={selectedUnitKey} statusText={unitImportStatus} />
-              ) : <p className="book-assembly-edit__empty">Select or add a Unit before importing Activity JSON.</p>}
+              {isBulkActivityMode ? (
+                <>
+                  <div className="pbf-row">
+                    <h3>Bulk import</h3>
+                    <span className={`pbf-status${readyUnitsCount === units.length && units.length > 0 ? ' is-good' : ''}`}>
+                      {readyUnitsCount} / {units.length} units ready
+                    </span>
+                  </div>
+                  {unitsWithSlots.length > 0 ? (
+                    <>
+                      <UnitActivityImportControls
+                        compact
+                        guided
+                        allowMultipleFiles
+                        canUsePromptOverride={Boolean(bulkPromptText)}
+                        copyLabel={`Copy bulk prompt (${bulkTargetUnitKeys.length})`}
+                        uploadLabel="Upload JSON(s)"
+                        importLabel={bulkReview?.text === bulkImportText ? 'Apply import' : 'Import all'}
+                        editorLabel="Paste bulk Unit Activity JSON"
+                        placeholder='Paste bulk JSON or drop one or more .json files…  {"units":[{"unitKey":"...","slots":[...]}]}'
+                        extraActions={missingUnitKeys.length > 0 && missingUnitKeys.length < unitsWithSlots.length ? (
+                          <div className="book-assembly-edit__scope-toggle" role="group" aria-label="Bulk prompt scope">
+                            <button
+                              type="button"
+                              className={bulkPromptFilter === 'missing' ? 'is-active' : undefined}
+                              aria-pressed={bulkPromptFilter === 'missing'}
+                              onClick={() => setBulkPromptFilter('missing')}
+                            >
+                              Missing ({missingUnitKeys.length})
+                            </button>
+                            <button
+                              type="button"
+                              className={bulkPromptFilter === 'all' ? 'is-active' : undefined}
+                              aria-pressed={bulkPromptFilter === 'all'}
+                              onClick={() => setBulkPromptFilter('all')}
+                            >
+                              All ({unitsWithSlots.length})
+                            </button>
+                          </div>
+                        ) : null}
+                        busy={unitImportBusy}
+                        canCancel={unitImportCancelable}
+                        conflict={unitImportConflict ? {
+                          activityKey: unitImportConflict.activityKey,
+                          unitLabel: formatUnitLabel(units, unitImportConflict.unitKey),
+                        } : null}
+                        importText={bulkImportText}
+                        manualCopyFallback={manualCopyFallback}
+                        onCancel={cancelUnitImport}
+                        onCopyPrompt={copyBulkPrompt}
+                        onFileReadError={handleUnitImportFileReadError}
+                        onImport={() => void importBulkJson()}
+                        onImportTextChange={updateBulkImportText}
+                        onReplaceExisting={replaceConflictingUnitActivity}
+                        promptText={bulkPromptText}
+                        selectedUnitKey={selectedUnitKey}
+                        statusText={unitImportStatus}
+                      />
+                      {bulkReview?.text === bulkImportText && (
+                        <fieldset disabled={unitImportBusy}>
+                          <legend>Review saved activities</legend>
+                          {bulkReview.slots.map((row) => <div key={row.activityKey}>
+                            {row.status === 'different' ? <label><input type="checkbox" checked={row.selected}
+                              onChange={(event) => {
+                                const selected = event.currentTarget.checked;
+                                setBulkReview({ ...bulkReview, slots: bulkReview.slots.map((entry) =>
+                                  entry === row ? { ...entry, selected } : entry) });
+                                emit('teacher_materials_book_assembly_unit_import_replacement_selected', { unitKey: row.unitKey, activityKey: row.activityKey, selected });
+                              }} /> Replace {formatUnitLabel(units, row.unitKey)} / {row.activityKey}</label>
+                              : <span>{formatUnitLabel(units, row.unitKey)} / {row.activityKey} ({row.status})</span>}
+                          </div>)}
+                        </fieldset>
+                      )}
+                      {bulkUnitResults.length > 0 && (
+                        <div className="book-assembly-edit__bulk-results" aria-label="Bulk import unit status">
+                          {bulkUnitResults.map((item) => (
+                            <span key={item.unitKey} className={`book-assembly-edit__bulk-chip is-${item.status}`}>
+                              {item.label}
+                              {item.status === 'done' ? ` ✓` : item.status === 'importing' ? ' …' : item.status === 'conflict' ? ' ⚠' : item.status === 'error' ? ' ✕' : ''}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="pbf-callout is-warn" style={{ marginTop: 12 }}>
+                      <strong>No activity slots yet</strong>
+                      {onNavigateSection && (
+                        <div className="pbf-actions" style={{ marginTop: 10 }}>
+                          <button type="button" className="pbf-button" onClick={() => onNavigateSection('content-tree')}>Go to Book outline</button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="pbf-row">
+                    <h3>{selectedUnitKey ? selectedLabel : 'Unit activities'}</h3>
+                    {selectedUnitProgress && (
+                      <span className={`pbf-status${selectedUnitProgress.hasAllActivities ? ' is-good' : ''}`}>
+                        {selectedUnitProgress.savedSlots} / {selectedUnitProgress.totalSlots} ready
+                      </span>
+                    )}
+                  </div>
+                  {selectedUnitKey && selectedUnit && selectedUnit.activitySlots.length > 0 ? (
+                    <UnitActivityImportControls
+                      compact
+                      guided
+                      copyLabel={`Copy ${selectedLabel} prompt`}
+                      uploadLabel="Upload JSON"
+                      importLabel="Import"
+                      editorLabel={`Paste ${selectedLabel} JSON`}
+                      placeholder={`Paste ${selectedLabel} JSON or drop .json file…`}
+                      busy={unitImportBusy}
+                      canCancel={unitImportCancelable}
+                      conflict={unitImportConflict?.unitKey === selectedUnitKey ? unitImportConflict : null}
+                      importText={unitImportText}
+                      manualCopyFallback={manualCopyFallback}
+                      onCancel={cancelUnitImport}
+                      onCopyPrompt={copyUnitPrompt}
+                      onFileReadError={handleUnitImportFileReadError}
+                      onImport={() => void importUnitJson()}
+                      onImportTextChange={updateUnitImportText}
+                      onReplaceExisting={replaceConflictingUnitActivity}
+                      promptText={unitPromptText}
+                      selectedUnitKey={selectedUnitKey}
+                      statusText={unitImportStatus}
+                    />
+                  ) : selectedUnitKey ? (
+                    <div className="pbf-callout is-warn" style={{ marginTop: 12 }}>
+                      <strong>No activity slots in {selectedLabel}</strong>
+                      {onNavigateSection && (
+                        <div className="pbf-actions" style={{ marginTop: 10 }}>
+                          <button type="button" className="pbf-button" onClick={() => onNavigateSection('content-tree')}>Go to Book outline</button>
+                        </div>
+                      )}
+                    </div>
+                  ) : <p className="book-assembly-edit__empty">Add a Unit in Book outline.</p>}
+                </>
+              )}
             </div>
           </div>
+          {reconciliationBlock}
           {feedback}
           {saveBar}
         </section>
@@ -1835,18 +2818,55 @@ const BookAssemblyWorkspace = ({
           <div className="book-assembly-edit__layout">
             {unitNavigation}
             <div className="book-assembly-edit__main pbf-surface">
-              <div className="pbf-row"><div><h3>Activity page connections</h3><p className="pbf-muted">Edit the physical PDF pages shown with each activity.</p></div><span className={`pbf-status${rows.length > 0 && missingMappings.length === 0 ? ' is-good' : ' is-warn'}`}>{rows.length - missingMappings.length} of {rows.length} mapped</span></div>
+              <div className="pbf-row"><h3>{formatUnitLabel(units, selectedUnitKey)}</h3><span className={`pbf-status${rows.length > 0 && missingMappings.length === 0 ? ' is-good' : ' is-warn'}`}>{rows.length - missingMappings.length} / {rows.length} mapped</span></div>
               {rows.length > 0 ? (
                 <div className="pbf-table-wrap"><table className="pbf-map"><thead><tr><th>Activity</th><th>PDF</th><th>Pages</th><th>Starts on</th><th>Action</th></tr></thead><tbody>{rows.map((slot) => {
                   const group = groupFor(slot);
                   const pages = group?.pages.join(', ') ?? '';
                   return <tr key={slot.activityKey} className={!group ? 'is-error' : undefined}><td translate="no">{slot.activityKey}</td><td>{group ? mockupSourceLabel(group.sourceKey) : 'Choose a PDF'}</td><td>{pages || 'Not mapped'}</td><td>{group?.defaultPhysicalPageNumber ?? group?.pages[0] ?? '—'}</td><td><button type="button" className="pbf-button" onClick={() => { setMappingMode('activity'); setMappingActivityKey(slot.activityKey); setMappingPages(pages); setMappingDefaultPage(String(group?.defaultPhysicalPageNumber ?? group?.pages[0] ?? 1)); setMappingSourceKey(group?.sourceKey ?? availableMappingSources[0]?.sourceKey ?? ''); setMockupPageToolsOpen(true); }}>{group ? 'Edit mapping' : 'Add mapping'}</button></td></tr>;
                 })}</tbody></table></div>
-              ) : <p className="book-assembly-edit__empty">This Unit has no activities to map.</p>}
-              <div className="pbf-actions book-assembly-edit__actions"><button type="button" className="pbf-button" onClick={() => { setMappingMode('reference_only'); setMappingActivityKey(''); setMappingPages(''); setMockupPageToolsOpen(true); }}>Add reference pages</button>{mockupPageToolsOpen && <button type="button" className="pbf-button pbf-button-primary" disabled={!mappingSourceKey || (mappingMode === 'activity' && !mappingActivityKey)} onClick={() => { addMapping(); setMockupPageToolsOpen(false); }}>Apply page change</button>}</div>
-              {mockupPageToolsOpen && <div className="book-assembly-edit__mapping-form"><label><span>PDF</span><select value={mappingSourceKey} onChange={(event) => setMappingSourceKey(event.target.value)}><option value="">Choose PDF</option>{availableMappingSources.map((source) => <option key={source.sourceKey} value={source.sourceKey}>{mockupSourceLabel(source.sourceKey)}</option>)}</select></label><label><span>Pages</span><input value={mappingPages} onChange={(event) => setMappingPages(event.target.value)} placeholder="Example: 1, 2" /></label><label><span>Starts on</span><input value={mappingDefaultPage} onChange={(event) => setMappingDefaultPage(event.target.value)} inputMode="numeric" /></label>{mappingMode === 'activity' && <div><span>Activity</span><strong translate="no">{mappingActivityKey}</strong></div>}</div>}
+              ) : <p className="book-assembly-edit__empty">No activities in this Unit.</p>}
+              {referenceGroups.length > 0 && (
+                <div style={{ marginTop: 14 }}>
+                  <h4>Reference pages (student-visible)</h4>
+                  <ul className="pbf-tree" style={{ marginTop: 8 }}>
+                    {referenceGroups.map((group) => (
+                      <li key={group.pageGroupKey} className="pbf-row">
+                        <span><strong translate="no">{group.pageGroupKey}</strong> · Pages {group.pages.join(', ')}</span>
+                        <button type="button" className="pbf-button" onClick={() => removeReferencePageGroup(group.pageGroupKey)}>Remove</button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {teacherOnlyGroups.length > 0 && (
+                <div style={{ marginTop: 14 }}>
+                  <h4>Teacher-only pages (answer keys — hidden from students)</h4>
+                  <ul className="pbf-tree" style={{ marginTop: 8 }}>
+                    {teacherOnlyGroups.map((group) => (
+                      <li key={group.pageGroupKey} className="pbf-row">
+                        <span><strong translate="no">{group.pageGroupKey}</strong> · Pages {group.pages.join(', ')}</span>
+                        <button type="button" className="pbf-button" onClick={() => removeReferencePageGroup(group.pageGroupKey)}>Remove</button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <div className="pbf-actions book-assembly-edit__actions"><button type="button" className="pbf-button" onClick={() => { setMappingMode('reference_only'); setMappingActivityKey(''); setMappingPages(''); setMockupPageToolsOpen(true); }}>Add reference pages</button><button type="button" className="pbf-button" onClick={() => { setMappingMode('teacher_only'); setMappingActivityKey(''); setMappingPages(''); setMockupPageToolsOpen(true); }}>Add teacher-only pages</button>{mockupPageToolsOpen && <button type="button" className="pbf-button pbf-button-primary" disabled={!mappingSourceKey || (mappingMode === 'activity' && !mappingActivityKey)} onClick={() => { addMapping(); setMockupPageToolsOpen(false); }}>Apply page change</button>}</div>
+              {mockupPageToolsOpen && <div className="book-assembly-edit__mapping-form"><label><span>PDF</span><select value={mappingSourceKey} onChange={(event) => setMappingSourceKey(event.target.value)}><option value="">Choose PDF</option>{availableMappingSources.map((source) => <option key={source.sourceKey} value={source.sourceKey}>{mockupSourceLabel(source.sourceKey)}</option>)}</select></label><label><span>Pages</span><input value={mappingPages} onChange={(event) => setMappingPages(event.target.value)} placeholder="1, 2" /></label><label><span>Starts on</span><input value={mappingDefaultPage} onChange={(event) => setMappingDefaultPage(event.target.value)} inputMode="numeric" /></label>{mappingMode === 'activity' && <div><span>Activity</span><strong translate="no">{mappingActivityKey}</strong></div>}</div>}
+              {advisoryIssues.length > 0 && !needsReconciliationAttention && (
+                <details className="pbf-details" style={{ marginTop: 12 }}>
+                  <summary>{advisoryIssues.length} page note{advisoryIssues.length === 1 ? '' : 's'}</summary>
+                  <ul>
+                    {advisoryIssues.slice(0, 12).map((issue, idx) => (
+                      <li key={`${issue.code}-${idx}`}>{issue.message}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
             </div>
           </div>
+          {reconciliationBlock}
           {feedback}
           {saveBar}
         </section>
@@ -1855,13 +2875,28 @@ const BookAssemblyWorkspace = ({
 
     return (
       <section className="book-assembly-edit" aria-label="Preview readiness">
-        {(reconciliationReport.issues.length > 0 || reconciliationReport.changes.length > 0) && <BookAssemblyReconciliationPanel busy={reconciliationBusy} report={reconciliationReport} onApplyExactRepair={() => void applyExactReconciliationRepair()} onRecordTeacherChoice={recordTeacherChoiceNeeded} onUseCurrent={useCurrentReconciliationValue} onUseProposed={useProposedReconciliationValue} />}
-        <div className="book-assembly-edit__readiness pbf-surface">
-          <div><span>PDF sources</span><strong>{normalizedSources.length}</strong></div>
-          <div><span>Units</span><strong>{units.length}</strong></div>
-          <div><span>Activities</span><strong>{units.reduce((count, unit) => count + unit.activitySlots.length, 0)}</strong></div>
-          <div><span>Draft status</span><strong>{candidate?.lifecycle ?? 'Not saved'}</strong></div>
+        <div className="book-assembly-edit__layout">
+          {unitNavigation}
+          <div className="book-assembly-edit__main pbf-surface">
+            <div className="pbf-row">
+              <h3>{selectedUnitKey ? formatUnitLabel(units, selectedUnitKey) : 'Book readiness'}</h3>
+              <span className={`pbf-status${selectedUnitProgress?.isPublished ? ' is-good' : selectedUnitProgress?.hasAllActivities ? ' is-good' : ' is-warn'}`}>
+                {selectedUnitProgress?.isPublished
+                  ? 'Published'
+                  : selectedUnitProgress?.hasAllActivities
+                    ? 'Ready to preview'
+                    : 'Needs activities'}
+              </span>
+            </div>
+            <div className="book-assembly-edit__readiness" style={{ marginTop: 12 }}>
+              <div><span>PDF</span><strong>{normalizedSources.length > 0 ? 'Ready' : 'Missing'}</strong></div>
+              <div><span>Units</span><strong>{units.length}</strong></div>
+              <div><span>Activities</span><strong>{selectedUnitProgress ? `${selectedUnitProgress.savedSlots} / ${selectedUnitProgress.totalSlots}` : '0'}</strong></div>
+              <div><span>Draft</span><strong>{activeCandidate?.lifecycle === 'validated' && !hasUnsavedChanges ? 'Saved' : 'Save needed'}</strong></div>
+            </div>
+          </div>
         </div>
+        {reconciliationBlock}
         {feedback}
         {saveBar}
       </section>
@@ -1878,7 +2913,7 @@ const BookAssemblyWorkspace = ({
       .filter((slot) => !mockupGroupFor(slot))
       .map((slot) => slot.activityKey);
     const mockupHasPages = mockupRows.length > 0 && mockupMissingActivities.length === 0;
-    const mockupReviewReady = reconciliationReport.issues.length === 0 && Boolean(candidate);
+    const mockupReviewReady = !reconciliationReport.releaseBlocking && !reconciliationReport.requiresTeacherChoice && Boolean(activeCandidate);
     if (guidedStep === 'outline' && strategy === 'component_pdfs') {
       const componentSources = [
         ...sourceVersions
@@ -2056,9 +3091,9 @@ const BookAssemblyWorkspace = ({
               {mockupHasStructure && <div className="pbf-actions" style={{ marginTop: 10 }}><button type="button" className="pbf-button" onClick={() => addNode('unit')}>Add another Unit</button></div>}
             </div>
             <div className="pbf-surface">
-              <div className="pbf-row"><div><h3>Unit 1 content</h3><p className="pbf-muted">The activities students will complete.</p></div>{mockupHasContent && <span className="pbf-status is-good">Added</span>}</div>
-              {mockupHasContent ? <div className="pbf-callout is-good" style={{ marginTop: 12 }}><strong>Unit content is ready</strong><span>{selectedUnit?.activitySlots.length ?? 0} activities are waiting to be connected to PDF pages.</span></div> : <p className="pbf-muted" style={{ marginTop: 9 }}>Add the activities for the first Unit to continue.</p>}
-              <div className="pbf-actions" style={{ marginTop: 14 }}><button type="button" className="pbf-button pbf-button-primary" disabled={!guidedHasUnit} onClick={() => setMockupUnitToolsOpen((open) => !open)}>{mockupHasContent ? 'Replace Unit content' : 'Add Unit 1 content'}</button></div>
+              <div className="pbf-row"><div><h3>{formatUnitLabel(units, selectedUnitKey)} content</h3><p className="pbf-muted">The activities students will complete.</p></div>{mockupHasContent && <span className="pbf-status is-good">Added</span>}</div>
+              {mockupHasContent ? <div className="pbf-callout is-good" style={{ marginTop: 12 }}><strong>Unit content is ready</strong><span>{selectedUnit?.activitySlots.length ?? 0} activities are waiting to be connected to PDF pages.</span></div> : <p className="pbf-muted" style={{ marginTop: 9 }}>Add the activities for {formatUnitLabel(units, selectedUnitKey)} to continue.</p>}
+              <div className="pbf-actions" style={{ marginTop: 14 }}><button type="button" className="pbf-button pbf-button-primary" disabled={!guidedHasUnit} onClick={() => setMockupUnitToolsOpen((open) => !open)}>{mockupHasContent ? 'Replace Unit content' : `Add ${formatUnitLabel(units, selectedUnitKey)} content`}</button></div>
               {mockupUnitToolsOpen && <div className="pbf-mockup-advanced"><UnitActivityImportControls guided busy={unitImportBusy} canCancel={unitImportCancelable} conflict={unitImportConflict?.unitKey === selectedUnitKey ? unitImportConflict : null} importText={unitImportText} manualCopyFallback={manualCopyFallback} onCancel={cancelUnitImport} onCopyPrompt={copyUnitPrompt} onFileReadError={handleUnitImportFileReadError} onImport={() => void importUnitJson()} onImportTextChange={updateUnitImportText} onReplaceExisting={replaceConflictingUnitActivity} promptText={unitPromptText} selectedUnitKey={selectedUnitKey} statusText={unitImportStatus} /></div>}
             </div>
           </div>
@@ -2085,7 +3120,7 @@ const BookAssemblyWorkspace = ({
             <div className="pbf-actions" style={{ justifyContent: 'space-between', marginTop: 15 }}><button type="button" className="pbf-button" onClick={() => { setMappingMode('reference_only'); setMockupPageToolsOpen(true); }}>Add a reference page</button><button type="button" className="pbf-button pbf-button-primary" disabled={!mappingSourceKey || (mappingMode === 'activity' && !mappingActivityKey)} onClick={() => { addMapping(); setMockupPageToolsOpen(false); }}>Check these pages</button></div>
           </div>
            {mockupPageToolsOpen && <details className="pbf-details pbf-mockup-advanced" open><summary>Change page connections</summary><div className="book-assembly-guided__mapping-form" style={{ marginTop: 12 }}><label><span>PDF</span><select value={mappingSourceKey} onChange={(event) => setMappingSourceKey(event.target.value)}><option value="">Choose PDF</option>{availableMappingSources.map((source) => <option key={source.sourceKey} value={source.sourceKey}>{mockupSourceLabel(source.sourceKey)}</option>)}</select></label><label><span>Pages</span><input value={mappingPages} onChange={(event) => setMappingPages(event.target.value)} placeholder="1, 2" /></label><label><span>Starts on</span><input value={mappingDefaultPage} onChange={(event) => setMappingDefaultPage(event.target.value)} placeholder="1" /></label><label><span>Activity</span><input value={mappingActivityKey} onChange={(event) => setMappingActivityKey(event.target.value)} /></label><button type="button" className="pbf-button" onClick={() => { addMapping(); setMockupPageToolsOpen(false); }}>Save page connection</button></div></details>}
-           {(reconciliationReport.issues.length > 0 || reconciliationReport.changes.length > 0) && <BookAssemblyReconciliationPanel busy={reconciliationBusy} report={reconciliationReport} onApplyExactRepair={() => void applyExactReconciliationRepair()} onRecordTeacherChoice={recordTeacherChoiceNeeded} onUseCurrent={useCurrentReconciliationValue} onUseProposed={useProposedReconciliationValue} />}
+           {(reconciliationReport.releaseBlocking || reconciliationReport.requiresTeacherChoice || reconciliationReport.changes.length > 0) && <BookAssemblyReconciliationPanel busy={reconciliationBusy} report={reconciliationReport} onApplyExactRepair={() => void applyExactReconciliationRepair()} onUseCurrent={useCurrentReconciliationValue} onUseProposed={useProposedReconciliationValue} />}
            {(validationMessage || errorMessage) && <p className="book-assembly-guided__error" role="alert" style={{ marginTop: 14 }}>{validationMessage ?? errorMessage}</p>}
           <div className="book-assembly-guided__footer-actions pbf-actions" style={{ justifyContent: 'flex-end', marginTop: 18 }}><button type="button" className="pbf-button" onClick={() => setGuidedStep('outline')}>Back</button><button type="button" className="pbf-button pbf-button-primary" disabled={!mockupHasPages} onClick={() => setGuidedStep('review')}>Continue</button></div>
         </section>
@@ -2095,10 +3130,10 @@ const BookAssemblyWorkspace = ({
     if (guidedStep === 'review') {
       return (
         <section className="book-assembly-mockup" aria-labelledby="book-assembly-mockup-review-title">
-          {reconciliationReport.issues.length > 0 && <div className="pbf-surface"><div className="pbf-callout is-warn"><strong>One small change needs your decision</strong><span>Activity 1 now points to new pages. Choose whether to keep the new pages.</span></div><div className="pbf-actions" style={{ marginTop: 14 }}><button type="button" className="pbf-button pbf-button-primary" onClick={() => void applyExactReconciliationRepair()}>Keep the new pages</button><button type="button" className="pbf-button" onClick={recordTeacherChoiceNeeded}>Keep the old page</button></div></div>}
-          <div className="pbf-surface"><h3 id="book-assembly-mockup-review-title">{strategy === 'component_pdfs' ? 'Everything needed for this Book' : 'Everything needed for Unit 1'}</h3><ul className="pbf-checklist" style={{ marginTop: 14 }}><li>PDF files are ready</li><li>Book structure and Unit content are ready</li><li>Every activity has connected pages</li><li>Changes have been reviewed</li></ul><div className="pbf-actions" style={{ justifyContent: 'flex-end', marginTop: 17 }}><span className={`pbf-status${mockupReviewReady ? ' is-good' : ' is-warn'}`}>{mockupReviewReady ? 'Ready for preview' : 'Save draft first'}</span><button type="button" className="pbf-button pbf-button-primary" disabled={!repository || !mockupHasPages || status === 'saving'} onClick={() => void save()}>{status === 'saving' ? 'Saving…' : 'Save draft'}</button>{componentSetupButton}</div></div>
+          {(reconciliationReport.releaseBlocking || reconciliationReport.requiresTeacherChoice || reconciliationReport.changes.length > 0) && <BookAssemblyReconciliationPanel busy={reconciliationBusy} report={reconciliationReport} onApplyExactRepair={() => void applyExactReconciliationRepair()} onUseCurrent={useCurrentReconciliationValue} onUseProposed={useProposedReconciliationValue} />}
+          <div className="pbf-surface"><h3 id="book-assembly-mockup-review-title">{strategy === 'component_pdfs' ? 'Everything needed for this Book' : `Everything needed for ${formatUnitLabel(units, selectedUnitKey)}`}</h3><ul className="pbf-checklist" style={{ marginTop: 14 }}><li>PDF files are ready</li><li>Book structure and Unit content are ready</li><li>Every activity has connected pages</li><li>Changes have been reviewed</li></ul><div className="pbf-actions" style={{ justifyContent: 'flex-end', marginTop: 17 }}><span className={`pbf-status${mockupReviewReady ? ' is-good' : ' is-warn'}`}>{mockupReviewReady ? 'Ready for preview' : 'Save draft first'}</span><button type="button" className="pbf-button pbf-button-primary" disabled={!repository || !mockupHasPages || status === 'saving'} onClick={() => void save()}>{status === 'saving' ? 'Saving…' : 'Save draft'}</button>{componentSetupButton}</div></div>
           {(validationMessage || errorMessage) && <p className="book-assembly-guided__error" role="alert" style={{ marginTop: 14 }}>{validationMessage ?? errorMessage}</p>}
-          <div className="book-assembly-guided__footer-actions pbf-actions" style={{ justifyContent: 'flex-end', marginTop: 18 }}><button type="button" className="pbf-button" onClick={() => setGuidedStep('pages')}>Back</button><button type="button" className="pbf-button pbf-button-primary" disabled={!candidate || candidate.lifecycle !== 'validated'} onClick={() => setGuidedStep('review')}>Continue</button></div>
+          <div className="book-assembly-guided__footer-actions pbf-actions" style={{ justifyContent: 'flex-end', marginTop: 18 }}><button type="button" className="pbf-button" onClick={() => setGuidedStep('pages')}>Back</button><button type="button" className="pbf-button pbf-button-primary" disabled={!activeCandidate || activeCandidate.lifecycle !== 'validated'} onClick={() => setGuidedStep('review')}>Continue</button></div>
         </section>
       );
     }
@@ -2450,6 +3485,7 @@ const BookAssemblyWorkspace = ({
                 <select value={mappingMode} onChange={(event) => setMappingMode(event.target.value as PageGroupMode)} aria-label="Page Group mode">
                   <option value="activity">Activity pages</option>
                   <option value="reference_only">Reference pages</option>
+                  <option value="teacher_only">Teacher only (answer key)</option>
                 </select>
               </label>
               {mappingMode === 'activity' && (
@@ -2500,7 +3536,6 @@ const BookAssemblyWorkspace = ({
               busy={reconciliationBusy}
               report={reconciliationReport}
               onApplyExactRepair={() => void applyExactReconciliationRepair()}
-              onRecordTeacherChoice={recordTeacherChoiceNeeded}
               onUseCurrent={useCurrentReconciliationValue}
               onUseProposed={useProposedReconciliationValue}
             />
@@ -2683,7 +3718,6 @@ const BookAssemblyWorkspace = ({
         busy={reconciliationBusy}
         report={reconciliationReport}
         onApplyExactRepair={() => void applyExactReconciliationRepair()}
-        onRecordTeacherChoice={recordTeacherChoiceNeeded}
         onUseCurrent={useCurrentReconciliationValue}
         onUseProposed={useProposedReconciliationValue}
       />
@@ -2848,6 +3882,7 @@ const BookAssemblyWorkspace = ({
             >
               <option value="activity">Activity</option>
               <option value="reference_only">Reference only</option>
+              <option value="teacher_only">Teacher only (answer key)</option>
             </select>
           </label>
           {mappingMode === 'activity' && (

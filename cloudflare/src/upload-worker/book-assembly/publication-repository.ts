@@ -26,8 +26,10 @@ import {
 export const BOOK_ASSEMBLY_PUBLICATION_ROOT = 'book_assembly_publications/books';
 
 const MAX_RETRIES = 5;
-const MAX_SCOPE_BYTES = 2 * 1024 * 1024;
-const MAX_PUBLICATION_RECORDS_PER_FAMILY = 256;
+const MAX_SCOPE_BYTES = 16 * 1024 * 1024;
+const MAX_PUBLICATION_RECORDS_PER_FAMILY = 8192;
+const BATCH_PATCH_THRESHOLD = 12;
+const MAX_PATCH_ENTRIES_PER_REQUEST = 200;
 const MAX_RECORD_BYTES = 512 * 1024;
 const PATH_ID = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,159}$/u;
 const ACTIVITY_VERSION_REFERENCE_KEY = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,383}$/u;
@@ -107,7 +109,9 @@ const hydrateReferenceOnlyGroups = (value: unknown): unknown => {
   const units = value.units.map((unit) => {
     if (!isRecord(unit) || !Array.isArray(unit.pageGroups)) return unit;
     const pageGroups = unit.pageGroups.map((group) => {
-      if (!isRecord(group) || group.mode !== 'reference_only' || 'activityKeys' in group) return group;
+      if (!isRecord(group)
+        || (group.mode !== 'reference_only' && group.mode !== 'teacher_only')
+        || 'activityKeys' in group) return group;
       changed = true;
       return { ...group, activityKeys: [] };
     });
@@ -456,8 +460,11 @@ const sourceSet = (value: unknown, expectedStrategy?: unknown): boolean => {
         : nonEmptyString(source.ownerNodeKey));
   });
 };
-const unitStructures = (value: unknown): boolean => {
+const unitStructures = (value: unknown, allowTeacherOnly = false): boolean => {
   if (!recordArray(value, 1)) return false;
+  const allowedModes = allowTeacherOnly
+    ? ['activity', 'reference_only', 'teacher_only']
+    : ['activity', 'reference_only'];
   return value.every((unit) => {
     assertAllowedKeys(unit, UNIT_KEYS, 'invalid_book_assembly_publication_record');
     if (!nonEmptyString(unit.unitKey)
@@ -477,10 +484,10 @@ const unitStructures = (value: unknown): boolean => {
         && Array.isArray(group.pages)
         && group.pages.length > 0
         && group.pages.every((page) => safeIntegerAtLeast(page, 1))
-        && (group.mode === 'reference_only'
-          ? stringArray(group.activityKeys) && group.activityKeys.length === 0
-          : stringArray(group.activityKeys, 1))
-        && ['activity', 'reference_only'].includes(String(group.mode))
+        && (group.mode === 'activity'
+          ? stringArray(group.activityKeys, 1)
+          : stringArray(group.activityKeys) && group.activityKeys.length === 0)
+        && allowedModes.includes(String(group.mode))
         && (group.defaultPhysicalPageNumber === undefined
           || safeIntegerAtLeast(group.defaultPhysicalPageNumber, 1));
     });
@@ -492,7 +499,7 @@ const manifest = (value: unknown, bookId: string): boolean => {
   if (value.bookId !== bookId
     || !sourceSet(value.sourceSet)
     || !recordArray(value.nodes, 1)
-    || !unitStructures(value.units)) return false;
+    || !unitStructures(value.units, true)) return false;
   return value.nodes.every((node) => {
     assertAllowedKeys(node, NODE_KEYS, 'invalid_book_assembly_publication_record');
     return nonEmptyString(node.nodeKey)
@@ -1226,6 +1233,7 @@ implements BookAssemblyPublicationRepository<BookAssemblyPublicationResult> {
     families: readonly string[],
     alreadyPersisted?: Record<string, unknown>,
   ): Promise<void> {
+    const pending: Array<{ readonly relativePath: string; readonly value: unknown }> = [];
     for (const family of families) {
       const before = isRecord(current[family]) ? current[family] as Record<string, unknown> : {};
       const persisted = isRecord(alreadyPersisted?.[family]) ? alreadyPersisted![family] as Record<string, unknown> : {};
@@ -1246,7 +1254,33 @@ implements BookAssemblyPublicationRepository<BookAssemblyPublicationResult> {
           }
           continue;
         }
-        await this.prepareExact(childPath(bookId, `${family}/${key}`), value);
+        pending.push({ relativePath: `${family}/${key}`, value });
+      }
+    }
+    if (pending.length === 0) return;
+    if (pending.length <= BATCH_PATCH_THRESHOLD) {
+      for (const entry of pending) {
+        await this.prepareExact(childPath(bookId, entry.relativePath), entry.value);
+      }
+      return;
+    }
+    // Batch immutable child writes into multi-location PATCH requests under the
+    // book scope to avoid hitting Cloudflare Worker subrequest ceilings on
+    // multi-unit books. If a PATCH fails (for example due to a concurrent
+    // idempotent write or a mock transport without PATCH), fall back to exact
+    // per-record conflict verification.
+    for (let offset = 0; offset < pending.length; offset += MAX_PATCH_ENTRIES_PER_REQUEST) {
+      const chunk = pending.slice(offset, offset + MAX_PATCH_ENTRIES_PER_REQUEST);
+      const updates: Record<string, unknown> = {};
+      for (const entry of chunk) updates[entry.relativePath] = entry.value;
+      try {
+        await this.rtdb.patchRelative(scopePath(bookId), updates);
+      } catch {
+        for (let inner = 0; inner < chunk.length; inner += 8) {
+          await Promise.all(chunk.slice(inner, inner + 8).map((entry) => (
+            this.prepareExact(childPath(bookId, entry.relativePath), entry.value)
+          )));
+        }
       }
     }
   }

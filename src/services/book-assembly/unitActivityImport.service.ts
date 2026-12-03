@@ -1,13 +1,28 @@
+import { BOOK_ACTIVITY_MAX_EVIDENCE_REFS } from '../book-activity/activityCandidate.service';
 import type { ActivityAuthoringService } from '../book-activity/activityAuthoring.service';
 import type { ActivityStageResult } from '../book-activity/activityAuthoring.repository';
-import { ActivityAuthoringHttpError } from '../book-activity/activityStorage.service';
+import {
+  ActivityAuthoringAmbiguousTransportError,
+  ActivityAuthoringHttpError,
+} from '../book-activity/activityStorage.service';
 import type { BookAssemblyManifestCandidate, BookUnitCandidate } from '../../types/bookAssembly.types';
-import { UNIT_ACTIVITY_IMPORT_PROMPT_VERSION, UNIT_ACTIVITY_IMPORT_SCHEMA_VERSION } from './unitPrompt.service';
+import {
+  allowedActivitySlotAnswerEvidenceRefs,
+  allowedActivitySlotEvidenceRefs,
+  allowedActivitySlotSourceEvidenceRefs,
+  BULK_UNIT_ACTIVITY_IMPORT_PROMPT_VERSION,
+  BULK_UNIT_ACTIVITY_IMPORT_SCHEMA_VERSION,
+  UNIT_ACTIVITY_IMPORT_PROMPT_VERSION,
+  UNIT_ACTIVITY_IMPORT_SCHEMA_VERSION,
+} from './unitPrompt.service';
+import { bookScopedActivityTargetId } from './bookActivityTargetId.service';
+
+export { bookScopedActivityTargetId };
 
 const MAX_IMPORT_BYTES = 512 * 1024;
-const MAX_ACTIVITY_TARGET_ID_LENGTH = 160;
+const MAX_BULK_IMPORT_BYTES = 4 * 1024 * 1024;
 const FORBIDDEN_KEYS = /^(activityId|candidateId|ownerId|ownerNodeKey|interactionId|itemId|sourceVersionId|providerObjectKey|providerUrl|objectKey|bucket|credential|credentials|token|privateKey|teacherNotes|react|tsx)$/iu;
-const FORBIDDEN_TEXT = /(https?:\/\/|b2:\/\/|backblaze|providerObjectKey|private_key|BEGIN PRIVATE KEY|tsx|<script|function\s+[A-Za-z0-9_]+\s*\()/iu;
+const FORBIDDEN_TEXT = /(b2:\/\/|r2:\/\/|s3:\/\/|gs:\/\/|https?:\/\/[^/\s]*(?:backblazeb2\.com|r2\.cloudflarestorage\.com|firebasestorage\.googleapis\.com|firebaseio\.com)|backblaze|providerObjectKey|private_key|BEGIN PRIVATE KEY|\btsx\b|\.tsx\b|<script|function\s+[A-Za-z0-9_]+\s*\()/iu;
 
 export interface UnitActivityImportSlot {
   readonly activityKey: string;
@@ -54,27 +69,6 @@ export class UnitActivityImportConflictError extends UnitActivityImportError {
   }
 }
 
-const hexUtf8 = (value: string): string => Array.from(
-  new TextEncoder().encode(value),
-  (byte) => byte.toString(16).padStart(2, '0'),
-).join('');
-
-/**
- * Activity authoring storage is owner-scoped, while Assembly slot identities
- * are Book-scoped. Encode both identities into the mutation target so the same
- * logical slot key can be reused safely by another Book without weakening CAS.
- */
-export const bookScopedActivityTargetId = (bookId: string, activityKey: string): string => {
-  const targetActivityId = `ba_${hexUtf8(bookId)}_${hexUtf8(activityKey)}`;
-  if (targetActivityId.length > MAX_ACTIVITY_TARGET_ID_LENGTH) {
-    throw new UnitActivityImportError(
-      'activity-target-too-long',
-      'The Book and Activity slot identifiers are too long for a safe authoring target.',
-    );
-  }
-  return targetActivityId;
-};
-
 const byteLength = (value: string): number => new TextEncoder().encode(value).byteLength;
 const record = (value: unknown, code = 'invalid-json'): Record<string, unknown> => {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -117,19 +111,9 @@ const assertNoForbidden = (value: unknown, path = '$'): void => {
     assertNoForbidden(entry, `${path}.${key}`);
   }
 };
-const allowedEvidenceRefsForSlot = (unit: BookUnitCandidate, activityKey: string): Set<string> => {
-  const slot = unit.activitySlots.find((entry) => entry.activityKey === activityKey);
-  const refs = new Set<string>([`import:${activityKey}`]);
-  if (!slot) return refs;
-  const groups = new Map(unit.pageGroups.map((group) => [group.pageGroupKey, group]));
-  for (const groupKey of slot.pageGroupKeys) {
-    const group = groups.get(groupKey);
-    if (!group) continue;
-    refs.add(`pageGroup:${group.pageGroupKey}`);
-    for (const page of group.pages) refs.add(`source:${group.sourceKey}:page:${page}`);
-  }
-  return refs;
-};
+const allowedEvidenceRefsForSlot = (unit: BookUnitCandidate, activityKey: string): Set<string> => (
+  new Set(allowedActivitySlotEvidenceRefs(unit, activityKey))
+);
 const clientMappedBookPageRefsForSlot = (unit: BookUnitCandidate, activityKey: string): string[] => {
   const slot = unit.activitySlots.find((entry) => entry.activityKey === activityKey);
   if (!slot) return [];
@@ -167,65 +151,72 @@ const stageOrSurfaceRevisionConflict = async (
   }
 };
 const assertSourceRefs = (refs: readonly string[], allowed: Set<string>, label: string): void => {
+  if (refs.length > BOOK_ACTIVITY_MAX_EVIDENCE_REFS) {
+    throw new UnitActivityImportError(
+      'evidence-limit-exceeded',
+      `${label} exceeds the maximum of ${BOOK_ACTIVITY_MAX_EVIDENCE_REFS} evidence references per activity.`,
+    );
+  }
+  const seen = new Set<string>();
   for (const ref of refs) {
+    if (seen.has(ref)) {
+      throw new UnitActivityImportError('invalid-evidence', `${label} contains duplicate evidence reference ${ref}.`);
+    }
+    seen.add(ref);
     if (!allowed.has(ref)) {
-      throw new UnitActivityImportError('cross-source-evidence', `${label} references ${ref}, which is outside the selected Unit.`);
+      throw new UnitActivityImportError(
+        'cross-source-evidence',
+        label === 'sourceEvidenceRefs'
+          ? `${label} references ${ref}, which is not mapped to this activity or student-safe Unit reference pages (teacher_only pages may only be cited in answerEvidenceRefs).`
+          : `${label} references ${ref}, which is not mapped to this activity or Unit reference pages.`,
+      );
     }
   }
 };
 
-export const parseUnitActivityImportBundle = (
-  text: string,
+const stripCodeFences = (value: string): string => {
+  const trimmed = value.trim();
+  const match = /^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```\s*$/iu.exec(trimmed);
+  return match ? match[1]!.trim() : trimmed;
+};
+
+const validateAndNormalizeUnitSlots = (
+  rawSlots: unknown,
   manifest: BookAssemblyManifestCandidate,
   unitKey: string,
+  unitPrefix = '',
 ): UnitActivityImportBundle => {
-  if (byteLength(text) > MAX_IMPORT_BYTES) {
-    throw new UnitActivityImportError('payload-too-large', 'Import bundle is too large.');
-  }
-  let parsed: unknown;
-  try { parsed = JSON.parse(text); } catch {
-    throw new UnitActivityImportError('invalid-json', 'Import bundle is malformed JSON.');
-  }
-  const bundle = record(parsed);
-  exact(bundle, ['promptVersion', 'schemaVersion', 'bookId', 'unitKey', 'slots']);
-  if (bundle.promptVersion !== UNIT_ACTIVITY_IMPORT_PROMPT_VERSION) {
-    throw new UnitActivityImportError('invalid-prompt-version', 'Import bundle prompt version is unsupported.');
-  }
-  if (bundle.schemaVersion !== UNIT_ACTIVITY_IMPORT_SCHEMA_VERSION) {
-    throw new UnitActivityImportError('invalid-schema-version', 'Import bundle schema version is unsupported.');
-  }
-  if (bundle.bookId !== manifest.bookId || bundle.unitKey !== unitKey) {
-    throw new UnitActivityImportError('foreign-unit', 'Import bundle does not target the selected Book Unit.');
-  }
   const unit = manifest.units.find((entry) => entry.unitKey === unitKey);
-  if (!unit) throw new UnitActivityImportError('missing-unit', 'Selected Unit has no Activity slot contract.');
-  if (!Array.isArray(bundle.slots)) {
-    throw new UnitActivityImportError('invalid-slots', 'Import bundle slots must be an array.');
+  if (!unit) throw new UnitActivityImportError('missing-unit', `${unitPrefix}Unit "${unitKey}" has no Activity slot contract.`);
+  if (!Array.isArray(rawSlots)) {
+    throw new UnitActivityImportError('invalid-slots', `${unitPrefix}Import bundle slots must be an array.`);
   }
   const expected = unit.activitySlots.map((slot) => slot.activityKey).sort();
   const expectedSet = new Set(expected);
   const seen = new Set<string>();
-  const slots = bundle.slots.map((entry, index): UnitActivityImportSlot => {
+  const slots = rawSlots.map((entry, index): UnitActivityImportSlot => {
     const slot = record(entry, 'invalid-slot');
     exact(slot, ['activityKey', 'content'], ['evidenceRefs', 'sourceEvidenceRefs', 'answerEvidenceRefs'], 'unknown-field');
     if (typeof slot.activityKey !== 'string') {
-      throw new UnitActivityImportError('invalid-slot-key', `Slot ${index + 1} activityKey is invalid.`);
+      throw new UnitActivityImportError('invalid-slot-key', `${unitPrefix}Slot ${index + 1} activityKey is invalid.`);
     }
     if (seen.has(slot.activityKey)) {
-      throw new UnitActivityImportError('duplicate-slot', `Duplicate Activity slot ${slot.activityKey}.`);
+      throw new UnitActivityImportError('duplicate-slot', `${unitPrefix}Duplicate Activity slot ${slot.activityKey}.`);
     }
     if (!expectedSet.has(slot.activityKey)) {
-      throw new UnitActivityImportError('slot-mismatch', 'Import bundle slots must exactly match the selected Unit Activity slots.');
+      throw new UnitActivityImportError('slot-mismatch', `${unitPrefix}Import bundle slots must exactly match the selected Unit Activity slots.`);
     }
     seen.add(slot.activityKey);
-    assertNoForbidden(slot.content, `slots[${index}].content`);
+    assertNoForbidden(slot.content, `${unitPrefix}slots[${index}].content`);
     const evidenceRefs = stringArray(slot.evidenceRefs, 'evidenceRefs');
     const sourceEvidenceRefs = stringArray(slot.sourceEvidenceRefs, 'sourceEvidenceRefs');
     const answerEvidenceRefs = stringArray(slot.answerEvidenceRefs, 'answerEvidenceRefs');
-    const slotRefs = allowedEvidenceRefsForSlot(unit, slot.activityKey);
-    assertSourceRefs(evidenceRefs, slotRefs, 'evidenceRefs');
-    assertSourceRefs(sourceEvidenceRefs, slotRefs, 'sourceEvidenceRefs');
-    assertSourceRefs(answerEvidenceRefs, slotRefs, 'answerEvidenceRefs');
+    const allowedEvidence = allowedEvidenceRefsForSlot(unit, slot.activityKey);
+    const allowedSource = new Set(allowedActivitySlotSourceEvidenceRefs(unit, slot.activityKey));
+    const allowedAnswer = new Set(allowedActivitySlotAnswerEvidenceRefs(unit, slot.activityKey));
+    assertSourceRefs(evidenceRefs, allowedEvidence, 'evidenceRefs');
+    assertSourceRefs(sourceEvidenceRefs, allowedSource, 'sourceEvidenceRefs');
+    assertSourceRefs(answerEvidenceRefs, allowedAnswer, 'answerEvidenceRefs');
     return {
       activityKey: slot.activityKey,
       content: slot.content,
@@ -236,7 +227,7 @@ export const parseUnitActivityImportBundle = (
   });
   const actual = [...seen].sort();
   if (expected.length !== actual.length || expected.some((key, index) => key !== actual[index])) {
-    throw new UnitActivityImportError('slot-mismatch', 'Import bundle slots must exactly match the selected Unit Activity slots.');
+    throw new UnitActivityImportError('slot-mismatch', `${unitPrefix}Import bundle slots must exactly match the selected Unit Activity slots.`);
   }
   return {
     promptVersion: UNIT_ACTIVITY_IMPORT_PROMPT_VERSION,
@@ -245,6 +236,175 @@ export const parseUnitActivityImportBundle = (
     unitKey,
     slots,
   };
+};
+
+export const detectBulkUnitActivityPayload = (text: string): boolean => {
+  const normalized = stripCodeFences(text);
+  if (!normalized) return false;
+  try {
+    const parsed: unknown = JSON.parse(normalized);
+    if (Array.isArray(parsed)) {
+      return parsed.length > 0 && parsed.every((entry) => (
+        entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+        && (('unitKey' in entry && 'slots' in entry) || ('units' in entry && Array.isArray((entry as Record<string, unknown>).units) && !('nodes' in entry)))
+      ));
+    }
+    if (parsed !== null && typeof parsed === 'object') {
+      const obj = parsed as Record<string, unknown>;
+      if (obj.schemaVersion === BULK_UNIT_ACTIVITY_IMPORT_SCHEMA_VERSION) return true;
+      if (Array.isArray(obj.units) && !('nodes' in obj) && obj.units.some((entry) => (
+        entry !== null && typeof entry === 'object' && !Array.isArray(entry) && 'slots' in entry
+      ))) {
+        return true;
+      }
+    }
+  } catch {
+    return false;
+  }
+  return false;
+};
+
+export const parseUnitActivityImportBundle = (
+  text: string,
+  manifest: BookAssemblyManifestCandidate,
+  unitKey: string,
+): UnitActivityImportBundle => {
+  const normalizedText = stripCodeFences(text);
+  if (byteLength(normalizedText) > MAX_IMPORT_BYTES) {
+    throw new UnitActivityImportError('payload-too-large', 'Import bundle is too large.');
+  }
+  let parsed: unknown;
+  try { parsed = JSON.parse(normalizedText); } catch {
+    throw new UnitActivityImportError('invalid-json', 'That text is not valid JSON. Copy only the JSON object returned by your AI tool and try again.');
+  }
+  const bundle = record(parsed);
+  if (Array.isArray(bundle.nodes) && Array.isArray(bundle.units) && !('slots' in bundle)) {
+    throw new UnitActivityImportError(
+      'wrong-import-surface',
+      'This looks like Book Outline JSON, not Unit Activity JSON. Paste it in the Book outline tab instead.',
+    );
+  }
+  exact(bundle, ['promptVersion', 'schemaVersion', 'bookId', 'unitKey', 'slots']);
+  if (bundle.promptVersion !== UNIT_ACTIVITY_IMPORT_PROMPT_VERSION) {
+    throw new UnitActivityImportError('invalid-prompt-version', 'Import bundle prompt version is unsupported.');
+  }
+  if (bundle.schemaVersion !== UNIT_ACTIVITY_IMPORT_SCHEMA_VERSION) {
+    throw new UnitActivityImportError('invalid-schema-version', 'Import bundle schema version is unsupported.');
+  }
+  if (bundle.bookId !== manifest.bookId || bundle.unitKey !== unitKey) {
+    throw new UnitActivityImportError('foreign-unit', 'Import bundle does not target the selected Book Unit.');
+  }
+  return validateAndNormalizeUnitSlots(bundle.slots, manifest, unitKey);
+};
+
+const parseBulkEnvelopeUnits = (
+  root: Record<string, unknown>,
+  manifest: BookAssemblyManifestCandidate,
+): unknown[] => {
+  exact(root, ['promptVersion', 'schemaVersion', 'bookId', 'units']);
+  if (root.promptVersion !== BULK_UNIT_ACTIVITY_IMPORT_PROMPT_VERSION) {
+    throw new UnitActivityImportError('invalid-prompt-version', 'Bulk import prompt version is unsupported.');
+  }
+  if (root.schemaVersion !== BULK_UNIT_ACTIVITY_IMPORT_SCHEMA_VERSION) {
+    throw new UnitActivityImportError('invalid-schema-version', 'Bulk import schema version is unsupported.');
+  }
+  if (root.bookId !== manifest.bookId) {
+    throw new UnitActivityImportError('foreign-unit', 'Bulk import does not target this Book.');
+  }
+  if (!Array.isArray(root.units) || root.units.length === 0) {
+    throw new UnitActivityImportError('empty-bulk', 'Bulk import must contain at least one Unit in "units".');
+  }
+  return root.units;
+};
+
+export const parseBulkUnitActivityImportBundles = (
+  text: string,
+  manifest: BookAssemblyManifestCandidate,
+): readonly UnitActivityImportBundle[] => {
+  const normalizedText = stripCodeFences(text);
+  if (byteLength(normalizedText) > MAX_BULK_IMPORT_BYTES) {
+    throw new UnitActivityImportError('payload-too-large', 'Bulk import JSON exceeds the 4 MB size limit.');
+  }
+  let parsed: unknown;
+  try { parsed = JSON.parse(normalizedText); } catch {
+    throw new UnitActivityImportError('invalid-json', 'That text is not valid JSON. Paste a valid bulk or unit JSON object/array.');
+  }
+
+  const rawUnits: Array<{ readonly item: Record<string, unknown>; readonly requireBundleMetadata: boolean }> = [];
+  if (Array.isArray(parsed)) {
+    if (parsed.length === 0) {
+      throw new UnitActivityImportError('empty-bulk', 'Bulk import array must contain at least one Unit.');
+    }
+    for (let index = 0; index < parsed.length; index += 1) {
+      const entry = record(parsed[index], 'invalid-unit');
+      if (Array.isArray(entry.nodes) && Array.isArray(entry.units) && !('slots' in entry)) {
+        throw new UnitActivityImportError(
+          'wrong-import-surface',
+          'This looks like Book Outline JSON, not Unit Activity JSON. Paste it in the Book outline tab instead.',
+        );
+      }
+      if ('units' in entry && !('unitKey' in entry)) {
+        for (const unitEntry of parseBulkEnvelopeUnits(entry, manifest)) {
+          rawUnits.push({ item: record(unitEntry, 'invalid-unit'), requireBundleMetadata: false });
+        }
+      } else {
+        rawUnits.push({ item: entry, requireBundleMetadata: true });
+      }
+    }
+  } else {
+    const root = record(parsed);
+    if (Array.isArray(root.nodes) && Array.isArray(root.units) && !('slots' in root)) {
+      throw new UnitActivityImportError(
+        'wrong-import-surface',
+        'This looks like Book Outline JSON, not Unit Activity JSON. Paste it in the Book outline tab instead.',
+      );
+    }
+    if ('unitKey' in root && 'slots' in root && !('units' in root)) {
+      if (typeof root.unitKey !== 'string' || !root.unitKey.trim()) {
+        throw new UnitActivityImportError('invalid-unit-key', 'Import bundle unitKey is invalid.');
+      }
+      if (!manifest.units.some((entry) => entry.unitKey === root.unitKey)) {
+        throw new UnitActivityImportError('unknown-unit', `Unit "${root.unitKey}" does not exist in this Book outline.`);
+      }
+      return [parseUnitActivityImportBundle(normalizedText, manifest, root.unitKey)];
+    }
+    for (const unitEntry of parseBulkEnvelopeUnits(root, manifest)) {
+      rawUnits.push({ item: record(unitEntry, 'invalid-unit'), requireBundleMetadata: false });
+    }
+  }
+
+  const seenUnits = new Set<string>();
+  const bundles: UnitActivityImportBundle[] = [];
+  for (let index = 0; index < rawUnits.length; index += 1) {
+    const { item, requireBundleMetadata } = rawUnits[index]!;
+    if (requireBundleMetadata) {
+      exact(item, ['promptVersion', 'schemaVersion', 'bookId', 'unitKey', 'slots']);
+    } else {
+      exact(item, ['unitKey', 'slots'], ['promptVersion', 'schemaVersion', 'bookId']);
+    }
+    if (typeof item.unitKey !== 'string' || !item.unitKey.trim()) {
+      throw new UnitActivityImportError('invalid-unit-key', `Unit entry ${index + 1} has an invalid unitKey.`);
+    }
+    const unitKey = item.unitKey.trim();
+    if ((requireBundleMetadata || item.promptVersion !== undefined) && item.promptVersion !== UNIT_ACTIVITY_IMPORT_PROMPT_VERSION) {
+      throw new UnitActivityImportError('invalid-prompt-version', `${unitKey}: unsupported promptVersion.`);
+    }
+    if ((requireBundleMetadata || item.schemaVersion !== undefined) && item.schemaVersion !== UNIT_ACTIVITY_IMPORT_SCHEMA_VERSION) {
+      throw new UnitActivityImportError('invalid-schema-version', `${unitKey}: unsupported schemaVersion.`);
+    }
+    if ((requireBundleMetadata || item.bookId !== undefined) && item.bookId !== manifest.bookId) {
+      throw new UnitActivityImportError('foreign-unit', `${unitKey}: bundle belongs to a different Book.`);
+    }
+    if (seenUnits.has(unitKey)) {
+      throw new UnitActivityImportError('duplicate-unit', `Duplicate Unit "${unitKey}" in bulk import.`);
+    }
+    if (!manifest.units.some((entry) => entry.unitKey === unitKey)) {
+      throw new UnitActivityImportError('unknown-unit', `Unit "${unitKey}" does not exist in this Book outline.`);
+    }
+    seenUnits.add(unitKey);
+    bundles.push(validateAndNormalizeUnitSlots(item.slots, manifest, unitKey, `${unitKey}: `));
+  }
+  return bundles;
 };
 
 export const discardStagedUnitActivities = async (
@@ -268,6 +428,30 @@ export const discardStagedUnitActivities = async (
   }
 };
 
+export class UnitActivityImportPartialCommitError extends UnitActivityImportError {
+  constructor(
+    readonly committedActivityKeys: readonly string[],
+    readonly rolledBackActivityKeys: readonly string[],
+    readonly failedActivityKey: string,
+    message: string,
+  ) {
+    super(
+      rolledBackActivityKeys.length === committedActivityKeys.length
+        ? 'partial-commit-rolled-back'
+        : 'partial-commit-failed',
+      message,
+    );
+    this.name = 'UnitActivityImportPartialCommitError';
+  }
+}
+
+export interface PreviousSlotSnapshot {
+  readonly content: unknown;
+  readonly evidenceRefs?: readonly string[];
+  readonly sourceEvidenceRefs?: readonly string[];
+  readonly answerEvidenceRefs?: readonly string[];
+}
+
 export const stageUnitActivityImportBundle = async ({
   text,
   manifest,
@@ -275,6 +459,8 @@ export const stageUnitActivityImportBundle = async ({
   activityAuthoring,
   expectedActivityRevisions = {},
   resolveActivityTargetId,
+  previousSnapshotsBySlot,
+  onCommitPhaseStart,
   signal,
 }: {
   readonly text: string;
@@ -283,13 +469,31 @@ export const stageUnitActivityImportBundle = async ({
   readonly activityAuthoring: ActivityAuthoringService;
   readonly expectedActivityRevisions?: Readonly<Record<string, number>>;
   readonly resolveActivityTargetId: (slot: UnitActivityImportSlot) => string | null | undefined;
+  readonly previousSnapshotsBySlot?: Readonly<Record<string, PreviousSlotSnapshot>>;
+  readonly onCommitPhaseStart?: () => void;
   readonly signal?: AbortSignal;
 }): Promise<UnitActivityImportResult> => {
   const bundle = parseUnitActivityImportBundle(text, manifest, unitKey);
   const unit = manifest.units.find((entry) => entry.unitKey === unitKey);
   if (!unit) throw new UnitActivityImportError('missing-unit', 'Selected Unit has no Activity slot contract.');
   const staged: StagedUnitActivity[] = [];
+  const validatedSlots: Array<{
+    readonly slot: UnitActivityImportSlot;
+    readonly result: ActivityStageResult;
+    readonly validatedRevision: number;
+  }> = [];
+  const committedCandidateIds = new Set<string>();
+  const committedEntries: Array<{
+    readonly activityKey: string;
+    readonly targetActivityId: string;
+    readonly savedActivityRevision: number;
+  }> = [];
+  let failingSaveSlotKey: string | null = null;
   try {
+    // Phase 1: stage and validate every slot BEFORE saving any draft or writing
+    // any unit binding, so a revision conflict, schema error, or cancel on a
+    // later slot cleanly discards only unsaved candidates without mutating
+    // activity revisions or leaving bindings pointing at discarded tombstones.
     for (const slot of bundle.slots) {
       if (signal?.aborted) {
         throw new UnitActivityImportError('canceled', 'Import was canceled.');
@@ -311,6 +515,11 @@ export const stageUnitActivityImportBundle = async ({
         sourceEvidenceRefs: [...(slot.sourceEvidenceRefs ?? [])],
         answerEvidenceRefs: [...(slot.answerEvidenceRefs ?? [])],
       });
+      const stagedEntry: StagedUnitActivity = {
+        ...result,
+        unitActivityBinding: { unitKey, activityKey: slot.activityKey },
+      };
+      staged.push(stagedEntry);
       const validated = await activityAuthoring.validate({
         candidateId: result.candidateId,
         expectedRevision: result.revision,
@@ -319,37 +528,173 @@ export const stageUnitActivityImportBundle = async ({
         sourceEvidenceRefs: [...(slot.sourceEvidenceRefs ?? [])],
         answerEvidenceRefs: [...(slot.answerEvidenceRefs ?? [])],
       });
+      staged[staged.length - 1] = {
+        ...stagedEntry,
+        revision: validated.revision,
+      };
       if (validated.status !== 'validated' || validated.lifecycle !== 'validated') {
         throw new UnitActivityImportError('activity-binding-validation-failed', `Activity slot ${slot.activityKey} is not validated.`);
       }
-      const saved = await activityAuthoring.saveDraft({
-        candidateId: result.candidateId,
-        expectedRevision: validated.revision,
-        evidenceRefs: [...(slot.evidenceRefs ?? [])],
-        sourceEvidenceRefs: [...(slot.sourceEvidenceRefs ?? [])],
-        answerEvidenceRefs: [...(slot.answerEvidenceRefs ?? [])],
-        unitActivityBinding: { unitKey, activityKey: slot.activityKey },
-        ...((expectedActivityRevisions[slot.activityKey] ?? 0) > 0
-          ? { replaceExistingUnitActivityBinding: true }
-          : {}),
-      });
-      if (saved.status !== 'saved' || saved.activityId !== result.targetActivityId) {
-        throw new UnitActivityImportError('activity-binding-save-failed', `Activity slot ${slot.activityKey} was not saved.`);
-      }
-      // Rollback must address the persisted candidate state, not the initial
-      // staging revision that validate/save have superseded.
-      staged.push({
-        ...result,
-        revision: saved.candidateRevision,
-        unitActivityBinding: { unitKey, activityKey: slot.activityKey },
-      });
+      validatedSlots.push({ slot, result, validatedRevision: validated.revision });
       if (signal?.aborted) {
         throw new UnitActivityImportError('canceled', 'Import was canceled.');
       }
     }
+
+    // Lock cancellation before entering Phase 2 commit.
+    if (signal?.aborted) {
+      throw new UnitActivityImportError('canceled', 'Import was canceled.');
+    }
+    onCommitPhaseStart?.();
+
+    // Phase 2: commit all validated slots once every slot is conflict-free.
+    const committed: StagedUnitActivity[] = [];
+    for (const { slot, result, validatedRevision } of validatedSlots) {
+      failingSaveSlotKey = slot.activityKey;
+      let saved: Awaited<ReturnType<ActivityAuthoringService['saveDraft']>>;
+      try {
+        saved = await activityAuthoring.saveDraft({
+          candidateId: result.candidateId,
+          expectedRevision: validatedRevision,
+          evidenceRefs: [...(slot.evidenceRefs ?? [])],
+          sourceEvidenceRefs: [...(slot.sourceEvidenceRefs ?? [])],
+          answerEvidenceRefs: [...(slot.answerEvidenceRefs ?? [])],
+          unitActivityBinding: { unitKey, activityKey: slot.activityKey },
+          ...((expectedActivityRevisions[slot.activityKey] ?? 0) > 0
+            ? { replaceExistingUnitActivityBinding: true }
+            : {}),
+        });
+      } catch (saveError) {
+        if (saveError instanceof ActivityAuthoringAmbiguousTransportError) {
+          // HTTP 202 binding-incomplete or post-send transport loss means 12C may
+          // have already committed this Activity draft; never discard it or let
+          // callers roll back the Assembly manifest underneath it.
+          committedCandidateIds.add(result.candidateId);
+          committedEntries.push({
+            activityKey: slot.activityKey,
+            targetActivityId: result.targetActivityId,
+            savedActivityRevision: (expectedActivityRevisions[slot.activityKey] ?? 0) + 1,
+          });
+        } else if (saveError instanceof ActivityAuthoringHttpError
+          && saveError.statusCode === 409
+          && (saveError.body.status === 'binding-conflict'
+            || saveError.body.binding?.phase === 'binding-conflict')) {
+          // HTTP 409 binding-conflict means 12C durably committed the Activity
+          // draft before the Unit-slot binding step conflicted; never discard it
+          // or let callers revert the Assembly manifest underneath it.
+          const committedRevision = saveError.body.revision
+            ?? ((expectedActivityRevisions[slot.activityKey] ?? 0) + 1);
+          committedCandidateIds.add(result.candidateId);
+          if (saveError.body.candidateId) committedCandidateIds.add(saveError.body.candidateId);
+          committedEntries.push({
+            activityKey: slot.activityKey,
+            targetActivityId: saveError.body.activityId ?? result.targetActivityId,
+            savedActivityRevision: committedRevision,
+          });
+          throw new UnitActivityImportError(
+            'activity-binding-pending',
+            `Activity slot ${slot.activityKey} saved content at revision ${committedRevision}, but its Unit binding conflicted.`,
+          );
+        }
+        throw saveError;
+      }
+      if (saved.status !== 'saved' || saved.activityId !== result.targetActivityId) {
+        throw new UnitActivityImportError('activity-binding-save-failed', `Activity slot ${slot.activityKey} was not saved.`);
+      }
+      if (saved.binding?.phase === 'binding-pending' || saved.binding?.phase === 'binding-conflict') {
+        committedCandidateIds.add(result.candidateId);
+        committedEntries.push({
+          activityKey: slot.activityKey,
+          targetActivityId: result.targetActivityId,
+          savedActivityRevision: saved.revision,
+        });
+        throw new UnitActivityImportError(
+          'activity-binding-pending',
+          `Activity slot ${slot.activityKey} saved content at revision ${saved.revision}, but its Unit binding is ${saved.binding.phase}.`,
+        );
+      }
+      committedCandidateIds.add(result.candidateId);
+      committedEntries.push({
+        activityKey: slot.activityKey,
+        targetActivityId: result.targetActivityId,
+        savedActivityRevision: saved.revision,
+      });
+      committed.push({
+        ...result,
+        revision: saved.candidateRevision,
+        unitActivityBinding: { unitKey, activityKey: slot.activityKey },
+      });
+    }
+    failingSaveSlotKey = null;
+    return { bundle, staged: committed };
   } catch (error) {
-    if (staged.length > 0) await discardStagedUnitActivities(activityAuthoring, staged);
+    const uncommitted = staged.filter((entry) => !committedCandidateIds.has(entry.candidateId));
+    if (uncommitted.length > 0) {
+      if (committedCandidateIds.size === 0) {
+        await discardStagedUnitActivities(activityAuthoring, uncommitted);
+      } else {
+        try {
+          await discardStagedUnitActivities(activityAuthoring, uncommitted);
+        } catch {
+          // Best-effort cleanup of remaining uncommitted slots; preserve the original save failure.
+        }
+      }
+    }
+    if (committedEntries.length > 0) {
+      const rolledBackKeys: string[] = [];
+      for (const entry of [...committedEntries].reverse()) {
+        const snapshot = previousSnapshotsBySlot?.[entry.activityKey];
+        if (!snapshot) continue;
+        try {
+          const restoredStage = await activityAuthoring.stage({
+            bookId: manifest.bookId,
+            targetActivityId: entry.targetActivityId,
+            expectedRevision: entry.savedActivityRevision,
+            unitActivityBinding: { unitKey, activityKey: entry.activityKey },
+            clientValidationContext: {
+              mappedBookPageRefs: clientMappedBookPageRefsForSlot(unit, entry.activityKey),
+            },
+            content: snapshot.content,
+            evidenceRefs: [...(snapshot.evidenceRefs ?? [])],
+            sourceEvidenceRefs: [...(snapshot.sourceEvidenceRefs ?? [])],
+            answerEvidenceRefs: [...(snapshot.answerEvidenceRefs ?? [])],
+          });
+          const restoredValidated = await activityAuthoring.validate({
+            candidateId: restoredStage.candidateId,
+            expectedRevision: restoredStage.revision,
+            unitActivityBinding: { unitKey, activityKey: entry.activityKey },
+            evidenceRefs: [...(snapshot.evidenceRefs ?? [])],
+            sourceEvidenceRefs: [...(snapshot.sourceEvidenceRefs ?? [])],
+            answerEvidenceRefs: [...(snapshot.answerEvidenceRefs ?? [])],
+          });
+          const restoredSaved = await activityAuthoring.saveDraft({
+            candidateId: restoredStage.candidateId,
+            expectedRevision: restoredValidated.revision,
+            evidenceRefs: [...(snapshot.evidenceRefs ?? [])],
+            sourceEvidenceRefs: [...(snapshot.sourceEvidenceRefs ?? [])],
+            answerEvidenceRefs: [...(snapshot.answerEvidenceRefs ?? [])],
+            unitActivityBinding: { unitKey, activityKey: entry.activityKey },
+            replaceExistingUnitActivityBinding: true,
+          });
+          if (restoredSaved.status === 'saved'
+            && (!restoredSaved.binding || restoredSaved.binding.phase === 'complete')) {
+            rolledBackKeys.push(entry.activityKey);
+          }
+        } catch {
+          // Surface exact partial-commit state via UnitActivityImportPartialCommitError below.
+        }
+      }
+      const committedKeys = committedEntries.map((entry) => entry.activityKey);
+      const cause = error instanceof Error ? error.message : 'Save failed.';
+      throw new UnitActivityImportPartialCommitError(
+        committedKeys,
+        rolledBackKeys,
+        failingSaveSlotKey ?? committedKeys[committedKeys.length - 1]!,
+        rolledBackKeys.length === committedKeys.length
+          ? `Import failed on ${failingSaveSlotKey ?? 'slot'} (${cause}). Earlier slots were rolled back.`
+          : `Import failed on ${failingSaveSlotKey ?? 'slot'} (${cause}) after committing ${committedKeys.join(', ')}.`,
+      );
+    }
     throw error;
   }
-  return { bundle, staged };
 };
