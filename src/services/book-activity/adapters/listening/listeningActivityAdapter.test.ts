@@ -25,7 +25,7 @@ const version = (
     questionCount: 1,
     isPublic: false,
     isComplete: true,
-    displayMode: 'text',
+    displayMode: 'image',
     metadata: {
       description: 'Fixture',
       instructions: 'Listen and answer.',

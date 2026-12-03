@@ -316,7 +316,7 @@ describe('TestCreationModal', () => {
 
             await waitFor(() => {
                 expect(screen.getByText('Listening setup ready')).toBeInTheDocument();
-                expect(screen.getByRole('button', { name: /Use Text/i })).toBeInTheDocument();
+                expect(screen.queryByRole('button', { name: /Use Text/i })).not.toBeInTheDocument();
                 expect(screen.getByRole('button', { name: /Use Image/i })).toBeInTheDocument();
             });
 
@@ -339,9 +339,9 @@ describe('TestCreationModal', () => {
 
             expect(screen.getByText('Listening setup ready')).toBeInTheDocument();
 
-            fireEvent.click(screen.getByRole('button', { name: /Use Text/i }));
+            fireEvent.click(screen.getByRole('button', { name: /Use Image/i }));
 
-            expect(await screen.findByTestId('listening-builder')).toHaveAttribute('data-mode', 'text');
+            expect(await screen.findByTestId('listening-builder')).toHaveAttribute('data-mode', 'image');
 
             fireEvent.click(screen.getByRole('button', { name: /Publish Listening/i }));
 

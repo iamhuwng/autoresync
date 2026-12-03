@@ -8,7 +8,7 @@ export type ListeningAuthoringPath =
 
 export type ListeningAuthoringTestType = 'IELTS' | 'TOEFL' | 'Custom';
 export type ListeningAuthoringDifficulty = 'Beginner' | 'Intermediate' | 'Advanced';
-export type ListeningAuthoringDisplayMode = 'text' | 'image';
+export type ListeningAuthoringDisplayMode = 'image';
 
 export interface ListeningAuthoringAudioControls {
   readonly showPlayPause: boolean;

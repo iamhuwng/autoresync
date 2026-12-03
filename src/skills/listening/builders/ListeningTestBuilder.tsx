@@ -7,9 +7,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   IconCheck,
-  IconFileText,
   IconHeadphones,
-  IconInfoCircle,
   IconListCheck,
   IconPhoto,
   IconSettings,
@@ -36,7 +34,6 @@ import type {
 } from '../../../types/listening.types';
 import r2StorageService from '../../../services/r2Storage';
 import type { ParsedQuestion } from '../../../types/document.types';
-import { listeningRouter } from '../../../services/parser/listening.router';
 import { useFeatureTracking } from '../../../hooks/useFeatureTracking';
 import { useNavigation } from '../../../hooks/useNavigation';
 import { useAppLifecycle } from '../../../core/platform/hooks/useAppLifecycle';
@@ -76,7 +73,6 @@ import {
   announceListeningPublishedArchive,
 } from '../../../features/assessment/listening/authoring/listeningAuthoringAnnouncements';
 import { listeningMakerStyles, listeningMakerTokens } from './listeningTestMakerTheme';
-import { ListeningQuestionContextEditor } from '../../../features/assessment/listening/authoring/ListeningQuestionContextEditor';
 import { renumberListeningContextQuestions, syncListeningQuestionUpdate } from '../utils/listeningQuestionContext';
 
 const isRetiredExternalAudioHost = (value: string): boolean => {
@@ -143,7 +139,7 @@ interface ListeningTestMetadata {
   transcript?: string;
 }
 
-export type ListeningBuilderStep = 'mode-select' | 'audio' | 'questions-text' | 'questions-images' | 'questions' | 'review';
+export type ListeningBuilderStep = 'mode-select' | 'audio' | 'questions-images' | 'questions' | 'review';
 
 export interface ListeningBuilderHeaderState {
   title: string;
@@ -176,14 +172,12 @@ interface ListeningTestBuilderProps {
 const LISTENING_BUILDER_STEPS: ListeningBuilderStep[] = [
   'mode-select',
   'audio',
-  'questions-text',
   'questions-images',
   'questions',
   'review',
 ];
 
-const resolveInitialDisplayMode = (value: unknown): ListeningDisplayMode =>
-  value === 'image' ? 'image' : 'text';
+const resolveInitialDisplayMode = (_value: unknown): ListeningDisplayMode => 'image';
 
 const resolveInitialBuilderStep = (value: unknown): ListeningBuilderStep =>
   LISTENING_BUILDER_STEPS.includes(value as ListeningBuilderStep)
@@ -310,6 +304,7 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
   const routeState = (location.state ?? {}) as ListeningBuilderRouteState;
   const passedMetadata = initialMetadata ?? routeState.metadata;
   const savedDocument = reloadedDraft?.document;
+  const isRetiredLegacyTextDraft = Boolean(savedDocument && (savedDocument.displayMode as string) !== 'image');
   const initialDisplayMode = resolveInitialDisplayMode(savedDocument?.displayMode ?? initialDisplayModeProp ?? routeState.initialDisplayMode);
   const initialStep = reloadedDraft ? 'audio' : resolveInitialBuilderStep(initialStepProp ?? routeState.initialStep);
   const isEmbedded = presentation === 'embedded';
@@ -350,11 +345,7 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
 
-  // AI Question Parsing state
-  const [questionText, setQuestionText] = useState('');
   const [isParsing, setIsParsing] = useState(false);
-  const [parsingProgress, setParsingProgress] = useState(0);
-  const [parsingStage, setParsingStage] = useState('');
   const [bulkAnswerKey, setBulkAnswerKey] = useState('');
   const [isPublic, setIsPublic] = useState(savedDocument?.isPublic ?? false);
   const [showPublicAudioWarning, setShowPublicAudioWarning] = useState(false);
@@ -624,19 +615,13 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
         title: 'Audio',
         subtitle: allowDraftResume ? 'Choose one recording per section' : 'Upload one file per section',
       },
-      'questions-text': {
-        title: 'Question text',
-        subtitle: 'Paste source text, then parse questions',
-      },
       'questions-images': {
         title: 'Question images',
         subtitle: 'Upload images and set question ranges',
       },
       questions: {
-        title: displayMode === 'image' ? 'Answer key' : 'Questions',
-        subtitle: displayMode === 'image'
-          ? 'Questions are on images - set answers only'
-          : 'Review and edit parsed questions',
+        title: 'Answer key',
+        subtitle: 'Questions are on images - set answers only',
       },
       review: {
         title: 'Review',
@@ -1179,22 +1164,13 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
     } else if (currentStep === 'audio') {
       const valid = await validateAudioUrls();
       if (valid) {
-        // Route based on display mode
-        if (displayMode === 'text') {
-          trackStepNavigation('next', currentStep, 'questions-text');
-          setCurrentStep('questions-text');
-        } else {
-          trackStepNavigation('next', currentStep, 'questions-images');
-          setCurrentStep('questions-images');
-        }
+        trackStepNavigation('next', currentStep, 'questions-images');
+        setCurrentStep('questions-images');
       } else {
         trackStepNavigation('next', currentStep, currentStep, 'blocked', {
           errorCount: metadata.sections.filter((section) => !section.audioUrl.trim() && !section.externalAudio).length || 1,
         });
       }
-    } else if (currentStep === 'questions-text') {
-      trackStepNavigation('next', currentStep, 'questions');
-      setCurrentStep('questions');
     } else if (currentStep === 'questions-images') {
       // Sync questions count for Image Mode
       if (questions.length < metadata.totalQuestions) {
@@ -1251,84 +1227,17 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
       trackStepNavigation('back', currentStep, 'mode-select');
       setCurrentStep('mode-select');
     }
-    else if (currentStep === 'questions-text') {
-      trackStepNavigation('back', currentStep, 'audio');
-      setCurrentStep('audio');
-    }
     else if (currentStep === 'questions-images') {
       trackStepNavigation('back', currentStep, 'audio');
       setCurrentStep('audio');
     }
     else if (currentStep === 'questions') {
-      if (displayMode === 'text') {
-        trackStepNavigation('back', currentStep, 'questions-text');
-        setCurrentStep('questions-text');
-      } else {
-        trackStepNavigation('back', currentStep, 'questions-images');
-        setCurrentStep('questions-images');
-      }
+      trackStepNavigation('back', currentStep, 'questions-images');
+      setCurrentStep('questions-images');
     }
     else if (currentStep === 'review') {
       trackStepNavigation('back', currentStep, 'questions');
       setCurrentStep('questions');
-    }
-  };
-
-  // Parse question text using Parser Router
-  const handleParseQuestions = async () => {
-    if (!questionText.trim()) {
-      setErrors({ ...errors, parsing: 'Please enter question text first' });
-      return;
-    }
-
-    setIsParsing(true);
-    setParsingProgress(0);
-    setParsingStage('Starting question parsing...');
-
-    try {
-      // Use Parser Router - automatically selects best parser for Listening
-      const result = await listeningRouter.parseListening(
-        questionText,
-        metadata.type as 'IELTS' | 'TOEFL' | 'Cambridge' | 'Custom' | 'unknown',
-        (stage: string, progress: number) => {
-          setParsingProgress(progress);
-          setParsingStage(stage);
-        }
-      );
-
-      if (result.success) {
-        // Map questions with required fields
-        const parsedQuestions: ParsedQuestion[] = result.data.questions.map(q => ({
-          id: q.id,
-          number: q.number,
-          questionNumber: q.questionNumber,
-          questionText: q.questionText || q.question || '',
-          question: q.question || q.questionText || '',
-          type: q.type as ParsedQuestion['type'],
-          options: q.options,
-          answer: q.answer || '',
-          context: q.context,
-          imageUrl: q.imageUrl,
-          explanation: q.explanation,
-          acceptableAnswers: q.acceptableAnswers,
-          timer: q.timer,
-          optionLabelFormat: q.optionLabelFormat,
-          answerSource: 'ai-suggestion' as const,
-          confidence: result.data.parseConfidence,
-        }));
-
-        setQuestions(parsedQuestions);
-        setCurrentStep('questions');
-        console.log(`✅ Parser Router: ${parsedQuestions.length} questions via ${result.data.parserUsed}`);
-        console.log('📊 Parse confidence:', result.data.parseConfidence);
-      } else {
-        setErrors({ ...errors, parsing: `Parsing failed: ${result.error}` });
-      }
-    } catch (error) {
-      console.error('Parsing error:', error);
-      setErrors({ ...errors, parsing: 'Failed to parse questions. Please try again.' });
-    } finally {
-      setIsParsing(false);
     }
   };
 
@@ -1862,24 +1771,6 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
     }
   };
 
-  // Add question
-  const addQuestion = () => {
-    const newQuestion: ParsedQuestion = {
-      id: `q-${Date.now()}-${questions.length + 1}`,
-      number: questions.length + 1,
-      questionNumber: questions.length + 1,
-      questionText: '',
-      question: '',
-      type: 'short-answer',
-      answer: '',
-      answerSource: 'manual' as any,
-      confidence: 1,
-      passageId: 'listening',
-      points: 1,
-    };
-    setQuestions([...questions, newQuestion]);
-  };
-
   // Update question
   const updateQuestion = (index: number, field: keyof ParsedQuestion, value: any) => {
     if (field === 'context') trackAction('editListeningContext', { source: 'listening_builder', questionNumber: questions[index]?.number });
@@ -1889,22 +1780,39 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
     });
   };
 
-  // Delete question
-  const deleteQuestion = (index: number) => {
-    setQuestions(renumberListeningContextQuestions(questions.filter((_, idx) => idx !== index)));
+  // Parse numbered or ranged answer key lines for Image Mode bulk answer fill
+  const parseAnswerKeyText = (text: string): Record<number, string | string[]> => {
+    const answerMap: Record<number, string | string[]> = {};
+    const singlePattern = /^(\d+)[.)\s:]+([A-Za-z0-9]+(?:\s*[,/]\s*[A-Za-z0-9]+)*)$/gm;
+    let match: RegExpExecArray | null;
+    while ((match = singlePattern.exec(text)) !== null) {
+      const questionNum = parseInt(match[1]!, 10);
+      const answer = match[2]!.trim();
+      answerMap[questionNum] = answer.includes(',') || answer.includes('/')
+        ? answer.split(/[,/]/).map(a => a.trim())
+        : answer;
+    }
+
+    const rangePattern = /(\d+)\s*[-–]\s*(\d+)[:\s]+(.+)/gm;
+    while ((match = rangePattern.exec(text)) !== null) {
+      const start = parseInt(match[1]!, 10);
+      const end = parseInt(match[2]!, 10);
+      const answers = match[3]!.split(/[,\s]+/).filter(a => a.trim());
+      for (let i = start; i <= end && i - start < answers.length; i++) {
+        answerMap[i] = answers[i - start]!.trim();
+      }
+    }
+    return answerMap;
   };
 
   // Bulk parse answers for Image Mode
-  // Bulk parse answers for Image Mode (AI-Powered)
   const handleBulkParseAnswers = async () => {
     if (!bulkAnswerKey.trim()) return;
 
     setIsParsing(true);
-    setParsingStage('AI is analyzing your answer key...');
 
     try {
-      // Use the newly added answer key parser
-      const parsedAnswers = await listeningRouter.parseAnswerKey(bulkAnswerKey);
+      const parsedAnswers = parseAnswerKeyText(bulkAnswerKey);
 
       const newQuestions = [...questions];
       let updatedCount = 0;
@@ -1922,10 +1830,9 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
         }
       });
 
-      // Fallback: If AI returns very few matches (maybe it didn't detect numbering), 
-      // but provided a sequential list, or if the user just pasted a raw list without numbers
+      // Fallback: If very few matches (maybe it didn't detect numbering),
+      // use a simple line-split fallback for a raw list without numbers
       if (updatedCount === 0) {
-        // Simple line-split fallback if AI fails to map
         const lines = bulkAnswerKey.split(/\r?\n/).filter(line => line.trim());
         lines.forEach((line, idx) => {
           if (idx < newQuestions.length) {
@@ -1940,11 +1847,10 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
       console.log(`✅ Bulk update complete: ${updatedCount} answers set`);
 
     } catch (error) {
-      console.error("AI Parse failed:", error);
-      toast.error('AI parsing failed. Please check your internet connection or try simpler formatting.');
+      console.error("Answer key parse failed:", error);
+      toast.error('Answer key parsing failed. Please try simpler formatting.');
     } finally {
       setIsParsing(false);
-      setParsingStage('');
     }
   };
 
@@ -2078,14 +1984,14 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
       matches: ['audio'],
     },
     {
-      key: displayMode === 'text' ? 'questions-text' : 'questions-images',
-      label: displayMode === 'text' ? 'Parse' : 'Images',
-      kind: displayMode === 'text' ? 'parse' : 'images',
-      matches: displayMode === 'text' ? ['questions-text'] : ['questions-images'],
+      key: 'questions-images',
+      label: 'Images',
+      kind: 'images',
+      matches: ['questions-images'],
     },
     {
       key: 'questions',
-      label: displayMode === 'image' ? 'Answer key' : 'Questions',
+      label: 'Answer key',
       kind: 'questions',
       matches: ['questions'],
     },
@@ -2109,6 +2015,50 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
       question.number >= activeAnswerSection.startQuestion &&
       question.number <= activeAnswerSection.endQuestion
     );
+
+  if (isRetiredLegacyTextDraft) {
+    return (
+      <main
+        data-testid="listening-builder-retired-text-draft"
+        style={{
+          background: isEmbedded ? 'transparent' : '#f8fafc',
+          boxSizing: 'border-box',
+          minHeight: isEmbedded ? 0 : '100vh',
+          padding: isEmbedded ? '1.5rem' : '2rem',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          width: '100%',
+        }}
+      >
+        <div style={{ maxWidth: '36rem', width: '100%', display: 'grid', gap: '1rem', justifyItems: 'center' }}>
+          <AssessmentStatusState
+            variant="error"
+            title="Legacy text-mode listening draft retired"
+            titleLevel={2}
+            align="center"
+            message={
+              <p>
+                This listening draft uses the retired text-mode format and can no longer be edited or published. Create a new Image-Mode listening test instead.
+              </p>
+            }
+          />
+          <Button
+            variant="secondary"
+            onClick={() => {
+              if (isEmbedded && onExit) {
+                onExit();
+                return;
+              }
+              navigateTo('SESSIONS', {}, { reason: 'listening_builder_retired_text_draft' });
+            }}
+          >
+            Back
+          </Button>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main
@@ -2192,7 +2142,7 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
           {[
             { key: 'mode-select', label: 'Mode', icon: '🎛️' },
             { key: 'audio', label: 'Audio', icon: '🎵' },
-            { key: displayMode === 'text' ? 'questions-text' : 'questions-images', label: displayMode === 'text' ? 'AI Parse' : 'Images', icon: displayMode === 'text' ? '🤖' : '🖼️' },
+            { key: 'questions-images', label: 'Images', icon: '🖼️' },
             { key: 'questions', label: 'Questions', icon: '📝' },
             { key: 'review', label: 'Review', icon: '✓' },
           ].map((step) => (
@@ -2287,70 +2237,6 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
                     gap: '1.5rem',
                   }}
                 >
-                  {/* Text Mode Option */}
-                  <button
-                    type="button"
-                    aria-pressed={displayMode === 'text'}
-                    aria-label="IELTS Text Format"
-                    onClick={() => setDisplayMode('text')}
-                    style={{
-                      appearance: 'none',
-                      width: '100%',
-                      padding: '2rem',
-                      background: displayMode === 'text' ? '#2563eb' : '#ffffff',
-                      border: displayMode === 'text' ? '1px solid #1d4ed8' : '1px solid #dbe4ee',
-                      borderRadius: '0.75rem',
-                      cursor: 'pointer',
-                      transition: 'background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease',
-                      textAlign: 'center',
-                      boxShadow: displayMode === 'text' ? '0 14px 32px rgba(37, 99, 235, 0.18)' : '0 8px 18px rgba(15, 23, 42, 0.05)',
-                    }}
-                  >
-                    <IconFileText
-                      aria-hidden="true"
-                      stroke={1.8}
-                      style={{
-                        display: 'block',
-                        width: '3rem',
-                        height: '3rem',
-                        margin: '0 auto 1rem',
-                      }}
-                    />
-                    <span style={{
-                      display: 'block',
-                      fontSize: '1.25rem',
-                      fontWeight: '700',
-                      color: displayMode === 'text' ? 'white' : '#1e293b',
-                      marginBottom: '0.5rem'
-                    }}>
-                      IELTS Text Format
-                    </span>
-                    <span style={{
-                      display: 'block',
-                      fontSize: '0.875rem',
-                      color: displayMode === 'text' ? 'rgba(255,255,255,0.9)' : '#64748b',
-                      marginBottom: '1rem'
-                    }}>
-                      Full-width authentic IELTS display with text questions
-                    </span>
-                    <span style={{
-                      display: 'block',
-                      textAlign: 'left',
-                      fontSize: '0.8125rem',
-                      color: displayMode === 'text' ? 'rgba(255,255,255,0.85)' : '#64748b',
-                      lineHeight: 1.8,
-                      paddingLeft: '1.25rem',
-                    }}>
-                      <span style={{ display: 'block' }}>- Paste question text for AI parsing</span>
-                      <span style={{ display: 'block' }}>- Task instructions with word limits</span>
-                      <span style={{ display: 'block' }}>- Options boxes for matching questions</span>
-                      <span style={{ display: 'block' }}>- Context display for completion types</span>
-                    </span>
-                    {displayMode === 'text' && (
-                      <span style={{ display: 'block', marginTop: '1rem', fontSize: '1.25rem' }}>✓ Selected</span>
-                    )}
-                  </button>
-
                   {/* Image Mode Option */}
                   <button
                     type="button"
@@ -3319,133 +3205,7 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
               </div>
             )}
 
-            {/* STEP 3: Questions Text & AI Parsing */}
-            {currentStep === 'questions-text' && (
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem', marginBottom: '0.75rem' }}>
-                  <span style={{
-                    width: '2rem',
-                    height: '2rem',
-                    borderRadius: '0.625rem',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    background: listeningMakerTokens.selected,
-                    color: listeningMakerTokens.primary,
-                  }}>
-                    <IconSparkles size={18} stroke={1.9} aria-hidden="true" />
-                  </span>
-                  <div>
-                    <h2 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: listeningMakerTokens.ink }}>
-                      Question text
-                    </h2>
-                    <p style={{ margin: '0.125rem 0 0 0', color: listeningMakerTokens.muted, fontSize: '0.75rem' }}>
-                      Paste or upload source text, then parse into editable questions.
-                    </p>
-                  </div>
-                </div>
-
-                <div style={{ ...listeningMakerStyles.strip, marginBottom: '0.75rem' }}>
-                  <IconInfoCircle size={16} stroke={1.9} aria-hidden="true" style={{ color: listeningMakerTokens.primary, flexShrink: 0 }} />
-                  <p style={{ margin: 0, color: listeningMakerTokens.body, fontSize: '0.8125rem' }}>
-                    Auto-parse extracts question text, answer limits, choices, and answer fields. Manual creation remains available after skipping.
-                  </p>
-                </div>
-                <h2 aria-hidden="true" style={{ display: 'none' }}>
-                  🤖 AI Question Parsing
-                </h2>
-
-                <p aria-hidden="true" style={{ display: 'none' }}>
-                  Paste your questions below and let AI parse them automatically, or skip to add questions manually.
-                </p>
-
-                <div style={{ marginBottom: '0.75rem' }}>
-                  <label style={{ display: 'block', fontWeight: 600, marginBottom: '0.5rem' }}>
-                    Paste Questions Text
-                  </label>
-                  <textarea
-                    value={questionText}
-                    onChange={(e) => setQuestionText(e.target.value)}
-                    placeholder="Paste all 40 questions here. Our AI will parse them automatically.
-
-Example:
-Questions 1-10
-Complete the sentences below.
-Write NO MORE THAN TWO WORDS for each answer.
-
-1. The museum is located in the __________ part of the city.
-2. Visitors must pay __________ to enter.
-..."
-                    rows={8}
-                    style={{
-                      width: '100%',
-                      padding: '0.75rem',
-                      borderRadius: '0.5rem',
-                      border: `1px solid ${listeningMakerTokens.line2}`,
-                      fontSize: '0.8125rem',
-                      fontFamily: 'monospace',
-                      color: listeningMakerTokens.ink,
-                      background: listeningMakerTokens.surface,
-                    }}
-                  />
-                </div>
-
-                {errors.parsing && (
-                  <div style={{
-                    background: 'rgba(239, 68, 68, 0.1)',
-                    border: '1px solid rgba(239, 68, 68, 0.3)',
-                    borderRadius: '0.5rem',
-                    padding: '0.75rem 1rem',
-                    marginBottom: '1rem',
-                    color: '#dc2626',
-                    fontSize: '0.875rem'
-                  }}>
-                    ❌ {errors.parsing}
-                  </div>
-                )}
-
-                {isParsing && (
-                  <div style={{ marginBottom: '1rem', padding: '1rem', background: '#f0f9ff', borderRadius: '0.5rem' }}>
-                    <div style={{ marginBottom: '0.5rem', fontWeight: 600, color: '#3b82f6' }}>
-                      {parsingStage}
-                    </div>
-                    <div style={{
-                      width: '100%',
-                      height: '8px',
-                      background: '#dbeafe',
-                      borderRadius: '4px',
-                      overflow: 'hidden',
-                    }}>
-                      <div style={{
-                        width: `${parsingProgress}%`,
-                        height: '100%',
-                        background: listeningMakerTokens.primary,
-                        transition: 'width 0.3s ease',
-                      }} />
-                    </div>
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', gap: '0.625rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-                  <Button variant="secondary" onClick={handleNext}>
-                    Add manually
-                  </Button>
-                  <Button
-                    variant="primary"
-                    onClick={handleParseQuestions}
-                    disabled={isParsing || !questionText.trim()}
-                    style={{
-                      background: isParsing ? listeningMakerTokens.dim : listeningMakerTokens.primary,
-                      border: 'none'
-                    }}
-                  >
-                    {isParsing ? 'Parsing...' : 'Parse with AI'}
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {/* STEP 3b: Question Images Upload (for image mode) */}
+            {/* STEP 3: Question Images Upload (for image mode) */}
             {currentStep === 'questions-images' && (
               <div style={{ display: 'grid', gap: '0.75rem' }}>
                 <h2 aria-hidden="true" style={{ display: 'none' }}>
@@ -4066,18 +3826,10 @@ Write NO MORE THAN TWO WORDS for each answer.
             )}
 
 
-            {/* STEP 4: Questions or Answer Key */}
+            {/* STEP 4: Answer Key */}
             {currentStep === 'questions' && (
               <AssessmentAuthoringSection
-                title={displayMode === 'image'
-                  ? `Answer key (${questions.length} Questions)`
-                  : `Questions (${questions.length}/${metadata.totalQuestions})`
-                }
-                action={displayMode !== 'image' ? (
-                    <Button variant="primary" onClick={addQuestion}>
-                      + Add Question
-                    </Button>
-                ) : undefined}
+                title={`Answer key (${questions.length} Questions)`}
               >
 
                 {displayMode === 'image' && (
@@ -4370,116 +4122,6 @@ Write NO MORE THAN TWO WORDS for each answer.
                     </div>
                   </div>
                 )}
-
-                {displayMode === 'image' ? null : questions.length === 0 ? (
-                  <AssessmentStatusState
-                    variant="empty"
-                    title="No questions added yet"
-                    titleLevel={3}
-                    align="center"
-                    message={<p>Click "Add Question" to start.</p>}
-                  />
-                ) : (
-                  <div style={{ display: 'grid', gap: '0.75rem' }}>
-                    {questions.map((q, idx) => (
-                      <div
-                        key={idx}
-                        style={{
-                          padding: '0.75rem',
-                          border: '1px solid #e2e8f0',
-                          borderRadius: '0.5rem',
-                          background: displayMode === 'image' ? 'white' : 'white',
-                          display: 'flex',
-                          alignItems: 'center', // Align center vertically
-                          gap: '1rem',
-                        }}
-                      >
-                        {/* Question Number */}
-                        <div style={{
-                          width: '3rem',
-                          height: '3rem',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          background: '#f1f5f9',
-                          borderRadius: '0.375rem',
-                          fontWeight: 700,
-                          color: '#475569',
-                          flexShrink: 0
-                        }}>
-                          Q{q.number}
-                        </div>
-
-                        {/* Editor Area */}
-                        <div style={{ flex: 1 }}>
-                          {displayMode === 'image' ? (
-                            /* Image Mode: Only Answer */
-                            <input
-                              type="text"
-                              value={q.answer}
-                              onChange={(e) => updateQuestion(idx, 'answer', e.target.value)}
-                              placeholder={`Enter answer for Question ${q.number}`}
-                              style={{
-                                width: '100%',
-                                padding: '0.75rem',
-                                border: '1px solid #cbd5e1', // Slightly darker border for connection
-                                borderRadius: '0.375rem',
-                                fontWeight: 500,
-                                fontSize: '1rem'
-                              }}
-                            />
-                          ) : (
-                            /* Text Mode: Full Editor */
-                            <div>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                                <span style={{ fontWeight: '600', fontSize: '0.875rem', color: '#64748b' }}>Question Text</span>
-                                <button
-                                  onClick={() => deleteQuestion(idx)}
-                                  style={{
-                                    background: 'none',
-                                    border: 'none',
-                                    color: '#ef4444',
-                                    cursor: 'pointer',
-                                    fontSize: '0.75rem',
-                                  }}
-                                >
-                                  Delete
-                                </button>
-                              </div>
-                              <input
-                                type="text"
-                                value={q.question}
-                                onChange={(e) => updateQuestion(idx, 'question', e.target.value)}
-                                placeholder="Question text..."
-                                style={{
-                                  width: '100%',
-                                  padding: '0.5rem',
-                                  border: '1px solid #e2e8f0',
-                                  borderRadius: '0.375rem',
-                                  marginBottom: '0.5rem',
-                                }}
-                              />
-                              <input
-                                type="text"
-                                value={q.answer}
-                                onChange={(e) => updateQuestion(idx, 'answer', e.target.value)}
-                                placeholder="Answer..."
-                                style={{
-                                  width: '100%',
-                                  padding: '0.5rem',
-                                  border: '1px solid #e2e8f0',
-                                  borderRadius: '0.375rem',
-                                }}
-                              />
-                              {q.context && <ListeningQuestionContextEditor context={q.context} disabled={isSaving}
-                                onChange={context => updateQuestion(idx, 'context', context)} />}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </AssessmentAuthoringSection>
             )}
 
@@ -4629,14 +4271,14 @@ Write NO MORE THAN TWO WORDS for each answer.
             {/* Navigation Buttons */}
             <ListeningSavePublishBar
               onBack={handleBack}
-              onNext={currentStep === 'questions-text' ? undefined : handleNext}
+              onNext={handleNext}
               onSaveDraft={() => void handleSaveDraft()}
               onPublish={handlePublish}
               onDiscard={() => openDiscardConfirmation('saved-draft')}
               nextLabel="Next →"
               pendingAction={pendingAction}
               canDiscard={canDiscard}
-              showNext={currentStep !== 'review' && currentStep !== 'questions-text'}
+              showNext={currentStep !== 'review'}
               actionsDisabled={Boolean(discardedDraft) || lifecyclePendingAction !== null || uploadingQuestionImages > 0}
               trailingContent={(
                 <ListeningLifecycleActions

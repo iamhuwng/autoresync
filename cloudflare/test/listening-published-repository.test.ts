@@ -65,8 +65,9 @@ const makeDatabase = (omitEmptyCollections = false) => {
       document: {
         title: 'IELTS Cambridge 21: Test 1 - Listening', type: 'IELTS', skill: 'Listening',
         duration: 40, difficulty: 'Intermediate', questionCount: 1, isPublic: true,
-        isComplete: true, displayMode: 'text', metadata: { description: '', instructions: '', tags: [] },
+        isComplete: true, displayMode: 'image', metadata: { description: '', instructions: '', tags: [] },
         audioSections: [{ number: 1, name: 'Part 1', assetId: 'asset-1', audioUrl: `${publicUrl}/${tempKey}`, startQuestion: 1, endQuestion: 1 }],
+        questionImages: [{ sectionNumber: 1, imageUrl: 'https://cdn.example.com/page-1.png', questionRange: { start: 1, end: 1 } }],
         questions: [{ number: 1, type: 'short-answer', question: 'Name?', answer: 'Alex', sectionNumber: 1, points: 1 }],
         settings: { allowPause: true, showTimer: true, shuffleQuestions: false, showResults: 'immediate', allowReview: true, passingScore: 60, allowReplay: true },
       },
@@ -143,7 +144,7 @@ describe('Listening published material discovery', () => {
         expect.objectContaining({ field: 'audioSections' }), expect.objectContaining({ field: 'questions' }),
       ]),
     });
-    const document = { ...db.save.document, questionImages: [], questions: db.save.document.questions.map((question: any) => ({
+    const document = { ...db.save.document, questions: db.save.document.questions.map((question: any) => ({
       ...question, options: [], acceptableAnswers: [], context: { contextLines: [] },
     })) };
     expect((await db.repository.saveDraftTransaction({ ...db.save, document, expectedConflictToken: 2,

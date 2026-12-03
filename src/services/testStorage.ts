@@ -137,8 +137,8 @@ export interface TestData {
   /** Skill type identifier for routing (reading, listening, writing, speaking) */
   skillType?: 'reading' | 'listening' | 'writing' | 'speaking';
 
-  /** Display mode for listening tests (text vs image-based questions) */
-  displayMode?: 'text' | 'image';
+  /** Display mode for listening tests (image-based questions; legacy text-mode retired) */
+  displayMode?: 'image';
 
   /** Question images for listening tests in image mode */
   questionImages?: Array<{

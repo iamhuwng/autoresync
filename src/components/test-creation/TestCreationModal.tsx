@@ -62,7 +62,7 @@ import type { WizardStep } from '../thcs-editor/THCSWizardStepper';
 import { isReadingV2TeacherRouteExposureAllowed } from '../../config/readingV2FeatureFlags';
 import { testCreationModalFooterStyle } from './testCreationModalChrome';
 
-type ListeningCreationMode = 'text' | 'image';
+type ListeningCreationMode = 'image';
 type ListeningBuilderDifficulty = 'Beginner' | 'Intermediate' | 'Advanced';
 type ListeningBuilderMetadataInput = {
     title: string;
@@ -628,13 +628,13 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
     const { writeText: writeClipboardText } = useClipboard();
 
     // Listening-specific State
-    const [listeningCreationMode, setListeningCreationMode] = useState<ListeningCreationMode>('text');
+    const [listeningCreationMode, setListeningCreationMode] = useState<ListeningCreationMode>('image');
     const [listeningHasUnsavedChanges, setListeningHasUnsavedChanges] = useState(false);
     const [listeningBuilderHeader, setListeningBuilderHeader] = useState<ListeningBuilderHeaderState>({
         title: 'Audio',
         subtitle: 'Upload one file per section',
         step: 'audio',
-        displayMode: 'text',
+        displayMode: 'image',
     });
     const [listeningBuilderHeaderActions, setListeningBuilderHeaderActions] = useState<React.ReactNode>(null);
 
@@ -1452,12 +1452,12 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
         setReadingV2AutoError(null);
         setReadingV2AutoDiagnostics([]);
         setReadingV2AutoProcessing(false);
-        setListeningCreationMode('text');
+        setListeningCreationMode('image');
         setListeningBuilderHeader({
             title: 'Audio',
             subtitle: 'Upload one file per section',
             step: 'audio',
-            displayMode: 'text',
+            displayMode: 'image',
         });
         setListeningBuilderHeaderActions(null);
         setListeningHasUnsavedChanges(false);
@@ -1483,12 +1483,12 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
         setReadingV2AutoError(null);
         setReadingV2AutoDiagnostics([]);
         setReadingV2AutoProcessing(false);
-        setListeningCreationMode('text');
+        setListeningCreationMode('image');
         setListeningBuilderHeader({
             title: 'Audio',
             subtitle: 'Upload one file per section',
             step: 'audio',
-            displayMode: 'text',
+            displayMode: 'image',
         });
         setListeningBuilderHeaderActions(null);
         setListeningHasUnsavedChanges(false);
@@ -1530,12 +1530,12 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
             setReadingV2ImportError(null);
             setReadingV2PromptCopied(false);
             setReadingV2PromptFallbackVisible(false);
-            setListeningCreationMode('text');
+            setListeningCreationMode('image');
             setListeningBuilderHeader({
                 title: 'Audio',
                 subtitle: 'Upload one file per section',
                 step: 'audio',
-                displayMode: 'text',
+                displayMode: 'image',
             });
             setListeningBuilderHeaderActions(null);
             setListeningHasUnsavedChanges(false);
@@ -1587,13 +1587,13 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
         const navSteps: Array<{ key: string; label: string; matches: ListeningBuilderStep[] }> = [
             { key: 'audio', label: 'Audio', matches: ['audio'] },
             {
-                key: listeningBuilderHeader.displayMode === 'text' ? 'questions-text' : 'questions-images',
-                label: listeningBuilderHeader.displayMode === 'text' ? 'Parse' : 'Images',
-                matches: listeningBuilderHeader.displayMode === 'text' ? ['questions-text'] : ['questions-images'],
+                key: 'questions-images',
+                label: 'Images',
+                matches: ['questions-images'],
             },
             {
                 key: 'questions',
-                label: listeningBuilderHeader.displayMode === 'image' ? 'Answer key' : 'Questions',
+                label: 'Answer key',
                 matches: ['questions'],
             },
             { key: 'review', label: 'Review', matches: ['review'] },
@@ -1649,7 +1649,6 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
         const builderStepNumbers: Record<ListeningBuilderStep, number> = {
             'mode-select': 4,
             audio: 5,
-            'questions-text': 6,
             'questions-images': 6,
             questions: 7,
             review: 8,
@@ -1869,7 +1868,6 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
                     <div style={contentStyle}>
                         <ListeningModeStep
                             metadata={stepData.metadata}
-                            onStartText={() => handleListeningStart('text')}
                             onStartImage={() => handleListeningStart('image')}
                         />
                     </div>
@@ -2515,18 +2513,10 @@ const SkillSelectionStep: React.FC<SkillSelectionStepProps> = ({ testType, selec
 
 interface ListeningModeStepProps {
     metadata: Partial<DraftMetadata>;
-    onStartText: () => void;
     onStartImage: () => void;
 }
 
 const LISTENING_MODE_OPTIONS = [
-    {
-        id: 'text',
-        title: 'Create using Text',
-        description: 'Use typed or pasted question text, then parse answers and review questions.',
-        actionLabel: 'Use Text',
-        icon: 'TXT',
-    },
     {
         id: 'image',
         title: 'Create using Image',
@@ -2538,7 +2528,6 @@ const LISTENING_MODE_OPTIONS = [
 
 const ListeningModeStep: React.FC<ListeningModeStepProps> = ({
     metadata,
-    onStartText,
     onStartImage,
 }) => {
     const summaryItems = [
@@ -2573,7 +2562,7 @@ const ListeningModeStep: React.FC<ListeningModeStepProps> = ({
                 }}
             >
                 {LISTENING_MODE_OPTIONS.map((option) => {
-                    const start = option.id === 'text' ? onStartText : onStartImage;
+                    const start = onStartImage;
 
                     return (
                         <button

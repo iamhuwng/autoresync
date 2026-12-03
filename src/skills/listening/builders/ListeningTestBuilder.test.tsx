@@ -151,13 +151,6 @@ vi.mock('../../../features/assessment/listening/authoring/listeningAuthoringWork
     },
   }));
 
-vi.mock('../../../services/parser/listening.router', () => ({
-  listeningRouter: {
-    parseListening: mocks.parseListening,
-    parseAnswerKey: mocks.parseAnswerKey,
-  },
-}));
-
 describe('ListeningTestBuilder', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -234,10 +227,71 @@ describe('ListeningTestBuilder', () => {
     vi.unstubAllGlobals();
   });
 
+  const createPublishableImageDraft = (
+    questionOverrides?: Array<Record<string, unknown>>,
+  ): any => ({
+    draftId: 'draft-1',
+    testId: 'test-1',
+    ownerId: 'teacher-1',
+    state: 'active',
+    conflictToken: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    document: {
+      title: 'Image Mode Listening Test',
+      type: 'IELTS',
+      skill: 'Listening',
+      duration: 30,
+      difficulty: 'Intermediate',
+      questionCount: 10,
+      isPublic: false,
+      isComplete: true,
+      displayMode: 'image',
+      metadata: {
+        description: '',
+        instructions: '',
+        tags: [],
+      },
+      audioSections: [{
+        number: 1,
+        name: 'Section 1',
+        audioUrl: 'https://cdn.example.com/listening.mp3',
+        streamUrl: 'https://cdn.example.com/listening.mp3',
+        assetId: 'asset-1',
+        startQuestion: 1,
+        endQuestion: 10,
+        waitTimeBefore: 0,
+      }],
+      questionImages: [{
+        sectionNumber: 1,
+        imageUrl: 'https://cdn.example.com/page-1.png',
+        questionRange: { start: 1, end: 10 },
+      }],
+      questions: Array.from({ length: 10 }, (_, index) => ({
+        number: index + 1,
+        type: 'short-answer',
+        question: `Question ${index + 1}`,
+        answer: `Answer ${index + 1}`,
+        sectionNumber: 1,
+        points: 1,
+        ...(questionOverrides?.[index] ?? {}),
+      })),
+      settings: {
+        allowPause: true,
+        showTimer: true,
+        shuffleQuestions: false,
+        showResults: 'after-submission',
+        allowReview: true,
+        passingScore: 0,
+        allowReplay: false,
+      },
+    },
+  });
+
   const goToQuestionsStep = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click(screen.getByRole('button', { name: 'Next →' }));
     await user.click(screen.getByRole('button', { name: 'Next →' }));
-    await user.click(await screen.findByRole('button', { name: 'Add manually' }));
+    await user.click(screen.getByRole('button', { name: 'Next →' }));
   };
 
   const goToReviewStep = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -245,7 +299,7 @@ describe('ListeningTestBuilder', () => {
     await user.click(screen.getByRole('button', { name: 'Next →' }));
   };
 
-  it('uses the neutral authoring layout for empty Step 4 after skipping text-mode parsing', async () => {
+  it('uses the neutral authoring layout through Image Mode steps to Answer key', async () => {
     render(<ListeningTestBuilder />);
 
     const modeHeader = screen.getByRole('region', { name: 'Choose Display Mode' });
@@ -266,24 +320,17 @@ describe('ListeningTestBuilder', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Next →' }));
     });
-    expect(
-      screen.getByRole('heading', { name: 'Question text' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Listening image sections' })).toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Add manually' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Next →' }));
     });
 
-    expect(screen.getByRole('heading', { name: 'Questions (0/10)' })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Questions (0/10)' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Add Question/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Answer key (10 Questions)' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Answer key (10 Questions)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save draft' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Publish' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save Test' })).not.toBeInTheDocument();
-    expect(
-      screen.getByRole('heading', { level: 3, name: 'No questions added yet' }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Click "Add Question" to start.')).toBeInTheDocument();
     expect(screen.queryByText(/First save creates a draft/i)).not.toBeInTheDocument();
 
     expect(mocks.parseListening).not.toHaveBeenCalled();
@@ -375,27 +422,20 @@ describe('ListeningTestBuilder', () => {
     const user = userEvent.setup();
     render(<ListeningTestBuilder />);
 
-    const textMode = screen.getByRole('button', { name: 'IELTS Text Format' });
+    expect(screen.queryByRole('button', { name: 'IELTS Text Format' })).not.toBeInTheDocument();
     const imageMode = screen.getByRole('button', { name: 'Image Mode' });
 
-    expect(textMode).toHaveAttribute('aria-pressed', 'true');
-    expect(imageMode).toHaveAttribute('aria-pressed', 'false');
+    expect(imageMode).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('group', { name: 'Display mode options' })).toBeInTheDocument();
-    expect(textMode.style.background).toBe('rgb(37, 99, 235)');
-    expect(imageMode.style.background).toBe('rgb(255, 255, 255)');
+    expect(imageMode.style.background).toBe('rgb(79, 70, 229)');
 
     await user.tab();
-    expect(textMode).toHaveFocus();
-
-    await user.keyboard('{Tab}');
     expect(imageMode).toHaveFocus();
 
     await user.keyboard('{Enter}');
 
     expect(imageMode).toHaveAttribute('aria-pressed', 'true');
-    expect(textMode).toHaveAttribute('aria-pressed', 'false');
     expect(imageMode.style.background).toBe('rgb(79, 70, 229)');
-    expect(textMode.style.background).toBe('rgb(255, 255, 255)');
   });
 
   it('shows exact upload guidance copy and labels the audio counter separately', async () => {
@@ -554,7 +594,7 @@ describe('ListeningTestBuilder', () => {
       expect(mocks.trackAction).toHaveBeenCalledWith('listeningAuthoringStepNext', expect.objectContaining({
         source: 'listening_builder',
         fromStep: 'audio',
-        toStep: 'questions-text',
+        toStep: 'questions-images',
         outcome: 'navigated',
       }));
       expect(logSpy.mock.calls.flatMap((call) => call.map(String)).join('\n')).not.toContain(
@@ -635,8 +675,8 @@ describe('ListeningTestBuilder', () => {
     await user.click(screen.getByRole('button', { name: 'Publish' }));
 
     expect(await screen.findByText('Publish blocked.')).toBeInTheDocument();
-    expect(screen.getByText(/Publish requires every question prompt/i)).toBeInTheDocument();
-    expect(screen.getByText(/Publish requires every answer key/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Publish requires question image coverage or a typed prompt for every question/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Publish requires every answer key/i).length).toBeGreaterThan(0);
     expect(mocks.toast.error).toHaveBeenCalledWith(expect.stringContaining('Publish blocked.'));
     expect(mocks.saveListeningTestToFirebase).not.toHaveBeenCalled();
     expect(globalThis.alert).not.toHaveBeenCalled();
@@ -717,8 +757,9 @@ describe('ListeningTestBuilder', () => {
     render(
       <ListeningTestBuilder
         presentation="embedded"
-        initialDisplayMode="text"
+        initialDisplayMode="image"
         initialStep="audio"
+        reloadedDraft={createPublishableImageDraft()}
         initialMetadata={{
           title: 'Embedded Listening Test',
           type: 'IELTS',
@@ -731,7 +772,7 @@ describe('ListeningTestBuilder', () => {
     );
 
     await user.click(screen.getByRole('button', { name: /Next/ }));
-    await user.click(await screen.findByRole('button', { name: 'Add manually' }));
+    await user.click(screen.getByRole('button', { name: /Next/ }));
     await user.click(screen.getByRole('button', { name: /Next/ }));
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
 
@@ -761,33 +802,14 @@ describe('ListeningTestBuilder', () => {
       timer: 30,
       optionLabelFormat: 'roman',
     };
-    mocks.parseListening.mockResolvedValueOnce({
-      success: true,
-      data: {
-        questions: Array.from({ length: 10 }, (_, index) => ({
-          id: `q-${index + 1}`,
-          number: index + 1,
-          type: 'short-answer',
-          question: `Question ${index + 1}`,
-          answer: `Answer ${index + 1}`,
-          ...(index === 0 ? nativeFields : {}),
-        })),
-        parseConfidence: 100,
-      },
-    });
-    render(<ListeningTestBuilder />);
+    render(<ListeningTestBuilder reloadedDraft={createPublishableImageDraft([nativeFields])} />);
 
-    await goToQuestionsStep(user);
+    await user.click(screen.getByRole('button', { name: 'Next →' }));
+    await user.click(screen.getByRole('button', { name: 'Next →' }));
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
     await waitFor(() => {
       expect(mocks.saveDraft).toHaveBeenCalled();
     });
-    await user.click(screen.getByRole('button', { name: '← Back' }));
-    fireEvent.change(screen.getByPlaceholderText(/Paste all 40 questions here/), {
-      target: { value: 'Questions 1-10\nName: [1]' },
-    });
-    await user.click(screen.getByRole('button', { name: 'Parse with AI' }));
-    await screen.findByRole('heading', { name: 'Questions (10/10)' });
     await user.click(screen.getByRole('button', { name: 'Next →' }));
     await user.click(screen.getByRole('checkbox', { name: /Make Publicly Available/ }));
     mocks.saveDraft.mockResolvedValueOnce({
@@ -799,9 +821,9 @@ describe('ListeningTestBuilder', () => {
     const audioSections = saveRequest.document.audioSections;
     expect(saveRequest.document).toMatchObject({
       difficulty: 'Intermediate',
-      questionCount: 0,
+      questionCount: 10,
       isPublic: false,
-      isComplete: false,
+      isComplete: true,
     });
     expect(saveRequest.document).not.toHaveProperty('missingAnswerCount');
     expect(audioSections[0]).toMatchObject({
@@ -836,10 +858,6 @@ describe('ListeningTestBuilder', () => {
       expectedConflictToken: 7,
       idempotencyKey: expect.any(String),
     });
-    expect(mocks.probeListeningAuthoringAudio).toHaveBeenCalledWith({
-      uploadSessionId: 'session-1',
-      assetId: 'asset-1',
-    });
     await waitFor(() => {
       expect(mocks.navigateTo).toHaveBeenCalledWith('LOBBY', undefined, {
         reason: 'listening_builder_publish_success',
@@ -850,34 +868,12 @@ describe('ListeningTestBuilder', () => {
     expect(globalThis.alert).not.toHaveBeenCalled();
   });
 
-  it('keeps parsed form context synchronized with maker prompt and heading edits', async () => {
-    const user = userEvent.setup();
-    const contextLines = ['Name: [1]', 'Address: [2]', 'Telephone: 012345'];
-    mocks.parseListening.mockResolvedValueOnce({ success: true, data: { parseConfidence: 100,
-      questions: Array.from({ length: 10 }, (_, index) => ({ id: `q-${index + 1}`, number: index + 1,
-        type: 'completion', question: index < 2 ? contextLines[index] : `Question ${index + 1}`, answer: `Answer ${index + 1}`,
-        ...(index < 2 ? { context: { sectionHeading: 'Booking', contextLines, currentLineIndex: index } } : {}) })) } });
-    render(<ListeningTestBuilder />);
-    await goToQuestionsStep(user);
-    await user.click(screen.getByRole('button', { name: '← Back' }));
-    fireEvent.change(screen.getByPlaceholderText(/Paste all 40 questions here/), { target: { value: 'Questions 1-10\nName: [1]\nAddress: [2]' } });
-    await user.click(screen.getByRole('button', { name: 'Parse with AI' }));
-    await screen.findByRole('heading', { name: 'Questions (10/10)' });
-    fireEvent.change(screen.getAllByPlaceholderText('Question text...')[0]!, { target: { value: 'Full name: [1]' } });
-    fireEvent.change(screen.getAllByLabelText('Form heading')[0]!, { target: { value: 'Customer booking' } });
-    await user.click(screen.getByRole('button', { name: 'Save draft' }));
-    await waitFor(() => expect(mocks.saveDraft).toHaveBeenCalled());
-    expect(mocks.saveDraft.mock.lastCall![0].document.questions.slice(0, 2)).toMatchObject([
-      { question: 'Full name: [1]', context: { sectionHeading: 'Customer booking', contextLines: ['Full name: [1]', 'Address: [2]', 'Telephone: 012345'] } },
-      { question: 'Address: [2]', context: { sectionHeading: 'Customer booking', contextLines: ['Full name: [1]', 'Address: [2]', 'Telephone: 012345'] } },
-    ]);
-    expect(mocks.trackAction).toHaveBeenCalledWith('editListeningContext', expect.objectContaining({ source: 'listening_builder' }));
-  });
-
   it('does not publish when saving current edits conflicts with another session', async () => {
     const user = userEvent.setup();
-    render(<ListeningTestBuilder />);
-    await goToReviewStep(user);
+    render(<ListeningTestBuilder reloadedDraft={createPublishableImageDraft()} />);
+    await user.click(screen.getByRole('button', { name: 'Next →' }));
+    await user.click(screen.getByRole('button', { name: 'Next →' }));
+    await user.click(screen.getByRole('button', { name: 'Next →' }));
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
     await user.click(screen.getByRole('checkbox', { name: /Make Publicly Available/ }));
     mocks.saveDraft.mockResolvedValueOnce({
@@ -909,9 +905,11 @@ describe('ListeningTestBuilder', () => {
         contentRange: 'bytes 0-0/0',
       },
     });
-    render(<ListeningTestBuilder />);
+    render(<ListeningTestBuilder reloadedDraft={createPublishableImageDraft()} />);
 
-    await goToReviewStep(user);
+    await user.click(screen.getByRole('button', { name: 'Next →' }));
+    await user.click(screen.getByRole('button', { name: 'Next →' }));
+    await user.click(screen.getByRole('button', { name: 'Next →' }));
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
     await waitFor(() => {
       expect(mocks.saveDraft).toHaveBeenCalled();
@@ -1025,9 +1023,11 @@ describe('ListeningTestBuilder', () => {
       resolveArchive = resolve;
     }));
     const user = userEvent.setup();
-    render(<ListeningTestBuilder />);
+    render(<ListeningTestBuilder reloadedDraft={createPublishableImageDraft()} />);
 
-    await goToReviewStep(user);
+    await user.click(screen.getByRole('button', { name: 'Next →' }));
+    await user.click(screen.getByRole('button', { name: 'Next →' }));
+    await user.click(screen.getByRole('button', { name: 'Next →' }));
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
     await screen.findByText('Draft saved.');
     await user.click(screen.getByRole('button', { name: 'Publish' }));
@@ -1061,17 +1061,31 @@ describe('ListeningTestBuilder', () => {
     });
   });
 
+  it('fails closed when resuming a retired legacy text-mode draft', () => {
+    const legacyTextDraft = {
+      ...createPublishableImageDraft(),
+      document: {
+        ...createPublishableImageDraft().document,
+        displayMode: 'text',
+        questionImages: [],
+      },
+    };
+    render(<ListeningTestBuilder reloadedDraft={legacyTextDraft} />);
+
+    expect(screen.getByTestId('listening-builder-retired-text-draft')).toHaveTextContent(
+      /Legacy text-mode listening draft retired/i,
+    );
+    expect(screen.queryByRole('button', { name: 'Publish' })).not.toBeInTheDocument();
+  });
+
   it('keeps display mode buttons semantically valid and scoped to explicit transitions', () => {
     render(<ListeningTestBuilder />);
 
-    const textMode = screen.getByRole('button', { name: 'IELTS Text Format' });
+    expect(screen.queryByRole('button', { name: 'IELTS Text Format' })).not.toBeInTheDocument();
     const imageMode = screen.getByRole('button', { name: 'Image Mode' });
 
-    expect(textMode.querySelector('div,h3,p,ul,li')).toBeNull();
     expect(imageMode.querySelector('div,h3,p,ul,li')).toBeNull();
-    expect(textMode.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
     expect(imageMode.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
-    expect(textMode.style.transition).not.toContain('all');
     expect(imageMode.style.transition).not.toContain('all');
   });
 });
