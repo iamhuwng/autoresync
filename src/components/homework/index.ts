@@ -3,6 +3,15 @@ export { HomeworkStatusBadge } from './HomeworkStatusBadge';
 export { HomeworkConfigPanel } from './HomeworkConfigPanel';
 export { StudentGroupSelector } from './StudentGroupSelector';
 export { HomeworkCreateModal } from './HomeworkCreateModal';
+export { HomeworkAssignmentFlow } from './HomeworkAssignmentFlow';
+export type {
+  HomeworkAudience,
+  HomeworkAssignmentIntent,
+  HomeworkAssignmentResult,
+  HomeworkAssignmentFlowProps,
+} from './HomeworkAssignmentFlow';
+export * from './bulkHomeworkSession';
+export * from './bookRecoveryStore';
 export { HomeworkEditModal } from './HomeworkEditModal';
 export { HomeworkModalShell } from './HomeworkModalShell';
 export * from './homeworkValidation';

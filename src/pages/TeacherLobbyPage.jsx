@@ -64,6 +64,18 @@ import {
   homeworkAssignmentReasonMessage,
   resolveTeacherLobbyAssignability,
 } from '../services/teacherLobbyAssignability';
+import {
+  advanceBulkHomeworkSession,
+  buildBulkHomeworkSubmitInputs,
+  createBulkHomeworkSession,
+  createBulkHomeworkSubmissionState,
+  deriveBulkHomeworkInitialDraft,
+  editBulkHomeworkItem,
+  getConfiguredBulkHomeworkItems,
+  goToPreviousBulkHomeworkItem,
+  runBulkHomeworkSubmission,
+  setBulkHomeworkTarget,
+} from '../components/homework/bulkHomeworkSession';
 import { ReadingV2MasterEditModal } from '../components/reading-v2/master/ReadingV2MasterEditModal';
 import {
   isTeacherMaterialsVisualFixturesEnabled,
@@ -2477,16 +2489,15 @@ const TeacherLobbyPage = () => {
 
     if (selectedTests.length > 1) {
       bulkAdvanceGuard.current = null;
-      setBulkHomeworkRequest({
-        index: 0,
-        target: null,
-        drafts: Array(assignableSelectedTests.length).fill(null),
-        items: assignableSelectedTests.map(({ item, assignability }) => ({
-          kind: 'test',
-          item,
-          contentRef: assignability.contentRef,
-        })),
-      });
+      setBulkHomeworkRequest(
+        createBulkHomeworkSession(
+          assignableSelectedTests.map(({ item, assignability }) => ({
+            kind: 'test',
+            item,
+            contentRef: assignability.contentRef,
+          })),
+        ),
+      );
       return;
     }
 
@@ -2623,16 +2634,15 @@ const TeacherLobbyPage = () => {
     }
 
     bulkAdvanceGuard.current = null;
-    setBulkHomeworkRequest({
-      index: 0,
-      target: null,
-      drafts: Array(assignableSelectedReadingPassages.length).fill(null),
-      items: assignableSelectedReadingPassages.map(({ item, assignability }) => ({
-        kind: 'reading-passage',
-        item,
-        contentRef: assignability.contentRef,
-      })),
-    });
+    setBulkHomeworkRequest(
+      createBulkHomeworkSession(
+        assignableSelectedReadingPassages.map(({ item, assignability }) => ({
+          kind: 'reading-passage',
+          item,
+          contentRef: assignability.contentRef,
+        })),
+      ),
+    );
   }, [assignableSelectedReadingPassages, getReadingPassageId, selectedReadingPassages, trackAction]);
 
   const handleArchiveSelectedReadingPassages = useCallback(async () => {
@@ -3025,7 +3035,7 @@ const TeacherLobbyPage = () => {
   }, [createTeacherLobbyHomeworkAssignment, standardHomeworkRequest]);
 
   const handleBulkHomeworkTargetConfirmed = useCallback((target) => {
-    setBulkHomeworkRequest((current) => current ? { ...current, target } : current);
+    setBulkHomeworkRequest((current) => (current ? setBulkHomeworkTarget(current, target) : current));
   }, []);
 
   const handleBulkHomeworkConfigureNext = useCallback((input) => {
@@ -3034,8 +3044,7 @@ const TeacherLobbyPage = () => {
     }
 
     const currentIndex = bulkHomeworkRequest.index;
-    const nextIndex = currentIndex + 1;
-    if (nextIndex >= bulkHomeworkRequest.items.length) {
+    if (currentIndex + 1 >= bulkHomeworkRequest.items.length) {
       return false;
     }
 
@@ -3048,12 +3057,9 @@ const TeacherLobbyPage = () => {
       return true;
     }
     bulkAdvanceGuard.current = { items: currentRequest.items, index: currentIndex };
-    setBulkHomeworkRequest((current) => {
-      if (!current || current.index !== currentIndex) return current;
-      const drafts = [...current.drafts];
-      drafts[currentIndex] = input;
-      return { ...current, index: nextIndex, drafts };
-    });
+    setBulkHomeworkRequest((current) =>
+      current ? advanceBulkHomeworkSession(current, currentIndex, input).session : current,
+    );
     return true;
   }, [bulkHomeworkRequest]);
 
@@ -3085,36 +3091,22 @@ const TeacherLobbyPage = () => {
     }
 
     if (bulkHomeworkSubmission.current.items !== bulkHomeworkRequest.items) {
-      bulkHomeworkSubmission.current = {
-        items: bulkHomeworkRequest.items,
-        completedCount: 0,
-        uncertain: false,
-        noticeWarningShown: false,
-      };
+      bulkHomeworkSubmission.current = createBulkHomeworkSubmissionState(bulkHomeworkRequest.items);
     }
     const submission = bulkHomeworkSubmission.current;
-    if (submission.uncertain) {
-      throw new Error('An assignment could not be confirmed. Check Homework before assigning these materials again.');
-    }
-    const inputs = bulkHomeworkRequest.drafts.map((draft, index) =>
-      index === bulkHomeworkRequest.index ? finalInput : draft,
-    ).filter(Boolean);
-    for (let index = submission.completedCount; index < inputs.length; index += 1) {
-      const input = inputs[index];
-      let homeworkId;
-      try {
-        homeworkId = await createTeacherLobbyHomeworkAssignment(input);
-      } catch (error) {
-        if (!error?.status || error.status >= 500) {
-          submission.uncertain = true;
-          throw new Error(`Created ${submission.completedCount} of ${inputs.length} homework assignments. The next assignment could not be confirmed. Check Homework before assigning again.`);
+    const inputs = buildBulkHomeworkSubmitInputs(bulkHomeworkRequest, finalInput);
+    const outcome = await runBulkHomeworkSubmission({
+      state: submission,
+      inputs,
+      submitItem: (input) => createTeacherLobbyHomeworkAssignment(input),
+      onItemCommitted: (homeworkId, input) => {
+        if (input.materialType === 'thcs-test') {
+          enqueueBulkHomeworkNotice(homeworkId, submission);
         }
-        throw error;
-      }
-      submission.completedCount = index + 1;
-      if (input.materialType === 'thcs-test') {
-        enqueueBulkHomeworkNotice(homeworkId, submission);
-      }
+      },
+    });
+    if (outcome.status !== 'committed') {
+      throw outcome.error;
     }
   }, [bulkHomeworkRequest, createTeacherLobbyHomeworkAssignment, enqueueBulkHomeworkNotice]);
 
@@ -3132,35 +3124,14 @@ const TeacherLobbyPage = () => {
 
   const handleBulkHomeworkPreviousMaterial = useCallback(() => {
     bulkAdvanceGuard.current = null;
-    setBulkHomeworkRequest((current) => {
-      if (!current || current.index <= 0) {
-        return current;
-      }
-      return {
-        ...current,
-        index: current.index - 1,
-        // Keep every saved slot. The cursor alone determines the active material.
-        drafts: current.drafts,
-      };
-    });
+    setBulkHomeworkRequest((current) => (current ? goToPreviousBulkHomeworkItem(current) : current));
   }, []);
 
   const handleBulkHomeworkEditItem = useCallback((targetIndex, currentDraft) => {
     bulkAdvanceGuard.current = null;
-    setBulkHomeworkRequest((current) => {
-      if (!current || targetIndex < 0 || targetIndex >= current.items.length) {
-        return current;
-      }
-      const drafts = [...current.drafts];
-      if (currentDraft) {
-        drafts[current.index] = currentDraft;
-      }
-      return {
-        ...current,
-        index: targetIndex,
-        drafts,
-      };
-    });
+    setBulkHomeworkRequest((current) =>
+      current ? editBulkHomeworkItem(current, targetIndex, currentDraft) : current,
+    );
   }, []);
 
   const bulkHomeworkModalProps = useMemo(() => {
@@ -3179,19 +3150,6 @@ const TeacherLobbyPage = () => {
         skipTargetSelection: true,
       }
       : {};
-    const configuredInputs = bulkHomeworkRequest.drafts
-      .filter((draft, index) => index !== bulkHomeworkRequest.index && draft);
-    const ownDraft = bulkHomeworkRequest.drafts[bulkHomeworkRequest.index];
-    const previousConfigured = ownDraft || [...bulkHomeworkRequest.drafts]
-      .slice(0, bulkHomeworkRequest.index)
-      .reverse()
-      .find(Boolean);
-    const carriedThcsConfig = currentItem.contentRef.contentKind === 'thcs_test'
-      ? (ownDraft?.thcsConfig
-        ?? (previousConfigured?.thcsConfig
-          ? { ...previousConfigured.thcsConfig, versionKey: undefined }
-          : undefined))
-      : undefined;
     const batchStepProps = {
       nextButtonLabel: bulkHomeworkRequest.index < bulkHomeworkRequest.items.length - 1
         ? 'Next material →'
@@ -3200,19 +3158,9 @@ const TeacherLobbyPage = () => {
         current: bulkHomeworkRequest.index + 1,
         total: bulkHomeworkRequest.items.length,
       },
-      configuredBatchItems: configuredInputs,
+      configuredBatchItems: getConfiguredBulkHomeworkItems(bulkHomeworkRequest),
       batchCurrentIndex: bulkHomeworkRequest.index,
-      initialDraft: previousConfigured
-        ? {
-          availableFrom: previousConfigured.availableFrom ?? null,
-          dueDate: previousConfigured.dueDate ?? null,
-          config: previousConfigured.config,
-          antiCheatConfig: previousConfigured.antiCheatConfig,
-          instructions: previousConfigured.instructions || '',
-          tags: previousConfigured.tags || [],
-          ...(carriedThcsConfig ? { thcsConfig: carriedThcsConfig } : {}),
-        }
-        : undefined,
+      initialDraft: deriveBulkHomeworkInitialDraft(bulkHomeworkRequest),
       onPreviousMaterial: bulkHomeworkRequest.index > 0 ? handleBulkHomeworkPreviousMaterial : undefined,
       onEditBatchItem: handleBulkHomeworkEditItem,
       onConfigureNext: handleBulkHomeworkConfigureNext,
