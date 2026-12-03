@@ -129,6 +129,25 @@ export type ListeningLifecycleResult =
       readonly operationId?: string;
     };
 
+interface PendingPublishAttempt {
+  readonly scopeKey: string;
+  readonly idempotencyKey: string;
+}
+
+const pendingPublishAttempts = new Map<string, PendingPublishAttempt>();
+
+const publishAttemptTargetKey = (input: PublishListeningDraftRequest): string =>
+  'legacyTestId' in input ? `legacy:${input.legacyTestId}` : `draft:${input.draftId}`;
+
+const publishAttemptScopeKey = (input: PublishListeningDraftRequest): string =>
+  'legacyTestId' in input
+    ? JSON.stringify({ legacyTestId: input.legacyTestId })
+    : JSON.stringify({
+        draftId: input.draftId,
+        expectedConflictToken: input.expectedConflictToken,
+        retainedPins: input.retainedPins ?? null,
+      });
+
 export function createListeningAuthoringWorkflow(
   dependencies: ListeningAuthoringWorkflowDependencies = {},
 ) {
@@ -196,6 +215,10 @@ export function createListeningAuthoringWorkflow(
           recoverableSaveStatuses,
         );
 
+        if (result.status === 'saved') {
+          pendingPublishAttempts.delete(`draft:${result.draftId}`);
+        }
+
         if (input.trigger === 'autosave' && result.status !== 'saved') {
           emitObservability('listeningAutosaveFailure', {
             draftId: result.draftId ?? input.draftId,
@@ -217,11 +240,24 @@ export function createListeningAuthoringWorkflow(
     },
 
     async publishDraft(input: PublishListeningDraftRequest): Promise<PublishListeningDraftResult> {
+      const targetKey = publishAttemptTargetKey(input);
+      const scopeKey = publishAttemptScopeKey(input);
+      const existing = pendingPublishAttempts.get(targetKey);
+      const effectiveIdempotencyKey =
+        existing?.scopeKey === scopeKey ? existing.idempotencyKey : input.idempotencyKey;
+      pendingPublishAttempts.set(targetKey, {
+        scopeKey,
+        idempotencyKey: effectiveIdempotencyKey,
+      });
+
       const result = await post<PublishListeningDraftResult>(
         'listening-authoring/publish',
-        input,
+        { ...input, idempotencyKey: effectiveIdempotencyKey },
         recoverablePublishStatuses,
       );
+      // Any resolved server response (published, blocked, conflict, etc.) clears the pending key.
+      // Thrown transport/5xx errors retain it for this exact target/token scope so retries replay safely.
+      pendingPublishAttempts.delete(targetKey);
 
       if ('legacyTestId' in input) {
         emitObservability('listeningLegacyTransition', {

@@ -43,7 +43,7 @@ import { ListeningAuthoringAssets, type ListeningAssetBucket, type PreparedListe
 import { buildListeningPublishedMaterialUpdates } from './published-material.ts';
 import { replaceListeningPublishedAudio } from './audio-replacement.ts';
 import { createAudioCredentialStore } from '../external-audio/credential-store.ts';
-import { readDraftAudioAsset, type DraftAudioEnv } from '../external-audio/draft-assets.ts';
+import { readDraftAudioAssets, type DraftAudioEnv } from '../external-audio/draft-assets.ts';
 import {
   getMaterialSummaryRecordPath,
   type MaterialSummary,
@@ -135,17 +135,32 @@ const persistRootMaps = (
   }
   return next;
 };
+export interface VerifiedDraftAudioMetadata {
+  readonly contentType: string;
+  readonly sizeBytes: number;
+}
+
+export const verifiedDraftAudioKey = (
+  ownerId: string,
+  draftId: string,
+  sectionNumber: number,
+  assetId: string,
+): string => `${ownerId}\u0000${draftId}\u0000${sectionNumber}\u0000${assetId}`;
+
 export class FirebaseRestListeningAuthoringRepository implements ListeningAuthoringRepository {
   private readonly fetchImpl: typeof fetch;
   private readonly maxRetries: number;
   private readonly rtdb: FirebaseRtdbRestClient;
   private readonly assets: ListeningAuthoringAssets;
+  private externalAudioStore?: ReturnType<typeof createAudioCredentialStore>;
 
   constructor(
     private readonly options: {
       env: RepositoryEnv;
       fetchImpl?: typeof fetch;
       getAccessToken?: () => Promise<string>;
+      getExternalAudioStore?: () => ReturnType<typeof createAudioCredentialStore>;
+      verifiedDraftAssets?: ReadonlyMap<string, VerifiedDraftAudioMetadata>;
       maxRetries?: number;
       now?: () => number;
     },
@@ -159,6 +174,11 @@ export class FirebaseRestListeningAuthoringRepository implements ListeningAuthor
     });
     this.assets = new ListeningAuthoringAssets({ rtdb: this.rtdb, bucket: options.env.R2_BUCKET,
       publicUrl: options.env.PUBLIC_URL, now: () => this.now() });
+  }
+
+  private getExternalAudioStore(): ReturnType<typeof createAudioCredentialStore> {
+    if (this.options.getExternalAudioStore) return this.options.getExternalAudioStore();
+    return (this.externalAudioStore ??= createAudioCredentialStore(this.options.env, this.fetchImpl));
   }
   allocateId(prefix: RepositoryIdPrefix): string {
     return `${prefix}-${crypto.randomUUID()}`;
@@ -241,6 +261,7 @@ export class FirebaseRestListeningAuthoringRepository implements ListeningAuthor
   async publishDraftTransaction(
     input: PublishDraftTransactionInput,
   ): Promise<PublishDraftTransactionResult> {
+    let committedRoot: ListeningAuthoringRootState | undefined;
     const result = await this.withRootTransaction(async (root) => {
       const maps = rootMaps(root);
       const current = maps.drafts.get(input.draftId);
@@ -292,9 +313,11 @@ export class FirebaseRestListeningAuthoringRepository implements ListeningAuthor
         shouldWrite,
         afterWrite: prepared ? () => this.assets.finalize(prepared!) : undefined,
       };
+    }, (root) => {
+      committedRoot = root;
     });
     if (result.kind === 'published' || result.kind === 'replayed') {
-      await this.synchronizePublishedMaterial(result.result.versionId, true);
+      await this.synchronizePublishedMaterial(result.result.versionId, true, committedRoot);
     }
     return result;
   }
@@ -410,22 +433,59 @@ export class FirebaseRestListeningAuthoringRepository implements ListeningAuthor
     return normalizeRoot(data);
   }
 
-  private async ensurePublishedExternalAsset(version: ListeningPublishedVersionRecord) {
-    for (const section of version.document.audioSections) {
-      if (!section.externalAudio) continue;
-      const { assetId } = section.externalAudio;
-      if (!version.sourceDraftId) throw new Error('external_audio_source_draft_missing');
-      const store = createAudioCredentialStore(this.options.env);
-      const pinned = await readDraftAudioAsset(store, version.ownerId, {
-        testType: 'ielts-listening', draftId: version.sourceDraftId, sectionId: String(section.number),
-      }, assetId);
+  private async ensurePublishedExternalAsset(
+    version: ListeningPublishedVersionRecord,
+    allowInRequestCache: boolean,
+  ) {
+    const externalSections = version.document.audioSections.flatMap((section) =>
+      section.externalAudio ? [{ sectionNumber: section.number, assetId: section.externalAudio.assetId }] : []);
+    if (!externalSections.length) return;
+    if (!version.sourceDraftId) throw new Error('external_audio_source_draft_missing');
+
+    const metadataByAssetId = new Map<string, VerifiedDraftAudioMetadata>();
+    const missing: { readonly sectionNumber: number; readonly assetId: string }[] = [];
+    for (const item of externalSections) {
+      const cached = allowInRequestCache
+        ? this.options.verifiedDraftAssets?.get(
+            verifiedDraftAudioKey(version.ownerId, version.sourceDraftId, item.sectionNumber, item.assetId),
+          )
+        : undefined;
+      if (cached) metadataByAssetId.set(item.assetId, cached);
+      else missing.push(item);
+    }
+
+    if (missing.length > 0) {
+      const readResults = await readDraftAudioAssets(
+        this.getExternalAudioStore(),
+        version.ownerId,
+        missing.map(({ sectionNumber, assetId }) => ({
+          target: {
+            testType: 'ielts-listening' as const,
+            draftId: version.sourceDraftId!,
+            sectionId: String(sectionNumber),
+          },
+          assetId,
+        })),
+      );
+      for (let i = 0; i < missing.length; i++) {
+        const result = readResults[i]!;
+        if (!result.ok) throw result.error;
+        metadataByAssetId.set(missing[i]!.assetId, {
+          contentType: result.asset.contentType,
+          sizeBytes: result.asset.sizeBytes,
+        });
+      }
+    }
+
+    for (const { sectionNumber, assetId } of externalSections) {
+      const pinned = metadataByAssetId.get(assetId)!;
       const path = `media_assets/${assetId}`;
       let written = false;
       for (let attempt = 0; attempt < this.maxRetries; attempt++) {
         const { data, etag } = await this.rtdb.readWithEtag<Record<string, any> | null>(path);
         if (data && (data.storageProvider !== 'b2' || data.assetId !== assetId || data.canonicalAssetId !== assetId
           || data.ownerId !== version.ownerId || data.state !== 'committed' || data.sourceDraftId !== version.sourceDraftId
-          || data.sectionNumber !== section.number)) throw new Error('external_audio_asset_identity_conflict');
+          || data.sectionNumber !== sectionNumber)) throw new Error('external_audio_asset_identity_conflict');
         if (data?.references?.versions?.[version.versionId] === true && data?.references?.tests?.[version.testId] === true) {
           written = true;
           break;
@@ -437,7 +497,7 @@ export class FirebaseRestListeningAuthoringRepository implements ListeningAuthor
         };
         if (await this.rtdb.writeIfMatch(path, {
           assetId, canonicalAssetId: assetId, ownerId: version.ownerId, storageProvider: 'b2', state: 'committed',
-          sourceDraftId: version.sourceDraftId, sectionNumber: section.number, references,
+          sourceDraftId: version.sourceDraftId, sectionNumber, references,
           contentType: pinned.contentType, sizeBytes: pinned.sizeBytes, createdAt: data?.createdAt ?? this.now(), updatedAt: this.now(),
         }, etag)) {
           written = true;
@@ -448,16 +508,22 @@ export class FirebaseRestListeningAuthoringRepository implements ListeningAuthor
     }
   }
 
-  private async synchronizePublishedMaterial(versionId: string, assetsFinalized = false): Promise<void> {
+  private async synchronizePublishedMaterial(
+    versionId: string,
+    assetsFinalized = false,
+    initialRoot?: ListeningAuthoringRootState,
+  ): Promise<void> {
     for (let attempt = 0; attempt < this.maxRetries; attempt += 1) {
-      const root = await this.readRoot();
+      const root = attempt === 0 && initialRoot ? initialRoot : await this.readRoot();
       const requested = root.versions?.[versionId];
       if (!requested) throw new Error('listening_published_version_missing');
       const latest = cloneVersionRecord(Object.values(root.versions ?? {})
         .filter((version) => version.testId === requested.testId)
         .reduce((current, version) => version.versionNumber > current.versionNumber ? version : current, requested));
       latest.document = normalizeStoredDocument(latest.document);
-      if (latest.archive.state === 'active') await this.ensurePublishedExternalAsset(latest);
+      if (latest.archive.state === 'active') {
+        await this.ensurePublishedExternalAsset(latest, latest.versionId === versionId);
+      }
       // Publish already finalized this immutable version; a racing newer version still needs verification.
       if ((!assetsFinalized || latest.versionId !== versionId)
         && latest.archive.state !== 'archived' && !latest.compatibility.frozenLegacyVersion1) {
@@ -503,23 +569,28 @@ export class FirebaseRestListeningAuthoringRepository implements ListeningAuthor
       shouldWrite?: boolean;
       afterWrite?: () => Promise<void>;
     } | Promise<{ outcome: T; nextRoot?: ListeningAuthoringRootState; shouldWrite?: boolean; afterWrite?: () => Promise<void> }>,
+    onCommitted?: (root: ListeningAuthoringRootState) => void,
   ): Promise<T> {
     for (let attempt = 0; attempt < this.maxRetries; attempt += 1) {
       const current = await this.rtdb.readWithEtag<ListeningAuthoringRootState | null>(
         LISTENING_AUTHORING_ROOT,
       );
-      const mutation = await mutate(normalizeRoot(current.data));
+      const normalizedCurrent = normalizeRoot(current.data);
+      const mutation = await mutate(normalizedCurrent);
       if (!mutation.shouldWrite) {
         if (mutation.afterWrite) await mutation.afterWrite();
+        onCommitted?.(normalizedCurrent);
         return mutation.outcome;
       }
+      const nextRoot = mutation.nextRoot ?? {};
       const matched = await this.rtdb.writeIfMatch(
         LISTENING_AUTHORING_ROOT,
-        mutation.nextRoot ?? {},
+        nextRoot,
         current.etag,
       );
       if (!matched) continue;
       if (mutation.afterWrite) await mutation.afterWrite();
+      onCommitted?.(nextRoot);
       return mutation.outcome;
     }
     throw new Error('firebase_rtdb_authoring_transaction_retries_exhausted');

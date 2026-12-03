@@ -1,9 +1,9 @@
 import type { AudioAssetRecord } from '../../../../src/types/assessmentAudio.types.ts';
-import { sameB2Scope, type B2Key, type B2Scope, type B2Selection, type BackblazeAudioSource } from './b2-source.ts';
+import { sameB2Scope, type B2AuthorizedConnection, type B2Key, type B2Scope, type B2Selection, type BackblazeAudioSource } from './b2-source.ts';
 import {
   MAX_CONNECTIONS_PER_OWNER, validConnectionLabel, type AudioConnection, type AudioCredentialStore, type OwnerConnections,
 } from './credential-store.ts';
-import { ExternalAudioError, fail, record } from './protocol.ts';
+import { ExternalAudioError, fail, mapWithConcurrency, record } from './protocol.ts';
 import {
   buildExternalAudioProxyUrl, createExternalAudioProxyToken, type ExternalAudioProxyConfig,
 } from './proxy.ts';
@@ -333,6 +333,101 @@ export function createExternalAudioConnections({ store, source, now, proxy, read
       const file = await source.inspect(key, connection.scope, asset);
       if (file.contentType !== asset.contentType || file.sizeBytes !== asset.sizeBytes) fail('object_changed');
       await assertCurrent(asset.ownerId, asset.connectionId, generation, false);
+    },
+    async verifyPinnedAssets(
+      ownerId: string,
+      assets: readonly B2Asset[],
+      options: { readonly probePlayback?: boolean; readonly concurrency?: number } = {},
+    ): Promise<readonly (
+      | { readonly ok: true; readonly asset: B2Asset }
+      | { readonly ok: false; readonly asset: B2Asset; readonly error: unknown }
+    )[]> {
+      if (assets.length === 0) return [];
+      let initial: OwnerConnections;
+      try {
+        initial = (await store.read(ownerId)).value;
+      } catch (error) {
+        return assets.map((asset) => ({ ok: false as const, asset, error }));
+      }
+      const generation = initial.generation;
+      const results: (
+        | { readonly ok: true; readonly asset: B2Asset }
+        | { readonly ok: false; readonly asset: B2Asset; readonly error: unknown }
+      )[] = new Array(assets.length);
+      const groups = new Map<string, number[]>();
+      for (let index = 0; index < assets.length; index++) {
+        const asset = assets[index]!;
+        if (asset.ownerId !== ownerId) {
+          results[index] = { ok: false, asset, error: new ExternalAudioError('draft_audio_not_found') };
+          continue;
+        }
+        const bucket = groups.get(asset.connectionId);
+        if (bucket) bucket.push(index);
+        else groups.set(asset.connectionId, [index]);
+      }
+      const work: {
+        readonly index: number;
+        readonly asset: B2Asset;
+        readonly connection: AudioConnection & { readonly envelope: NonNullable<AudioConnection['envelope']> };
+        readonly key: B2Key;
+        readonly auth: B2AuthorizedConnection;
+      }[] = [];
+      for (const [connectionId, indices] of groups) {
+        try {
+          const connection = find(initial, connectionId, false);
+          const key = await store.open(ownerId, connection);
+          const auth = await source.authorizeConnection(key, connection.scope);
+          for (const index of indices) {
+            work.push({ index, asset: assets[index]!, connection, key, auth });
+          }
+        } catch (error) {
+          for (const index of indices) {
+            results[index] = { ok: false, asset: assets[index]!, error };
+          }
+        }
+      }
+      if (work.length > 0) {
+        const verified = await mapWithConcurrency(
+          work,
+          options.concurrency ?? 4,
+          async ({ asset, connection, key, auth }) => {
+            try {
+              if (connection.scope.bucketId !== asset.bucketId) fail('wrong_bucket');
+              const file = options.probePlayback
+                ? (await source.probePlaybackWithAuth(auth, key, asset, now)).file
+                : await source.inspectWithAuth(auth, asset);
+              if (file.contentType !== asset.contentType || file.sizeBytes !== asset.sizeBytes) fail('object_changed');
+              return { ok: true as const, asset };
+            } catch (error) {
+              return { ok: false as const, asset, error };
+            }
+          },
+        );
+        for (let i = 0; i < work.length; i++) {
+          results[work[i]!.index] = verified[i]!;
+        }
+      }
+      if (results.some((entry) => entry?.ok)) {
+        try {
+          const latest = (await store.read(ownerId)).value;
+          for (let index = 0; index < results.length; index++) {
+            const entry = results[index];
+            if (!entry?.ok) continue;
+            try {
+              find(latest, entry.asset.connectionId, false);
+              if (latest.generation !== generation) fail('generation_conflict');
+            } catch (error) {
+              results[index] = { ok: false, asset: entry.asset, error };
+            }
+          }
+        } catch (error) {
+          for (let index = 0; index < results.length; index++) {
+            const entry = results[index];
+            if (entry?.ok) results[index] = { ok: false, asset: entry.asset, error };
+          }
+        }
+      }
+      return results;
     },
     /** Only call with a trusted asset fetched after the app has authorized the test viewer. */
     async signPlayback(asset: B2Asset, ttlSeconds?: number) {
