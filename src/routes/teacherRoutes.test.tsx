@@ -162,4 +162,21 @@ describe('teacherRoutes', () => {
     expect(findElementByTypeName(route?.element, 'PrivateRoute')?.props.allowedRoles)
       .toEqual(['teacher', 'super_admin']);
   });
+
+  it('mounts Listening V2 Studio routes for teacher and super_admin roles', () => {
+    const routes = createTeacherRoutes({
+      exposeMaterialBookEditorRoutes: false,
+      exposeReadingV2StudioRoutes: false,
+    });
+    for (const path of [
+      '/teacher/listening-v2/create',
+      '/teacher/listening-v2/drafts/:testId',
+      '/teacher/listening-v2/materials/:testId/revise',
+    ]) {
+      const route = findRoute(routes, path);
+      expect(route).toBeDefined();
+      expect(findElementByTypeName(route?.element, 'PrivateRoute')?.props.allowedRoles)
+        .toEqual(['teacher', 'super_admin']);
+    }
+  });
 });

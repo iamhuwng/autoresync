@@ -1,0 +1,63 @@
+import type {
+  ListeningV2Document,
+  ListeningV2PartNumber,
+  ListeningV2TaskGroup,
+} from '../../../types/listeningV2.types';
+import type { ListeningV2CanonicalTaskType } from '../../../types/listeningV2Taxonomy';
+import type { DerivedListeningV2Numbering } from '../../../services/listening-v2/listeningV2Numbering.service';
+import type {
+  ListeningV2DraftRecord,
+  ListeningV2VersionIndexEntry,
+  ListeningV2Visibility,
+  PublishListeningV2Result,
+} from '../../../services/listening-v2/listeningV2Repository.service';
+import type { ListeningV2ReviewIssue } from '../../../services/listening-v2/listeningV2Validation.service';
+
+export type ListeningV2SaveStatus = 'saved' | 'saving' | 'unsaved' | 'error';
+
+export type ListeningV2StudioFamilyLabel =
+  | 'Completion'
+  | 'Structured Layout'
+  | 'Multiple Choice'
+  | 'Matching'
+  | 'Visual Labelling';
+
+export interface ListeningV2StudioTaskMeta {
+  readonly taskType: ListeningV2CanonicalTaskType;
+  readonly family: ListeningV2StudioFamilyLabel;
+  readonly label: string;
+  readonly description: string;
+  readonly keywords: readonly string[];
+}
+
+export interface ListeningV2StudioEditorProps<
+  TGroup extends ListeningV2TaskGroup = ListeningV2TaskGroup,
+> {
+  readonly group: TGroup;
+  readonly doc: ListeningV2Document;
+  readonly numbering: DerivedListeningV2Numbering;
+  readonly localIssues: readonly ListeningV2ReviewIssue[];
+  readonly onPatchDocument: (updater: (current: ListeningV2Document) => ListeningV2Document) => void;
+}
+
+export interface ListeningV2StudioShellProps {
+  readonly testId: string;
+  readonly initialDraft: ListeningV2DraftRecord;
+  readonly initialVisibility?: ListeningV2Visibility;
+  readonly onBackToMaterials: () => void;
+  readonly onSaveDraft: (
+    doc: ListeningV2Document,
+    expectedRevision: number,
+  ) => Promise<ListeningV2DraftRecord>;
+  readonly onDuplicateAsCopy: (doc: ListeningV2Document) => Promise<ListeningV2DraftRecord>;
+  readonly onPublishDraft: (visibility: ListeningV2Visibility) => Promise<PublishListeningV2Result>;
+  readonly onListVersions?: () => Promise<readonly ListeningV2VersionIndexEntry[]>;
+  readonly onTrackAction?: (action: string, metadata?: Record<string, unknown>) => void;
+  /** Optional override for DraftAudioChooser in unit tests / custom hosts. */
+  readonly renderExternalAudioChooser?: (props: {
+    partId: string;
+    partNumber: ListeningV2PartNumber;
+    value?: ListeningV2Document['parts'][number]['audio'];
+    onChange: (audio: ListeningV2Document['parts'][number]['audio']) => void;
+  }) => React.ReactNode;
+}

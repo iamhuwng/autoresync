@@ -936,6 +936,21 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
         }, 150);
     }, [createListeningInitialMetadata, onAction, stepData.testType]);
 
+    const handleStartListeningV2Studio = useCallback(() => {
+        const initialMetadata = createListeningInitialMetadata();
+        onAction?.('startListeningCreationMode', {
+            source: 'test_creation_modal',
+            testType: stepData.testType,
+            displayMode: 'listening-v2-studio',
+            titleLength: initialMetadata.title.length,
+            durationMinutes: initialMetadata.duration,
+        });
+        onClose();
+        navigate(buildRoute('TEACHER_LISTENING_V2_CREATE'), {
+            state: { initialMetadata },
+        });
+    }, [createListeningInitialMetadata, navigate, onAction, onClose, stepData.testType]);
+
     const appendReadingV2AutoDiagnosticLog = useCallback((event: string, payload: Record<string, unknown>) => {
         setReadingV2AutoDiagnosticLogs(prev => [
             ...prev,
@@ -1869,6 +1884,7 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
                         <ListeningModeStep
                             metadata={stepData.metadata}
                             onStartImage={() => handleListeningStart('image')}
+                            onStartListeningV2Studio={handleStartListeningV2Studio}
                         />
                     </div>
                 );
@@ -2514,9 +2530,17 @@ const SkillSelectionStep: React.FC<SkillSelectionStepProps> = ({ testType, selec
 interface ListeningModeStepProps {
     metadata: Partial<DraftMetadata>;
     onStartImage: () => void;
+    onStartListeningV2Studio: () => void;
 }
 
 const LISTENING_MODE_OPTIONS = [
+    {
+        id: 'listening-v2-studio',
+        title: 'Listening V2 Studio',
+        description: 'Author Inspera-grade IELTS Listening tests across all 13 question types with live preview.',
+        actionLabel: 'Open Studio',
+        icon: 'V2',
+    },
     {
         id: 'image',
         title: 'Create using Image',
@@ -2529,6 +2553,7 @@ const LISTENING_MODE_OPTIONS = [
 const ListeningModeStep: React.FC<ListeningModeStepProps> = ({
     metadata,
     onStartImage,
+    onStartListeningV2Studio,
 }) => {
     const summaryItems = [
         metadata.title || 'Untitled Listening test',
@@ -2562,7 +2587,10 @@ const ListeningModeStep: React.FC<ListeningModeStepProps> = ({
                 }}
             >
                 {LISTENING_MODE_OPTIONS.map((option) => {
-                    const start = onStartImage;
+                    const start =
+                        option.id === 'listening-v2-studio'
+                            ? onStartListeningV2Studio
+                            : onStartImage;
 
                     return (
                         <button

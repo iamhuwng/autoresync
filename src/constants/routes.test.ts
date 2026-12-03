@@ -20,6 +20,9 @@ describe('Route Constants', () => {
       expect(ROUTES.TEACHER_READING_V2_IMPORT).toBe('/teacher/reading-v2/import');
       expect(ROUTES.TEACHER_READING_V2_DRAFT).toBe('/teacher/reading-v2/drafts/:draftId');
       expect(ROUTES.TEACHER_READING_V2_REVISE).toBe('/teacher/reading-v2/materials/:materialId/revise');
+      expect(ROUTES.TEACHER_LISTENING_V2_CREATE).toBe('/teacher/listening-v2/create');
+      expect(ROUTES.TEACHER_LISTENING_V2_DRAFT).toBe('/teacher/listening-v2/drafts/:testId');
+      expect(ROUTES.TEACHER_LISTENING_V2_REVISE).toBe('/teacher/listening-v2/materials/:testId/revise');
       expect(ROUTES.TEACHER_MATERIAL_BOOK).toBe('/teacher/materials/books/:bookId');
     });
 

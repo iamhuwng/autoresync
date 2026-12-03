@@ -32,6 +32,7 @@ export const FEATURE_IDS = {
   homework: 'homework',
   materials: 'materials',
   readingV2Studio: 'readingV2Studio',
+  listeningV2Studio: 'listeningV2Studio',
   bookAuthoring: 'bookAuthoring',
   results: 'results',
   studentDashboard: 'studentDashboard',
@@ -579,6 +580,22 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
       'startReadingV2ExistingPassages',
     ],
     description: 'Reading V2 studio entry and revision boundaries',
+  },
+  {
+    id: FEATURE_IDS.listeningV2Studio,
+    name: 'Listening V2 Studio',
+    routes: [
+      '/teacher/listening-v2/create',
+      '/teacher/listening-v2/drafts/:testId',
+      '/teacher/listening-v2/materials/:testId/revise',
+    ],
+    actions: [
+      'listeningV2StudioSaveDraft',
+      'listeningV2StudioPublish',
+      'listeningV2StudioPreview',
+      'listeningV2StudioAddGroup',
+    ],
+    description: 'Listening V2 Studio authoring, preview, and versioned publishing',
   },
   {
     id: FEATURE_IDS.bookAuthoring,

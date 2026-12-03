@@ -1289,6 +1289,19 @@ const TeacherLobbyPage = () => {
   };
 
   const handleEditTest = useCallback((test) => {
+    if (test?.engine === 'listening-v2') {
+      const listeningV2TestId = test?.testId || test?.id;
+      if (listeningV2TestId) {
+        trackAction('editTest', {
+          source: 'teacher_lobby_test_card',
+          skill: 'listening-v2',
+          testId: listeningV2TestId,
+        });
+        navigateTo('TEACHER_LISTENING_V2_REVISE', { testId: listeningV2TestId });
+        return;
+      }
+    }
+
     const isWritingTest = test?.testType === 'IELTS' && String(test?.skill || '').toLowerCase() === 'writing';
     const readingV2MaterialId = isReadingV2Payload(test) ? test?.materialId || test?.id : null;
 
