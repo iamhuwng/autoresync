@@ -26,6 +26,8 @@ const SearchFilterBar = ({
   onSkillFilterChange,
   visibilityFilter = 'all',
   onVisibilityFilterChange,
+  draftKindFilter = 'all',
+  onDraftKindFilterChange,
 }) => {
   const showViewModeToggle = Boolean(viewMode && typeof onViewModeChange === 'function');
   const showVisibilityScope = Boolean(visibilityScope && typeof onVisibilityScopeChange === 'function');
@@ -103,6 +105,21 @@ const SearchFilterBar = ({
                 { value: 'public', label: 'Public' }]} minWidth="130px" />
           )}
         </>
+      )}
+
+      {contentFilter === 'drafts' && onDraftKindFilterChange && (
+        <NativeSelect
+          aria-label="Draft Type"
+          value={draftKindFilter}
+          onChange={(value) => onDraftKindFilterChange(value || 'all')}
+          options={[
+            { value: 'all', label: 'All Drafts' },
+            { value: 'listening', label: 'IELTS Listening' },
+            { value: 'writing', label: 'IELTS Writing' },
+            { value: 'thcs', label: 'THCS-THPT' },
+          ]}
+          minWidth="150px"
+        />
       )}
 
       {showViewModeToggle && (

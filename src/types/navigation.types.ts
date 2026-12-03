@@ -61,6 +61,8 @@ export interface NavigationOptions {
   delay?: number;
   /** Explicit router state to forward to the destination (e.g. { resultId, showResult }) */
   state?: unknown;
+  /** Optional query string to append to the registered route (e.g. '?skill=Listening&draft=...') */
+  search?: string;
 }
 
 /**
