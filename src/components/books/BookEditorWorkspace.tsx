@@ -38,7 +38,10 @@ import {
 } from '../../types/materialCatalog.types';
 import type { ReadingPassageHomeworkCandidate } from '../../services/reading-v2/readingV2PassageHomework.service';
 import { writeReadingV2AuditEvent } from '../../services/reading-v2/readingV2AuditTrail.service';
-import { HomeworkCreateModal } from '../homework/HomeworkCreateModal';
+import {
+  HomeworkAssignmentFlow,
+  type HomeworkAssignmentIntent,
+} from '../homework/HomeworkAssignmentFlow';
 import BookMaterialPicker from './BookMaterialPicker';
 import BookNodeTree from './BookNodeTree';
 import { createFirebaseMaterialBooksRepository } from './useBookEditorModeResolution';
@@ -1336,14 +1339,23 @@ const BookEditorWorkspace = forwardRef<BookEditorWorkspaceHandle, BookEditorWork
     return `${selectedNodePath(node)} - Depth ${getBookNodeDepth(nodes, node.nodeId)} - Order ${node.order}`;
   };
 
-  const homeworkModal = assignmentRequest && (
-    <HomeworkCreateModal
-      isOpen
-      onClose={() => setAssignmentRequest(null)}
-      onSuccess={() => setAssignmentRequest(null)}
-      preselectedMaterialId={assignmentRequest.kind === 'material' ? assignmentRequest.ref.materialId : undefined}
-      preselectedMaterialFilter={assignmentRequest.kind === 'material' ? assignmentRequest.filter : 'reading-passage'}
-      preselectedReadingPassage={assignmentRequest.kind === 'reading-passage' ? assignmentRequest.candidate : undefined}
+  const homeworkIntent = useMemo<HomeworkAssignmentIntent | null>(
+    () =>
+      assignmentRequest
+        ? {
+            kind: 'material',
+            materialId: assignmentRequest.kind === 'material' ? assignmentRequest.ref.materialId : undefined,
+            materialFilter: assignmentRequest.kind === 'material' ? assignmentRequest.filter : 'reading-passage',
+            readingPassage: assignmentRequest.kind === 'reading-passage' ? assignmentRequest.candidate : undefined,
+          }
+        : null,
+    [assignmentRequest],
+  );
+
+  const homeworkModal = (
+    <HomeworkAssignmentFlow
+      intent={homeworkIntent}
+      onFinish={() => setAssignmentRequest(null)}
     />
   );
 

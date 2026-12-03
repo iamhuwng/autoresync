@@ -5,7 +5,7 @@
  * detailed view for a specific class: roster, assignments, and settings
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import { useNavigation } from '../hooks/useNavigation';
 import { useAuth } from '../hooks/useAuth';
@@ -17,7 +17,12 @@ import { classManager, removeStudentFromClass, approveClassStudent, rejectClassS
 import { LinkCourseModal } from '../components/course/LinkCourseModal';
 import { ExtendCourseModal } from '../components/course/ExtendCourseModal';
 import { CourseCreateModal } from '../components/course/CourseCreateModal';
-import { HomeworkCard, HomeworkCreateModal } from '../components/homework';
+import {
+  HomeworkAssignmentFlow,
+  HomeworkCard,
+  type HomeworkAssignmentIntent,
+  type HomeworkAssignmentResult,
+} from '../components/homework';
 import { toast } from '../components/modern/ToastNotification';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { getLinkedCourses, unlinkCourseFromClass, syncCourseWithOriginal } from '../services/enrollmentManager';
@@ -84,6 +89,35 @@ const TeacherClassDetailPage: React.FC = () => {
     excludeClosed: false,
     pageSize: 12,
   });
+
+  const homeworkFlowIntent = useMemo<HomeworkAssignmentIntent | null>(() => {
+    if (!showHomeworkCreateModal || !classData) {
+      return null;
+    }
+    const target: HomeworkTarget = {
+      type: 'class',
+      classId: classId || classData.id,
+      className: classData.name,
+    };
+    return {
+      kind: 'browse',
+      audience: {
+        mode: 'preselected',
+        target,
+        locked: true,
+      },
+    };
+  }, [classData, classId, showHomeworkCreateModal]);
+
+  const handleHomeworkFlowFinish = useCallback(
+    (result: HomeworkAssignmentResult) => {
+      setShowHomeworkCreateModal(false);
+      if (result.status === 'committed') {
+        void refetchHomework();
+      }
+    },
+    [refetchHomework],
+  );
 
   const handleEditCourseDetails = (course: Course) => {
     setCourseToEditDetails(course);
@@ -423,11 +457,6 @@ const TeacherClassDetailPage: React.FC = () => {
 
   const students = Object.values(classData.students || {});
   const assignments = Object.values(classData.assignments || {});
-  const homeworkTarget: HomeworkTarget = {
-    type: 'class',
-    classId: classId || classData.id,
-    className: classData.name,
-  };
 
   return (
     <>
@@ -972,15 +1001,9 @@ const TeacherClassDetailPage: React.FC = () => {
         courseToEdit={courseToEditDetails}
       />
 
-      <HomeworkCreateModal
-        isOpen={showHomeworkCreateModal}
-        onClose={() => setShowHomeworkCreateModal(false)}
-        onSuccess={() => {
-          setShowHomeworkCreateModal(false);
-          void refetchHomework();
-        }}
-        preselectedTarget={homeworkTarget}
-        skipTargetSelection
+      <HomeworkAssignmentFlow
+        intent={homeworkFlowIntent}
+        onFinish={handleHomeworkFlowFinish}
       />
 
       <style>{`

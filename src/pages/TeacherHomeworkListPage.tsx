@@ -17,14 +17,16 @@ import { useTargetGrid } from '../hooks/useTargetGrid';
 import {
     BulkDeleteConfirmModal,
     BulkExtendModal,
+    HomeworkAssignmentFlow,
     HomeworkBulkActionBar,
     HomeworkCard,
-    HomeworkCreateModal,
     HomeworkEditModal,
     TargetGrid,
     CompactStatsBar,
     HomeworkListModal,
     StudentGrid,
+    type HomeworkAssignmentIntent,
+    type HomeworkAssignmentResult,
 } from '../components/homework';
 import {
     TargetPinIcon,
@@ -152,6 +154,28 @@ export function TeacherHomeworkListPage() {
         pageSize: 25,
         searchQuery,
     });
+
+    const createHomeworkIntent = useMemo<HomeworkAssignmentIntent | null>(
+        () =>
+            showCreateModal
+                ? {
+                      kind: 'browse',
+                      initialFilter: createModalFilter,
+                  }
+                : null,
+        [createModalFilter, showCreateModal],
+    );
+
+    const handleCreateHomeworkFinish = useCallback(
+        (result: HomeworkAssignmentResult) => {
+            setShowCreateModal(false);
+            setCreateModalFilter('all');
+            if (result.status === 'committed') {
+                void refetch();
+            }
+        },
+        [refetch],
+    );
 
     const legacyHomework = useMemo(
         () => homework.filter((currentHomework) => !isBookHomeworkCompatibilityProjection(currentHomework)),
@@ -1022,15 +1046,10 @@ export function TeacherHomeworkListPage() {
                 )}
             </div>
 
-            {/* Homework Create Modal */}
-            <HomeworkCreateModal
-                isOpen={showCreateModal}
-                onClose={() => {
-                    setShowCreateModal(false);
-                    setCreateModalFilter('all');
-                }}
-                onSuccess={refetch}
-                preselectedMaterialFilter={createModalFilter}
+            {/* Homework Assignment Flow */}
+            <HomeworkAssignmentFlow
+                intent={createHomeworkIntent}
+                onFinish={handleCreateHomeworkFinish}
             />
 
             {/* Homework Edit Modal */}
