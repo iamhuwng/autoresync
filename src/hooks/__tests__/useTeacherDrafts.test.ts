@@ -6,6 +6,8 @@ const mockListTeacherThcsDraftPage = vi.fn();
 const mockDeleteThcsDraft = vi.fn();
 const mockListTeacherWritingDraftPage = vi.fn();
 const mockDeleteWritingDraft = vi.fn();
+const mockListTeacherListeningDrafts = vi.fn();
+const mockDiscardTeacherListeningDraft = vi.fn();
 
 vi.mock('../../services/thcsDraftService', () => ({
   listTeacherThcsDraftPage: (...args: any[]) => mockListTeacherThcsDraftPage(...args),
@@ -15,6 +17,11 @@ vi.mock('../../services/thcsDraftService', () => ({
 vi.mock('../../services/writingTestService', () => ({
   listTeacherWritingDraftPage: (...args: any[]) => mockListTeacherWritingDraftPage(...args),
   deleteWritingDraft: (...args: any[]) => mockDeleteWritingDraft(...args),
+}));
+
+vi.mock('../../services/listeningDraftService', () => ({
+  listTeacherListeningDrafts: (...args: any[]) => mockListTeacherListeningDrafts(...args),
+  discardTeacherListeningDraft: (...args: any[]) => mockDiscardTeacherListeningDraft(...args),
 }));
 
 import { useTeacherDrafts } from '../thcs/useTeacherDrafts';
@@ -66,8 +73,10 @@ describe('useTeacherDrafts', () => {
     vi.clearAllMocks();
     mockListTeacherThcsDraftPage.mockResolvedValue({ success: true, data: mockThcsDrafts });
     mockListTeacherWritingDraftPage.mockResolvedValue({ success: true, data: mockWritingDrafts });
+    mockListTeacherListeningDrafts.mockResolvedValue({ success: true, data: [] });
     mockDeleteThcsDraft.mockResolvedValue({ success: true });
     mockDeleteWritingDraft.mockResolvedValue({ success: true });
+    mockDiscardTeacherListeningDraft.mockResolvedValue({ success: true });
   });
 
   it('shows only unpublished THCS and Writing drafts when enabled', async () => {
@@ -101,7 +110,7 @@ describe('useTeacherDrafts', () => {
     expect(result.current.drafts).toEqual([]);
   });
 
-  it('sets an error when both draft sources fail', async () => {
+  it('sets an error when all draft sources fail', async () => {
     mockListTeacherThcsDraftPage.mockResolvedValue({
       success: false,
       error: 'THCS drafts failed',
@@ -109,6 +118,10 @@ describe('useTeacherDrafts', () => {
     mockListTeacherWritingDraftPage.mockResolvedValue({
       success: false,
       error: 'Writing drafts failed',
+    });
+    mockListTeacherListeningDrafts.mockResolvedValue({
+      success: false,
+      error: 'Listening drafts failed',
     });
 
     const { result } = renderHook(() =>
@@ -125,6 +138,8 @@ describe('useTeacherDrafts', () => {
 
   it('clears a failed page error after refresh succeeds', async () => {
     mockListTeacherThcsDraftPage.mockResolvedValueOnce({ success: false, error: 'THCS drafts failed' });
+    mockListTeacherWritingDraftPage.mockResolvedValueOnce({ success: false, error: 'Writing drafts failed' });
+    mockListTeacherListeningDrafts.mockResolvedValueOnce({ success: false, error: 'Listening drafts failed' });
     const { result } = renderHook(() => useTeacherDrafts({ userId: 'user-1', enabled: true }));
     await waitFor(() => expect(result.current.error).toBe('THCS drafts failed'));
 
@@ -176,7 +191,7 @@ describe('useTeacherDrafts', () => {
     expect(result.current.drafts).toHaveLength(2);
   });
 
-  it('keeps available drafts when one source fails', async () => {
+  it('keeps available drafts and exposes partialError when one source fails', async () => {
     mockListTeacherWritingDraftPage.mockResolvedValue({
       success: false,
       error: 'Writing drafts failed',
@@ -190,8 +205,54 @@ describe('useTeacherDrafts', () => {
       expect(result.current.loading).toBe(false);
     });
 
-    expect(result.current.error).toBe('Writing drafts failed');
-    expect(result.current.drafts).toEqual([]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.partialError).toBe('Writing drafts failed');
+    expect(result.current.drafts).toEqual([
+      expect.objectContaining({ id: 'draft-1', draftKind: 'thcs' }),
+    ]);
+  });
+
+  it('merges IELTS Listening drafts sorted by recency and routes deleteDraft to discardTeacherListeningDraft', async () => {
+    mockListTeacherListeningDrafts.mockResolvedValue({
+      success: true,
+      data: [{
+        id: 'draft-listening-1',
+        draftKind: 'listening',
+        testType: 'IELTS',
+        skill: 'Listening',
+        status: 'editing',
+        conflictToken: 5,
+        questionCount: 40,
+        answeredCount: 40,
+        sectionCount: 4,
+        audioReadyCount: 4,
+        externalAudioCount: 4,
+        isPublic: true,
+        displayMode: 'image',
+        metadata: { title: 'IELTS Cambridge 14: Test 1 - Listening', description: '', duration: 40 },
+        createdAt: new Date('2026-04-02T09:00:00Z'),
+        updatedAt: new Date('2026-04-02T10:00:00Z'),
+        cursorUpdatedAt: Timestamp.fromDate(new Date('2026-04-02T10:00:00Z')),
+      }],
+    });
+
+    const { result } = renderHook(() => useTeacherDrafts({ userId: 'user-1', enabled: true }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.drafts.map((row) => row.id)).toEqual([
+      'draft-listening-1',
+      'draft-2',
+      'draft-1',
+    ]);
+
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.deleteDraft({ id: 'draft-listening-1', draftKind: 'listening', conflictToken: 5 });
+    });
+
+    expect(ok).toBe(true);
+    expect(mockDiscardTeacherListeningDraft).toHaveBeenCalledWith('draft-listening-1', 5);
+    expect(result.current.drafts.map((row) => row.id)).toEqual(['draft-2', 'draft-1']);
   });
 
   it('loads bounded merged pages without skipping rows from either store', async () => {

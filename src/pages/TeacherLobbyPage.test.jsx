@@ -274,6 +274,7 @@ vi.mock('../hooks/thcs/useTeacherDrafts', () => ({
     drafts: mocks.drafts,
     loading: false,
     error: null,
+    partialError: mocks.draftsPartialError ?? null,
     deleteDraft: mocks.deleteDraft,
     refreshDrafts: mocks.refreshDrafts,
   }),
@@ -373,6 +374,8 @@ vi.mock('../components/modern/SearchFilterBar', () => ({
     onVisibilityScopeChange,
     visibilityLabel = 'Visibility',
     visibilityScopeOptions,
+    draftKindFilter = 'all',
+    onDraftKindFilterChange,
   }) => (
     <div data-testid="search-filter-bar">
       <label htmlFor="materials-search">Search</label>
@@ -381,6 +384,18 @@ vi.mock('../components/modern/SearchFilterBar', () => ({
         value={searchTerm}
         onChange={(event) => onSearchChange?.(event.target.value)}
       />
+      {onDraftKindFilterChange && (
+        <select
+          aria-label="Draft Type"
+          value={draftKindFilter}
+          onChange={(event) => onDraftKindFilterChange(event.target.value)}
+        >
+          <option value="all">All Drafts</option>
+          <option value="listening">IELTS Listening</option>
+          <option value="writing">IELTS Writing</option>
+          <option value="thcs">THCS-THPT</option>
+        </select>
+      )}
       {visibilityScope && (
         <div role="group" aria-label={visibilityLabel}>
           {(visibilityScopeOptions || [
@@ -3142,9 +3157,9 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     await user.click(await screen.findByRole('button', { name: 'Select Bulk Draft Delete' }));
     await user.click(screen.getByRole('button', { name: 'Delete selected' }));
 
-    expect(mocks.confirm).toHaveBeenCalledWith('Delete 1 selected drafts? This cannot be undone.');
+    expect(mocks.confirm).toHaveBeenCalledWith('Delete 1 selected draft? This cannot be undone.');
     await waitFor(() => {
-      expect(mocks.deleteDraft).toHaveBeenCalledWith('draft-bulk-delete');
+      expect(mocks.deleteDraft).toHaveBeenCalledWith(expect.objectContaining({ id: 'draft-bulk-delete' }));
     });
     expect(mocks.refreshDrafts).toHaveBeenCalled();
     expect(mocks.trackAction).toHaveBeenCalledWith(
@@ -3731,5 +3746,66 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
       'book_list_failed',
       expect.objectContaining({ scope: 'private', message: 'index unavailable' }),
     );
+  });
+
+  it('filters drafts by type, resumes IELTS Listening drafts via CREATE_TEST query, and discards them with accurate announcements', async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mocks.deleteDraft.mockResolvedValue(true);
+    mocks.drafts = [
+      {
+        id: 'draft-ed850cad2ea2b1654693ba73cd56cd28',
+        draftKind: 'listening',
+        conflictToken: 5,
+        metadata: { title: 'IELTS Cambridge 14: Test 1 - Listening' },
+        status: 'editing',
+        updatedAt: new Date('2026-12-02T17:55:37.632Z'),
+      },
+      {
+        id: 'thcs-draft-1',
+        draftKind: 'thcs',
+        metadata: { title: 'Grade 10 Midterm' },
+        status: 'editing',
+        updatedAt: new Date('2026-12-01T10:00:00.000Z'),
+      },
+    ];
+
+    render(<TeacherLobbyPage />);
+
+    await user.click(screen.getByRole('tab', { name: 'Drafts' }));
+    expect(screen.getByTestId('draft-card-draft-ed850cad2ea2b1654693ba73cd56cd28')).toBeInTheDocument();
+    expect(screen.getByTestId('draft-card-thcs-draft-1')).toBeInTheDocument();
+
+    // Filter to IELTS Listening only
+    await user.selectOptions(screen.getByLabelText('Draft Type'), 'listening');
+    expect(screen.getByTestId('draft-card-draft-ed850cad2ea2b1654693ba73cd56cd28')).toBeInTheDocument();
+    expect(screen.queryByTestId('draft-card-thcs-draft-1')).not.toBeInTheDocument();
+    expect(screen.getByText('Showing 1 of 2 loaded drafts')).toBeInTheDocument();
+
+    // Resume Listening draft navigates cleanly through centralized CREATE_TEST route + query
+    const listeningCard = screen.getByTestId('draft-card-draft-ed850cad2ea2b1654693ba73cd56cd28');
+    await user.click(within(listeningCard).getByRole('button', { name: 'Resume Editing' }));
+    expect(mocks.navigateTo).toHaveBeenCalledWith(
+      'CREATE_TEST',
+      {},
+      expect.objectContaining({
+        search: 'skill=Listening&draft=draft-ed850cad2ea2b1654693ba73cd56cd28',
+        reason: 'teacher_lobby_resume_listening_draft',
+      }),
+    );
+
+    // Discard Listening draft passes full draft object and uses discard confirmation + announcement
+    await user.click(within(listeningCard).getByRole('button', { name: 'Delete Draft' }));
+    expect(confirmSpy).toHaveBeenCalledWith('Discard Listening draft "IELTS Cambridge 14: Test 1 - Listening"?');
+    expect(mocks.deleteDraft).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'draft-ed850cad2ea2b1654693ba73cd56cd28',
+      draftKind: 'listening',
+      conflictToken: 5,
+    }));
+
+    // Clear filters restores both drafts
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByTestId('draft-card-thcs-draft-1')).toBeInTheDocument();
+    confirmSpy.mockRestore();
   });
 });

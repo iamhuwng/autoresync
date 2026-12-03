@@ -107,8 +107,16 @@ class NavigationService {
       return { success: false, blocked: true, reason: 'already_navigating' };
     }
 
-    const from = window.location.pathname;
-    const to = buildRoute(destination, params);
+    const normalizedSearch = options?.search
+      ? (options.search.startsWith('?') ? options.search : `?${options.search}`)
+      : '';
+    const from = normalizedSearch
+      ? `${window.location.pathname}${window.location.search}`
+      : window.location.pathname;
+    const basePath = buildRoute(destination, params);
+    const to = typeof basePath === 'string' && basePath.length > 0
+      ? `${basePath}${normalizedSearch}`
+      : basePath;
 
     if (typeof to !== 'string' || to.length === 0) {
       this.log('❌ Invalid destination route', { destination, params });
