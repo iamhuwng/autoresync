@@ -1061,64 +1061,6 @@ describe('ListeningTestBuilder', () => {
     });
   });
 
-  it('reuses the publish idempotencyKey when retrying after a 500 error and resets it after edits or terminal responses', async () => {
-    const user = userEvent.setup();
-    render(<ListeningTestBuilder />);
-    await goToReviewStep(user);
-    await user.click(screen.getByRole('button', { name: 'Save draft' }));
-    await screen.findByText('Draft saved.');
-
-    // First publish throws HTTP 500
-    mocks.publishDraft.mockRejectedValueOnce(new Error('Listening authoring mutation failed.'));
-    await user.click(screen.getByRole('button', { name: 'Publish' }));
-    expect((await screen.findAllByText('Listening authoring mutation failed.')).length).toBeGreaterThan(0);
-
-    // Immediate retry for the same draft + conflictToken + document must reuse exact idempotencyKey
-    mocks.publishDraft.mockResolvedValueOnce({
-      status: 'blocked',
-      draftId: 'draft-1',
-      conflictToken: 1,
-      blockers: [{ field: 'audioSections[0].externalAudio', severity: 'blocker', guidance: 'Recheck connection.' }],
-      warnings: [],
-    });
-    await user.click(screen.getByRole('button', { name: 'Publish' }));
-    expect(await screen.findByText('Publish blocked.')).toBeInTheDocument();
-
-    expect(mocks.publishDraft).toHaveBeenCalledTimes(2);
-    const firstKey = mocks.publishDraft.mock.calls[0][0].idempotencyKey;
-    const retryKey = mocks.publishDraft.mock.calls[1][0].idempotencyKey;
-    expect(retryKey).toBe(firstKey);
-
-    // After a structured blocked response, a subsequent retry mints a fresh key
-    mocks.publishDraft.mockRejectedValueOnce(new Error('Listening authoring mutation failed.'));
-    await user.click(screen.getByRole('button', { name: 'Publish' }));
-    expect((await screen.findAllByText('Listening authoring mutation failed.')).length).toBeGreaterThan(0);
-    const afterBlockedKey = mocks.publishDraft.mock.calls[2][0].idempotencyKey;
-    expect(afterBlockedKey).not.toBe(firstKey);
-
-    // Toggling visibility (and saving a new conflictToken) also invalidates the failed attempt key
-    await user.click(screen.getByRole('checkbox', { name: /Make Publicly Available/ }));
-    mocks.saveDraft.mockResolvedValueOnce({
-      status: 'saved',
-      draftId: 'draft-1',
-      conflictToken: 2,
-      warnings: [],
-      blockers: [],
-    });
-    mocks.publishDraft.mockResolvedValueOnce({
-      status: 'published',
-      draftId: 'draft-1',
-      versionId: 'version-1',
-      versionNumber: 1,
-      conflictToken: 3,
-      warnings: [],
-    });
-    await user.click(screen.getByRole('button', { name: 'Publish' }));
-    await waitFor(() => expect(mocks.publishDraft).toHaveBeenCalledTimes(4));
-    expect(mocks.publishDraft.mock.calls[3][0].idempotencyKey).not.toBe(afterBlockedKey);
-    expect(mocks.publishDraft.mock.calls[3][0].expectedConflictToken).toBe(2);
-  });
-
   it('keeps display mode buttons semantically valid and scoped to explicit transitions', () => {
     render(<ListeningTestBuilder />);
 

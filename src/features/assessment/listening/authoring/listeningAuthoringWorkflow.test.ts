@@ -338,4 +338,79 @@ describe('Listening authoring HTTPS workflow facade', () => {
       trigger: 'explicit',
     })).rejects.toThrow('Listening authoring writes are disabled.');
   });
+
+  it('reuses the publish idempotencyKey when retrying after a thrown 500 and clears it after resolved responses or saves', async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(500, { message: 'Listening authoring mutation failed.' }))
+      .mockResolvedValueOnce(jsonResponse(422, {
+        status: 'blocked',
+        draftId: 'draft-retry-1',
+        conflictToken: 2,
+        blockers: [{ field: 'audioSections[0]', severity: 'blocker', guidance: 'Check audio.' }],
+        warnings: [],
+      }))
+      .mockResolvedValueOnce(jsonResponse(500, { message: 'Listening authoring mutation failed.' }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        status: 'saved',
+        draftId: 'draft-retry-1',
+        conflictToken: 3,
+        warnings: [],
+        blockers: [],
+      }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        status: 'published',
+        draftId: 'draft-retry-1',
+        versionId: 'version-1',
+        versionNumber: 1,
+        conflictToken: 4,
+        warnings: [],
+      }));
+    const deps = {
+      endpoint: 'https://worker.example',
+      getIdToken: vi.fn().mockResolvedValue('firebase-token'),
+      fetchImpl,
+    };
+
+    // Attempt 1 throws 500 -> key is retained for (draft-retry-1, conflictToken 2).
+    await expect(createListeningAuthoringWorkflow(deps).publishDraft({
+      draftId: 'draft-retry-1',
+      expectedConflictToken: 2,
+      idempotencyKey: 'publish-key-attempt-1',
+    })).rejects.toThrow('Listening authoring mutation failed.');
+
+    // Attempt 2 from a fresh workflow instance with a new caller key replays the original key.
+    const blocked = await createListeningAuthoringWorkflow(deps).publishDraft({
+      draftId: 'draft-retry-1',
+      expectedConflictToken: 2,
+      idempotencyKey: 'publish-key-attempt-2',
+    });
+    expect(blocked.status).toBe('blocked');
+    expect((fetchImpl.mock.calls[0][1].headers as Record<string, string>)['Idempotency-Key']).toBe('publish-key-attempt-1');
+    expect((fetchImpl.mock.calls[1][1].headers as Record<string, string>)['Idempotency-Key']).toBe('publish-key-attempt-1');
+    expect(JSON.parse(fetchImpl.mock.calls[1][1].body as string).idempotencyKey).toBe('publish-key-attempt-1');
+
+    // Resolved blocked response cleared the key, so attempt 3 uses a fresh key.
+    await expect(createListeningAuthoringWorkflow(deps).publishDraft({
+      draftId: 'draft-retry-1',
+      expectedConflictToken: 2,
+      idempotencyKey: 'publish-key-attempt-3',
+    })).rejects.toThrow('Listening authoring mutation failed.');
+    expect((fetchImpl.mock.calls[2][1].headers as Record<string, string>)['Idempotency-Key']).toBe('publish-key-attempt-3');
+
+    // Saving the draft clears the pending key and advances the conflict token, so attempt 4 uses its new key.
+    await createListeningAuthoringWorkflow(deps).saveDraft({
+      draftId: 'draft-retry-1',
+      expectedConflictToken: 2,
+      idempotencyKey: 'save-key-retry-1',
+      document,
+      trigger: 'explicit',
+    });
+    const published = await createListeningAuthoringWorkflow(deps).publishDraft({
+      draftId: 'draft-retry-1',
+      expectedConflictToken: 3,
+      idempotencyKey: 'publish-key-attempt-4',
+    });
+    expect(published.status).toBe('published');
+    expect((fetchImpl.mock.calls[4][1].headers as Record<string, string>)['Idempotency-Key']).toBe('publish-key-attempt-4');
+  });
 });
