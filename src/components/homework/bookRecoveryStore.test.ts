@@ -279,4 +279,56 @@ describe('createBookRecoveryStore', () => {
     expect(result).toEqual({ status: 'committed', assignmentId: 'assign-recip-2' });
     expect(executeDifferentRecipients).toHaveBeenCalledWith(makeCommand('assign-recip-2'));
   });
+
+  it('allows explicit retry of a hung pending command with allowPendingRetry and ignores stale late settlements', async () => {
+    const store = createBookRecoveryStore();
+    const source = makeSource();
+    const draft = makeDraft();
+    const createIntent = vi.fn(() => makeCommand('assign-hung'));
+
+    let rejectHung!: (err: Error) => void;
+    const executeHung = vi.fn(
+      () =>
+        new Promise<any>((_resolve, reject) => {
+          rejectHung = reject;
+        }),
+    );
+
+    const firstPromise = store.runCommit({
+      ownerId: 'teacher-1',
+      source,
+      draft,
+      contextKey: 'ctx-hung',
+      createIntent,
+      executeCommand: executeHung,
+    });
+
+    expect(store.isInFlight()).toBe(true);
+    expect(store.getState()?.outcome).toBe('pending');
+
+    // Explicit retry after remount reuses the exact same idempotent command identity
+    const executeRetry = vi.fn().mockResolvedValue({ status: 'committed', assignmentId: 'assign-hung' });
+    const retryResult = await store.runCommit({
+      ownerId: 'teacher-1',
+      source,
+      draft,
+      contextKey: 'ctx-hung',
+      allowPendingRetry: true,
+      createIntent,
+      executeCommand: executeRetry,
+    });
+
+    expect(retryResult).toEqual({ status: 'committed', assignmentId: 'assign-hung' });
+    expect(createIntent).toHaveBeenCalledTimes(1);
+    expect(executeRetry).toHaveBeenCalledWith(makeCommand('assign-hung'));
+    expect(store.getState()).toBeNull();
+    expect(store.isInFlight()).toBe(false);
+
+    // Late rejection from the superseded first attempt must not clobber committed/cleared state
+    rejectHung(new Error('Stale timeout'));
+    const lateResult = await firstPromise;
+    expect(lateResult).toEqual({ status: 'already_in_flight' });
+    expect(store.getState()).toBeNull();
+    expect(store.isInFlight()).toBe(false);
+  });
 });

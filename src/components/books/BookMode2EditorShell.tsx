@@ -35,7 +35,11 @@ import { createActivityAuthoringRepository } from '../../services/book-activity/
 import { createActivityAuthoringService } from '../../services/book-activity/activityAuthoring.service';
 import { createActivityAuthoringTransport } from '../../services/book-activity/activityStorage.service';
 import type { BookEditorAccess } from './useBookEditorModeResolution';
-import { HomeworkCreateModal, type BookHomeworkRecoveryState } from '../homework/HomeworkCreateModal';
+import {
+  HomeworkAssignmentFlow,
+  type HomeworkAssignmentIntent,
+} from '../homework/HomeworkAssignmentFlow';
+import { createBookRecoveryStore } from '../homework/bookRecoveryStore';
 import './BookMode2EditorShell.css';
 
 export interface BookMode2EditorShellProps {
@@ -461,7 +465,7 @@ const BookMode2EditorShell = ({
     setPublicationLoadAttempt((attempt) => attempt + 1);
   };
   const [homeworkHandoffOpen, setHomeworkHandoffOpen] = useState(false);
-  const [bookHomeworkRecovery, setBookHomeworkRecovery] = useState<BookHomeworkRecoveryState | null>(null);
+  const bookRecoveryStore = useMemo(() => createBookRecoveryStore(), [book.bookId]);
   const publishedUnits = resolvedInitialPublication?.units ?? [];
   const [selectedPublishedUnitKey, setSelectedPublishedUnitKey] = useState<string | null>(null);
   useEffect(() => {
@@ -475,15 +479,22 @@ const BookMode2EditorShell = ({
   const updateCurrentPublication = useCallback((publication: BookAssemblyCurrentPublication) => {
     setLoadedAssemblyPublication({ bookId: book.bookId, status: 'loaded', publication });
   }, [book.bookId]);
-  const updateBookHomeworkRecovery = useCallback((next: BookHomeworkRecoveryState | null) => {
-    if (next
-      && (next.bookId !== book.bookId
-        || next.command.assignmentId !== next.assignmentId
-        || next.command.intent.bookId !== book.bookId)) {
-      return;
-    }
-    setBookHomeworkRecovery(next);
-  }, [book.bookId]);
+  const homeworkFlowIntent = useMemo<HomeworkAssignmentIntent | null>(
+    () =>
+      homeworkHandoffOpen && publishedUnit
+        ? {
+            kind: 'book-handoff',
+            bookId: book.bookId,
+            unitKey: publishedUnit.unitKey,
+            bookTitle: book.title,
+            bookRecoveryStore,
+          }
+        : null,
+    [book.bookId, book.title, bookRecoveryStore, homeworkHandoffOpen, publishedUnit],
+  );
+  const handleHomeworkFlowFinish = useCallback(() => {
+    setHomeworkHandoffOpen(false);
+  }, []);
 
   useEffect(() => {
     trackAction('openBook', { bookId: book.bookId, source });
@@ -569,14 +580,10 @@ const BookMode2EditorShell = ({
         onWorkflowSummaryChange={onWorkflowSummaryChange}
       />}
     </main>
-    {homeworkHandoffOpen && publishedUnit && <HomeworkCreateModal
-      isOpen={homeworkHandoffOpen}
-      onClose={() => setHomeworkHandoffOpen(false)}
-      onSuccess={() => setHomeworkHandoffOpen(false)}
-      bookHomeworkHandoff={{ bookId: book.bookId, unitKey: publishedUnit.unitKey, bookTitle: book.title }}
-      bookHomeworkRecovery={bookHomeworkRecovery}
-      onBookHomeworkRecoveryChange={updateBookHomeworkRecovery}
-    />}
+    <HomeworkAssignmentFlow
+      intent={homeworkFlowIntent}
+      onFinish={handleHomeworkFlowFinish}
+    />
   </>;
 };
 
