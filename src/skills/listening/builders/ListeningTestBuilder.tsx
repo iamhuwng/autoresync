@@ -395,6 +395,10 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
   const initialFingerprintRef = useRef<string | null>(null);
   const pendingNavigationRef = useRef<null | (() => void)>(null);
   const uploadAttemptIdsRef = useRef<Record<number, string>>({});
+  const pendingPublishAttemptRef = useRef<{
+    fingerprint: string;
+    idempotencyKey: string;
+  } | null>(null);
   const [savedSectionNumbers, setSavedSectionNumbers] = useState<number[]>(() =>
     savedDocument?.audioSections.map(({ number }) => number) ?? []);
   const createAuthoringWorkflow = () => createListeningAuthoringWorkflow({
@@ -1726,11 +1730,30 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
         checkedSections: readiness.checkedSections,
       });
 
+      const publishRequestFingerprint = JSON.stringify({
+        draftId: publishDraftId,
+        expectedConflictToken: publishConflictToken,
+        documentFingerprint: currentDraftFingerprint,
+      });
+      const publishIdempotencyKey =
+        pendingPublishAttemptRef.current?.fingerprint === publishRequestFingerprint
+          ? pendingPublishAttemptRef.current.idempotencyKey
+          : createListeningActionIdempotencyKey('publish');
+      pendingPublishAttemptRef.current = {
+        fingerprint: publishRequestFingerprint,
+        idempotencyKey: publishIdempotencyKey,
+      };
+
       const result = await createAuthoringWorkflow().publishDraft({
         draftId: publishDraftId,
         expectedConflictToken: publishConflictToken,
-        idempotencyKey: createListeningActionIdempotencyKey('publish'),
+        idempotencyKey: publishIdempotencyKey,
       });
+      // Any resolved server response (published, blocked, conflict, etc.) clears the pending key.
+      // Thrown transport/error rejections leave it keyed to this exact draft/token/document
+      // fingerprint so retrying the same publish replays safely, while any edit/save changes
+      // the fingerprint and allocates a fresh key.
+      pendingPublishAttemptRef.current = null;
 
       if (result.status === 'published') {
         const savedAt = Date.now();

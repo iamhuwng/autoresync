@@ -26,7 +26,7 @@ export interface B2AudioFile extends B2Selection {
   readonly lastModifiedAt?: number;
 }
 
-interface AuthorizedB2 {
+export interface B2AuthorizedConnection {
   readonly scope: B2Scope;
   readonly apiUrl: string;
   readonly s3Url: string;
@@ -165,6 +165,15 @@ export class BackblazeAudioSource {
     return { files, nextCursor: result.nextFileName };
   }
 
+  async authorizeConnection(key: B2Key, scope: B2Scope): Promise<B2AuthorizedConnection> {
+    return this.authorizeScope(key, scope);
+  }
+
+  async inspectWithAuth(auth: B2AuthorizedConnection, selection: B2Selection): Promise<B2AudioFile> {
+    this.assertSelection(auth.scope, selection);
+    return this.inspectAuthorized(auth, selection);
+  }
+
   async inspect(key: B2Key, scope: B2Scope, selection: B2Selection): Promise<B2AudioFile> {
     this.assertSelection(scope, selection);
     return this.inspectAuthorized(await this.authorizeScope(key, scope), selection);
@@ -189,14 +198,19 @@ export class BackblazeAudioSource {
     return signed.url;
   }
 
-  async playback(key: B2Key, scope: B2Scope, selection: B2Selection, now: () => number, ttlSeconds = PLAYBACK_TTL_SECONDS) {
-    this.assertSelection(scope, selection);
-    const auth = await this.authorizeScope(key, scope);
+  async probePlaybackWithAuth(
+    auth: B2AuthorizedConnection,
+    key: B2Key,
+    selection: B2Selection,
+    now: () => number,
+    ttlSeconds = PLAYBACK_TTL_SECONDS,
+  ) {
+    this.assertSelection(auth.scope, selection);
     const file = await this.inspectAuthorized(auth, selection);
     const issuedAt = Math.floor(now() / 1000) * 1000;
     const datetime = new Date(issuedAt).toISOString().replace(/[:-]|\.\d{3}/gu, '');
     const objectPath = file.objectKey.split('/').map(encodeURIComponent).join('/');
-    const url = new URL(`/${scope.bucketName}/${objectPath}`, auth.s3Url);
+    const url = new URL(`/${auth.scope.bucketName}/${objectPath}`, auth.s3Url);
     url.searchParams.set('versionId', file.providerVersionId);
     url.searchParams.set('X-Amz-Expires', String(ttlSeconds));
     const signer = new AwsClient({
@@ -215,12 +229,18 @@ export class BackblazeAudioSource {
     return { file, url: signed.url, expiresAt: issuedAt + ttlSeconds * 1000 };
   }
 
+  async playback(key: B2Key, scope: B2Scope, selection: B2Selection, now: () => number, ttlSeconds = PLAYBACK_TTL_SECONDS) {
+    this.assertSelection(scope, selection);
+    const auth = await this.authorizeScope(key, scope);
+    return this.probePlaybackWithAuth(auth, key, selection, now, ttlSeconds);
+  }
+
   private assertSelection(scope: B2Scope, selection: B2Selection): void {
     if (!providerId(selection.providerVersionId)) fail('invalid_request');
     if (!inScope(selection.objectKey, scope.prefix)) fail('wrong_prefix');
   }
 
-  private async inspectAuthorized(auth: AuthorizedB2, selection: B2Selection): Promise<B2AudioFile> {
+  private async inspectAuthorized(auth: B2AuthorizedConnection, selection: B2Selection): Promise<B2AudioFile> {
     const result = await this.native(auth, 'b2_get_file_info', {
       fileId: selection.providerVersionId,
     }, 'object');
@@ -231,14 +251,14 @@ export class BackblazeAudioSource {
     return file;
   }
 
-  private async authorizeScope(key: B2Key, scope: B2Scope): Promise<AuthorizedB2> {
+  private async authorizeScope(key: B2Key, scope: B2Scope): Promise<B2AuthorizedConnection> {
     const auth = await this.authorize(key, scope.bucketName, scope.prefix);
     if (!sameB2Scope(auth.scope, scope)) fail('wrong_bucket');
     await this.assertPrivateBucket(auth);
     return auth;
   }
 
-  private async assertPrivateBucket(auth: AuthorizedB2): Promise<void> {
+  private async assertPrivateBucket(auth: B2AuthorizedConnection): Promise<void> {
     const { accountId, bucketId, bucketName } = auth.scope;
     const response = await this.request(`${auth.apiUrl}/b2api/v4/b2_list_buckets`, {
       method: 'POST',
@@ -252,7 +272,7 @@ export class BackblazeAudioSource {
     if (bucket.bucketType !== 'allPrivate') fail('private_bucket_required');
   }
 
-  private async authorize(key: B2Key, bucketName: string, prefix: string): Promise<AuthorizedB2> {
+  private async authorize(key: B2Key, bucketName: string, prefix: string): Promise<B2AuthorizedConnection> {
     if (!providerId(key.applicationKeyId) || !KEY_SECRET.test(key.applicationKey)
       || !BUCKET_NAME.test(bucketName) || !validPrefix(prefix)) fail('invalid_request');
     const response = await this.request(AUTHORIZE_URL, {
@@ -285,7 +305,7 @@ export class BackblazeAudioSource {
     return { scope: { accountId, bucketId: bucket.id, bucketName, prefix }, apiUrl: api.origin, s3Url: s3.origin, region, token };
   }
 
-  private async native(auth: AuthorizedB2, operation: string, params: Record<string, string>, target: RequestTarget) {
+  private async native(auth: B2AuthorizedConnection, operation: string, params: Record<string, string>, target: RequestTarget) {
     const url = new URL(`/b2api/v4/${operation}`, auth.apiUrl);
     url.search = new URLSearchParams(params).toString();
     const response = await this.request(url, { headers: { Authorization: auth.token } });

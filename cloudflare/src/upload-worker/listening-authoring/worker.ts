@@ -7,7 +7,13 @@ import {
 import { createAudioCredentialStore } from '../external-audio/credential-store.ts';
 import { BackblazeAudioSource } from '../external-audio/b2-source.ts';
 import { createExternalAudioConnections } from '../external-audio/connections.ts';
-import { externalAudioDraftsEnabled, externalAudioPrivateHomeworkEnabled, externalAudioPublicListeningEnabled, readDraftAudioAsset, type DraftAudioEnv } from '../external-audio/draft-assets.ts';
+import {
+  externalAudioDraftsEnabled,
+  externalAudioPrivateHomeworkEnabled,
+  externalAudioPublicListeningEnabled,
+  readDraftAudioAssets,
+  type DraftAudioEnv,
+} from '../external-audio/draft-assets.ts';
 import { ExternalAudioError } from '../external-audio/protocol.ts';
 import {
   mutateListeningAuthoringLifecycleCore,
@@ -21,7 +27,9 @@ import {
 } from '../../../../functions/src/listening-authoring/repository.shared.ts';
 import {
   FirebaseRestListeningAuthoringRepository,
+  verifiedDraftAudioKey,
   type RepositoryEnv,
+  type VerifiedDraftAudioMetadata,
 } from './repository.ts';
 import { ListeningAssetCommitError } from '../../../../src/features/assessment/listening/storage/listeningAssetCommit.ts';
 // @ts-ignore JavaScript module has no declaration file.
@@ -242,9 +250,14 @@ export const createListeningAuthoringWorkerHandlers = (options: {
     env: AuthoringEnv;
     uid: string;
   }) => {
+    let audioStore: ReturnType<typeof createAudioCredentialStore> | undefined;
+    const getAudioStore = () => (audioStore ??= createAudioCredentialStore(input.env));
+    const verifiedDraftAssets = new Map<string, VerifiedDraftAudioMetadata>();
     const repository = options.repository ?? new FirebaseRestListeningAuthoringRepository({
       env: input.env,
       now: options.now,
+      getExternalAudioStore: getAudioStore,
+      verifiedDraftAssets,
     });
     const readValue = 'readValue' in repository && typeof repository.readValue === 'function'
       ? (path: string) => (repository as FirebaseRestListeningAuthoringRepository).readValue(path)
@@ -269,17 +282,31 @@ export const createListeningAuthoringWorkerHandlers = (options: {
     const verifyDraftAudio: SaveListeningDraftCoreInput['verifyDraftAudio'] = externalAudioDraftsEnabled(input.env, input.request)
       ? async (draftId, sections) => {
           try {
-            const store = createAudioCredentialStore(input.env);
-            const service = createExternalAudioConnections({ store, source: new BackblazeAudioSource(), now: options.now ?? Date.now });
-            for (const section of sections) {
-              if (!section.externalAudio) continue;
-              if (sections.filter(({ number }) => number === section.number).length !== 1) {
+            const externalSections = sections.flatMap((section) =>
+              section.externalAudio ? [{ sectionNumber: section.number, assetId: section.externalAudio.assetId }] : []);
+            if (!externalSections.length) return;
+            for (const { sectionNumber } of externalSections) {
+              if (sections.filter(({ number }) => number === sectionNumber).length !== 1) {
                 throw new Error('duplicate_section');
               }
-              const asset = await readDraftAudioAsset(store, auth.uid, {
-                testType: 'ielts-listening', draftId, sectionId: String(section.number),
-              }, section.externalAudio.assetId);
-              await service.verifyPinnedAsset(asset);
+            }
+            const store = getAudioStore();
+            const readResults = await readDraftAudioAssets(
+              store,
+              auth.uid,
+              externalSections.map(({ sectionNumber, assetId }) => ({
+                target: { testType: 'ielts-listening' as const, draftId, sectionId: String(sectionNumber) },
+                assetId,
+              })),
+            );
+            const assets = readResults.map((entry) => {
+              if (!entry.ok) throw entry.error;
+              return entry.asset;
+            });
+            const service = createExternalAudioConnections({ store, source: new BackblazeAudioSource(), now: options.now ?? Date.now });
+            const verified = await service.verifyPinnedAssets(auth.uid, assets, { probePlayback: false });
+            for (const entry of verified) {
+              if (!entry.ok) throw entry.error;
             }
             await assertWritesAllowed(readValue, input.request, input.env);
           } catch (error) {
@@ -299,22 +326,68 @@ export const createListeningAuthoringWorkerHandlers = (options: {
         const assets = draft.document.audioSections.flatMap((section, index) =>
           section.externalAudio ? [{ index, sectionNumber: section.number, assetId: section.externalAudio.assetId }] : []);
         if (!assets.length) return undefined;
-        const store = createAudioCredentialStore(input.env);
+        const store = getAudioStore();
         const service = createExternalAudioConnections({ store, source: new BackblazeAudioSource(), now: options.now ?? Date.now });
-        const blockers: PublishBlocker[] = [];
-        for (const { index, sectionNumber, assetId } of assets) {
-          try {
-            const asset = await readDraftAudioAsset(store, auth.uid, {
-              testType: 'ielts-listening', draftId: draft.draftId, sectionId: String(sectionNumber),
-            }, assetId);
-            await service.signPlayback(asset);
-          } catch (error) {
-            const guidance = error instanceof ExternalAudioError && ['object_missing', 'object_changed'].includes(error.code)
-              ? 'Restore the selected recording version in Backblaze or choose a replacement in this section.'
-              : 'Recheck the external audio connection in your profile, or choose a replacement recording in this section.';
-            blockers.push({ field: `audioSections[${index}].externalAudio`, severity: 'blocker', guidance });
+        const guidanceFor = (error: unknown) =>
+          error instanceof ExternalAudioError && ['object_missing', 'object_changed'].includes(error.code)
+            ? 'Restore the selected recording version in Backblaze or choose a replacement in this section.'
+            : 'Recheck the external audio connection in your profile, or choose a replacement recording in this section.';
+        const readResults = await readDraftAudioAssets(
+          store,
+          auth.uid,
+          assets.map(({ sectionNumber, assetId }) => ({
+            target: { testType: 'ielts-listening' as const, draftId: draft.draftId, sectionId: String(sectionNumber) },
+            assetId,
+          })),
+        );
+        const loaded: {
+          readonly index: number;
+          readonly sectionNumber: number;
+          readonly assetId: string;
+          readonly asset: Extract<typeof readResults[number], { ok: true }>['asset'];
+        }[] = [];
+        const blockerByIndex = new Map<number, PublishBlocker>();
+        for (let i = 0; i < assets.length; i++) {
+          const item = assets[i]!;
+          const readResult = readResults[i]!;
+          if (!readResult.ok) {
+            blockerByIndex.set(item.index, {
+              field: `audioSections[${item.index}].externalAudio`,
+              severity: 'blocker',
+              guidance: guidanceFor(readResult.error),
+            });
+          } else {
+            loaded.push({ ...item, asset: readResult.asset });
           }
         }
+        if (loaded.length > 0) {
+          const verified = await service.verifyPinnedAssets(
+            auth.uid,
+            loaded.map(({ asset }) => asset),
+            { probePlayback: true },
+          );
+          for (let i = 0; i < loaded.length; i++) {
+            const item = loaded[i]!;
+            const check = verified[i]!;
+            if (!check.ok) {
+              blockerByIndex.set(item.index, {
+                field: `audioSections[${item.index}].externalAudio`,
+                severity: 'blocker',
+                guidance: guidanceFor(check.error),
+              });
+            } else {
+              verifiedDraftAssets.set(
+                verifiedDraftAudioKey(auth.uid, draft.draftId, item.sectionNumber, item.assetId),
+                { contentType: item.asset.contentType, sizeBytes: item.asset.sizeBytes },
+              );
+            }
+          }
+        }
+        const blockers = assets.flatMap(({ index }) => {
+          const blocker = blockerByIndex.get(index);
+          return blocker ? [blocker] : [];
+        });
+        if (blockers.length > 0) verifiedDraftAssets.clear();
         await assertWritesAllowed(readValue, input.request, input.env);
         return { assetIds: assets.map(({ assetId }) => assetId), blockers,
           ...(draft.document.isPublic ? { allowPublic: true as const } : {}) };
