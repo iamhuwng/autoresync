@@ -158,19 +158,80 @@ interface ActivityResolution {
   readonly error: string | null;
 }
 
+const placementUnitKey = (
+  placement: BookRuntimeProjection['activities'][number],
+): string => {
+  if ('nodeKey' in placement && typeof placement.nodeKey === 'string' && placement.nodeKey.trim()) {
+    return placement.nodeKey.trim();
+  }
+  if ('unitKey' in placement && typeof placement.unitKey === 'string' && placement.unitKey.trim()) {
+    return placement.unitKey.trim();
+  }
+  return '';
+};
+
+const scopedNodeGroupKey = (unitKey: string, pageGroupKey: string): string => (
+  `${unitKey.length}:${unitKey}:${pageGroupKey}`
+);
+
+const scopedRuntimePageGroupKey = (
+  placement: BookRuntimeProjection['activities'][number],
+  pageGroupKey: string,
+  hasCrossUnitCollision: boolean,
+): string => {
+  const unitKey = placementUnitKey(placement);
+  return hasCrossUnitCollision && unitKey ? `act:${scopedNodeGroupKey(unitKey, pageGroupKey)}` : pageGroupKey;
+};
+
+const placementNavigationPageGroupKeys = (
+  placement: BookRuntimeProjection['activities'][number],
+): readonly string[] => (
+  placement.sourceContext.pageGroupKeys.length > 0
+    ? placement.sourceContext.pageGroupKeys
+    : (placement.navigationPageGroupKeys ?? [])
+);
+
+const detectCrossUnitPageGroupCollision = (
+  deliveryProjection: BookRuntimeProjection,
+): boolean => {
+  const ownerUnitByGroupKey = new Map<string, string>();
+  for (const placement of deliveryProjection.activities) {
+    const unitKey = placementUnitKey(placement);
+    if (!unitKey) continue;
+    for (const key of placementNavigationPageGroupKeys(placement)) {
+      const prevUnit = ownerUnitByGroupKey.get(key);
+      if (prevUnit !== undefined && prevUnit !== unitKey) return true;
+      ownerUnitByGroupKey.set(key, unitKey);
+    }
+  }
+  return false;
+};
+
+const placementScopedPages = (
+  placement: BookRuntimeProjection['activities'][number],
+  request: BookRuntimeDeliveryDocumentRequest | BookRuntimeStudentDocumentRequest | null,
+): number[] => {
+  const scopes = (placement.sourceContext.sourcePageScopes ?? []).length > 0
+    ? placement.sourceContext.sourcePageScopes
+    : (placement.navigationPageScopes ?? []);
+  return scopes
+    .filter((scope) => !request || !('sourceKey' in request) || scope.sourceKey === request.sourceKey)
+    .flatMap((scope) => scope.pages)
+    .filter((page) => Number.isSafeInteger(page) && page >= 1);
+};
+
 const deriveFullPdfPageGroups = (
   deliveryProjection: BookRuntimeProjection,
   request: BookRuntimeDeliveryDocumentRequest | BookRuntimeStudentDocumentRequest | null,
+  hasCrossUnitCollision: boolean,
 ): readonly BookRuntimePageGroupContext[] => {
   if (deliveryProjection.sourceSet.strategy !== 'full_pdf' || !request || !('sourceKey' in request)) return [];
   const byKey = new Map<string, Set<number>>();
   for (const placement of deliveryProjection.activities) {
-    const pages = (placement.sourceContext.sourcePageScopes ?? [])
-      .filter((scope) => scope.sourceKey === request.sourceKey)
-      .flatMap((scope) => scope.pages)
-      .filter((page) => Number.isSafeInteger(page) && page >= 1);
+    const pages = placementScopedPages(placement, request);
     if (pages.length === 0) continue;
-    for (const pageGroupKey of placement.sourceContext.pageGroupKeys) {
+    for (const rawKey of placementNavigationPageGroupKeys(placement)) {
+      const pageGroupKey = scopedRuntimePageGroupKey(placement, rawKey, hasCrossUnitCollision);
       let set = byKey.get(pageGroupKey);
       if (!set) {
         set = new Set<number>();
@@ -180,6 +241,79 @@ const deriveFullPdfPageGroups = (
     }
   }
   return [...byKey.entries()].map(([pageGroupKey, pages]) => ({
+    pageGroupKey,
+    combinedPhysicalPages: [...pages].sort((left, right) => left - right),
+  }));
+};
+
+const isolateCollidingDeclaredPageGroups = (
+  deliveryProjection: BookRuntimeProjection,
+  declaredPageGroups: readonly BookRuntimePageGroupContext[],
+  request: BookRuntimeDeliveryDocumentRequest | BookRuntimeStudentDocumentRequest | null,
+): readonly BookRuntimePageGroupContext[] | null => {
+  const byScopedKey = new Map<string, Set<number>>();
+  const collidingRawKeys = new Set<string>();
+  const ownerUnitByRawKey = new Map<string, string>();
+  for (const placement of deliveryProjection.activities) {
+    const unitKey = placementUnitKey(placement);
+    if (!unitKey) continue;
+    for (const rawKey of placementNavigationPageGroupKeys(placement)) {
+      const prevUnit = ownerUnitByRawKey.get(rawKey);
+      if (prevUnit !== undefined && prevUnit !== unitKey) collidingRawKeys.add(rawKey);
+      ownerUnitByRawKey.set(rawKey, unitKey);
+    }
+  }
+  const declaredByNodeAndRawKey = new Map<string, readonly number[]>();
+  const declaredByRawKey = new Map<string, BookRuntimePageGroupContext>();
+  for (const group of declaredPageGroups) {
+    if (typeof group.nodeKey === 'string' && group.nodeKey.trim().length > 0) {
+      const tupleKey = scopedNodeGroupKey(group.nodeKey.trim(), group.pageGroupKey);
+      if (!declaredByNodeAndRawKey.has(tupleKey)) {
+        declaredByNodeAndRawKey.set(
+          tupleKey,
+          group.combinedPhysicalPages.filter((page) => Number.isSafeInteger(page) && page >= 1),
+        );
+      }
+      continue;
+    }
+    if (!declaredByRawKey.has(group.pageGroupKey)) declaredByRawKey.set(group.pageGroupKey, group);
+  }
+  for (const placement of deliveryProjection.activities) {
+    const unitKey = placementUnitKey(placement);
+    const scopedPages = placementScopedPages(placement, request);
+    for (const rawKey of placementNavigationPageGroupKeys(placement)) {
+      const pageGroupKey = scopedRuntimePageGroupKey(placement, rawKey, true);
+      const exactNodePages = unitKey
+        ? [...(declaredByNodeAndRawKey.get(scopedNodeGroupKey(unitKey, rawKey)) ?? [])]
+        : [];
+      const declaredPages = [...(declaredByRawKey.get(rawKey)?.combinedPhysicalPages ?? [])];
+      const pages = exactNodePages.length > 0
+        ? exactNodePages
+        : collidingRawKeys.has(rawKey)
+          ? scopedPages
+          : (declaredPages.length > 0 ? declaredPages : scopedPages);
+      if (pages.length === 0) {
+        if (collidingRawKeys.has(rawKey)) return null;
+        continue;
+      }
+      let set = byScopedKey.get(pageGroupKey);
+      if (!set) {
+        set = new Set<number>();
+        byScopedKey.set(pageGroupKey, set);
+      }
+      pages.forEach((page) => set!.add(page));
+    }
+  }
+  const placementRawKeys = new Set(
+    deliveryProjection.activities.flatMap((placement) => placementNavigationPageGroupKeys(placement)),
+  );
+  for (const group of declaredPageGroups) {
+    if (group.nodeKey !== undefined || placementRawKeys.has(group.pageGroupKey) || byScopedKey.has(group.pageGroupKey)) continue;
+    const pages = group.combinedPhysicalPages.filter((page) => Number.isSafeInteger(page) && page >= 1);
+    if (pages.length === 0) continue;
+    byScopedKey.set(group.pageGroupKey, new Set(pages));
+  }
+  return [...byScopedKey.entries()].map(([pageGroupKey, pages]) => ({
     pageGroupKey,
     combinedPhysicalPages: [...pages].sort((left, right) => left - right),
   }));
@@ -200,9 +334,22 @@ const resolveActivities = (
         && source.sourceVersionId === candidateRequest.sourceVersionId)
     ? candidateRequest : null;
   const declaredPageGroups = Array.isArray(deliveryProjection.pageGroups) ? deliveryProjection.pageGroups : [];
-  const pageGroups = declaredPageGroups.length > 0
-    ? declaredPageGroups
-    : deriveFullPdfPageGroups(deliveryProjection, request);
+  const hasCrossUnitCollision = detectCrossUnitPageGroupCollision(deliveryProjection)
+    || declaredPageGroups.some((group) => typeof group.nodeKey === 'string' && group.nodeKey.trim().length > 0);
+  const isolatedPageGroups = declaredPageGroups.length > 0
+    ? (hasCrossUnitCollision
+      ? isolateCollidingDeclaredPageGroups(deliveryProjection, declaredPageGroups, request)
+      : declaredPageGroups)
+    : deriveFullPdfPageGroups(deliveryProjection, request, hasCrossUnitCollision);
+  if (isolatedPageGroups === null) {
+    return {
+      activities: [],
+      pageGroups: [],
+      request,
+      error: 'Book page groups collide across units and cannot be isolated.',
+    };
+  }
+  const pageGroups = isolatedPageGroups;
   if (!request || pageGroups.length === 0) return { activities: [], pageGroups, request, error: 'Book document context is unavailable or stale.' };
   const byId = new Map<string, BookRuntimeShellActivity[]>();
   for (const activity of activities) {
@@ -234,9 +381,11 @@ const resolveActivities = (
         && (content.activityVersion === undefined || content.activityVersion === placement.activityVersion);
     });
     if (!activity) return null;
-    const declaredPageGroupKeys = placement.sourceContext.pageGroupKeys.filter((pageGroupKey) => (
-      pageGroups.some((pageGroup) => pageGroup.pageGroupKey === pageGroupKey)
-    ));
+    const declaredPageGroupKeys = placementNavigationPageGroupKeys(placement)
+      .map((pageGroupKey) => scopedRuntimePageGroupKey(placement, pageGroupKey, hasCrossUnitCollision))
+      .filter((pageGroupKey) => (
+        pageGroups.some((pageGroup) => pageGroup.pageGroupKey === pageGroupKey)
+      ));
     const pageGroupKeys = declaredPageGroupKeys.length > 0
       ? declaredPageGroupKeys
       : placement.contextMode === 'none'
@@ -328,10 +477,21 @@ const BookRuntimeShellReady = ({ deliveryProjection, display, activities, pageGr
   validationByInteractionId = {}, onResponseChange, responseMode, initialNavigation, onFlushBeforeNavigate,
   onNavigationStateChange, onNavigationError, onAction, personalTimer, integrityCapture, persistence,
   renderActivity, activitySummaries = {}, onReturn }: BookRuntimeShellReadyProps) => {
+  const fullPdfPhysicalPageCount = deliveryProjection.sourceSet.strategy === 'full_pdf'
+    && 'physicalPageCount' in request
+    && typeof request.physicalPageCount === 'number'
+    && Number.isSafeInteger(request.physicalPageCount)
+    && request.physicalPageCount >= 1
+    ? request.physicalPageCount
+    : undefined;
   const navigationActivities = useMemo(() => activities.map((activity) => ({ runtimeKey: activity.runtimeKey!, activityId: activity.activityId, pageGroupKeys: activity.pageGroupKeys! })), [activities]);
-  const navigation = useBookRuntimeNavigation({ activities: navigationActivities, pageGroups, initialState: initialNavigation,
+  const navigation = useBookRuntimeNavigation({ activities: navigationActivities, pageGroups, totalPhysicalPages: fullPdfPhysicalPageCount, initialState: initialNavigation,
     onFlushBeforeNavigate, onNavigate: onNavigationStateChange, onNavigationError });
-  const allowedPages = useMemo(() => [...new Set(pageGroups.flatMap((group) => group.combinedPhysicalPages))].sort((a, b) => a - b), [pageGroups]);
+  const allowedPages = useMemo(() => (
+    fullPdfPhysicalPageCount !== undefined
+      ? Array.from({ length: fullPdfPhysicalPageCount }, (_, index) => index + 1)
+      : [...new Set(pageGroups.flatMap((group) => group.combinedPhysicalPages))].sort((a, b) => a - b)
+  ), [fullPdfPhysicalPageCount, pageGroups]);
   const documentKey = JSON.stringify([deliveryProjection.context.contextId, request]);
   const [successfulPage, setSuccessfulPage] = useState<{ key: string; page: number } | null>(null);
   const displayedPage = viewer.reportsPageReady ? successfulPage?.key === documentKey ? successfulPage.page : null : navigation.state.combinedPhysicalPage;

@@ -1956,9 +1956,11 @@ export const autoSubmitFromRTDB = withRestoreGuard(
         ]);
         const writingData = writingSnap.val() || {};
         const sessionData = sessionSnap.exists() ? sessionSnap.val() : {};
-        const existingResultId = typeof writingData.resultId === 'string' ? writingData.resultId : null;
+        const existingResultId = typeof writingData.resultId === 'string' && writingData.resultId.trim()
+            ? writingData.resultId
+            : null;
 
-        if (writingData.submitted === true && existingResultId) {
+        if (writingData.submitted === true && writingData.reopened !== true && existingResultId) {
             const existingResultSnap = await get(ref(database, `test_results/${existingResultId}`));
             if (existingResultSnap.exists()) {
                 console.log('ℹ️ Writing submission already materialized:', existingResultId);
@@ -1966,19 +1968,54 @@ export const autoSubmitFromRTDB = withRestoreGuard(
             }
         }
 
-        // Generate resultId using Firebase push ID
-        const resultId = existingResultId || push(ref(database, 'test_results')).key;
+        // Atomically claim a single canonical resultId in RTDB so concurrent student + teacher
+        // auto-submits converge on the exact same submission ID instead of creating duplicates.
+        const candidateResultId = existingResultId || push(ref(database, 'test_results')).key;
+        if (!candidateResultId) {
+            throw new Error('Failed to generate writing submission resultId');
+        }
+
+        let resultId = existingResultId;
         if (!resultId) {
-            console.error('❌ Failed to generate resultId');
-            return;
+            const claimResult = await runTransaction(
+                ref(database, `game_sessions/${sessionCode}/students/${studentUid}/writing/resultId`),
+                (current) => (typeof current === 'string' && current.trim() ? current : candidateResultId),
+                { applyLocally: false },
+            );
+            const claimedValue = claimResult?.snapshot?.val?.();
+            resultId = typeof claimedValue === 'string' && claimedValue.trim()
+                ? claimedValue
+                : candidateResultId;
+
+            if (resultId !== candidateResultId) {
+                const [latestWritingSnap, existingClaimedResultSnap] = await Promise.all([
+                    get(writingRef),
+                    get(ref(database, `test_results/${resultId}`)),
+                ]);
+                const latestWriting = latestWritingSnap?.val?.() || {};
+                if (
+                    latestWriting.submitted === true
+                    && latestWriting.reopened !== true
+                    && existingClaimedResultSnap.exists()
+                ) {
+                    console.log('ℹ️ Writing submission already materialized by concurrent caller:', resultId);
+                    return;
+                }
+            }
         }
 
         const submittedAt = typeof writingData.submittedAt === 'number'
             ? writingData.submittedAt
             : Date.now();
 
+        const formatTasks = (testData.tasks || []).filter((task) => {
+            if (testData.metadata.format === 'task1-only') return task.taskNumber === 1;
+            if (testData.metadata.format === 'task2-only') return task.taskNumber === 2;
+            return true;
+        });
+
         // Build submission tasks from test data + RTDB essay data
-        const submissionTasks = testData.tasks.map(task => {
+        const submissionTasks = formatTasks.map(task => {
             const rtdbTask = writingData[`task${task.taskNumber}`] || {};
             const essayText = rtdbTask.text || '';
             const wordCount = essayText.trim()
@@ -1993,9 +2030,20 @@ export const autoSubmitFromRTDB = withRestoreGuard(
                 wordMinimum: task.wordMinimum,
                 essayText,
                 wordCount,
-                activeTimeSeconds: rtdbTask.activeTimeSeconds || 0,
+                activeTimeSeconds: Number(rtdbTask.activeTimeSeconds) || 0,
             };
         });
+
+        const computedElapsedSeconds = typeof writingData.totalElapsedTime === 'number'
+            && Number.isFinite(writingData.totalElapsedTime)
+            && writingData.totalElapsedTime > 0
+            ? Math.round(writingData.totalElapsedTime)
+            : typeof sessionData?.startTime === 'number' && Number.isFinite(sessionData.startTime)
+                ? Math.max(
+                    0,
+                    Math.round((submittedAt - sessionData.startTime - (Number(sessionData?.pausedDuration) || 0)) / 1000),
+                )
+                : 0;
 
         // Create Firestore submission
         const submission: WritingSubmission = {
@@ -2026,7 +2074,7 @@ export const autoSubmitFromRTDB = withRestoreGuard(
             },
             tasks: submissionTasks,
             submittedAt,
-            totalElapsedTimeSeconds: writingData.totalElapsedTime || 0,
+            totalElapsedTimeSeconds: computedElapsedSeconds,
             pasteAttemptCount: writingData.pasteAttemptCount || 0,
             markingStatus: 'pending-review',
             annotations: [],
@@ -2037,8 +2085,7 @@ export const autoSubmitFromRTDB = withRestoreGuard(
         await setDoc(doc(db, SUBMISSIONS_COLLECTION, resultId), sanitized);
         const materializeResult = await materializeSubmissionResult(submission);
         if (!materializeResult.success) {
-            console.error('❌ Failed to materialize writing auto-submit result:', materializeResult.error);
-            return;
+            throw new Error(materializeResult.error || 'Failed to materialize writing auto-submit result');
         }
 
         const playerExists = Boolean(sessionData?.players?.[studentUid]);
@@ -2082,6 +2129,7 @@ export const autoSubmitFromRTDB = withRestoreGuard(
         }
     } catch (error) {
         console.error('❌ Failed to auto-submit writing:', error);
+        throw error;
     }
 });
 
