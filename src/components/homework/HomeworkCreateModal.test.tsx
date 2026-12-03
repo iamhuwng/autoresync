@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import '@testing-library/jest-dom';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HomeworkCreateModal, type BookHomeworkRecoveryState } from './HomeworkCreateModal';
+import { HomeworkCreateModal } from './HomeworkCreateModal';
 import { createBookRecoveryStore } from './bookRecoveryStore';
 import { HomeworkModalShell } from './HomeworkModalShell';
 import { createHomework } from '../../services/homeworkManager';
@@ -965,15 +965,14 @@ describe('HomeworkCreateModal', () => {
         const onSuccess = vi.fn();
         const ParentConditionalMount = () => {
             const [isOpen, setIsOpen] = useState(true);
-            const [recovery, setRecovery] = useState<BookHomeworkRecoveryState | null>(null);
+            const [store] = useState(() => createBookRecoveryStore());
             return <>
                 {isOpen && <HomeworkCreateModal
                     isOpen={isOpen}
                     onClose={() => setIsOpen(false)}
                     onSuccess={onSuccess}
                     preselectedBookHomework={bookPreviewWorkerSource}
-                    bookHomeworkRecovery={recovery}
-                    onBookHomeworkRecoveryChange={setRecovery}
+                    bookRecoveryStore={store}
                 />}
                 <button type="button" onClick={() => setIsOpen(false)}>Force unmount Book Homework</button>
                 <button type="button" onClick={() => setIsOpen(true)}>Reopen Book Homework</button>

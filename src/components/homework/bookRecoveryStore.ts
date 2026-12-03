@@ -29,6 +29,7 @@ export interface BookRecoveryCommitParams {
   readonly draft: BookHomeworkPreviewDraft;
   readonly contextKey: string;
   readonly retryReady?: boolean;
+  readonly allowPendingRetry?: boolean;
   readonly createIntent?: typeof createBookHomeworkAssignmentIntent;
   readonly executeCommand?: typeof createBookHomeworkAssignmentViaWorker;
 }
@@ -120,6 +121,7 @@ export function createBookRecoveryStore(
 ): BookRecoveryStore {
   let currentState: BookHomeworkRecoveryState | null = initialState;
   let inFlight = false;
+  let activeAttemptId = 0;
   const listeners = new Set<() => void>();
 
   const emit = (): void => {
@@ -159,10 +161,11 @@ export function createBookRecoveryStore(
       draft,
       contextKey,
       retryReady = false,
+      allowPendingRetry = false,
       createIntent = createBookHomeworkAssignmentIntent,
       executeCommand = createBookHomeworkAssignmentViaWorker,
     }): Promise<BookRecoveryCommitResult> => {
-      if (inFlight) {
+      if (inFlight && !allowPendingRetry) {
         return { status: 'already_in_flight' };
       }
 
@@ -208,6 +211,7 @@ export function createBookRecoveryStore(
         };
       }
 
+      const attemptId = ++activeAttemptId;
       inFlight = true;
       let recovery: BookHomeworkRecoveryState | null = null;
       try {
@@ -226,6 +230,9 @@ export function createBookRecoveryStore(
         setState(recovery);
 
         const result = await executeCommand(command);
+        if (attemptId !== activeAttemptId) {
+          return { status: 'already_in_flight' };
+        }
         if (result.status === 'committed_projection_pending') {
           const pendingRecovery: BookHomeworkRecoveryState = {
             ...recovery,
@@ -247,6 +254,9 @@ export function createBookRecoveryStore(
           assignmentId: recovery.assignmentId,
         };
       } catch (err) {
+        if (attemptId !== activeAttemptId) {
+          return { status: 'already_in_flight' };
+        }
         const error =
           err instanceof Error && err.message
             ? err
@@ -262,7 +272,9 @@ export function createBookRecoveryStore(
         }
         return { status: 'failed', error, recovery: currentState };
       } finally {
-        inFlight = false;
+        if (attemptId === activeAttemptId) {
+          inFlight = false;
+        }
       }
     },
   };
