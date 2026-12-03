@@ -1,0 +1,292 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createCanonical40QuestionListeningV2Document } from '../../../src/services/listening-v2/fixtures/listeningV2CanonicalFixtures.ts';
+import {
+  createDefaultListeningV2SubmitRepository,
+  createListeningV2SubmitWorkerHandlers,
+  type ListeningV2SubmitRepository,
+} from './listening-v2-submit.ts';
+
+function stripOptionalParens(value: string): string {
+  return value.replace(/[()]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function buildPerfectAnswersFromDoc(
+  doc: ReturnType<typeof createCanonical40QuestionListeningV2Document>,
+): Record<string, string | string[]> {
+  const answers: Record<string, string | string[]> = {};
+  for (const [id, interaction] of Object.entries(doc.interactions)) {
+    const rule = interaction.scoringRule;
+    if (rule.acceptedAnswerGroups && rule.acceptedAnswerGroups.length > 0) {
+      answers[id] = rule.acceptedAnswerGroups.map((group) => stripOptionalParens(group[0]!));
+    } else if (rule.acceptedAnswers && rule.acceptedAnswers.length > 0) {
+      const group = doc.taskGroups[interaction.taskGroupId];
+      if (group?.taskType === 'multiple-select') {
+        answers[id] = [...rule.acceptedAnswers];
+      } else {
+        answers[id] = stripOptionalParens(rule.acceptedAnswers[0]!);
+      }
+    }
+  }
+  return answers;
+}
+
+function createFakeRepo(seed: Record<string, unknown> = {}) {
+  const data = new Map<string, unknown>(Object.entries(seed));
+  const completeHomework = vi.fn().mockResolvedValue(undefined);
+
+  const repository: ListeningV2SubmitRepository = {
+    async read(path: string) {
+      return data.has(path) ? structuredClone(data.get(path)) : null;
+    },
+    async readWithEtag(path: string) {
+      return {
+        data: data.has(path) ? structuredClone(data.get(path)) : null,
+        etag: data.has(path) ? 'etag-1' : 'null_etag',
+      };
+    },
+    async createIfUnchanged(path: string, value: unknown) {
+      if (data.has(path)) return false;
+      data.set(path, structuredClone(value));
+      return true;
+    },
+    async update(updates: Record<string, unknown>) {
+      for (const [k, v] of Object.entries(updates)) {
+        data.set(k, structuredClone(v));
+      }
+    },
+    completeHomework,
+  };
+
+  return { data, repository, completeHomework };
+}
+
+function jsonRequest(body: Record<string, unknown>): Request {
+  return new Request('https://worker.example.com/api/listening-v2/submit', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer test-token',
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+describe('listening-v2-submit Cloudflare Worker handler', () => {
+  const doc = createCanonical40QuestionListeningV2Document();
+  const perfectAnswers = buildPerfectAnswersFromDoc(doc);
+
+  it('fails closed with 400 when mode === "live" is sent', async () => {
+    const { repository } = createFakeRepo({
+      'users/student-1': { role: 'student', displayName: 'Alice' },
+    });
+    const handlers = createListeningV2SubmitWorkerHandlers({ repository });
+
+    const res = await handlers.submit({
+      request: jsonRequest({
+        mode: 'live',
+        testId: 'test-1',
+        versionId: 'v1',
+        operationId: 'op-live',
+        answers: {},
+      }),
+      env: {},
+      uid: 'student-1',
+      now: () => 1_700_000_000_000,
+    });
+
+    expect(res.init.status).toBe(400);
+    expect(res.body).toEqual({ ok: false, error: 'listening_v2_live_not_supported' });
+  });
+
+  it('grades 40/40 (Band 9.0) in self_study mode, sanitizes integrity keys, and is idempotent by operationId', async () => {
+    const { repository, data } = createFakeRepo({
+      'users/student-1': { role: 'student', displayName: 'Alice' },
+      'listening_v2/versions/test-1_v1': {
+        versionId: 'test-1_v1',
+        versionNumber: 1,
+        testId: 'test-1',
+        ownerId: 'teacher-1',
+        publishedAt: 1_699_000_000_000,
+        document: doc,
+      },
+      'listening_v2/material_metadata/test-1': {
+        engine: 'listening-v2',
+        testId: 'test-1',
+        ownerId: 'teacher-1',
+        visibility: 'public',
+        state: 'published',
+        latestVersionId: 'test-1_v1',
+      },
+    });
+    const handlers = createListeningV2SubmitWorkerHandlers({ repository });
+
+    const reqPayload = {
+      mode: 'self_study',
+      testId: 'test-1',
+      versionId: 'test-1_v1',
+      operationId: 'op-solo-1',
+      answers: perfectAnswers,
+      timeElapsed: 1450,
+      integrity: { 'bad.key/with$chars': 2, nested: { 'a#b[0]': true } },
+    };
+
+    const res1 = await handlers.submit({
+      request: jsonRequest(reqPayload),
+      env: {},
+      uid: 'student-1',
+      now: () => 1_700_000_000_000,
+    });
+
+    expect(res1.init.status).toBe(200);
+    expect(res1.body.ok).toBe(true);
+    expect(res1.body.totalScore).toBe(40);
+    expect(res1.body.maxScore).toBe(40);
+    expect(res1.body.percentage).toBe(100);
+    expect(res1.body.bandScore).toBe(9.0);
+    expect((res1.body.reviewPayload as any).parts).toHaveLength(4);
+
+    // Persisted canonical result has deliveryEngine='listening-v2' & sanitized integrity keys
+    const stored = data.get(`test_results/${res1.body.resultId}`) as Record<string, any>;
+    expect(stored.deliveryEngine).toBe('listening-v2');
+    expect(stored.ieltsData.passageResults).toHaveLength(4);
+    expect(stored.listeningIntegrity).toEqual({
+      bad_key_with_chars: 2,
+      nested: { a_b_0_: true },
+    });
+
+    // Second call with same operationId returns identical resultId idempotently
+    const res2 = await handlers.submit({
+      request: jsonRequest(reqPayload),
+      env: {},
+      uid: 'student-1',
+      now: () => 1_700_000_005_000,
+    });
+    expect(res2.body.resultId).toBe(res1.body.resultId);
+  });
+
+  it('instantiates createDefaultListeningV2SubmitRepository with mocked fetch and commits real Firestore homework completion', async () => {
+    const fetchCalls: Array<{ url: string; method: string; body?: string }> = [];
+    const mockFetch: typeof fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+      const bodyStr = typeof init?.body === 'string' ? init.body : undefined;
+      fetchCalls.push({ url, method, body: bodyStr });
+
+      if (url.includes('/documents/homework_submissions/sub-1')) {
+        return new Response(
+          JSON.stringify({
+            updateTime: '2026-12-03T00:00:00Z',
+            fields: {
+              studentId: { stringValue: 'student-1' },
+              homeworkId: { stringValue: 'hw-1' },
+              teacherId: { stringValue: 'teacher-1' },
+              listeningVersionId: { stringValue: 'test-1_v1' },
+              status: { stringValue: 'in_progress' },
+              attemptNumber: { integerValue: '2' },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/documents/homework_assignments/hw-1')) {
+        return new Response(
+          JSON.stringify({
+            updateTime: '2026-12-03T00:00:00Z',
+            fields: {
+              createdBy: { stringValue: 'teacher-1' },
+              materialId: { stringValue: 'test-1' },
+              stats: {
+                mapValue: {
+                  fields: {
+                    totalAssigned: { integerValue: '10' },
+                    submitted: { integerValue: '3' },
+                    lateSubmissions: { integerValue: '0' },
+                  },
+                },
+              },
+              scheduling: {
+                mapValue: {
+                  fields: {
+                    dueDate: { integerValue: String(1_800_000_000_000) },
+                  },
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes(':commit')) {
+        return new Response(JSON.stringify({ writeResults: [{}, {}] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('.json')) {
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', ETag: 'null_etag' },
+        });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const env = {
+      FIREBASE_PROJECT_ID: 'demo-project',
+      FIREBASE_DB_URL: 'https://demo-project.firebaseio.com',
+      FIREBASE_ADMIN_ACCESS_TOKEN: 'mock-admin-token',
+    } as any;
+
+    const repo = createDefaultListeningV2SubmitRepository(
+      env,
+      mockFetch,
+      async () => 'mock-admin-token',
+    );
+
+    // Exercise real FirebaseRtdbRestClient methods (readWithEtag + createIfUnchanged + update)
+    const etagRes = await repo.readWithEtag('test_results/r1');
+    expect(etagRes.etag).toBe('null_etag');
+    const created = await repo.createIfUnchanged('test_results/r1', { ok: true }, 'null_etag');
+    expect(created).toBe(true);
+    await repo.update({
+      'test_results_by_student/student-1/r1': { resultId: 'r1' },
+      'teacher_result_keys/teacher-1/r1': true,
+    });
+
+    // Exercise real Firestore REST completeHomework commit
+    await repo.completeHomework({
+      request: {
+        mode: 'homework',
+        testId: 'test-1',
+        versionId: 'test-1_v1',
+        operationId: 'op-hw-1',
+        homeworkId: 'hw-1',
+        submissionId: 'sub-1',
+      },
+      result: {
+        resultId: 'r1',
+        studentId: 'student-1',
+        teacherId: 'teacher-1',
+        totalScore: 36,
+        maxScore: 40,
+        percentage: 90,
+        bandScore: 8.0,
+        submittedAt: 1_700_000_000_000,
+        timeElapsed: 1200,
+      },
+      homework: {},
+    });
+
+    const commitCall = fetchCalls.find((c) => c.url.includes(':commit'));
+    expect(commitCall).toBeDefined();
+    expect(commitCall!.method).toBe('POST');
+    const commitBody = JSON.parse(commitCall!.body!);
+    expect(commitBody.writes).toHaveLength(2);
+    expect(commitBody.writes[0].update.fields.status.stringValue).toBe('submitted');
+    expect(commitBody.writes[0].update.fields.totalScore.integerValue).toBe('36');
+    expect(commitBody.writes[1].update.fields.stats.mapValue.fields.submitted.integerValue).toBe('4');
+    expect(
+      commitBody.writes[1].update.fields.stats.mapValue.fields.completionRate.integerValue,
+    ).toBe('40');
+  });
+});

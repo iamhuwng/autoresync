@@ -26,6 +26,7 @@ import { createListeningAuthoringWorkerHandlers } from './src/upload-worker/list
 import { createListeningUploadSessionHandlers } from './src/upload-worker/listening-upload-session.ts';
 import { createListeningDeliveryWorkerHandlers, readListeningDatabaseValue } from './src/upload-worker/listening-delivery.ts';
 import { createListeningSubmitWorkerHandlers } from './src/upload-worker/listening-submit.ts';
+import { createListeningV2SubmitWorkerHandlers } from './src/upload-worker/listening-v2-submit.ts';
 import { createBookRouter } from './src/upload-worker/book-router.ts';
 import { createProductionBookAssemblyRouteOptions } from './src/upload-worker/book-assembly/production-composition.ts';
 import { createStudentAuthWorkerHandlers } from './src/upload-worker/student-auth/worker.ts';
@@ -132,6 +133,7 @@ export function createUploadWorker({
   listeningUploadSessionHandlers = createListeningUploadSessionHandlers(),
   listeningDeliveryHandlers = createListeningDeliveryWorkerHandlers(),
   listeningSubmitHandlers = createListeningSubmitWorkerHandlers(),
+  listeningV2SubmitHandlers = createListeningV2SubmitWorkerHandlers(),
   bookRouter,
   bookRouteHandlers,
   studentAuthHandlers,
@@ -378,6 +380,9 @@ export function createUploadWorker({
         }
         if (request.method === 'POST' && url.pathname === '/listening-delivery/submit') {
           return respond(await listeningSubmitHandlers.submit({ request, env, uid, now }));
+        }
+        if (request.method === 'POST' && url.pathname === '/api/listening-v2/submit') {
+          return respond(await listeningV2SubmitHandlers.submit({ request, env, uid, now }));
         }
         if (request.method === 'POST' && url.pathname === '/listening-delivery/homework-start') {
           return respond(await listeningSubmitHandlers.homeworkStart({ request, env, uid, now }));

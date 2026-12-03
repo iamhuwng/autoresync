@@ -1,4 +1,10 @@
 export { ListeningV2RuntimeShell } from './ListeningV2RuntimeShell';
+export { ListeningV2PracticeHost } from './ListeningV2PracticeHost';
+export type {
+  ListeningV2PracticeHostContext,
+  ListeningV2PracticeHostProps,
+  ListeningV2PracticeHostSettings,
+} from './ListeningV2PracticeHost';
 export { ListeningV2AudioBar, isInsperaStrictAudioPolicy } from './ListeningV2AudioBar';
 export type {
   ListeningV2AudioPolicy,

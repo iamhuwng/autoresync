@@ -138,6 +138,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
       'bookRuntimeTimerReset',
       'bookRuntimeTimerShown',
       'bookRuntimeTimerHidden',
+      'submitListeningV2',
     ],
     description: 'Student test-taking and practice sessions',
   },

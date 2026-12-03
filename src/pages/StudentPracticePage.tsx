@@ -86,6 +86,7 @@ import { buildReadingV2RuntimeDraftKey } from '../services/reading-v2/readingV2R
 // Lazy import for Writing practice (code-split)
 const WritingPracticeView = lazy(() => import('../components/writing-practice/WritingPracticeView'));
 const ListeningPracticeView = lazy(() => import('../components/practice/ListeningPracticeView'));
+const ListeningV2PracticeHost = lazy(() => import('../components/listening-v2/runtime/ListeningV2PracticeHost'));
 const MATERIAL_UNAVAILABLE_MESSAGE = 'Material no longer available';
 
 // ── Location State Shape ───────────────────────────────────────────────────────
@@ -530,6 +531,8 @@ const StudentPracticePageContent: React.FC = () => {
     const [readingPassageHomeworkKind, setReadingPassageHomeworkKind] = useState<'reading-passage' | 'reading-passage-set' | null>(null);
     const [readingV2Answers, setReadingV2Answers] = useState<Readonly<Record<string, ReadingV2AnswerValue>>>({});
     const [readingV2AntiCheatConfig, setReadingV2AntiCheatConfig] = useState<AntiCheatConfig | null>(null);
+    const [homeworkAntiCheatConfigState, setHomeworkAntiCheatConfigState] = useState<AntiCheatConfig | null>(null);
+    const [lisv2PinnedVersionId, setLisv2PinnedVersionId] = useState<string | null>(null);
     const [readingV2IntegrityAutoSubmitToken, setReadingV2IntegrityAutoSubmitToken] = useState<string | null>(null);
     const [readingV2StartedAt] = useState(() => (
         typeof locationState.startedAt === 'number' ? locationState.startedAt : Date.now()
@@ -554,6 +557,8 @@ const StudentPracticePageContent: React.FC = () => {
             setReadingV2Projection(null);
             setReadingPassageHomeworkKind(null);
             setReadingV2AntiCheatConfig(null);
+            setHomeworkAntiCheatConfigState(null);
+            setLisv2PinnedVersionId(null);
             setReadingV2IntegrityAutoSubmitToken(null);
 
             try {
@@ -565,6 +570,7 @@ const StudentPracticePageContent: React.FC = () => {
                     ? (homeworkForLaunch as { antiCheatConfig?: AntiCheatConfig | null }).antiCheatConfig ?? null
                     : null;
                 setReadingV2AntiCheatConfig(homeworkAntiCheatConfig);
+                setHomeworkAntiCheatConfigState(homeworkAntiCheatConfig);
                 const readingPassageHomeworkProjection = homeworkForLaunch
                     ? await resolveReadingPassageHomeworkProjection({
                         homework: homeworkForLaunch,
@@ -626,14 +632,38 @@ const StudentPracticePageContent: React.FC = () => {
                 const launchTestPath = studentSafeTestPayloadPath || (usesStudentSafeHomeworkProjection
                     ? `student_safe_tests/${materialId}`
                     : `tests/${materialId}`);
-                const pinnedListening = normalizedHomeworkKind === 'ielts_listening'
+                let lisv2BridgeData: Record<string, unknown> | null = null;
+                if (normalizedHomeworkKind === 'ielts_listening') {
+                    const bridgeSnap = await get(ref(database, `tests/${materialId}`));
+                    if (bridgeSnap.exists() && (bridgeSnap.val() as Record<string, unknown>)?.engine === 'listening-v2') {
+                        lisv2BridgeData = bridgeSnap.val() as Record<string, unknown>;
+                    } else {
+                        const metaSnap = await get(ref(database, `listening_v2/material_metadata/${materialId}`));
+                        if (metaSnap.exists() && (metaSnap.val() as Record<string, unknown>)?.engine === 'listening-v2') {
+                            const metaVal = metaSnap.val() as Record<string, unknown>;
+                            lisv2BridgeData = {
+                                ...metaVal,
+                                skill: 'Listening',
+                                testType: 'IELTS',
+                                listeningV2VersionId: metaVal.latestVersionId,
+                            };
+                        }
+                    }
+                }
+                const pinnedListening = normalizedHomeworkKind === 'ielts_listening' && !lisv2BridgeData
                     ? await readListeningHomeworkDocument({
                         testId: materialId,
                         homeworkId: locationState.homeworkId || '', submissionId: locationState.submissionId || '',
                     })
                     : null;
-                const launchTestSnap = pinnedListening ? null : await get(ref(database, launchTestPath));
-                const launchTestData = pinnedListening ?? (launchTestSnap?.exists() ? launchTestSnap.val() : null);
+                if (lisv2BridgeData) {
+                    const pinnedVer =
+                        (typeof homeworkForLaunch?.contentRef?.version === 'string' && homeworkForLaunch.contentRef.version)
+                        || (typeof lisv2BridgeData.listeningV2VersionId === 'string' ? lisv2BridgeData.listeningV2VersionId : null);
+                    setLisv2PinnedVersionId(pinnedVer);
+                }
+                const launchTestSnap = (pinnedListening || lisv2BridgeData) ? null : await get(ref(database, launchTestPath));
+                const launchTestData = lisv2BridgeData ?? pinnedListening ?? (launchTestSnap?.exists() ? launchTestSnap.val() : null);
                 if (launchTestData?.skill === 'Listening') setListeningTestData(launchTestData);
 
                 if (usesStudentSafeHomeworkProjection && !launchTestData) {
@@ -1225,6 +1255,78 @@ const StudentPracticePageContent: React.FC = () => {
                         submissionId: locationState.submissionId,
                     }}
                     homeworkContext={locationState.isHomework ? writingHomeworkContext : undefined}
+                />
+            </Suspense>
+        );
+    }
+
+    // Listening V2 branch: engine === 'listening-v2' → ListeningV2PracticeHost (preserves Image-Mode below)
+    const listeningRecord = listeningTestData as unknown as Record<string, unknown> | null;
+    const resolvedLisv2VersionId =
+        lisv2PinnedVersionId ||
+        (typeof listeningRecord?.listeningV2VersionId === 'string'
+            ? listeningRecord.listeningV2VersionId
+            : null);
+    if (
+        testType === 'IELTS' &&
+        testSkill === 'Listening' &&
+        listeningRecord?.engine === 'listening-v2' &&
+        resolvedLisv2VersionId
+    ) {
+        if (!user?.uid) {
+            return (
+                <div
+                    role="alert"
+                    style={{
+                        maxWidth: '32rem',
+                        margin: '4rem auto',
+                        padding: '1.5rem',
+                        border: '1px solid #fecaca',
+                        borderRadius: '0.5rem',
+                        background: '#fef2f2',
+                        color: '#991b1b',
+                    }}
+                >
+                    <h2 style={{ marginTop: 0 }}>Sign In Required</h2>
+                    <p style={{ marginBottom: 0 }}>
+                        Please sign in to take this Listening test.
+                    </p>
+                </div>
+            );
+        }
+        const lisv2Mode = locationState.isHomework
+            ? 'homework'
+            : locationState.courseId
+                ? 'course_material'
+                : 'self_study';
+        return (
+            <Suspense fallback={
+                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', background: '#f8fafc' }}>
+                    <div style={{ textAlign: 'center', fontSize: '1rem', color: '#64748b' }}>
+                        Loading Listening V2 test...
+                    </div>
+                </div>
+            }>
+                <ListeningV2PracticeHost
+                    testId={materialId}
+                    versionId={resolvedLisv2VersionId}
+                    studentId={user.uid}
+                    candidateLabel={user.displayName || user.email || undefined}
+                    practiceContext={{
+                        mode: lisv2Mode,
+                        homeworkId: locationState.homeworkId,
+                        submissionId: locationState.submissionId,
+                        courseId: locationState.courseId,
+                        moduleId: locationState.moduleId,
+                    }}
+                    resolvedSettings={{
+                        allowReplay: resolvedSettings.listening.allowReplay,
+                        allowSpeedControl: resolvedSettings.listening.allowSpeedControl,
+                        allowSkipSection: resolvedSettings.listening.allowSkipSection,
+                        allowPauseAudio: resolvedSettings.listening.allowPauseAudio,
+                        antiCheat: homeworkAntiCheatConfigState,
+                    }}
+                    audioReplaced={typeof listeningRecord.audioReplacedAt === 'number'}
                 />
             </Suspense>
         );

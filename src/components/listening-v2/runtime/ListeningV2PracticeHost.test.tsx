@@ -1,0 +1,165 @@
+import React from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createCanonical40QuestionListeningV2Document } from '../../../services/listening-v2/fixtures/listeningV2CanonicalFixtures';
+import { buildListeningV2StudentProjection } from '../../../services/listening-v2/listeningV2Projection.service';
+import { ListeningV2PracticeHost } from './ListeningV2PracticeHost';
+
+const mockNavigateTo = vi.fn();
+const mockTrackAction = vi.fn();
+const mockToastSuccess = vi.fn();
+const mockToastError = vi.fn();
+const mockSubmitAttempt = vi.fn();
+const mockGetProjection = vi.fn();
+
+vi.mock('../../../hooks/useNavigation', () => ({
+  useNavigation: () => ({ navigateTo: mockNavigateTo }),
+}));
+
+vi.mock('../../../hooks/useFeatureTracking', () => ({
+  useFeatureTracking: () => ({ trackAction: mockTrackAction }),
+}));
+
+vi.mock('../../modern', () => ({
+  toast: {
+    success: (...args: unknown[]) => mockToastSuccess(...args),
+    error: (...args: unknown[]) => mockToastError(...args),
+  },
+}));
+
+vi.mock('../../../services/listening-v2/listeningV2Repository.service', () => ({
+  getListeningV2StudentProjection: (...args: unknown[]) => mockGetProjection(...args),
+}));
+
+vi.mock('../../../services/listening-v2/listeningV2SubmitClient', () => ({
+  submitListeningV2Attempt: (...args: unknown[]) => mockSubmitAttempt(...args),
+}));
+
+describe('ListeningV2PracticeHost', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('wires Homework Inspera-strict audio policy, anti-select class, trusted submit, toast announcement, and navigation', async () => {
+    const doc = createCanonical40QuestionListeningV2Document();
+    const projection = buildListeningV2StudentProjection(doc, {
+      testId: 'test-hw-1',
+      versionId: 'v1',
+    });
+    mockGetProjection.mockResolvedValueOnce(projection);
+    mockSubmitAttempt.mockResolvedValueOnce({
+      ok: true,
+      resultId: 'lisv2_result_abc',
+      totalScore: 35,
+      maxScore: 40,
+      percentage: 88,
+      bandScore: 8.0,
+      correct: 35,
+      incorrect: 5,
+      totalQuestions: 40,
+      reviewPayload: {
+        version: 1,
+        testTitle: doc.title,
+        totalScore: 35,
+        maxScore: 40,
+        percentage: 88,
+        bandScore: 8.0,
+        parts: [],
+      },
+    });
+
+    render(
+      <ListeningV2PracticeHost
+        testId="test-hw-1"
+        versionId="v1"
+        studentId="student-1"
+        candidateLabel="Alice"
+        skipSoundCheck
+        practiceContext={{
+          mode: 'homework',
+          homeworkId: 'hw-1',
+          submissionId: 'sub-1',
+        }}
+        resolvedSettings={{
+          allowReplay: false,
+          allowSpeedControl: false,
+          allowSkipSection: false,
+          allowPauseAudio: false,
+          antiCheat: {
+            enabled: true,
+            detectTabSwitch: true,
+            detectCopyPaste: true,
+            detectRightClick: true,
+            detectKeyboardShortcuts: true,
+            enforceFullscreen: false,
+            warningThreshold: 3,
+            autoSubmitThreshold: 5,
+          } as any,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('lisv2-runtime-shell')).toBeInTheDocument();
+    });
+
+    // Strict audio policy + anti-select pass-through
+    expect(screen.getByTestId('lisv2-audio-bar')).toHaveAttribute('data-inspera-strict', 'true');
+    expect(screen.getByTestId('lisv2-runtime-shell')).toHaveClass('anti-select');
+
+    // Submit flow
+    fireEvent.change(screen.getByLabelText('Question 1'), { target: { value: 'Harrison' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Finish test' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm submit' }));
+    });
+
+    await waitFor(() => {
+      expect(mockSubmitAttempt).toHaveBeenCalledTimes(1);
+    });
+
+    expect(mockSubmitAttempt.mock.calls[0]![0]).toMatchObject({
+      mode: 'homework',
+      testId: 'test-hw-1',
+      versionId: 'v1',
+      homeworkId: 'hw-1',
+      submissionId: 'sub-1',
+      answers: expect.objectContaining({ i1: 'Harrison' }),
+    });
+    expect(mockTrackAction).toHaveBeenCalledWith(
+      'submitListeningV2',
+      expect.objectContaining({ testId: 'test-hw-1', mode: 'homework' }),
+    );
+    expect(mockToastSuccess).toHaveBeenCalledWith('Listening test submitted.');
+    expect(mockNavigateTo).toHaveBeenCalledWith('RESULT_DETAIL', {
+      resultId: 'lisv2_result_abc',
+    });
+  });
+
+  it('enables open audio controls in Solo mode when resolvedSettings permit them', async () => {
+    const projection = buildListeningV2StudentProjection(
+      createCanonical40QuestionListeningV2Document(),
+    );
+
+    render(
+      <ListeningV2PracticeHost
+        testId="test-solo-1"
+        versionId="v1"
+        studentId="student-1"
+        initialProjection={projection}
+        skipSoundCheck
+        practiceContext={{ mode: 'self_study' }}
+        resolvedSettings={{
+          allowReplay: true,
+          allowSpeedControl: true,
+          allowSkipSection: true,
+          allowPauseAudio: true,
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId('lisv2-audio-bar')).toHaveAttribute('data-inspera-strict', 'false');
+    expect(screen.getByLabelText('Replay audio')).toBeInTheDocument();
+    expect(screen.getByLabelText('Audio playback speed')).toBeInTheDocument();
+  });
+});

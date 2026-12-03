@@ -2685,7 +2685,7 @@
       ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (query.orderByChild === 'isPublic' && query.equalTo === true) || (query.orderByChild === 'ownerId' && query.equalTo === auth.uid) || (query.orderByChild === 'createdBy' && query.equalTo === auth.uid))",
       "$testId": {
         ".read": "auth != null && ((!data.exists() && root.child('users').child(auth.uid).child('role').val() === 'teacher') || data.child('isPublic').val() === true || data.child('ownerId').val() === auth.uid || data.child('createdBy').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (data.child('testType').val() === 'THCS-THPT' && data.child('publishedAt').isNumber() && root.child('homework_test_access').child($testId).child(auth.uid).hasChildren()))",
-        ".write": "!data.child('externalAudioVersionId').exists() && !newData.child('externalAudioVersionId').exists() && (data.child('authoringVersioning').child('frozen').val() !== true && newData.child('authoringVersioning').child('frozen').val() !== true && ((root.child('users').child(auth.uid).child('role').val() === 'teacher' && (!data.exists() || data.child('ownerId').val() === auth.uid)) || root.child('users').child(auth.uid).child('role').val() === 'super_admin')) && !(data.child('skill').val() === 'Listening' || data.child('skill').val() === 'listening' || data.child('testType').val() === 'Listening') && !(newData.child('skill').val() === 'Listening' || newData.child('skill').val() === 'listening' || newData.child('testType').val() === 'Listening')",
+        ".write": "(!data.child('externalAudioVersionId').exists() && !newData.child('externalAudioVersionId').exists() && (data.child('authoringVersioning').child('frozen').val() !== true && newData.child('authoringVersioning').child('frozen').val() !== true && ((root.child('users').child(auth.uid).child('role').val() === 'teacher' && (!data.exists() || data.child('ownerId').val() === auth.uid)) || root.child('users').child(auth.uid).child('role').val() === 'super_admin')) && !(data.child('skill').val() === 'Listening' || data.child('skill').val() === 'listening' || data.child('testType').val() === 'Listening') && !(newData.child('skill').val() === 'Listening' || newData.child('skill').val() === 'listening' || newData.child('testType').val() === 'Listening')) || (auth != null && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (root.child('users').child(auth.uid).child('role').val() === 'teacher' && newData.child('engine').val() === 'listening-v2' && newData.child('ownerId').val() === auth.uid && newData.child('listeningV2VersionId').isString() && !newData.child('questions').exists() && !newData.child('interactions').exists() && !newData.child('document').exists() && !newData.child('scoringRule').exists() && (!data.exists() || (data.child('engine').val() === 'listening-v2' && data.child('ownerId').val() === auth.uid)))))",
         "sections": {
           "$sectionIndex": {
             ".validate": "!newData.child('externalAudio').exists()"
@@ -4980,6 +4980,63 @@
         ".read": "auth != null && auth.uid == $studentId",
         "$homeworkId": {
           ".write": "auth != null && auth.token.book_runtime_service == true && auth.token.book_runtime_recipientId == $studentId && auth.token.book_runtime_contextId == $homeworkId && newData.child('schemaVersion').val() == 1 && newData.child('studentId').val() == $studentId && newData.child('homeworkId').val() == $homeworkId && !newData.child('answerKey').exists() && !newData.child('response').exists() && !newData.child('credentials').exists() && !newData.child('privateObjectKey').exists() && !newData.child('pdfBytes').exists()"
+        }
+      }
+    },
+    "listening_v2": {
+      ".read": false,
+      ".write": false,
+      "drafts": {
+        "$testId": {
+          ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (root.child('users').child(auth.uid).child('role').val() === 'teacher' && (!data.exists() || data.child('ownerId').val() === auth.uid)))",
+          ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (root.child('users').child(auth.uid).child('role').val() === 'teacher' && ((!data.exists() && newData.child('ownerId').val() === auth.uid) || (data.exists() && data.child('ownerId').val() === auth.uid && (!newData.exists() || newData.child('ownerId').val() === auth.uid)))))",
+          ".validate": "!newData.exists() || (newData.hasChildren(['testId', 'ownerId', 'revision', 'document', 'updatedAt']) && newData.child('testId').val() === $testId && newData.child('revision').isNumber() && newData.child('revision').val() >= 1)"
+        }
+      },
+      "versions": {
+        "$versionId": {
+          ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (root.child('users').child(auth.uid).child('role').val() === 'teacher' && data.child('ownerId').val() === auth.uid))",
+          ".write": "auth != null && !data.exists() && newData.exists() && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (root.child('users').child(auth.uid).child('role').val() === 'teacher' && newData.child('ownerId').val() === auth.uid))",
+          ".validate": "newData.hasChildren(['versionId', 'versionNumber', 'testId', 'ownerId', 'publishedAt', 'document']) && newData.child('versionId').val() === $versionId && newData.child('versionNumber').isNumber() && newData.child('versionNumber').val() >= 1",
+          ".indexOn": [
+            "testId"
+          ]
+        }
+      },
+      "version_index": {
+        "$testId": {
+          ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || root.child('listening_v2').child('drafts').child($testId).child('ownerId').val() === auth.uid || root.child('listening_v2').child('material_metadata').child($testId).child('ownerId').val() === auth.uid)",
+          "$versionId": {
+            ".write": "auth != null && !data.exists() && newData.exists() && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (root.child('users').child(auth.uid).child('role').val() === 'teacher' && newData.child('ownerId').val() === auth.uid))",
+            ".validate": "newData.hasChildren(['versionId', 'versionNumber', 'testId', 'ownerId', 'publishedAt']) && newData.child('testId').val() === $testId && newData.child('versionId').val() === $versionId && newData.child('versionNumber').isNumber() && newData.child('versionNumber').val() >= 1"
+          }
+        }
+      },
+      "projections": {
+        "student_safe": {
+          "$versionId": {
+            ".read": "auth != null",
+            ".write": "auth != null && !data.exists() && newData.exists() && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (root.child('users').child(auth.uid).child('role').val() === 'teacher' && (newData.parent().parent().parent().child('versions').child($versionId).child('ownerId').val() === auth.uid || root.child('listening_v2').child('versions').child($versionId).child('ownerId').val() === auth.uid)))",
+            ".validate": "newData.hasChildren(['projectionKind', 'engine', 'schemaVersion', 'documentId', 'parts', 'taskGroups', 'interactions', 'numbering']) && newData.child('engine').val() === 'listening-v2' && !newData.child('answerKeys').exists() && !newData.child('scoringRule').exists()",
+            "interactions": {
+              "$interactionId": {
+                ".validate": "!newData.child('scoringRule').exists() && !newData.child('acceptedAnswers').exists() && !newData.child('acceptedAnswerGroups').exists()"
+              }
+            }
+          }
+        }
+      },
+      "material_metadata": {
+        ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (query.orderByChild === 'ownerId' && query.equalTo === auth.uid) || (query.orderByChild === 'visibility' && query.equalTo === 'public'))",
+        ".indexOn": [
+          "ownerId",
+          "visibility",
+          "state"
+        ],
+        "$testId": {
+          ".read": "auth != null && ((data.child('visibility').val() === 'public' && data.child('state').val() === 'published') || data.child('ownerId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'super_admin')",
+          ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (root.child('users').child(auth.uid).child('role').val() === 'teacher' && ((!data.exists() && newData.child('ownerId').val() === auth.uid) || (data.exists() && data.child('ownerId').val() === auth.uid && (!newData.exists() || newData.child('ownerId').val() === auth.uid)))))",
+          ".validate": "!newData.exists() || (newData.hasChildren(['engine', 'testId', 'ownerId', 'title', 'visibility', 'state', 'updatedAt']) && newData.child('engine').val() === 'listening-v2' && newData.child('testId').val() === $testId && (newData.child('visibility').val() === 'private' || newData.child('visibility').val() === 'public') && (newData.child('state').val() === 'draft' || newData.child('state').val() === 'published' || newData.child('state').val() === 'archived'))"
         }
       }
     }

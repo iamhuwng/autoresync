@@ -22,6 +22,23 @@ import {
   ReadingV2ReviewContentAdapter,
   type ReadingV2ReviewContentVariant,
 } from './ReadingV2ReviewContentAdapter';
+import { ListeningV2ReviewContentAdapter } from './ListeningV2ReviewContentAdapter';
+import type { ListeningV2ReviewPayload } from '../../services/listening-v2/listeningV2ReviewPayload.service';
+
+interface ListeningV2SavedResultShape {
+  readonly deliveryEngine: 'listening-v2';
+  readonly listeningV2ReviewPayload: ListeningV2ReviewPayload;
+}
+
+function isListeningV2SavedResult(value: unknown): value is ListeningV2SavedResultShape {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    candidate.deliveryEngine === 'listening-v2' &&
+    Boolean(candidate.listeningV2ReviewPayload) &&
+    typeof candidate.listeningV2ReviewPayload === 'object'
+  );
+}
 import { isReadingV2SavedResult } from '../../services/reading-v2/readingV2ResultAdapter.service';
 import {
   resolveListeningResultReviewAudio,
@@ -442,6 +459,13 @@ export const SharedSavedResultCore: React.FC<SharedSavedResultCoreProps> = ({
             resultId={result.resultId}
             variant={reviewVariant}
             reviewPayload={result.readingV2.reviewPayload}
+          />
+        ) : isListeningV2SavedResult(result) ? (
+          <ListeningV2ReviewContentAdapter
+            resultId={result.resultId}
+            testId={result.testId}
+            recordedAt={result.submittedAt}
+            reviewPayload={result.listeningV2ReviewPayload}
           />
         ) : (
           <ReviewTab
