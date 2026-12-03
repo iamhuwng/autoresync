@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { MantineProvider } from '@mantine/core';
 import '@testing-library/jest-dom';
 
 import TeacherClassDetailPage from './TeacherClassDetailPage';
@@ -91,19 +90,17 @@ vi.mock('../components/homework', () => ({
             {homework.title || homework.materialTitle}
         </button>
     ),
-    HomeworkCreateModal: ({ isOpen }: { isOpen: boolean }) => (
-        isOpen ? <div>Create homework modal</div> : null
+    HomeworkAssignmentFlow: ({ intent }: { intent: unknown }) => (
+        intent ? <div>Create homework modal</div> : null
     ),
 }));
 
 const renderWithProviders = (classId = 'class1') => render(
-    <MantineProvider>
-        <MemoryRouter initialEntries={[`/teacher/classes/${classId}`]}>
-            <Routes>
-                <Route path="/teacher/classes/:classId" element={<TeacherClassDetailPage />} />
-            </Routes>
-        </MemoryRouter>
-    </MantineProvider>
+    <MemoryRouter initialEntries={[`/teacher/classes/${classId}`]}>
+        <Routes>
+            <Route path="/teacher/classes/:classId" element={<TeacherClassDetailPage />} />
+        </Routes>
+    </MemoryRouter>
 );
 
 describe('TeacherClassDetailPage', () => {

@@ -113,7 +113,7 @@ vi.mock('../components/homework', () => ({
     HomeworkCard: ({ homework }: { homework: HomeworkAssignment }) => (
         <div data-testid={`homework-card-${homework.id}`}>{homework.title || homework.materialTitle}</div>
     ),
-    HomeworkCreateModal: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div>Create homework modal</div> : null),
+    HomeworkAssignmentFlow: ({ intent }: { intent: unknown }) => (intent ? <div>Create homework modal</div> : null),
     HomeworkEditModal: ({
         homework,
         isOpen,
