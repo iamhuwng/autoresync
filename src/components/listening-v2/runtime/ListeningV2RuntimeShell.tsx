@@ -72,7 +72,8 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
 }) => {
   const screen = useScreenSize();
   const isMobile = forceMobileLayout !== undefined ? forceMobileLayout : screen.isMobile;
-  const firstPartNumber: ListeningV2PartNumber = projection.parts[0]?.partNumber ?? 1;
+  const firstPartNumber: ListeningV2PartNumber =
+    (projection.parts.find((part) => part.taskGroupIds.length > 0) ?? projection.parts[0])?.partNumber ?? 1;
 
   const [inSoundCheck, setInSoundCheck] = useState(!skipSoundCheck);
   const [activePartNumber, setActivePartNumber] = useState<ListeningV2PartNumber>(firstPartNumber);

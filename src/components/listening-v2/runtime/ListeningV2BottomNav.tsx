@@ -64,10 +64,13 @@ export const ListeningV2BottomNav: React.FC<ListeningV2BottomNavProps> = ({
   const canStepNext = currentSlotIndex >= 0 && currentSlotIndex < questionSlots.length - 1;
   const isActiveFlagged = Boolean(activeInteractionId && flaggedSet.has(activeInteractionId));
 
+  const populatedParts = projection.parts.filter((part) => part.taskGroupIds.length > 0);
+  const visibleParts = populatedParts.length > 0 ? populatedParts : projection.parts;
+
   return (
     <nav className="lisv2-bottom-nav" aria-label="Question navigation">
       <div className="lisv2-part-tabs" role="tablist" aria-label="Listening parts">
-        {projection.parts.map((part) => {
+        {visibleParts.map((part) => {
           const partSlots = questionSlots.filter((s) => s.partNumber === part.partNumber);
           const answeredInPart = partSlots.filter((s) => isSlotAnswered(s, answers)).length;
           const isCurrentPart = part.partNumber === activePartNumber;

@@ -429,11 +429,27 @@ const encodeRtdbPath = (path: string): string =>
     .map((part) => encodeURIComponent(part))
     .join('/');
 
+const isLocalEmulatorRtdb = (env: RepositoryEnv): boolean => {
+  const e = env as RepositoryEnv & { LOCAL_EMULATOR_AUTH?: string };
+  if (e.LOCAL_EMULATOR_AUTH !== 'true' || env.FIREBASE_PROJECT_ID !== 'demo-luyentap-local') {
+    return false;
+  }
+  try {
+    const parsed = new URL(env.FIREBASE_DB_URL ?? '');
+    return parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+  } catch {
+    return false;
+  }
+};
+
 const rtdbUrl = (env: RepositoryEnv, path: string): string => {
-  const baseUrl = env.FIREBASE_DB_URL?.trim().replace(/\/$/u, '');
+  const baseUrl = env.FIREBASE_DB_URL?.trim();
   if (!baseUrl) throw new Error('missing_firebase_db_url');
+  const parsed = new URL(baseUrl);
   const encodedPath = encodeRtdbPath(path);
-  return encodedPath ? `${baseUrl}/${encodedPath}.json` : `${baseUrl}/.json`;
+  const basePath = parsed.pathname.replace(/\/$/u, '');
+  parsed.pathname = encodedPath ? `${basePath}/${encodedPath}.json` : `${basePath}/.json`;
+  return parsed.toString();
 };
 
 const withQuery = (
@@ -441,16 +457,15 @@ const withQuery = (
   query?: FirebaseRtdbQuery,
   authToken?: string,
 ): string => {
-  const parameters = new URLSearchParams();
+  const parsed = new URL(url);
   if (query) {
-    parameters.set('orderBy', JSON.stringify(query.orderBy));
-    if (query.equalTo !== undefined) parameters.set('equalTo', JSON.stringify(query.equalTo));
-    if (query.limitToFirst !== undefined) parameters.set('limitToFirst', String(query.limitToFirst));
-    if (query.limitToLast !== undefined) parameters.set('limitToLast', String(query.limitToLast));
+    parsed.searchParams.set('orderBy', JSON.stringify(query.orderBy));
+    if (query.equalTo !== undefined) parsed.searchParams.set('equalTo', JSON.stringify(query.equalTo));
+    if (query.limitToFirst !== undefined) parsed.searchParams.set('limitToFirst', String(query.limitToFirst));
+    if (query.limitToLast !== undefined) parsed.searchParams.set('limitToLast', String(query.limitToLast));
   }
-  if (authToken !== undefined) parameters.set('auth', authToken);
-  const encoded = parameters.toString();
-  return encoded ? `${url}?${encoded}` : url;
+  if (authToken !== undefined) parsed.searchParams.set('auth', authToken);
+  return parsed.toString();
 };
 
 const PATCH_PATH = /^[A-Za-z0-9_:-]{1,256}(?:\/[A-Za-z0-9_:-]{1,256})*$/u;
@@ -618,6 +633,7 @@ export class FirebaseRtdbRestClient {
 
   private async accessToken(request: FirebaseRtdbAuthRequest): Promise<string> {
     if (this.options.getAccessToken) return this.options.getAccessToken(request);
+    if (isLocalEmulatorRtdb(this.options.env)) return 'owner';
     const saKey = this.options.env.GOOGLE_SA_KEY?.trim();
     if (!saKey) throw new Error('missing_google_sa_key');
     return getTokenCache(saKey, this.options.fetchImpl).getToken();

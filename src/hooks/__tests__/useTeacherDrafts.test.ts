@@ -6,6 +6,8 @@ const mockListTeacherThcsDraftPage = vi.fn();
 const mockDeleteThcsDraft = vi.fn();
 const mockListTeacherWritingDraftPage = vi.fn();
 const mockDeleteWritingDraft = vi.fn();
+const mockListTeacherListeningV2Metadata = vi.fn();
+const mockDeleteListeningV2Draft = vi.fn();
 
 vi.mock('../../services/thcsDraftService', () => ({
   listTeacherThcsDraftPage: (...args: any[]) => mockListTeacherThcsDraftPage(...args),
@@ -15,6 +17,11 @@ vi.mock('../../services/thcsDraftService', () => ({
 vi.mock('../../services/writingTestService', () => ({
   listTeacherWritingDraftPage: (...args: any[]) => mockListTeacherWritingDraftPage(...args),
   deleteWritingDraft: (...args: any[]) => mockDeleteWritingDraft(...args),
+}));
+
+vi.mock('../../services/listening-v2/listeningV2Repository.service', () => ({
+  listTeacherListeningV2Metadata: (...args: any[]) => mockListTeacherListeningV2Metadata(...args),
+  deleteListeningV2Draft: (...args: any[]) => mockDeleteListeningV2Draft(...args),
 }));
 
 import { useTeacherDrafts } from '../thcs/useTeacherDrafts';
@@ -68,6 +75,8 @@ describe('useTeacherDrafts', () => {
     mockListTeacherWritingDraftPage.mockResolvedValue({ success: true, data: mockWritingDrafts });
     mockDeleteThcsDraft.mockResolvedValue({ success: true });
     mockDeleteWritingDraft.mockResolvedValue({ success: true });
+    mockListTeacherListeningV2Metadata.mockResolvedValue([]);
+    mockDeleteListeningV2Draft.mockResolvedValue({ success: true });
   });
 
   it('shows only unpublished THCS and Writing drafts when enabled', async () => {
@@ -224,6 +233,32 @@ describe('useTeacherDrafts', () => {
     await act(async () => { await result.current.loadMore(); });
     expect(result.current.drafts).toHaveLength(58);
     expect(result.current.hasMore).toBe(false);
+  });
+
+  it('keeps older Listening drafts in the merged pages without refetching them', async () => {
+    const thcsRows = Array.from({ length: 25 }, (_, index) => ({
+      id: `thcs-${index}`,
+      status: 'editing',
+      updatedAt: new Date(Date.UTC(2026, 4, 30, 0, 0, 59 - index)),
+    }));
+    mockListTeacherThcsDraftPage
+      .mockResolvedValueOnce({ success: true, data: thcsRows })
+      .mockResolvedValue({ success: true, data: [] });
+    mockListTeacherWritingDraftPage.mockResolvedValue({ success: true, data: [] });
+    mockListTeacherListeningV2Metadata.mockResolvedValue([
+      { testId: 'listening-draft', state: 'draft', updatedAt: Date.UTC(2026, 4, 29) },
+      { testId: 'listening-published', state: 'published', latestVersionId: 'v1' },
+    ]);
+
+    const { result } = renderHook(() => useTeacherDrafts({ userId: 'user-1', enabled: true }));
+    await waitFor(() => expect(result.current.drafts).toHaveLength(25));
+    expect(result.current.hasMore).toBe(true);
+
+    await act(async () => { await result.current.loadMore(); });
+    expect(result.current.drafts).toHaveLength(26);
+    expect(result.current.drafts[25]).toMatchObject({ id: 'listening-draft', draftKind: 'listening-v2' });
+    expect(result.current.hasMore).toBe(false);
+    expect(mockListTeacherListeningV2Metadata).toHaveBeenCalledTimes(1);
   });
 
   it('orders and cursors rows by Firestore nanoseconds within one millisecond', async () => {

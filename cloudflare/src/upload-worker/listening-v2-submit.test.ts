@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createCanonical40QuestionListeningV2Document } from '../../../src/services/listening-v2/fixtures/listeningV2CanonicalFixtures.ts';
+import { createListeningSubmitWorkerHandlers } from './listening-submit.ts';
 import {
   createDefaultListeningV2SubmitRepository,
   createListeningV2SubmitWorkerHandlers,
@@ -74,6 +75,67 @@ function jsonRequest(body: Record<string, unknown>): Request {
 describe('listening-v2-submit Cloudflare Worker handler', () => {
   const doc = createCanonical40QuestionListeningV2Document();
   const perfectAnswers = buildPerfectAnswersFromDoc(doc);
+
+  it('starts assigned Listening V2 homework when RTDB omits an empty audio asset list', async () => {
+    const now = 1_700_000_000_000;
+    const { repository } = createFakeRepo({
+      'users/student-1': { role: 'student', displayName: 'Alice' },
+      'tests/test-1': { engine: 'listening-v2', ownerId: 'teacher-1' },
+      'listening_v2/versions/test-1_v1': {
+        testId: 'test-1',
+        versionId: 'test-1_v1',
+        ownerId: 'teacher-1',
+        document: doc,
+      },
+      'listening_v2/material_metadata/test-1': { state: 'published' },
+      'homework_test_access/test-1/student-1/homework-1': {
+        contentKind: 'ielts_listening',
+        versionId: 'test-1_v1',
+        teacherId: 'teacher-1',
+        createdAt: now - 1000,
+      },
+    });
+    const createHomeworkAttempt = vi.fn().mockResolvedValue(true);
+    const handlers = createListeningSubmitWorkerHandlers({
+      repository: () => ({
+        ...repository,
+        readHomework: async () => ({
+          updateTime: new Date(now).toISOString(),
+          data: {
+            id: 'homework-1',
+            createdBy: 'teacher-1',
+            createdAt: now - 1000,
+            materialId: 'test-1',
+            materialType: 'test',
+            materialSkill: 'listening',
+            status: 'active',
+            archived: false,
+            contentRef: {
+              contentKind: 'ielts_listening', contentId: 'test-1',
+              version: 'test-1_v1', source: 'listening-v2',
+            },
+            scheduling: { availableFrom: now - 1000, dueDate: now + 1000 },
+            target: { type: 'students', studentIds: ['student-1'] },
+          },
+        }),
+        readHomeworkAttempts: async () => [],
+        createHomeworkAttempt,
+        completeHomework: vi.fn().mockResolvedValue(undefined),
+      }),
+    });
+
+    const response = await handlers.homeworkStart({
+      request: jsonRequest({ homeworkId: 'homework-1', operationId: 'start-1' }),
+      uid: 'student-1',
+      now: () => now,
+      env: {},
+    });
+
+    expect(response.body).toMatchObject({
+      submission: { studentId: 'student-1', status: 'in_progress', listeningVersionId: 'test-1_v1' },
+    });
+    expect(createHomeworkAttempt).toHaveBeenCalledTimes(1);
+  });
 
   it('fails closed with 400 when mode === "live" is sent', async () => {
     const { repository } = createFakeRepo({
@@ -288,5 +350,200 @@ describe('listening-v2-submit Cloudflare Worker handler', () => {
     expect(
       commitBody.writes[1].update.fields.stats.mapValue.fields.completionRate.integerValue,
     ).toBe('40');
+  });
+
+  it('submits pinned class homework for an enrolled student', async () => {
+    const { repository, data, completeHomework } = createFakeRepo({
+      'users/student-1': { role: 'student', displayName: 'Alice' },
+      'users/student-2': { role: 'student', displayName: 'Bob' },
+      'classes/class-1': {
+        createdBy: 'teacher-1',
+        status: 'active',
+        students: { 'student-1': { uid: 'student-1', status: 'active' } },
+      },
+      'homework_test_access/test-1/student-1/hw-direct': {
+        contentKind: 'ielts_listening',
+        versionId: 'test-1_v1',
+        teacherId: 'teacher-1',
+        createdAt: 1_699_000_000_000,
+      },
+      'listening_v2/versions/test-1_v1': {
+        versionId: 'test-1_v1',
+        versionNumber: 1,
+        testId: 'test-1',
+        ownerId: 'teacher-1',
+        publishedAt: 1_699_000_000_000,
+        document: doc,
+      },
+    });
+    const handlers = createListeningV2SubmitWorkerHandlers({ repository });
+
+    const hwDocs: Record<string, unknown> = {
+      'homework_assignments/hw-direct': {
+        id: 'hw-direct',
+        title: 'Class Homework',
+        createdBy: 'teacher-1',
+        createdAt: 1_699_000_000_000,
+        materialId: 'test-1',
+        materialType: 'test',
+        materialSkill: 'listening',
+        status: 'active',
+        archived: false,
+        contentRef: {
+          contentKind: 'ielts_listening', contentId: 'test-1', source: 'listening-v2', version: 'test-1_v1',
+        },
+        target: { type: 'class', classId: 'class-1' },
+        scheduling: { availableFrom: 1_699_000_000_000, dueDate: 1_800_000_000_000 },
+      },
+      'homework_submissions/sub-direct': {
+        id: 'sub-direct',
+        homeworkId: 'hw-direct',
+        studentId: 'student-1',
+        teacherId: 'teacher-1',
+        listeningVersionId: 'test-1_v1',
+        status: 'in_progress',
+        attemptNumber: 1,
+      },
+      'homework_submissions/sub-outsider': {
+        id: 'sub-outsider',
+        homeworkId: 'hw-direct',
+        studentId: 'student-2',
+        teacherId: 'teacher-1',
+        status: 'in_progress',
+        attemptNumber: 1,
+      },
+    };
+    const env = {
+      readListeningHomeworkDocument: async (path: string) => hwDocs[path] ?? null,
+    } as any;
+
+    const okRes = await handlers.submit({
+      request: jsonRequest({
+        mode: 'homework',
+        testId: 'test-1',
+        versionId: 'test-1_v1',
+        homeworkId: 'hw-direct',
+        submissionId: 'sub-direct',
+        operationId: 'op-hw-direct',
+        answers: perfectAnswers,
+      }),
+      env,
+      uid: 'student-1',
+      now: () => 1_700_000_000_000,
+    });
+
+    expect(okRes.init.status).toBe(200);
+    expect(okRes.body.totalScore).toBe(40);
+    expect(completeHomework).toHaveBeenCalledTimes(1);
+    expect(data.get(`result_notification_authority/${okRes.body.resultId}`)).toMatchObject({
+      contextType: 'homework',
+      homeworkId: 'hw-direct',
+      homeworkSubmissionId: 'sub-direct',
+      ownerTeacherId: 'teacher-1',
+    });
+
+    const outsiderRes = await handlers.submit({
+      request: jsonRequest({
+        mode: 'homework',
+        testId: 'test-1',
+        versionId: 'test-1_v1',
+        homeworkId: 'hw-direct',
+        submissionId: 'sub-outsider',
+        operationId: 'op-hw-outsider',
+        answers: perfectAnswers,
+      }),
+      env,
+      uid: 'student-2',
+      now: () => 1_700_000_000_000,
+    });
+    expect(outsiderRes.init.status).toBe(403);
+    expect(outsiderRes.body).toEqual({ ok: false, error: 'delivery_not_authorized' });
+  });
+
+  it('requires valid homework_test_access grant for Worker-created LisV2 homework assignments', async () => {
+    const { repository, data } = createFakeRepo({
+      'users/student-1': { role: 'student', displayName: 'Alice' },
+      'listening_v2/versions/test-1_v1': {
+        versionId: 'test-1_v1',
+        versionNumber: 1,
+        testId: 'test-1',
+        ownerId: 'teacher-1',
+        publishedAt: 1_699_000_000_000,
+        document: doc,
+      },
+    });
+    const handlers = createListeningV2SubmitWorkerHandlers({ repository });
+
+    const hwDocs: Record<string, unknown> = {
+      'homework_assignments/hw-worker': {
+        id: 'hw-worker',
+        title: 'Worker Homework',
+        createdBy: 'teacher-1',
+        createdAt: 1_699_000_000_000,
+        materialId: 'test-1',
+        materialType: 'test',
+        materialSkill: 'listening',
+        status: 'active',
+        archived: false,
+        contentRef: {
+          contentKind: 'ielts_listening', contentId: 'test-1', source: 'listening-v2', version: 'test-1_v1',
+        },
+        target: { type: 'students', studentIds: ['student-1'] },
+        scheduling: { availableFrom: 1_699_000_000_000, dueDate: 1_800_000_000_000 },
+      },
+      'homework_submissions/sub-worker': {
+        id: 'sub-worker',
+        homeworkId: 'hw-worker',
+        studentId: 'student-1',
+        teacherId: 'teacher-1',
+        listeningVersionId: 'test-1_v1',
+        status: 'in_progress',
+        attemptNumber: 1,
+      },
+    };
+    const env = {
+      readListeningHomeworkDocument: async (path: string) => hwDocs[path] ?? null,
+    } as any;
+
+    const denied = await handlers.submit({
+      request: jsonRequest({
+        mode: 'homework',
+        testId: 'test-1',
+        versionId: 'test-1_v1',
+        homeworkId: 'hw-worker',
+        submissionId: 'sub-worker',
+        operationId: 'op-hw-worker-1',
+        answers: perfectAnswers,
+      }),
+      env,
+      uid: 'student-1',
+      now: () => 1_700_000_000_000,
+    });
+    expect(denied.init.status).toBe(403);
+    expect(denied.body).toEqual({ ok: false, error: 'delivery_not_authorized' });
+
+    data.set('homework_test_access/test-1/student-1/hw-worker', {
+      contentKind: 'ielts_listening',
+      versionId: 'test-1_v1',
+      teacherId: 'teacher-1',
+      createdAt: 1_699_000_000_000,
+    });
+
+    const allowed = await handlers.submit({
+      request: jsonRequest({
+        mode: 'homework',
+        testId: 'test-1',
+        versionId: 'test-1_v1',
+        homeworkId: 'hw-worker',
+        submissionId: 'sub-worker',
+        operationId: 'op-hw-worker-2',
+        answers: perfectAnswers,
+      }),
+      env,
+      uid: 'student-1',
+      now: () => 1_700_000_000_000,
+    });
+    expect(allowed.init.status).toBe(200);
+    expect(allowed.body.totalScore).toBe(40);
   });
 });

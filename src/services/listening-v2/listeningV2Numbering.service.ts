@@ -76,18 +76,18 @@ export function deriveListeningV2Numbers(
 
   let cursor = 1;
 
-  for (const part of doc.parts) {
+  for (const part of doc.parts ?? []) {
     const partNumbers: number[] = [];
 
-    for (const taskGroupId of part.taskGroupIds) {
-      const group = doc.taskGroups[taskGroupId];
+    for (const taskGroupId of part.taskGroupIds ?? []) {
+      const group = doc.taskGroups?.[taskGroupId];
       if (!group) continue;
 
       const groupStart = cursor;
       let groupCount = 0;
 
-      for (const interactionId of group.interactionIds) {
-        const interaction = doc.interactions[interactionId];
+      for (const interactionId of group.interactionIds ?? []) {
+        const interaction = doc.interactions?.[interactionId];
         if (!interaction) continue;
 
         const slotCount = Math.max(1, getInteractionSlotCount(group, interactionId));

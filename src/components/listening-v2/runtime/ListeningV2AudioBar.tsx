@@ -252,7 +252,9 @@ export const ListeningV2AudioBar: React.FC<ListeningV2AudioBarProps> = ({
           ? 'Audio ready — click Start audio'
           : isStrict
             ? isPlaying
-              ? 'Audio is playing'
+              ? populatedParts.length > 1
+                ? `Part ${playingPartNumber} · Audio is playing`
+                : 'Audio is playing'
               : `Part ${playingPartNumber} audio ready`
             : `Part ${playingPartNumber} audio`;
 

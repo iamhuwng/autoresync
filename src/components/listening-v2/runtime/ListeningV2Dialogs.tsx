@@ -51,7 +51,12 @@ export const ListeningV2OptionsDialog: React.FC<OptionsDialogProps> = ({
       >
         <h2 style={{ marginTop: 0 }}>Options</h2>
         <p style={{ marginTop: 0, fontSize: '0.875rem', color: 'var(--lisv2-muted)' }}>
-          Audio mode: <strong>{isStrictAudio ? 'Inspera Strict' : 'Practice Policy'}</strong>
+          Audio mode:{' '}
+          <strong>
+            {isStrictAudio
+              ? 'Exam mode (audio plays once continuously)'
+              : 'Practice mode (playback controls enabled)'}
+          </strong>
         </p>
 
         <fieldset style={{ border: 'none', padding: 0, margin: '0 0 1rem' }}>

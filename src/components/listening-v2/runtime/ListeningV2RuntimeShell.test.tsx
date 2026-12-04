@@ -147,7 +147,7 @@ describe('ListeningV2RuntimeShell', () => {
     fireEvent.click(optionsBtn);
 
     expect(screen.getByRole('dialog', { name: 'Options' })).toBeInTheDocument();
-    expect(screen.getByText(/Inspera Strict/i)).toBeInTheDocument();
+    expect(screen.getByText(/Exam mode/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'White on black' }));
     expect(shell).toHaveAttribute('data-contrast', 'white-on-black');
@@ -473,20 +473,17 @@ describe('ListeningV2RuntimeShell', () => {
       />,
     );
 
-    // Autoplay rejected -> does NOT falsely show "Audio is playing"; shows Start audio button
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Start audio' })).toBeInTheDocument();
-    });
+    // Flush URL resolution and the rejected autoplay promise before checking the controls.
+    await act(async () => {});
+    const startAudio = screen.getByRole('button', { name: 'Start audio' });
     expect(screen.getByTestId('lisv2-audio-bar')).not.toHaveTextContent('Audio is playing');
 
     // Click Start audio -> recovers playback and removes button
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Start audio' }));
+      fireEvent.click(startAudio);
     });
-    await waitFor(() => {
-      expect(screen.queryByRole('button', { name: 'Start audio' })).not.toBeInTheDocument();
-      expect(screen.getByTestId('lisv2-audio-bar')).toHaveTextContent('Audio is playing');
-    });
+    expect(startAudio).not.toBeInTheDocument();
+    expect(screen.getByTestId('lisv2-audio-bar')).toHaveTextContent('Audio is playing');
 
     // Re-rendering with a new resolver function reference must NOT re-invoke URL resolution
     const playCallsBeforeRerender = playSpy.mock.calls.length;

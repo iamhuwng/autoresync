@@ -7,11 +7,12 @@ import {
   buildListeningV2ReviewPayload,
   buildListeningV2ReviewSections,
 } from '../../../src/services/listening-v2/listeningV2ReviewPayload.service.ts';
+import { hydrateListeningV2Document } from '../../../src/services/listening-v2/listeningV2Hydration.ts';
 import type { ListeningV2Document } from '../../../src/types/listeningV2.types.ts';
 import {
-  authorizeListeningHomework,
   ListeningDeliveryWorkerError,
   readListeningDatabaseValue,
+  authorizeListeningHomework,
   type ListeningDeliveryWorkerEnv,
 } from './listening-delivery.ts';
 import {
@@ -281,7 +282,10 @@ async function readPublishedVersion(
   ) {
     fail('listening_v2_version_unavailable', 404);
   }
-  return version as unknown as PublishedVersionRecord;
+  return {
+    ...(version as unknown as PublishedVersionRecord),
+    document: hydrateListeningV2Document(version.document as ListeningV2Document),
+  };
 }
 
 async function assertWritable(
@@ -544,12 +548,22 @@ export function createDefaultListeningV2SubmitRepository(
     fetchImpl,
     ...(getAccessToken ? { getAccessToken } : {}),
   });
-  const resolveToken = getAccessToken ?? (() => getFirebaseServiceAccountAccessToken(env));
+  const isLocalEmulator =
+    env.LOCAL_EMULATOR_AUTH === 'true' &&
+    env.FIREBASE_PROJECT_ID === 'demo-luyentap-local' &&
+    typeof env.FIRESTORE_EMULATOR_URL === 'string' &&
+    /^http:\/\/localhost:[1-9][0-9]{1,4}$/u.test(env.FIRESTORE_EMULATOR_URL);
+  const firestoreOrigin = isLocalEmulator
+    ? env.FIRESTORE_EMULATOR_URL
+    : 'https://firestore.googleapis.com';
+  const resolveToken =
+    getAccessToken ??
+    (() => (isLocalEmulator ? Promise.resolve('owner') : getFirebaseServiceAccountAccessToken(env)));
   const documentName = (path: string) =>
     `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${path}`;
 
   const firestoreFetch = async (path: string, init: RequestInit = {}) =>
-    fetchImpl(`https://firestore.googleapis.com/v1/${path}`, {
+    fetchImpl(`${firestoreOrigin}/v1/${path}`, {
       ...init,
       headers: {
         Authorization: `Bearer ${await resolveToken()}`,
@@ -857,6 +871,9 @@ export function createListeningV2SubmitWorkerHandlers(deps?: {
           },
         };
       } catch (err) {
+        if (!(err instanceof ListeningDeliveryWorkerError)) {
+          console.error('listening_v2_submit_failed', err instanceof Error ? err.message : 'unknown');
+        }
         const safe =
           err instanceof ListeningDeliveryWorkerError
             ? err

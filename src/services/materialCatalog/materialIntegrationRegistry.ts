@@ -246,6 +246,19 @@ const MATERIAL_PRODUCER_REGISTRATIONS = [
     lifecycleEntrypoints: ['src/features/assessment/listening/authoring/listeningAuthoringWorkflow.ts'],
     reconciliationSource: 'tests',
   },
+  {
+    producerId: 'listening-v2',
+    canonicalFamily: 'listening',
+    materialKinds: ['listening-part'],
+    surfaceFamilies: ['assessment'],
+    skillIds: ['listening'],
+    lifecycleOwner: 'listening',
+    canonicalRootPaths: ['listening_v2', 'tests'],
+    integrationMode: 'summary-v1',
+    summaryContractVersion: 1,
+    lifecycleEntrypoints: ['src/services/listening-v2/listeningV2Repository.service.ts'],
+    reconciliationSource: 'tests',
+  },
 ] as const satisfies readonly MaterialProducerRegistration[];
 
 export const MATERIAL_PRODUCER_REGISTRY: readonly MaterialProducerRegistration[] =

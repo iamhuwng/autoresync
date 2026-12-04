@@ -20,9 +20,11 @@ function timeAgo(updatedAt) {
 const DraftCard = ({ draft, index, onResume, onDelete, selection }) => {
   const meta = draft.metadata || {};
   const isWritingDraft = draft?.draftKind === 'writing' || (draft?.testType === 'IELTS' && String(draft?.skill || '').toLowerCase() === 'writing');
+  const isListeningV2Draft = draft?.draftKind === 'listening-v2' || draft?.engine === 'listening-v2';
   const taskCount = Array.isArray(draft?.tasks)
     ? draft.tasks.length
     : (meta.format === 'full-test' ? 2 : (meta.format ? 1 : 0));
+  const listeningQuestionCount = typeof draft?.questionCount === 'number' ? draft.questionCount : 0;
   const variants = ['lavender', 'sky', 'mint', 'rose', 'peach'];
   const variant = variants[index % variants.length];
 
@@ -85,6 +87,18 @@ const DraftCard = ({ draft, index, onResume, onDelete, selection }) => {
                 </div>
                 <div className="test-card-badge test-card-badge--green">
                   {meta.duration || 60} min
+                </div>
+              </>
+            ) : isListeningV2Draft ? (
+              <>
+                <div className="test-card-badge test-card-badge--gray">
+                  {listeningQuestionCount} question{listeningQuestionCount === 1 ? '' : 's'}
+                </div>
+                <div className="test-card-badge test-card-badge--purple">
+                  IELTS Listening
+                </div>
+                <div className="test-card-badge test-card-badge--green">
+                  {meta.duration || 30} min
                 </div>
               </>
             ) : (

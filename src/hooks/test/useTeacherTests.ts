@@ -29,6 +29,9 @@ import {
   createLegacyTestMaterialSummary,
 } from '../../services/materialCatalog/legacyTestMaterialSummary.service';
 import {
+  archiveListeningV2Test,
+} from '../../services/listening-v2/listeningV2Repository.service';
+import {
   getTeacherMaterialsDiagnosticTime,
   getTeacherMaterialsElapsedMs,
   logTeacherMaterialsDiagnostic,
@@ -344,6 +347,10 @@ export function useTeacherTests(options: UseTeacherTestsOptions = {}) {
       throw new Error(`Material runtime record not found: ${test.id}`);
     }
     const current = snapshot.val() as Record<string, unknown>;
+    if (current.engine === 'listening-v2' || test?.engine === 'listening-v2') {
+      await archiveListeningV2Test(test.id);
+      return;
+    }
     if (isListeningLegacyRuntimeRecord(current, test)) {
       throw new Error(
         'Listening material deletion is blocked until the audited deletion flow is available.',
@@ -401,14 +408,25 @@ export function useTeacherTests(options: UseTeacherTestsOptions = {}) {
       throw new Error(`Material runtime record not found: ${id}`);
     }
     const current = snapshot.val() as Record<string, unknown>;
+    const nextIsPublic = !currentIsPublic;
+    const nextVisibility = nextIsPublic ? 'public' : 'private';
+    const updatedAt = Date.now();
     const next = {
       ...current,
-      isPublic: !currentIsPublic,
-      updatedAt: Date.now(),
+      isPublic: nextIsPublic,
+      ...(current.engine === 'listening-v2' ? { visibility: nextVisibility } : {}),
+      updatedAt,
     };
     await dbUpdate(ref(database), {
-      [`tests/${id}/isPublic`]: next.isPublic,
-      [`tests/${id}/updatedAt`]: next.updatedAt,
+      [`tests/${id}/isPublic`]: nextIsPublic,
+      [`tests/${id}/updatedAt`]: updatedAt,
+      ...(current.engine === 'listening-v2'
+        ? {
+            [`tests/${id}/visibility`]: nextVisibility,
+            [`listening_v2/material_metadata/${id}/visibility`]: nextVisibility,
+            [`listening_v2/material_metadata/${id}/updatedAt`]: updatedAt,
+          }
+        : {}),
       ...buildMaterialSummaryUpdatePayload(
         createLegacyTestMaterialSummary(id, next),
         createLegacyTestMaterialSummary(id, current),

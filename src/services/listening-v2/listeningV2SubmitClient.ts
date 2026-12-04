@@ -1,4 +1,6 @@
 import { getAuth } from 'firebase/auth';
+import { notifyCommittedEvent } from '../notificationProducerClient';
+import { toast } from '../../components/modern';
 import type { ListeningV2RawAnswers } from './listeningV2Grading.service';
 import type { ListeningV2ReviewPayload } from './listeningV2ReviewPayload.service';
 
@@ -87,5 +89,19 @@ export async function submitListeningV2Attempt(
     throw new ListeningV2SubmitClientError(code, response.status);
   }
 
-  return data as unknown as ListeningV2SubmitClientResponse;
+  const result = data as unknown as ListeningV2SubmitClientResponse;
+
+  // Emit committed domain notifications (matches listeningSubmissionClient.ts contract)
+  const events = [notifyCommittedEvent({ eventKind: 'result-completed', resultId: result.resultId })];
+  if (payload.mode === 'homework' && payload.submissionId) {
+    events.push(notifyCommittedEvent({ eventKind: 'homework-submitted', submissionId: payload.submissionId }));
+  }
+  void Promise.allSettled(events).then((notices) => {
+    if (notices.some((notice) => notice.status === 'rejected'
+      || notice.value.status === 'failed' || notice.value.status === 'unknown')) {
+      toast.warning('Your Listening result was saved, but notification delivery could not be confirmed.');
+    }
+  });
+
+  return result;
 }

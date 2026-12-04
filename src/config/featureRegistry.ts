@@ -240,6 +240,8 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
       'recoverListeningConflict',
       'listeningDuplicateActionBlocked',
       'archiveListeningPublishedVersion',
+      'archiveListeningV2Test',
+      'resumeListeningV2Draft',
       'restoreListeningDraft',
       'listeningAutosaveFailure',
       'listeningRevisionCreated',

@@ -1317,6 +1317,31 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     );
   });
 
+  it('offers archive instead of delete for selected Listening V2 tests', async () => {
+    const user = userEvent.setup();
+    mocks.tests = [{
+      id: 'listening-v2-archive',
+      title: 'Listening V2 Archive',
+      testType: 'IELTS',
+      skill: 'Listening',
+      engine: 'listening-v2',
+      ownerId: 'teacher-1',
+      status: 'published',
+      isComplete: true,
+    }];
+    renderTeacherLobbyWithToasts();
+
+    await user.click(await screen.findByTestId('material-list-row-listening-v2-archive'));
+    expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Archive selected Listening V2 tests' }));
+
+    expect(mocks.confirm).toHaveBeenCalledWith('Archive 1 selected Listening V2 test?');
+    await waitFor(() => expect(mocks.deleteTest).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'listening-v2-archive' }),
+    ));
+    expect(await screen.findByText('Archived 1 Listening V2 test.')).toBeInTheDocument();
+  });
+
   it('separates simple test delete from Reading V2 master removal review in mixed selection', async () => {
     const user = userEvent.setup();
     mocks.tests = [

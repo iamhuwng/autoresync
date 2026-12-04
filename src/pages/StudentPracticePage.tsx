@@ -634,19 +634,43 @@ const StudentPracticePageContent: React.FC = () => {
                     : `tests/${materialId}`);
                 let lisv2BridgeData: Record<string, unknown> | null = null;
                 if (normalizedHomeworkKind === 'ielts_listening') {
-                    const bridgeSnap = await get(ref(database, `tests/${materialId}`));
-                    if (bridgeSnap.exists() && (bridgeSnap.val() as Record<string, unknown>)?.engine === 'listening-v2') {
-                        lisv2BridgeData = bridgeSnap.val() as Record<string, unknown>;
+                    if (
+                        homeworkForLaunch?.contentRef?.source === 'listening-v2' &&
+                        typeof homeworkForLaunch.contentRef.version === 'string' &&
+                        homeworkForLaunch.contentRef.version
+                    ) {
+                        lisv2BridgeData = {
+                            id: materialId,
+                            engine: 'listening-v2',
+                            skill: 'Listening',
+                            testType: 'IELTS',
+                            title: homeworkForLaunch.materialTitle || homeworkForLaunch.title || 'Listening Test',
+                            listeningV2VersionId: homeworkForLaunch.contentRef.version,
+                        };
                     } else {
-                        const metaSnap = await get(ref(database, `listening_v2/material_metadata/${materialId}`));
-                        if (metaSnap.exists() && (metaSnap.val() as Record<string, unknown>)?.engine === 'listening-v2') {
-                            const metaVal = metaSnap.val() as Record<string, unknown>;
-                            lisv2BridgeData = {
-                                ...metaVal,
-                                skill: 'Listening',
-                                testType: 'IELTS',
-                                listeningV2VersionId: metaVal.latestVersionId,
-                            };
+                        try {
+                            const bridgeSnap = await get(ref(database, `tests/${materialId}`));
+                            if (bridgeSnap.exists() && (bridgeSnap.val() as Record<string, unknown>)?.engine === 'listening-v2') {
+                                lisv2BridgeData = bridgeSnap.val() as Record<string, unknown>;
+                            }
+                        } catch {
+                            // Private test bridge may be unreadable to student; fallback below.
+                        }
+                        if (!lisv2BridgeData) {
+                            try {
+                                const metaSnap = await get(ref(database, `listening_v2/material_metadata/${materialId}`));
+                                if (metaSnap.exists() && (metaSnap.val() as Record<string, unknown>)?.engine === 'listening-v2') {
+                                    const metaVal = metaSnap.val() as Record<string, unknown>;
+                                    lisv2BridgeData = {
+                                        ...metaVal,
+                                        skill: 'Listening',
+                                        testType: 'IELTS',
+                                        listeningV2VersionId: metaVal.latestVersionId,
+                                    };
+                                }
+                            } catch {
+                                // Fallback to legacy pinned listening loader if not LisV2.
+                            }
                         }
                     }
                 }

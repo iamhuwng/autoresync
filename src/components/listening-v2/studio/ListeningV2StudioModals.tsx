@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type {
   ListeningV2DraftRecord,
   ListeningV2VersionIndexEntry,
@@ -160,6 +160,12 @@ export const PublishConfirmModal: React.FC<PublishConfirmModalProps> = ({
   const [visibility, setVisibility] = useState<ListeningV2Visibility>(defaultVisibility);
   const panelRef = useRef<HTMLDivElement | null>(null);
   useFocusTrap({ active: open, containerRef: panelRef, onClose });
+
+  useEffect(() => {
+    if (open) {
+      setVisibility(defaultVisibility);
+    }
+  }, [open, defaultVisibility]);
 
   if (!open) return null;
 

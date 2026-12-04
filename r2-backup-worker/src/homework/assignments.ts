@@ -699,6 +699,54 @@ async function resolveStandardTestContent(
         return assignmentError('CONTENT_NOT_FOUND', 'Content was not found.', 404);
     }
 
+    if (contentRef.contentKind === 'ielts_listening' && record.engine === 'listening-v2') {
+        const versionId = String(contentRef.version ?? record.listeningV2VersionId ?? '').trim();
+        if (!versionId) {
+            return assignmentError('CONTENT_UNPUBLISHED', 'Listening V2 content has no published version.');
+        }
+        const [metadata, version, projection] = await Promise.all([
+            readRtdb<Record<string, any>>(env, accessToken, 'listening_v2/material_metadata/' + contentRef.contentId),
+            readRtdb<Record<string, any>>(env, accessToken, 'listening_v2/versions/' + versionId),
+            readRtdb<Record<string, any>>(env, accessToken, 'listening_v2/projections/student_safe/' + versionId),
+        ]);
+        if (
+            !metadata || metadata.engine !== 'listening-v2' || metadata.testId !== contentRef.contentId ||
+            metadata.state !== 'published' ||
+            !version || version.versionId !== versionId || version.testId !== contentRef.contentId ||
+            !isRecord(version.document) || !version.ownerId ||
+            !projection || projection.engine !== 'listening-v2' || projection.versionId !== versionId
+        ) {
+            return assignmentError('CONTENT_NOT_ASSIGNABLE', 'Listening V2 content has no matching active published version.');
+        }
+        const accessError = assertContentAccess({
+            ownerId: version.ownerId,
+            isPublic: metadata.visibility === 'public',
+            visibility: metadata.visibility,
+        }, uid, role);
+        if (accessError) return accessError;
+        const parts = Array.isArray(version.document.parts) ? version.document.parts : [];
+        const assetIds = [...new Set<string>(
+            parts
+                .map((part: any) => part?.audio?.assetId)
+                .filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0),
+        )];
+        const title = String(version.document.title ?? metadata.title ?? record.title ?? 'Untitled Listening Test');
+        return {
+            contentRef: {
+                contentKind: 'ielts_listening',
+                contentId: version.testId,
+                version: versionId,
+                title,
+                source: 'listening-v2',
+            },
+            materialId: version.testId,
+            materialTitle: title,
+            materialType: 'test',
+            materialSkill: 'listening',
+            listeningAssetIds: assetIds,
+        };
+    }
+
     if (contentRef.contentKind === 'ielts_listening' && (record.versionId || record.publishedSnapshotVersionId ||
         (Array.isArray(record.audioSections) && record.audioSections.some((section: any) => section?.assetId)))) {
         const versionId = String(record.versionId ?? record.publishedSnapshotVersionId).trim();
@@ -1244,7 +1292,8 @@ export async function handleCreateHomeworkAssignment(
         const retentionUpdates = Object.fromEntries((content.listeningAssetIds ?? []).map(assetId =>
             ['media_assets/' + assetId + '/references/assignments/' + assignmentId, true]));
         const hasGrants = Object.keys(grantUpdates).length > 0;
-        if (content.listeningAssetIds) {
+        const hasRetention = Object.keys(retentionUpdates).length > 0;
+        if (content.listeningAssetIds && (hasRetention || hasGrants)) {
             // Persist retention and its trusted recipient authority together before exposing homework.
             await writeRtdb(env, accessToken, '', {
                 ...retentionUpdates,

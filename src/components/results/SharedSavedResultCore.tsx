@@ -327,7 +327,8 @@ export const SharedSavedResultCore: React.FC<SharedSavedResultCoreProps> = ({
   const showDetailedFeedback = feedbackTiming !== 'never';
   const showQuestionReview = sections.questionReview && showDetailedFeedback;
   const isReadingV2Result = isReadingV2SavedResult(result);
-  const sourceMaterialRemoved = isSourceMaterialRemovedResult(result) && !isReadingV2Result;
+  const isListeningV2Result = isListeningV2SavedResult(result);
+  const sourceMaterialRemoved = isSourceMaterialRemovedResult(result) && !isReadingV2Result && !isListeningV2Result;
   const listeningReviewAudio = useMemo(
     () => getListeningResultReviewAudioRecord(result),
     [result],
@@ -444,7 +445,7 @@ export const SharedSavedResultCore: React.FC<SharedSavedResultCoreProps> = ({
           />
         </div>
       )}
-      {showQuestionReview && !sourceMaterialRemoved && result.materialVersionId && (result.listeningReviewSections ?? []).map((section) =>
+      {showQuestionReview && !isListeningV2Result && !sourceMaterialRemoved && result.materialVersionId && (result.listeningReviewSections ?? []).filter((section) => Boolean(section.assetId)).map((section) =>
         <ListeningSavedSectionAudio key={`${result.resultId}:${section.sectionNumber}`} resultId={result.resultId}
           versionId={result.materialVersionId!} viewer={result.studentId} section={section}
           issuer={listeningResultReviewDeliveryIssuer ?? defaultListeningResultReviewDeliveryIssuer} onAction={trackAction} />
@@ -514,7 +515,7 @@ export const SharedSavedResultCore: React.FC<SharedSavedResultCoreProps> = ({
       )}
 
       {/* ── Empty State: No question results at all ── */}
-      {!isReadingV2Result && !result.questionResults?.length && !sections.writingPlaceholder && (
+      {!isReadingV2Result && !isListeningV2Result && !result.questionResults?.length && !sections.writingPlaceholder && (
         <div
           style={{
             textAlign: 'center',

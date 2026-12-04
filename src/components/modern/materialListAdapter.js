@@ -219,8 +219,17 @@ function action({
   };
 }
 
+export function isListeningV2Item(item) {
+  return (
+    item?.engine === 'listening-v2' ||
+    item?.deliveryEngine === 'listening-v2' ||
+    item?.producerId === 'listening-v2'
+  );
+}
+
 function buildPublicActions(item, handlers) {
   const assignability = resolveTeacherLobbyAssignability(item, { family: 'test' });
+  const listeningV2 = isListeningV2Item(item);
   if (item?.testType === 'THCS-THPT') {
     return [
       action({
@@ -263,7 +272,7 @@ function buildPublicActions(item, handlers) {
       onSelect: () => handlers?.onEdit?.(item),
       onError: handlers?.onActionError,
     }),
-    ...(item?.isComplete === false ? [] : [
+    ...((item?.isComplete === false || listeningV2) ? [] : [
       action({
         key: 'start',
         label: 'Start Test',
@@ -279,12 +288,12 @@ function buildPublicActions(item, handlers) {
     actions.push(action({
       key: 'assign-homework',
       label: 'Assign HW',
-      variant: 'outline',
+      variant: listeningV2 ? 'primary' : 'outline',
       iconKind: 'assign-homework',
       onSelect: () => handlers?.onAssignHw?.(item, assignability),
       onError: handlers?.onActionError,
       assignability,
-      priority: 'secondary',
+      priority: listeningV2 ? 'primary' : 'secondary',
     }));
   }
 
@@ -293,6 +302,7 @@ function buildPublicActions(item, handlers) {
 
 function buildOwnedActions(item, { canEdit = true, handlers = {} } = {}) {
   const incomplete = item?.isComplete === false;
+  const listeningV2 = isListeningV2Item(item);
   const assignability = resolveTeacherLobbyAssignability(item, { family: 'test' });
   const editLabel = canEdit ? (incomplete ? 'Complete' : 'Edit') : 'View';
   const actions = [
@@ -309,7 +319,7 @@ function buildOwnedActions(item, { canEdit = true, handlers = {} } = {}) {
   if (canEdit) {
     actions.push(action({
       key: 'delete',
-      label: 'Delete',
+      label: listeningV2 ? 'Archive' : 'Delete',
       variant: 'danger',
       iconKind: 'delete',
       onSelect: () => handlers?.onDelete?.(item),
@@ -317,7 +327,7 @@ function buildOwnedActions(item, { canEdit = true, handlers = {} } = {}) {
     }));
   }
 
-  if (!incomplete) {
+  if (!incomplete && !listeningV2) {
     actions.push(action({
       key: 'start',
       label: 'Start Test',
@@ -332,12 +342,12 @@ function buildOwnedActions(item, { canEdit = true, handlers = {} } = {}) {
     actions.push(action({
       key: 'assign-homework',
       label: 'Assign HW',
-      variant: 'outline',
+      variant: listeningV2 ? 'primary' : 'outline',
       iconKind: 'assign-homework',
       onSelect: () => handlers?.onAssignHw?.(item, assignability),
       onError: handlers?.onActionError,
       assignability,
-      priority: 'secondary',
+      priority: listeningV2 ? 'primary' : 'secondary',
     }));
   }
 

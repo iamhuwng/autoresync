@@ -13,6 +13,7 @@ import {
   createListeningV2Draft,
   duplicateListeningV2Draft,
   getListeningV2Draft,
+  getListeningV2MaterialMetadata,
   listListeningV2Versions,
   publishListeningV2Draft,
   saveListeningV2Draft,
@@ -50,8 +51,12 @@ export default function ListeningV2StudioPage() {
 
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [draft, setDraft] = useState<ListeningV2DraftRecord | null>(null);
+  const [visibility, setVisibility] = useState<ListeningV2Visibility>('private');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const createdDraftIdRef = useRef<string | null>(null);
+  const creationRequestRef = useRef<{
+    key: string;
+    promise: Promise<ListeningV2DraftRecord>;
+  } | null>(null);
   const draftTestIdRef = useRef<string | null>(null);
   draftTestIdRef.current = draft?.testId ?? null;
 
@@ -80,7 +85,10 @@ export default function ListeningV2StudioPage() {
       setErrorMessage(null);
       try {
         if (testId) {
-          const existing = await getListeningV2Draft(testId);
+          const [existing, meta] = await Promise.all([
+            getListeningV2Draft(testId),
+            getListeningV2MaterialMetadata(testId).catch(() => null),
+          ]);
           if (cancelled) return;
           if (!existing) {
             setStatus('error');
@@ -88,43 +96,37 @@ export default function ListeningV2StudioPage() {
             return;
           }
           setDraft(existing);
+          setVisibility(meta?.visibility === 'public' ? 'public' : 'private');
           setStatus('ready');
           return;
         }
 
-        // Prevent duplicate draft creation if StrictMode re-runs before navigation settles
-        if (createdDraftIdRef.current) {
-          const existing = await getListeningV2Draft(createdDraftIdRef.current);
-          if (cancelled) return;
-          if (existing) {
-            setDraft(existing);
-            setStatus('ready');
-            return;
-          }
+        const creationKey = `${ownerId}:${location.key}`;
+        if (creationRequestRef.current?.key !== creationKey) {
+          const state = (location.state ?? null) as StudioLocationState | null;
+          const meta = state?.initialMetadata;
+          const blankDoc = createBlankListeningV2Document(
+            meta?.title?.trim() || 'Untitled Listening Test',
+          );
+          const initialDoc: ListeningV2Document = {
+            ...blankDoc,
+            description: meta?.description?.trim() ?? blankDoc.description,
+            difficulty: normalizeDifficulty(meta?.difficulty),
+            durationMinutes:
+              typeof meta?.duration === 'number' && meta.duration > 0
+                ? meta.duration
+                : blankDoc.durationMinutes,
+            tags: Array.isArray(meta?.tags) ? [...meta.tags] : blankDoc.tags,
+          };
+          creationRequestRef.current = {
+            key: creationKey,
+            promise: createListeningV2Draft({ ownerId: ownerId!, document: initialDoc }),
+          };
         }
 
-        const state = (location.state ?? null) as StudioLocationState | null;
-        const meta = state?.initialMetadata;
-        const blankDoc = createBlankListeningV2Document(
-          meta?.title?.trim() || 'Untitled Listening Test',
-        );
-        const initialDoc: ListeningV2Document = {
-          ...blankDoc,
-          description: meta?.description?.trim() ?? blankDoc.description,
-          difficulty: normalizeDifficulty(meta?.difficulty),
-          durationMinutes:
-            typeof meta?.duration === 'number' && meta.duration > 0
-              ? meta.duration
-              : blankDoc.durationMinutes,
-          tags: Array.isArray(meta?.tags) ? [...meta.tags] : blankDoc.tags,
-        };
-
-        const created = await createListeningV2Draft({
-          ownerId: ownerId!,
-          document: initialDoc,
-        });
+        const created = await creationRequestRef.current.promise;
         if (cancelled) return;
-        createdDraftIdRef.current = created.testId;
+        draftTestIdRef.current = created.testId;
         setDraft(created);
         setStatus('ready');
         navigateTo(
@@ -145,7 +147,7 @@ export default function ListeningV2StudioPage() {
     return () => {
       cancelled = true;
     };
-  }, [testId, user?.uid, navigateTo, location.state]);
+  }, [testId, user?.uid, navigateTo, location.key, location.state]);
 
   const handleBackToMaterials = useCallback(() => {
     navigateTo('LOBBY', {}, { reason: 'listening_v2_studio_back' });
@@ -177,7 +179,6 @@ export default function ListeningV2StudioPage() {
         sourceDocument: doc,
         ownerId: user.uid,
       });
-      createdDraftIdRef.current = copied.testId;
       draftTestIdRef.current = copied.testId;
       setDraft(copied);
       navigateTo(
@@ -191,15 +192,16 @@ export default function ListeningV2StudioPage() {
   );
 
   const handlePublishDraft = useCallback(
-    async (visibility: ListeningV2Visibility) => {
+    async (nextVisibility: ListeningV2Visibility) => {
       if (!draft || !user?.uid) {
         throw new Error('Cannot publish without an active teacher session.');
       }
       const result = await publishListeningV2Draft({
         testId: draft.testId,
         ownerId: user.uid,
-        visibility,
+        visibility: nextVisibility,
       });
+      setVisibility(nextVisibility);
       setDraft((prev) =>
         prev
           ? {
@@ -259,6 +261,7 @@ export default function ListeningV2StudioPage() {
       key={draft.testId}
       testId={draft.testId}
       initialDraft={draft}
+      initialVisibility={visibility}
       onBackToMaterials={handleBackToMaterials}
       onSaveDraft={handleSaveDraft}
       onDuplicateAsCopy={handleDuplicateAsCopy}

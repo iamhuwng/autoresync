@@ -15,6 +15,12 @@ import { LISTENING_V2_ENGINE } from '../../types/listeningV2Taxonomy';
 import type { ListeningV2Difficulty, ListeningV2Document } from '../../types/listeningV2.types';
 import { deriveListeningV2Numbers } from './listeningV2Numbering.service';
 import {
+  hydrateListeningV2Document,
+  hydrateListeningV2StudentProjection,
+} from './listeningV2Hydration';
+import { createLegacyTestMaterialSummary } from '../materialCatalog/legacyTestMaterialSummary.service';
+import { buildMaterialSummaryUpdatePayload } from '../materialCatalog/materialSummaryPort.service';
+import {
   buildListeningV2StudentProjection,
   type ListeningV2StudentProjection,
 } from './listeningV2Projection.service';
@@ -82,6 +88,7 @@ export interface ListeningV2CatalogBridgeRecord {
   readonly tags: readonly string[];
   readonly duration: number;
   readonly totalQuestions: number;
+  readonly questionCount: number;
   readonly listeningV2VersionId: string;
   readonly listeningV2VersionNumber: number;
   readonly ownerId: string;
@@ -257,7 +264,12 @@ export async function getListeningV2Draft(
   testId: string,
   adapter: ListeningV2RtdbAdapter = defaultRtdbAdapter,
 ): Promise<ListeningV2DraftRecord | null> {
-  return adapter.read<ListeningV2DraftRecord>(LISTENING_V2_PATHS.draft(testId));
+  const raw = await adapter.read<ListeningV2DraftRecord>(LISTENING_V2_PATHS.draft(testId));
+  if (!raw || !raw.document) return null;
+  return {
+    ...raw,
+    document: hydrateListeningV2Document(raw.document),
+  };
 }
 
 export interface SaveListeningV2DraftInput {
@@ -409,10 +421,14 @@ export async function publishListeningV2Draft(
 ): Promise<PublishListeningV2Result> {
   await assertNotRestoring();
   const adapter = input.adapter ?? defaultRtdbAdapter;
-  const draft = await adapter.read<ListeningV2DraftRecord>(LISTENING_V2_PATHS.draft(input.testId));
-  if (!draft) {
+  const rawDraft = await adapter.read<ListeningV2DraftRecord>(LISTENING_V2_PATHS.draft(input.testId));
+  if (!rawDraft || !rawDraft.document) {
     throw new Error(`Listening V2 draft not found for testId=${input.testId}`);
   }
+  const draft: ListeningV2DraftRecord = {
+    ...rawDraft,
+    document: hydrateListeningV2Document(rawDraft.document),
+  };
 
   const validation = validateListeningV2Document(draft.document);
   if (!validation.canPublish) {
@@ -480,6 +496,7 @@ export async function publishListeningV2Draft(
     tags: draft.document.tags,
     duration: draft.document.durationMinutes,
     totalQuestions: projection.totalQuestions,
+    questionCount: projection.totalQuestions,
     listeningV2VersionId: versionId,
     listeningV2VersionNumber: nextVersionNumber,
     ownerId,
@@ -498,6 +515,20 @@ export async function publishListeningV2Draft(
     publishedVersionNumber: nextVersionNumber,
   });
 
+  const existingBridge = await adapter.read<Record<string, unknown>>(
+    LISTENING_V2_PATHS.catalogBridge(input.testId),
+  );
+  const nextSummary = createLegacyTestMaterialSummary(input.testId, {
+    ...catalogBridge,
+    questionCount: projection.totalQuestions,
+    publishedSnapshotVersionId: versionId,
+    metadata: { tags: draft.document.tags },
+  });
+  const previousSummary =
+    existingBridge && existingBridge.title && (existingBridge.ownerId || existingBridge.createdBy)
+      ? createLegacyTestMaterialSummary(input.testId, existingBridge)
+      : null;
+
   await adapter.patch({
     [LISTENING_V2_PATHS.version(versionId)]: version,
     [LISTENING_V2_PATHS.versionIndexEntry(input.testId, versionId)]: versionIndexEntry,
@@ -505,6 +536,7 @@ export async function publishListeningV2Draft(
     [LISTENING_V2_PATHS.materialMetadata(input.testId)]: metadata,
     [LISTENING_V2_PATHS.draft(input.testId)]: updatedDraft,
     [LISTENING_V2_PATHS.catalogBridge(input.testId)]: catalogBridge,
+    ...buildMaterialSummaryUpdatePayload(nextSummary, previousSummary),
   });
 
   return { version, projection, metadata, catalogBridge };
@@ -514,7 +546,12 @@ export async function getListeningV2PublishedVersion(
   versionId: string,
   adapter: ListeningV2RtdbAdapter = defaultRtdbAdapter,
 ): Promise<ListeningV2PublishedVersionRecord | null> {
-  return adapter.read<ListeningV2PublishedVersionRecord>(LISTENING_V2_PATHS.version(versionId));
+  const raw = await adapter.read<ListeningV2PublishedVersionRecord>(LISTENING_V2_PATHS.version(versionId));
+  if (!raw || !raw.document) return null;
+  return {
+    ...raw,
+    document: hydrateListeningV2Document(raw.document),
+  };
 }
 
 export async function listListeningV2Versions(
@@ -528,6 +565,31 @@ export async function listListeningV2Versions(
   return Object.values(index)
     .filter((entry) => Boolean(entry && entry.testId === testId))
     .sort((a, b) => b.versionNumber - a.versionNumber);
+}
+
+export async function getListeningV2MaterialMetadata(
+  testId: string,
+  adapter: ListeningV2RtdbAdapter = defaultRtdbAdapter,
+): Promise<ListeningV2MaterialMetadata | null> {
+  return adapter.read<ListeningV2MaterialMetadata>(LISTENING_V2_PATHS.materialMetadata(testId));
+}
+
+export async function deleteListeningV2Draft(
+  testId: string,
+  adapter: ListeningV2RtdbAdapter = defaultRtdbAdapter,
+): Promise<{ success: boolean; error?: string }> {
+  await assertNotRestoring();
+  const meta = await adapter.read<ListeningV2MaterialMetadata>(
+    LISTENING_V2_PATHS.materialMetadata(testId),
+  );
+  if (meta && meta.state !== 'draft') {
+    return { success: false, error: 'Published Listening V2 tests must be archived, not deleted as drafts.' };
+  }
+  await adapter.patch({
+    [LISTENING_V2_PATHS.draft(testId)]: null,
+    [LISTENING_V2_PATHS.materialMetadata(testId)]: null,
+  });
+  return { success: true };
 }
 
 export async function listTeacherListeningV2Metadata(
@@ -553,9 +615,11 @@ export async function getListeningV2StudentProjection(
   versionId: string,
   adapter: ListeningV2RtdbAdapter = defaultRtdbAdapter,
 ): Promise<ListeningV2StudentProjection | null> {
-  return adapter.read<ListeningV2StudentProjection>(
+  const raw = await adapter.read<ListeningV2StudentProjection>(
     LISTENING_V2_PATHS.studentProjection(versionId),
   );
+  if (!raw) return null;
+  return hydrateListeningV2StudentProjection(raw);
 }
 
 export async function archiveListeningV2Test(
@@ -564,11 +628,22 @@ export async function archiveListeningV2Test(
 ): Promise<void> {
   await assertNotRestoring();
   const now = Date.now();
+  const existingBridge = await adapter.read<Record<string, unknown>>(
+    LISTENING_V2_PATHS.catalogBridge(testId),
+  );
+  const summaryUpdates =
+    existingBridge && existingBridge.title && (existingBridge.ownerId || existingBridge.createdBy)
+      ? buildMaterialSummaryUpdatePayload(
+          createLegacyTestMaterialSummary(testId, { ...existingBridge, updatedAt: now }, 'archived'),
+          createLegacyTestMaterialSummary(testId, existingBridge),
+        )
+      : {};
   await adapter.patch({
     [`${LISTENING_V2_PATHS.materialMetadata(testId)}/state`]: 'archived',
     [`${LISTENING_V2_PATHS.materialMetadata(testId)}/updatedAt`]: now,
     [`${LISTENING_V2_PATHS.catalogBridge(testId)}/isPublished`]: false,
     [`${LISTENING_V2_PATHS.catalogBridge(testId)}/isPublic`]: false,
     [`${LISTENING_V2_PATHS.catalogBridge(testId)}/updatedAt`]: now,
+    ...summaryUpdates,
   });
 }
