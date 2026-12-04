@@ -4,7 +4,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { executeCompromiseStep } from './thcs-compromise-step';
 import type { CompromiseAICallFn } from './thcs-compromise-step';
-import type { UnsupportedTypeEntry } from './thcs-text-validator';
+import type { UnsupportedTypeEntry } from './thcs-structural-audit';
 import { createRetrySession } from './thcs-retry-manager';
 
 // ── Helpers ───────────────────────────────────────────────────

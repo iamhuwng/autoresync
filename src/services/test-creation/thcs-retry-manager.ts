@@ -29,7 +29,11 @@ export interface RetryChainConfig {
 export interface RetrySession {
     totalCalls: number;
     callLog: RetryCallEntry[];
+    /** Session-wide AI call budget to prevent runaway calls across multi-section failures. */
+    maxCalls?: number;
 }
+
+export const DEFAULT_MAX_SESSION_AI_CALLS = 12;
 
 /** Log entry for a single AI call within the session. */
 export interface RetryCallEntry {
@@ -82,13 +86,24 @@ export const COMPROMISE_CHAIN: RetryChainConfig = {
     fallback: 'skip',
 };
 
+/** Answer inference chain: Gemini Flash → Cloudflare Gemma → Groq. */
+export const ANSWER_INFERENCE_CHAIN: RetryChainConfig = {
+    steps: [
+        { provider: 'gemini', model: 'gemini-2.5-flash', temperature: 0.1 },
+        { provider: 'cloudflare', model: THCS_CLOUDFLARE_MODEL, temperature: 0.1 },
+        { provider: 'groq', model: THCS_GROQ_MODEL, temperature: 0.1 },
+    ],
+    fallback: 'teacher',
+};
+
 // ── Factory ───────────────────────────────────────────────────
 
 /** Create a new retry session. Call once per `parseThcsText()` invocation. */
-export function createRetrySession(): RetrySession {
+export function createRetrySession(maxCalls = DEFAULT_MAX_SESSION_AI_CALLS): RetrySession {
     return {
         totalCalls: 0,
         callLog: [],
+        maxCalls,
     };
 }
 
@@ -112,6 +127,9 @@ export async function executeRetryChain<T>(
     let bestIssueCount = Infinity;
 
     for (const step of chain.steps) {
+        if (session.maxCalls !== undefined && session.totalCalls >= session.maxCalls) {
+            break;
+        }
         // ── Call AI ──
         const issueCountBefore = bestIssueCount === Infinity ? -1 : bestIssueCount;
         session.totalCalls++;
@@ -200,6 +218,23 @@ export function compareIssueCount(
     if (after < before) return 'better';
     if (after > before) return 'worse';
     return 'same';
+}
+
+/**
+ * Walk a provider chain and return the first valid candidate (catching provider errors per step).
+ * Shared by Compromise, Targeted Repair, and Answer Inference so every AI step validates
+ * provider replies before stopping fallback.
+ */
+export async function executeFirstValidCandidate<T>(
+    session: RetrySession,
+    chain: RetryChainConfig,
+    attemptStep: (step: RetryStep) => Promise<T | null>,
+): Promise<T | null> {
+    const res = await executeRetryChain<T>(session, chain, async (step) => {
+        const value = await attemptStep(step);
+        return value === null ? null : { result: value, issueCount: 0 };
+    });
+    return res.bestResult;
 }
 
 /** Get diagnostic stats for the session. */
