@@ -374,7 +374,20 @@ setIsDirty(true);
             trackAction('thcsImportCompleted');
             setCurrentStep(1); // Jump to Build Test after import
             const qCount = normalizedSections.reduce((sum, s) => sum + s.questions.length, 0);
-            toast.success(`Imported ${normalizedSections.length} sections with ${qCount} questions from document.`);
+            const invalidKeyWarn = (finalParsed?.warnings || []).find(
+                (w: { type?: string; message?: string }) => w.type === 'invalid-answer-key',
+            );
+            const inferredCount = finalParsed?._pipelineDebug?.inferredAnswerCount ?? 0;
+            const warningParts: string[] = [];
+            if (invalidKeyWarn?.message) warningParts.push(invalidKeyWarn.message);
+            if (inferredCount > 0) {
+                warningParts.push(`AI inferred ${inferredCount} answer(s) — please review them in the Answer Key step.`);
+            }
+            if (warningParts.length > 0) {
+                toast.warning(`Imported ${normalizedSections.length} sections (${qCount} questions). ${warningParts.join(' ')}`);
+            } else {
+                toast.success(`Imported ${normalizedSections.length} sections with ${qCount} questions from document.`);
+            }
         } catch (err) {
             console.error('Error converting parsed document:', err);
             toast.error('Could not convert parsed document to editor format.');
@@ -402,8 +415,11 @@ setIsDirty(true);
                     handleParsedProceed(result.data);
                 }
             } else {
-                setPasteErrorMessage('Could not import this test. Check the pasted content and try again.');
-                toast.error('Could not import this test. Check the pasted content and try again.');
+                const errMsg = result.error?.trim()
+                    ? `Could not import this test: ${result.error.trim()}`
+                    : 'Could not import this test. Check the pasted content and try again.';
+                setPasteErrorMessage(errMsg);
+                toast.error(errMsg);
                 trackAction('thcsImportFailed');
             }
         } catch (err) {
@@ -835,6 +851,17 @@ setIsDirty(true);
         }
     }, [metadata, onDuplicateCreated, sections, trackAction, user]);
 
+    const importAttentionIssues = useMemo(() => {
+        if (!parsedPasteData) return [];
+        return classifyThcsImportAttention(parsedPasteData, pasteTextContent);
+    }, [parsedPasteData, pasteTextContent]);
+
+    const canDiscardImport = useMemo(() => {
+        if (!parsedPasteData) return false;
+        const discardDraft = resolveThcsImportAttention(parsedPasteData, pasteTextContent, 'discard');
+        return discardDraft.sections.some((section) => section.questions.length > 0);
+    }, [parsedPasteData, pasteTextContent]);
+
     if (draftLoading) {
         return (
             <div style={{ maxWidth: '64rem', margin: '0 auto', padding: '2rem' }}>
@@ -925,10 +952,10 @@ setIsDirty(true);
 
     const renderPasteTextStep = () => {
         if (parsedPasteData) {
-            const discardDraft = resolveThcsImportAttention(parsedPasteData, pasteTextContent, 'discard');
             return <THCSImportAttentionPanel
-                canDiscard={discardDraft.sections.some((section) => section.questions.length > 0)}
+                canDiscard={canDiscardImport}
                 resolution={importResolution}
+                issues={importAttentionIssues}
                 onResolutionChange={(resolution) => {
                     trackAction('thcsImportResolutionSelected', { resolution });
                     setImportResolution(resolution);

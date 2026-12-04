@@ -8,8 +8,9 @@ import { ToastContainer, toast } from '../components/modern';
 const mockParseThcsText = vi.fn();
 const mockCreateThcsDraft = vi.fn();
 const mockSaveNow = vi.fn();
-const { mockValidationState } = vi.hoisted(() => ({
+const { mockValidationState, mockDraftState } = vi.hoisted(() => ({
     mockValidationState: { enforceMetadata: false },
+    mockDraftState: { draft: null as unknown, loading: false, error: null as string | null },
 }));
 
 vi.mock('react-router-dom', async () => {
@@ -31,9 +32,9 @@ vi.mock('../hooks/useAuth', () => ({
 
 vi.mock('../hooks/thcs/useThcsDraft', () => ({
     useThcsDraft: () => ({
-        draft: null,
-        loading: false,
-        error: null,
+        draft: mockDraftState.draft,
+        loading: mockDraftState.loading,
+        error: mockDraftState.error,
     }),
 }));
 
@@ -260,6 +261,9 @@ describe('THCSTestEditorSurface', () => {
         toast.clear();
         mockParseThcsText.mockReset();
         mockValidationState.enforceMetadata = false;
+        mockDraftState.draft = null;
+        mockDraftState.loading = false;
+        mockDraftState.error = null;
     });
 
     it('keeps Step 1 active until all publish-required metadata is complete', async () => {
@@ -400,6 +404,7 @@ describe('THCSTestEditorSurface', () => {
         await user.type(screen.getByLabelText('Test source'), source);
         await user.click(screen.getByRole('button', { name: 'Parse Test' }));
         await waitFor(() => expect(screen.getByText('Import needs attention')).toBeInTheDocument());
+        expect(screen.getByRole('list', { name: 'Import issues' })).toHaveTextContent('Source questions were not imported: 2.');
         expect(screen.getByTestId('wizard-step')).toHaveTextContent('0');
         expect(screen.getByRole('button', { name: 'Keep as editable text' })).toHaveAttribute('aria-pressed', 'true');
         if (resolution === 'discard') await user.click(screen.getByRole('button', { name: 'Leave this content out' }));
@@ -418,11 +423,59 @@ describe('THCSTestEditorSurface', () => {
         await user.click(screen.getByText('Paste Test'));
         await user.type(screen.getByLabelText('Test source'), 'Question 1. Choose a word.');
         await user.click(screen.getByRole('button', { name: 'Parse Test' }));
-        await waitFor(() => expect(screen.getAllByRole('alert')[0]).toHaveTextContent('Could not import this test'));
+        await waitFor(() => expect(screen.getAllByRole('alert')[0]).toHaveTextContent('Could not import this test: Parser unavailable'));
         expect(screen.getByLabelText('Test source')).toHaveValue('Question 1. Choose a word.');
         expect(screen.getByLabelText('Test source')).toBeEnabled();
         await user.click(screen.getByRole('button', { name: 'Parse Test' }));
         await waitFor(() => expect(screen.getByText('Questions Step')).toBeInTheDocument());
         expect(mockParseThcsText).toHaveBeenCalledTimes(2);
+    });
+
+    it('announces cleared invalid answer keys or AI-inferred answers via shared warning toast while keeping questions editable', async () => {
+        const user = userEvent.setup();
+        mockParseThcsText.mockResolvedValueOnce({
+            success: true,
+            data: parsedTest({
+                warnings: [{ type: 'invalid-answer-key', message: 'Cleared invalid answer key(s) for Question 1.' }],
+                _pipelineDebug: {
+                    pipeline: 'v3-parser-first',
+                    defectsFound: [],
+                    unresolvedDefects: [],
+                    repairAttempted: false,
+                    wasRepaired: false,
+                    compromisedSections: [],
+                    skippedSections: [],
+                    hasInferredAnswers: false,
+                    inferredAnswerCount: 0,
+                    parseDurationMs: 5,
+                },
+            }),
+        });
+        renderSurface();
+        await user.click(screen.getByText('Paste Test'));
+        await user.type(screen.getByLabelText('Test source'), 'Question 1. Choose a word.');
+        await user.click(screen.getByRole('button', { name: 'Parse Test' }));
+        await waitFor(() => expect(screen.getByText('Questions Step')).toBeInTheDocument());
+        expect(screen.getByRole('status')).toHaveTextContent(/Cleared invalid answer key/);
+    });
+
+    it('transitions cleanly from draftLoading=true to draftLoading=false without violating Rules of Hooks', () => {
+        mockDraftState.loading = true;
+        const { rerender } = renderSurface({ initialDraftId: 'draft-existing-1' });
+        expect(screen.getByText('Loading draft...')).toBeInTheDocument();
+
+        mockDraftState.loading = false;
+        rerender(<>
+            <ToastContainer />
+            <THCSTestEditorSurface
+                initialDraftId="draft-existing-1"
+                onExit={vi.fn()}
+                presentation="embedded"
+                onStepChange={vi.fn()}
+                onWideLayoutChange={vi.fn()}
+            />
+        </>);
+        expect(screen.queryByText('Loading draft...')).not.toBeInTheDocument();
+        expect(screen.getByText('Paste Test')).toBeInTheDocument();
     });
 });

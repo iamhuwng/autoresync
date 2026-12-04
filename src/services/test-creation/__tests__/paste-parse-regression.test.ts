@@ -1,13 +1,5 @@
 import { describe, it, expect } from 'vitest';
-
-const PATTERNS = {
-    sectionHeader: /^(?:(?:SECTION|Part|Phần|Ph[aầ]n)\s*(?:[IVXLCDM]+|\d+)[.:\s]*(.+)|(?:[IVXLCDM]{2,}|[IVX])[.:\s]+(.{4,}))/im,
-    question: /^(?:(?:C[aâ]u\s*|Question\s*|Q\.?\s*)(?:s?\s*)?(\d+)[.):\s]*(.*)|([0-9]+)[.):\s]+(.{3,}))/i,
-    optionLine: /^([A-H])[.):\s]+(.+)/i,
-    answerKeyHeader: /^(?:[=\-*#\s]*(?:[IVXLCDM]+\.?\s*|\d+\.?\s*)?)?(?:ANSWER\s*KEY|ĐÁP\s*ÁN|KEY|KEYS|BẢNG\s*ĐÁP\s*ÁN|MÃ\s*Đ[ÊỀ].*ĐÁP\s*ÁN)[:\s=\-*]*/i,
-    answerKeyLine: /(?:C[aâ]u\s*)?(\d+)[:.)\-\s]+(?:Đ[áa]p\s*[áa]n[:\s]*)?([A-H])/gi,
-    answerKeySpaced: /^\s*(\d+)[.):\s]+([A-H])\s*$/i,
-};
+import { parseThcsStructure } from '../thcs-block-parser';
 
 const INPUT_TEXT = `[CONFIDENCE: 80]
 
@@ -330,155 +322,10 @@ D. Vietnam faces insurmountable infrastructure and labor challenges.
 39. D
 40. A`;
 
-interface MiniSection {
-    name: string;
-    startLine: number;
-    endLine: number;
-    questions: MiniQuestion[];
-    instructionText: string;
-}
-
-interface MiniQuestion {
-    questionNumber: number;
-    text: string;
-    options: string[];
-}
-
-function detectSections(lines: string[]): MiniSection[] {
-    const sections: MiniSection[] = [];
-    let current: MiniSection | null = null;
-
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i]!.trim();
-
-        if (PATTERNS.answerKeyHeader.test(line)) {
-            if (current) {
-                current.endLine = i - 1;
-                sections.push(current);
-                current = null;
-            }
-            break;
-        }
-
-        const m = line.match(PATTERNS.sectionHeader);
-        if (m) {
-            if (current) {
-                current.endLine = i - 1;
-                sections.push(current);
-            }
-            current = {
-                name: (m[1] || m[2] || '').trim() || `Section ${sections.length + 1}`,
-                startLine: i,
-                endLine: lines.length - 1,
-                questions: [],
-                instructionText: '',
-            };
-        }
-    }
-
-    if (current) {
-        current.endLine = lines.length - 1;
-        sections.push(current);
-    }
-
-    if (sections.length === 0) {
-        sections.push({
-            name: 'General',
-            startLine: 0,
-            endLine: lines.length - 1,
-            questions: [],
-            instructionText: '',
-        });
-    }
-
-    return sections;
-}
-
-function parseQuestions(lines: string[], sections: MiniSection[]): void {
-    for (const section of sections) {
-        let currentQ: MiniQuestion | null = null;
-        let instructionLines: string[] = [];
-        let foundFirst = false;
-
-        for (let i = section.startLine + 1; i <= section.endLine; i++) {
-            const line = lines[i]?.trim() || '';
-            if (!line) continue;
-
-            if (PATTERNS.answerKeyHeader.test(line)) break;
-
-            const qm = line.match(PATTERNS.question);
-            const om = line.match(PATTERNS.optionLine);
-
-            if (qm && !foundFirst) {
-                foundFirst = true;
-                section.instructionText = instructionLines.join(' ').trim();
-            }
-            if (!foundFirst) {
-                instructionLines.push(line);
-                continue;
-            }
-
-            if (qm) {
-                const qNum = qm[1] || qm[3];
-                const qText = qm[2] || qm[4] || '';
-                if (qNum) {
-                    const clean = qText.trim();
-                    if (clean.length <= 2 && /^[A-H]$/i.test(clean)) continue;
-                    if (currentQ && (currentQ.text || currentQ.options.length > 0)) {
-                        section.questions.push(currentQ);
-                    }
-                    currentQ = { questionNumber: parseInt(qNum, 10), text: clean, options: [] };
-                }
-            } else if (om && currentQ) {
-                currentQ.options.push(om[2]!.trim());
-            } else if (currentQ && currentQ.options.length === 0) {
-                if (line.length > 2 && !/^[-=_~*]{3,}$/.test(line)) currentQ.text += ` ${line}`;
-            }
-        }
-
-        if (currentQ && (currentQ.text || currentQ.options.length > 0)) {
-            section.questions.push(currentQ);
-        }
-        if (!section.instructionText && instructionLines.length > 0) {
-            section.instructionText = instructionLines.join(' ').trim();
-        }
-    }
-}
-
-function extractAnswerKey(lines: string[]): Record<number, string> {
-    const key: Record<number, string> = {};
-    let inAnswerSection = false;
-
-    for (const line of lines) {
-        const trimmed = line.trim();
-        if (PATTERNS.answerKeyHeader.test(trimmed)) {
-            inAnswerSection = true;
-            continue;
-        }
-        if (!inAnswerSection) continue;
-
-        const spacedMatch = trimmed.match(PATTERNS.answerKeySpaced);
-        if (spacedMatch) {
-            key[parseInt(spacedMatch[1]!, 10)] = spacedMatch[2]!.toUpperCase();
-            continue;
-        }
-
-        PATTERNS.answerKeyLine.lastIndex = 0;
-        let m: RegExpExecArray | null;
-        while ((m = PATTERNS.answerKeyLine.exec(trimmed)) !== null) {
-            key[parseInt(m[1]!, 10)] = m[2]!.toUpperCase();
-        }
-    }
-
-    return key;
-}
-
-describe('paste-parse regression', () => {
-    const lines = INPUT_TEXT.split('\n');
-    const sections = detectSections(lines);
-    parseQuestions(lines, sections);
+describe('paste-parse regression (production block parser)', () => {
+    const parsed = parseThcsStructure(INPUT_TEXT);
+    const { sections, answerKey } = parsed;
     const allQuestions = sections.flatMap((section) => section.questions);
-    const answerKey = extractAnswerKey(lines);
 
     it('keeps section detection bounded', () => {
         expect(sections.length).toBeLessThanOrEqual(3);
@@ -493,7 +340,7 @@ describe('paste-parse regression', () => {
 
         expect(q1).toBeDefined();
         expect(q1?.options).toHaveLength(4);
-        expect(q1?.options[0]).toBe('economic');
+        expect(q1?.options?.[0]).toBe('economic');
 
         expect(q23?.text).toContain('main idea');
         expect(q23?.options).toHaveLength(4);
@@ -509,7 +356,7 @@ describe('paste-parse regression', () => {
         for (let n = 13; n <= 17; n++) {
             const question = allQuestions.find((q) => q.questionNumber === n);
             expect(question).toBeDefined();
-            expect(question?.options.length).toBeGreaterThanOrEqual(3);
+            expect(question?.options?.length ?? 0).toBeGreaterThanOrEqual(3);
         }
     });
 

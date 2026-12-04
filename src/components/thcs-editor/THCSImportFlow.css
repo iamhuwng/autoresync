@@ -12,6 +12,8 @@
 .thcs-import__attention { max-width: 760px; }
 .thcs-import__attention h3 { font-size: 15px; margin: 0 0 8px; }
 .thcs-import__attention p { font-size: 14px; color: #64748b; margin: 0; }
+.thcs-import__issues { margin: 12px 0 0; padding: 10px 14px 10px 28px; border-radius: 6px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 13px; line-height: 1.5; }
+.thcs-import__issues li + li { margin-top: 4px; }
 .thcs-import__choices { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
 .thcs-import__choices button { min-height: 44px; padding: 10px 14px; border: 1px solid #cbd5e1; border-radius: 6px; background: white; cursor: pointer; }
 .thcs-import__choices button[aria-pressed="true"] { border-color: #6757d9; background: #f0edff; color: #5646c7; }
