@@ -37,67 +37,56 @@
 
 /* ── Modal Card ──────────────────────────────────────────── */
 .stm-modal {
-    background: white;
-    border-radius: 16px;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
-    width: 480px;
-    max-width: 90vw;
+    background: var(--wxs-bg, #ffffff);
+    color: var(--wxs-text, #111827);
+    border: 1px solid var(--wxs-border-strong, #9ca3af);
+    border-radius: 6px;
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.25);
+    width: 460px;
+    max-width: 92vw;
     max-height: 85vh;
     overflow-y: auto;
-    padding: 2rem;
-    animation: stm-slideUp 0.25s ease-out;
-}
-
-@keyframes stm-slideUp {
-    from {
-        opacity: 0;
-        transform: translateY(16px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
+    padding: 1.5rem;
 }
 
 .stm-modal h1,
 .stm-modal h2 {
     margin: 0 0 0.5rem;
-    font-size: 1.375rem;
-    font-weight: 700;
-    color: #1e293b;
+    font-size: 1.125rem;
+    font-weight: 800;
+    color: var(--wxs-text, #111827);
 }
 
 .stm-modal .stm-subtitle {
-    margin: 0 0 1.5rem;
+    margin: 0 0 1.25rem;
     font-size: 0.875rem;
-    color: #64748b;
+    color: var(--wxs-text-muted, #4b5563);
     line-height: 1.5;
 }
 
 /* ── Teacher Select ──────────────────────────────────────── */
 .stm-field {
-    margin-bottom: 1.25rem;
+    margin-bottom: 1.125rem;
 }
 
 .stm-label {
     display: block;
-    font-size: 0.8125rem;
-    font-weight: 600;
-    color: #475569;
-    margin-bottom: 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--wxs-text-faint, #6b7280);
+    margin-bottom: 0.4rem;
     text-transform: uppercase;
     letter-spacing: 0.04em;
 }
 
 .stm-select {
     width: 100%;
-    padding: 0.75rem 1rem;
-    border: 1.5px solid #e2e8f0;
-    border-radius: 0.75rem;
-    font-size: 0.9375rem;
-    color: #1e293b;
-    background: #f8fafc;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid var(--wxs-border-strong, #9ca3af);
+    border-radius: 4px;
+    font-size: 0.9rem;
+    color: var(--wxs-text, #111827);
+    background: var(--wxs-bg-textarea, #ffffff);
     outline: none;
     transition: border-color 0.2s, box-shadow 0.2s;
     cursor: pointer;

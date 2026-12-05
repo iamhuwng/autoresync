@@ -118,36 +118,41 @@ export default function WritingSubmitModal({
             }}
         >
             <div className="wtp-submit-modal">
-                <h1 id={titleId}>Submit Writing Test?</h1>
-                <p className="wtp-submit-modal-desc">
-                    Please review your word counts before submitting.
-                    You cannot edit your essays after submission.
-                </p>
-
-                <div className="wtp-submit-tasks">
-                    {tasks.map((t) => {
-                        const threshold = getWordThreshold(t.taskNumber, t.wordMinimum);
-                        const isLow = t.wordCount < threshold;
-                        return (
-                            <div key={t.taskNumber} className="wtp-submit-task-row">
-                                <span className="wtp-submit-task-label">Task {t.taskNumber}</span>
-                                <span
-                                    className={`wtp-submit-task-words ${
-                                        isLow ? 'wtp-submit-task-words--low' : 'wtp-submit-task-words--ok'
-                                    }`}
-                                >
-                                    {t.wordCount} words{isLow ? ` (min ${threshold})` : ''}
-                                </span>
-                            </div>
-                        );
-                    })}
+                <div className="wtp-submit-modal-head">
+                    <h1 id={titleId}>Submit Writing Test?</h1>
                 </div>
-
-                {hasUnderMinimum && (
-                    <p className="wtp-submit-warning">
-                        One or more tasks are below the recommended minimum word count. You can still submit or go back to keep writing.
+                <div className="wtp-submit-modal-body">
+                    <p className="wtp-submit-modal-desc">
+                        Please review your word counts before submitting.
+                        You cannot edit your essays after submission.
                     </p>
-                )}
+
+                    <div className="wtp-submit-tasks">
+                        {tasks.map((t) => {
+                            const threshold = getWordThreshold(t.taskNumber, t.wordMinimum);
+                            const isLow = t.wordCount < threshold;
+                            return (
+                                <div key={t.taskNumber} className="wtp-submit-task-row">
+                                    <span className="wtp-submit-task-label">Part {t.taskNumber}</span>
+                                    <span
+                                        className={`wtp-submit-task-words ${
+                                            isLow ? 'wtp-submit-task-words--low' : 'wtp-submit-task-words--ok'
+                                        }`}
+                                    >
+                                        {t.wordCount} {t.wordCount === 1 ? 'word' : 'words'}
+                                        {isLow ? ` (min ${threshold})` : ''}
+                                    </span>
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                    {hasUnderMinimum && (
+                        <p className="wtp-submit-warning">
+                            One or more tasks are below the recommended minimum word count. You can still submit or go back to keep writing.
+                        </p>
+                    )}
+                </div>
 
                 <div className="wtp-submit-actions">
                     <button

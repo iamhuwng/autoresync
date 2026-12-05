@@ -1,0 +1,956 @@
+/* ═══════════════════════════════════════════════════════════════
+ * WritingExamShell — Official IELTS on Computer (Inspera) Chrome
+ * Shared across Live Test, Homework, and Solo Practice modes.
+ * Zero @mantine/* dependencies.
+ * ═══════════════════════════════════════════════════════════════ */
+
+.wxs-shell {
+    --wxs-bg: #ffffff;
+    --wxs-bg-subtle: #f3f4f6;
+    --wxs-bg-banner: #eef1f5;
+    --wxs-bg-canvas: #f8f9fb;
+    --wxs-bg-textarea: #ffffff;
+    --wxs-text: #111827;
+    --wxs-text-muted: #4b5563;
+    --wxs-text-faint: #6b7280;
+    --wxs-border: #cfd6de;
+    --wxs-border-strong: #9ca3af;
+    --wxs-brand: #d91c3e;
+    --wxs-accent: #1d4ed8;
+    --wxs-accent-bg: #eff6ff;
+    --wxs-btn-bg: #ffffff;
+    --wxs-btn-hover: #f3f4f6;
+    --wxs-primary-bg: #111827;
+    --wxs-primary-text: #ffffff;
+    --wxs-primary-hover: #1f2937;
+    --wxs-timer-warn: #b45309;
+    --wxs-timer-danger: #b91c1c;
+    --wxs-highlight-bg: #fef08a;
+    --wxs-highlight-text: #111827;
+    --wxs-note-bg: #fde68a;
+    --wxs-note-panel-bg: #fefce8;
+    --wxs-divider-bg: #e5e7eb;
+    --wxs-handle-bg: #ffffff;
+    --wxs-handle-border: #9ca3af;
+    --wxs-banner-warn-bg: #fffbeb;
+    --wxs-banner-warn-border: #fcd34d;
+    --wxs-banner-warn-text: #92400e;
+    --wxs-banner-info-bg: #eff6ff;
+    --wxs-banner-info-border: #bfdbfe;
+    --wxs-banner-info-text: #1e40af;
+    --wxs-banner-danger-bg: #fef2f2;
+    --wxs-banner-danger-border: #fecaca;
+    --wxs-banner-danger-text: #991b1b;
+    --wxs-font-size: 15px;
+    --wxs-editor-size: 16px;
+
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    width: 100%;
+    background: var(--wxs-bg);
+    color: var(--wxs-text);
+    overflow: hidden;
+    position: relative;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+    font-size: var(--wxs-font-size);
+}
+
+.wxs-shell[data-contrast="white-on-black"] {
+    --wxs-bg: #0b0c0e;
+    --wxs-bg-subtle: #16181d;
+    --wxs-bg-banner: #1a1d24;
+    --wxs-bg-canvas: #111318;
+    --wxs-bg-textarea: #0b0c0e;
+    --wxs-text: #f9fafb;
+    --wxs-text-muted: #d1d5db;
+    --wxs-text-faint: #9ca3af;
+    --wxs-border: #374151;
+    --wxs-border-strong: #6b7280;
+    --wxs-brand: #fb7185;
+    --wxs-accent: #60a5fa;
+    --wxs-accent-bg: #1e293b;
+    --wxs-btn-bg: #1f242d;
+    --wxs-btn-hover: #2d3440;
+    --wxs-primary-bg: #f9fafb;
+    --wxs-primary-text: #0b0c0e;
+    --wxs-primary-hover: #e5e7eb;
+    --wxs-timer-warn: #fbbf24;
+    --wxs-timer-danger: #f87171;
+    --wxs-highlight-bg: #ca8a04;
+    --wxs-highlight-text: #ffffff;
+    --wxs-note-bg: #a16207;
+    --wxs-note-panel-bg: #1f1b0d;
+    --wxs-divider-bg: #262a33;
+    --wxs-handle-bg: #1f242d;
+    --wxs-handle-border: #6b7280;
+    --wxs-banner-warn-bg: #2a2109;
+    --wxs-banner-warn-border: #92400e;
+    --wxs-banner-warn-text: #fde68a;
+    --wxs-banner-info-bg: #172554;
+    --wxs-banner-info-border: #1d4ed8;
+    --wxs-banner-info-text: #bfdbfe;
+    --wxs-banner-danger-bg: #2c1010;
+    --wxs-banner-danger-border: #991b1b;
+    --wxs-banner-danger-text: #fecaca;
+}
+
+.wxs-shell[data-contrast="yellow-on-black"] {
+    --wxs-bg: #080808;
+    --wxs-bg-subtle: #141410;
+    --wxs-bg-banner: #1c1b12;
+    --wxs-bg-canvas: #0f0f0c;
+    --wxs-bg-textarea: #080808;
+    --wxs-text: #fde047;
+    --wxs-text-muted: #facc15;
+    --wxs-text-faint: #eab308;
+    --wxs-border: #715c13;
+    --wxs-border-strong: #ca8a04;
+    --wxs-brand: #fde047;
+    --wxs-accent: #fef08a;
+    --wxs-accent-bg: #29240d;
+    --wxs-btn-bg: #1c1b12;
+    --wxs-btn-hover: #2c2a19;
+    --wxs-primary-bg: #fde047;
+    --wxs-primary-text: #080808;
+    --wxs-primary-hover: #fef08a;
+    --wxs-timer-warn: #fb923c;
+    --wxs-timer-danger: #f87171;
+    --wxs-highlight-bg: #4d4512;
+    --wxs-highlight-text: #fef9c3;
+    --wxs-note-bg: #615514;
+    --wxs-note-panel-bg: #1f1d0d;
+    --wxs-divider-bg: #262312;
+    --wxs-handle-bg: #1c1b12;
+    --wxs-handle-border: #ca8a04;
+    --wxs-banner-warn-bg: #262009;
+    --wxs-banner-warn-border: #ca8a04;
+    --wxs-banner-warn-text: #fde047;
+    --wxs-banner-info-bg: #1f1d0d;
+    --wxs-banner-info-border: #ca8a04;
+    --wxs-banner-info-text: #fef08a;
+    --wxs-banner-danger-bg: #2b1111;
+    --wxs-banner-danger-border: #dc2626;
+    --wxs-banner-danger-text: #fca5a5;
+}
+
+.wxs-shell[data-text-size="large"] {
+    --wxs-font-size: 17px;
+    --wxs-editor-size: 18px;
+}
+
+.wxs-shell[data-text-size="xlarge"] {
+    --wxs-font-size: 19px;
+    --wxs-editor-size: 20px;
+}
+
+/* ── 1. Official Exam Header Bar ─────────────────────────────── */
+
+.wxs-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    height: 52px;
+    padding: 0 16px;
+    background: var(--wxs-bg);
+    border-bottom: 1px solid var(--wxs-border);
+    flex-shrink: 0;
+    z-index: 30;
+}
+
+.wxs-header-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1 1 0;
+}
+
+.wxs-back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--wxs-border);
+    border-radius: 4px;
+    background: var(--wxs-btn-bg);
+    color: var(--wxs-text);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.wxs-back-btn:hover {
+    background: var(--wxs-btn-hover);
+}
+
+.wxs-wordmark {
+    font-size: 18px;
+    font-weight: 900;
+    letter-spacing: 0.05em;
+    color: var(--wxs-brand);
+    line-height: 1;
+    user-select: none;
+    flex-shrink: 0;
+}
+
+.wxs-header-sep {
+    width: 1px;
+    height: 20px;
+    background: var(--wxs-border);
+    flex-shrink: 0;
+}
+
+.wxs-identity {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.25;
+}
+
+.wxs-identity-title {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--wxs-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.wxs-identity-sub {
+    margin: 0;
+    font-size: 11.5px;
+    color: var(--wxs-text-faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.wxs-header-center {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.wxs-timer-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.wxs-timer-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--wxs-text);
+    font-size: 14px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.wxs-timer-btn:hover {
+    background: var(--wxs-bg-subtle);
+    border-color: var(--wxs-border);
+}
+
+.wxs-timer-btn--warning {
+    color: var(--wxs-timer-warn);
+}
+
+.wxs-timer-btn--danger {
+    color: var(--wxs-timer-danger);
+}
+
+.wxs-timer-btn--paused {
+    color: var(--wxs-text-faint);
+}
+
+.wxs-timer-hide-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 26px;
+    padding: 0 7px;
+    border: 1px solid var(--wxs-border);
+    border-radius: 4px;
+    background: var(--wxs-btn-bg);
+    color: var(--wxs-text-faint);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.wxs-timer-hide-btn:hover {
+    background: var(--wxs-btn-hover);
+    color: var(--wxs-text);
+}
+
+.wxs-status-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 4px;
+    font-size: 11.5px;
+    font-weight: 700;
+    border: 1px solid var(--wxs-border);
+    background: var(--wxs-bg-subtle);
+    color: var(--wxs-text-muted);
+    white-space: nowrap;
+}
+
+.wxs-status-pill--waiting {
+    background: var(--wxs-banner-warn-bg);
+    border-color: var(--wxs-banner-warn-border);
+    color: var(--wxs-banner-warn-text);
+}
+
+.wxs-status-pill--paused {
+    background: var(--wxs-banner-info-bg);
+    border-color: var(--wxs-banner-info-border);
+    color: var(--wxs-banner-info-text);
+}
+
+.wxs-header-right {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.wxs-autosave {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--wxs-text-faint);
+    padding-right: 4px;
+    white-space: nowrap;
+}
+
+.wxs-autosave-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #16a34a;
+    flex-shrink: 0;
+}
+
+.wxs-autosave--saving .wxs-autosave-dot {
+    background: #d97706;
+}
+
+.wxs-autosave--error {
+    color: var(--wxs-timer-danger);
+}
+
+.wxs-autosave--error .wxs-autosave-dot {
+    background: #dc2626;
+}
+
+.wxs-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 34px;
+    min-width: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--wxs-border);
+    border-radius: 4px;
+    background: var(--wxs-btn-bg);
+    color: var(--wxs-text);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.wxs-icon-btn:hover {
+    background: var(--wxs-btn-hover);
+}
+
+.wxs-icon-btn[aria-expanded="true"],
+.wxs-icon-btn[aria-pressed="true"] {
+    border-color: var(--wxs-accent);
+    background: var(--wxs-accent-bg);
+}
+
+.wxs-notes-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--wxs-accent);
+    color: var(--wxs-primary-text);
+    font-size: 10.5px;
+    font-weight: 800;
+}
+
+/* Focus outlines */
+.wxs-back-btn:focus-visible,
+.wxs-timer-btn:focus-visible,
+.wxs-timer-hide-btn:focus-visible,
+.wxs-icon-btn:focus-visible,
+.wxs-part-tab:focus-visible,
+.wxs-nav-arrow:focus-visible,
+.wxs-submit-btn:focus-visible,
+.wxs-opt-btn:focus-visible,
+.wxs-divider:focus-visible {
+    outline: 2px solid var(--wxs-accent);
+    outline-offset: 2px;
+}
+
+/* ── Options Dropdown Panel ──────────────────────────────────── */
+
+.wxs-options-panel {
+    position: absolute;
+    top: 50px;
+    right: 16px;
+    z-index: 60;
+    width: 268px;
+    padding: 14px;
+    background: var(--wxs-bg);
+    color: var(--wxs-text);
+    border: 1px solid var(--wxs-border-strong);
+    border-radius: 6px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.2);
+}
+
+.wxs-options-group {
+    margin-bottom: 12px;
+}
+
+.wxs-options-group:last-child {
+    margin-bottom: 0;
+}
+
+.wxs-options-label {
+    display: block;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--wxs-text-faint);
+    margin-bottom: 6px;
+}
+
+.wxs-options-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.wxs-options-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
+}
+
+.wxs-opt-btn {
+    padding: 7px 9px;
+    border: 1px solid var(--wxs-border);
+    border-radius: 4px;
+    background: var(--wxs-btn-bg);
+    color: var(--wxs-text);
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.wxs-options-row .wxs-opt-btn {
+    text-align: center;
+    padding: 7px 4px;
+}
+
+.wxs-opt-btn:hover {
+    background: var(--wxs-btn-hover);
+}
+
+.wxs-opt-btn[aria-pressed="true"] {
+    border-color: var(--wxs-accent);
+    background: var(--wxs-accent-bg);
+    font-weight: 800;
+}
+
+/* ── 2. Part Instruction Banner & Status Strips ─────────────── */
+
+.wxs-part-banner {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 18px;
+    background: var(--wxs-bg-banner);
+    border-bottom: 1px solid var(--wxs-border);
+    flex-shrink: 0;
+}
+
+.wxs-part-banner-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+}
+
+.wxs-part-banner-title {
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--wxs-text);
+}
+
+.wxs-part-banner-inst {
+    font-size: 13px;
+    color: var(--wxs-text-muted);
+}
+
+.wxs-part-banner-meta {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--wxs-text-faint);
+    white-space: nowrap;
+}
+
+.wxs-part-banner-meta--important {
+    color: var(--wxs-timer-warn);
+    font-weight: 700;
+}
+
+.wxs-part-banner-meta--overdue {
+    color: var(--wxs-timer-danger);
+    font-weight: 700;
+}
+
+.wxs-milestone-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 18px;
+    background: var(--wxs-banner-warn-bg);
+    border-bottom: 1px solid var(--wxs-banner-warn-border);
+    color: var(--wxs-banner-warn-text);
+    font-size: 13px;
+    font-weight: 600;
+    flex-shrink: 0;
+}
+
+.wxs-milestone-banner--danger {
+    background: var(--wxs-banner-danger-bg);
+    border-bottom-color: var(--wxs-banner-danger-border);
+    color: var(--wxs-banner-danger-text);
+}
+
+.wxs-milestone-dismiss {
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    cursor: pointer;
+}
+
+/* ── 3. Resizable Split-Pane Workspace ───────────────────────── */
+
+.wxs-workspace {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+    position: relative;
+}
+
+.wxs-panel-group {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+}
+
+.wxs-pane-left,
+.wxs-pane-right {
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.wxs-divider {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 10px;
+    width: 10px;
+    background: var(--wxs-divider-bg);
+    border-left: 1px solid var(--wxs-border);
+    border-right: 1px solid var(--wxs-border);
+    cursor: col-resize;
+    user-select: none;
+    overflow: visible;
+}
+
+.wxs-divider-handle {
+    flex-shrink: 0;
+    width: 24px;
+    height: 38px;
+    border-radius: 4px;
+    background: var(--wxs-handle-bg);
+    border: 1px solid var(--wxs-handle-border);
+    color: var(--wxs-text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    z-index: 4;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    pointer-events: none;
+}
+
+/* ── Notes Side Drawer (Inspera Notes List) ─────────────────── */
+
+.wxs-notes-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(320px, 90vw);
+    z-index: 45;
+    background: var(--wxs-bg);
+    border-left: 1px solid var(--wxs-border-strong);
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.14);
+    display: flex;
+    flex-direction: column;
+}
+
+.wxs-notes-drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--wxs-border);
+    background: var(--wxs-bg-subtle);
+}
+
+.wxs-notes-drawer-head h2 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 800;
+}
+
+.wxs-notes-drawer-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 14px;
+}
+
+.wxs-notes-empty {
+    margin: 8px 0;
+    font-size: 13px;
+    color: var(--wxs-text-faint);
+    line-height: 1.5;
+}
+
+.wxs-note-item {
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    border: 1px solid var(--wxs-border);
+    border-left: 3px solid var(--wxs-accent);
+    border-radius: 4px;
+    background: var(--wxs-note-panel-bg);
+}
+
+.wxs-note-item-quote {
+    font-size: 12px;
+    font-style: italic;
+    color: var(--wxs-text-faint);
+    margin: 0 0 6px;
+}
+
+.wxs-note-item-input {
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid var(--wxs-border);
+    border-radius: 4px;
+    background: var(--wxs-bg-textarea);
+    color: var(--wxs-text);
+    font: inherit;
+    font-size: 13px;
+    resize: vertical;
+    min-height: 54px;
+}
+
+.wxs-note-item-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 6px;
+}
+
+.wxs-note-item-del {
+    border: 1px solid var(--wxs-border);
+    background: var(--wxs-btn-bg);
+    color: var(--wxs-text-muted);
+    border-radius: 4px;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 3px 8px;
+    cursor: pointer;
+}
+
+.wxs-note-item-del:hover {
+    background: var(--wxs-btn-hover);
+    color: var(--wxs-text);
+}
+
+/* ── 4. Official Bottom Navigation Bar ───────────────────────── */
+
+.wxs-footer {
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    gap: 10px;
+    height: 48px;
+    padding: 0 16px;
+    background: var(--wxs-bg);
+    border-top: 1px solid var(--wxs-border);
+    flex-shrink: 0;
+    z-index: 25;
+}
+
+.wxs-footer-parts {
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+}
+
+.wxs-part-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 16px;
+    border: none;
+    border-top: 3px solid transparent;
+    background: transparent;
+    color: var(--wxs-text-muted);
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.wxs-part-tab:hover {
+    background: var(--wxs-bg-subtle);
+    color: var(--wxs-text);
+}
+
+.wxs-part-tab--active {
+    border-top-color: var(--wxs-text);
+    background: var(--wxs-bg-subtle);
+    color: var(--wxs-text);
+    font-weight: 800;
+}
+
+.wxs-part-tab-words {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--wxs-text-faint);
+    font-variant-numeric: tabular-nums;
+}
+
+.wxs-footer-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.wxs-nav-arrow {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 32px;
+    border: 1px solid var(--wxs-border);
+    border-radius: 4px;
+    background: var(--wxs-btn-bg);
+    color: var(--wxs-text);
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.wxs-nav-arrow:hover:not(:disabled) {
+    background: var(--wxs-btn-hover);
+}
+
+.wxs-nav-arrow:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+.wxs-submit-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 16px;
+    border: 1px solid var(--wxs-primary-bg);
+    border-radius: 4px;
+    background: var(--wxs-primary-bg);
+    color: var(--wxs-primary-text);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    margin-left: 4px;
+}
+
+.wxs-submit-btn:hover:not(:disabled) {
+    background: var(--wxs-primary-hover);
+}
+
+.wxs-submit-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* ── Help Dialog (native <dialog>) ───────────────────────────── */
+
+.wxs-help-dialog {
+    padding: 0;
+    border: 1px solid var(--wxs-border-strong);
+    border-radius: 6px;
+    background: var(--wxs-bg);
+    color: var(--wxs-text);
+    max-width: min(480px, 92vw);
+    width: 100%;
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.28);
+}
+
+.wxs-help-dialog:modal {
+    overscroll-behavior: contain;
+}
+
+.wxs-help-dialog::backdrop {
+    background: rgba(15, 23, 42, 0.55);
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+
+.wxs-dialog-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--wxs-border);
+}
+
+.wxs-dialog-head h1 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 800;
+}
+
+.wxs-dialog-close {
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--wxs-border);
+    border-radius: 4px;
+    background: var(--wxs-btn-bg);
+    color: var(--wxs-text);
+    cursor: pointer;
+    font-weight: 700;
+}
+
+.wxs-dialog-body {
+    padding: 16px;
+    font-size: 13.5px;
+    line-height: 1.6;
+}
+
+.wxs-dialog-body p {
+    margin: 0 0 10px;
+}
+
+.wxs-dialog-body p:last-child {
+    margin-bottom: 0;
+}
+
+.wxs-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--wxs-border);
+    background: var(--wxs-bg-subtle);
+}
+
+/* ── Mobile Layout ───────────────────────────────────────────── */
+
+.wxs-mobile-workspace {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+@media (max-width: 767px) {
+    .wxs-header {
+        padding: 0 10px;
+        height: 50px;
+        gap: 6px;
+    }
+
+    .wxs-identity-sub,
+    .wxs-autosave:not(.wxs-autosave--error),
+    .wxs-part-banner-meta:not(.wxs-part-banner-meta--important):not(.wxs-part-banner-meta--overdue),
+    .wxs-timer-hide-btn {
+        display: none;
+    }
+
+    .wxs-part-banner {
+        padding: 7px 12px;
+    }
+
+    .wxs-footer {
+        padding: 0 10px;
+        height: 52px;
+    }
+
+    .wxs-part-tab {
+        padding: 0 10px;
+        font-size: 13px;
+        min-height: 44px;
+    }
+
+    .wxs-nav-arrow {
+        display: none;
+    }
+
+    .wxs-submit-btn {
+        min-height: 36px;
+        padding: 0 12px;
+    }
+}

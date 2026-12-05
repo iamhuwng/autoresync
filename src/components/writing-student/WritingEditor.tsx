@@ -1,6 +1,7 @@
 /**
  * WritingEditor
- * Plain textarea for student essay input.
+ * Distraction-free official IELTS on Computer (Inspera) plain-text writing canvas.
+ * Preserves external paste prevention and factual live word counter.
  * NO MANTINE.
  */
 
@@ -12,7 +13,6 @@ interface WritingEditorProps {
     onChange: (text: string) => void;
     disabled: boolean;
     attachToTextarea?: (textarea: HTMLTextAreaElement) => (() => void) | void;
-    wordMinimum?: number;
     taskNumber?: number;
 }
 
@@ -21,7 +21,6 @@ export default function WritingEditor({
     onChange,
     disabled,
     attachToTextarea,
-    wordMinimum,
     taskNumber,
 }: WritingEditorProps) {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -38,15 +37,6 @@ export default function WritingEditor({
         ? value.trim().split(/\s+/).filter((word: string) => word.length > 0).length
         : 0;
 
-    const hasMinimum = typeof wordMinimum === 'number' && Number.isFinite(wordMinimum) && wordMinimum > 0;
-    const wordCountStateClass = !hasMinimum
-        ? ''
-        : wordCount >= wordMinimum
-            ? 'wtp-word-count--met'
-            : wordCount > 0
-                ? 'wtp-word-count--low'
-                : '';
-
     return (
         <div className="wtp-editor-wrapper">
             <textarea
@@ -58,17 +48,13 @@ export default function WritingEditor({
                 spellCheck={false}
                 autoComplete="off"
                 autoCorrect="off"
+                autoCapitalize="off"
                 aria-label={taskNumber ? `Task ${taskNumber} essay editor` : 'Essay editor'}
-                placeholder="Start writing your essay here..."
+                placeholder="Write your response here..."
             />
             <div className="wtp-word-counter">
-                <span className={`wtp-word-count ${wordCountStateClass}`.trim()}>
-                    {wordCount} {wordCount === 1 ? 'word' : 'words'}
-                    {hasMinimum && (
-                        <span className="wtp-word-count-target">
-                            {' '}/ {wordMinimum} min
-                        </span>
-                    )}
+                <span className="wtp-word-count" aria-live="polite">
+                    Words: {wordCount}
                 </span>
             </div>
         </div>
