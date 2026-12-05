@@ -60,6 +60,46 @@
   gap: 0.85rem;
 }
 
+.anticheat-embedded {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.anticheat-embedded-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+}
+
+.anticheat-embedded-toggle {
+  padding-bottom: 0.35rem;
+}
+
+.ac-toggle-list--frameless {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.15rem 0.75rem;
+  margin: 0 -8px;
+}
+
+.ac-toggle-row--frameless .ac-toggle-label {
+  font-size: 0.8rem;
+}
+
+.ac-threshold-input--frameless {
+  width: 56px;
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .ac-toggle-list--frameless {
+    grid-template-columns: 1fr;
+  }
+}
+
 .ac-customize-btn {
   align-self: flex-start;
   display: inline-flex;

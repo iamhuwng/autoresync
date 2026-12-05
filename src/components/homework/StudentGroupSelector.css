@@ -1,3 +1,132 @@
+/* ── Inline Split Desk Roster Mode (zero nested boxes, zero pills) ────────── */
+
+.sgs-inline {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.sgs-inline-micro {
+  font-size: 0.65625rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--hw-text-muted, #7b869a);
+}
+
+.sgs-inline-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--hw-border, rgba(29, 36, 51, 0.08));
+}
+
+.sgs-inline-groups__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sgs-inline-save-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.25rem 0;
+}
+
+.sgs-inline-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sgs-inline-group-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 0.3rem 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--hw-text-secondary, #4e596e);
+  font: inherit;
+  font-size: 0.785rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.sgs-inline-group-row:hover {
+  background: var(--hw-row-hover, rgba(29, 36, 51, 0.032));
+  color: var(--hw-text-primary, #1d2433);
+}
+
+.sgs-inline-group-row.is-active {
+  background: var(--hw-row-checked, rgba(77, 68, 227, 0.065));
+  color: var(--hw-text-primary, #1d2433);
+  font-weight: 600;
+}
+
+.sgs-inline-group-row__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sgs-inline-group-row__count {
+  flex: 0 0 auto;
+  font-size: 0.72rem;
+  color: var(--hw-text-muted, #7b869a);
+  font-variant-numeric: tabular-nums;
+}
+
+.sgs-inline-roster-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.sgs-inline-roster-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sgs-inline-roster-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.sgs-inline-roster {
+  display: flex;
+  flex-direction: column;
+  max-height: 210px;
+  overflow-y: auto;
+  margin: 0 -8px;
+}
+
+.sgs-inline-empty {
+  margin: 0;
+  padding: 1rem 8px;
+  font-size: 0.8rem;
+  color: var(--hw-text-muted, #586472);
+}
+
+/* ── Legacy Standalone Modal Mode ─────────────────────────────────────────── */
+
 .sgs-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
@@ -60,7 +189,7 @@
   border-color: var(--hw-border, #d7dee8);
   border-radius: var(--hw-radius-control, 6px);
   background: var(--hw-bg-canvas, #ffffff);
-  color: var(--hw-text-primary, #1e293b);
+  color: var(--hw-text-primary, #202b38);
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -85,7 +214,7 @@
   padding: 1.5rem 1rem;
   text-align: center;
   font-size: 0.875rem;
-  color: var(--hw-text-muted, #64748b);
+  color: var(--hw-text-muted, #586472);
   background: var(--hw-bg-subtle, #f8f9fa);
   border: 1px dashed #d7dee8;
   border-color: var(--hw-border, #d7dee8);
@@ -95,5 +224,9 @@
 @media (max-width: 768px) {
   .sgs-grid {
     grid-template-columns: 1fr;
+  }
+
+  .sgs-inline-group-row {
+    min-height: 40px;
   }
 }

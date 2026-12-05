@@ -58,9 +58,10 @@ export interface HomeworkModalShellProps {
   readonly disabledClose?: boolean;
   readonly closeOnBackdropClick?: boolean;
   readonly title: string;
-  readonly subtitle?: string;
+  readonly subtitle?: ReactNode;
   readonly headerBadges?: ReactNode;
   readonly size?: 'md' | 'lg' | 'xl';
+  readonly flushBody?: boolean;
   readonly overlayClassName?: string;
   readonly modalClassName?: string;
   readonly zIndex?: number;
@@ -83,6 +84,7 @@ export function HomeworkModalShell({
   subtitle,
   headerBadges,
   size = 'lg',
+  flushBody = false,
   overlayClassName,
   modalClassName,
   zIndex,
@@ -184,8 +186,12 @@ export function HomeworkModalShell({
 
   if (!isOpen) return null;
 
-  const overlayClasses = ['hw-modal-overlay', overlayClassName].filter(Boolean).join(' ');
-  const modalClasses = ['hw-modal', `hw-modal--${size}`, modalClassName].filter(Boolean).join(' ');
+  const overlayClasses = ['hw-modal-overlay', 'hw-shell-overlay', overlayClassName]
+    .filter(Boolean)
+    .join(' ');
+  const modalClasses = ['hw-modal', 'hw-shell-modal', `hw-modal--${size}`, modalClassName]
+    .filter(Boolean)
+    .join(' ');
 
   const content = (
     <div
@@ -288,7 +294,7 @@ export function HomeworkModalShell({
 
         {banner}
 
-        <div className="hw-modal-body">{children}</div>
+        <div className={`hw-modal-body${flushBody ? ' hw-modal-body--flush' : ''}`}>{children}</div>
 
         {footer ? (
           <div className={`hw-modal-footer${footerEndAligned ? ' hw-modal-footer--end' : ''}`}>

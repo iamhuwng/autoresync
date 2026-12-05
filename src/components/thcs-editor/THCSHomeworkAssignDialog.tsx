@@ -5,14 +5,17 @@
  * when embedded inside HomeworkCreateModal (both single and bulk flows).
  */
 
-import { useState, useCallback, useEffect, useMemo, useId, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useId, useRef, type ReactNode } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { createHomework, type CreateHomeworkInput } from '../../services/homeworkManager';
 import { notifyCommittedEvent } from '../../services/notificationProducerClient';
 import { getClasses, getClass } from '../../services/classManager';
-import { DateTimeCalendar } from '../common/DateTimeCalendar';
+import {
+  ScheduleRangeCalendar,
+  createDefaultStartDate,
+  formatScheduleDuration,
+} from '../common/ScheduleRangeCalendar';
 import { HomeworkModalShell } from '../homework/HomeworkModalShell';
-import { ScheduleQuickPresets } from '../homework/ScheduleQuickPresets';
 import type { HomeworkContentRef, HomeworkTarget } from '../../types/homework.types';
 import type { AntiCheatConfig, AntiCheatPreset } from '../../types/integrity.types';
 import { getContextDefaults, resolvePreset } from '../../utils/antiCheatPresets';
@@ -55,7 +58,9 @@ interface THCSHomeworkAssignDialogProps {
     boolean | void | Promise<boolean | void>;
   onSubmitHomework?: (input: CreateHomeworkInput & { contentRef?: HomeworkContentRef }) => Promise<void>;
   embedded?: boolean;
+  audienceSlot?: ReactNode;
   onValidityChange?: (valid: boolean, blockingReason?: string | null) => void;
+  onScheduleSummaryChange?: (summary: { availableFrom: Date | null; dueDate: Date | null }) => void;
 }
 
 type LateSubmissionPolicy = 'accept' | 'accept-late' | 'reject' | 'penalty';
@@ -98,7 +103,9 @@ export function THCSHomeworkAssignDialog({
   onConfigureNext,
   onSubmitHomework,
   embedded = false,
+  audienceSlot,
   onValidityChange,
+  onScheduleSummaryChange,
 }: THCSHomeworkAssignDialogProps) {
   const { user } = useAuth();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.homework);
@@ -131,7 +138,7 @@ export function THCSHomeworkAssignDialog({
     () => initialDraft?.thcsConfig?.timerModeOverride ?? '',
   );
   const [availableFrom, setAvailableFrom] = useState<Date | null>(
-    () => initialAvailableFrom ?? new Date(),
+    () => initialAvailableFrom ?? createDefaultStartDate(),
   );
   const [dueDate, setDueDate] = useState<Date | null>(() => initialDueDate);
   const [latePolicy, setLatePolicy] = useState<LateSubmissionPolicy>(
@@ -165,7 +172,18 @@ export function THCSHomeworkAssignDialog({
   const [submitting, setSubmitting] = useState(false);
   const [studentSearch, setStudentSearch] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [optionalOpen, setOptionalOpen] = useState(false);
   const submitInFlightRef = useRef(false);
+  const scrollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current !== null) {
+        window.clearTimeout(scrollTimerRef.current);
+        scrollTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const [loadingClasses, setLoadingClasses] = useState(false);
   const [loadingStudents, setLoadingStudents] = useState(false);
@@ -292,7 +310,7 @@ export function THCSHomeworkAssignDialog({
       setSelectedStudentIds([]);
     }
     setTimerModeOverride(initialDraft?.thcsConfig?.timerModeOverride ?? '');
-    setAvailableFrom(initialAvailableFrom ?? new Date());
+    setAvailableFrom(initialAvailableFrom ?? createDefaultStartDate());
     setDueDate(initialDueDate);
     setLatePolicy(initialDraft?.thcsConfig?.lateSubmissionPolicy ?? 'accept-late');
     setPenaltyPercentText(
@@ -313,6 +331,11 @@ export function THCSHomeworkAssignDialog({
     setStudentSearch('');
     setStudentsLoaded(false);
     setValidationError(null);
+    setOptionalOpen(false);
+    if (scrollTimerRef.current !== null) {
+      window.clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = null;
+    }
   }, [initialAvailableFrom, initialDraft, initialDueDate, preselectedTarget]);
 
   // Embedded instances remain mounted while the parent moves between Config
@@ -330,11 +353,15 @@ export function THCSHomeworkAssignDialog({
     return studentOptions.filter((option) => option.label.toLowerCase().includes(query));
   }, [studentOptions, studentSearch]);
 
-  const parsedMaxAttempts = parsePositiveIntegerDraft(maxAttemptsText, {
+  const rawParsedMaxAttempts = parsePositiveIntegerDraft(maxAttemptsText, {
     label: 'Max attempts',
     min: 1,
     max: 5,
   });
+  const parsedMaxAttempts =
+    maxAttemptsText.trim() === ''
+      ? { value: null, error: 'Max attempts is required (1–5).' }
+      : rawParsedMaxAttempts;
   const parsedPenaltyPercent = parsePositiveIntegerDraft(penaltyPercentText, {
     label: 'Penalty percentage',
     min: 1,
@@ -396,10 +423,24 @@ export function THCSHomeworkAssignDialog({
   const validationErrors = getValidationErrors();
   const configValid = validationErrors.length === 0;
   const firstBlockingReason = validationErrors[0] ?? null;
+  const hasOptionalError = Boolean(
+    parsedMaxAttempts.error || (latePolicy === 'penalty' && parsedPenaltyPercent.error),
+  );
+
+  useEffect(() => {
+    if (hasOptionalError) {
+      setOptionalOpen(true);
+    }
+  }, [hasOptionalError]);
+
   const scheduleMinDate = scheduleValidation.minDate;
   useEffect(() => {
     onValidityChange?.(configValid, firstBlockingReason);
   }, [configValid, firstBlockingReason, onValidityChange]);
+
+  useEffect(() => {
+    onScheduleSummaryChange?.({ availableFrom, dueDate });
+  }, [availableFrom, dueDate, onScheduleSummaryChange]);
 
   const handleSubmit = async () => {
     if (submitInFlightRef.current) return;
@@ -539,246 +580,338 @@ export function THCSHomeworkAssignDialog({
       : `${selectedStudentIds.length} student${selectedStudentIds.length === 1 ? '' : 's'}`;
 
   const dueSummary = dueDate
-    ? dueDate.toLocaleDateString(undefined, { day: '2-digit', month: 'short' })
+    ? dueDate.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
     : 'No due date';
+
+  const durationLabel =
+    availableFrom && dueDate ? formatScheduleDuration(availableFrom, dueDate) : null;
 
   const activeError = validationError || inlineScheduleError;
 
-  const formContent = (
-    <>
-      {embedded && activeError ? (
-        <div role="alert" className="hw-banner hw-banner--error">
-          {activeError}
-        </div>
-      ) : null}
+  const effectiveTimerLabel =
+    timerModeOverride === 'none'
+      ? 'No timer'
+      : timerModeOverride === 'informational'
+        ? 'Informational timer'
+        : timerModeOverride === 'strict'
+          ? 'Strict timer'
+          : `${testMetadata?.timerMode || 'strict'} timer`;
 
-      {!embedded ? (
-        <div className="hw-context-strip">
-          <div className="hw-context-strip-main">
-            <h3 className="hw-context-strip-title">{testTitle}</h3>
-            <div className="hw-context-strip-meta">
-              <span className="hw-badge hw-badge--accent">THCS-THPT</span>
-              {testMetadata?.gradeLevel ? <span className="hw-badge">Grade {testMetadata.gradeLevel}</span> : null}
-              {testMetadata?.duration ? <span className="hw-badge">{testMetadata.duration} min</span> : null}
-            </div>
-          </div>
-        </div>
-      ) : null}
+  const lateShortLabel =
+    latePolicy === 'reject'
+      ? 'Hard deadline'
+      : latePolicy === 'penalty'
+        ? `Penalty -${penaltyPercentText || 10}%`
+        : latePolicy === 'accept'
+          ? 'Late accepted'
+          : 'Mark late';
 
-      {/* Target section (hidden when embedded in HomeworkCreateModal, which owns Target) */}
-      {!embedded ? (
-        <section className="hw-section">
-          <div className="hw-section-header">
-            <h3 className="hw-section-eyebrow">
-              {skipTargetSelection ? 'Target Students (shared)' : 'Target Students'}
-            </h3>
-            {skipTargetSelection ? (
-              <span className="hw-badge hw-badge--accent">
-                {targetType === 'class'
-                  ? `Class: ${className || classId}`
-                  : `${selectedStudentIds.length} students`}
-              </span>
+  const optionalSummary = [
+    effectiveTimerLabel.charAt(0).toUpperCase() + effectiveTimerLabel.slice(1),
+    `${maxAttemptsText || 1} att.`,
+    lateShortLabel,
+    `Anti-cheat: ${antiCheatPreset}`,
+    instructions.trim() ? 'Note added' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const standaloneAudienceContent = !skipTargetSelection ? (
+    <div className="hw-sd-roster-col">
+      <div className="hw-sd-radio-row" role="radiogroup" aria-label="Target type">
+        <label className={`hw-sd-radio${targetType === 'class' ? ' is-on' : ''}`}>
+          <input
+            type="radio"
+            name="thcs-target-type"
+            checked={targetType === 'class'}
+            onChange={() => setTargetType('class')}
+          />
+          <span>Class</span>
+        </label>
+        <label className={`hw-sd-radio${targetType === 'students' ? ' is-on' : ''}`}>
+          <input
+            type="radio"
+            name="thcs-target-type"
+            checked={targetType === 'students'}
+            onChange={() => setTargetType('students')}
+          />
+          <span>
+            Students
+            {selectedStudentIds.length > 0 ? (
+              <>
+                {' '}
+                <span className="hw-sd-tab-count">{selectedStudentIds.length}</span>
+              </>
             ) : null}
-          </div>
+          </span>
+        </label>
+      </div>
 
-          {!skipTargetSelection ? (
-            <>
-              <div className="hw-segmented" role="group" aria-label="Target type">
-                <button
-                  type="button"
-                  className={`hw-segmented-btn${targetType === 'class' ? ' is-active' : ''}`}
-                  aria-pressed={targetType === 'class'}
-                  onClick={() => setTargetType('class')}
-                >
-                  Class
-                </button>
-                <button
-                  type="button"
-                  className={`hw-segmented-btn${targetType === 'students' ? ' is-active' : ''}`}
-                  aria-pressed={targetType === 'students'}
-                  onClick={() => setTargetType('students')}
-                >
-                  Individual Students
-                </button>
-              </div>
-
-              {targetType === 'class' ? (
-                <div className="hw-field">
-                  <label htmlFor={classSelectId} className="hw-label">
-                    Select Class <span className="hw-required" aria-hidden="true">*</span>
-                  </label>
-                  <select
-                    id={classSelectId}
-                    className="hw-select"
-                    value={classId}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      setClassId(value);
-                      const selected = classOptions.find((option) => option.value === value);
-                      setClassName(selected?.label?.split(' (')[0] || '');
-                    }}
-                    disabled={loadingClasses}
-                  >
-                    <option value="">{loadingClasses ? 'Loading classes...' : 'Select a class'}</option>
-                    {classOptions.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : (
-                <div className="hw-field">
-                  <div className="hw-label-row">
-                    <label htmlFor={studentSearchId} className="hw-label">
-                      Search Students
-                    </label>
-                    <span className="hw-hint">{selectedStudentIds.length} selected</span>
-                  </div>
-                  <input
-                    id={studentSearchId}
-                    type="search"
-                    className="hw-input"
-                    placeholder={loadingStudents ? 'Loading students...' : 'Search by name or class...'}
-                    value={studentSearch}
-                    onChange={(event) => setStudentSearch(event.target.value)}
-                    disabled={loadingStudents}
-                  />
-                  <div
-                    style={{
-                      borderRadius: 'var(--hw-radius-section, 8px)',
-                      border: '1px solid #d7dee8',
-                      borderColor: 'var(--hw-border, #d7dee8)',
-                      maxHeight: '180px',
-                      overflowY: 'auto',
-                      padding: '0.35rem',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '0.3rem',
-                    }}
-                  >
-                    {filteredStudentOptions.length > 0 ? (
-                      filteredStudentOptions.map((option) => {
-                        const checked = selectedStudentIds.includes(option.value);
-                        return (
-                          <label key={option.value} className="hw-checkbox-row">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleStudentSelection(option.value)}
-                            />
-                            <span className="hw-checkbox-title">{option.label}</span>
-                          </label>
-                        );
-                      })
-                    ) : (
-                      <p className="hw-hint" style={{ padding: '0.65rem', textAlign: 'center' }}>
-                        {loadingStudents || loadingClasses ? 'Loading students...' : 'No students found.'}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-            </>
-          ) : null}
-        </section>
-      ) : null}
-
-      {/* Schedule section with 1-click presets */}
-      <section className="hw-section">
-        <div className="hw-section-header">
-          <h3 className="hw-section-eyebrow">Schedule</h3>
-          <ScheduleQuickPresets
-            baseDate={availableFrom}
-            value={dueDate}
-            onSelect={setDueDate}
-            disabled={submitting}
-          />
+      {targetType === 'class' ? (
+        <div className="hw-field">
+          <label htmlFor={classSelectId} className="hw-label">
+            Class <span className="hw-required" aria-hidden="true">*</span>
+          </label>
+          <select
+            id={classSelectId}
+            className="hw-sd-line-select"
+            value={classId}
+            onChange={(event) => {
+              const value = event.target.value;
+              setClassId(value);
+              const selected = classOptions.find((option) => option.value === value);
+              setClassName(selected?.label?.split(' (')[0] || '');
+            }}
+            disabled={loadingClasses}
+          >
+            <option value="">{loadingClasses ? 'Loading classes...' : 'Select a class'}</option>
+            {classOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
         </div>
-        <div className="hw-field-grid">
-          <DateTimeCalendar
-            label="Available From"
-            value={availableFrom}
-            onChange={setAvailableFrom}
-            defaultTime={{ hours: 0, minutes: 0 }}
-          />
-          <DateTimeCalendar
-            label="Due Date"
-            value={dueDate}
-            onChange={setDueDate}
-            required
-            defaultTime={{ hours: 23, minutes: 59 }}
-            minDate={scheduleMinDate}
-          />
-        </div>
-      </section>
-
-      {/* Compact Assessment Policy & Integrity */}
-      <section className="hw-section">
-        <h3 className="hw-section-eyebrow">Policy &amp; Integrity</h3>
-
-        <div className="hw-field-grid">
-          <div className="hw-field">
-            <label htmlFor={timerModeId} className="hw-label">
-              Timer Mode
-            </label>
-            <select
-              id={timerModeId}
-              className="hw-select"
-              value={timerModeOverride}
-              onChange={(event) =>
-                setTimerModeOverride(event.target.value as 'strict' | 'informational' | 'none' | '')
-              }
+      ) : (
+        <div className="sgs-inline">
+          <div className="hw-sd-search-line">
+            <svg
+              className="hw-sd-search-icon"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
             >
-              <option value="">{`Test default (${testMetadata?.timerMode || 'strict'})`}</option>
-              <option value="strict">Strict — auto-submit at 0:00</option>
-              <option value="informational">Informational — no auto-submit</option>
-              <option value="none">No timer</option>
-            </select>
-          </div>
-
-          <div className="hw-field">
-            <label htmlFor={feedbackTimingId} className="hw-label">
-              Feedback Timing
-            </label>
-            <select
-              id={feedbackTimingId}
-              className="hw-select"
-              value={feedbackTiming}
-              onChange={(event) => setFeedbackTiming(event.target.value as FeedbackTimingOption)}
-            >
-              <option value="after-submission">After submission (immediate)</option>
-              <option value="after-deadline">After deadline</option>
-              <option value="manual">Manual release by teacher</option>
-            </select>
-          </div>
-
-          <div className="hw-field">
-            <label htmlFor={maxAttemptsId} className="hw-label">
-              Max Attempts (1–5)
+              <circle cx="11" cy="11" r="7" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <label htmlFor={studentSearchId} className="hw-sr-only">
+              Search Students
             </label>
             <input
-              id={maxAttemptsId}
-              type="number"
-              step="1"
-              className="hw-input"
-              value={maxAttemptsText}
-              onChange={(event) => setMaxAttemptsText(event.target.value)}
-              min={1}
-              max={5}
-              aria-invalid={Boolean(parsedMaxAttempts.error)}
-              aria-describedby={parsedMaxAttempts.error ? `${maxAttemptsId}-error` : undefined}
+              id={studentSearchId}
+              type="search"
+              className="hw-sd-search-input"
+              placeholder={loadingStudents ? 'Loading students...' : 'Search by name or class'}
+              value={studentSearch}
+              onChange={(event) => setStudentSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                }
+              }}
             />
-            {parsedMaxAttempts.error ? <p id={`${maxAttemptsId}-error`} role="alert" className="hw-field-error">{parsedMaxAttempts.error}</p> : null}
+          </div>
+          <div className="sgs-inline-roster">
+            {filteredStudentOptions.length > 0 ? (
+              filteredStudentOptions.map((option) => {
+                const checked = selectedStudentIds.includes(option.value);
+                return (
+                  <label
+                    key={option.value}
+                    className={`hw-sd-row${checked ? ' is-checked' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleStudentSelection(option.value)}
+                    />
+                    <span className="hw-sd-row__name">{option.label}</span>
+                  </label>
+                );
+              })
+            ) : (
+              <p className="sgs-inline-empty">
+                {loadingStudents || loadingClasses ? 'Loading students...' : 'No students found.'}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  ) : null;
+
+  const leftAudiencePane = embedded ? audienceSlot ?? null : standaloneAudienceContent;
+
+  const scheduleBlock = (
+    <ScheduleRangeCalendar
+      startDate={availableFrom}
+      dueDate={dueDate}
+      onStartDateChange={setAvailableFrom}
+      onDueDateChange={setDueDate}
+      minDate={scheduleMinDate}
+      disabled={submitting}
+      layout={leftAudiencePane ? 'stacked' : 'side-by-side'}
+    />
+  );
+
+  const optionalSettingsDisclosure = (
+    <details
+      className="hw-sd-opt"
+      open={optionalOpen}
+      onToggle={(event) => {
+        const detailsEl = event.currentTarget;
+        const nextOpen = detailsEl.open;
+        setOptionalOpen(nextOpen);
+        if (scrollTimerRef.current !== null) {
+          window.clearTimeout(scrollTimerRef.current);
+          scrollTimerRef.current = null;
+        }
+        if (nextOpen) {
+          const prefersReducedMotion =
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          const scrollSummary = () => {
+            scrollTimerRef.current = null;
+            if (detailsEl.isConnected && detailsEl.open) {
+              detailsEl.querySelector('summary')?.scrollIntoView({
+                behavior: prefersReducedMotion ? 'auto' : 'smooth',
+                block: 'start',
+              });
+            }
+          };
+          if (prefersReducedMotion) {
+            scrollSummary();
+          } else {
+            scrollTimerRef.current = window.setTimeout(scrollSummary, 230);
+          }
+        }
+      }}
+    >
+      <summary>
+        <span className="hw-sd-opt__title">Optional settings</span>
+        <span className="hw-sd-opt__preview">{optionalSummary}</span>
+      </summary>
+      <div className="hw-sd-opt__body">
+        <div className="hw-sd-opt__group">
+          <h4 className="hw-sd-opt__group-title">Assessment Policy</h4>
+          <div className="hw-field-grid--3">
+            <div className="hw-field">
+              <label htmlFor={timerModeId} className="hw-label">
+                Timer Mode
+              </label>
+              <select
+                id={timerModeId}
+                className="hw-sd-line-select"
+                value={timerModeOverride}
+                onChange={(event) =>
+                  setTimerModeOverride(event.target.value as 'strict' | 'informational' | 'none' | '')
+                }
+              >
+                <option value="">{`Test default (${testMetadata?.timerMode || 'strict'})`}</option>
+                <option value="strict">Strict — auto-submit at 0:00</option>
+                <option value="informational">Informational — no auto-submit</option>
+                <option value="none">No timer</option>
+              </select>
+            </div>
+
+            <div className="hw-field">
+              <label htmlFor={feedbackTimingId} className="hw-label">
+                Feedback Timing
+              </label>
+              <select
+                id={feedbackTimingId}
+                className="hw-sd-line-select"
+                value={feedbackTiming}
+                onChange={(event) => setFeedbackTiming(event.target.value as FeedbackTimingOption)}
+              >
+                <option value="after-submission">After submission (immediate)</option>
+                <option value="after-deadline">After deadline</option>
+                <option value="manual">Manual release by teacher</option>
+              </select>
+            </div>
+
+            <div className="hw-field">
+              <label htmlFor={maxAttemptsId} className="hw-label">
+                Max Attempts (1–5)
+              </label>
+              <input
+                id={maxAttemptsId}
+                type="number"
+                step="1"
+                className="hw-sd-line-input"
+                value={maxAttemptsText}
+                onChange={(event) => setMaxAttemptsText(event.target.value)}
+                min={1}
+                max={5}
+                aria-invalid={Boolean(parsedMaxAttempts.error)}
+                aria-describedby={parsedMaxAttempts.error ? `${maxAttemptsId}-error` : undefined}
+              />
+              {parsedMaxAttempts.error ? (
+                <p id={`${maxAttemptsId}-error`} role="alert" className="hw-field-error">
+                  {parsedMaxAttempts.error}
+                </p>
+              ) : null}
+            </div>
           </div>
 
-          <div className="hw-field">
+          <fieldset className="hw-fieldset">
+            <legend>Late Submission Policy</legend>
+            <div className="hw-sd-radio-grid">
+              {(
+                [
+                  ['accept-late', 'Accept (mark as Late)'],
+                  ['reject', 'Reject after deadline'],
+                  ['penalty', 'Accept with penalty'],
+                  ['accept', 'Accept without penalty'],
+                ] as Array<[LateSubmissionPolicy, string]>
+              ).map(([value, title]) => (
+                <label
+                  key={value}
+                  className={`hw-sd-row${latePolicy === value ? ' is-checked' : ''}`}
+                >
+                  <input
+                    type="radio"
+                    name="latePolicy"
+                    value={value}
+                    checked={latePolicy === value}
+                    onChange={() => setLatePolicy(value)}
+                  />
+                  <span className="hw-sd-row__name">{title}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          {latePolicy === 'penalty' ? (
+            <div className="hw-field" style={{ maxWidth: '220px' }}>
+              <label htmlFor={penaltyId} className="hw-label">
+                Penalty Percentage (%)
+              </label>
+              <input
+                id={penaltyId}
+                type="number"
+                step="1"
+                className="hw-sd-line-input"
+                value={penaltyPercentText}
+                onChange={(event) => setPenaltyPercentText(event.target.value)}
+                min={1}
+                max={100}
+                aria-invalid={Boolean(parsedPenaltyPercent.error)}
+                aria-describedby={parsedPenaltyPercent.error ? `${penaltyId}-error` : undefined}
+              />
+              {parsedPenaltyPercent.error ? (
+                <p id={`${penaltyId}-error`} role="alert" className="hw-field-error">
+                  {parsedPenaltyPercent.error}
+                </p>
+              ) : null}
+              <p className="hw-hint">Deducted from final score (for example: 10% turns 8.0 into 7.2).</p>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="hw-sd-opt__group">
+          <h4 className="hw-sd-opt__group-title">Integrity &amp; Anti-Cheat</h4>
+          <div className="hw-field" style={{ maxWidth: '300px' }}>
             <label htmlFor={antiCheatId} className="hw-label">
               Anti-Cheat Preset
             </label>
             <select
               id={antiCheatId}
-              className="hw-select"
+              className="hw-sd-line-select"
               value={antiCheatPreset}
               onChange={(event) => setAntiCheatPreset(event.target.value as AntiCheatPreset)}
             >
@@ -787,108 +920,87 @@ export function THCSHomeworkAssignDialog({
               <option value="strict">Strict (fullscreen + auto-submit)</option>
             </select>
           </div>
+
+          {antiCheatPreset !== 'none' ? (
+            <label className="hw-sd-row" style={{ marginInlineStart: '-8px' }}>
+              <input
+                type="checkbox"
+                checked={nullifyRemainingAttempts}
+                onChange={(event) => setNullifyRemainingAttempts(event.currentTarget.checked)}
+              />
+              <span className="hw-sd-row__name">
+                Lock remaining attempts if anti-cheat auto-submit triggers.
+              </span>
+            </label>
+          ) : null}
         </div>
 
-        {antiCheatPreset !== 'none' ? (
-          <label className="hw-checkbox-row">
+        <div className="hw-sd-opt__group">
+          <h4 className="hw-sd-opt__group-title">Instructions &amp; Version</h4>
+          <div className="hw-field">
+            <label htmlFor={instructionsId} className="hw-label">
+              Instructions for Students (optional)
+            </label>
+            <textarea
+              id={instructionsId}
+              className="hw-sd-line-textarea"
+              placeholder="Special instructions or notes for this assignment..."
+              value={instructions}
+              onChange={(event) => setInstructions(event.target.value)}
+              rows={2}
+            />
+          </div>
+
+          <label className="hw-sd-row" style={{ marginInlineStart: '-8px' }}>
             <input
               type="checkbox"
-              checked={nullifyRemainingAttempts}
-              onChange={(event) => setNullifyRemainingAttempts(event.currentTarget.checked)}
+              checked={pinToVersion}
+              onChange={(event) => setPinToVersion(event.target.checked)}
             />
-            <span className="hw-checkbox-title">
-              Lock remaining attempts if anti-cheat auto-submit triggers.
+            <span className="hw-sd-row__name">
+              Pin to current version
+              {versionKey ? ` (${versionKey})` : ''}
             </span>
           </label>
-        ) : null}
-
-        <fieldset className="hw-fieldset">
-          <legend>Late Submission Policy</legend>
-          <div className="hw-radio-grid--2">
-            {(
-              [
-                ['accept-late', 'Accept (mark as Late)', 'Flagged for teacher review'],
-                ['reject', 'Reject after deadline', 'Block late submissions'],
-                ['penalty', 'Accept with penalty', 'Deduct percentage from score'],
-                ['accept', 'Accept without penalty', 'No late badge or deduction'],
-              ] as Array<[LateSubmissionPolicy, string, string]>
-            ).map(([value, title, desc]) => (
-              <label
-                key={value}
-                className={`hw-radio-option${latePolicy === value ? ' hw-radio-option--selected' : ''}`}
-              >
-                <input
-                  type="radio"
-                  name="latePolicy"
-                  value={value}
-                  checked={latePolicy === value}
-                  onChange={() => setLatePolicy(value)}
-                />
-                <span className="hw-radio-copy">
-                  <span className="hw-radio-title">{title}</span>
-                  <span className="hw-radio-hint">{desc}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        {latePolicy === 'penalty' ? (
-          <div className="hw-field">
-            <label htmlFor={penaltyId} className="hw-label">
-              Penalty Percentage (%)
-            </label>
-            <input
-              id={penaltyId}
-              type="number"
-              step="1"
-              className="hw-input"
-              value={penaltyPercentText}
-              onChange={(event) => setPenaltyPercentText(event.target.value)}
-              min={1}
-              max={100}
-              aria-invalid={Boolean(parsedPenaltyPercent.error)}
-              aria-describedby={parsedPenaltyPercent.error ? `${penaltyId}-error` : undefined}
-            />
-            {parsedPenaltyPercent.error ? <p id={`${penaltyId}-error`} role="alert" className="hw-field-error">{parsedPenaltyPercent.error}</p> : null}
-            <p className="hw-hint">Deducted from final score (for example: 10% turns 8.0 into 7.2).</p>
-          </div>
-        ) : null}
-      </section>
-
-      {/* Instructions & Version Pinning */}
-      <section className="hw-section">
-        <h3 className="hw-section-eyebrow">Instructions &amp; Version</h3>
-        <div className="hw-field">
-          <label htmlFor={instructionsId} className="hw-label">
-            Instructions for Students (optional)
-          </label>
-          <textarea
-            id={instructionsId}
-            className="hw-textarea"
-            placeholder="Special instructions or notes for this assignment..."
-            value={instructions}
-            onChange={(event) => setInstructions(event.target.value)}
-            rows={2}
-          />
         </div>
+      </div>
+    </details>
+  );
 
-        <label className="hw-checkbox-row">
-          <input
-            type="checkbox"
-            checked={pinToVersion}
-            onChange={(event) => setPinToVersion(event.target.checked)}
-          />
-          <span className="hw-checkbox-text">
-            <span className="hw-checkbox-title">Pin to current version</span>
-            <span className="hw-checkbox-desc">
-              {versionKey
-                ? `Students will see version: ${versionKey}`
-                : 'Locks this assignment to the current published revision.'}
-            </span>
-          </span>
-        </label>
-      </section>
+  const formContent = (
+    <>
+      {embedded && activeError ? (
+        <div role="alert" className="hw-banner hw-banner--error hw-banner--flush">
+          {activeError}
+        </div>
+      ) : null}
+
+      {leftAudiencePane ? (
+        <div className="hw-split-desk">
+          <section className="hw-split-desk__left" aria-label="Assign to">
+            {leftAudiencePane}
+          </section>
+          <section className="hw-split-desk__right" aria-label="Schedule">
+            {scheduleBlock}
+          </section>
+        </div>
+      ) : (
+        <div className="hw-split-desk-locked">
+          {!embedded && skipTargetSelection ? (
+            <p className="hw-split-desk-locked__target">
+              Target Students (shared):{' '}
+              <strong>
+                {targetType === 'class'
+                  ? `Class: ${className || classId}`
+                  : `${selectedStudentIds.length} students`}
+              </strong>
+            </p>
+          ) : null}
+          {scheduleBlock}
+        </div>
+      )}
+
+      {optionalSettingsDisclosure}
     </>
   );
 
@@ -896,7 +1008,16 @@ export function THCSHomeworkAssignDialog({
     return (
       <form
         id="thcs-homework-config"
-        className="hw-embedded-form"
+        className="hw-embedded-form hw-embedded-form--split"
+        onKeyDown={(event) => {
+          if (
+            event.key === 'Enter' &&
+            event.target instanceof HTMLInputElement &&
+            event.target.type === 'search'
+          ) {
+            event.preventDefault();
+          }
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           void handleSubmit();
@@ -907,15 +1028,33 @@ export function THCSHomeworkAssignDialog({
     );
   }
 
+  const standaloneTrailing = [
+    testMetadata?.gradeLevel ? `Grade ${testMetadata.gradeLevel}` : null,
+    testMetadata?.duration ? `${testMetadata.duration} min` : null,
+    'Assign homework',
+  ].filter(Boolean);
+
+  const standaloneSubtitle = (
+    <>
+      <span className="hw-sd-meta-dot" aria-hidden="true" />
+      <span className="hw-sd-meta-type">THCS-THPT</span>
+      {standaloneTrailing.map((part, index) => (
+        <span key={`${part}-${index}`}>· {part}</span>
+      ))}
+    </>
+  );
+
   return (
     <HomeworkModalShell
       isOpen={isOpen}
       onClose={handleRequestClose}
       disabledClose={submitting}
       closeOnBackdropClick={false}
-      title="Assign THCS Homework"
+      title={testTitle}
+      subtitle={standaloneSubtitle}
       ariaLabel="Assign THCS Homework"
       size="lg"
+      flushBody
       zIndex={2200}
       usePortal
       banner={
@@ -928,19 +1067,20 @@ export function THCSHomeworkAssignDialog({
       footer={
         <>
           <div className="hw-modal-footer-meta">
+            <span className="hw-footer-summary">
+              <strong>{targetSummary}</strong> · Due: {dueSummary}
+              {durationLabel ? ` (${durationLabel})` : ''}
+            </span>
+          </div>
+          <div className="hw-modal-footer-actions">
             <button
               type="button"
-              className="hw-btn hw-btn--secondary"
+              className="hw-btn hw-btn--ghost"
               onClick={handleRequestClose}
               disabled={submitting}
             >
               Cancel
             </button>
-            <span className="hw-footer-summary">
-              {targetSummary} · Due: {dueSummary}
-            </span>
-          </div>
-          <div className="hw-modal-footer-actions">
             <button
               type="button"
               className="hw-btn hw-btn--primary"
