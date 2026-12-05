@@ -179,7 +179,10 @@ export function StudentGroupSelector({
     setSavingGroup(true);
     try {
       await createGroup(targetTeacherId, trimmedName, selectedIds);
-      trackAction('saveStudentGroup', { studentCount: selectedIds.length });
+      trackAction('confirmHomeworkTarget', {
+        targetType: 'student_group',
+        studentCount: selectedIds.length,
+      });
       if (!isMountedRef.current || activeTeacherIdRef.current !== targetTeacherId) {
         return;
       }

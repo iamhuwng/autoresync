@@ -2746,7 +2746,8 @@ export function HomeworkCreateModal({
                                   className="hw-sd-text-link"
                                   aria-label={`Edit ${item.materialTitle}`}
                                   onClick={() => {
-                                    trackAction('editBatchHomeworkItem', {
+                                    trackAction('configureHomework', {
+                                      action: 'editBatchItem',
                                       index: idx,
                                       materialId: item.materialId,
                                     });
