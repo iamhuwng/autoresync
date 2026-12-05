@@ -1,65 +1,59 @@
 /**
- * THCSPreviewOverlay — Student preview for the THCS test editor (Task 10.2 + 10.3)
- *
- * Phase 2A (static): Fullscreen overlay rendering the test as students see it.
- *   - Timer hidden, submit hidden, inputs disabled.
- *
- * Phase 2B (interactive): Timer counts down, options clickable (local state only),
- *   section navigation works. Submit shows mock results using answer key data.
- *   NO RTDB writes.
+ * THCSPreviewOverlay — Soft Iris student preview for THCS Studio & Editing Modal.
+ * Zero purple gradients, zero emojis; supports static & interactive modes plus optional audioLimitationNote.
  */
-
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { THCSSection, THCSTestMetadata, THCSTest, QuestionResult } from '../../types/thcs-test.types';
 import { markThcsTest, thcsResultToTestMarkingResult } from '../../services/thcsAutoMarking.service';
-import { Button } from '../modern';
+import { getThcsSectionEffectivePoints } from '../../utils/thcsQuestionReadiness';
 import { plog } from './previewLogCollector';
 import { SavedSectionAudio } from '../results/SavedSectionAudio';
-
-// ─── Question type renderers (imported from student components) ───
 import THCSQuestionRenderer from '../thcs-student/THCSQuestionRenderer';
 import THCSRawTextFallback from '../thcs-student/THCSRawTextFallback';
 import THCSPassagePanel from '../thcs-student/THCSPassagePanel';
+import './THCSStudio.css';
 
-interface THCSPreviewOverlayProps {
+export interface THCSPreviewOverlayProps {
     sections: THCSSection[];
     metadata: THCSTestMetadata;
     onClose: () => void;
     issueRecording?: (sectionId: string, assetId: string, signal?: AbortSignal) => Promise<{ url: string; expiresAt: number }>;
     onAudioAction?: () => void;
+    /** Explicit disclosure when previewing a published audio-protected test outside draft grant context */
+    audioLimitationNote?: string;
 }
 
-function PreviewRecording({ sectionId, assetId, number, issueRecording, onAudioAction }: {
+function PreviewRecording({
+    sectionId,
+    assetId,
+    number,
+    issueRecording,
+    onAudioAction,
+}: {
     sectionId: string;
     assetId: string;
     number: number;
     issueRecording: NonNullable<THCSPreviewOverlayProps['issueRecording']>;
     onAudioAction: () => void;
 }) {
-    const issue = useCallback(async (_handle?: string, signal?: AbortSignal) => {
-        const grant = await issueRecording(sectionId, assetId, signal);
-        return { ...grant, refreshAfter: grant.expiresAt - 15_000, crossOrigin: 'anonymous' as const };
-    }, [assetId, issueRecording, sectionId]);
+    const issue = useCallback(
+        async (_handle?: string, signal?: AbortSignal) => {
+            const grant = await issueRecording(sectionId, assetId, signal);
+            return { ...grant, refreshAfter: grant.expiresAt - 15_000, crossOrigin: 'anonymous' as const };
+        },
+        [assetId, issueRecording, sectionId],
+    );
     return <SavedSectionAudio sectionNumber={number} issue={issue} onAction={onAudioAction} />;
 }
 
 const READING_INTENTS = ['reading-cloze-mcq', 'reading-comprehension', 'reading-announcement', 'reading-cloze-wordbank'];
 
-/**
- * Convert draft editor state to a mock THCSTest for preview.
- * Does NOT reuse the publish serialization function.
- */
 function convertDraftToPreviewTest(sections: THCSSection[], metadata: THCSTestMetadata): THCSTest {
-    const totalQs = sections.flatMap(s => s.questions).length;
-    const totalPts = sections.reduce((sum, s) => sum + s.totalPoints, 0);
+    const totalQs = sections.flatMap((s) => s.questions).length;
+    const totalPts = Math.round(sections.reduce((sum, s) => sum + getThcsSectionEffectivePoints(s), 0) * 100) / 100;
 
-    plog('[Preview] Converting draft → preview test');
+    plog('[Preview] Converting draft -> preview test');
     plog(`[Preview]   Sections: ${sections.length}, Questions: ${totalQs}, Points: ${totalPts}`);
-    sections.forEach((s, i) => {
-        const types = [...new Set(s.questions.map(q => q.type))];
-        const hasAnswers = s.questions.filter(q => q.correctAnswer || q.modelAnswers?.length || q.blankAnswers?.length).length;
-        plog(`[Preview]   [${i}] "${s.name}" — ${s.questions.length} Qs, type(s): [${types.join(', ')}], layout: ${s.layout || 'single-column'}, passage: ${!!s.passage}, answers: ${hasAnswers}/${s.questions.length}, rawFallback: ${s.questions[0]?.type === 'raw-text-fallback' || (s as any).isRawTextFallback || false}`);
-    });
 
     return {
         id: 'preview-' + Date.now(),
@@ -77,15 +71,10 @@ function convertDraftToPreviewTest(sections: THCSSection[], metadata: THCSTestMe
     };
 }
 
-/**
- * Detect if a section has reading intent by checking its questions
- */
 function isSectionReading(section: THCSSection): boolean {
     if (!section.questions.length) return false;
     const firstType = section.questions[0]?.type || '';
-    const isReading = READING_INTENTS.some(intent => firstType.includes(intent));
-    plog(`[Preview] isSectionReading("${section.name}"): firstType=${firstType}, isReading=${isReading}`);
-    return isReading;
+    return READING_INTENTS.some((intent) => firstType.includes(intent));
 }
 
 export const THCSPreviewOverlay: React.FC<THCSPreviewOverlayProps> = ({
@@ -94,18 +83,12 @@ export const THCSPreviewOverlay: React.FC<THCSPreviewOverlayProps> = ({
     onClose,
     issueRecording,
     onAudioAction,
+    audioLimitationNote,
 }) => {
-    // ─── Mode toggle ────────────────────────────────────────────
     const [interactive, setInteractive] = useState(false);
-
-    // ─── Navigation ─────────────────────────────────────────────
     const [currentSectionIndex, setCurrentSectionIndex] = useState(0);
-
-    // ─── Answer state (local only — NO RTDB) ────────────────────
     const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
     const [flaggedQuestions, setFlaggedQuestions] = useState<Set<string>>(new Set());
-
-    // ─── Submission ─────────────────────────────────────────────
     const [isSubmitted, setIsSubmitted] = useState(false);
     const [questionResults, setQuestionResults] = useState<Record<string, boolean>>({});
     const [scoreDisplay, setScoreDisplay] = useState<{
@@ -116,38 +99,56 @@ export const THCSPreviewOverlay: React.FC<THCSPreviewOverlayProps> = ({
         pendingWritingCount?: number;
     } | null>(null);
 
-    // ─── Timer (interactive mode only) ──────────────────────────
-    const [timeRemaining, setTimeRemaining] = useState(metadata.duration * 60);
+    const [timeRemaining, setTimeRemaining] = useState((metadata.duration || 45) * 60);
     const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-    const handleSubmitRef = useRef<() => void>(() => { });
+    const handleSubmitRef = useRef<() => void>(() => {});
+    const dialogRef = useRef<HTMLDialogElement>(null);
+    const previousFocusRef = useRef<HTMLElement | null>(null);
 
     const testData = useMemo(() => convertDraftToPreviewTest(sections, metadata), [sections, metadata]);
     const currentSection = testData.sections[currentSectionIndex];
-    const allQuestions = testData.sections.flatMap(s => s.questions);
+    const allQuestions = testData.sections.flatMap((s) => s.questions);
     const totalQuestions = allQuestions.length;
 
-    // ─── Mock Submit (Phase 2B) ─────────────────────────────────
+    // Open in native top-layer <dialog> for focus trapping & restore focus on close
+    useEffect(() => {
+        const dialog = dialogRef.current;
+        previousFocusRef.current =
+            document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        if (dialog && !dialog.open) {
+            if (typeof dialog.showModal === 'function') {
+                dialog.showModal();
+            } else {
+                dialog.setAttribute('open', '');
+            }
+        }
+        return () => {
+            if (dialog?.open) {
+                if (typeof dialog.close === 'function') dialog.close();
+                else dialog.removeAttribute('open');
+            }
+            const prev = previousFocusRef.current;
+            if (prev && prev.isConnected) prev.focus();
+        };
+    }, []);
+
+    useEffect(() => {
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                onClose();
+            }
+        };
+        document.addEventListener('keydown', onKeyDown, true);
+        return () => document.removeEventListener('keydown', onKeyDown, true);
+    }, [onClose]);
+
     const handleSubmitPreview = useCallback(() => {
         if (timerRef.current) clearInterval(timerRef.current);
 
-        plog('[Preview] Submit — grading with answers:', answers);
-        plog(`[Preview] Submit — ${testData.sections.length} sections, ${testData.sections.flatMap(s => s.questions).length} questions`);
-
         try {
-            const gradingResult = markThcsTest(
-                testData.id,
-                'preview-student',
-                testData.sections,
-                answers
-            );
-
-            plog('[Preview] Grading result:', {
-                scaledScore: gradingResult.scaledScore,
-                totalPoints: gradingResult.totalPoints,
-                maxPoints: gradingResult.maxPoints,
-                questionCount: Object.keys(gradingResult.questionResults).length,
-            });
-
+            const gradingResult = markThcsTest(testData.id, 'preview-student', testData.sections, answers);
             const results: Record<string, boolean> = {};
             for (const [qNum, qr] of Object.entries(gradingResult.questionResults)) {
                 results[qNum] = (qr as QuestionResult).isCorrect;
@@ -157,15 +158,8 @@ export const THCSPreviewOverlay: React.FC<THCSPreviewOverlayProps> = ({
             const { markingResult, thcsData } = thcsResultToTestMarkingResult(
                 gradingResult,
                 testData.metadata,
-                testData.sections
+                testData.sections,
             );
-
-            plog('[Preview] Final score:', {
-                scaled: gradingResult.scaledScore.toFixed(1),
-                raw: `${gradingResult.totalPoints}/${gradingResult.maxPoints}`,
-                percentage: markingResult.percentage.toFixed(1) + '%',
-                pendingWriting: thcsData.pendingWritingCount,
-            });
 
             setScoreDisplay({
                 scaledScore: gradingResult.scaledScore,
@@ -181,15 +175,12 @@ export const THCSPreviewOverlay: React.FC<THCSPreviewOverlayProps> = ({
         setIsSubmitted(true);
     }, [answers, testData]);
 
-    // Keep ref in sync
     handleSubmitRef.current = handleSubmitPreview;
 
-    // Timer — only in interactive mode
     useEffect(() => {
         if (!interactive || isSubmitted) return;
-
         timerRef.current = setInterval(() => {
-            setTimeRemaining(prev => {
+            setTimeRemaining((prev) => {
                 if (prev <= 1) {
                     handleSubmitRef.current();
                     return 0;
@@ -197,34 +188,40 @@ export const THCSPreviewOverlay: React.FC<THCSPreviewOverlayProps> = ({
                 return prev - 1;
             });
         }, 1000);
-
         return () => {
             if (timerRef.current) clearInterval(timerRef.current);
         };
     }, [interactive, isSubmitted]);
 
-    // ─── Answer Handler (local state only) ──────────────────────
-    const handleAnswer = useCallback((questionNumber: number, answer: string | string[] | null) => {
-        if (!interactive) return; // Phase 2A: inputs disabled
-        plog(`[Preview] Answer Q${questionNumber}:`, answer);
-        setAnswers(prev => {
-            const next = { ...prev };
-            if (answer === null) {
-                delete next[questionNumber.toString()];
-            } else {
-                next[questionNumber.toString()] = answer;
-            }
-            return next;
-        });
-    }, [interactive]);
+    const handleAnswer = useCallback(
+        (questionNumber: number, answer: string | string[] | null) => {
+            if (!interactive) return;
+            setAnswers((prev) => {
+                const next = { ...prev };
+                if (answer === null) delete next[questionNumber.toString()];
+                else next[questionNumber.toString()] = answer;
+                return next;
+            });
+        },
+        [interactive],
+    );
 
     const handleToggleFlag = useCallback((questionId: string) => {
-        setFlaggedQuestions(prev => {
+        setFlaggedQuestions((prev) => {
             const next = new Set(prev);
             next.has(questionId) ? next.delete(questionId) : next.add(questionId);
             return next;
         });
     }, []);
+
+    const resetInteractiveState = () => {
+        setAnswers({});
+        setIsSubmitted(false);
+        setQuestionResults({});
+        setScoreDisplay(null);
+        setTimeRemaining((metadata.duration || 45) * 60);
+        setCurrentSectionIndex(0);
+    };
 
     const formatTime = (seconds: number) => {
         const m = Math.floor(seconds / 60);
@@ -232,258 +229,288 @@ export const THCSPreviewOverlay: React.FC<THCSPreviewOverlayProps> = ({
         return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
     };
 
-    // Layout detection
     const isTwoColumn = currentSection ? isSectionReading(currentSection) : false;
     const answeredCount = Object.keys(answers).length;
 
     return (
-        <div style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1000,
-            background: 'white',
-            display: 'flex',
-            flexDirection: 'column',
-            overflow: 'hidden',
-        }}>
-            {/* ─── Preview Banner ──────────────────────────────────── */}
-            <div style={{
-                background: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
-                padding: '0.5rem 1.25rem',
+        <dialog
+            ref={dialogRef}
+            className="thcs-sd-preview"
+            data-thcs-preview="true"
+            aria-label="Student Test Preview"
+            onCancel={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                onClose();
+            }}
+            style={{
+                position: 'fixed',
+                inset: 0,
+                width: '100vw',
+                maxWidth: '100vw',
+                height: '100dvh',
+                maxHeight: '100dvh',
+                margin: 0,
+                padding: 0,
+                border: 0,
+                zIndex: 2500,
+                background: 'var(--thcs-canvas)',
                 display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexShrink: 0,
-            }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                    <span style={{ fontSize: '1rem', fontWeight: 700, color: 'white' }}>
-                        🔍 PREVIEW MODE — This is how students will see your test
-                    </span>
-                    {/* Mode toggle */}
-                    <button
-                        onClick={() => {
-                            setInteractive(!interactive);
-                            setAnswers({});
-                            setIsSubmitted(false);
-                            setQuestionResults({});
-                            setScoreDisplay(null);
-                            setTimeRemaining(metadata.duration * 60);
-                            setCurrentSectionIndex(0);
-                        }}
-                        style={{
-                            padding: '0.25rem 0.6rem',
-                            borderRadius: '6px',
-                            border: '1px solid rgba(255,255,255,0.3)',
-                            background: interactive ? 'rgba(255,255,255,0.2)' : 'transparent',
-                            color: 'white',
-                            fontSize: '0.75rem',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                        }}
-                    >
-                        {interactive ? '🎮 Interactive' : '👁️ Static'}
-                    </button>
+                flexDirection: 'column',
+                overflow: 'hidden',
+            }}
+        >
+            {/* Calm Dark-Ink Editorial Preview Header */}
+            <div
+                style={{
+                    background: '#1d2433',
+                    color: '#ffffff',
+                    padding: '0.62rem 1.25rem',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '1rem',
+                    flexWrap: 'wrap',
+                    flexShrink: 0,
+                }}
+            >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <span className="thcs-dot thcs-dot--sky" aria-hidden="true" />
+                        <span style={{ fontSize: '0.84rem', fontWeight: 650, letterSpacing: '-0.01em' }}>
+                            Preview Mode — {metadata.title || 'Untitled THCS Test'}
+                        </span>
+                    </div>
+
+                    <div role="group" aria-label="Preview mode" style={{ display: 'inline-flex', gap: '0.25rem', background: 'rgba(255,255,255,0.1)', padding: '2px', borderRadius: '6px' }}>
+                        <button
+                            type="button"
+                            onClick={() => { setInteractive(false); resetInteractiveState(); }}
+                            style={{
+                                border: 0,
+                                borderRadius: '4px',
+                                padding: '0.22rem 0.65rem',
+                                fontSize: '0.75rem',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                                background: !interactive ? '#ffffff' : 'transparent',
+                                color: !interactive ? '#1d2433' : 'rgba(255,255,255,0.82)',
+                            }}
+                        >
+                            Static
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => { setInteractive(true); resetInteractiveState(); }}
+                            style={{
+                                border: 0,
+                                borderRadius: '4px',
+                                padding: '0.22rem 0.65rem',
+                                fontSize: '0.75rem',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                                background: interactive ? '#ffffff' : 'transparent',
+                                color: interactive ? '#1d2433' : 'rgba(255,255,255,0.82)',
+                            }}
+                        >
+                            Interactive
+                        </button>
+                    </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                    {/* Timer (interactive mode) */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
                     {interactive && !isSubmitted && (
-                        <span style={{
-                            color: timeRemaining < 60 ? '#fca5a5' : 'rgba(255,255,255,0.9)',
-                            fontWeight: 700,
-                            fontFamily: 'monospace',
-                            fontSize: '1rem',
-                        }}>
-                            ⏰ {formatTime(timeRemaining)}
+                        <span
+                            style={{
+                                color: timeRemaining < 60 ? '#fca5a5' : '#e2e8f0',
+                                fontWeight: 700,
+                                fontVariantNumeric: 'tabular-nums',
+                                fontSize: '0.9rem',
+                            }}
+                        >
+                            {formatTime(timeRemaining)}
                         </span>
                     )}
                     <button
+                        type="button"
                         onClick={onClose}
                         style={{
-                            background: 'rgba(255,255,255,0.2)',
-                            border: 'none',
+                            background: 'rgba(255,255,255,0.14)',
+                            border: '1px solid rgba(255,255,255,0.2)',
                             borderRadius: '6px',
-                            color: 'white',
-                            padding: '0.3rem 0.75rem',
-                            fontWeight: 700,
-                            fontSize: '0.85rem',
+                            color: '#ffffff',
+                            padding: '0.32rem 0.8rem',
+                            fontWeight: 600,
+                            fontSize: '0.8rem',
                             cursor: 'pointer',
                         }}
                     >
-                        ✕ Close Preview
+                        Close Preview
                     </button>
                 </div>
             </div>
 
-            {/* ─── Results (after submit in interactive mode) ─────── */}
-            {isSubmitted && scoreDisplay && (
-                <div style={{
-                    background: '#f0fdf4',
-                    borderBottom: '1px solid #bbf7d0',
-                    padding: '1rem 1.5rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '2rem',
-                }}>
-                    <div style={{ fontWeight: 700, fontSize: '1.5rem', color: '#166534' }}>
-                        {scoreDisplay.scaledScore.toFixed(1)}/10
-                    </div>
-                    <div style={{ fontSize: '0.85rem', color: '#166534' }}>
-                        <div>Raw: {scoreDisplay.rawScore.toFixed(1)} / {scoreDisplay.maxRaw.toFixed(1)} pts</div>
-                        <div>{scoreDisplay.percentage.toFixed(1)}% correct</div>
-                        {scoreDisplay.pendingWritingCount != null && scoreDisplay.pendingWritingCount > 0 && (
-                            <div style={{ color: '#d97706' }}>📝 {scoreDisplay.pendingWritingCount} writing pending</div>
-                        )}
-                    </div>
-                    <Button variant="glass" size="sm" onClick={() => {
-                        setIsSubmitted(false);
-                        setAnswers({});
-                        setQuestionResults({});
-                        setScoreDisplay(null);
-                        setTimeRemaining(metadata.duration * 60);
-                        setCurrentSectionIndex(0);
-                    }}>
-                        🔄 Retry
-                    </Button>
+            {audioLimitationNote && (
+                <div className="thcs-banner thcs-banner--warn" role="status">
+                    <span>{audioLimitationNote}</span>
                 </div>
             )}
 
-            {/* ─── Main Content ────────────────────────────────────── */}
-            <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-                {/* Section navigation sidebar */}
-                <div style={{
-                    width: '220px',
-                    background: '#f8fafc',
-                    borderRight: '1px solid #e2e8f0',
-                    overflowY: 'auto',
-                    padding: '1rem 0.75rem',
-                    flexShrink: 0,
-                }}>
-                    <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', marginBottom: '0.5rem', padding: '0 0.25rem' }}>
-                        Sections
+            {isSubmitted && scoreDisplay && (
+                <div
+                    style={{
+                        background: 'var(--thcs-ok-bg)',
+                        borderBottom: '1px solid var(--thcs-ok-border)',
+                        padding: '0.85rem 1.35rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '1.5rem',
+                        flexWrap: 'wrap',
+                    }}
+                >
+                    <div style={{ fontWeight: 700, fontSize: '1.35rem', color: 'var(--thcs-ok)', fontVariantNumeric: 'tabular-nums' }}>
+                        {scoreDisplay.scaledScore.toFixed(1)}/10
                     </div>
+                    <div style={{ fontSize: '0.8125rem', color: 'var(--thcs-ok)', fontVariantNumeric: 'tabular-nums' }}>
+                        <div>
+                            Raw: {scoreDisplay.rawScore.toFixed(1)} / {scoreDisplay.maxRaw.toFixed(1)} pts ·{' '}
+                            {scoreDisplay.percentage.toFixed(1)}% correct
+                        </div>
+                        {scoreDisplay.pendingWritingCount != null && scoreDisplay.pendingWritingCount > 0 && (
+                            <div style={{ color: 'var(--thcs-warn)' }}>
+                                {scoreDisplay.pendingWritingCount} writing question(s) pending manual review
+                            </div>
+                        )}
+                    </div>
+                    <button type="button" className="thcs-btn thcs-btn--sm" onClick={resetInteractiveState}>
+                        Retry
+                    </button>
+                </div>
+            )}
+
+            {/* Main Split Preview Body */}
+            <div style={{ flex: 1, display: 'flex', overflow: 'hidden', minHeight: 0 }}>
+                <aside
+                    style={{
+                        width: 230,
+                        background: 'var(--thcs-iris)',
+                        borderRight: '1px solid var(--thcs-hairline)',
+                        overflowY: 'auto',
+                        padding: '1rem 0.75rem',
+                        flexShrink: 0,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '0.35rem',
+                    }}
+                >
+                    <span className="thcs-micro" style={{ padding: '0 0.5rem 0.25rem' }}>
+                        Sections
+                    </span>
                     {testData.sections.map((section, i) => (
                         <button
                             key={section.id}
+                            type="button"
+                            className="thcs-group-row"
+                            aria-current={i === currentSectionIndex ? 'true' : undefined}
                             onClick={() => setCurrentSectionIndex(i)}
-                            style={{
-                                width: '100%',
-                                display: 'block',
-                                textAlign: 'left',
-                                padding: '0.5rem 0.75rem',
-                                marginBottom: '0.25rem',
-                                borderRadius: '8px',
-                                border: 'none',
-                                background: i === currentSectionIndex ? '#eef2ff' : 'transparent',
-                                fontWeight: i === currentSectionIndex ? 700 : 400,
-                                fontSize: '0.8rem',
-                                color: i === currentSectionIndex ? '#4338ca' : '#475569',
-                                cursor: 'pointer',
-                                transition: 'all 0.15s ease',
-                            }}
                         >
-                            <div>{section.name}</div>
-                            <div style={{ fontSize: '0.7rem', color: '#94a3b8', marginTop: '0.1rem' }}>
-                                {section.questions.length} questions · {section.totalPoints} pts
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                                <div className="thcs-group-row__title">{section.name}</div>
+                                <div className="thcs-group-row__meta">
+                                    {section.questions.length} Q · {getThcsSectionEffectivePoints(section)} pts
+                                </div>
                             </div>
                         </button>
                     ))}
 
-                    {/* Progress */}
-                    <div style={{ marginTop: '1rem', padding: '0 0.25rem' }}>
-                        <div style={{ fontSize: '0.7rem', fontWeight: 600, color: '#64748b', marginBottom: '0.25rem' }}>
+                    <div style={{ marginTop: '1rem', padding: '0 0.5rem' }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--thcs-ink-muted)', marginBottom: '0.3rem', fontVariantNumeric: 'tabular-nums' }}>
                             Progress: {answeredCount}/{totalQuestions}
                         </div>
-                        <div style={{ height: '4px', background: '#e2e8f0', borderRadius: '2px', overflow: 'hidden' }}>
-                            <div style={{
-                                height: '100%',
-                                width: `${totalQuestions > 0 ? (answeredCount / totalQuestions) * 100 : 0}%`,
-                                background: '#6366f1',
-                                borderRadius: '2px',
-                                transition: 'width 0.3s ease',
-                            }} />
+                        <div className="thcs-progress-track">
+                            <div
+                                className="thcs-progress-fill"
+                                style={{ width: `${totalQuestions > 0 ? (answeredCount / totalQuestions) * 100 : 0}%` }}
+                            />
                         </div>
                     </div>
 
-                    {/* Submit button (interactive mode only) */}
                     {interactive && !isSubmitted && (
-                        <Button
-                            variant="primary"
-                            size="sm"
+                        <button
+                            type="button"
+                            className="thcs-btn thcs-btn--primary"
+                            style={{ width: '100%', marginTop: '0.85rem' }}
                             onClick={handleSubmitPreview}
-                            style={{ width: '100%', marginTop: '1rem' }}
                         >
-                            📤 Submit
-                        </Button>
+                            Submit Preview
+                        </button>
                     )}
-                </div>
+                </aside>
 
-                {/* Question area */}
-                <div style={{ flex: 1, overflowY: 'auto', padding: '1.5rem' }}>
-                    {currentSection && (() => {
-                        const qSummary = currentSection.questions.map(q => `Q${q.questionNumber}:${q.type}/${q.intent || '-'}`).join(', ');
-                        const passageContent = currentSection.passage?.content || '';
-                        const passageHasFormatting = /\*\*|__|{{|\[I\]/.test(passageContent);
-                        plog(`[Preview] Rendering section ${currentSectionIndex}: "${currentSection.name}", ${currentSection.questions.length} Qs, isTwoColumn=${isTwoColumn}, passage=${!!currentSection.passage}, passageLen=${passageContent.length}, passageFormatting=${passageHasFormatting}, instruction="${currentSection.instructionText?.slice(0, 80) || '(none)'}"`);
-                        plog(`[Preview]   Question breakdown: ${qSummary}`);
-                        return true;
-                    })() && (
-                            <>
-                                {/* Section header */}
-                                <div style={{
+                <div style={{ flex: 1, overflowY: 'auto', padding: '1.35rem 1.5rem' }}>
+                    {currentSection && (
+                        <>
+                            <div
+                                style={{
                                     marginBottom: '1rem',
-                                    padding: '0.75rem 1rem',
-                                    background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.08), rgba(139, 92, 246, 0.08))',
-                                    borderRadius: '10px',
-                                    border: '1px solid rgba(99, 102, 241, 0.15)',
-                                }}>
-                                    <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#1e293b' }}>
-                                        {currentSection.name}
-                                    </h2>
-                                    {currentSection.instructionText && (
-                                        <p style={{ margin: '0.25rem 0 0', fontSize: '0.85rem', color: '#64748b', fontStyle: 'italic' }}>
-                                            {currentSection.instructionText}
-                                        </p>
-                                    )}
-                                </div>
-
-                                {currentSection.externalAudio && issueRecording && onAudioAction && (
-                                    <PreviewRecording key={currentSection.id} sectionId={currentSection.id}
-                                        assetId={currentSection.externalAudio.assetId} number={currentSectionIndex + 1}
-                                        issueRecording={issueRecording} onAudioAction={onAudioAction} />
+                                    paddingBottom: '0.75rem',
+                                    borderBottom: '1px solid var(--thcs-hairline)',
+                                }}
+                            >
+                                <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 650, color: 'var(--thcs-ink)' }}>
+                                    {currentSection.name}
+                                </h2>
+                                {currentSection.instructionText && (
+                                    <p style={{ margin: '0.25rem 0 0', fontSize: '0.84rem', color: 'var(--thcs-ink-sec)', fontStyle: 'italic' }}>
+                                        {currentSection.instructionText}
+                                    </p>
                                 )}
+                            </div>
 
-                                {/* Two-column layout for reading */}
-                                <div style={{
+                            {currentSection.externalAudio && issueRecording && onAudioAction && (
+                                <PreviewRecording
+                                    key={currentSection.id}
+                                    sectionId={currentSection.id}
+                                    assetId={currentSection.externalAudio.assetId}
+                                    number={currentSectionIndex + 1}
+                                    issueRecording={issueRecording}
+                                    onAudioAction={onAudioAction}
+                                />
+                            )}
+
+                            <div
+                                style={{
                                     display: isTwoColumn ? 'grid' : 'block',
                                     gridTemplateColumns: isTwoColumn ? '1fr 1fr' : undefined,
                                     gap: '1.5rem',
-                                }}>
-                                    {/* Passage panel (reading sections) */}
-                                    {isTwoColumn && currentSection.passage && (
-                                        <THCSPassagePanel
-                                            passage={currentSection.passage}
-                                            layout={currentSection.layout || 'two-column'}
-                                            isVisible={true}
-                                        />
-                                    )}
+                                }}
+                            >
+                                {isTwoColumn && currentSection.passage && (
+                                    <THCSPassagePanel
+                                        passage={currentSection.passage}
+                                        layout={currentSection.layout || 'two-column'}
+                                        isVisible={true}
+                                    />
+                                )}
 
-                                    {/* Questions */}
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                                        {currentSection.isRawTextFallback || currentSection.questions.some(q => q.type === 'raw-text-fallback') ? (
-                                            <THCSRawTextFallback
-                                                section={currentSection}
-                                                answers={Object.fromEntries(currentSection.questions.map(q => [
-                                                    q.questionNumber.toString(), String(answers[q.questionNumber.toString()] || ''),
-                                                ]))}
-                                                onAnswerChange={(number, answer) => handleAnswer(Number(number), answer)}
-                                                isReviewMode={!interactive || isSubmitted}
-                                            />
-                                        ) : currentSection.questions.map((question) => {
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                                    {currentSection.isRawTextFallback || currentSection.questions.some((q) => q.type === 'raw-text-fallback') ? (
+                                        <THCSRawTextFallback
+                                            section={currentSection}
+                                            answers={Object.fromEntries(
+                                                currentSection.questions.map((q) => [
+                                                    q.questionNumber.toString(),
+                                                    String(answers[q.questionNumber.toString()] || ''),
+                                                ]),
+                                            )}
+                                            onAnswerChange={(number, answer) => handleAnswer(Number(number), answer)}
+                                            isReviewMode={!interactive || isSubmitted}
+                                        />
+                                    ) : (
+                                        currentSection.questions.map((question) => {
                                             const qNum = question.questionNumber.toString();
                                             const studentAnswer = answers[qNum] || null;
                                             const isCorrect = isSubmitted ? questionResults[qNum] : undefined;
-
                                             return (
                                                 <div key={question.id} id={`thcs-q-${question.id}`}>
                                                     <THCSQuestionRenderer
@@ -497,14 +524,15 @@ export const THCSPreviewOverlay: React.FC<THCSPreviewOverlayProps> = ({
                                                     />
                                                 </div>
                                             );
-                                        })}
-                                    </div>
+                                        })
+                                    )}
                                 </div>
-                            </>
-                        )}
+                            </div>
+                        </>
+                    )}
                 </div>
             </div>
-        </div>
+        </dialog>
     );
 };
 

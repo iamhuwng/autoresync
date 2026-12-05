@@ -1,36 +1,46 @@
 /**
- * THCSClozeAnswerInput — Answer key sub-component for cloze questions (PRD-0028 Task 3.3)
- * Word bank dropdown per blank.
+ * THCSClozeAnswerInput — Soft Iris answer key sub-component for cloze questions.
  */
 import React from 'react';
+import './THCSStudio.css';
 
 interface THCSClozeAnswerInputProps {
     wordBank: string[];
     selectedWord: string;
     blankNumber: number;
+    readOnly?: boolean;
     onUpdate: (word: string) => void;
 }
 
-const THCSClozeAnswerInput: React.FC<THCSClozeAnswerInputProps> = ({ wordBank, selectedWord, blankNumber, onUpdate }) => {
+const THCSClozeAnswerInput: React.FC<THCSClozeAnswerInputProps> = ({
+    wordBank,
+    selectedWord,
+    blankNumber,
+    readOnly = false,
+    onUpdate,
+}) => {
     return (
-        <div style={{
-            display: 'flex', alignItems: 'center', gap: '0.375rem',
-            padding: '0.25rem 0',
-        }}>
-            <span style={{ fontSize: '0.6875rem', fontWeight: 700, color: '#2563eb', minWidth: 55 }}>
-                Blank {blankNumber}:
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.2rem 0' }}>
+            <span style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--thcs-indigo-slate)', minWidth: 60, fontVariantNumeric: 'tabular-nums' }}>
+                Blank {blankNumber}
             </span>
             <select
+                className="thcs-line-select"
                 aria-label={`Word for blank ${blankNumber}`}
+                disabled={readOnly}
                 value={selectedWord || ''}
                 onChange={(event) => onUpdate(event.target.value)}
-                style={{ flex: 1, maxWidth: 160, minWidth: 0, fontSize: '0.75rem', minHeight: 28, border: '1px solid #cbd5e1', borderRadius: 4 }}
+                style={{ flex: 1, maxWidth: 200, fontSize: '0.8rem', padding: '0.2rem 0' }}
             >
                 <option value="">Select word</option>
-                {wordBank.map(word => <option key={word} value={word}>{word}</option>)}
+                {wordBank.map((word) => (
+                    <option key={word} value={word}>{word}</option>
+                ))}
             </select>
             {!selectedWord && (
-                <span style={{ fontSize: '0.5625rem', color: '#dc2626', fontWeight: 600 }}>❌</span>
+                <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--thcs-warn)' }}>
+                    Missing
+                </span>
             )}
         </div>
     );

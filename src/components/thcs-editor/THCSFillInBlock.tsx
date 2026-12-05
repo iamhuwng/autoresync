@@ -1,27 +1,27 @@
 /**
- * THCSFillInBlock — Fill-in (verb-form / word-form) editor block (PRD-0028 Task 2.1)
- * Renders sentence template with blank detection, multi-value answers, and AI suggestions.
+ * THCSFillInBlock — Native Soft Iris fill-in (verb-form / word-form) editor.
+ * Zero @mantine/core imports; supports readOnly mode.
  */
 import React, { useState, useMemo } from 'react';
-import { Textarea, TextInput } from '@mantine/core';
 import type { THCSQuestion, BlankAnswer } from '../../types/thcs-test.types';
+import { getContractionVariants } from '../../utils/thcsQuestionReadiness';
+import './THCSStudio.css';
 
 interface THCSFillInBlockProps {
     question: THCSQuestion;
+    readOnly?: boolean;
     onUpdate: (q: THCSQuestion) => void;
 }
 
-const THCSFillInBlock: React.FC<THCSFillInBlockProps> = ({ question, onUpdate }) => {
+const THCSFillInBlock: React.FC<THCSFillInBlockProps> = ({ question, readOnly = false, onUpdate }) => {
     const [isGeneratingSuggestions, setIsGeneratingSuggestions] = useState(false);
     const [blankInputValues, setBlankInputValues] = useState<Record<number, string>>({});
 
-    // Count blanks from sentenceTemplate
     const blankCount = useMemo(() => {
         const matches = (question.sentenceTemplate || '').match(/___/g);
         return matches ? matches.length : 0;
     }, [question.sentenceTemplate]);
 
-    // Ensure blankAnswers array matches detected blank count
     const blankAnswers: BlankAnswer[] = useMemo(() => {
         const existing = question.blankAnswers || [];
         const result: BlankAnswer[] = [];
@@ -32,17 +32,20 @@ const THCSFillInBlock: React.FC<THCSFillInBlockProps> = ({ question, onUpdate })
     }, [question.blankAnswers, blankCount]);
 
     const handleAddAnswer = (blankIndex: number, answer: string) => {
-        if (!answer.trim()) return;
+        if (readOnly) return;
+        const trimmed = answer.trim();
+        if (!trimmed) return;
         const newBlankAnswers = [...blankAnswers];
         const current = { ...newBlankAnswers[blankIndex]! };
-        if (current.acceptedAnswers.includes(answer.trim())) return;
-        current.acceptedAnswers = [...current.acceptedAnswers, answer.trim()];
+        if (current.acceptedAnswers.includes(trimmed)) return;
+        current.acceptedAnswers = [...current.acceptedAnswers, trimmed];
         newBlankAnswers[blankIndex] = current;
         onUpdate({ ...question, blankAnswers: newBlankAnswers });
-        setBlankInputValues(prev => ({ ...prev, [blankIndex]: '' }));
+        setBlankInputValues((prev) => ({ ...prev, [blankIndex]: '' }));
     };
 
     const handleRemoveAnswer = (blankIndex: number, answerIndex: number) => {
+        if (readOnly) return;
         const newBlankAnswers = [...blankAnswers];
         const current = { ...newBlankAnswers[blankIndex]! };
         current.acceptedAnswers = current.acceptedAnswers.filter((_, i) => i !== answerIndex);
@@ -51,13 +54,12 @@ const THCSFillInBlock: React.FC<THCSFillInBlockProps> = ({ question, onUpdate })
     };
 
     const handleSuggestAlternatives = async () => {
+        if (readOnly || isGeneratingSuggestions) return;
         setIsGeneratingSuggestions(true);
         try {
-            // AI service call will be implemented in Task 6.6
-            // For now, this is a placeholder that shows the loading state
             const { aiService } = await import('../../services/ai/router.service');
             if ('suggestAlternativeAnswers' in aiService) {
-                const existingAnswers = blankAnswers.flatMap(b => b.acceptedAnswers);
+                const existingAnswers = blankAnswers.flatMap((b) => b.acceptedAnswers);
                 const result = await (aiService as any).suggestAlternativeAnswers(
                     question.sentenceTemplate || '',
                     existingAnswers,
@@ -84,19 +86,21 @@ const THCSFillInBlock: React.FC<THCSFillInBlockProps> = ({ question, onUpdate })
     };
 
     const handleApproveSuggestion = (blankIndex: number, suggestionIndex: number) => {
+        if (readOnly) return;
         const newBlankAnswers = [...blankAnswers];
         const blank = { ...newBlankAnswers[blankIndex]! };
         const suggestion = blank.aiSuggestions?.[suggestionIndex];
         if (!suggestion) return;
         blank.acceptedAnswers = [...blank.acceptedAnswers, suggestion.answer];
         blank.aiSuggestions = blank.aiSuggestions!.map((s, i) =>
-            i === suggestionIndex ? { ...s, approved: true } : s
+            i === suggestionIndex ? { ...s, approved: true } : s,
         );
         newBlankAnswers[blankIndex] = blank;
         onUpdate({ ...question, blankAnswers: newBlankAnswers });
     };
 
     const handleDismissSuggestion = (blankIndex: number, suggestionIndex: number) => {
+        if (readOnly) return;
         const newBlankAnswers = [...blankAnswers];
         const blank = { ...newBlankAnswers[blankIndex]! };
         blank.aiSuggestions = blank.aiSuggestions?.filter((_, i) => i !== suggestionIndex);
@@ -105,128 +109,137 @@ const THCSFillInBlock: React.FC<THCSFillInBlockProps> = ({ question, onUpdate })
     };
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {/* Sentence Template */}
-            <Textarea
-                label="Sentence Template"
-                description="Use ___ (triple underscore) to mark blanks. Example: She ___ (teach) English for 5 years."
-                placeholder="Enter sentence with ___ markers..."
-                value={question.sentenceTemplate || ''}
-                onChange={(e) => onUpdate({ ...question, sentenceTemplate: e.target.value })}
-                minRows={3}
-                autosize
-                size="sm"
-            />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <label className="thcs-field">
+                <span className="thcs-field__label">Sentence Template</span>
+                <span className="thcs-field__hint">
+                    Use ___ (triple underscore) to mark blanks. Example: She ___ (teach) English for 5 years.
+                </span>
+                <textarea
+                    className="thcs-line-textarea thcs-exam-serif"
+                    placeholder="Enter sentence with ___ markers..."
+                    disabled={readOnly}
+                    value={question.sentenceTemplate || ''}
+                    onChange={(e) => onUpdate({ ...question, sentenceTemplate: e.target.value })}
+                    rows={3}
+                />
+            </label>
 
-            {/* Blank count indicator */}
-            <div style={{
-                display: 'flex', alignItems: 'center', gap: '0.5rem',
-                padding: '0.375rem 0.75rem',
-                background: blankCount > 0 ? 'rgba(16,185,129,0.08)' : 'rgba(239,68,68,0.08)',
-                borderRadius: '0.5rem',
-                fontSize: '0.8125rem', fontWeight: 600,
-                color: blankCount > 0 ? '#059669' : '#dc2626',
-            }}>
-                {blankCount > 0 ? `✅ Blanks detected: ${blankCount}` : '⚠️ No blanks detected — add ___ markers'}
+            <div
+                style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    fontSize: '0.78rem',
+                    fontWeight: 600,
+                    color: blankCount > 0 ? 'var(--thcs-ok)' : 'var(--thcs-warn)',
+                }}
+            >
+                <span className={`thcs-dot ${blankCount > 0 ? 'thcs-dot--ok' : 'thcs-dot--warn'}`} aria-hidden="true" />
+                <span>{blankCount > 0 ? `Blanks detected: ${blankCount}` : 'No blanks detected — add ___ markers'}</span>
             </div>
 
-            {/* Per-blank answer inputs */}
             {blankCount > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
                     {Array.from({ length: blankCount }, (_, i) => (
-                        <div key={i} style={{
-                            padding: '0.75rem',
-                            background: 'rgba(139,92,246,0.04)',
-                            borderRadius: '0.5rem',
-                            border: '1px solid rgba(139,92,246,0.1)',
-                        }}>
-                            <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#6366f1', marginBottom: '0.25rem', display: 'block' }}>
-                                Blank {i + 1} — Accepted Answers
-                            </label>
+                        <div key={i} className="thcs-q-subpanel">
+                            <span className="thcs-micro">Blank {i + 1} · Accepted Answers</span>
 
-                            {/* Answer chips */}
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.375rem', marginBottom: '0.375rem' }}>
-                                {blankAnswers[i]!.acceptedAnswers.map((ans, ai) => (
-                                    <span key={ai} style={{
-                                        display: 'inline-flex', alignItems: 'center', gap: '0.25rem',
-                                        padding: '0.125rem 0.5rem', borderRadius: '1rem',
-                                        background: 'rgba(139,92,246,0.12)', color: '#7c3aed',
-                                        fontSize: '0.75rem', fontWeight: 600,
-                                    }}>
-                                        {ans}
-                                        <button
-                                            onClick={() => handleRemoveAnswer(i, ai)}
-                                            style={{
-                                                border: 'none', background: 'transparent', cursor: 'pointer',
-                                                color: '#ef4444', fontWeight: 700, fontSize: '0.75rem', padding: 0,
-                                                lineHeight: 1,
-                                            }}
-                                        >
-                                            ×
-                                        </button>
-                                    </span>
-                                ))}
-                            </div>
+                            {blankAnswers[i]!.acceptedAnswers.length > 0 && (
+                                <div className="thcs-q-token-list">
+                                    {blankAnswers[i]!.acceptedAnswers.map((ans, ai) => (
+                                        <span key={ai} className="thcs-q-token">
+                                            {ans}
+                                            {!readOnly && (
+                                                <button
+                                                    type="button"
+                                                    aria-label={`Remove ${ans} from blank ${i + 1}`}
+                                                    onClick={() => handleRemoveAnswer(i, ai)}
+                                                >
+                                                    ×
+                                                </button>
+                                            )}
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
 
-                            {/* Input + Add button */}
-                            <div style={{ display: 'flex', gap: '0.375rem' }}>
-                                <TextInput
-                                    placeholder="Type answer, press Enter"
-                                    value={blankInputValues[i] || ''}
-                                    onChange={(e) => setBlankInputValues(prev => ({ ...prev, [i]: e.target.value }))}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
-                                            e.preventDefault();
-                                            handleAddAnswer(i, blankInputValues[i] || '');
-                                        }
-                                    }}
-                                    size="xs"
-                                    style={{ flex: 1 }}
-                                />
-                                <button
-                                    onClick={() => handleAddAnswer(i, blankInputValues[i] || '')}
+                            {!readOnly && (() => {
+                                const existingSet = new Set(blankAnswers[i]!.acceptedAnswers.map((a) => a.toLowerCase()));
+                                const variants = Array.from(
+                                    new Set(blankAnswers[i]!.acceptedAnswers.flatMap((a) => getContractionVariants(a))),
+                                ).filter((v) => !existingSet.has(v.toLowerCase()));
+                                if (variants.length === 0) return null;
+                                return (
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                                        <span style={{ fontSize: '0.72rem', color: 'var(--thcs-ink-muted)' }}>Variants:</span>
+                                        {variants.map((variant) => (
+                                            <button
+                                                key={variant}
+                                                type="button"
+                                                className="thcs-chip"
+                                                onClick={() => handleAddAnswer(i, variant)}
+                                            >
+                                                + {variant}
+                                            </button>
+                                        ))}
+                                    </div>
+                                );
+                            })()}
+
+                            {!readOnly && (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                    <input
+                                        className="thcs-line-input"
+                                        type="text"
+                                        aria-label={`Add accepted answer for blank ${i + 1}`}
+                                        placeholder="Type accepted answer and press Enter"
+                                        value={blankInputValues[i] || ''}
+                                        onChange={(e) => setBlankInputValues((prev) => ({ ...prev, [i]: e.target.value }))}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                handleAddAnswer(i, blankInputValues[i] || '');
+                                            }
+                                        }}
+                                        style={{ flex: 1 }}
+                                    />
+                                    <button
+                                        type="button"
+                                        className="thcs-btn thcs-btn--sm"
+                                        onClick={() => handleAddAnswer(i, blankInputValues[i] || '')}
+                                    >
+                                        Add
+                                    </button>
+                                </div>
+                            )}
+
+                            {blankAnswers[i]!.aiSuggestions?.filter((s) => !s.approved).map((suggestion, si) => (
+                                <div
+                                    key={si}
                                     style={{
-                                        padding: '0 0.5rem', border: '1px solid rgba(139,92,246,0.3)',
-                                        borderRadius: '0.375rem', background: 'rgba(139,92,246,0.08)',
-                                        color: '#7c3aed', fontWeight: 700, cursor: 'pointer', fontSize: '0.875rem',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '0.5rem',
+                                        padding: '0.35rem 0.55rem',
+                                        borderLeft: '2.5px solid #c27803',
+                                        background: 'var(--thcs-warn-bg)',
+                                        fontSize: '0.76rem',
                                     }}
                                 >
-                                    +
-                                </button>
-                            </div>
-
-                            {/* AI Suggestions */}
-                            {blankAnswers[i]!.aiSuggestions?.filter(s => !s.approved).map((suggestion, si) => (
-                                <div key={si} style={{
-                                    marginTop: '0.375rem', padding: '0.375rem 0.5rem',
-                                    background: 'rgba(251,191,36,0.08)', borderRadius: '0.375rem',
-                                    border: '1px solid rgba(251,191,36,0.2)',
-                                    display: 'flex', alignItems: 'center', gap: '0.5rem',
-                                    fontSize: '0.75rem',
-                                }}>
-                                    <span style={{ color: '#92400e', fontWeight: 600 }}>🤖 {suggestion.answer}</span>
-                                    <span style={{ color: '#a16207', fontSize: '0.6875rem' }}>({suggestion.confidence}%)</span>
+                                    <strong style={{ color: 'var(--thcs-warn)' }}>{suggestion.answer}</strong>
+                                    <span style={{ color: 'var(--thcs-ink-muted)' }}>({suggestion.confidence}%)</span>
                                     <div style={{ flex: 1 }} />
-                                    <button
-                                        onClick={() => handleApproveSuggestion(i, si)}
-                                        style={{
-                                            border: 'none', background: 'rgba(16,185,129,0.15)', color: '#059669',
-                                            borderRadius: '0.25rem', padding: '0.125rem 0.5rem',
-                                            fontSize: '0.6875rem', fontWeight: 700, cursor: 'pointer',
-                                        }}
-                                    >
-                                        ✓ Approve
-                                    </button>
-                                    <button
-                                        onClick={() => handleDismissSuggestion(i, si)}
-                                        style={{
-                                            border: 'none', background: 'rgba(239,68,68,0.1)', color: '#dc2626',
-                                            borderRadius: '0.25rem', padding: '0.125rem 0.5rem',
-                                            fontSize: '0.6875rem', fontWeight: 700, cursor: 'pointer',
-                                        }}
-                                    >
-                                        ✕ Dismiss
-                                    </button>
+                                    {!readOnly && (
+                                        <>
+                                            <button type="button" className="thcs-text-link" onClick={() => handleApproveSuggestion(i, si)}>
+                                                Approve
+                                            </button>
+                                            <button type="button" className="thcs-muted-link thcs-muted-link--danger" onClick={() => handleDismissSuggestion(i, si)}>
+                                                Dismiss
+                                            </button>
+                                        </>
+                                    )}
                                 </div>
                             ))}
                         </div>
@@ -234,27 +247,17 @@ const THCSFillInBlock: React.FC<THCSFillInBlockProps> = ({ question, onUpdate })
                 </div>
             )}
 
-            {/* AI Suggest button */}
-            {blankCount > 0 && (
-                <button
-                    onClick={handleSuggestAlternatives}
-                    disabled={isGeneratingSuggestions}
-                    style={{
-                        padding: '0.375rem 1rem',
-                        border: '1px solid rgba(251,191,36,0.3)',
-                        borderRadius: '0.5rem',
-                        background: isGeneratingSuggestions ? 'rgba(251,191,36,0.15)' : 'rgba(251,191,36,0.08)',
-                        color: '#92400e',
-                        fontWeight: 600,
-                        fontSize: '0.8125rem',
-                        cursor: isGeneratingSuggestions ? 'not-allowed' : 'pointer',
-                        opacity: isGeneratingSuggestions ? 0.7 : 1,
-                        transition: 'all 0.2s',
-                        alignSelf: 'flex-start',
-                    }}
-                >
-                    {isGeneratingSuggestions ? '⏳ Generating...' : '🤖 Suggest Alternatives'}
-                </button>
+            {blankCount > 0 && !readOnly && (
+                <div>
+                    <button
+                        type="button"
+                        className="thcs-btn thcs-btn--sm"
+                        onClick={handleSuggestAlternatives}
+                        disabled={isGeneratingSuggestions}
+                    >
+                        {isGeneratingSuggestions ? 'Generating suggestions…' : 'Suggest Alternatives'}
+                    </button>
+                </div>
             )}
         </div>
     );

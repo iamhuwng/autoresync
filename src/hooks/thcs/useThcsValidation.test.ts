@@ -33,3 +33,63 @@ it('blocks publication until preserved import source has been reviewed', () => {
     rerender({ sections: [{ ...section, importSourceNeedsReview: false }] });
     expect(result.current.isValid).toBe(true);
 });
+
+it('rejects blank MCQ presets and plain ___ cloze blanks with per-issue jump targets', () => {
+    const sections: THCSSection[] = [
+        {
+            id: 'sec-mcq',
+            name: 'Grammar MCQ',
+            order: 0,
+            totalPoints: 5,
+            pointMode: 'auto',
+            instructionText: '',
+            isCustomInstruction: false,
+            layout: 'single-column',
+            questions: [
+                {
+                    id: 'q-blank-mcq',
+                    questionNumber: 1,
+                    type: 'mcq-grammar',
+                    intent: 'mcq-grammar',
+                    questionText: '',
+                    options: ['', '', '', ''],
+                    correctAnswer: 'A',
+                },
+            ],
+        },
+        {
+            id: 'sec-cloze',
+            name: 'Cloze',
+            order: 1,
+            totalPoints: 5,
+            pointMode: 'auto',
+            instructionText: '',
+            isCustomInstruction: false,
+            layout: 'single-column',
+            questions: [
+                {
+                    id: 'q-plain-cloze',
+                    questionNumber: 2,
+                    type: 'reading-cloze-wordbank',
+                    questionText: '',
+                    passageTemplate: 'She went to the ___ yesterday.',
+                    wordBank: ['store', 'park'],
+                    blankMapping: { 1: 'store' },
+                    correctAnswer: '' as any,
+                },
+            ],
+        },
+    ];
+
+    const { result } = renderHook(() =>
+        useThcsValidation({
+            metadata: { title: 'Exam', duration: 45, gradeLevel: 9, examType: 'giữa kì' },
+            sections,
+        }),
+    );
+
+    expect(result.current.isValid).toBe(false);
+    const contentIssues = result.current.issues.filter((i) => i.severity === 'error' && i.category === 'content');
+    expect(contentIssues.some((i) => i.target?.questionId === 'q-blank-mcq')).toBe(true);
+    expect(contentIssues.some((i) => i.target?.questionId === 'q-plain-cloze')).toBe(true);
+});
