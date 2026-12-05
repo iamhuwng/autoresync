@@ -405,9 +405,17 @@ async function notifyOtherEvent(event: Exclude<CommittedDomainEvent, BoundedEven
     try {
         if (event.eventKind === 'class-membership') result = await notifyClassMembership(event);
         else if (event.eventKind === 'course-request-decided') result = await notifyCourseRequestDecision(event);
-        else result = await isRestoreInProgress()
-            ? { status: 'skipped', delivered: 0, failed: 0, unknown: 0, unattempted: 0, code: 'restore_in_progress' }
-            : await notifyCourseAnnouncementCommitted(event.announcementId);
+        else if (await isRestoreInProgress()) {
+            result = { status: 'skipped', delivered: 0, failed: 0, unknown: 0, unattempted: 0, code: 'restore_in_progress' };
+        } else {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 30_000);
+            try {
+                result = await notifyCourseAnnouncementCommitted(event.announcementId, controller.signal);
+            } finally {
+                clearTimeout(timer);
+            }
+        }
     } catch {
         result = { status: 'unknown', delivered: 0, failed: 0, unknown: 1, unattempted: 0, code: 'notification_source_unknown' };
     }

@@ -15,6 +15,11 @@ if (process.env.LOCAL_EMULATOR_AUTH !== 'true' || process.env.FIREBASE_PROJECT_I
 const PORT = Number(process.env.LOCAL_NOTIFICATION_WORKER_PORT || 8790);
 const RTDB_HOST = process.env.FIREBASE_DATABASE_EMULATOR_HOST || 'localhost:9000';
 const FIRESTORE_HOST = process.env.FIREBASE_FIRESTORE_EMULATOR_HOST || 'localhost:8080';
+const LOOPBACK_HOST = /^(?:localhost|127\.0\.0\.1):\d{1,5}$/u;
+if (!LOOPBACK_HOST.test(RTDB_HOST) || !LOOPBACK_HOST.test(FIRESTORE_HOST)) {
+  console.error('[local-notification-worker] Refusing to start with non-loopback emulator hosts.');
+  process.exit(1);
+}
 const ALLOWED_ORIGIN = /^http:\/\/localhost:517\d$|^http:\/\/localhost:518[0-2]$/u;
 
 const require = createRequire(path.join(repoRoot, 'package.json'));
@@ -255,6 +260,11 @@ const server = http.createServer(async (req, res) => {
         sendJson(req, res, 403, { status: 'audience_invalid' });
         return;
       }
+      if (await db.read('system_flags/restore_in_progress') === true) {
+        console.log(JSON.stringify({ event: 'notification_event', kind: input.kind, outcome: 'restore_in_progress', status: 403 }));
+        sendJson(req, res, 403, { status: 'restore_in_progress' });
+        return;
+      }
       const [resultTitle, studentDisplayName, studentName, resultStudentName] = await Promise.all([
         db.read(`test_results/${encodeURIComponent(sourceId)}/testTitle`),
         isTeacher ? db.read(`users/${encodeURIComponent(source.studentId)}/displayName`) : Promise.resolve(null),
@@ -270,7 +280,7 @@ const server = http.createServer(async (req, res) => {
         template: isTeacher
           ? {
             kind: 'writing-submitted-teacher',
-            studentName: studentDisplayName ?? studentName,
+            studentName: mod.firstPersonName([studentDisplayName, studentName]),
             fallbackStudentName: resultStudentName,
             taskTitle: resultTitle,
             fallbackTaskTitle: testMeta?.testTitle,

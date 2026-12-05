@@ -47,9 +47,8 @@ export function sanitizeDisplayText(value: unknown, maxBytes = LABEL_MAX_BYTES):
 }
 
 export function sanitizePersonName(value: unknown, maxBytes = PERSON_NAME_MAX_BYTES): string {
-    const cleaned = sanitizeDisplayText(value, maxBytes);
-    if (!cleaned || cleaned.includes('@')) return '';
-    return cleaned;
+    if (typeof value !== 'string' || value.includes('@')) return '';
+    return sanitizeDisplayText(value, maxBytes);
 }
 
 export function firstDisplayText(values: readonly unknown[], maxBytes = LABEL_MAX_BYTES): string {

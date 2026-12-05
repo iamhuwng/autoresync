@@ -303,4 +303,22 @@ describe('notificationTemplates', () => {
             )).toBe(false);
         });
     });
+
+    describe('email rejection before truncation', () => {
+        it('rejects >80-byte email-like display names before truncating', () => {
+            const longEmail = `${'a'.repeat(85)}@example.com`;
+            expect(sanitizePersonName(longEmail)).toBe('');
+            const notice = buildCanonicalNotification({
+                id: 'ordinary_class_join-pending_c1_s1_1000',
+                link: '/teacher/classes/c1',
+                createdAt: 1000,
+                template: {
+                    kind: 'class-join-pending-teacher',
+                    studentName: longEmail,
+                    className: 'IELTS 7',
+                },
+            })!;
+            expect(notice.message).toBe('A student requested to join "IELTS 7".');
+        });
+    });
 });

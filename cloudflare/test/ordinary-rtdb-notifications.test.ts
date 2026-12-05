@@ -458,6 +458,32 @@ describe('ordinary RTDB notifications (Stage 1)', () => {
         link: '/student/courses/course1',
         read: false,
       });
+
+      const ineligibleOnly = await deliverOrdinaryRtdbNotice({
+        payload: {
+          kind: 'course-announcement-posted',
+          eventId: 'ann1',
+          enrollmentIds: ['enr2', 'enr3'],
+        },
+        actorUid: 'teacher1',
+        database: async () => db,
+      });
+      expect(ineligibleOnly).toEqual({
+        httpStatus: 200,
+        status: 'ineligible',
+        outcomes: [
+          { enrollmentId: 'enr2', status: 'ineligible' },
+          { enrollmentId: 'enr3', status: 'ineligible' },
+        ],
+      });
+
+      expect(validateOrdinaryRtdbEventPayload({
+        kind: 'class-membership',
+        action: { toString: () => 'join-pending' },
+        classId: 'c1',
+        studentId: 's1',
+        occurredAt: createdAt,
+      })).toBe(false);
       expect(values['notifications/student2/ordinary_course_announcement_ann1']).toBeUndefined();
       expect(values['notifications/student3/ordinary_course_announcement_ann1']).toBeUndefined();
     });

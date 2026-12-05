@@ -1,6 +1,7 @@
 import { buildRoute } from '../src/constants/routes.ts';
 import {
   buildCanonicalNotification,
+  firstPersonName,
   isCompatibleNotificationReplay,
   RESULT_ID_PATTERN,
   SAFE_ID_PATTERN as ID,
@@ -52,7 +53,8 @@ export function validateOrdinaryRtdbEventPayload(input: Record<string, unknown> 
   const keys = Object.keys(input).sort().join(',');
   if (input.kind === 'class-membership') {
     return keys === 'action,classId,kind,occurredAt,studentId'
-      && ['join-pending', 'direct-add', 'approve', 'reject'].includes(String(input.action))
+      && typeof input.action === 'string'
+      && ['join-pending', 'direct-add', 'approve', 'reject'].includes(input.action)
       && typeof input.classId === 'string' && CLASS_ID.test(input.classId)
       && typeof input.studentId === 'string' && ID.test(input.studentId)
       && positiveInt(input.occurredAt);
@@ -64,13 +66,15 @@ export function validateOrdinaryRtdbEventPayload(input: Record<string, unknown> 
   }
   if (input.kind === 'course-type-decided') {
     return keys === 'decision,kind,occurredAt,requestId'
-      && ['approved', 'rejected'].includes(String(input.decision))
+      && typeof input.decision === 'string'
+      && ['approved', 'rejected'].includes(input.decision)
       && typeof input.requestId === 'string' && ID.test(input.requestId)
       && positiveInt(input.occurredAt);
   }
   if (input.kind === 'course-request-decided') {
     return keys === 'decision,kind,occurredAt,requestId'
-      && ['approved', 'denied'].includes(String(input.decision))
+      && typeof input.decision === 'string'
+      && ['approved', 'denied'].includes(input.decision)
       && typeof input.requestId === 'string' && ID.test(input.requestId)
       && positiveInt(input.occurredAt);
   }
@@ -152,7 +156,7 @@ function summarizeAnnouncementBatch(
   }
   const active = outcomes.filter(item => item.status !== 'ineligible');
   if (active.length === 0) {
-    return { httpStatus: 200, status: 'replayed', outcomes };
+    return { httpStatus: 200, status: 'ineligible', outcomes };
   }
   if (active.every(item => item.status === 'created')) {
     return { httpStatus: 200, status: 'created', outcomes };
@@ -358,7 +362,7 @@ export async function deliverOrdinaryRtdbNotice(input: {
         createdAt: occurredAt,
         template: {
           kind: 'class-join-pending-teacher',
-          studentName: displayName ?? profileName,
+          studentName: firstPersonName([displayName, profileName]),
           fallbackStudentName: studentRow.name,
           className,
           classCode,
@@ -623,6 +627,7 @@ export async function deliverOrdinaryRtdbNotice(input: {
       const validTargetClass = !targetClassIds
         || (typeof enrollment?.sourceClassId === 'string' && targetClassIds[enrollment.sourceClassId] === true);
       if (!enrollment
+        || enrollment.id !== enrollmentId
         || enrollment.courseId !== courseId
         || enrollment.status !== 'active'
         || !validExpiry

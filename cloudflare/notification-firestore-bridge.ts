@@ -11,6 +11,7 @@ import {
 } from './ordinary-rtdb-notifications.ts';
 import {
   buildCanonicalNotification,
+  firstPersonName,
   isCompatibleNotificationReplay,
 } from '../src/services/notificationTemplates.ts';
 
@@ -358,6 +359,12 @@ export const createNotificationFirestoreBridge = (fetcher: typeof fetch = fetch)
         }
         return values;
       };
+      const writingTemplateKind = input.kind === 'writing-submitted-teacher' ? 'writing-submitted-teacher' : 'writing-submitted-student';
+      const restoreInProgress = await read('system_flags/restore_in_progress');
+      if (restoreInProgress === true) {
+        emitEventTelemetry(writingTemplateKind, 'restore_in_progress', 403);
+        return json(request, 403, 'restore_in_progress');
+      }
       const resultPath = `test_results/${encodeURIComponent(sourceId)}`;
       const indexPath = `test_results_by_student/${encodeURIComponent(source.studentId)}/${encodeURIComponent(sourceId)}`;
       const studentProfilePath = `users/${encodeURIComponent(source.studentId)}`;
@@ -391,7 +398,6 @@ export const createNotificationFirestoreBridge = (fetcher: typeof fetch = fetch)
       }
       const recipient = typeof teacher === 'string' ? teacher : source.studentId;
       const inboxUrl = `${env.FIREBASE_DB_URL.replace(/\/$/u, '')}/notifications/${encodeURIComponent(recipient)}/${encodeURIComponent(eventId)}.json`;
-      const writingTemplateKind = input.kind === 'writing-submitted-teacher' ? 'writing-submitted-teacher' : 'writing-submitted-student';
       const notice = buildCanonicalNotification({
         id: eventId,
         link: input.kind === 'writing-submitted-teacher'
@@ -401,7 +407,7 @@ export const createNotificationFirestoreBridge = (fetcher: typeof fetch = fetch)
         template: input.kind === 'writing-submitted-teacher'
           ? {
             kind: 'writing-submitted-teacher',
-            studentName: studentDisplayName ?? studentProfileName,
+            studentName: firstPersonName([studentDisplayName, studentProfileName]),
             fallbackStudentName: resultStudentName,
             taskTitle: resultTestTitle,
             fallbackTaskTitle: testMeta?.testTitle,

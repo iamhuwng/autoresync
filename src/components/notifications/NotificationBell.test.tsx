@@ -217,4 +217,43 @@ describe('NotificationBell', () => {
         await waitFor(() => expect(toast.warning).toHaveBeenCalledWith('This notification is not available for the current account.'));
         expect(mockNavigateTo).not.toHaveBeenCalled();
     });
+
+    it('percent-encodes literal %2E resultIds when navigating to RESULT_DETAIL', async () => {
+        const encodedListeningId = 'listening_solo_student-1_cambridge18%2Ejson_1765000000000';
+        mockResolveDestination.mockResolvedValue({
+            status: 'allowed',
+            destination: 'RESULT_DETAIL',
+            params: { resultId: encodedListeningId },
+        });
+        (notificationService.subscribeToNotifications as any).mockImplementation((_userId: string, cb: any) => {
+            cb([{
+                id: 'ordinary_result_completed_1',
+                type: 'success',
+                title: 'Test Completed!',
+                message: 'You completed "Cambridge 18 Listening". View your result.',
+                link: `/result/${encodedListeningId}`,
+                read: false,
+                createdAt: 1,
+            }]);
+            return () => {};
+        });
+
+        render(
+            <MemoryRouter>
+                <NotificationBell userId="student-1" role="student" />
+            </MemoryRouter>
+        );
+        fireEvent.click(screen.getByLabelText('Notifications'));
+        fireEvent.click(await screen.findByRole('button', {
+            name: 'Open notification: Test Completed!',
+        }));
+
+        await waitFor(() => {
+            expect(mockNavigateTo).toHaveBeenCalledWith(
+                'RESULT_DETAIL',
+                { resultId: encodeURIComponent(encodedListeningId) },
+                { reason: 'notification_open' },
+            );
+        });
+    });
 });

@@ -26,7 +26,7 @@ Replaced generic-only in-app notification sentences (such as `"A student request
 4. **RTDB Lockdown & PR #303 Phase 4 Legacy Cleanup:**
    - Replaced the 87.7 KB browser content `.write` rule under `notifications/$userId/$notificationId` in `database.rules.json` with a recipient-`read: true`-only rule compatible with metadata-free Worker rows, Book rows, and legacy rows (retaining `super_admin` pending account deletion cleanup).
    - Added full-candidate `database.rules.json` security emulator test `src/__tests__/security/notificationLockdownRules.emulator.test.ts` to `vitest.security-emulator.config.ts` and `scripts/deploy-firebase-rules.mjs`.
-   - Closed the raw-write allowlist in `src/services/notificationProducerInventory.test.ts`, removed dead `sendTrustedHomeworkReminderNotification`, removed unused `cloudflare/src/upload-worker/notifications/homework-submission-worker.ts`, and removed dead duplicate generic templates from `notification-command-active.mjs`.
+   - Closed the raw-write allowlist in `src/services/notificationProducerInventory.test.ts`, removed dead `sendTrustedHomeworkReminderNotification`, removed unused `cloudflare/src/upload-worker/notifications/homework-submission-worker.ts`, and replaced active `/events` generic templates in `notification-command-active.mjs` (preserving unrelated gated routes intact).
    - Updated `scripts/release-hosting-dependencies.mjs` so `ordinary-rtdb-notifications.ts`, `notification-firestore-bridge.ts`, `notification-firestore-auth.ts`, and `src/services/notificationTemplates.ts` map accurately to `luyentap-notification-command`.
 
 ## Required Production Rollout Order (Not Yet Executed)

@@ -170,6 +170,17 @@ export async function postOrdinaryNotificationEvent(input: {
         };
     }
 
+    if (response.status === 429) {
+        return {
+            status: 'failed',
+            delivered: 0,
+            failed: 0,
+            unknown: 0,
+            unattempted: input.intendedCount,
+            code: body.status || 'notification_rate_limited',
+        };
+    }
+
     const definite = [400, 401, 403, 404, 409].includes(response.status);
     const code = body.status || `notification_http_${response.status}`;
     if (definite) {

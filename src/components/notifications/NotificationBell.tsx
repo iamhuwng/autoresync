@@ -155,7 +155,10 @@ export function NotificationBell({ userId, role = 'student', ref, hideTrigger = 
                 const sessionCode = resolution.params.sessionCode ?? resolution.params.gameSessionId;
                 if (sessionCode) sessionService.setPlayerData(userId, auth.currentUser?.displayName || 'Student', sessionCode);
             }
-            navigateTo(resolution.destination, resolution.params, { reason: 'notification_open' });
+            const navParams = resolution.destination === 'RESULT_DETAIL' && typeof resolution.params.resultId === 'string'
+                ? { ...resolution.params, resultId: encodeURIComponent(resolution.params.resultId) }
+                : resolution.params;
+            navigateTo(resolution.destination, navParams, { reason: 'notification_open' });
         }
 
         return resolution;

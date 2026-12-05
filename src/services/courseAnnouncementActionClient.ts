@@ -73,7 +73,7 @@ export async function notifyCourseAnnouncementCommitted(
     let delivered = 0;
     let failed = 0;
     let unknown = 0;
-    let attemptedRecipients = 0;
+    let processedRecipients = 0;
 
     for (let pageIndex = 0; pageIndex < allowedPages.length; pageIndex += 1) {
         const page = allowedPages[pageIndex]!;
@@ -83,26 +83,39 @@ export async function notifyCourseAnnouncementCommitted(
                 delivered,
                 failed,
                 unknown,
-                unattempted: enrollmentIds.length - attemptedRecipients,
+                unattempted: enrollmentIds.length - processedRecipients,
                 code: signal?.aborted ? 'notification_timeout' : 'notification_actor_changed',
             };
         }
 
-        const pageResult = await postOrdinaryNotificationEvent({
-            payload: {
-                kind: 'course-announcement-posted',
-                eventId: announcementId,
-                enrollmentIds: page,
-            },
-            intendedCount: page.length,
-            actorUid: actor,
-            signal,
-        });
+        let pageResult: NotificationDeliveryResult;
+        try {
+            pageResult = await postOrdinaryNotificationEvent({
+                payload: {
+                    kind: 'course-announcement-posted',
+                    eventId: announcementId,
+                    enrollmentIds: page,
+                },
+                intendedCount: page.length,
+                actorUid: actor,
+                signal,
+            });
+        } catch {
+            return {
+                status: unknown ? 'unknown' : 'failed',
+                delivered,
+                failed,
+                unknown,
+                unattempted: enrollmentIds.length - processedRecipients,
+                code: 'notification_source_unknown',
+            };
+        }
 
         delivered += pageResult.delivered;
         failed += pageResult.failed;
         unknown += pageResult.unknown;
-        attemptedRecipients += page.length;
+        processedRecipients += page.length;
+        const remainingUnattempted = pageResult.unattempted + (enrollmentIds.length - processedRecipients);
 
         if (pageResult.status === 'failed' || pageResult.status === 'unknown') {
             return {
@@ -110,7 +123,7 @@ export async function notifyCourseAnnouncementCommitted(
                 delivered,
                 failed,
                 unknown,
-                unattempted: enrollmentIds.length - attemptedRecipients,
+                unattempted: remainingUnattempted,
                 code: pageResult.code,
             };
         }
@@ -120,7 +133,7 @@ export async function notifyCourseAnnouncementCommitted(
         }
     }
 
-    const remainder = enrollmentIds.length - attemptedRecipients;
+    const remainder = enrollmentIds.length - processedRecipients;
     if (remainder > 0) {
         return {
             status: 'failed',

@@ -118,4 +118,24 @@ describe('course announcement /events driver', () => {
             .toMatchObject({ status: 'failed', unattempted: 0, code: 'source_not_current' });
         expect(fetchMock).not.toHaveBeenCalled();
     });
+
+    it('preserves earlier page deliveries and reports HTTP 429 rate-limited pages as unattempted', async () => {
+        const fetchMock = vi.spyOn(globalThis, 'fetch')
+            .mockResolvedValueOnce(new Response(JSON.stringify({
+                status: 'created',
+                outcomes: Array.from({ length: 8 }, (_, idx) => ({ enrollmentId: `enroll-${idx}`, status: 'created' })),
+            }), { status: 200 }))
+            .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'rate_limited' }), { status: 429 }));
+
+        const result = await notifyCourseAnnouncementCommitted('announcement-1');
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(result).toEqual({
+            status: 'failed',
+            delivered: 8,
+            failed: 0,
+            unknown: 0,
+            unattempted: 2,
+            code: 'rate_limited',
+        });
+    });
 });

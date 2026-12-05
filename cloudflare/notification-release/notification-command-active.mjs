@@ -2242,29 +2242,18 @@ var __overhaul = (() => {
   var stdin_exports = {};
   __export(stdin_exports, {
     HOMEWORK_KINDS: () => HOMEWORK_KINDS,
-    LABEL_MAX_BYTES: () => LABEL_MAX_BYTES,
-    NOTIFICATION_MAX_BYTES: () => NOTIFICATION_MAX_BYTES,
     ORDINARY_RTDB_KINDS: () => ORDINARY_RTDB_KINDS,
-    PERSON_NAME_MAX_BYTES: () => PERSON_NAME_MAX_BYTES,
-    RESULT_ID_PATTERN: () => RESULT_ID_PATTERN,
-    SAFE_ID_PATTERN: () => SAFE_ID_PATTERN,
-    UUID_PATTERN: () => UUID_PATTERN,
-    buildBoundedNotificationRecord: () => buildBoundedNotificationRecord,
     buildCanonicalNotification: () => buildCanonicalNotification,
     deliverHomeworkNotice: () => deliverHomeworkNotice,
     deliverOrdinaryRtdbNotice: () => deliverOrdinaryRtdbNotice,
-    firstDisplayText: () => firstDisplayText,
     firstPersonName: () => firstPersonName,
-    formatUtcDate: () => formatUtcDate,
-    getNotificationTemplateMeta: () => getNotificationTemplateMeta,
     isCompatibleNotificationReplay: () => isCompatibleNotificationReplay,
     renderNotificationMessage: () => renderNotificationMessage,
-    sanitizeDisplayText: () => sanitizeDisplayText,
-    sanitizePersonName: () => sanitizePersonName,
-    truncateUtf8: () => truncateUtf8,
-    utf8ByteLength: () => utf8ByteLength,
     validateOrdinaryRtdbEventPayload: () => validateOrdinaryRtdbEventPayload
   });
+
+  // routes-stub:routes-stub
+  var buildRoute = (...a) => __buildRoute(...a);
 
   // src/services/notificationTemplates.ts
   var encoder = new TextEncoder();
@@ -2295,9 +2284,8 @@ var __overhaul = (() => {
     return truncateUtf8(cleaned, maxBytes);
   }
   function sanitizePersonName(value, maxBytes = PERSON_NAME_MAX_BYTES) {
-    const cleaned = sanitizeDisplayText(value, maxBytes);
-    if (!cleaned || cleaned.includes("@")) return "";
-    return cleaned;
+    if (typeof value !== "string" || value.includes("@")) return "";
+    return sanitizeDisplayText(value, maxBytes);
   }
   function firstDisplayText(values, maxBytes = LABEL_MAX_BYTES) {
     for (const value of values) {
@@ -2538,9 +2526,6 @@ var __overhaul = (() => {
     return MESSAGE_PATTERNS[templateKind].test(saved.message);
   }
 
-  // routes-shim:routes-shim
-  var buildRoute = (...args) => __buildRoute(...args);
-
   // cloudflare/homework-notification.ts
   var row = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : null;
   var deny = () => {
@@ -2758,16 +2743,16 @@ var __overhaul = (() => {
     }
     const keys = Object.keys(input).sort().join(",");
     if (input.kind === "class-membership") {
-      return keys === "action,classId,kind,occurredAt,studentId" && ["join-pending", "direct-add", "approve", "reject"].includes(String(input.action)) && typeof input.classId === "string" && CLASS_ID.test(input.classId) && typeof input.studentId === "string" && SAFE_ID_PATTERN.test(input.studentId) && positiveInt(input.occurredAt);
+      return keys === "action,classId,kind,occurredAt,studentId" && typeof input.action === "string" && ["join-pending", "direct-add", "approve", "reject"].includes(input.action) && typeof input.classId === "string" && CLASS_ID.test(input.classId) && typeof input.studentId === "string" && SAFE_ID_PATTERN.test(input.studentId) && positiveInt(input.occurredAt);
     }
     if (input.kind === "assignment-approved") {
       return keys === "kind,occurredAt,requestId" && typeof input.requestId === "string" && SAFE_ID_PATTERN.test(input.requestId) && positiveInt(input.occurredAt);
     }
     if (input.kind === "course-type-decided") {
-      return keys === "decision,kind,occurredAt,requestId" && ["approved", "rejected"].includes(String(input.decision)) && typeof input.requestId === "string" && SAFE_ID_PATTERN.test(input.requestId) && positiveInt(input.occurredAt);
+      return keys === "decision,kind,occurredAt,requestId" && typeof input.decision === "string" && ["approved", "rejected"].includes(input.decision) && typeof input.requestId === "string" && SAFE_ID_PATTERN.test(input.requestId) && positiveInt(input.occurredAt);
     }
     if (input.kind === "course-request-decided") {
-      return keys === "decision,kind,occurredAt,requestId" && ["approved", "denied"].includes(String(input.decision)) && typeof input.requestId === "string" && SAFE_ID_PATTERN.test(input.requestId) && positiveInt(input.occurredAt);
+      return keys === "decision,kind,occurredAt,requestId" && typeof input.decision === "string" && ["approved", "denied"].includes(input.decision) && typeof input.requestId === "string" && SAFE_ID_PATTERN.test(input.requestId) && positiveInt(input.occurredAt);
     }
     if (input.kind === "course-announcement-posted") {
       if (keys !== "enrollmentIds,eventId,kind" || typeof input.eventId !== "string" || !SAFE_ID_PATTERN.test(input.eventId)) {
@@ -2831,7 +2816,7 @@ var __overhaul = (() => {
     }
     const active = outcomes.filter((item) => item.status !== "ineligible");
     if (active.length === 0) {
-      return { httpStatus: 200, status: "replayed", outcomes };
+      return { httpStatus: 200, status: "ineligible", outcomes };
     }
     if (active.every((item) => item.status === "created")) {
       return { httpStatus: 200, status: "created", outcomes };
@@ -2989,7 +2974,7 @@ var __overhaul = (() => {
           createdAt: occurredAt,
           template: {
             kind: "class-join-pending-teacher",
-            studentName: displayName ?? profileName,
+            studentName: firstPersonName([displayName, profileName]),
             fallbackStudentName: studentRow.name,
             className,
             classCode
@@ -3202,7 +3187,7 @@ var __overhaul = (() => {
         const validExpiry = enrollment?.expiresAt === 0 || positiveInt(enrollment?.expiresAt) && enrollment.expiresAt > now;
         const validEnrolledAt = positiveInt(enrollment?.enrolledAt) && enrollment.enrolledAt <= announcement.createdAt + 6e4;
         const validTargetClass = !targetClassIds || typeof enrollment?.sourceClassId === "string" && targetClassIds[enrollment.sourceClassId] === true;
-        if (!enrollment || enrollment.courseId !== courseId || enrollment.status !== "active" || !validExpiry || !validEnrolledAt || !validTargetClass || typeof studentId !== "string" || !SAFE_ID_PATTERN.test(studentId) || seenStudents.has(studentId)) {
+        if (!enrollment || enrollment.id !== enrollmentId || enrollment.courseId !== courseId || enrollment.status !== "active" || !validExpiry || !validEnrolledAt || !validTargetClass || typeof studentId !== "string" || !SAFE_ID_PATTERN.test(studentId) || seenStudents.has(studentId)) {
           outcomes.push({ enrollmentId, status: "ineligible" });
           continue;
         }
@@ -3380,7 +3365,7 @@ var __overhaul = (() => {
 })();
   return __overhaul;
 }, "createNotificationOverhaul");
-var deliverHomeworkNotice, HOMEWORK_KINDS, deliverOrdinaryRtdbNotice, ORDINARY_RTDB_KINDS, validateOrdinaryRtdbEventPayload, buildCanonicalNotification, isCompatibleNotificationReplay, renderNotificationMessage;
+var deliverHomeworkNotice, HOMEWORK_KINDS, deliverOrdinaryRtdbNotice, ORDINARY_RTDB_KINDS, validateOrdinaryRtdbEventPayload, buildCanonicalNotification, firstPersonName, isCompatibleNotificationReplay, renderNotificationMessage;
 var init_homework_notification = __esm({
   "../cloudflare/homework-notification.ts"() {
     "use strict";
@@ -3392,6 +3377,7 @@ var init_homework_notification = __esm({
     ORDINARY_RTDB_KINDS = __mod.ORDINARY_RTDB_KINDS;
     validateOrdinaryRtdbEventPayload = __mod.validateOrdinaryRtdbEventPayload;
     buildCanonicalNotification = __mod.buildCanonicalNotification;
+    firstPersonName = __mod.firstPersonName;
     isCompatibleNotificationReplay = __mod.isCompatibleNotificationReplay;
     renderNotificationMessage = __mod.renderNotificationMessage;
   }
@@ -4290,6 +4276,11 @@ var init_notification_firestore_bridge = __esm({
             `${indexPath}/writingData/teacherId`,
             `${indexPath}/writingData/gradedAt`
           );
+          const restoreInProgress = await read("system_flags/restore_in_progress");
+          if (restoreInProgress === true) {
+            emitEventTelemetry(input.kind, "restore_in_progress", 403);
+            return json(request, 403, "restore_in_progress");
+          }
           const displayOffset = projectionPaths.length;
           projectionPaths.push(`${resultPath}/testTitle`);
           if (input.kind === "writing-submitted-teacher") {
@@ -4376,7 +4367,7 @@ var init_notification_firestore_bridge = __esm({
             template: input.kind === "writing-submitted-teacher"
               ? {
                 kind: "writing-submitted-teacher",
-                studentName: studentDisplayName ?? studentProfileName,
+                studentName: firstPersonName([studentDisplayName, studentProfileName]),
                 fallbackStudentName: resultStudentName,
                 taskTitle: resultTestTitle,
                 fallbackTaskTitle: testMeta?.testTitle
