@@ -50,6 +50,7 @@ import {
 import { useExternalPastePrevention } from '../../hooks/useExternalPastePrevention';
 import { useActiveTimeTracking } from '../../hooks/useActiveTimeTracking';
 import { useAppLifecycle } from '../../core/platform/hooks/useAppLifecycle';
+import WritingExamShell, { type WritingPartTabSummary, type WritingPromptAnnotation } from '../writing-student/WritingExamShell';
 import WritingPromptPanel from '../writing-student/WritingPromptPanel';
 import WritingEditor from '../writing-student/WritingEditor';
 import SubmitToTeacherModal from './SubmitToTeacherModal';
@@ -162,6 +163,7 @@ export default function WritingPracticeView({
     const [essays, setEssays] = useState<{ 1: string; 2: string }>(
         homeworkContext?.previousEssay || { 1: '', 2: '' }
     );
+    const [promptAnnotations, setPromptAnnotations] = useState<WritingPromptAnnotation[]>([]);
     const [submitted, setSubmitted] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [showSubmitModal, setShowSubmitModal] = useState(false);
@@ -873,22 +875,10 @@ export default function WritingPracticeView({
         void handleSubmit({ teacherId: homeworkContext?.teacherId || null, note: '' });
     }, [autoSubmitOnTimeout, handleSubmit, homeworkContext?.teacherId, isHomework, pendingSubmissionId, persistenceReady, submitted, submitting]);
 
-    // ── Format timer ────────────────────────────────────────
-    const formatTime = (seconds: number) => {
-        const m = Math.floor(seconds / 60);
-        const s = seconds % 60;
-        return `${m}:${s.toString().padStart(2, '0')}`;
-    };
-
-    const getTimerClass = () => {
-        if (timeRemaining === null) return '';
-        if (timeRemaining <= 60) return 'wpv-timer--danger';
-        if (timeRemaining <= 300) return 'wpv-timer--warning';
-        return '';
-    };
-
     // ── Current task data ───────────────────────────────────
     const currentTestTask = (testData.tasks.find(t => t.taskNumber === activeTask) || testData.tasks[0])!;
+    const recommendedMinutes = currentTestTask?.recommendedTimeMinutes || (activeTask === 2 ? 40 : 20);
+    const wordMinimum = currentTestTask?.wordMinimum || (activeTask === 2 ? 250 : 150);
 
     // ── Build word count summary for submit modal ───────────
     const submitTasks = testData.tasks
@@ -902,6 +892,23 @@ export default function WritingPracticeView({
             wordCount: getWordCount(essays[t.taskNumber as 1 | 2] || ''),
             wordMinimum: t.wordMinimum,
         }));
+
+    const parts: WritingPartTabSummary[] = hasBothTasks
+        ? [
+            ...(showTask1 ? [{ taskNumber: 1 as const, wordCount: getWordCount(essays[1]) }] : []),
+            ...(showTask2 ? [{ taskNumber: 2 as const, wordCount: getWordCount(essays[2]) }] : []),
+        ]
+        : [{ taskNumber: activeTask, wordCount: getWordCount(essays[activeTask]) }];
+
+    const handleUpdateNote = useCallback((id: string, note: string) => {
+        setPromptAnnotations((prev) => prev.map((item) => (
+            item.id === id ? { ...item, note } : item
+        )));
+    }, []);
+
+    const handleDeleteNote = useCallback((id: string) => {
+        setPromptAnnotations((prev) => prev.filter((item) => item.id !== id));
+    }, []);
 
     // NOTE: No submitted overlay — after submit, we navigate immediately
     // (see handleSubmit above). The submitted state is only used to disable inputs.
@@ -933,162 +940,125 @@ export default function WritingPracticeView({
         );
     }
 
+    const isHomeworkOverdue = Boolean(isHomework && homeworkDueDate && Date.now() > homeworkDueDate);
+    const dueSubtitle = isHomework && homeworkDueDate
+        ? `Due: ${new Date(homeworkDueDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}${isHomeworkOverdue && homeworkLateAllowed ? ' (Late)' : ''}`
+        : testData.metadata.format === 'full-test'
+            ? 'Part 1 + Part 2'
+            : testData.metadata.format === 'task1-only'
+                ? 'Part 1 Only'
+                : 'Part 2 Only';
+
+    const bannerLabel = isHomework && homeworkDueDate
+        ? dueSubtitle
+        : isHomework
+            ? 'Homework'
+            : 'Solo Practice';
+
+    const bannerTone: 'default' | 'important' | 'overdue' = isHomeworkOverdue
+        ? 'overdue'
+        : isHomework && homeworkDueDate
+            ? 'important'
+            : 'default';
+
+    const autoSaveLabel = autoSaveStatus === 'saving'
+        ? 'Saving...'
+        : autoSaveStatus === 'error'
+            ? 'Save failed'
+            : 'Saved';
+
     return (
-        <div className="wpv-page">
-            {/* ── Header ──────────────────────────────────── */}
-            <div className="wpv-header">
-                <button type="button" className="wpv-back-btn" onClick={handleBack}>
-                    ← Back
-                </button>
-                <div className="wpv-title-area">
-                    <h1 className="wpv-title" title={testData.metadata.title}>{testData.metadata.title}</h1>
-                    <p className="wpv-subtitle">
-                        {testData.metadata.format === 'full-test'
-                            ? 'Task 1 + Task 2'
-                            : testData.metadata.format === 'task1-only'
-                                ? 'Task 1 Only'
-                                : 'Task 2 Only'}
-                    </p>
-                </div>
-                <span className="wpv-practice-badge">
-                    {isHomework ? 'Homework' : 'Solo Practice'}
-                </span>
-
-                {/* Homework deadline banner */}
-                {isHomework && homeworkDueDate && (
-                    <div className={`wpv-deadline-badge ${Date.now() > homeworkDueDate ? 'wpv-deadline-badge--overdue' : ''}`}>
-                        Due: {new Date(homeworkDueDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                        {Date.now() > homeworkDueDate && homeworkLateAllowed && ' (Late)'}
-                    </div>
-                )}
-
-                {/* Auto-save indicator */}
-                <div className="wpv-autosave-indicator" role="status" aria-live="polite">
-                    <span
-                        className={`wpv-autosave-dot ${
-                            autoSaveStatus === 'saving'
-                                ? 'wpv-autosave-dot--saving'
-                                : autoSaveStatus === 'error'
-                                    ? 'wpv-autosave-dot--error'
-                                    : ''
-                        }`}
-                        aria-hidden="true"
-                    />
-                    {autoSaveStatus === 'saving'
-                        ? 'Saving...'
-                        : autoSaveStatus === 'error'
-                            ? 'Save failed'
-                            : 'Saved'}
-                </div>
-
-                {/* Optional timer */}
-                {timeRemaining !== null && (
-                    <div className={`wpv-timer ${getTimerClass()}`} aria-label={`Time remaining ${formatTime(timeRemaining)}`}>
-                        ⏱ {formatTime(timeRemaining)}
-                    </div>
-                )}
-            </div>
-
-            {/* ── Tab Bar ─────────────────────────────────── */}
-            <div className="wpv-tab-bar" role="tablist" aria-label="Writing tasks">
-                {hasBothTasks && showTask1 && (
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTask === 1}
-                        className={`wpv-tab ${activeTask === 1 ? 'wpv-tab--active' : ''}`}
-                        onClick={() => handleTabSwitch(1)}
-                    >
-                        Task 1 ({getWordCount(essays[1])} words)
-                    </button>
-                )}
-                {hasBothTasks && showTask2 && (
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTask === 2}
-                        className={`wpv-tab ${activeTask === 2 ? 'wpv-tab--active' : ''}`}
-                        onClick={() => handleTabSwitch(2)}
-                    >
-                        Task 2 ({getWordCount(essays[2])} words)
-                    </button>
-                )}
-                {!hasBothTasks && (
-                    <span className="wpv-tab wpv-tab--active" role="tab" aria-selected="true">
-                        Task {activeTask} ({getWordCount(essays[activeTask])} words)
-                    </span>
-                )}
-                <button
-                    type="button"
-                    className="wpv-tab wpv-tab--submit"
-                    onClick={() => pendingSubmissionId ? void handleSubmit({ teacherId: null, note: '' }) : setShowSubmitModal(true)}
-                    disabled={submitting || !persistenceReady || recoveryBlocked}
-                >
-                    {submitting ? 'Submitting...' : pendingSubmissionId ? 'Retry submission' : 'Submit'}
-                </button>
-            </div>
-
-            {/* ── Main Content (40/60 split) ───────────────── */}
-            <div className="wpv-main">
+        <WritingExamShell
+            title={testData.metadata.title}
+            subtitle={dueSubtitle}
+            modeLabel={bannerLabel}
+            bannerMetaTone={bannerTone}
+            showBackButton={true}
+            onBack={handleBack}
+            timeRemaining={timeRemaining}
+            sessionStatus="in-progress"
+            autoSaveLabel={autoSaveLabel}
+            autoSaveState={autoSaveStatus}
+            activeTask={activeTask}
+            recommendedMinutes={recommendedMinutes}
+            wordMinimum={wordMinimum}
+            parts={parts}
+            onSelectPart={handleTabSwitch}
+            submitLabel={submitting ? 'Submitting...' : pendingSubmissionId ? 'Retry submission' : 'Submit'}
+            submitDisabled={submitting || !persistenceReady || recoveryBlocked}
+            onSubmitClick={() => (
+                pendingSubmissionId
+                    ? void handleSubmit({ teacherId: null, note: '' })
+                    : setShowSubmitModal(true)
+            )}
+            notes={promptAnnotations}
+            onUpdateNote={handleUpdateNote}
+            onDeleteNote={handleDeleteNote}
+            promptPane={(
                 <WritingPromptPanel
                     task={currentTestTask}
                     taskNumber={activeTask}
+                    showInlineTaskHeader={false}
+                    annotations={promptAnnotations}
+                    onAnnotationsChange={setPromptAnnotations}
                 />
+            )}
+            editorPane={(
                 <WritingEditor
                     value={essays[activeTask]}
                     onChange={handleEssayChange}
                     disabled={submitting || Boolean(pendingSubmissionId) || recoveryBlocked}
                     attachToTextarea={attachToTextarea}
-                    wordMinimum={currentTestTask?.wordMinimum}
                     taskNumber={activeTask}
                 />
-            </div>
-
-            {/* ── Submit to Teacher Modal ──────────────────── */}
-            <SubmitToTeacherModal
-                isOpen={showSubmitModal}
-                onClose={() => setShowSubmitModal(false)}
-                onSubmit={handleSubmit}
-                studentTeachers={teachers}
-                tasks={submitTasks}
-                isSubmitting={submitting}
-            />
-
-            {/* ── Resume Modal (native <dialog>, NO Mantine) ─ */}
-            {showResumeModal && (
-                <dialog
-                    ref={resumeDialogRef}
-                    className="wpv-resume-dialog"
-                    aria-labelledby="wpv-resume-title"
-                    onCancel={(event) => {
-                        event.preventDefault();
-                        handleResume();
-                    }}
-                >
-                    <div className="wpv-resume-modal">
-                        <h1 id="wpv-resume-title">Resume Practice?</h1>
-                        <p>
-                            You have a saved practice session for this test.
-                            Would you like to resume where you left off, or start fresh?
-                        </p>
-                        <div className="wpv-resume-actions">
-                            {!shouldForceResume && (
-                                <button type="button" className="wpv-resume-btn wpv-resume-btn--new" onClick={handleStartNew}>
-                                    Start New
-                                </button>
-                            )}
-                            <button
-                                type="button"
-                                className="wpv-resume-btn wpv-resume-btn--resume"
-                                onClick={handleResume}
-                                autoFocus
-                            >
-                                Resume
-                            </button>
-                        </div>
-                    </div>
-                </dialog>
             )}
-        </div>
+            modals={(
+                <>
+                    <SubmitToTeacherModal
+                        isOpen={showSubmitModal}
+                        onClose={() => setShowSubmitModal(false)}
+                        onSubmit={handleSubmit}
+                        studentTeachers={teachers}
+                        tasks={submitTasks}
+                        isSubmitting={submitting}
+                    />
+
+                    {showResumeModal && (
+                        <dialog
+                            ref={resumeDialogRef}
+                            className="wpv-resume-dialog"
+                            aria-labelledby="wpv-resume-title"
+                            onCancel={(event) => {
+                                event.preventDefault();
+                                handleResume();
+                            }}
+                        >
+                            <div className="wpv-resume-modal">
+                                <h1 id="wpv-resume-title">Resume Practice?</h1>
+                                <p>
+                                    You have a saved practice session for this test.
+                                    Would you like to resume where you left off, or start fresh?
+                                </p>
+                                <div className="wpv-resume-actions">
+                                    {!shouldForceResume && (
+                                        <button type="button" className="wpv-resume-btn wpv-resume-btn--new" onClick={handleStartNew}>
+                                            Start New
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        className="wpv-resume-btn wpv-resume-btn--resume"
+                                        onClick={handleResume}
+                                        autoFocus
+                                    >
+                                        Resume
+                                    </button>
+                                </div>
+                            </div>
+                        </dialog>
+                    )}
+                </>
+            )}
+        />
     );
 }

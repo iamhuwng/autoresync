@@ -14,6 +14,7 @@ import { ROUTES } from '../../constants/routes';
 import { FEATURE_IDS } from '../../config/featureRegistry';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { toast } from '../modern/ToastNotification';
+import WritingExamShell, { type WritingPartTabSummary, type WritingPromptAnnotation } from './WritingExamShell';
 import WritingPromptPanel from './WritingPromptPanel';
 import WritingEditor from './WritingEditor';
 import WritingSubmitModal from './WritingSubmitModal';
@@ -91,6 +92,7 @@ export default function WritingTestPage({ testData, sessionCode }: WritingTestPa
 
     const [activeTask, setActiveTask] = useState<1 | 2>(defaultTask);
     const [essays, setEssays] = useState<{ 1: string; 2: string }>({ 1: '', 2: '' });
+    const [promptAnnotations, setPromptAnnotations] = useState<WritingPromptAnnotation[]>([]);
     const [submitted, setSubmitted] = useState(false);
     const [showSubmitModal, setShowSubmitModal] = useState(false);
     const [submitting, setSubmitting] = useState(false);
@@ -540,6 +542,8 @@ export default function WritingTestPage({ testData, sessionCode }: WritingTestPa
     }, [autoSave, activeTime]);
 
     const currentTestTask = (testData.tasks.find((task) => task.taskNumber === activeTask) || testData.tasks[0])!;
+    const recommendedMinutes = currentTestTask?.recommendedTimeMinutes || (activeTask === 2 ? 40 : 20);
+    const wordMinimum = currentTestTask?.wordMinimum || (activeTask === 2 ? 250 : 150);
 
     const submitTasks = testData.tasks
         .filter((task) => {
@@ -553,19 +557,10 @@ export default function WritingTestPage({ testData, sessionCode }: WritingTestPa
             wordMinimum: task.wordMinimum,
         }));
 
-    const formatTime = (seconds: number | null): string => {
-        if (seconds === null) return '--:--';
-        const minutes = Math.floor(seconds / 60);
-        const remainingSeconds = seconds % 60;
-        return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`;
-    };
-
-    const timerClass = () => {
-        if (isPaused) return 'wtp-timer wtp-timer--paused';
-        if (timeRemaining !== null && timeRemaining <= 60) return 'wtp-timer wtp-timer--danger';
-        if (timeRemaining !== null && timeRemaining <= 300) return 'wtp-timer wtp-timer--warning';
-        return 'wtp-timer';
-    };
+    const parts: WritingPartTabSummary[] = [
+        ...(showTask1 ? [{ taskNumber: 1 as const, wordCount: getWordCount(essays[1]) }] : []),
+        ...(showTask2 ? [{ taskNumber: 2 as const, wordCount: getWordCount(essays[2]) }] : []),
+    ];
 
     const autoSaveLabel = autoSaveStatus === 'saving'
         ? 'Saving...'
@@ -575,57 +570,18 @@ export default function WritingTestPage({ testData, sessionCode }: WritingTestPa
                 ? 'Saved'
                 : null;
 
-    return (
-        <div className="wtp-page">
-            <div className="wtp-header">
-                <div className="wtp-header-left">
-                    <span className="wtp-header-title" title={testData.metadata.title || 'IELTS Writing Test'}>
-                        {testData.metadata.title || 'IELTS Writing Test'}
-                    </span>
-                    <span className="wtp-header-badge">Writing</span>
-                </div>
+    const handleUpdateNote = useCallback((id: string, note: string) => {
+        setPromptAnnotations((prev) => prev.map((item) => (
+            item.id === id ? { ...item, note } : item
+        )));
+    }, []);
 
-                <div className="wtp-header-center">
-                    {isPaused && (
-                        <span className="wtp-status-pill wtp-status-pill--paused">
-                            Paused
-                        </span>
-                    )}
-                    {sessionStatus === 'waiting' && (
-                        <span className="wtp-status-pill wtp-status-pill--waiting">
-                            Waiting to start
-                        </span>
-                    )}
-                    {sessionStatus === 'in-progress' && (
-                        <div className={timerClass()} aria-label={`Time remaining ${formatTime(timeRemaining)}`}>
-                            <span className="wtp-timer-icon">Time</span>
-                            <span>{formatTime(timeRemaining)}</span>
-                        </div>
-                    )}
-                </div>
+    const handleDeleteNote = useCallback((id: string) => {
+        setPromptAnnotations((prev) => prev.filter((item) => item.id !== id));
+    }, []);
 
-                <div className="wtp-header-right">
-                    {autoSaveLabel && (
-                        <span
-                            className={`wtp-autosave-indicator wtp-autosave-indicator--${autoSaveStatus}`}
-                            role="status"
-                            aria-live="polite"
-                        >
-                            <span className="wtp-autosave-dot" aria-hidden="true" />
-                            <span>{autoSaveLabel}</span>
-                        </span>
-                    )}
-                    <button
-                        type="button"
-                        className="wtp-submit-btn-header"
-                        onClick={() => setShowSubmitModal(true)}
-                        disabled={submitting || submitted || sessionStatus === 'completed'}
-                    >
-                        <span>{submitting ? 'Submitting...' : submitted ? 'Submitted' : 'Submit Test'}</span>
-                    </button>
-                </div>
-            </div>
-
+    const lifecycleBanners = (
+        <>
             {isPaused && sessionStatus !== 'completed' && (
                 <div className="wtp-paused-banner" role="status" aria-live="polite">
                     Test paused by your teacher. Your draft is saved and editing will resume when the teacher continues.
@@ -657,53 +613,60 @@ export default function WritingTestPage({ testData, sessionCode }: WritingTestPa
                     </button>
                 </div>
             )}
+        </>
+    );
 
-            <div className="wtp-tab-bar" role="tablist" aria-label="Writing tasks">
-                {showTask1 && (
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTask === 1}
-                        className={`wtp-tab ${activeTask === 1 ? 'wtp-tab--active' : ''}`}
-                        onClick={() => handleTabSwitch(1)}
-                    >
-                        Task 1 ({getWordCount(essays[1])} words)
-                    </button>
-                )}
-                {showTask2 && (
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTask === 2}
-                        className={`wtp-tab ${activeTask === 2 ? 'wtp-tab--active' : ''}`}
-                        onClick={() => handleTabSwitch(2)}
-                    >
-                        Task 2 ({getWordCount(essays[2])} words)
-                    </button>
-                )}
-            </div>
-
-            <div className="wtp-main">
-                <WritingPromptPanel task={currentTestTask} taskNumber={activeTask} />
+    return (
+        <WritingExamShell
+            title={testData.metadata.title || 'IELTS Writing Test'}
+            subtitle={`Candidate: ${studentName}`}
+            modeLabel="Live Exam"
+            timeRemaining={timeRemaining}
+            isPaused={isPaused}
+            sessionStatus={sessionStatus}
+            autoSaveLabel={autoSaveLabel}
+            autoSaveState={autoSaveStatus}
+            activeTask={activeTask}
+            recommendedMinutes={recommendedMinutes}
+            wordMinimum={wordMinimum}
+            parts={parts}
+            onSelectPart={handleTabSwitch}
+            submitLabel={submitting ? 'Submitting...' : submitted ? 'Submitted' : 'Submit Test'}
+            submitDisabled={submitting || submitted || sessionStatus === 'completed'}
+            onSubmitClick={() => setShowSubmitModal(true)}
+            banners={lifecycleBanners}
+            notes={promptAnnotations}
+            onUpdateNote={handleUpdateNote}
+            onDeleteNote={handleDeleteNote}
+            promptPane={(
+                <WritingPromptPanel
+                    task={currentTestTask}
+                    taskNumber={activeTask}
+                    showInlineTaskHeader={false}
+                    annotations={promptAnnotations}
+                    onAnnotationsChange={setPromptAnnotations}
+                />
+            )}
+            editorPane={(
                 <WritingEditor
                     value={essays[activeTask]}
                     onChange={handleEssayChange}
                     disabled={submitted || submitting || isPaused || sessionStatus === 'completed'}
                     attachToTextarea={attachToTextarea}
-                    wordMinimum={currentTestTask?.wordMinimum}
                     taskNumber={activeTask}
                 />
-            </div>
-
-            <WritingSubmitModal
-                isOpen={showSubmitModal}
-                onClose={() => setShowSubmitModal(false)}
-                onConfirm={() => {
-                    void handleSubmit('manual');
-                }}
-                tasks={submitTasks}
-                isSubmitting={submitting}
-            />
-        </div>
+            )}
+            modals={(
+                <WritingSubmitModal
+                    isOpen={showSubmitModal}
+                    onClose={() => setShowSubmitModal(false)}
+                    onConfirm={() => {
+                        void handleSubmit('manual');
+                    }}
+                    tasks={submitTasks}
+                    isSubmitting={submitting}
+                />
+            )}
+        />
     );
 }
