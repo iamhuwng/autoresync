@@ -1,17 +1,13 @@
 /**
- * THCSSaveTemplateModal — Phase 3, Task 7.3
- *
- * Modal for saving the current test as a template.
- * Extracted from THCSTestEditorPage to keep the large editor file manageable.
+ * THCSSaveTemplateModal — Soft Iris Save as Template dialog (Phase 3, Task 7.3)
  */
-
 import { useEffect, useRef, useState } from 'react';
-import { Button, toast } from '../modern';
+import { toast } from '../modern';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../../config/featureRegistry';
 import { saveTestAsTemplate } from '../../services/thcsTemplateService';
 import type { THCSTest } from '../../types/thcs-test.types';
-import './THCSNestedDialog.css';
+import './THCSStudio.css';
 
 interface THCSSaveTemplateModalProps {
     opened: boolean;
@@ -45,7 +41,6 @@ export function THCSSaveTemplateModal({ opened, onClose, test }: THCSSaveTemplat
         try {
             const result = await saveTestAsTemplate(test, name.trim(), description.trim(), isPublic);
             toast.success(`Saved template "${name.trim()}" (ID: ${result.templateId.slice(0, 8)}…).`);
-            // Reset form and close
             setName('');
             setDescription('');
             setIsPublic(false);
@@ -58,79 +53,82 @@ export function THCSSaveTemplateModal({ opened, onClose, test }: THCSSaveTemplat
         }
     };
 
-    const sectionSummary = (test.sections || []).map(
-        s => `${s.name} (${s.questions.length}Q, ${s.totalPoints}pts)`
-    ).join(' · ');
+    const sectionSummary = (test.sections || [])
+        .map((s) => `${s.name} (${s.questions.length}Q, ${s.totalPoints}pts)`)
+        .join(' · ');
 
     return (
         <dialog
             ref={dialogRef}
             onClose={onClose}
             onCancel={(event) => { event.preventDefault(); onClose(); }}
+            onKeyDown={(event) => { if (event.key === 'Escape') event.stopPropagation(); }}
             aria-label="Save as Template"
-            className="thcs-nested-dialog"
+            className="thcs-sd-dialog"
         >
-            <h2 className="thcs-nested-dialog__title">Save as Template</h2>
-            <div style={{ display: 'grid', gap: '1rem' }}>
-                <p style={{ margin: 0, color: '#64748b', fontSize: '0.75rem' }}>
-                    Templates save the structure only — section names, point distribution, and question types.
-                    Question content is NOT included.
-                </p>
-
-                {/* Preview */}
-                <div style={{
-                    padding: '0.5rem 0.75rem',
-                    background: 'rgba(139, 92, 246, 0.06)',
-                    borderRadius: '0.5rem',
-                    border: '1px solid rgba(139, 92, 246, 0.15)',
-                    fontSize: '0.8125rem',
-                    color: '#64748b',
-                }}>
-                    <p style={{ margin: '0 0 0.125rem', fontSize: '0.75rem', fontWeight: 600 }}>
-                        Structure: {(test.sections || []).length} section(s) · Grade {test.metadata?.gradeLevel || '?'}
-                    </p>
-                    <p style={{ margin: 0, fontSize: '0.75rem', color: '#64748b', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                        {sectionSummary || 'No sections'}
+            <div className="thcs-sd-dialog__header">
+                <div>
+                    <h2 className="thcs-sd-dialog__title">Save as Template</h2>
+                    <p className="thcs-sd-dialog__subtitle">
+                        Saves section names, point distribution, and question types without question content.
                     </p>
                 </div>
+                <button type="button" className="thcs-icon-btn" onClick={onClose} aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                        <path d="M18 6 6 18M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
 
-                <label style={{ display: 'grid', gap: '0.25rem', fontSize: '0.875rem', fontWeight: 600 }}>
-                    Template Name
-                    <input
-                        placeholder="e.g. Đề Giữa Kì Lớp 9 – 4 kỹ năng"
-                        value={name}
-                        onChange={(e) => setName(e.currentTarget.value)}
-                        required
-                        style={{ padding: '0.5rem', border: '1px solid #cbd5e1', borderRadius: '0.375rem' }}
-                    />
-                </label>
-
-                <label style={{ display: 'grid', gap: '0.25rem', fontSize: '0.875rem', fontWeight: 600 }}>
-                    Description
-                    <textarea
-                        placeholder="Describe the template structure..."
-                        value={description}
-                        onChange={(e) => setDescription(e.currentTarget.value)}
-                        rows={3}
-                        style={{ padding: '0.5rem', border: '1px solid #cbd5e1', borderRadius: '0.375rem', resize: 'vertical' }}
-                    />
-                </label>
-
-                <label style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start', fontSize: '0.875rem' }}>
-                    <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.currentTarget.checked)} />
-                    <span>Share with other teachers (public)
-                        <small style={{ display: 'block', color: '#64748b' }}>Public templates are visible to all teachers in the template picker.</small>
+            <div className="thcs-sd-dialog__body">
+                <div className="thcs-q-subpanel">
+                    <span className="thcs-micro">
+                        Structure · {(test.sections || []).length} section(s) · Grade {test.metadata?.gradeLevel || '?'}
                     </span>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--thcs-ink-sec)', lineHeight: 1.45 }}>
+                        {sectionSummary || 'No sections'}
+                    </div>
+                </div>
+
+                <label className="thcs-field">
+                    <span className="thcs-field__label">Template Name</span>
+                    <input
+                        className="thcs-line-input"
+                        placeholder="e.g., Đề Giữa Kì Lớp 9 — 4 kỹ năng"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                    />
                 </label>
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
-                    <Button variant="glass" onClick={onClose} disabled={saving}>
-                        Cancel
-                    </Button>
-                    <Button variant="primary" onClick={handleSave} loading={saving}>
-                        {saving ? 'Saving...' : 'Save Template'}
-                    </Button>
-                </div>
+                <label className="thcs-field">
+                    <span className="thcs-field__label">Description (optional)</span>
+                    <textarea
+                        className="thcs-line-textarea"
+                        placeholder="Notes about this test structure..."
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        rows={2}
+                    />
+                </label>
+
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.8125rem', cursor: 'pointer' }}>
+                    <input
+                        className="thcs-check"
+                        type="checkbox"
+                        checked={isPublic}
+                        onChange={(e) => setIsPublic(e.target.checked)}
+                    />
+                    <span>Share in Public Templates</span>
+                </label>
+            </div>
+
+            <div className="thcs-sd-dialog__footer thcs-sd-dialog__footer--end">
+                <button type="button" className="thcs-btn thcs-btn--ghost" onClick={onClose} disabled={saving}>
+                    Cancel
+                </button>
+                <button type="button" className="thcs-btn thcs-btn--primary" onClick={handleSave} disabled={saving}>
+                    {saving ? 'Saving…' : 'Save Template'}
+                </button>
             </div>
         </dialog>
     );

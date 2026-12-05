@@ -1,8 +1,8 @@
 /**
- * THCSQuestionBlock — Individual question editor (PRD-0027 Task 4.4)
- * Supports image upload via file picker AND clipboard paste (Ctrl+V / button)
+ * THCSQuestionBlock — Soft Iris focused question editor.
+ * Zero @mantine/core imports; supports readOnly mode and safe async image upload by question ID.
  */
-import React, { useRef, useState, useCallback } from 'react';
+import React, { useRef, useState, useCallback, useEffect } from 'react';
 import type { THCSQuestion, MCQIntent, THCSQuestionType } from '../../types/thcs-test.types';
 import { INSTRUCTION_TEMPLATES } from '../../types/thcs-test.types';
 import THCSPronunciationOptions from './THCSPronunciationOptions';
@@ -12,6 +12,9 @@ import THCSWritingBlock from './THCSWritingBlock';
 import THCSClozeWordBankBlock from './THCSClozeWordBankBlock';
 import r2StorageService from '../../services/r2Storage';
 import { useClipboard } from '../../core/platform/hooks/useClipboard';
+import { toast } from '../modern/ToastNotification';
+import { parseSmartPastedMcq } from '../../utils/thcsQuestionReadiness';
+import './THCSStudio.css';
 
 interface THCSQuestionBlockProps {
     question: THCSQuestion;
@@ -19,7 +22,10 @@ interface THCSQuestionBlockProps {
     globalNumber: number;
     sectionPointMode: 'auto' | 'manual';
     draftId: string | null;
+    readOnly?: boolean;
     onUpdate: (question: THCSQuestion) => void;
+    onPatchById?: (questionId: string, patch: Partial<THCSQuestion> & { _imageKey?: string }) => void;
+    onUploadingChange?: (uploading: boolean) => void;
     onDelete: () => void;
     onMoveUp: () => void;
     onMoveDown: () => void;
@@ -74,32 +80,55 @@ const QUESTION_TYPE_OPTIONS = [
 const LABELS = ['A', 'B', 'C', 'D'] as const;
 
 const THCSQuestionBlock: React.FC<THCSQuestionBlockProps> = ({
-    question, questionIndex: _questionIndex, globalNumber, sectionPointMode,
-    onUpdate, onDelete, onMoveUp, onMoveDown, canMoveUp, canMoveDown, onTrackAction,
+    question,
+    questionIndex: _questionIndex,
+    globalNumber,
+    sectionPointMode,
+    readOnly = false,
+    onUpdate,
+    onPatchById,
+    onUploadingChange,
+    onDelete,
+    onMoveUp,
+    onMoveDown,
+    canMoveUp,
+    canMoveDown,
+    onTrackAction,
 }) => {
     const fileInputRef = useRef<HTMLInputElement>(null);
-    const { availableImage, refreshImage } = useClipboard({ watchImages: true });
+    const latestQuestionRef = useRef(question);
+    latestQuestionRef.current = question;
+
+    const { availableImage, refreshImage } = useClipboard({ watchImages: !readOnly });
     const [showExplanation, setShowExplanation] = useState(!!question.explanation?.text);
     const [uploading, setUploading] = useState(false);
     const [uploadError, setUploadError] = useState<string | null>(null);
+    const [showStudentView, setShowStudentView] = useState(false);
     const [pasteHover, setPasteHover] = useState(false);
+
+    useEffect(() => {
+        setShowExplanation(!!question.explanation?.text);
+        setUploadError(null);
+    }, [question.id]);
 
     const isFillIn = question.type === 'verb-form' || question.type === 'word-form';
     const isWriting = question.type === 'sentence-rewrite' || question.type === 'sentence-rewrite-keyword';
     const isCloze = question.type === 'reading-cloze-wordbank';
-    const isPronunciation = question.intent === 'pronunciation' || question.intent === 'word-stress';
-    const isErrorId = question.intent === 'error-identification';
-    const supportsVisualText = question.type === 'mcq-sign-notice' || question.intent === 'mcq-sign-notice'
-        || question.type === 'reading-announcement' || question.intent === 'reading-announcement';
+    const isPronunciation = question.type === 'pronunciation' || question.type === 'word-stress' || question.intent === 'pronunciation' || question.intent === 'word-stress';
+    const isErrorId = question.type === 'error-identification' || question.intent === 'error-identification';
+    const supportsVisualText =
+        question.type === 'mcq-sign-notice' ||
+        question.intent === 'mcq-sign-notice' ||
+        question.type === 'reading-announcement' ||
+        question.intent === 'reading-announcement';
 
     const handleTypeChange = (newType: THCSQuestionType) => {
+        if (readOnly) return;
         onTrackAction?.('thcsQuestionTypeChanged', { questionNumber: globalNumber, type: newType });
         const isMCQNow = newType in INSTRUCTION_TEMPLATES;
-
-        let updates: Partial<THCSQuestion> = { type: newType };
+        const updates: Partial<THCSQuestion> = { type: newType };
 
         if (isMCQNow) {
-            // New type is MCQ — set intent, clear Phase 2 fields
             updates.intent = newType as MCQIntent;
             updates.sentenceTemplate = undefined;
             updates.blankAnswers = undefined;
@@ -113,7 +142,6 @@ const THCSQuestionBlock: React.FC<THCSQuestionBlockProps> = ({
             updates.allowWordReuse = undefined;
             updates.autoGradeWriting = undefined;
         } else {
-            // New type is Phase 2 — clear MCQ fields, unset intent
             updates.intent = undefined;
             updates.options = ['', '', '', ''];
             updates.correctAnswer = '' as any;
@@ -124,226 +152,369 @@ const THCSQuestionBlock: React.FC<THCSQuestionBlockProps> = ({
         onUpdate({ ...question, ...updates } as THCSQuestion);
     };
 
-    // Shared image processing — used by both file picker and clipboard paste
-    const processImageFile = useCallback(async (file: File) => {
-        const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-        if (!ALLOWED_TYPES.includes(file.type)) {
-            setUploadError('Unsupported format — use JPEG, PNG, WebP, or GIF');
-            return;
-        }
-        if (file.size > 5 * 1024 * 1024) {
-            setUploadError('File too large — max 5MB');
-            return;
-        }
-        setUploadError(null);
-        setUploading(true);
-        try {
-            const result = await r2StorageService.uploadImageReplacement(file, question.imageUrl, 'images');
-            onUpdate({ ...question, imageUrl: result.url, _imageKey: result.key } as any);
-        } catch (err) {
-            console.error('R2 image upload failed:', err);
-            setUploadError(err instanceof Error ? err.message : 'Upload failed');
-        } finally {
-            setUploading(false);
-        }
-    }, [question, onUpdate]);
+    const processImageFile = useCallback(
+        async (file: File) => {
+            if (readOnly) return;
+            const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+            if (!ALLOWED_TYPES.includes(file.type)) {
+                setUploadError('Unsupported format — use JPEG, PNG, WebP, or GIF');
+                return;
+            }
+            if (file.size > 5 * 1024 * 1024) {
+                setUploadError('File too large — max 5MB');
+                return;
+            }
+            const targetQuestionId = question.id;
+            const previousUrl = question.imageUrl;
+            setUploadError(null);
+            setUploading(true);
+            onUploadingChange?.(true);
+            try {
+                const result = await r2StorageService.uploadImageReplacement(file, previousUrl, 'images');
+                if (onPatchById) {
+                    onPatchById(targetQuestionId, { imageUrl: result.url, _imageKey: result.key });
+                } else if (latestQuestionRef.current.id === targetQuestionId) {
+                    onUpdate({ ...latestQuestionRef.current, imageUrl: result.url, _imageKey: result.key } as any);
+                }
+            } catch (err) {
+                console.error('R2 image upload failed:', err);
+                setUploadError(err instanceof Error ? err.message : 'Upload failed');
+            } finally {
+                setUploading(false);
+                onUploadingChange?.(false);
+            }
+        },
+        [onPatchById, onUpdate, onUploadingChange, question.id, question.imageUrl, readOnly],
+    );
 
     const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        if (readOnly) return;
         const file = e.target.files?.[0];
         if (!file) return;
         e.target.value = '';
-        processImageFile(file);
+        await processImageFile(file);
     };
 
-    // Clipboard paste handler — reads image from clipboard
     const handleClipboardPaste = useCallback(async () => {
-        if (uploading) return;
+        if (readOnly || uploading) return;
         onTrackAction?.('thcsQuestionImagePasteRequested', { questionNumber: globalNumber });
         const file = await refreshImage();
         if (!file) {
-            setUploadError('No image found or clipboard access was blocked — focus this card and press Ctrl+V');
+            setUploadError('No image found or clipboard access was blocked — focus this editor and press Ctrl+V');
             return;
         }
         await processImageFile(file);
-    }, [globalNumber, onTrackAction, processImageFile, refreshImage, uploading]);
+    }, [globalNumber, onTrackAction, processImageFile, readOnly, refreshImage, uploading]);
 
-    const handlePasteEvent = useCallback((event: React.ClipboardEvent<HTMLDivElement>) => {
-        if (question.imageUrl || uploading) return;
-        const image = Array.from(event.clipboardData.items).find((item) => item.type.startsWith('image/'))?.getAsFile();
-        if (!image) return;
-        event.preventDefault();
-        event.stopPropagation();
-        onTrackAction?.('thcsQuestionImagePasteRequested', { questionNumber: globalNumber });
-        void processImageFile(image);
-    }, [globalNumber, onTrackAction, processImageFile, question.imageUrl, uploading]);
+    const handlePasteEvent = useCallback(
+        (event: React.ClipboardEvent<HTMLDivElement>) => {
+            if (readOnly || question.imageUrl || uploading) return;
+            const image = Array.from(event.clipboardData.items)
+                .find((item) => item.type.startsWith('image/'))
+                ?.getAsFile();
+            if (!image) return;
+            event.preventDefault();
+            event.stopPropagation();
+            onTrackAction?.('thcsQuestionImagePasteRequested', { questionNumber: globalNumber });
+            void processImageFile(image);
+        },
+        [globalNumber, onTrackAction, processImageFile, question.imageUrl, readOnly, uploading],
+    );
 
     return (
-        <div onPaste={handlePasteEvent} style={{
-            background: 'rgba(255,255,255,0.6)',
-            borderRadius: '0.75rem',
-            border: '1px solid rgba(139,92,246,0.1)',
-            padding: '1rem',
-            position: 'relative',
-            outline: 'none',
-        }}>
+        <div className="thcs-q-block" onPaste={handlePasteEvent}>
             {/* Header */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
-                <span style={{
-                    fontWeight: 700, fontSize: '0.875rem', color: '#8b5cf6',
-                    background: 'rgba(139,92,246,0.1)', padding: '0.125rem 0.5rem',
-                    borderRadius: '0.375rem', minWidth: 40, textAlign: 'center',
-                }}>
-                    Q{globalNumber}
-                </span>
+            <div className="thcs-q-block__head">
+                <span className="thcs-q-block__num">Q{globalNumber}</span>
 
                 <select
+                    className="thcs-line-select"
                     aria-label="Question type"
+                    disabled={readOnly}
                     value={question.type}
                     onChange={(event) => handleTypeChange(event.target.value as THCSQuestionType)}
-                    style={{ flex: 1, maxWidth: 240, padding: '0.35rem 0.5rem', border: '1px solid #cbd5e1', borderRadius: '0.375rem', background: '#fff' }}
+                    style={{ width: 'auto', minWidth: 185, fontSize: '0.8125rem', color: 'var(--thcs-ink-sec)', padding: '0.2rem 0' }}
                 >
                     {QUESTION_TYPE_OPTIONS.map((group) => (
                         <optgroup key={group.group} label={group.group}>
-                            {group.items.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                            {group.items.map((item) => (
+                                <option key={item.value} value={item.value}>{item.label}</option>
+                            ))}
                         </optgroup>
                     ))}
                 </select>
 
                 <div style={{ flex: 1 }} />
 
-                <button type="button" title="Move up (Alt+↑)" aria-label="Move question up" disabled={!canMoveUp} onClick={() => { onTrackAction?.('thcsQuestionMoved', { questionNumber: globalNumber, direction: 'up' }); onMoveUp(); }} style={{ opacity: 0.5, border: 0, background: 'transparent' }}>↑</button>
-                <button type="button" title="Move down (Alt+↓)" aria-label="Move question down" disabled={!canMoveDown} onClick={() => { onTrackAction?.('thcsQuestionMoved', { questionNumber: globalNumber, direction: 'down' }); onMoveDown(); }} style={{ opacity: 0.5, border: 0, background: 'transparent' }}>↓</button>
-                <button type="button" title="Delete question" aria-label="Delete question" onClick={() => { onTrackAction?.('thcsQuestionDeleted', { questionNumber: globalNumber }); onDelete(); }} style={{ border: 0, background: 'transparent', color: '#ef4444' }}>✕</button>
+                <button
+                    type="button"
+                    className={`thcs-chip${showStudentView ? ' is-active' : ''}`}
+                    aria-pressed={showStudentView}
+                    onClick={() => setShowStudentView((prev) => !prev)}
+                >
+                    {showStudentView ? 'Edit view' : 'Student view'}
+                </button>
+
+                {!readOnly && (
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.15rem' }}>
+                        <button
+                            type="button"
+                            className="thcs-icon-btn"
+                            title="Move question earlier"
+                            aria-label="Move question up"
+                            disabled={!canMoveUp}
+                            onClick={() => {
+                                onTrackAction?.('thcsQuestionMoved', { questionNumber: globalNumber, direction: 'up' });
+                                onMoveUp();
+                            }}
+                        >
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M12 19V5M5 12l7-7 7 7" />
+                            </svg>
+                        </button>
+                        <button
+                            type="button"
+                            className="thcs-icon-btn"
+                            title="Move question later"
+                            aria-label="Move question down"
+                            disabled={!canMoveDown}
+                            onClick={() => {
+                                onTrackAction?.('thcsQuestionMoved', { questionNumber: globalNumber, direction: 'down' });
+                                onMoveDown();
+                            }}
+                        >
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M12 5v14M19 12l-7 7-7-7" />
+                            </svg>
+                        </button>
+                        <button
+                            type="button"
+                            className="thcs-icon-btn thcs-icon-btn--danger"
+                            title="Delete question"
+                            aria-label="Delete question"
+                            onClick={() => {
+                                onTrackAction?.('thcsQuestionDeleted', { questionNumber: globalNumber });
+                                onDelete();
+                            }}
+                        >
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+                                <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
+                            </svg>
+                        </button>
+                    </div>
+                )}
             </div>
 
-            {/* Question content — varies by type */}
-            {isFillIn ? (
-                <THCSFillInBlock question={question} onUpdate={onUpdate} />
+            {/* Inline Student View Preview OR Question Editor */}
+            {showStudentView ? (
+                <div className="thcs-student-preview" role="region" aria-label={`Student preview for question ${globalNumber}`}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <span className="thcs-micro">Student View · Q{globalNumber}</span>
+                        {question.correctAnswer && (
+                            <span style={{ fontSize: '0.72rem', fontWeight: 650, color: 'var(--thcs-ok)' }}>
+                                Key: {question.correctAnswer}
+                            </span>
+                        )}
+                    </div>
+                    {(question.questionText || question.sentenceTemplate || question.originalSentence || question.passageTemplate) && (
+                        <div className="thcs-exam-serif" style={{ whiteSpace: 'pre-wrap' }}>
+                            {question.questionText || question.sentenceTemplate || question.originalSentence || question.passageTemplate}
+                        </div>
+                    )}
+                    {question.imageUrl && (
+                        <img
+                            src={question.imageUrl}
+                            alt={question.imageCaption || `Question ${globalNumber}`}
+                            style={{ maxWidth: '100%', maxHeight: 200, objectFit: 'contain', borderRadius: 6 }}
+                        />
+                    )}
+                    {!isFillIn && !isWriting && !isCloze && (
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '0.45rem' }}>
+                            {LABELS.map((label, idx) => {
+                                const isKey = question.correctAnswer === label;
+                                const raw = (isPronunciation ? question.optionUnderlines?.[idx] : undefined) || question.options?.[idx] || '';
+                                const parts = raw.split(/(\{\{.*?\}\})/g);
+                                return (
+                                    <div
+                                        key={label}
+                                        style={{
+                                            padding: '0.45rem 0.65rem',
+                                            borderRadius: 6,
+                                            borderWidth: 1,
+                                            borderStyle: 'solid',
+                                            borderColor: isKey ? 'var(--thcs-ok-border)' : 'var(--thcs-hairline)',
+                                            background: isKey ? 'var(--thcs-ok-bg)' : 'var(--thcs-canvas)',
+                                            fontSize: '0.86rem',
+                                        }}
+                                    >
+                                        <strong style={{ marginRight: '0.4rem', color: isKey ? 'var(--thcs-ok)' : 'var(--thcs-ink-sec)' }}>
+                                            {label}.
+                                        </strong>
+                                        <span className="thcs-exam-serif">
+                                            {parts.map((part, pi) =>
+                                                part.startsWith('{{') && part.endsWith('}}') ? (
+                                                    <u key={pi}>{part.slice(2, -2)}</u>
+                                                ) : (
+                                                    <span key={pi}>{part}</span>
+                                                ),
+                                            )}
+                                        </span>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                </div>
+            ) : isFillIn ? (
+                <THCSFillInBlock question={question} readOnly={readOnly} onUpdate={onUpdate} />
             ) : isWriting ? (
-                <THCSWritingBlock question={question} onUpdate={onUpdate} />
+                <THCSWritingBlock question={question} readOnly={readOnly} onUpdate={onUpdate} />
             ) : isCloze ? (
-                <THCSClozeWordBankBlock question={question} onUpdate={onUpdate} />
+                <THCSClozeWordBankBlock question={question} readOnly={readOnly} onUpdate={onUpdate} />
             ) : isErrorId ? (
                 <THCSErrorIdentification
                     questionText={question.questionText}
                     underlinedParts={question.underlinedParts || ''}
                     correctAnswer={question.correctAnswer}
+                    readOnly={readOnly}
                     onUpdate={(updates) => onUpdate({ ...question, ...updates } as THCSQuestion)}
                 />
             ) : (
                 <>
-                    {/* Standard question text */}
-                    <label style={{ display: 'block', marginBottom: '0.75rem' }}>
-                        <span style={{ display: 'block', marginBottom: '0.25rem', fontSize: '0.8125rem', fontWeight: 600 }}>Question</span>
+                    <label className="thcs-field">
+                        <span className="thcs-field__label">Question Prompt</span>
                         <textarea
-                            placeholder="Enter question text..."
+                            className="thcs-line-textarea thcs-exam-serif"
+                            placeholder={
+                                question.type === 'reading-cloze-mcq'
+                                    ? 'Optional stem (passage blank shown alongside)...'
+                                    : 'Enter question text (or paste a full question with A. B. C. D. to auto-split)...'
+                            }
+                            disabled={readOnly}
                             value={question.questionText}
                             onChange={(e) => onUpdate({ ...question, questionText: e.target.value })}
+                            onPaste={(e) => {
+                                if (readOnly || isPronunciation) return;
+                                const pasted = e.clipboardData?.getData('text/plain') || '';
+                                const parsed = parseSmartPastedMcq(pasted);
+                                if (parsed) {
+                                    e.preventDefault();
+                                    onUpdate({
+                                        ...question,
+                                        questionText: parsed.questionText,
+                                        options: parsed.options,
+                                        ...(parsed.correctAnswer ? { correctAnswer: parsed.correctAnswer } : {}),
+                                    });
+                                    toast.success('Split pasted question into prompt and 4 options.');
+                                }
+                            }}
                             onBlur={() => onTrackAction?.('thcsQuestionTextUpdated', { questionNumber: globalNumber })}
                             rows={2}
-                            style={{ width: '100%', resize: 'vertical', boxSizing: 'border-box', padding: '0.5rem', border: '1px solid #cbd5e1', borderRadius: '0.375rem', font: 'inherit' }}
                         />
                     </label>
 
-                    {/* Options */}
                     {isPronunciation ? (
                         <THCSPronunciationOptions
                             options={question.options}
                             optionUnderlines={question.optionUnderlines || ['', '', '', '']}
                             correctAnswer={question.correctAnswer}
-                            onUpdate={(updates) => onUpdate({
-                                ...question,
-                                ...(updates.options && { options: updates.options }),
-                                ...(updates.optionUnderlines && { optionUnderlines: updates.optionUnderlines }),
-                                ...(updates.correctAnswer !== undefined && { correctAnswer: updates.correctAnswer }),
-                            } as THCSQuestion)}
+                            readOnly={readOnly}
+                            onUpdate={(updates) =>
+                                onUpdate({
+                                    ...question,
+                                    ...(updates.options && { options: updates.options }),
+                                    ...(updates.optionUnderlines && { optionUnderlines: updates.optionUnderlines }),
+                                    ...(updates.correctAnswer !== undefined && { correctAnswer: updates.correctAnswer }),
+                                } as THCSQuestion)
+                            }
                         />
                     ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
-                            {LABELS.map((label, i) => (
-                                <div key={label} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                    <input
-                                        type="radio"
-                                        name={`correct-${question.id}`}
-                                        checked={question.correctAnswer === label}
-                                        onChange={() => {
-                                            onTrackAction?.('thcsQuestionAnswerChanged', { questionNumber: globalNumber });
-                                            onUpdate({ ...question, correctAnswer: label });
-                                        }}
-                                        style={{ accentColor: '#8b5cf6', width: 16, height: 16 }}
-                                    />
-                                    <span style={{
-                                        fontWeight: 700, fontSize: '0.8125rem',
-                                        color: question.correctAnswer === label ? '#8b5cf6' : '#64748b',
-                                        minWidth: 20,
-                                    }}>
-                                        {label}.
-                                    </span>
-                                    <input
-                                        aria-label={`Option ${label}`}
-                                        placeholder={`Option ${label}`}
-                                        value={question.options[i]}
-                                        onChange={(e) => {
-                                            const newOpts = [...question.options] as [string, string, string, string];
-                                            newOpts[i] = e.target.value;
-                                            onUpdate({ ...question, options: newOpts });
-                                        }}
-                                        onBlur={() => onTrackAction?.('thcsQuestionOptionUpdated', { questionNumber: globalNumber, option: label })}
-                                        style={{ flex: 1, minWidth: 0, padding: '0.35rem 0.5rem', border: '1px solid #cbd5e1', borderRadius: '0.375rem', font: 'inherit', fontSize: '0.75rem' }}
-                                    />
-                                </div>
-                            ))}
+                        <div className="thcs-q-opt-list" role="radiogroup" aria-label={`Question ${globalNumber} correct answer`}>
+                            {LABELS.map((label, i) => {
+                                const isCorrect = question.correctAnswer === label;
+                                return (
+                                    <div key={label} className={`thcs-q-opt-row${isCorrect ? ' is-correct' : ''}`}>
+                                        <input
+                                            className="thcs-radio"
+                                            type="radio"
+                                            name={`correct-${question.id}`}
+                                            aria-label={`Mark option ${label} as correct`}
+                                            checked={isCorrect}
+                                            disabled={readOnly}
+                                            onChange={() => {
+                                                if (readOnly) return;
+                                                onTrackAction?.('thcsQuestionAnswerChanged', { questionNumber: globalNumber });
+                                                onUpdate({ ...question, correctAnswer: label });
+                                            }}
+                                        />
+                                        <span className="thcs-q-opt-key">{label}</span>
+                                        <input
+                                            className="thcs-line-input thcs-exam-serif"
+                                            aria-label={`Option ${label}`}
+                                            placeholder={`Option ${label}`}
+                                            disabled={readOnly}
+                                            value={question.options?.[i] || ''}
+                                            onChange={(e) => {
+                                                const newOpts = [...(question.options || ['', '', '', ''])] as [string, string, string, string];
+                                                newOpts[i] = e.target.value;
+                                                onUpdate({ ...question, options: newOpts });
+                                            }}
+                                            onBlur={() => onTrackAction?.('thcsQuestionOptionUpdated', { questionNumber: globalNumber, option: label })}
+                                            style={{ flex: 1 }}
+                                        />
+                                    </div>
+                                );
+                            })}
                         </div>
                     )}
                 </>
             )}
 
-            {/* Image upload + clipboard paste */}
-            <div style={{ marginTop: '0.5rem' }}>
+            {/* Image attachment & paste zone */}
+            <div>
                 {question.imageUrl ? (
-                    /* ── Image preview (already uploaded) ── */
-                    <div style={{
-                        display: 'flex', alignItems: 'center', gap: '0.75rem',
-                        padding: '0.5rem', background: 'rgba(139,92,246,0.04)',
-                        borderRadius: '0.5rem', border: '1px solid rgba(139,92,246,0.1)',
-                    }}>
-                        <img src={question.imageUrl} alt="" style={{
-                            maxWidth: 120, maxHeight: 80, borderRadius: '0.375rem',
-                            objectFit: 'cover',
-                        }} />
-                        <div style={{ display: 'flex', gap: '0.375rem' }}>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    onTrackAction?.('thcsQuestionImageUploadRequested', { questionNumber: globalNumber });
-                                    fileInputRef.current?.click();
-                                }}
-                                style={{
-                                    padding: '0.2rem 0.5rem', fontSize: '0.7rem', fontWeight: 600,
-                                    border: '1px solid rgba(139,92,246,0.2)', borderRadius: '0.25rem',
-                                    background: 'transparent', color: '#8b5cf6', cursor: 'pointer',
-                                }}
-                            >
-                                🔄 Replace
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    onTrackAction?.('thcsQuestionImageRemoved', { questionNumber: globalNumber });
-                                    onUpdate({ ...question, imageUrl: undefined, _imageKey: undefined } as any);
-                                }}
-                                style={{
-                                    padding: '0.2rem 0.5rem', fontSize: '0.7rem', fontWeight: 600,
-                                    border: '1px solid rgba(239,68,68,0.2)', borderRadius: '0.25rem',
-                                    background: 'transparent', color: '#ef4444', cursor: 'pointer',
-                                }}
-                            >
-                                ✕ Remove
-                            </button>
-                        </div>
+                    <div
+                        style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.85rem',
+                            padding: '0.6rem 0.75rem',
+                            background: 'var(--thcs-iris)',
+                            borderRadius: '6px',
+                            border: '1px solid var(--thcs-hairline)',
+                        }}
+                    >
+                        <img
+                            src={question.imageUrl}
+                            alt={question.imageCaption || ''}
+                            style={{ maxWidth: 132, maxHeight: 88, borderRadius: '4px', objectFit: 'cover' }}
+                        />
+                        {!readOnly && (
+                            <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+                                <button
+                                    type="button"
+                                    className="thcs-text-link"
+                                    onClick={() => {
+                                        onTrackAction?.('thcsQuestionImageUploadRequested', { questionNumber: globalNumber });
+                                        fileInputRef.current?.click();
+                                    }}
+                                >
+                                    Replace image
+                                </button>
+                                <button
+                                    type="button"
+                                    className="thcs-muted-link thcs-muted-link--danger"
+                                    onClick={() => {
+                                        onTrackAction?.('thcsQuestionImageRemoved', { questionNumber: globalNumber });
+                                        onUpdate({ ...question, imageUrl: undefined, _imageKey: undefined } as any);
+                                    }}
+                                >
+                                    Remove
+                                </button>
+                            </div>
+                        )}
                     </div>
-                ) : (
-                    /* ── Empty state: buttons + paste zone ── */
+                ) : !readOnly ? (
                     <div
                         onPointerEnter={() => { void refreshImage(); }}
                         onDragOver={(e) => { e.preventDefault(); setPasteHover(true); }}
@@ -354,84 +525,76 @@ const THCSQuestionBlock: React.FC<THCSQuestionBlockProps> = ({
                             const file = e.dataTransfer.files[0];
                             if (file?.type.startsWith('image/')) {
                                 onTrackAction?.('thcsQuestionImageDropRequested', { questionNumber: globalNumber });
-                                processImageFile(file);
+                                void processImageFile(file);
                             }
                         }}
                         style={{
-                            display: 'flex', alignItems: 'center', gap: '0.5rem',
-                            padding: '0.5rem 0.75rem',
-                            borderRadius: '0.5rem',
-                            border: pasteHover
-                                ? '2px dashed #8b5cf6'
-                                : '1.5px dashed rgba(139,92,246,0.15)',
-                            background: pasteHover
-                                ? 'rgba(139,92,246,0.06)'
-                                : 'transparent',
-                            transition: 'all 0.2s ease',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.75rem',
+                            flexWrap: 'wrap',
+                            padding: '0.5rem 0.7rem',
+                            borderRadius: '6px',
+                            border: pasteHover ? '1.5px dashed var(--thcs-indigo)' : '1px dashed var(--thcs-hairline)',
+                            background: pasteHover ? 'var(--thcs-wash-active)' : 'transparent',
                         }}
                     >
                         <button
                             type="button"
+                            className="thcs-text-link"
+                            disabled={uploading}
                             onClick={() => {
                                 onTrackAction?.('thcsQuestionImageUploadRequested', { questionNumber: globalNumber });
                                 fileInputRef.current?.click();
                             }}
-                            disabled={uploading}
-                            style={{
-                                padding: '0.25rem 0.75rem', fontSize: '0.75rem', fontWeight: 600,
-                                border: '1px solid rgba(139,92,246,0.2)', borderRadius: '0.375rem',
-                                background: 'transparent', color: '#8b5cf6', cursor: 'pointer',
-                                opacity: uploading ? 0.5 : 1,
-                            }}
                         >
-                            🖼️ Add Image
+                            + Add Image
                         </button>
                         {availableImage && (
                             <button
                                 type="button"
-                                onClick={handleClipboardPaste}
+                                className="thcs-text-link"
                                 disabled={uploading}
-                                style={{
-                                    padding: '0.25rem 0.75rem', fontSize: '0.75rem', fontWeight: 600,
-                                    border: '1px solid rgba(34,197,94,0.2)', borderRadius: '0.375rem',
-                                    background: 'transparent', color: '#16a34a', cursor: 'pointer',
-                                    opacity: uploading ? 0.5 : 1,
-                                }}
+                                onClick={handleClipboardPaste}
                             >
-                                📋 Paste screenshot
+                                Paste screenshot
                             </button>
                         )}
                         {uploading && (
-                            <span style={{ fontSize: '0.7rem', color: '#8b5cf6', fontWeight: 500 }}>
-                                ⏳ Uploading...
+                            <span style={{ fontSize: '0.75rem', color: 'var(--thcs-indigo-slate)', fontWeight: 600 }}>
+                                Uploading…
                             </span>
                         )}
-                        <span style={{
-                            fontSize: '0.65rem', color: '#94a3b8', marginLeft: 'auto', fontStyle: 'italic',
-                        }}>
-                            or Ctrl+V / drag & drop
+                        <span style={{ fontSize: '0.72rem', color: 'var(--thcs-ink-muted)', marginLeft: 'auto' }}>
+                            or Ctrl+V / drag &amp; drop
                         </span>
                     </div>
-                )}
+                ) : null}
+
                 <input
                     ref={fileInputRef}
                     type="file"
                     accept="image/jpeg,image/png,image/webp,image/gif"
                     hidden
+                    disabled={readOnly}
                     onChange={handleImageUpload}
                 />
                 {uploadError && (
-                    <p style={{ color: '#ef4444', fontSize: '0.75rem', margin: '0.25rem 0 0' }}>{uploadError}</p>
+                    <p role="alert" style={{ color: 'var(--thcs-danger)', fontSize: '0.76rem', margin: '0.3rem 0 0' }}>
+                        {uploadError}
+                    </p>
                 )}
             </div>
 
             {supportsVisualText && (
-                <label style={{ display: 'block', marginTop: '0.75rem' }}>
-                    <span style={{ display: 'block', marginBottom: '0.25rem', color: '#334155', fontSize: '0.75rem', fontWeight: 600 }}>
+                <label className="thcs-field">
+                    <span className="thcs-field__label">
                         {question.imageUrl ? 'Image description (optional)' : 'Visual text alternative (instead of an image)'}
                     </span>
                     <textarea
+                        className="thcs-line-textarea"
                         aria-label="Visual text alternative"
+                        disabled={readOnly}
                         value={question.imageCaption || ''}
                         onChange={(event) => onUpdate({ ...question, imageCaption: event.target.value })}
                         onBlur={() => {
@@ -441,66 +604,73 @@ const THCSQuestionBlock: React.FC<THCSQuestionBlockProps> = ({
                         }}
                         placeholder="Type the sign, notice, or poster text students need to read..."
                         rows={3}
-                        style={{
-                            width: '100%', resize: 'vertical', boxSizing: 'border-box', padding: '0.5rem 0.625rem',
-                            border: '1px solid #cbd5e1', borderRadius: '0.375rem', color: '#1e293b', font: 'inherit', fontSize: '0.8125rem',
-                        }}
                     />
                 </label>
             )}
 
-            {/* Manual points */}
-            {sectionPointMode === 'manual' && (
-                <label style={{ display: 'block', maxWidth: 100, marginTop: '0.75rem' }}>
-                    <span style={{ display: 'block', marginBottom: '0.25rem', fontSize: '0.75rem', fontWeight: 600 }}>Points</span>
-                    <input
-                        type="number"
-                        value={question.points || 0}
-                        onChange={(event) => onUpdate({ ...question, points: Number(event.target.value) || 0 })}
-                        onBlur={() => onTrackAction?.('thcsQuestionPointsUpdated', { questionNumber: globalNumber })}
-                        step={0.25}
-                        min={0}
-                        style={{ width: '100%', boxSizing: 'border-box', padding: '0.35rem 0.5rem', border: '1px solid #cbd5e1', borderRadius: '0.375rem' }}
-                    />
-                </label>
-            )}
+            {/* Footer row: manual points + explanation disclosure */}
+            <div
+                style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '1rem',
+                    flexWrap: 'wrap',
+                    paddingTop: '0.55rem',
+                    borderTop: '1px solid var(--thcs-hairline)',
+                }}
+            >
+                {sectionPointMode === 'manual' && (
+                    <label className="thcs-pts-inline">
+                        <span>Points</span>
+                        <input
+                            className="thcs-line-input"
+                            type="number"
+                            aria-label="Question points"
+                            disabled={readOnly}
+                            value={question.points || 0}
+                            onChange={(event) => onUpdate({ ...question, points: Number(event.target.value) || 0 })}
+                            onBlur={() => onTrackAction?.('thcsQuestionPointsUpdated', { questionNumber: globalNumber })}
+                            step={0.25}
+                            min={0}
+                        />
+                    </label>
+                )}
 
-            {/* Explanation */}
-            <div style={{ marginTop: '0.5rem' }}>
                 <button
                     type="button"
+                    className="thcs-muted-link"
                     onClick={() => {
                         onTrackAction?.('thcsQuestionExplanationToggled', { questionNumber: globalNumber, open: !showExplanation });
                         setShowExplanation(!showExplanation);
                     }}
-                    style={{
-                        border: 'none', background: 'transparent', fontSize: '0.75rem',
-                        color: '#8b5cf6', cursor: 'pointer', fontWeight: 600,
-                    }}
                 >
-                    {showExplanation ? '− Hide Explanation' : '+ Add Explanation'}
+                    {showExplanation ? 'Hide Explanation' : '+ Explanation'}
                 </button>
-                {showExplanation && (
-                    <label style={{ display: 'block', marginTop: '0.25rem' }}>
-                        <span style={{ display: 'block', marginBottom: '0.25rem', fontSize: '0.75rem', fontWeight: 600 }}>Why is this answer correct?</span>
-                        <textarea
-                            placeholder="Optional explanation for students..."
-                            value={question.explanation?.text || ''}
-                            onChange={(e) => onUpdate({
+            </div>
+
+            {showExplanation && (
+                <label className="thcs-field">
+                    <span className="thcs-field__label">Why is this answer correct?</span>
+                    <textarea
+                        className="thcs-line-textarea"
+                        placeholder="Optional explanation for students..."
+                        disabled={readOnly}
+                        value={question.explanation?.text || ''}
+                        onChange={(e) =>
+                            onUpdate({
                                 ...question,
                                 explanation: {
                                     text: e.target.value,
                                     source: 'teacher',
                                     approvedByTeacher: true,
                                 },
-                            })}
-                            onBlur={() => onTrackAction?.('thcsQuestionExplanationUpdated', { questionNumber: globalNumber })}
-                            rows={2}
-                            style={{ width: '100%', resize: 'vertical', boxSizing: 'border-box', padding: '0.5rem', border: '1px solid #cbd5e1', borderRadius: '0.375rem', font: 'inherit', fontSize: '0.75rem' }}
-                        />
-                    </label>
-                )}
-            </div>
+                            })
+                        }
+                        onBlur={() => onTrackAction?.('thcsQuestionExplanationUpdated', { questionNumber: globalNumber })}
+                        rows={2}
+                    />
+                </label>
+            )}
         </div>
     );
 };

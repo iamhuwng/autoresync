@@ -22,6 +22,7 @@ import type {
     THCSGradingStatus,
 } from '../types/thcs-test.types';
 import { INSTRUCTION_TEMPLATES } from '../types/thcs-test.types';
+import { pruneClozeBlankMapping, resolveThcsQuestionPoints } from '../utils/thcsQuestionReadiness';
 import type { TestMarkingResult } from './autoMarking.service';
 
 // ═══════════════════════════════════════════════════════════════
@@ -191,16 +192,8 @@ export function markThcsTest(
         const intentBreakdown: Record<string, { correct: number; total: number }> = {};
 
         for (const question of section.questions) {
-            // Calculate points for this question
-            let questionMaxPoints: number;
-            if (section.pointMode === 'manual' && question.points !== undefined) {
-                questionMaxPoints = question.points;
-            } else {
-                // Auto mode: equally distributed
-                questionMaxPoints = section.questions.length > 0
-                    ? section.totalPoints / section.questions.length
-                    : 0;
-            }
+            // Canonical point resolver shared with Studio, Modal, and persistence
+            const questionMaxPoints = resolveThcsQuestionPoints(section, question);
 
             const qNum = String(question.questionNumber);
             const rawAnswer = studentAnswers[qNum];
@@ -246,7 +239,10 @@ export function markThcsTest(
             } else if (question.type === 'reading-cloze-wordbank') {
                 // ─── Cloze grading ───────────────────────────────────
                 const studentBlanks = Array.isArray(rawAnswer) ? rawAnswer : [];
-                const blankMapping = question.blankMapping || {};
+                const blankMapping = pruneClozeBlankMapping(
+                    question.passageTemplate || question.questionText,
+                    question.blankMapping,
+                );
                 const blankCount = Object.keys(blankMapping).length || 1;
                 const pointsPerBlank = questionMaxPoints / blankCount;
 

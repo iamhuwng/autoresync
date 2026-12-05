@@ -25,7 +25,7 @@ import { generateThcsTestId, saveThcsTestToFirebase } from '../services/thcsTest
 import { EXTERNAL_AUDIO_DRAFT_ONLY } from '../types/assessmentAudio.types';
 import { createExternalAudioClient, resolveExternalAudioOrigin, resolveThcsAudioOrigin } from '../services/externalAudioClient';
 import r2StorageService from '../services/r2Storage';
-import { Button, toast } from '../components/modern';
+import { toast } from '../components/modern';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { THCSPreviewOverlay } from '../components/thcs-editor/THCSPreviewOverlay';
@@ -33,6 +33,7 @@ import { THCSImportAttentionPanel } from '../components/thcs-editor/THCSImportAt
 import { classifyThcsImportAttention, resolveThcsImportAttention } from '../services/test-creation/thcs-import-attention';
 import { useClipboard } from '../core/platform/hooks/useClipboard';
 import { convertParsedToThcsDraft, parseThcsText } from '../services/test-creation/thcsDocumentParser.service';
+import '../components/thcs-editor/THCSStudio.css';
 import '../components/thcs-editor/THCSImportFlow.css';
 import thcsExtractionPrompt from '../services/test-creation/thcs-pdf-extraction-prompt.txt?raw';
 
@@ -43,6 +44,16 @@ import THCSQuestionsStep from '../components/thcs-editor/THCSQuestionsStep';
 import THCSAnswerKeyStep from '../components/thcs-editor/THCSAnswerKeyStep';
 import THCSReviewStep from '../components/thcs-editor/THCSReviewStep';
 import type { WizardStep } from '../components/thcs-editor/THCSWizardStepper';
+import type { ThcsValidationIssueTarget } from '../hooks/thcs/useThcsValidation';
+import {
+    buildSectionsFromBlueprint,
+    getBlueprintMetadataPatch,
+    getThcsAnswerKeyStats,
+    getThcsSectionEffectivePoints,
+    normalizeThcsSectionsForPersistence,
+    recalculateThcsQuestionNumbers,
+    type ThcsExamBlueprint,
+} from '../utils/thcsQuestionReadiness';
 
 import type { THCSTestMetadata, THCSSection, THCSQuestion, THCSTest, THCSDraft } from '../types/thcs-test.types';
 import { buildRoute } from '../constants/routes';
@@ -137,10 +148,10 @@ interface THCSTestEditorSurfaceProps {
 }
 
 const DEFAULT_WIZARD_STEPS: WizardStep[] = [
-    { label: 'Test Setup', icon: '📋' },
-    { label: 'Build Test', icon: '✏️' },
-    { label: 'Answer Key', icon: '🔑' },
-    { label: 'Review & Publish', icon: '✅' },
+    { label: 'Test Setup' },
+    { label: 'Build Test' },
+    { label: 'Answer Key' },
+    { label: 'Review & Publish' },
 ];
 
 export function getMissingVisualQuestionImages(sections: THCSSection[]): MissingImageQuestion[] {
@@ -178,14 +189,7 @@ function formatMissingImageSummary(missing: MissingImageQuestion[], limit = 6): 
 }
 
 function recalculateQuestionNumbers(sections: THCSSection[]): THCSSection[] {
-    let globalNumber = 1;
-    return sections.map(section => ({
-        ...section,
-        questions: section.questions.map(q => ({
-            ...q,
-            questionNumber: globalNumber++,
-        })),
-    }));
+    return recalculateThcsQuestionNumbers(sections);
 }
 
 function tempQuestionImageKey(question: THCSQuestion & { _imageKey?: string }): string | undefined {
@@ -257,6 +261,23 @@ export function THCSTestEditorSurface({
     const [importResolution, setImportResolution] = useState<'keep-source' | 'discard'>('keep-source');
     const [isPasteProcessing, setIsPasteProcessing] = useState(false);
     const [pasteErrorMessage, setPasteErrorMessage] = useState<string | null>(null);
+    const [jumpTarget, setJumpTarget] = useState<ThcsValidationIssueTarget | null>(null);
+    const [answerKeyMissingOnly, setAnswerKeyMissingOnly] = useState(false);
+    const [setupValidationAttempted, setSetupValidationAttempted] = useState(false);
+    const [pendingBlueprint, setPendingBlueprint] = useState<ThcsExamBlueprint | null>(null);
+    const blueprintDialogRef = useRef<HTMLDialogElement>(null);
+
+    useEffect(() => {
+        const dialog = blueprintDialogRef.current;
+        if (!dialog) return;
+        if (pendingBlueprint && !dialog.open) {
+            if (typeof dialog.showModal === 'function') dialog.showModal();
+            else dialog.setAttribute('open', '');
+        } else if (!pendingBlueprint && dialog.open) {
+            if (typeof dialog.close === 'function') dialog.close();
+            else dialog.removeAttribute('open');
+        }
+    }, [pendingBlueprint]);
 
 
     // ─── Draft Loading ──────────────────────────────────────────
@@ -358,6 +379,33 @@ setIsDirty(true);
         toast.success(`Applied template "${template.name}" with ${templateSections.length} sections.`);
     }, [resetPasteFlow, trackAction]);
 
+    const commitBlueprint = useCallback((blueprint: ThcsExamBlueprint) => {
+        trackAction('selectTemplate', { templateId: blueprint.id, source: 'exam-blueprint' });
+        resetPasteFlow();
+        const patch = getBlueprintMetadataPatch(blueprint);
+        setMetadata((prev) => ({
+            ...prev,
+            ...patch,
+            title: prev.title?.trim() ? prev.title : blueprint.name,
+        }));
+        const blueprintSections = buildSectionsFromBlueprint(blueprint);
+        setSections(blueprintSections);
+        setIsDirty(true);
+        setSetupValidationAttempted(false);
+        setPendingBlueprint(null);
+        setCurrentStep(1);
+        toast.success(`Created "${blueprint.name}" blueprint (${blueprintSections.length} sections).`);
+    }, [resetPasteFlow, trackAction]);
+
+    const handleApplyBlueprint = useCallback((blueprint: ThcsExamBlueprint) => {
+        const hasExistingContent = sections.some((s) => s.questions.length > 0) || sections.length > 1;
+        if (hasExistingContent) {
+            setPendingBlueprint(blueprint);
+            return;
+        }
+        commitBlueprint(blueprint);
+    }, [sections, commitBlueprint]);
+
     const handleParsedProceed = useCallback((finalParsed: any, resolution?: 'keep-source' | 'discard') => {
         try {
             const draft = resolution ? resolveThcsImportAttention(finalParsed, pasteTextContent, resolution) : convertParsedToThcsDraft(finalParsed);
@@ -442,13 +490,16 @@ setIsDirty(true);
         }
     }, [writeText, trackAction]);
     // ─── Auto-Save ──────────────────────────────────────────────
-    const autoSaveData = useMemo(() => ({
-        metadata,
-        sections,
-        isPublic,
-        questionCount: sections.reduce((sum, s) => sum + s.questions.length, 0),
-        totalPoints: sections.reduce((sum, s) => sum + s.totalPoints, 0),
-    }), [metadata, sections, isPublic]);
+    const autoSaveData = useMemo(() => {
+        const normalized = normalizeThcsSectionsForPersistence(sections);
+        return {
+            metadata,
+            sections: normalized,
+            isPublic,
+            questionCount: normalized.reduce((sum, s) => sum + s.questions.length, 0),
+            totalPoints: Math.round(normalized.reduce((sum, s) => sum + getThcsSectionEffectivePoints(s), 0) * 100) / 100,
+        };
+    }, [metadata, sections, isPublic]);
 
     const hasExternalAudio = sections.some((section) => section.externalAudio);
     const manualAudioDraft = hasExternalAudio || hasSavedExternalAudio || sections.some((section) => section.externalAudioRequired);
@@ -477,7 +528,7 @@ setIsDirty(true);
 
 
     // ─── Validation ─────────────────────────────────────────────
-    const { metadataErrors, errors, warnings, isValid } = useThcsValidation({ metadata, sections });
+    const { metadataErrors, errors, warnings, issues, isValid, firstIssueTarget } = useThcsValidation({ metadata, sections });
 
     // ─── Unsaved Changes Warning ────────────────────────────────
     useEffect(() => {
@@ -688,9 +739,9 @@ setIsDirty(true);
             }
 
             let testId = publishedTestId || generateThcsTestId();
-            const finalSections = recalculateQuestionNumbers(sections);
+            const finalSections = normalizeThcsSectionsForPersistence(sections);
             const questionCount = finalSections.reduce((sum, s) => sum + s.questions.length, 0);
-            const totalPoints = finalSections.reduce((sum, s) => sum + s.totalPoints, 0);
+            const totalPoints = Math.round(finalSections.reduce((sum, s) => sum + getThcsSectionEffectivePoints(s), 0) * 100) / 100;
 
             if (hasExternalAudio && finalSections.some(({ questions }) => questions.some(tempQuestionImageKey))) {
                 await validateDraftAudio(currentDraftId, autoSaveData);
@@ -787,7 +838,7 @@ setIsDirty(true);
                     id: s.id,
                     name: s.name,
                     questionCount: s.questions.length,
-                    totalPoints: s.totalPoints,
+                    totalPoints: getThcsSectionEffectivePoints(s),
                 })),
             };
             await setDoc(doc(db, 'thcs_library', testId), libraryData);
@@ -826,11 +877,12 @@ setIsDirty(true);
             }
             const newDraftId = result.data.draftId;
             const { updateThcsDraft } = await import('../services/thcsDraftService');
+            const dupSections = normalizeThcsSectionsForPersistence(copyThcsSectionsWithoutAudio(sections));
             const saved = await updateThcsDraft(newDraftId, {
                 metadata: dupMetadata,
-                sections: copyThcsSectionsWithoutAudio(sections),
-                questionCount: sections.reduce((sum, s) => sum + s.questions.length, 0),
-                totalPoints: sections.reduce((sum, s) => sum + s.totalPoints, 0),
+                sections: dupSections,
+                questionCount: dupSections.reduce((sum, s) => sum + s.questions.length, 0),
+                totalPoints: Math.round(dupSections.reduce((sum, s) => sum + getThcsSectionEffectivePoints(s), 0) * 100) / 100,
             } as any);
             if (!saved.success) throw new Error(saved.error || 'Could not save draft copy');
 
@@ -862,44 +914,90 @@ setIsDirty(true);
         return discardDraft.sections.some((section) => section.questions.length > 0);
     }, [parsedPasteData, pasteTextContent]);
 
+    const totalQuestions = useMemo(
+        () => sections.reduce((sum, s) => sum + s.questions.length, 0),
+        [sections],
+    );
+    const totalPoints = useMemo(
+        () => Math.round(sections.reduce((sum, s) => sum + getThcsSectionEffectivePoints(s), 0) * 100) / 100,
+        [sections],
+    );
+    const answerKeyStats = useMemo(() => getThcsAnswerKeyStats(sections), [sections]);
+    const missingVisualImageQuestions = useMemo(() => getMissingVisualQuestionImages(sections), [sections]);
+
+    const stepCompletion = useMemo(
+        () => [
+            metadataErrors.length === 0,
+            sections.length > 0 && totalQuestions > 0 && missingVisualImageQuestions.length === 0,
+            answerKeyStats.totalQuestions > 0 && answerKeyStats.missingCount === 0,
+            Boolean(publishedTestId),
+        ],
+        [metadataErrors.length, sections.length, totalQuestions, missingVisualImageQuestions.length, answerKeyStats.totalQuestions, answerKeyStats.missingCount, publishedTestId],
+    );
+
+    const setupFieldErrors = useMemo(() => {
+        if (!setupValidationAttempted) return undefined;
+        return {
+            title: !metadata.title?.trim() ? 'Test title is required.' : undefined,
+            examType: !metadata.examType?.trim() ? 'Exam type is required.' : undefined,
+            duration: !(metadata.duration > 0) ? 'Duration must be greater than 0.' : undefined,
+        };
+    }, [setupValidationAttempted, metadata.title, metadata.examType, metadata.duration]);
+
+    const handleJumpToQuestionNumber = useCallback((questionNumber: number) => {
+        if (isPublishing) return;
+        let running = 0;
+        for (const sec of sections) {
+            for (const q of sec.questions) {
+                running += 1;
+                if (q.questionNumber === questionNumber || running === questionNumber) {
+                    setSetupMode('options');
+                    setJumpTarget({ step: 1, sectionId: sec.id, questionId: q.id });
+                    setCurrentStep(1);
+                    return;
+                }
+            }
+        }
+        toast.warning(`Question Q${questionNumber} was not found in this test.`);
+    }, [isPublishing, sections]);
+
     if (draftLoading) {
         return (
-            <div style={{ maxWidth: '64rem', margin: '0 auto', padding: '2rem' }}>
-                <div style={{ textAlign: 'center', padding: '4rem 0' }}>
-                    <div style={{
-                        width: 48, height: 48, margin: '0 auto 1rem',
-                        border: '4px solid rgba(139,92,246,0.2)',
-                        borderTop: '4px solid #8b5cf6',
-                        borderRadius: '50%',
-                        animation: 'spin 1s linear infinite',
-                    }} />
-                    <p style={{ color: '#64748b' }}>Loading draft...</p>
-                    <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-                </div>
+            <div className="thcs-sd" style={{ maxWidth: '64rem', margin: '0 auto', padding: '3rem 1.5rem', textAlign: 'center', color: 'var(--thcs-ink-muted)' }}>
+                <p style={{ margin: 0, fontSize: '0.875rem' }}>Loading draft...</p>
             </div>
         );
     }
 
     if (draftError) {
         return (
-            <div style={{ maxWidth: '64rem', margin: '0 auto', padding: '2rem' }}>
-                <div role="alert" style={{ padding: '1rem', border: '1px solid #fca5a5', borderRadius: '0.5rem', background: '#fef2f2', color: '#991b1b' }}>
-                    <strong>Error Loading Draft</strong> — {draftError}
+            <div className="thcs-sd" style={{ maxWidth: '64rem', margin: '0 auto', padding: '2rem 1.5rem' }}>
+                <div role="alert" className="thcs-banner thcs-banner--error">
+                    <span><strong>Error Loading Draft</strong> — {draftError}</span>
                 </div>
             </div>
         );
     }
 
-    // ─── Save Status ────────────────────────────────────────────
-    const saveStatusText = isSaving
-        ? 'Saving...'
-        : lastSavedAt
-            ? `Saved ${lastSavedAt.toLocaleTimeString()}`
+    // ─── Save Status (Unsaved / Save failed take precedence over last saved timestamp) ──
+    const saveStatusText = saveError
+        ? 'Save failed'
+        : isSaving || isSavingDraft
+            ? 'Saving…'
             : isDirty
                 ? 'Unsaved changes'
-                : '';
+                : lastSavedAt
+                    ? `Saved ${lastSavedAt.toLocaleTimeString()}`
+                    : '';
 
-    const missingVisualImageQuestions = getMissingVisualQuestionImages(sections);
+    const saveStatusTone: 'ok' | 'warn' | 'danger' | 'muted' = saveError
+        ? 'danger'
+        : isSaving || isSavingDraft || isDirty
+            ? 'warn'
+            : lastSavedAt
+                ? 'ok'
+                : 'muted';
+
     const isStep1MetadataGuardActive = currentStep === 0 && setupMode === 'options' && metadataErrors.length > 0;
     const isStep2ImageGuardActive = currentStep === 1 && missingVisualImageQuestions.length > 0;
     const missingVisualImageSummary = formatMissingImageSummary(missingVisualImageQuestions);
@@ -909,6 +1007,7 @@ setIsDirty(true);
 
     const guardStep1Metadata = () => {
         if (metadataErrors.length === 0) return true;
+        setSetupValidationAttempted(true);
         trackAction('thcsSetupValidationBlocked', { missingFields: metadataErrors });
         toast.warning(`Complete the required setup fields before continuing: ${metadataErrors.join(' ')}`);
         return false;
@@ -950,6 +1049,19 @@ setIsDirty(true);
         }
     };
 
+    const handleJumpToIssue = (target: ThcsValidationIssueTarget) => {
+        if (isPublishing) return;
+        setSetupMode('options');
+        if (target.step === 2 && target.filterMissing) {
+            setAnswerKeyMissingOnly(true);
+        }
+        if (target.step === 1 && target.sectionId) {
+            setJumpTarget(target);
+        }
+        trackAction('thcsWizardStepChanged', { step: target.step });
+        setCurrentStep(target.step);
+    };
+
     const renderPasteTextStep = () => {
         if (parsedPasteData) {
             return <THCSImportAttentionPanel
@@ -964,17 +1076,26 @@ setIsDirty(true);
         }
         return (
             <div className="thcs-import">
-                <h2>Paste Test</h2>
-                <div className="thcs-import__card" aria-busy={isPasteProcessing}>
-                    <div className="thcs-import__prompt">
-                        <Button variant="glass" onClick={handleCopyExtractionPrompt} disabled={isPasteProcessing}
-                            title="Copies the extraction prompt used to prepare source images or documents before pasting the result here.">
-                            Copy extraction prompt
-                        </Button>
-                    </div>
-                    <textarea aria-label="Test source" value={pasteTextContent} disabled={isPasteProcessing}
+                <div className="thcs-import__prompt">
+                    <h2 style={{ margin: 0 }}>Paste Test</h2>
+                    <button
+                        type="button"
+                        className="thcs-text-link"
+                        onClick={handleCopyExtractionPrompt}
+                        disabled={isPasteProcessing}
+                        title="Copies the extraction prompt used to prepare source images or documents before pasting the result here."
+                    >
+                        Copy extraction prompt
+                    </button>
+                </div>
+                <div className="thcs-import__panel" aria-busy={isPasteProcessing}>
+                    <textarea
+                        aria-label="Test source"
+                        value={pasteTextContent}
+                        disabled={isPasteProcessing}
                         onChange={(event) => { setPasteTextContent(event.target.value); setIsDirty(true); }}
-                        placeholder="Paste extracted test text here…" />
+                        placeholder="Paste extracted test text here…"
+                    />
                     {isPasteProcessing && <div className="thcs-import__pending" role="status">Parsing…</div>}
                     {pasteErrorMessage && <p role="alert" className="thcs-import__error">{pasteErrorMessage}</p>}
                 </div>
@@ -993,8 +1114,10 @@ setIsDirty(true);
                             metadata={metadata}
                             isPublic={isPublic}
                             isEditMode={isEditMode}
+                            fieldErrors={setupFieldErrors}
                             onMetadataChange={handleMetadataChange}
                             onIsPublicChange={handleIsPublicChange}
+                            onApplyBlueprint={handleApplyBlueprint}
                             onTemplateSelect={(template) => {
                                 if (guardStep1Metadata()) handleTemplateSelect(template);
                             }}
@@ -1014,6 +1137,9 @@ setIsDirty(true);
                     <THCSQuestionsStep
                         sections={sections}
                         draftId={draftId}
+                        targetSectionId={jumpTarget?.sectionId ?? null}
+                        targetQuestionId={jumpTarget?.questionId ?? null}
+                        onTargetConsumed={() => setJumpTarget(null)}
                         onEnsureAudioDraft={audioClient ? ensureAudioDraft : undefined}
                         onSectionUpdate={handleSectionUpdate}
                         onSectionDelete={handleSectionDelete}
@@ -1021,7 +1147,7 @@ setIsDirty(true);
                         onAddSection={handleAddSection}
                         onTrackAction={trackAction}
                         onReorder={(newSections) => {
-                            setSections(newSections);
+                            setSections(recalculateQuestionNumbers(newSections));
                             setIsDirty(true);
                         }}
                     />
@@ -1030,6 +1156,7 @@ setIsDirty(true);
                 return (
                     <THCSAnswerKeyStep
                         sections={sections}
+                        initialMissingOnly={answerKeyMissingOnly}
                         onUpdateAnswer={handleAnswerKeyUpdate}
                         onUpdateFillInAnswers={handleFillInAnswerUpdate}
                         onUpdateModelAnswers={handleModelAnswerUpdate}
@@ -1044,6 +1171,7 @@ setIsDirty(true);
                         isPublic={isPublic}
                         errors={errors}
                         warnings={publishWarnings}
+                        issues={issues}
                         isValid={isValid}
                         isPublishing={isPublishing}
                         isSavingDraft={isSavingDraft}
@@ -1051,6 +1179,9 @@ setIsDirty(true);
                         draftId={draftId}
                         userId={user?.uid || ''}
                         showPublishWarnings={showPublishWarnings}
+                        firstIssueTarget={firstIssueTarget}
+                        onJumpToIssue={handleJumpToIssue}
+                        onOpenPreview={() => { trackAction('thcsPreviewOpened'); setShowPreview(true); }}
                         onPublish={handlePublish}
                         onSaveDraft={handleSaveDraft}
                         onDuplicate={handleDuplicate}
@@ -1074,102 +1205,136 @@ setIsDirty(true);
 
     const renderFooter = () => (
         <>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <div className="thcs-footer__left">
                 {currentStep === 0 ? (
                     setupMode === 'paste' ? (
-                        <Button
-                            variant="glass"
+                        <button
+                            type="button"
+                            className="thcs-btn thcs-btn--ghost"
                             disabled={isPasteProcessing}
                             onClick={parsedPasteData ? handleBackToPasteEditor : handleBackFromPasteSetup}
                         >
                             {parsedPasteData ? '← Back: Paste Test' : '← Back: Setup'}
-                        </Button>
+                        </button>
                     ) : (
-                        <Button variant="glass" onClick={onExit}>Cancel</Button>
+                        <button type="button" className="thcs-btn thcs-btn--ghost" onClick={onExit}>
+                            Cancel
+                        </button>
                     )
                 ) : (
-                    <Button variant="glass" onClick={handleBack} disabled={isPublishing}>{stepBackLabels[currentStep]}</Button>
+                    <button type="button" className="thcs-btn thcs-btn--ghost" onClick={handleBack} disabled={isPublishing}>
+                        {stepBackLabels[currentStep]}
+                    </button>
+                )}
+
+                {setupMode !== 'paste' && (currentStep === 1 || currentStep === 2) && totalQuestions > 0 && (
+                    <div className="thcs-health-chips" aria-label="Test readiness summary">
+                        <button
+                            type="button"
+                            className={`thcs-health-chip${answerKeyStats.missingCount > 0 ? ' is-warn' : ''}`}
+                            onClick={() => handleJumpToIssue({ step: 2, filterMissing: answerKeyStats.missingCount > 0 })}
+                            title={answerKeyStats.missingCount > 0 ? 'Jump to missing answer keys' : 'All answer keys filled'}
+                        >
+                            Keys {answerKeyStats.answeredCount}/{answerKeyStats.totalQuestions}
+                        </button>
+                        {currentStep === 2 && (
+                            <button
+                                type="button"
+                                className={`thcs-health-chip${Math.abs(totalPoints - 10) > 0.01 ? ' is-warn' : ''}`}
+                                onClick={() => handleJumpToIssue({ step: 1 })}
+                                title="Review section point budget"
+                            >
+                                {totalPoints}/10 pts
+                            </button>
+                        )}
+                    </div>
                 )}
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.5rem' }}>
-                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+            <div className="thcs-footer__stack">
+                <div className="thcs-footer__right">
                     {currentStep === 0 && setupMode === 'paste' && (
                         parsedPasteData ? (
-                            <Button
-                                variant="primary"
-                                onClick={() => { trackAction('thcsImportResolved', { resolution: importResolution }); handleParsedProceed(parsedPasteData, importResolution); }}
+                            <button
+                                type="button"
+                                className="thcs-btn thcs-btn--primary"
+                                onClick={() => {
+                                    trackAction('thcsImportResolved', { resolution: importResolution });
+                                    handleParsedProceed(parsedPasteData, importResolution);
+                                }}
                             >
                                 Continue to Studio →
-                            </Button>
+                            </button>
                         ) : (
-                            <Button
-                                variant="primary"
+                            <button
+                                type="button"
+                                className="thcs-btn thcs-btn--primary"
                                 onClick={handlePasteParse}
                                 disabled={!pasteTextContent.trim() || isPasteProcessing}
                             >
                                 {isPasteProcessing ? 'Parsing…' : 'Parse Test'}
-                            </Button>
+                            </button>
                         )
                     )}
-                    {/* Save Draft on Step 1 per mockup */}
+
                     {setupMode !== 'paste' && currentStep === 1 && (
-                        <Button variant="glass" onClick={handleSaveDraft} disabled={isSavingDraft}>
+                        <button
+                            type="button"
+                            className="thcs-btn thcs-btn--ghost"
+                            onClick={handleSaveDraft}
+                            disabled={isSavingDraft}
+                        >
                             {isSavingDraft ? 'Saving...' : 'Save Draft'}
-                        </Button>
+                        </button>
                     )}
 
-                    {/* Preview button on Steps 1 and 2 (Amendment G4) */}
                     {setupMode !== 'paste' && (currentStep === 1 || currentStep === 2) && (
-                        <Button variant="glass" onClick={() => { trackAction('thcsPreviewOpened'); setShowPreview(true); }}>👁️ Preview</Button>
+                        <button
+                            type="button"
+                            className="thcs-btn"
+                            onClick={() => {
+                                trackAction('thcsPreviewOpened');
+                                setShowPreview(true);
+                            }}
+                        >
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                                <circle cx="12" cy="12" r="3" />
+                            </svg>
+                            Preview
+                        </button>
                     )}
 
                     {setupMode !== 'paste' && currentStep < 3 && (
-                        <Button
-                            variant="primary"
+                        <button
+                            type="button"
+                            className="thcs-btn thcs-btn--primary"
                             onClick={handleNext}
                             disabled={isStep1MetadataGuardActive || isStep2ImageGuardActive}
-                            title={isStep1MetadataGuardActive
-                                ? 'Complete the required setup fields before continuing.'
-                                : isStep2ImageGuardActive
-                                    ? 'Add an image or visual text alternative before continuing.'
-                                    : undefined}
+                            title={
+                                isStep1MetadataGuardActive
+                                    ? 'Complete the required setup fields before continuing.'
+                                    : isStep2ImageGuardActive
+                                        ? 'Add an image or visual text alternative before continuing.'
+                                        : undefined
+                            }
                         >
                             {stepNextLabels[currentStep]}
-                        </Button>
+                        </button>
                     )}
                 </div>
 
                 {isStep1MetadataGuardActive && (
-                    <div role="status" style={{
-                        maxWidth: '420px',
-                        fontSize: '0.75rem',
-                        lineHeight: 1.45,
-                        color: '#92400e',
-                        background: '#fffbeb',
-                        border: '1px solid #fcd34d',
-                        borderRadius: '0.5rem',
-                        padding: '0.5rem 0.625rem',
-                    }}>
-                        <strong>Complete the required setup fields before continuing.</strong>
-                        <div>{metadataErrors.join(' ')}</div>
+                    <div role="status" className="thcs-readiness-note">
+                        <strong>Complete the required setup fields before continuing.</strong>{' '}
+                        {metadataErrors.join(' ')}
                     </div>
                 )}
 
                 {isStep2ImageGuardActive && (
-                    <div style={{
-                        maxWidth: '420px',
-                        fontSize: '0.75rem',
-                        lineHeight: 1.45,
-                        color: '#92400e',
-                        background: '#fffbeb',
-                        border: '1px solid #fcd34d',
-                        borderRadius: '0.5rem',
-                        padding: '0.5rem 0.625rem',
-                    }}>
-                        <strong>Step 2 is blocked until each visual prompt has an image or text alternative.</strong>
-                        <div>Missing: {missingVisualImageSummary}.</div>
-                        <div>Use <strong>Add Image</strong>, <strong>Paste screenshot</strong>, or the visual text field inside each question card.</div>
+                    <div role="status" className="thcs-readiness-note">
+                        <strong>Step 2 is blocked until each visual prompt has an image or text alternative.</strong>{' '}
+                        Missing: {missingVisualImageSummary}. Use <strong>Add Image</strong>, <strong>Paste screenshot</strong>, or the visual text field inside each question.
                     </div>
                 )}
             </div>
@@ -1188,31 +1353,32 @@ setIsDirty(true);
                 isEditMode={isEditMode}
                 onStepChange={handleStepChange}
                 saveStatusText={saveStatusText}
+                saveStatusTone={saveStatusTone}
+                stepCompletion={stepCompletion}
+                missingKeysCount={answerKeyStats.missingCount}
+                totalQuestions={totalQuestions}
+                onJumpToQuestionNumber={handleJumpToQuestionNumber}
                 footer={renderFooter()}
                 presentation={presentation}
                 steps={activeWizardSteps}
             >
-                {/* AI Maintenance Banner */}
                 <AIMaintenanceBanner />
 
-                {/* Responsive warning */}
                 {isMobile && (
-                    <div role="status" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', border: '1px solid #fcd34d', borderRadius: '0.5rem', background: '#fffbeb', color: '#92400e' }}>
-                        ⚠️{' '}
-                        This editor works best on desktop. Please use a larger screen for the best experience.
+                    <div role="status" className="thcs-banner thcs-banner--warn">
+                        <span>This editor works best on desktop, though all controls remain available here.</span>
                     </div>
                 )}
 
                 {saveError && (
-                    <div role="alert" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', border: '1px solid #fca5a5', borderRadius: '0.5rem', background: '#fef2f2', color: '#991b1b' }}>
-                        Save error: {saveError}
+                    <div role="alert" className="thcs-banner thcs-banner--error">
+                        <span>Save error: {saveError}</span>
                     </div>
                 )}
 
                 {renderStep()}
             </THCSWizardLayout>
 
-            {/* Preview overlay — accessible from Steps 2 & 3 footer */}
             {showPreview && (
                 <THCSPreviewOverlay
                     sections={sections}
@@ -1222,6 +1388,43 @@ setIsDirty(true);
                     onAudioAction={() => trackAction('toggleThcsPreviewAudio')}
                 />
             )}
+
+            <dialog
+                ref={blueprintDialogRef}
+                className="thcs-sd-dialog thcs-sd-dialog--sm"
+                aria-label="Replace current test sections?"
+                onClose={() => setPendingBlueprint(null)}
+                onCancel={(event) => {
+                    event.preventDefault();
+                    setPendingBlueprint(null);
+                }}
+            >
+                <div className="thcs-sd-dialog__header">
+                    <div>
+                        <h3 className="thcs-sd-dialog__title">Replace current sections?</h3>
+                        <p className="thcs-sd-dialog__subtitle">
+                            Applying "{pendingBlueprint?.name}" will replace your existing {sections.length} section{sections.length === 1 ? '' : 's'} ({totalQuestions} question{totalQuestions === 1 ? '' : 's'}).
+                        </p>
+                    </div>
+                </div>
+                <div className="thcs-sd-dialog__footer thcs-sd-dialog__footer--end">
+                    <button
+                        type="button"
+                        className="thcs-btn thcs-btn--ghost"
+                        onClick={() => setPendingBlueprint(null)}
+                        autoFocus
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        className="thcs-btn thcs-btn--danger"
+                        onClick={() => pendingBlueprint && commitBlueprint(pendingBlueprint)}
+                    >
+                        Replace Sections
+                    </button>
+                </div>
+            </dialog>
         </>
     );
 }

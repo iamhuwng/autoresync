@@ -1,14 +1,15 @@
 /**
- * THCSErrorIdentification — Error identification question editor (PRD-0027 Task 4.6)
- * Teacher underlines 4 parts in a sentence, labels them A-D, and selects the incorrect one.
+ * THCSErrorIdentification — Native Soft Iris error identification editor.
+ * Zero @mantine/core imports; supports readOnly mode.
  */
 import React, { useRef } from 'react';
-import { Textarea, Select, ActionIcon, Tooltip, Text, Alert } from '@mantine/core';
+import './THCSStudio.css';
 
 interface THCSErrorIdentificationProps {
     questionText: string;
-    underlinedParts: string; // Full sentence with {{}} markup
+    underlinedParts: string;
     correctAnswer: '' | 'A' | 'B' | 'C' | 'D';
+    readOnly?: boolean;
     onUpdate: (updates: {
         questionText?: string;
         underlinedParts?: string;
@@ -18,32 +19,58 @@ interface THCSErrorIdentificationProps {
 
 const LABELS = ['A', 'B', 'C', 'D'] as const;
 
-/** Extract underlined parts from markup text */
 function extractParts(text: string): string[] {
     const matches = text.match(/\{\{(.*?)\}\}/g) || [];
-    return matches.map(m => m.slice(2, -2));
+    return matches.map((m) => m.slice(2, -2));
 }
 
-/** Render preview with labeled underlined parts */
-function renderPreview(text: string): React.ReactNode {
+function normalizeErrorMarkup(value: string): string {
+    return value.replace(/\[([^\[\]]+)\]/g, '{{$1}}');
+}
+
+function renderPreview(
+    text: string,
+    correctAnswer: '' | 'A' | 'B' | 'C' | 'D',
+    readOnly: boolean,
+    onSelectKey: (letter: 'A' | 'B' | 'C' | 'D') => void,
+): React.ReactNode {
     if (!text) return null;
     const parts = text.split(/(\{\{.*?\}\})/g);
     let partIndex = 0;
 
     return parts.map((part, i) => {
         if (part.startsWith('{{') && part.endsWith('}}')) {
-            const label = LABELS[partIndex] || '?';
+            const label = LABELS[partIndex];
             partIndex++;
+            if (!label) {
+                return <span key={i}>{part.slice(2, -2)}</span>;
+            }
+            const isSelected = correctAnswer === label;
             return (
-                <span key={i} style={{ position: 'relative', display: 'inline' }}>
-                    <u style={{ color: '#8b5cf6', fontWeight: 600 }}>{part.slice(2, -2)}</u>
-                    <sup style={{
-                        fontSize: '0.625rem', fontWeight: 700, color: '#8b5cf6',
-                        marginLeft: 1,
-                    }}>
+                <button
+                    key={i}
+                    type="button"
+                    disabled={readOnly}
+                    onClick={() => !readOnly && onSelectKey(label)}
+                    title={readOnly ? undefined : `Click to mark (${label}) as the error`}
+                    style={{
+                        display: 'inline',
+                        border: 0,
+                        padding: '0.08rem 0.28rem',
+                        margin: '0 0.08rem',
+                        borderRadius: '4px',
+                        background: isSelected ? 'var(--thcs-wash-active)' : 'transparent',
+                        cursor: readOnly ? 'default' : 'pointer',
+                        font: 'inherit',
+                    }}
+                >
+                    <u style={{ color: isSelected ? 'var(--thcs-indigo)' : 'var(--thcs-indigo-slate)', fontWeight: 650, textUnderlineOffset: '2px' }}>
+                        {part.slice(2, -2)}
+                    </u>
+                    <sup style={{ fontSize: '0.68rem', fontWeight: 700, color: isSelected ? 'var(--thcs-indigo)' : 'var(--thcs-indigo-slate)', marginLeft: 2 }}>
                         ({label})
                     </sup>
-                </span>
+                </button>
             );
         }
         return <span key={i}>{part}</span>;
@@ -51,28 +78,30 @@ function renderPreview(text: string): React.ReactNode {
 }
 
 const THCSErrorIdentification: React.FC<THCSErrorIdentificationProps> = ({
-    questionText, underlinedParts, correctAnswer, onUpdate,
+    questionText,
+    underlinedParts,
+    correctAnswer,
+    readOnly = false,
+    onUpdate,
 }) => {
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
     const handleSentenceChange = (value: string) => {
-        onUpdate({ questionText: value, underlinedParts: value });
+        if (readOnly) return;
+        const normalized = normalizeErrorMarkup(value);
+        onUpdate({ questionText: normalized, underlinedParts: normalized });
     };
 
     const handleUnderlineSelected = () => {
+        if (readOnly) return;
         const el = textareaRef.current;
         if (!el) return;
         const start = el.selectionStart ?? 0;
         const end = el.selectionEnd ?? 0;
         if (start === end) return;
 
-        // Work on the plain text (remove existing markers)
         const text = underlinedParts || questionText;
-        const before = text.substring(0, start);
-        const selected = text.substring(start, end);
-        const after = text.substring(end);
-        const newText = before + '{{' + selected + '}}' + after;
-
+        const newText = text.substring(0, start) + '{{' + text.substring(start, end) + '}}' + text.substring(end);
         onUpdate({ underlinedParts: newText });
     };
 
@@ -81,67 +110,74 @@ const THCSErrorIdentification: React.FC<THCSErrorIdentificationProps> = ({
     const hasError = partCount !== 4 && partCount > 0;
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {/* Sentence textarea with underline toolbar */}
-            <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
-                    <label style={{ fontSize: '0.875rem', fontWeight: 500 }}>Sentence</label>
-                    <Tooltip label="Select text and click to underline it">
-                        <ActionIcon
-                            variant="light"
-                            color="violet"
-                            size="sm"
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <div className="thcs-field">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                    <span className="thcs-field__label">Sentence</span>
+                    {!readOnly && (
+                        <button
+                            type="button"
+                            className="thcs-text-link"
+                            title="Select text in the sentence and click to underline it"
                             onClick={handleUnderlineSelected}
+                            style={{ textDecoration: 'underline' }}
                         >
-                            U̲
-                        </ActionIcon>
-                    </Tooltip>
+                            Underline selected
+                        </button>
+                    )}
                 </div>
-                <Textarea
+                <textarea
                     ref={textareaRef}
-                    placeholder='Type the sentence here, then select parts and click U̲ to underline them.'
+                    className="thcs-line-textarea thcs-exam-serif"
+                    aria-label="Error identification sentence"
+                    placeholder="Type the sentence using [brackets] or select each part and click Underline selected."
+                    disabled={readOnly}
                     value={underlinedParts || questionText}
                     onChange={(e) => handleSentenceChange(e.target.value)}
-                    minRows={3}
-                    autosize
+                    rows={3}
                 />
             </div>
 
-            {/* Preview */}
             {underlinedParts && underlinedParts.includes('{{') && (
-                <div style={{
-                    padding: '0.75rem 1rem',
-                    background: 'rgba(139,92,246,0.05)',
-                    borderRadius: '0.5rem',
-                    border: '1px solid rgba(139,92,246,0.1)',
-                    fontSize: '0.9375rem',
-                    lineHeight: 1.6,
-                }}>
-                    <Text size="xs" c="dimmed" mb={4}>Preview:</Text>
-                    <div>{renderPreview(underlinedParts)}</div>
+                <div className="thcs-q-subpanel">
+                    <span className="thcs-micro">Preview · Click a part to set key</span>
+                    <div className="thcs-exam-serif" style={{ lineHeight: 1.65 }}>
+                        {renderPreview(underlinedParts, correctAnswer, readOnly, (letter) => onUpdate({ correctAnswer: letter }))}
+                    </div>
                 </div>
             )}
 
-            {/* Validation */}
             {hasError && (
-                <Alert color="red" variant="light" style={{ fontSize: '0.8125rem' }}>
+                <div
+                    role="alert"
+                    style={{
+                        padding: '0.5rem 0.75rem',
+                        borderLeft: '3px solid var(--thcs-danger)',
+                        background: 'var(--thcs-danger-bg)',
+                        color: 'var(--thcs-danger)',
+                        fontSize: '0.8rem',
+                    }}
+                >
                     Exactly 4 underlined parts required. Currently: {partCount}.
-                </Alert>
+                </div>
             )}
 
-            {/* Correct answer */}
-            <Select
-                label="Which part needs correction?"
-                placeholder="Select A, B, C, or D"
-                data={LABELS.map((l, i) => ({
-                    value: l,
-                    label: parts[i] ? `${l}: "${parts[i]}"` : l,
-                    disabled: i >= partCount,
-                }))}
-                value={correctAnswer || null}
-                onChange={(val) => onUpdate({ correctAnswer: (val as 'A' | 'B' | 'C' | 'D') || '' })}
-                size="sm"
-            />
+            <label className="thcs-field">
+                <span className="thcs-field__label">Which part needs correction?</span>
+                <select
+                    className="thcs-line-select"
+                    disabled={readOnly}
+                    value={correctAnswer || ''}
+                    onChange={(e) => onUpdate({ correctAnswer: (e.target.value as 'A' | 'B' | 'C' | 'D') || '' })}
+                >
+                    <option value="">Select A, B, C, or D</option>
+                    {LABELS.map((l, i) => (
+                        <option key={l} value={l} disabled={i >= partCount}>
+                            {parts[i] ? `${l}: "${parts[i]}"` : l}
+                        </option>
+                    ))}
+                </select>
+            </label>
         </div>
     );
 };
