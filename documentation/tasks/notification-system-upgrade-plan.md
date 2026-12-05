@@ -1,5 +1,7 @@
 # Notification system upgrade — implementation plan
 
+> **Update Note (2026-12-05):** Browser-written RTDB inbox rules and generic notification sentences described in this historical plan are superseded by [`notification-content-overhaul-design-2026-12-05.md`](notification-content-overhaul-design-2026-12-05.md) (`CL-20261205-NOTIFICATION-CONTENT-OVERHAUL`), which consolidates active ordinary notifications on server-owned `/events` delivery with shared personalized templates. Historical text below is preserved unchanged.
+
 ## Canonical integration checkpoint — 2026-10-03
 
 The recorded 2026-10-02 release and finite historical investigation are completed owner-packet history. Canonical source integration and its verification limits are recorded in [the local integration note](notification-canonical-integration-2026-10-03.md) and the accompanying local commit. This checkpoint claims no new deployment, current remote readback, authenticated local runtime completion or PR. Historical artifact links remain provenance references; private raw QA, source snapshots, inbox records and tokens are not copied with these documents.

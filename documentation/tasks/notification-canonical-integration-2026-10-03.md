@@ -1,5 +1,7 @@
 # Notification canonical source integration — 2026-10-03
 
+> **Update Note (2026-12-05):** Direct browser RTDB notification writes and pinned generic sentences recorded here are superseded by [`notification-content-overhaul-design-2026-12-05.md`](notification-content-overhaul-design-2026-12-05.md) (`CL-20261205-NOTIFICATION-CONTENT-OVERHAUL`), which moves all active ordinary notifications onto server-owned `/events` delivery with shared templates in `src/services/notificationTemplates.ts` and locks down browser inbox content writes in `database.rules.json`. Historical text below is preserved unchanged.
+
 This local source integration brings the qualified ordinary notification workflows into the canonical checkout. The accompanying commit contains only this task's changes. The previously recorded release is historical evidence; this integration performs no push or deployment and does not claim authenticated local runtime parity.
 
 ## Scope and preservation

@@ -17,31 +17,33 @@ beforeAll(async () => {
 beforeEach(async () => { await env.clearDatabase(); await env.clearFirestore(); });
 afterAll(async () => { await env?.cleanup(); });
 
-it('delivers a source-proven class request only to its recipient and preserves read state on replay', async () => {
+it('blocks browser inbox creation and allows only the recipient to read and mark read: true on Worker-written notices', async () => {
+  const id = 'ordinary_class_join-pending_class1_student_100';
+  const notice = {
+    id,
+    type: 'info',
+    title: 'New class request',
+    message: 'Minh Tran requested to join "IELTS Band 7".',
+    createdAt: 100,
+    link: '/teacher/classes/class1',
+    read: false,
+  };
   await env.withSecurityRulesDisabled(async context => {
     await context.database().ref().set({
       users: { teacher: { role: 'teacher' }, student: { role: 'student' }, stranger: { role: 'teacher' } },
-      classes: { class1: { createdBy: 'teacher', status: 'active', students: {
-        student: { uid: 'student', status: 'pending_approval', joinedAt: 100 },
-      } } },
+      notifications: { teacher: { [id]: notice } },
     });
   });
-  const id = 'ordinary_class_join-pending_class1_student_100';
-  const notice = {
-    id, type: 'info', title: 'New class request', message: 'A student requested to join your class.',
-    createdAt: 100, link: '/teacher/classes/class1',
-    metadata: { eventKind: 'ordinary-class', action: 'join-pending', classId: 'class1', studentId: 'student', occurredAt: 100 },
-  };
   const path = `notifications/teacher/${id}`;
   const sender = env.authenticatedContext('student').database().ref(path);
   const recipient = env.authenticatedContext('teacher').database().ref(path);
   const stranger = env.authenticatedContext('stranger').database().ref(path);
-  await assertSucceeds(sender.set(notice));
-  expect((await assertSucceeds(recipient.get())).val().id).toBe(id);
+
+  await assertFails(sender.set(notice));
   await assertFails(stranger.get());
   await assertFails(stranger.set(notice));
+  expect((await assertSucceeds(recipient.get())).val().id).toBe(id);
   await assertSucceeds(recipient.child('read').set(true));
-  await assertSucceeds(sender.set({ ...notice, read: true }));
   expect((await recipient.get()).val().read).toBe(true);
   await assertFails(recipient.child('title').set('Forged content'));
 });

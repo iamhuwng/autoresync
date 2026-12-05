@@ -3,6 +3,16 @@ import { buildRoute } from '../src/constants/routes.ts';
 import { verifyHomeworkResultAuthority } from './homework-result-authority.ts';
 import { token } from './notification-firestore-auth.ts';
 import { handleCourseEnrollmentApproval } from './course-enrollment-approval-handler.ts';
+import {
+  deliverOrdinaryRtdbNotice,
+  ORDINARY_RTDB_KINDS,
+  validateOrdinaryRtdbEventPayload,
+  type OrdinaryRtdbKind,
+} from './ordinary-rtdb-notifications.ts';
+import {
+  buildCanonicalNotification,
+  isCompatibleNotificationReplay,
+} from '../src/services/notificationTemplates.ts';
 
 export { token } from './notification-firestore-auth.ts';
 
@@ -48,7 +58,12 @@ const field = (value: unknown): unknown => {
 export const fields = (value: unknown): Record<string, unknown> =>
   Object.fromEntries(Object.entries(row(value) ?? {}).map(([key, child]) => [key, field(child)]));
 
-const json = (request: Request, status: number, statusText: string): Response => {
+const json = (
+  request: Request,
+  status: number,
+  statusText: string,
+  extra?: Record<string, unknown>,
+): Response => {
   const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin' });
   const origin = request.headers.get('Origin');
   if (origin && ORIGINS.has(origin)) {
@@ -56,7 +71,11 @@ const json = (request: Request, status: number, statusText: string): Response =>
     headers.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
     headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
   }
-  return new Response(JSON.stringify({ status: statusText }), { status, headers });
+  return new Response(JSON.stringify({ status: statusText, ...(extra ?? {}) }), { status, headers });
+};
+
+const emitEventTelemetry = (kind: string, outcome: string, status: number): void => {
+  console.log(JSON.stringify({ event: 'notification_event', kind, outcome, status }));
 };
 
 export const createNotificationFirestoreBridge = (fetcher: typeof fetch = fetch) => ({
@@ -202,11 +221,67 @@ export const createNotificationFirestoreBridge = (fetcher: typeof fetch = fetch)
             };
           },
         });
+        emitEventTelemetry(input.kind as string, status, 200);
         return json(request, 200, status);
       } catch (error) {
         const code = error instanceof Error ? error.message : 'homework_unknown';
-        return json(request, code === 'homework_denied' ? 403 : code === 'homework_conflict' ? 409 : 503,
-          ['homework_denied', 'homework_conflict'].includes(code) ? code : 'delivery_unknown');
+        const httpStatus = code === 'homework_denied' ? 403 : code === 'homework_conflict' ? 409 : 503;
+        const outcome = ['homework_denied', 'homework_conflict'].includes(code) ? code : 'delivery_unknown';
+        emitEventTelemetry(input.kind as string, outcome, httpStatus);
+        return json(request, httpStatus, outcome);
+      }
+    }
+    if (input && typeof input.kind === 'string' && ORDINARY_RTDB_KINDS.includes(input.kind as OrdinaryRtdbKind)) {
+      if (!validateOrdinaryRtdbEventPayload(input)) {
+        emitEventTelemetry(input.kind, 'invalid_event', 400);
+        return json(request, 400, 'invalid_event');
+      }
+      try {
+        const { createFirebaseVerifier } = await import('./src/upload-worker/firebase-verification.js');
+        const identity = await createFirebaseVerifier().verifyAuthorizationHeader(auth, env);
+        if (!identity.valid || typeof identity.uid !== 'string' || !ID.test(identity.uid)) {
+          emitEventTelemetry(input.kind, 'unauthenticated', 401);
+          return json(request, 401, 'unauthenticated');
+        }
+        if (!env.NOTIFICATION_RATE_LIMITER?.limit) {
+          emitEventTelemetry(input.kind, 'limiter_missing', 503);
+          return json(request, 503, 'limiter_missing');
+        }
+        if (!(await env.NOTIFICATION_RATE_LIMITER.limit({ key: `firestore-bridge:${identity.uid}` })).success) {
+          emitEventTelemetry(input.kind, 'rate_limited', 429);
+          return json(request, 429, 'rate_limited');
+        }
+        const delivery = await deliverOrdinaryRtdbNotice({
+          payload: input,
+          actorUid: identity.uid,
+          database: async () => {
+            const accessToken = await token(env, fetcher, request.headers.get('CF-Ray'));
+            const headers = { Authorization: `Bearer ${accessToken}` };
+            const base = env.FIREBASE_DB_URL.replace(/\/$/u, '');
+            return {
+              read: async (path, shallow) => {
+                const response = await fetcher(`${base}/${path}.json${shallow ? '?shallow=true' : ''}`, { headers });
+                if (!response.ok) throw Error('ordinary_unknown');
+                return response.json();
+              },
+              create: async (path, value) => {
+                const response = await fetcher(`${base}/${path}.json`, {
+                  method: 'PUT',
+                  headers: { ...headers, 'Content-Type': 'application/json', 'If-Match': 'null_etag' },
+                  body: JSON.stringify(value),
+                });
+                if (response.ok) return true;
+                if (response.status === 412) return false;
+                throw Error('ordinary_unknown');
+              },
+            };
+          },
+        });
+        emitEventTelemetry(input.kind, delivery.status, delivery.httpStatus);
+        return json(request, delivery.httpStatus, delivery.status, delivery.outcomes ? { outcomes: delivery.outcomes } : undefined);
+      } catch {
+        emitEventTelemetry(input.kind, 'delivery_unknown', 503);
+        return json(request, 503, 'delivery_unknown');
       }
     }
     if (!input || Object.keys(input).sort().join(',') !== 'eventId,kind'
@@ -249,7 +324,7 @@ export const createNotificationFirestoreBridge = (fetcher: typeof fetch = fetch)
       if (!productionWriting && actor !== env.NOTIFICATION_BRIDGE_QA_ACTOR) return json(request, 403, 'qa_actor_denied');
       if (!env.NOTIFICATION_RATE_LIMITER?.limit) return json(request, 503, 'limiter_missing');
       if (!(await env.NOTIFICATION_RATE_LIMITER.limit({ key: `firestore-bridge:${actor}` })).success) return json(request, 429, 'rate_limited');
-      const sourceMask = ['id', 'studentId', 'sourceActorUid', 'submittedAt', 'context.type', 'context.selectedTeacherId', 'context.classId'];
+      const sourceMask = ['id', 'studentId', 'sourceActorUid', 'submittedAt', 'context.type', 'context.selectedTeacherId', 'context.classId', 'testMeta.testTitle'];
       const sourceAuth = auth;
       const sourceResponse = await fetcher(documentUrl('writing_submissions', sourceId, sourceMask), { headers: { Authorization: sourceAuth } });
       if (sourceResponse.status === 401 || sourceResponse.status === 403 || sourceResponse.status === 404) return json(request, 403, 'source_denied');
@@ -259,6 +334,7 @@ export const createNotificationFirestoreBridge = (fetcher: typeof fetch = fetch)
         && Date.parse(sourceDocument.createTime) > Date.parse(writingCutoff!))) return json(request, 403, 'source_invalid');
       const source = fields(sourceDocument?.fields);
       const context = row(source.context);
+      const testMeta = row(source.testMeta);
       if (source.id !== sourceId || typeof source.studentId !== 'string' || !ID.test(source.studentId))
         return json(request, 403, 'source_invalid');
       if ((source.studentId !== actor || source.submittedAt !== proof.occurredAt
@@ -284,13 +360,22 @@ export const createNotificationFirestoreBridge = (fetcher: typeof fetch = fetch)
       };
       const resultPath = `test_results/${encodeURIComponent(sourceId)}`;
       const indexPath = `test_results_by_student/${encodeURIComponent(source.studentId)}/${encodeURIComponent(sourceId)}`;
+      const studentProfilePath = `users/${encodeURIComponent(source.studentId)}`;
       const projectionPaths = [
         `${resultPath}/resultId`, `${resultPath}/studentId`, `${resultPath}/submittedAt`,
         `${resultPath}/testSkill`, `${resultPath}/writingData/submissionId`,
         `${indexPath}/resultId`, `${indexPath}/studentId`, `${indexPath}/submittedAt`,
+        `${resultPath}/testTitle`,
+        ...(input.kind === 'writing-submitted-teacher'
+          ? [`${studentProfilePath}/displayName`, `${studentProfilePath}/name`, `${resultPath}/studentName`]
+          : []),
       ];
       const projection = await readLimited(projectionPaths);
-      const [resultId, studentId, submittedAt, skill, writingId, indexedResultId, indexedStudentId, indexedSubmittedAt] = projection;
+      const [
+        resultId, studentId, submittedAt, skill, writingId,
+        indexedResultId, indexedStudentId, indexedSubmittedAt,
+        resultTestTitle, studentDisplayName, studentProfileName, resultStudentName,
+      ] = projection;
       if (resultId !== sourceId || indexedResultId !== sourceId || studentId !== source.studentId || indexedStudentId !== source.studentId
         || submittedAt !== source.submittedAt || indexedSubmittedAt !== source.submittedAt
         || skill !== 'writing' || writingId !== sourceId)
@@ -306,20 +391,36 @@ export const createNotificationFirestoreBridge = (fetcher: typeof fetch = fetch)
       }
       const recipient = typeof teacher === 'string' ? teacher : source.studentId;
       const inboxUrl = `${env.FIREBASE_DB_URL.replace(/\/$/u, '')}/notifications/${encodeURIComponent(recipient)}/${encodeURIComponent(eventId)}.json`;
-      const notice = input.kind === 'writing-submitted-teacher' ? {
-        id: eventId, type: 'info', title: 'New writing submission',
-        message: 'A student submitted writing for review.',
-        link: buildRoute('TEACHER_STUDENT_HISTORY', { studentId: source.studentId }), read: false, createdAt: proof.occurredAt,
-      } : {
-        id: eventId, type: 'success', title: 'Writing submitted',
-        message: 'Your writing submission has been received for review.',
-        link: buildRoute('STUDENT_ACADEMIC_RECORD'), read: false, createdAt: proof.occurredAt,
-      };
+      const writingTemplateKind = input.kind === 'writing-submitted-teacher' ? 'writing-submitted-teacher' : 'writing-submitted-student';
+      const notice = buildCanonicalNotification({
+        id: eventId,
+        link: input.kind === 'writing-submitted-teacher'
+          ? buildRoute('TEACHER_STUDENT_HISTORY', { studentId: source.studentId })
+          : buildRoute('STUDENT_ACADEMIC_RECORD'),
+        createdAt: Number(proof.occurredAt),
+        template: input.kind === 'writing-submitted-teacher'
+          ? {
+            kind: 'writing-submitted-teacher',
+            studentName: studentDisplayName ?? studentProfileName,
+            fallbackStudentName: resultStudentName,
+            taskTitle: resultTestTitle,
+            fallbackTaskTitle: testMeta?.testTitle,
+          }
+          : {
+            kind: 'writing-submitted-student',
+            taskTitle: resultTestTitle,
+            fallbackTaskTitle: testMeta?.testTitle,
+          },
+      });
+      if (!notice) return json(request, 403, 'notice_too_large');
       const write = await fetcher(inboxUrl, {
         method: 'PUT', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json', 'If-Match': 'null_etag' },
         body: JSON.stringify(notice),
       });
-      if (write.ok) return json(request, 200, 'created');
+      if (write.ok) {
+        emitEventTelemetry(writingTemplateKind, 'created', 200);
+        return json(request, 200, 'created');
+      }
       if (write.status !== 412) throw Error('inbox_write');
       const prior = await fetcher(inboxUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
       if (!prior.ok) throw Error('inbox_read');
@@ -327,10 +428,8 @@ export const createNotificationFirestoreBridge = (fetcher: typeof fetch = fetch)
       const expectedKeys = ['id', 'type', 'title', 'message', 'link', 'read', 'createdAt'];
       if (!saved || !expectedKeys.every(key => Object.hasOwn(saved, key)) || typeof saved.read !== 'boolean')
         return json(request, 503, 'delivery_unknown');
-      const replayed = Object.keys(saved).every(key => expectedKeys.includes(key))
-        && saved.id === notice.id && saved.type === notice.type
-        && saved.title === notice.title && saved.message === notice.message
-        && saved.link === notice.link && saved.createdAt === notice.createdAt;
+      const replayed = isCompatibleNotificationReplay(saved, notice, writingTemplateKind);
+      emitEventTelemetry(writingTemplateKind, replayed ? 'replayed' : 'conflict', replayed ? 200 : 409);
       return json(request, replayed ? 200 : 409, replayed ? 'replayed' : 'conflict');
     } catch {
       return json(request, 503, 'delivery_unknown');

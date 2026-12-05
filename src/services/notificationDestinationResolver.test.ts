@@ -430,4 +430,22 @@ describe('notification destination resolver', () => {
             studentContext,
         )).resolves.toEqual({ status: 'blocked', reason: 'invalid-metadata' });
     });
+
+    it('allows 167+ byte and 280-byte Listening solo result IDs containing %2E for RESULT_DETAIL', async () => {
+        const listeningResultId = 'listening_solo__course_material__student-1__material_cambridge_18_test_1__course_ielts_band_7__module_listening_section_4__attempt-2026-12-05T10%2E20%2E30Z-abcdef123456';
+        expect(listeningResultId.length).toBeGreaterThanOrEqual(167);
+        mockGet.mockResolvedValueOnce({
+            exists: () => true,
+            val: () => ({ studentId: 'student-1' }),
+        });
+
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: `/result/${listeningResultId}` }),
+            studentContext,
+        )).resolves.toEqual({
+            status: 'allowed',
+            destination: 'RESULT_DETAIL',
+            params: { resultId: listeningResultId },
+        });
+    });
 });

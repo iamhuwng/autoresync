@@ -1,5 +1,7 @@
 # Notification upgrade — family status
 
+> **Update Note (2026-12-05):** Active producer delivery routes and copy contracts recorded here are superseded by [`notification-content-overhaul-design-2026-12-05.md`](notification-content-overhaul-design-2026-12-05.md) (`CL-20261205-NOTIFICATION-CONTENT-OVERHAUL`), where all 20 active ordinary variants use server-owned `/events` delivery and `src/services/notificationTemplates.ts`. Historical text below is preserved unchanged.
+
 ## Canonical integration checkpoint — 2026-10-03
 
 The recorded 2026-10-02 release and finite historical investigation are completed owner-packet history. Canonical source integration and its verification limits are recorded in [the local integration note](notification-canonical-integration-2026-10-03.md) and the accompanying local commit. This checkpoint claims no new deployment, current remote readback, authenticated local runtime completion or PR. Historical artifact links remain provenance references; private raw QA, source snapshots, inbox records and tokens are not copied with these documents.

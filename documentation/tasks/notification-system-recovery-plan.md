@@ -1,5 +1,7 @@
 # Notification system recovery plan
 
+> **Update Note (2026-12-05):** Current ordinary notification delivery and content templates are governed by [`notification-content-overhaul-design-2026-12-05.md`](notification-content-overhaul-design-2026-12-05.md) (`CL-20261205-NOTIFICATION-CONTENT-OVERHAUL`). Historical recovery plan below is preserved unchanged.
+
 **Status (2026-09-26 rotation):** the first class/homework batch is live, but cold retry CPU, realistic backlog capacity, remaining families, Book verification, and historical backfill are open. Read the [current implementer handoff](notification-recovery-rotation-handoff-2026-09-26.md) and recheck remote state before further release claims. Older dated sections below are historical checkpoints.
 
 **Date:** 2026-09-26; routing boundary reconciled with the saved conversation

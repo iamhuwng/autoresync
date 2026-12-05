@@ -1,10 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), user: { uid: 'teacher-1' } }));
+const mocks = vi.hoisted(() => ({
+    get: vi.fn(),
+    token: vi.fn(),
+    user: { uid: 'teacher-1', getIdToken: vi.fn() },
+}));
 vi.mock('firebase/auth', () => ({ getAuth: () => ({ currentUser: mocks.user }) }));
 vi.mock('firebase/database', () => ({
-    ref: (_db: unknown, path = '') => ({ path }), get: mocks.get, update: mocks.update,
-    query: (value: unknown) => value, orderByChild: (value: string) => value,
+    ref: (_db: unknown, path = '') => ({ path }),
+    get: mocks.get,
+    query: (value: unknown) => value,
+    orderByChild: (value: string) => value,
     equalTo: (value: string) => value,
 }));
 vi.mock('./firebase', () => ({ database: {} }));
@@ -12,59 +18,104 @@ import { notifyCourseAnnouncementCommitted } from './courseAnnouncementActionCli
 
 const source = { id: 'announcement-1', courseId: 'course-1', teacherId: 'teacher-1', createdAt: 1000 };
 const audience = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, index) => [
-    `enroll-${index}`, { id: 'forged-row-id', studentId: `student-${String(index).padStart(3, '0')}`,
-        courseId: 'course-1', status: 'active', expiresAt: 0 },
+    `enroll-${index}`,
+    {
+        id: `enroll-${index}`,
+        studentId: `student-${String(index).padStart(3, '0')}`,
+        courseId: 'course-1',
+        status: 'active',
+        enrolledAt: 500,
+        expiresAt: 0,
+    },
 ]));
 const snapshot = (value: unknown) => ({ val: () => value });
 
-describe('course announcement private mapping', () => {
+describe('course announcement /events driver', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mocks.update.mockResolvedValue(undefined);
+        vi.stubEnv('VITE_HOMEWORK_NOTIFICATION_URL', 'https://notify.example');
+        mocks.user.getIdToken.mockResolvedValue('teacher-token');
         mocks.get.mockImplementation(({ path }: { path: string }) => Promise.resolve(snapshot(
             path.startsWith('course_announcements/') ? source
-                : path.startsWith('courses/') ? 'teacher-1' : audience(51),
+                : path.startsWith('courses/') ? 'teacher-1' : audience(10),
         )));
     });
 
-    it('sends sequential bounded field patches from exact enrollment keys, preserving read on replay', async () => {
+    afterEach(() => {
+        vi.unstubAllEnvs();
+        vi.restoreAllMocks();
+    });
+
+    it('sends bounded keyed enrollmentIds pages (<= 8 per page, <= 480 B) to /events', async () => {
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+            const body = JSON.parse(String(init?.body)) as { enrollmentIds: string[] };
+            expect(new TextEncoder().encode(String(init?.body)).byteLength).toBeLessThanOrEqual(480);
+            expect(body.enrollmentIds.length).toBeLessThanOrEqual(8);
+            return new Response(JSON.stringify({
+                status: 'created',
+                outcomes: body.enrollmentIds.map(enrollmentId => ({ enrollmentId, status: 'created' })),
+            }), { status: 200 });
+        });
+
         const result = await notifyCourseAnnouncementCommitted('announcement-1');
-        expect(result).toEqual({ status: 'written', delivered: 51, failed: 0, unknown: 0, unattempted: 0 });
-        expect(mocks.update).toHaveBeenCalledTimes(2);
-        const first = mocks.update.mock.calls[0][1];
-        expect(Object.keys(first)).toHaveLength(50 * 8);
-        expect(new TextEncoder().encode(JSON.stringify(first)).byteLength).toBeLessThanOrEqual(128 * 1024);
-        const prefix = 'notifications/student-000/ordinary_course_announcement_announcement-1';
-        expect(first[`${prefix}/metadata/enrollmentId`]).toBe('enroll-0');
-        expect(first[`${prefix}/title`]).toBe('New course announcement');
-        expect(first[`${prefix}/message`]).toBe('Your teacher posted an announcement in your course.');
-        expect(first[`${prefix}/read`]).toBeUndefined();
-        expect(first[prefix]).toBeUndefined();
+        expect(result).toEqual({ status: 'written', delivered: 10, failed: 0, unknown: 0, unattempted: 0 });
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        const firstPayload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+        expect(firstPayload).toEqual({
+            kind: 'course-announcement-posted',
+            eventId: 'announcement-1',
+            enrollmentIds: ['enroll-0', 'enroll-1', 'enroll-2', 'enroll-3', 'enroll-4', 'enroll-5', 'enroll-6', 'enroll-7'],
+        });
     });
 
-    it('counts a failed batch and exact unattempted remainder without retry', async () => {
-        mocks.update.mockRejectedValueOnce({ code: 'PERMISSION_DENIED' });
-        expect(await notifyCourseAnnouncementCommitted('announcement-1'))
-            .toEqual({ status: 'failed', delivered: 0, failed: 50, unknown: 0, unattempted: 1,
-                code: 'notification_permission_denied' });
-        expect(mocks.update).toHaveBeenCalledTimes(1);
+    it('stops on a failed page and reports exact failed and unattempted counts', async () => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+            new Response(JSON.stringify({ status: 'ordinary_denied' }), { status: 403 }),
+        );
+
+        expect(await notifyCourseAnnouncementCommitted('announcement-1')).toEqual({
+            status: 'failed',
+            delivered: 0,
+            failed: 8,
+            unknown: 0,
+            unattempted: 2,
+            code: 'ordinary_denied',
+        });
     });
 
-    it('marks the event ceiling as partial failure with the exact unattempted count', async () => {
+    it('enforces the 20-page (160 recipient) single-window budget with exact unattempted remainder', async () => {
+        vi.useFakeTimers();
         mocks.get.mockImplementation(({ path }: { path: string }) => Promise.resolve(snapshot(
             path.startsWith('course_announcements/') ? source
-                : path.startsWith('courses/') ? 'teacher-1' : audience(501),
+                : path.startsWith('courses/') ? 'teacher-1' : audience(165),
         )));
-        expect(await notifyCourseAnnouncementCommitted('announcement-1'))
-            .toEqual({ status: 'failed', delivered: 500, failed: 0, unknown: 0,
-                unattempted: 1, code: 'notification_event_budget' });
-        expect(mocks.update).toHaveBeenCalledTimes(10);
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+            const body = JSON.parse(String(init?.body)) as { enrollmentIds: string[] };
+            return new Response(JSON.stringify({
+                status: 'created',
+                outcomes: body.enrollmentIds.map(enrollmentId => ({ enrollmentId, status: 'created' })),
+            }), { status: 200 });
+        });
+
+        const promise = notifyCourseAnnouncementCommitted('announcement-1');
+        await vi.runAllTimersAsync();
+        expect(await promise).toEqual({
+            status: 'failed',
+            delivered: 160,
+            failed: 0,
+            unknown: 0,
+            unattempted: 5,
+            code: 'notification_event_budget',
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(20);
+        vi.useRealTimers();
     });
 
-    it('rejects an unowned saved source before recipient derivation', async () => {
+    it('rejects an unowned saved source before calling /events', async () => {
+        const fetchMock = vi.spyOn(globalThis, 'fetch');
         mocks.get.mockResolvedValueOnce(snapshot({ ...source, teacherId: 'teacher-2' }));
         expect(await notifyCourseAnnouncementCommitted('announcement-1'))
             .toMatchObject({ status: 'failed', unattempted: 0, code: 'source_not_current' });
-        expect(mocks.update).not.toHaveBeenCalled();
+        expect(fetchMock).not.toHaveBeenCalled();
     });
 });

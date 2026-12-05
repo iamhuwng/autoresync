@@ -2217,219 +2217,1183 @@ var init_routes = __esm({
   }
 });
 
-// ../cloudflare/homework-notification.ts
-async function deliverHomeworkNotice(input) {
-  const { kind, eventId, actorUid } = input;
-  if (!ID.test(eventId) || !ID.test(actorUid) || input.studentId !== void 0 && !ID.test(input.studentId)) return deny();
-  let homeworkId = eventId;
-  let studentId = input.studentId;
-  let occurredAt;
-  let resultId;
-  let resetResultId;
-  let resetSubmissionId;
-  let source;
-  let sourceCreatedAt;
-  let studentName;
-  let homeworkTitle;
-  let sourceNameSnapshot;
-  let proof;
-  if (kind === "homework-submitted" || kind === "thcs-homework-assigned") {
-    proof = (await input.readSource(
-      "homework_notification_proofs",
-      eventId,
-      ["eventId", "kind", "actorUid", "homeworkId", "studentId", "resultId", "occurredAt"]
-    )).data;
-    if (proof.eventId !== eventId || proof.kind !== kind || proof.actorUid !== actorUid) return deny();
-  }
-  if (kind !== "thcs-homework-assigned") {
-    const collection = kind === "homework-submitted" ? "homework_submissions" : kind === "homework-reminder" ? "homework_manual_reminder_intents" : "homework_reset_notification_intents";
-    const sourceDocument = await input.readSource(collection, eventId, [
-      "id",
-      "eventId",
-      "homeworkId",
-      "studentId",
-      "teacherId",
-      "actorUid",
-      "occurredAt",
-      "submittedAt",
-      "resultId",
-      "sourceSubmissionId",
-      "status",
-      "administrativeImport"
-    ]);
-    source = sourceDocument.data;
-    sourceCreatedAt = sourceDocument.createTime;
-    homeworkId = source.homeworkId;
-    studentId = source.studentId;
-    if (kind === "homework-submitted") {
-      if (source.id !== eventId || source.studentId !== actorUid || source.administrativeImport || !["submitted", "graded"].includes(String(source.status)) || proof?.homeworkId !== homeworkId || proof?.studentId !== studentId || proof?.resultId !== source.resultId || proof?.occurredAt !== source.submittedAt) return deny();
-      occurredAt = source.submittedAt;
-      resultId = source.resultId;
-    } else {
-      if (source.eventId !== eventId || source.actorUid !== actorUid) return deny();
-      occurredAt = source.occurredAt;
-      if (kind === "homework-reset") {
-        resetSubmissionId = source.sourceSubmissionId;
-        resetResultId = source.resultId;
-        if (typeof resetSubmissionId !== "string" || !ID.test(resetSubmissionId) || resetResultId !== void 0 && (typeof resetResultId !== "string" || !ID.test(resetResultId))) return deny();
-        const prior = await input.readSource("homework_submissions", resetSubmissionId, ["id"]);
-        if (prior.exists !== false) return deny();
-      }
+// ../cloudflare/homework-notification.ts + ../cloudflare/ordinary-rtdb-notifications.ts + ../src/services/notificationTemplates.ts
+var createNotificationOverhaul = /* @__PURE__ */ __name((__buildRoute) => {
+var __overhaul = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
     }
-  }
-  if (typeof homeworkId !== "string" || !ID.test(homeworkId) || typeof studentId !== "string" || !ID.test(studentId)) return deny();
-  const assignment = (await input.readSource(
-    "homework_assignments",
-    homeworkId,
-    ["id", "createdBy", "createdAt", "materialId", "materialType", "target", "assignmentKind", "archived"]
-  )).data;
-  const owner = assignment.createdBy;
-  if (assignment.id !== homeworkId || typeof owner !== "string" || !ID.test(owner) || assignment.assignmentKind || assignment.materialType === "book" || assignment.archived === true) return deny();
-  if (kind === "homework-submitted" ? source?.teacherId !== owner : actorUid !== owner) return deny();
-  if (kind === "thcs-homework-assigned") {
-    if (assignment.materialType !== "thcs-test" || proof?.homeworkId !== homeworkId || proof?.occurredAt !== assignment.createdAt) return deny();
-    occurredAt = assignment.createdAt;
-  }
-  if (!time(occurredAt) || Number(occurredAt) > Date.now()) return deny();
-  const db = await input.database();
-  const [ownerRole, studentRole, restoring] = await Promise.all([
-    db.read(`users/${owner}/role`),
-    db.read(`users/${studentId}/role`),
-    db.read("system_flags/restore_in_progress")
-  ]);
-  if (ownerRole !== "teacher" || studentRole !== "student" || restoring === true) return deny();
-  const target = row(assignment.target);
-  if (target?.type === "class") {
-    if (typeof target.classId !== "string" || !ID.test(target.classId)) return deny();
-    const path2 = `classes/${target.classId}`;
-    const [classOwner, status, member] = await Promise.all([
-      db.read(`${path2}/createdBy`),
-      db.read(`${path2}/status`),
-      db.read(`${path2}/students/${studentId}/status`)
-    ]);
-    if (classOwner !== owner || status !== "active" || member !== "active") return deny();
-  } else if (["students", "group"].includes(String(target?.type))) {
-    if (!Array.isArray(target?.studentIds) || !target.studentIds.includes(studentId)) return deny();
-    if (target.type === "group") {
-      if (typeof target.groupId !== "string" || !ID.test(target.groupId)) return deny();
-      const group = (await input.readSource("student_groups", target.groupId, ["id", "teacherId", "studentIds"])).data;
-      if (group.id !== target.groupId || group.teacherId !== owner || !Array.isArray(group.studentIds) || !group.studentIds.includes(studentId)) return deny();
-    }
-  } else return deny();
-  if (kind === "homework-submitted") {
-    if (typeof resultId !== "string" || !ID.test(resultId)) return deny();
-    const path2 = `test_results/${resultId}`;
-    const [savedId, student, contextType] = await Promise.all([db.read(`${path2}/resultId`), db.read(`${path2}/studentId`), db.read(`${path2}/context/type`)]);
-    const [sourceId, material, submittedAt, resolvedStudentName, resolvedHomeworkTitle, resolvedSourceNameSnapshot] = await Promise.all([
-      db.read(`${path2}/context/source/id`), db.read(`${path2}/testId`), db.read(`${path2}/submittedAt`),
-      db.read(`${path2}/studentName`), db.read(`${path2}/testTitle`), db.read(`${path2}/visibility/sourceNameSnapshot`)
-    ]);
-    studentName = resolvedStudentName;
-    homeworkTitle = resolvedHomeworkTitle;
-    sourceNameSnapshot = resolvedSourceNameSnapshot;
-    if (savedId !== resultId || student !== studentId || contextType !== "homework" || sourceId !== homeworkId || material !== assignment.materialId || !time(submittedAt) || submittedAt > Number(occurredAt)) return deny();
-    if (assignment.materialType === "thcs-test") {
-      const cutoff = input.sourceRulesCutoff;
-      const cutoffMs = typeof cutoff === "string" ? Date.parse(cutoff) : NaN;
-      const attemptCreatedMs = typeof sourceCreatedAt === "string" ? Date.parse(sourceCreatedAt) : NaN;
-      if (!Number.isFinite(cutoffMs) || !Number.isFinite(attemptCreatedMs)) throw Error("homework_unknown");
-      const leaves = [
-        "testType",
-        "testSkill",
-        "isGuest",
-        "createdAt",
-        "sessionCode",
-        "context/source/type",
-        "context/source/submissionId",
-        "context/assignment/homeworkId",
-        "teacherId",
-        "classId",
-        "courseId",
-        "moduleId",
-        "writingData",
-        "writingSubmission",
-        "context/selectedTeacherId",
-        "context/sessionCode",
-        "context/classId",
-        "context/courseId",
-        "context/source/classId",
-        "context/source/courseId"
-      ];
-      const identity = [];
-      for (let index = 0; index < leaves.length; index += 3) {
-        identity.push(...await Promise.all(leaves.slice(index, index + 3).map((leaf) => db.read(`${path2}/${leaf}`, leaf === "writingData" || leaf === "writingSubmission"))));
-      }
-      const [testType, testSkill, isGuest, createdAt, sessionCode, sourceType, attemptId, assignmentId, ...otherContexts] = identity;
-      if (typeof material !== "string" || !ID.test(material) || testType !== "THCS-THPT" || testSkill !== "Mixed" || isGuest !== false || !time(createdAt) || createdAt < submittedAt || createdAt > Number(occurredAt) || submittedAt <= cutoffMs || attemptCreatedMs <= cutoffMs || Number(occurredAt) < attemptCreatedMs - 3e5 || sessionCode !== `homework_practice_${eventId}` || sourceType !== "homework" || attemptId !== eventId || assignmentId !== homeworkId || otherContexts.some((value) => value !== null && value !== void 0) || !row(await db.read(`${path2}/thcsData`, true))) return deny();
-      const receipt = {
-        schemaVersion: 3,
-        materialType: "thcs-test",
-        contextType: "homework",
-        resultId,
-        studentId,
-        ownerTeacherId: owner,
-        homeworkId,
-        homeworkSubmissionId: eventId,
-        testId: material,
-        submittedAt,
-        createdAt,
-        homeworkSubmittedAt: occurredAt,
-        sourceRulesCutoff: cutoff
-      };
-      const authorityPath = `result_notification_authority/${resultId}`;
-      if (!await db.create(authorityPath, receipt)) {
-        const prior = row(await db.read(authorityPath));
-        if (!prior || Object.keys(prior).length !== Object.keys(receipt).length || Object.entries(receipt).some(([key, value]) => prior[key] !== value)) throw Error("homework_conflict");
-      }
-    }
-  }
-  const recipient = kind === "homework-submitted" ? owner : studentId;
-  const noticeId = `ordinary_${kind.replaceAll("-", "_")}_${eventId}_${recipient}`;
-  const normalizeNoticeText = (value) => {
-    if (typeof value !== "string") return "";
-    const normalized = value.replace(/[\u0000-\u001F\u007F\u2028\u2029"]+/gu, " ").replace(/\s+/gu, " ").trim();
-    const encoder = new TextEncoder();
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+  // <stdin>
+  var stdin_exports = {};
+  __export(stdin_exports, {
+    HOMEWORK_KINDS: () => HOMEWORK_KINDS,
+    LABEL_MAX_BYTES: () => LABEL_MAX_BYTES,
+    NOTIFICATION_MAX_BYTES: () => NOTIFICATION_MAX_BYTES,
+    ORDINARY_RTDB_KINDS: () => ORDINARY_RTDB_KINDS,
+    PERSON_NAME_MAX_BYTES: () => PERSON_NAME_MAX_BYTES,
+    RESULT_ID_PATTERN: () => RESULT_ID_PATTERN,
+    SAFE_ID_PATTERN: () => SAFE_ID_PATTERN,
+    UUID_PATTERN: () => UUID_PATTERN,
+    buildBoundedNotificationRecord: () => buildBoundedNotificationRecord,
+    buildCanonicalNotification: () => buildCanonicalNotification,
+    deliverHomeworkNotice: () => deliverHomeworkNotice,
+    deliverOrdinaryRtdbNotice: () => deliverOrdinaryRtdbNotice,
+    firstDisplayText: () => firstDisplayText,
+    firstPersonName: () => firstPersonName,
+    formatUtcDate: () => formatUtcDate,
+    getNotificationTemplateMeta: () => getNotificationTemplateMeta,
+    isCompatibleNotificationReplay: () => isCompatibleNotificationReplay,
+    renderNotificationMessage: () => renderNotificationMessage,
+    sanitizeDisplayText: () => sanitizeDisplayText,
+    sanitizePersonName: () => sanitizePersonName,
+    truncateUtf8: () => truncateUtf8,
+    utf8ByteLength: () => utf8ByteLength,
+    validateOrdinaryRtdbEventPayload: () => validateOrdinaryRtdbEventPayload
+  });
+
+  // src/services/notificationTemplates.ts
+  var encoder = new TextEncoder();
+  var NOTIFICATION_MAX_BYTES = 1024;
+  var PERSON_NAME_MAX_BYTES = 80;
+  var LABEL_MAX_BYTES = 120;
+  var SAFE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/u;
+  var RESULT_ID_PATTERN = /^[A-Za-z0-9_%!~*'()-]{1,280}$/u;
+  var UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+  var UNSAFE_DISPLAY_CHARS = /[\u0000-\u001F\u007F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\u2028\u2029"]+/gu;
+  var UTC_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var utf8ByteLength = (value) => encoder.encode(value).byteLength;
+  function truncateUtf8(value, maxBytes) {
+    if (maxBytes <= 0 || !value) return "";
     let bytes = 0;
-    let bounded = "";
-    for (const character of normalized) {
-      const characterBytes = encoder.encode(character).byteLength;
-      if (bytes + characterBytes > 160) break;
-      bounded += character;
-      bytes += characterBytes;
+    let out = "";
+    for (const ch of value) {
+      const chBytes = encoder.encode(ch).byteLength;
+      if (bytes + chBytes > maxBytes) break;
+      out += ch;
+      bytes += chBytes;
     }
-    return bounded;
+    return out.trim();
+  }
+  function sanitizeDisplayText(value, maxBytes = LABEL_MAX_BYTES) {
+    if (typeof value !== "string" || maxBytes <= 0) return "";
+    const cleaned = value.replace(UNSAFE_DISPLAY_CHARS, " ").replace(/\s+/gu, " ").trim();
+    return truncateUtf8(cleaned, maxBytes);
+  }
+  function sanitizePersonName(value, maxBytes = PERSON_NAME_MAX_BYTES) {
+    const cleaned = sanitizeDisplayText(value, maxBytes);
+    if (!cleaned || cleaned.includes("@")) return "";
+    return cleaned;
+  }
+  function firstDisplayText(values, maxBytes = LABEL_MAX_BYTES) {
+    for (const value of values) {
+      const cleaned = sanitizeDisplayText(value, maxBytes);
+      if (cleaned) return cleaned;
+    }
+    return "";
+  }
+  function firstPersonName(values, maxBytes = PERSON_NAME_MAX_BYTES) {
+    for (const value of values) {
+      const cleaned = sanitizePersonName(value, maxBytes);
+      if (cleaned) return cleaned;
+    }
+    return "";
+  }
+  function formatUtcDate(timestampMs) {
+    if (typeof timestampMs !== "number" || !Number.isSafeInteger(timestampMs) || timestampMs <= 0) return "";
+    const date = new Date(timestampMs);
+    if (Number.isNaN(date.getTime())) return "";
+    return `${UTC_MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}, ${date.getUTCFullYear()}`;
+  }
+  function buildBoundedNotificationRecord(input) {
+    const tiers = [
+      { nameMaxBytes: PERSON_NAME_MAX_BYTES, labelMaxBytes: LABEL_MAX_BYTES },
+      { nameMaxBytes: 60, labelMaxBytes: 80 },
+      { nameMaxBytes: 40, labelMaxBytes: 48 },
+      { nameMaxBytes: 24, labelMaxBytes: 24 },
+      { nameMaxBytes: 0, labelMaxBytes: 0 }
+    ];
+    for (const limits of tiers) {
+      const record = {
+        id: input.id,
+        type: input.type,
+        title: input.title,
+        message: input.renderMessage(limits),
+        link: input.link,
+        createdAt: input.createdAt,
+        read: false
+      };
+      if (utf8ByteLength(JSON.stringify(record)) <= NOTIFICATION_MAX_BYTES) {
+        return record;
+      }
+    }
+    return null;
+  }
+  function getNotificationTemplateMeta(input) {
+    switch (input.kind) {
+      case "homework-submitted":
+        return { type: "info", title: "Homework submitted" };
+      case "homework-reset":
+        return { type: "info", title: "Homework reset" };
+      case "homework-reminder":
+        return { type: "homework_reminder", title: "Homework reminder" };
+      case "thcs-homework-assigned":
+        return { type: "info", title: "New THCS homework" };
+      case "writing-submitted-teacher":
+        return { type: "info", title: "New writing submission" };
+      case "writing-submitted-student":
+        return { type: "success", title: "Writing submitted" };
+      case "class-join-pending-teacher":
+        return { type: "info", title: "New class request" };
+      case "class-join-pending-student":
+        return { type: "info", title: "Class request pending" };
+      case "class-direct-add":
+        return { type: "info", title: "Added to class" };
+      case "class-approved":
+        return { type: "info", title: "Class request approved" };
+      case "class-rejected":
+        return { type: "info", title: "Class request declined" };
+      case "assignment-approved-teacher":
+        return { type: "info", title: "Student Request Approved" };
+      case "assignment-approved-student":
+        return { type: "info", title: "New Teacher Assigned" };
+      case "course-type-decided":
+        return {
+          type: "info",
+          title: input.decision === "approved" ? "Course Type Approved" : "Course Type Rejected"
+        };
+      case "course-request-decided":
+        return {
+          type: "info",
+          title: input.decision === "approved" ? "Course Request Approved" : "Course Request Declined"
+        };
+      case "course-announcement-posted":
+        return { type: "info", title: "New course announcement" };
+      case "result-completed":
+        return { type: "success", title: "Test Complete" };
+      case "result-reviewed":
+        return { type: "success", title: "Test Reviewed" };
+      case "feedback-saved":
+        return { type: "info", title: "New Teacher Feedback" };
+    }
+  }
+  function renderNotificationMessage(input, limits = {}) {
+    const nameMax = limits.nameMaxBytes ?? PERSON_NAME_MAX_BYTES;
+    const labelMax = limits.labelMaxBytes ?? LABEL_MAX_BYTES;
+    switch (input.kind) {
+      case "homework-submitted": {
+        const student = firstPersonName([input.studentName], nameMax) || "A student";
+        const title = firstDisplayText([input.homeworkTitle, input.sourceNameSnapshot], labelMax) || "Homework";
+        return `${student} submitted "${title}".`;
+      }
+      case "homework-reset": {
+        const title = firstDisplayText([input.homeworkTitle, input.materialTitle], labelMax) || "Homework";
+        return `Your teacher removed a homework attempt for "${title}". Open Homework to check your current status.`;
+      }
+      case "homework-reminder": {
+        const title = firstDisplayText([input.homeworkTitle, input.materialTitle], labelMax) || "Homework";
+        return `Your teacher reminded you to complete "${title}".`;
+      }
+      case "thcs-homework-assigned": {
+        const title = firstDisplayText([input.homeworkTitle, input.materialTitle], labelMax) || "THCS homework";
+        const due = labelMax > 0 ? formatUtcDate(input.dueDate) : "";
+        return due ? `Your teacher assigned "${title}" (due ${due}).` : `Your teacher assigned "${title}".`;
+      }
+      case "writing-submitted-teacher": {
+        const student = firstPersonName([input.studentName, input.fallbackStudentName], nameMax) || "A student";
+        const task = firstDisplayText([input.taskTitle, input.fallbackTaskTitle], labelMax) || "Writing task";
+        return `${student} submitted writing for "${task}".`;
+      }
+      case "writing-submitted-student": {
+        const task = firstDisplayText([input.taskTitle, input.fallbackTaskTitle], labelMax) || "Writing task";
+        return `Your writing submission for "${task}" has been received for review.`;
+      }
+      case "class-join-pending-teacher": {
+        const student = firstPersonName([input.studentName, input.fallbackStudentName], nameMax) || "A student";
+        const cls = firstDisplayText([input.className, input.classCode], labelMax);
+        return cls ? `${student} requested to join "${cls}".` : `${student} requested to join a class.`;
+      }
+      case "class-join-pending-student": {
+        const cls = firstDisplayText([input.className, input.classCode], labelMax);
+        return cls ? `Your request to join "${cls}" is awaiting approval.` : "Your request to join this class is awaiting approval.";
+      }
+      case "class-direct-add": {
+        const cls = firstDisplayText([input.className, input.classCode], labelMax);
+        return cls ? `You were added to "${cls}".` : "You were added to a class.";
+      }
+      case "class-approved": {
+        const cls = firstDisplayText([input.className, input.classCode], labelMax);
+        return cls ? `Your request to join "${cls}" was approved.` : "Your request to join this class was approved.";
+      }
+      case "class-rejected": {
+        const cls = firstDisplayText([input.className, input.classCode], labelMax);
+        return cls ? `Your request to join "${cls}" was declined.` : "Your request to join this class was declined.";
+      }
+      case "assignment-approved-teacher": {
+        const student = firstPersonName([input.studentName, input.fallbackStudentName], nameMax);
+        return student ? `Your request for ${student} was approved.` : "Your request for a student was approved.";
+      }
+      case "assignment-approved-student": {
+        const teacher = firstPersonName([input.teacherName, input.fallbackTeacherName], nameMax);
+        return teacher ? `${teacher} has been assigned as your teacher.` : "A new teacher has been assigned to you.";
+      }
+      case "course-type-decided": {
+        const typeName = firstDisplayText([input.typeName], labelMax);
+        const verdict = input.decision === "approved" ? "approved" : "rejected";
+        return typeName ? `Your course type request for "${typeName}" was ${verdict}.` : `Your request for a course type was ${verdict}.`;
+      }
+      case "course-request-decided": {
+        const course = firstDisplayText([input.courseName, input.fallbackCourseName], labelMax);
+        const verb = input.requestType === "join" ? "join" : "leave";
+        const verdict = input.decision === "approved" ? "approved" : "declined";
+        return course ? `Your request to ${verb} "${course}" was ${verdict}.` : `Your request to ${verb} this course was ${verdict}.`;
+      }
+      case "course-announcement-posted": {
+        const teacher = firstPersonName([input.teacherName, input.fallbackTeacherName], nameMax) || "Your teacher";
+        const announcement = firstDisplayText([input.announcementTitle], labelMax);
+        const course = firstDisplayText([input.courseName], labelMax);
+        const announcementPart = announcement ? `"${announcement}"` : "an announcement";
+        const coursePart = course ? `"${course}"` : "your course";
+        return `${teacher} posted ${announcementPart} in ${coursePart}.`;
+      }
+      case "result-completed": {
+        const title = firstDisplayText([input.testTitle, input.sourceNameSnapshot], labelMax);
+        return title ? `You completed "${title}". View your result.` : "You completed this test. View your result.";
+      }
+      case "result-reviewed": {
+        const title = firstDisplayText([input.testTitle, input.sourceNameSnapshot], labelMax);
+        return title ? `Your teacher reviewed your result for "${title}". View your score.` : "Your teacher reviewed your test result. View your score.";
+      }
+      case "feedback-saved": {
+        const teacher = firstPersonName([input.teacherName], nameMax) || "Your teacher";
+        const title = firstDisplayText([input.testTitle, input.sourceNameSnapshot], labelMax);
+        return title ? `${teacher} left feedback on "${title}".` : `${teacher} left feedback on your result.`;
+      }
+    }
+  }
+  function buildCanonicalNotification(input) {
+    const meta = getNotificationTemplateMeta(input.template);
+    return buildBoundedNotificationRecord({
+      id: input.id,
+      type: meta.type,
+      title: meta.title,
+      link: input.link,
+      createdAt: input.createdAt,
+      renderMessage: (limits) => renderNotificationMessage(input.template, limits)
+    });
+  }
+  var CANONICAL_KEYS = /* @__PURE__ */ new Set(["id", "type", "title", "message", "link", "createdAt", "read"]);
+  var MESSAGE_PATTERNS = {
+    "homework-submitted": /^.+ submitted ".+"\.$/u,
+    "homework-reset": /^Your teacher removed a homework attempt(?: for ".+")?\. Open Homework to check your current status\.$/u,
+    "homework-reminder": /^Your teacher reminded you to complete (?:"[^"]+"|your homework)\.$/u,
+    "thcs-homework-assigned": /^Your teacher assigned (?:"[^"]+"(?: \(due [A-Z][a-z]{2} \d{1,2}, \d{4}\))?|new THCS homework)\.$/u,
+    "writing-submitted-teacher": /^.+ submitted writing for (?:".+"|review)\.$/u,
+    "writing-submitted-student": /^Your writing submission(?: for ".+")? has been received for review\.$/u,
+    "class-join-pending-teacher": /^.+ requested to join (?:".+"|a class|your class)\.$/u,
+    "class-join-pending-student": /^Your (?:request to join (?:".+"|this class)|class request) is awaiting approval\.$/u,
+    "class-direct-add": /^You were added to (?:".+"|a class)\.$/u,
+    "class-approved": /^Your (?:request to join (?:".+"|this class)|class request) was approved\.$/u,
+    "class-rejected": /^Your (?:request to join (?:".+"|this class)|class request) was declined\.$/u,
+    "assignment-approved-teacher": /^Your (?:request for .+|student request) was approved\.$/u,
+    "assignment-approved-student": /^(?:.+ has been assigned as your teacher|A (?:new )?teacher has been assigned to you)\.$/u,
+    "course-type-decided": /^Your (?:course type request(?: for ".+")?|request for a course type) was (?:approved|rejected)\.$/u,
+    "course-request-decided": /^Your request to (?:join|leave) (?:".+"|this course|the course) was (?:approved|declined)\.$/u,
+    "course-announcement-posted": /^.+ posted (?:".+"|an announcement) in (?:".+"|your course)\.$/u,
+    "result-completed": /^You completed (?:".+"|this test|a test)\. View your result\.$/u,
+    "result-reviewed": /^Your teacher reviewed your (?:result(?: for ".+")?|test result)\. View your score\.$/u,
+    "feedback-saved": /^.+ left feedback on (?:".+"|your result)\.$/u
   };
-  const submittedMessage = `${normalizeNoticeText(studentName) || "A student"} submitted \"${normalizeNoticeText(homeworkTitle) || normalizeNoticeText(sourceNameSnapshot) || "Homework"}\".`;
-  const notice = {
-    id: noticeId,
-    type: kind === "homework-reminder" ? "homework_reminder" : "info",
-    title: kind === "homework-submitted" ? "Homework submitted" : kind === "homework-reset" ? "Homework reset" : kind === "homework-reminder" ? "Homework reminder" : "New THCS homework",
-    message: kind === "homework-submitted" ? submittedMessage : kind === "homework-reset" ? "Your teacher removed a homework attempt. Open Homework to check your current status." : kind === "homework-reminder" ? "Your teacher reminded you to complete your homework." : "Your teacher assigned new THCS homework.",
-    link: buildRoute(kind === "homework-submitted" ? "TEACHER_HOMEWORK_DETAIL" : "STUDENT_HOMEWORK_DETAIL", { homeworkId }),
-    createdAt: occurredAt,
-    read: false
+  function isCompatibleNotificationReplay(saved, expected, templateKind) {
+    if (!saved) return false;
+    if (saved.id !== expected.id || saved.type !== expected.type || saved.title !== expected.title || saved.link !== expected.link || saved.createdAt !== expected.createdAt || typeof saved.message !== "string" || saved.message.length === 0 || utf8ByteLength(saved.message) > NOTIFICATION_MAX_BYTES) {
+      return false;
+    }
+    const keys = Object.keys(saved);
+    const hasOnlyCanonicalKeys = keys.every((key) => CANONICAL_KEYS.has(key));
+    if (hasOnlyCanonicalKeys) {
+      if (typeof saved.read !== "boolean") return false;
+      if (saved.message === expected.message) return true;
+      return MESSAGE_PATTERNS[templateKind].test(saved.message);
+    }
+    const allowedLegacyKeys = keys.every((key) => CANONICAL_KEYS.has(key) || key === "metadata");
+    if (!allowedLegacyKeys) return false;
+    if (saved.read !== void 0 && typeof saved.read !== "boolean") return false;
+    const metadata = saved.metadata;
+    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return false;
+    return MESSAGE_PATTERNS[templateKind].test(saved.message);
+  }
+
+  // routes-shim:routes-shim
+  var buildRoute = (...args) => __buildRoute(...args);
+
+  // cloudflare/homework-notification.ts
+  var row = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  var deny = () => {
+    throw Error("homework_denied");
   };
-  if (new TextEncoder().encode(JSON.stringify(notice)).byteLength > 1024) return deny();
-  const path = `notifications/${recipient}/${noticeId}`;
-  if (await db.create(path, notice)) return "created";
-  const saved = row(await db.read(path));
-  if (!saved) throw Error("homework_unknown");
-  if (Object.keys(saved).some((key) => !Object.hasOwn(notice, key)) || Object.entries(notice).some(([key, value]) => key !== "read" && saved[key] !== value)) throw Error("homework_conflict");
-  return "replayed";
-}
-var ID, row, deny, time, HOMEWORK_KINDS;
+  var time = (value) => Number.isSafeInteger(value) && Number(value) > 0;
+  var HOMEWORK_KINDS = ["homework-submitted", "thcs-homework-assigned", "homework-reminder", "homework-reset"];
+  async function deliverHomeworkNotice(input) {
+    const { kind, eventId, actorUid } = input;
+    if (!SAFE_ID_PATTERN.test(eventId) || !SAFE_ID_PATTERN.test(actorUid) || input.studentId !== void 0 && !SAFE_ID_PATTERN.test(input.studentId)) return deny();
+    let homeworkId = eventId;
+    let studentId = input.studentId;
+    let occurredAt;
+    let resultId;
+    let resetResultId;
+    let resetSubmissionId;
+    let source;
+    let sourceCreatedAt;
+    let studentName;
+    let homeworkTitle;
+    let sourceNameSnapshot;
+    let proof;
+    if (kind === "homework-submitted" || kind === "thcs-homework-assigned") {
+      proof = (await input.readSource(
+        "homework_notification_proofs",
+        eventId,
+        ["eventId", "kind", "actorUid", "homeworkId", "studentId", "resultId", "occurredAt"]
+      )).data;
+      if (proof.eventId !== eventId || proof.kind !== kind || proof.actorUid !== actorUid) return deny();
+    }
+    if (kind !== "thcs-homework-assigned") {
+      const collection = kind === "homework-submitted" ? "homework_submissions" : kind === "homework-reminder" ? "homework_manual_reminder_intents" : "homework_reset_notification_intents";
+      const sourceDocument = await input.readSource(collection, eventId, [
+        "id",
+        "eventId",
+        "homeworkId",
+        "studentId",
+        "teacherId",
+        "actorUid",
+        "occurredAt",
+        "submittedAt",
+        "resultId",
+        "sourceSubmissionId",
+        "status",
+        "administrativeImport"
+      ]);
+      source = sourceDocument.data;
+      sourceCreatedAt = sourceDocument.createTime;
+      homeworkId = source.homeworkId;
+      studentId = source.studentId;
+      if (kind === "homework-submitted") {
+        if (source.id !== eventId || source.studentId !== actorUid || source.administrativeImport || !["submitted", "graded"].includes(String(source.status)) || proof?.homeworkId !== homeworkId || proof?.studentId !== studentId || proof?.resultId !== source.resultId || proof?.occurredAt !== source.submittedAt) return deny();
+        occurredAt = source.submittedAt;
+        resultId = source.resultId;
+      } else {
+        if (source.eventId !== eventId || source.actorUid !== actorUid) return deny();
+        occurredAt = source.occurredAt;
+        if (kind === "homework-reset") {
+          resetSubmissionId = source.sourceSubmissionId;
+          resetResultId = source.resultId;
+          if (typeof resetSubmissionId !== "string" || !SAFE_ID_PATTERN.test(resetSubmissionId) || resetResultId !== void 0 && (typeof resetResultId !== "string" || !SAFE_ID_PATTERN.test(resetResultId))) return deny();
+          const prior = await input.readSource("homework_submissions", resetSubmissionId, ["id"]);
+          if (prior.exists !== false) return deny();
+        }
+      }
+    }
+    if (typeof homeworkId !== "string" || !SAFE_ID_PATTERN.test(homeworkId) || typeof studentId !== "string" || !SAFE_ID_PATTERN.test(studentId)) return deny();
+    const assignment = (await input.readSource(
+      "homework_assignments",
+      homeworkId,
+      ["id", "createdBy", "createdAt", "materialId", "materialType", "target", "assignmentKind", "archived", "title", "materialTitle", "scheduling"]
+    )).data;
+    const owner = assignment.createdBy;
+    if (assignment.id !== homeworkId || typeof owner !== "string" || !SAFE_ID_PATTERN.test(owner) || assignment.assignmentKind || assignment.materialType === "book" || assignment.archived === true) return deny();
+    if (kind === "homework-submitted" ? source?.teacherId !== owner : actorUid !== owner) return deny();
+    if (kind === "thcs-homework-assigned") {
+      if (assignment.materialType !== "thcs-test" || proof?.homeworkId !== homeworkId || proof?.occurredAt !== assignment.createdAt) return deny();
+      occurredAt = assignment.createdAt;
+    }
+    if (!time(occurredAt) || Number(occurredAt) > Date.now()) return deny();
+    const db = await input.database();
+    const [ownerRole, studentRole, restoring] = await Promise.all([
+      db.read(`users/${owner}/role`),
+      db.read(`users/${studentId}/role`),
+      db.read("system_flags/restore_in_progress")
+    ]);
+    if (ownerRole !== "teacher" || studentRole !== "student" || restoring === true) return deny();
+    const target = row(assignment.target);
+    if (target?.type === "class") {
+      if (typeof target.classId !== "string" || !SAFE_ID_PATTERN.test(target.classId)) return deny();
+      const path2 = `classes/${target.classId}`;
+      const [classOwner, status, member] = await Promise.all([
+        db.read(`${path2}/createdBy`),
+        db.read(`${path2}/status`),
+        db.read(`${path2}/students/${studentId}/status`)
+      ]);
+      if (classOwner !== owner || status !== "active" || member !== "active") return deny();
+    } else if (["students", "group"].includes(String(target?.type))) {
+      if (!Array.isArray(target?.studentIds) || !target.studentIds.includes(studentId)) return deny();
+      if (target.type === "group") {
+        if (typeof target.groupId !== "string" || !SAFE_ID_PATTERN.test(target.groupId)) return deny();
+        const group = (await input.readSource("student_groups", target.groupId, ["id", "teacherId", "studentIds"])).data;
+        if (group.id !== target.groupId || group.teacherId !== owner || !Array.isArray(group.studentIds) || !group.studentIds.includes(studentId)) return deny();
+      }
+    } else return deny();
+    if (kind === "homework-submitted") {
+      if (typeof resultId !== "string" || !SAFE_ID_PATTERN.test(resultId)) return deny();
+      const path2 = `test_results/${resultId}`;
+      const [savedId, student, contextType] = await Promise.all([db.read(`${path2}/resultId`), db.read(`${path2}/studentId`), db.read(`${path2}/context/type`)]);
+      const [sourceId, material, submittedAt, resolvedStudentName, resolvedHomeworkTitle, resolvedSourceNameSnapshot] = await Promise.all([
+        db.read(`${path2}/context/source/id`),
+        db.read(`${path2}/testId`),
+        db.read(`${path2}/submittedAt`),
+        db.read(`${path2}/studentName`),
+        db.read(`${path2}/testTitle`),
+        db.read(`${path2}/visibility/sourceNameSnapshot`)
+      ]);
+      studentName = resolvedStudentName;
+      homeworkTitle = resolvedHomeworkTitle;
+      sourceNameSnapshot = resolvedSourceNameSnapshot;
+      if (savedId !== resultId || student !== studentId || contextType !== "homework" || sourceId !== homeworkId || material !== assignment.materialId || !time(submittedAt) || submittedAt > Number(occurredAt)) return deny();
+      if (assignment.materialType === "thcs-test") {
+        const cutoff = input.sourceRulesCutoff;
+        const cutoffMs = typeof cutoff === "string" ? Date.parse(cutoff) : NaN;
+        const attemptCreatedMs = typeof sourceCreatedAt === "string" ? Date.parse(sourceCreatedAt) : NaN;
+        if (!Number.isFinite(cutoffMs) || !Number.isFinite(attemptCreatedMs)) throw Error("homework_unknown");
+        const leaves = [
+          "testType",
+          "testSkill",
+          "isGuest",
+          "createdAt",
+          "sessionCode",
+          "context/source/type",
+          "context/source/submissionId",
+          "context/assignment/homeworkId",
+          "teacherId",
+          "classId",
+          "courseId",
+          "moduleId",
+          "writingData",
+          "writingSubmission",
+          "context/selectedTeacherId",
+          "context/sessionCode",
+          "context/classId",
+          "context/courseId",
+          "context/source/classId",
+          "context/source/courseId"
+        ];
+        const identity = [];
+        for (let index = 0; index < leaves.length; index += 3) {
+          identity.push(...await Promise.all(leaves.slice(index, index + 3).map((leaf) => db.read(`${path2}/${leaf}`, leaf === "writingData" || leaf === "writingSubmission"))));
+        }
+        const [testType, testSkill, isGuest, createdAt, sessionCode, sourceType, attemptId, assignmentId, ...otherContexts] = identity;
+        if (typeof material !== "string" || !SAFE_ID_PATTERN.test(material) || testType !== "THCS-THPT" || testSkill !== "Mixed" || isGuest !== false || !time(createdAt) || createdAt < submittedAt || createdAt > Number(occurredAt) || submittedAt <= cutoffMs || attemptCreatedMs <= cutoffMs || Number(occurredAt) < attemptCreatedMs - 3e5 || sessionCode !== `homework_practice_${eventId}` || sourceType !== "homework" || attemptId !== eventId || assignmentId !== homeworkId || otherContexts.some((value) => value !== null && value !== void 0) || !row(await db.read(`${path2}/thcsData`, true))) return deny();
+        const receipt = {
+          schemaVersion: 3,
+          materialType: "thcs-test",
+          contextType: "homework",
+          resultId,
+          studentId,
+          ownerTeacherId: owner,
+          homeworkId,
+          homeworkSubmissionId: eventId,
+          testId: material,
+          submittedAt,
+          createdAt,
+          homeworkSubmittedAt: occurredAt,
+          sourceRulesCutoff: cutoff
+        };
+        const authorityPath = `result_notification_authority/${resultId}`;
+        if (!await db.create(authorityPath, receipt)) {
+          const prior = row(await db.read(authorityPath));
+          if (!prior || Object.keys(prior).length !== Object.keys(receipt).length || Object.entries(receipt).some(([key, value]) => prior[key] !== value)) throw Error("homework_conflict");
+        }
+      }
+    }
+    const recipient = kind === "homework-submitted" ? owner : studentId;
+    const noticeId = `ordinary_${kind.replaceAll("-", "_")}_${eventId}_${recipient}`;
+    const scheduling = row(assignment.scheduling);
+    const template = kind === "homework-submitted" ? { kind: "homework-submitted", studentName, homeworkTitle: homeworkTitle ?? assignment.title, sourceNameSnapshot: sourceNameSnapshot ?? assignment.materialTitle } : kind === "homework-reset" ? { kind: "homework-reset", homeworkTitle: assignment.title, materialTitle: assignment.materialTitle } : kind === "homework-reminder" ? { kind: "homework-reminder", homeworkTitle: assignment.title, materialTitle: assignment.materialTitle } : { kind: "thcs-homework-assigned", homeworkTitle: assignment.title, materialTitle: assignment.materialTitle, dueDate: scheduling?.dueDate };
+    const notice = buildCanonicalNotification({
+      id: noticeId,
+      link: buildRoute(kind === "homework-submitted" ? "TEACHER_HOMEWORK_DETAIL" : "STUDENT_HOMEWORK_DETAIL", { homeworkId }),
+      createdAt: Number(occurredAt),
+      template
+    });
+    if (!notice) return deny();
+    const path = `notifications/${recipient}/${noticeId}`;
+    if (await db.create(path, notice)) return "created";
+    const saved = row(await db.read(path));
+    if (!saved) throw Error("homework_unknown");
+    if (!isCompatibleNotificationReplay(saved, notice, kind)) throw Error("homework_conflict");
+    return "replayed";
+  }
+
+  // cloudflare/ordinary-rtdb-notifications.ts
+  var CLASS_ID = /^[A-Za-z0-9_-]{1,64}$/u;
+  var MAX_ANNOUNCEMENT_PAGE_SIZE = 8;
+  var row2 = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  var positiveInt = (value) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+  var nonNegativeInt = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  var ORDINARY_RTDB_KINDS = [
+    "class-membership",
+    "assignment-approved",
+    "course-type-decided",
+    "course-request-decided",
+    "course-announcement-posted",
+    "result-completed",
+    "result-reviewed",
+    "feedback-saved"
+  ];
+  function validateOrdinaryRtdbEventPayload(input) {
+    if (!input || typeof input.kind !== "string" || !ORDINARY_RTDB_KINDS.includes(input.kind)) {
+      return false;
+    }
+    const keys = Object.keys(input).sort().join(",");
+    if (input.kind === "class-membership") {
+      return keys === "action,classId,kind,occurredAt,studentId" && ["join-pending", "direct-add", "approve", "reject"].includes(String(input.action)) && typeof input.classId === "string" && CLASS_ID.test(input.classId) && typeof input.studentId === "string" && SAFE_ID_PATTERN.test(input.studentId) && positiveInt(input.occurredAt);
+    }
+    if (input.kind === "assignment-approved") {
+      return keys === "kind,occurredAt,requestId" && typeof input.requestId === "string" && SAFE_ID_PATTERN.test(input.requestId) && positiveInt(input.occurredAt);
+    }
+    if (input.kind === "course-type-decided") {
+      return keys === "decision,kind,occurredAt,requestId" && ["approved", "rejected"].includes(String(input.decision)) && typeof input.requestId === "string" && SAFE_ID_PATTERN.test(input.requestId) && positiveInt(input.occurredAt);
+    }
+    if (input.kind === "course-request-decided") {
+      return keys === "decision,kind,occurredAt,requestId" && ["approved", "denied"].includes(String(input.decision)) && typeof input.requestId === "string" && SAFE_ID_PATTERN.test(input.requestId) && positiveInt(input.occurredAt);
+    }
+    if (input.kind === "course-announcement-posted") {
+      if (keys !== "enrollmentIds,eventId,kind" || typeof input.eventId !== "string" || !SAFE_ID_PATTERN.test(input.eventId)) {
+        return false;
+      }
+      if (!Array.isArray(input.enrollmentIds) || input.enrollmentIds.length === 0 || input.enrollmentIds.length > MAX_ANNOUNCEMENT_PAGE_SIZE) {
+        return false;
+      }
+      const seen = /* @__PURE__ */ new Set();
+      for (const item of input.enrollmentIds) {
+        if (typeof item !== "string" || !SAFE_ID_PATTERN.test(item) || seen.has(item)) return false;
+        seen.add(item);
+      }
+      return true;
+    }
+    if (input.kind === "result-completed") {
+      return keys === "kind,resultId" && typeof input.resultId === "string" && RESULT_ID_PATTERN.test(input.resultId);
+    }
+    if (input.kind === "result-reviewed" || input.kind === "feedback-saved") {
+      return keys === "eventId,kind,resultId" && typeof input.resultId === "string" && RESULT_ID_PATTERN.test(input.resultId) && typeof input.eventId === "string" && UUID_PATTERN.test(input.eventId);
+    }
+    return false;
+  }
+  async function writeOrReplay(db, recipientId, notice, templateKind) {
+    const path = `notifications/${encodeURIComponent(recipientId)}/${encodeURIComponent(notice.id)}`;
+    try {
+      if (await db.create(path, notice)) return "created";
+      const saved = row2(await db.read(path));
+      if (!saved) return "unknown";
+      return isCompatibleNotificationReplay(saved, notice, templateKind) ? "replayed" : "conflict";
+    } catch {
+      return "unknown";
+    }
+  }
+  function summarizeSingle(outcome) {
+    if (outcome === "created" || outcome === "replayed") return { httpStatus: 200, status: outcome };
+    if (outcome === "conflict") return { httpStatus: 409, status: "conflict" };
+    return { httpStatus: 503, status: "delivery_unknown" };
+  }
+  function summarizePaired(outcomes) {
+    if (outcomes.every((item) => item.status === "created")) {
+      return { httpStatus: 200, status: "created", outcomes };
+    }
+    if (outcomes.every((item) => item.status === "created" || item.status === "replayed")) {
+      return { httpStatus: 200, status: "replayed", outcomes };
+    }
+    if (outcomes.some((item) => item.status === "unknown")) {
+      return { httpStatus: 503, status: "partial", outcomes };
+    }
+    if (outcomes.some((item) => item.status === "conflict")) {
+      return { httpStatus: 409, status: "conflict", outcomes };
+    }
+    return { httpStatus: 503, status: "delivery_unknown", outcomes };
+  }
+  function summarizeAnnouncementBatch(outcomes) {
+    if (outcomes.some((item) => item.status === "unknown")) {
+      return { httpStatus: 503, status: "partial", outcomes };
+    }
+    if (outcomes.some((item) => item.status === "conflict")) {
+      return { httpStatus: 409, status: "conflict", outcomes };
+    }
+    const active = outcomes.filter((item) => item.status !== "ineligible");
+    if (active.length === 0) {
+      return { httpStatus: 200, status: "replayed", outcomes };
+    }
+    if (active.every((item) => item.status === "created")) {
+      return { httpStatus: 200, status: "created", outcomes };
+    }
+    return { httpStatus: 200, status: "replayed", outcomes };
+  }
+  var denied = (status = "ordinary_denied") => ({ httpStatus: 403, status });
+  async function verifyTeacherResultAuthority(db, resultId, actorUid, base) {
+    const { studentId, testId, submittedAt, visibility, context } = base;
+    const encodedResultId = encodeURIComponent(resultId);
+    const resultBase = `test_results/${encodedResultId}`;
+    if (visibility?.ownershipResolved === true && visibility.visibilityOwnerTeacherId === actorUid && (visibility.sourceType === "session" || visibility.sourceType === "class")) {
+      if (visibility.sourceType === "session") {
+        const sessionCode2 = await db.read(`${resultBase}/sessionCode`);
+        if (typeof sessionCode2 !== "string" || !SAFE_ID_PATTERN.test(sessionCode2) || typeof testId !== "string" || !SAFE_ID_PATTERN.test(testId) || visibility.contextType !== "class_session" || visibility.sourceId !== sessionCode2 || visibility.sessionCode !== sessionCode2) {
+          return false;
+        }
+        const sessionBase = `game_sessions/${encodeURIComponent(sessionCode2)}`;
+        const [
+          createdByUserId,
+          createdBy,
+          linkedClassId,
+          sessionClassId,
+          sessionCourseId,
+          sessionTestId,
+          lastTestId,
+          playerRow,
+          studentRow
+        ] = await Promise.all([
+          db.read(`${sessionBase}/createdByUserId`),
+          db.read(`${sessionBase}/createdBy`),
+          db.read(`${sessionBase}/linkedClassId`),
+          db.read(`${sessionBase}/classId`),
+          db.read(`${sessionBase}/courseId`),
+          db.read(`${sessionBase}/testId`),
+          db.read(`${sessionBase}/lastTestId`),
+          db.read(`${sessionBase}/players/${encodeURIComponent(studentId)}`, true),
+          db.read(`${sessionBase}/students/${encodeURIComponent(studentId)}`, true)
+        ]);
+        const sourceOwner = typeof createdByUserId === "string" ? createdByUserId : createdBy;
+        const expectedClassId = linkedClassId ?? sessionClassId ?? null;
+        return sourceOwner === actorUid && (sessionTestId === testId || lastTestId === testId) && (visibility.classId ?? null) === expectedClassId && (visibility.courseId ?? null) === (sessionCourseId ?? null) && Boolean(playerRow || studentRow);
+      }
+      const classId = visibility.classId;
+      if (typeof classId !== "string" || !CLASS_ID.test(classId) || visibility.sourceId !== classId) {
+        return false;
+      }
+      const isSharedSolo = visibility.contextType === "solo_practice";
+      if (visibility.contextType !== "course_material" && !(isSharedSolo && context?.selectedTeacherId === actorUid && context?.classId === classId)) {
+        return false;
+      }
+      const classBase = `classes/${encodeURIComponent(classId)}`;
+      const [classOwner, classStatus, classCourseId, memberStatus] = await Promise.all([
+        db.read(`${classBase}/createdBy`),
+        db.read(`${classBase}/status`),
+        db.read(`${classBase}/courseId`),
+        db.read(`${classBase}/students/${encodeURIComponent(studentId)}/status`)
+      ]);
+      return classOwner === actorUid && classStatus === "active" && memberStatus === "active" && (visibility.courseId ?? null) === (classCourseId ?? null);
+    }
+    const [
+      authorityRaw,
+      createdAt,
+      testType,
+      testSkill,
+      isGuest,
+      writingSubId,
+      sessionCode,
+      topClassId,
+      topCourseId,
+      topModuleId,
+      topTeacherId
+    ] = await Promise.all([
+      db.read(`result_notification_authority/${encodedResultId}`),
+      db.read(`${resultBase}/createdAt`),
+      db.read(`${resultBase}/testType`),
+      db.read(`${resultBase}/testSkill`),
+      db.read(`${resultBase}/isGuest`),
+      db.read(`${resultBase}/writingData/submissionId`),
+      db.read(`${resultBase}/sessionCode`),
+      db.read(`${resultBase}/classId`),
+      db.read(`${resultBase}/courseId`),
+      db.read(`${resultBase}/moduleId`),
+      db.read(`${resultBase}/teacherId`)
+    ]);
+    const authority = row2(authorityRaw);
+    const source = row2(context?.source);
+    const assignment = row2(context?.assignment);
+    if (!authority || authority.schemaVersion !== 2 || authority.contextType !== "homework" || authority.resultId !== resultId || authority.studentId !== studentId || authority.ownerTeacherId !== actorUid || authority.testId !== testId || authority.submittedAt !== submittedAt || authority.writingSubmittedAt !== createdAt || submittedAt !== createdAt || typeof authority.homeworkId !== "string" || !SAFE_ID_PATTERN.test(authority.homeworkId) || typeof authority.homeworkSubmissionId !== "string" || !SAFE_ID_PATTERN.test(authority.homeworkSubmissionId) || testType !== "homework" || testSkill !== "writing" || isGuest !== false || writingSubId !== resultId || context?.type !== "homework" || source?.type !== "homework" || source.id !== authority.homeworkId || source.submissionId !== resultId || assignment?.homeworkId !== authority.homeworkId || [
+      sessionCode,
+      topClassId,
+      topCourseId,
+      topModuleId,
+      context?.sessionCode,
+      context?.classId,
+      context?.courseId,
+      source.classId,
+      source.courseId
+    ].some(Boolean)) {
+      return false;
+    }
+    if (topTeacherId !== null && topTeacherId !== void 0 && topTeacherId !== actorUid) {
+      return false;
+    }
+    if (visibility?.ownershipResolved === true) {
+      return visibility.visibilityOwnerTeacherId === actorUid && visibility.contextType === "homework" && visibility.sourceType === "homework" && visibility.sourceId === authority.homeworkId && visibility.homeworkId === authority.homeworkId;
+    }
+    return true;
+  }
+  async function deliverOrdinaryRtdbNotice(input) {
+    const { payload, actorUid } = input;
+    if (!SAFE_ID_PATTERN.test(actorUid)) return denied("actor_denied");
+    const db = await input.database();
+    const [restoring, actorRole] = await Promise.all([
+      db.read("system_flags/restore_in_progress"),
+      db.read(`users/${encodeURIComponent(actorUid)}/role`)
+    ]);
+    if (restoring === true) return denied("restore_in_progress");
+    if (payload.kind === "class-membership") {
+      const action = payload.action;
+      const classId = payload.classId;
+      const studentId = payload.studentId;
+      const occurredAt = payload.occurredAt;
+      if (occurredAt > Date.now() + 6e4) return denied();
+      const classBase = `classes/${encodeURIComponent(classId)}`;
+      const [owner, classStatus, className, classCode] = await Promise.all([
+        db.read(`${classBase}/createdBy`),
+        db.read(`${classBase}/status`),
+        db.read(`${classBase}/name`),
+        db.read(`${classBase}/classCode`)
+      ]);
+      if (typeof owner !== "string" || !SAFE_ID_PATTERN.test(owner)) return denied();
+      const noticeId = `ordinary_class_${action}_${classId}_${studentId}_${occurredAt}`;
+      if (action === "join-pending") {
+        if (actorUid !== studentId || actorRole !== "student" || classStatus !== "active") return denied();
+        const [ownerRole, displayName, profileName, studentRowRaw2] = await Promise.all([
+          db.read(`users/${encodeURIComponent(owner)}/role`),
+          db.read(`users/${encodeURIComponent(studentId)}/displayName`),
+          db.read(`users/${encodeURIComponent(studentId)}/name`),
+          db.read(`${classBase}/students/${encodeURIComponent(studentId)}`)
+        ]);
+        const studentRow = row2(studentRowRaw2);
+        if (ownerRole !== "teacher" || studentRow?.uid !== studentId || studentRow?.status !== "pending_approval" || studentRow?.joinedAt !== occurredAt) {
+          return denied();
+        }
+        const studentNotice = buildCanonicalNotification({
+          id: noticeId,
+          link: buildRoute("STUDENT_DASHBOARD"),
+          createdAt: occurredAt,
+          template: { kind: "class-join-pending-student", className, classCode }
+        });
+        const teacherNotice = buildCanonicalNotification({
+          id: noticeId,
+          link: buildRoute("TEACHER_CLASS_DETAIL", { classId }),
+          createdAt: occurredAt,
+          template: {
+            kind: "class-join-pending-teacher",
+            studentName: displayName ?? profileName,
+            fallbackStudentName: studentRow.name,
+            className,
+            classCode
+          }
+        });
+        if (!studentNotice || !teacherNotice) return denied("notice_too_large");
+        const studentOutcome = await writeOrReplay(db, studentId, studentNotice, "class-join-pending-student");
+        const teacherOutcome = await writeOrReplay(db, owner, teacherNotice, "class-join-pending-teacher");
+        return summarizePaired([
+          { recipient: "student", status: studentOutcome },
+          { recipient: "teacher", status: teacherOutcome }
+        ]);
+      }
+      const authorizedManager = actorRole === "teacher" && actorUid === owner || actorRole === "super_admin";
+      if (!authorizedManager) return denied();
+      if (action === "direct-add" || action === "approve") {
+        if (classStatus !== "active") return denied();
+        const [studentRole2, studentRowRaw2] = await Promise.all([
+          db.read(`users/${encodeURIComponent(studentId)}/role`),
+          db.read(`${classBase}/students/${encodeURIComponent(studentId)}`)
+        ]);
+        const studentRow = row2(studentRowRaw2);
+        if (studentRole2 !== "student" || studentRow?.uid !== studentId || studentRow?.status !== "active") {
+          return denied();
+        }
+        if (action === "direct-add") {
+          if (studentRow.joinedAt !== occurredAt || studentRow.approvedAt !== void 0 && studentRow.approvedAt !== null) {
+            return denied();
+          }
+        } else {
+          if (studentRow.approvedAt !== occurredAt || studentRow.approvedBy !== actorUid) {
+            return denied();
+          }
+        }
+        const templateKind = action === "direct-add" ? "class-direct-add" : "class-approved";
+        const notice2 = buildCanonicalNotification({
+          id: noticeId,
+          link: buildRoute("STUDENT_DASHBOARD"),
+          createdAt: occurredAt,
+          template: { kind: templateKind, className, classCode }
+        });
+        if (!notice2) return denied("notice_too_large");
+        return summarizeSingle(await writeOrReplay(db, studentId, notice2, templateKind));
+      }
+      const [studentRole, studentRowRaw, decisionRowRaw] = await Promise.all([
+        db.read(`users/${encodeURIComponent(studentId)}/role`),
+        db.read(`${classBase}/students/${encodeURIComponent(studentId)}`),
+        db.read(`${classBase}/membershipDecisions/${encodeURIComponent(studentId)}`)
+      ]);
+      const decisionRow = row2(decisionRowRaw);
+      if (studentRole !== "student" || studentRowRaw !== null || decisionRow?.status !== "rejected" || decisionRow?.studentId !== studentId || decisionRow?.decidedBy !== actorUid || decisionRow?.decidedAt !== occurredAt) {
+        return denied();
+      }
+      const notice = buildCanonicalNotification({
+        id: noticeId,
+        link: buildRoute("STUDENT_DASHBOARD"),
+        createdAt: occurredAt,
+        template: { kind: "class-rejected", className, classCode }
+      });
+      if (!notice) return denied("notice_too_large");
+      return summarizeSingle(await writeOrReplay(db, studentId, notice, "class-rejected"));
+    }
+    if (payload.kind === "assignment-approved") {
+      const requestId = payload.requestId;
+      const occurredAt = payload.occurredAt;
+      if (actorRole !== "super_admin") return denied();
+      const requestRow = row2(await db.read(`student_requests/${encodeURIComponent(requestId)}`));
+      if (!requestRow || requestRow.id !== requestId || requestRow.status !== "approved" || requestRow.reviewedBy !== actorUid || requestRow.reviewedAt !== occurredAt || typeof requestRow.studentId !== "string" || !SAFE_ID_PATTERN.test(requestRow.studentId) || typeof requestRow.teacherId !== "string" || !SAFE_ID_PATTERN.test(requestRow.teacherId) || typeof requestRow.assignmentId !== "string" || !SAFE_ID_PATTERN.test(requestRow.assignmentId)) {
+        return denied();
+      }
+      const { studentId, teacherId, assignmentId } = requestRow;
+      const [assignmentRaw, teacherRole, studentRole, teacherDisplayName, teacherName, studentDisplayName, studentName] = await Promise.all([
+        db.read(`student_teacher_assignments/${encodeURIComponent(assignmentId)}`),
+        db.read(`users/${encodeURIComponent(teacherId)}/role`),
+        db.read(`users/${encodeURIComponent(studentId)}/role`),
+        db.read(`users/${encodeURIComponent(teacherId)}/displayName`),
+        db.read(`users/${encodeURIComponent(teacherId)}/name`),
+        db.read(`users/${encodeURIComponent(studentId)}/displayName`),
+        db.read(`users/${encodeURIComponent(studentId)}/name`)
+      ]);
+      const assignment = row2(assignmentRaw);
+      if (!assignment || assignment.id !== assignmentId || assignment.status !== "active" || assignment.studentId !== studentId || assignment.teacherId !== teacherId || teacherRole !== "teacher" || studentRole !== "student") {
+        return denied();
+      }
+      const noticeId = `ordinary_assignment_approved_${requestId}_${occurredAt}`;
+      const teacherNotice = buildCanonicalNotification({
+        id: noticeId,
+        link: buildRoute("TEACHER_STUDENTS"),
+        createdAt: occurredAt,
+        template: {
+          kind: "assignment-approved-teacher",
+          studentName: studentDisplayName,
+          fallbackStudentName: studentName
+        }
+      });
+      const studentNotice = buildCanonicalNotification({
+        id: noticeId,
+        link: buildRoute("STUDENT_DASHBOARD"),
+        createdAt: occurredAt,
+        template: {
+          kind: "assignment-approved-student",
+          teacherName: teacherDisplayName,
+          fallbackTeacherName: teacherName
+        }
+      });
+      if (!teacherNotice || !studentNotice) return denied("notice_too_large");
+      const teacherOutcome = await writeOrReplay(db, teacherId, teacherNotice, "assignment-approved-teacher");
+      const studentOutcome = await writeOrReplay(db, studentId, studentNotice, "assignment-approved-student");
+      return summarizePaired([
+        { recipient: "teacher", status: teacherOutcome },
+        { recipient: "student", status: studentOutcome }
+      ]);
+    }
+    if (payload.kind === "course-type-decided") {
+      const requestId = payload.requestId;
+      const decision = payload.decision;
+      const occurredAt = payload.occurredAt;
+      if (actorRole !== "super_admin") return denied();
+      const requestRow = row2(await db.read(`course_type_requests/${encodeURIComponent(requestId)}`));
+      const approved = decision === "approved";
+      if (!requestRow || requestRow.id !== requestId || requestRow.status !== decision || requestRow[approved ? "approvedBy" : "handledBy"] !== actorUid || requestRow[approved ? "approvedAt" : "handledAt"] !== occurredAt || typeof requestRow.teacherId !== "string" || !SAFE_ID_PATTERN.test(requestRow.teacherId)) {
+        return denied();
+      }
+      const teacherRole = await db.read(`users/${encodeURIComponent(requestRow.teacherId)}/role`);
+      if (teacherRole !== "teacher") return denied();
+      const noticeId = `ordinary_course_type_${decision}_${requestId}_${occurredAt}`;
+      const notice = buildCanonicalNotification({
+        id: noticeId,
+        link: buildRoute("TEACHER_COURSES"),
+        createdAt: occurredAt,
+        template: {
+          kind: "course-type-decided",
+          decision,
+          typeName: requestRow.typeName
+        }
+      });
+      if (!notice) return denied("notice_too_large");
+      return summarizeSingle(await writeOrReplay(db, requestRow.teacherId, notice, "course-type-decided"));
+    }
+    if (payload.kind === "course-request-decided") {
+      const requestId = payload.requestId;
+      const decision = payload.decision;
+      const occurredAt = payload.occurredAt;
+      if (actorRole !== "teacher" && actorRole !== "super_admin") return denied();
+      const requestRow = row2(await db.read(`course_requests/${encodeURIComponent(requestId)}`));
+      if (!requestRow || requestRow.id !== requestId || requestRow.type !== "join" && requestRow.type !== "unenroll" || requestRow.status !== decision || requestRow.processedBy !== actorUid || requestRow.processedAt !== occurredAt || !positiveInt(requestRow.requestedAt) || occurredAt <= requestRow.requestedAt || positiveInt(requestRow.expiresAt) && occurredAt > requestRow.expiresAt + 5e3 || typeof requestRow.studentId !== "string" || !SAFE_ID_PATTERN.test(requestRow.studentId) || typeof requestRow.courseId !== "string" || !SAFE_ID_PATTERN.test(requestRow.courseId) || typeof requestRow.teacherId !== "string" || !SAFE_ID_PATTERN.test(requestRow.teacherId)) {
+        return denied();
+      }
+      const [courseOwner, liveCourseName, studentRole] = await Promise.all([
+        db.read(`courses/${encodeURIComponent(requestRow.courseId)}/ownerId`),
+        db.read(`courses/${encodeURIComponent(requestRow.courseId)}/name`),
+        db.read(`users/${encodeURIComponent(requestRow.studentId)}/role`)
+      ]);
+      if (courseOwner !== requestRow.teacherId || actorRole === "teacher" && courseOwner !== actorUid || studentRole !== "student") {
+        return denied();
+      }
+      const noticeId = `ordinary_course_request_${decision}_${requestId}_${occurredAt}`;
+      const notice = buildCanonicalNotification({
+        id: noticeId,
+        link: buildRoute("STUDENT_COURSES"),
+        createdAt: occurredAt,
+        template: {
+          kind: "course-request-decided",
+          decision,
+          requestType: requestRow.type,
+          courseName: requestRow.courseName,
+          fallbackCourseName: liveCourseName
+        }
+      });
+      if (!notice) return denied("notice_too_large");
+      return summarizeSingle(await writeOrReplay(db, requestRow.studentId, notice, "course-request-decided"));
+    }
+    if (payload.kind === "course-announcement-posted") {
+      const eventId = payload.eventId;
+      const enrollmentIds = payload.enrollmentIds;
+      if (actorRole !== "teacher") return denied();
+      const announcement = row2(await db.read(`course_announcements/${encodeURIComponent(eventId)}`));
+      if (!announcement || announcement.id !== eventId || announcement.teacherId !== actorUid || !positiveInt(announcement.createdAt) || typeof announcement.courseId !== "string" || !SAFE_ID_PATTERN.test(announcement.courseId)) {
+        return denied();
+      }
+      const courseId = announcement.courseId;
+      const [courseOwner, liveCourseName, teacherDisplayName, teacherName] = await Promise.all([
+        db.read(`courses/${encodeURIComponent(courseId)}/ownerId`),
+        db.read(`courses/${encodeURIComponent(courseId)}/name`),
+        db.read(`users/${encodeURIComponent(actorUid)}/displayName`),
+        db.read(`users/${encodeURIComponent(actorUid)}/name`)
+      ]);
+      if (courseOwner !== actorUid) return denied();
+      const noticeId = `ordinary_course_announcement_${eventId}`;
+      const notice = buildCanonicalNotification({
+        id: noticeId,
+        link: buildRoute("STUDENT_COURSE_DETAIL", { courseId }),
+        createdAt: announcement.createdAt,
+        template: {
+          kind: "course-announcement-posted",
+          teacherName: teacherDisplayName,
+          fallbackTeacherName: teacherName,
+          announcementTitle: announcement.title,
+          courseName: liveCourseName
+        }
+      });
+      if (!notice) return denied("notice_too_large");
+      const targetClassIds = row2(announcement.targetClassIds);
+      const now = Date.now();
+      const seenStudents = /* @__PURE__ */ new Set();
+      const outcomes = [];
+      for (const enrollmentId of enrollmentIds) {
+        const enrollment = row2(await db.read(`course_enrollments/${encodeURIComponent(enrollmentId)}`));
+        const studentId = enrollment?.studentId;
+        const validExpiry = enrollment?.expiresAt === 0 || positiveInt(enrollment?.expiresAt) && enrollment.expiresAt > now;
+        const validEnrolledAt = positiveInt(enrollment?.enrolledAt) && enrollment.enrolledAt <= announcement.createdAt + 6e4;
+        const validTargetClass = !targetClassIds || typeof enrollment?.sourceClassId === "string" && targetClassIds[enrollment.sourceClassId] === true;
+        if (!enrollment || enrollment.courseId !== courseId || enrollment.status !== "active" || !validExpiry || !validEnrolledAt || !validTargetClass || typeof studentId !== "string" || !SAFE_ID_PATTERN.test(studentId) || seenStudents.has(studentId)) {
+          outcomes.push({ enrollmentId, status: "ineligible" });
+          continue;
+        }
+        const studentRole = await db.read(`users/${encodeURIComponent(studentId)}/role`);
+        if (studentRole !== "student") {
+          outcomes.push({ enrollmentId, status: "ineligible" });
+          continue;
+        }
+        seenStudents.add(studentId);
+        const outcome = await writeOrReplay(db, studentId, notice, "course-announcement-posted");
+        outcomes.push({ enrollmentId, status: outcome });
+      }
+      return summarizeAnnouncementBatch(outcomes);
+    }
+    if (payload.kind === "result-completed") {
+      const resultId = payload.resultId;
+      if (actorRole !== "student") return denied();
+      const resultBase = `test_results/${encodeURIComponent(resultId)}`;
+      const [savedResultId, studentId, isGuest, submittedAt, testTitle, sourceNameSnapshot] = await Promise.all([
+        db.read(`${resultBase}/resultId`),
+        db.read(`${resultBase}/studentId`),
+        db.read(`${resultBase}/isGuest`),
+        db.read(`${resultBase}/submittedAt`),
+        db.read(`${resultBase}/testTitle`),
+        db.read(`${resultBase}/visibility/sourceNameSnapshot`)
+      ]);
+      if (savedResultId !== resultId || studentId !== actorUid || isGuest === true || !positiveInt(submittedAt)) {
+        return denied();
+      }
+      const noticeId = `ordinary_complete_${resultId}`;
+      const notice = buildCanonicalNotification({
+        id: noticeId,
+        link: buildRoute("RESULT_DETAIL", { resultId }),
+        createdAt: submittedAt,
+        template: { kind: "result-completed", testTitle, sourceNameSnapshot }
+      });
+      if (!notice) return denied("notice_too_large");
+      return summarizeSingle(await writeOrReplay(db, actorUid, notice, "result-completed"));
+    }
+    if (payload.kind === "result-reviewed") {
+      const resultId = payload.resultId;
+      const eventId = payload.eventId;
+      if (actorRole !== "teacher") return denied();
+      const resultBase = `test_results/${encodeURIComponent(resultId)}`;
+      const [
+        savedResultId,
+        studentId,
+        testId,
+        testTitle,
+        submittedAt,
+        markingStatus,
+        reviewNotificationEventId,
+        reviewedBy,
+        reviewedAt,
+        visibilityRaw,
+        contextRaw
+      ] = await Promise.all([
+        db.read(`${resultBase}/resultId`),
+        db.read(`${resultBase}/studentId`),
+        db.read(`${resultBase}/testId`),
+        db.read(`${resultBase}/testTitle`),
+        db.read(`${resultBase}/submittedAt`),
+        db.read(`${resultBase}/markingStatus`),
+        db.read(`${resultBase}/reviewNotificationEventId`),
+        db.read(`${resultBase}/reviewedBy`),
+        db.read(`${resultBase}/reviewedAt`),
+        db.read(`${resultBase}/visibility`),
+        db.read(`${resultBase}/context`)
+      ]);
+      if (savedResultId !== resultId || typeof studentId !== "string" || !SAFE_ID_PATTERN.test(studentId) || markingStatus !== "reviewed" || reviewNotificationEventId !== eventId || reviewedBy !== actorUid || !positiveInt(reviewedAt)) {
+        return denied();
+      }
+      const visibility = row2(visibilityRaw);
+      const context = row2(contextRaw);
+      const studentRole = await db.read(`users/${encodeURIComponent(studentId)}/role`);
+      if (studentRole !== "student") return denied();
+      const authorized = await verifyTeacherResultAuthority(db, resultId, actorUid, {
+        studentId,
+        testId,
+        submittedAt,
+        visibility,
+        context
+      });
+      if (!authorized) return denied();
+      const noticeId = `ordinary_review_${resultId}_${eventId}`;
+      const notice = buildCanonicalNotification({
+        id: noticeId,
+        link: buildRoute("RESULT_DETAIL", { resultId }),
+        createdAt: reviewedAt,
+        template: {
+          kind: "result-reviewed",
+          testTitle,
+          sourceNameSnapshot: visibility?.sourceNameSnapshot
+        }
+      });
+      if (!notice) return denied("notice_too_large");
+      return summarizeSingle(await writeOrReplay(db, studentId, notice, "result-reviewed"));
+    }
+    if (payload.kind === "feedback-saved") {
+      const resultId = payload.resultId;
+      const eventId = payload.eventId;
+      if (actorRole !== "teacher") return denied();
+      const resultBase = `test_results/${encodeURIComponent(resultId)}`;
+      const histBase = `${resultBase}/feedbackHistory/${encodeURIComponent(eventId)}`;
+      const [
+        savedResultId,
+        studentId,
+        testId,
+        testTitle,
+        submittedAt,
+        feedbackRevision,
+        visibilityRaw,
+        contextRaw,
+        histEventId,
+        histResultId,
+        histStudentId,
+        histTeacherId,
+        histType,
+        histTimestamp,
+        histExpectedRevision,
+        histRevision,
+        histTeacherName
+      ] = await Promise.all([
+        db.read(`${resultBase}/resultId`),
+        db.read(`${resultBase}/studentId`),
+        db.read(`${resultBase}/testId`),
+        db.read(`${resultBase}/testTitle`),
+        db.read(`${resultBase}/submittedAt`),
+        db.read(`${resultBase}/feedbackRevision`),
+        db.read(`${resultBase}/visibility`),
+        db.read(`${resultBase}/context`),
+        db.read(`${histBase}/eventId`),
+        db.read(`${histBase}/resultId`),
+        db.read(`${histBase}/studentId`),
+        db.read(`${histBase}/teacherId`),
+        db.read(`${histBase}/type`),
+        db.read(`${histBase}/timestamp`),
+        db.read(`${histBase}/expectedRevision`),
+        db.read(`${histBase}/revision`),
+        db.read(`${histBase}/teacherName`)
+      ]);
+      if (savedResultId !== resultId || typeof studentId !== "string" || !SAFE_ID_PATTERN.test(studentId) || histEventId !== eventId || histResultId !== resultId || histStudentId !== studentId || histTeacherId !== actorUid || histType !== "question" && histType !== "overall" || !positiveInt(histTimestamp) || !nonNegativeInt(histExpectedRevision) || histRevision !== histExpectedRevision + 1 || typeof feedbackRevision !== "number" || !Number.isSafeInteger(feedbackRevision) || feedbackRevision < histRevision) {
+        return denied();
+      }
+      const visibility = row2(visibilityRaw);
+      const context = row2(contextRaw);
+      const studentRole = await db.read(`users/${encodeURIComponent(studentId)}/role`);
+      if (studentRole !== "student") return denied();
+      const authorized = await verifyTeacherResultAuthority(db, resultId, actorUid, {
+        studentId,
+        testId,
+        submittedAt,
+        visibility,
+        context
+      });
+      if (!authorized) return denied();
+      const noticeId = `ordinary_feedback_${resultId}_${eventId}`;
+      const notice = buildCanonicalNotification({
+        id: noticeId,
+        link: buildRoute("RESULT_DETAIL", { resultId }),
+        createdAt: histTimestamp,
+        template: {
+          kind: "feedback-saved",
+          teacherName: histTeacherName,
+          testTitle,
+          sourceNameSnapshot: visibility?.sourceNameSnapshot
+        }
+      });
+      if (!notice) return denied("notice_too_large");
+      return summarizeSingle(await writeOrReplay(db, studentId, notice, "feedback-saved"));
+    }
+    return denied();
+  }
+  return __toCommonJS(stdin_exports);
+})();
+  return __overhaul;
+}, "createNotificationOverhaul");
+var deliverHomeworkNotice, HOMEWORK_KINDS, deliverOrdinaryRtdbNotice, ORDINARY_RTDB_KINDS, validateOrdinaryRtdbEventPayload, buildCanonicalNotification, isCompatibleNotificationReplay, renderNotificationMessage;
 var init_homework_notification = __esm({
   "../cloudflare/homework-notification.ts"() {
     "use strict";
     init_routes();
-    ID = /^[A-Za-z0-9_-]{1,128}$/u;
-    row = /* @__PURE__ */ __name((value) => value && typeof value === "object" && !Array.isArray(value) ? value : null, "row");
-    deny = /* @__PURE__ */ __name(() => {
-      throw Error("homework_denied");
-    }, "deny");
-    time = /* @__PURE__ */ __name((value) => Number.isSafeInteger(value) && Number(value) > 0, "time");
-    HOMEWORK_KINDS = ["homework-submitted", "thcs-homework-assigned", "homework-reminder", "homework-reset"];
-    __name(deliverHomeworkNotice, "deliverHomeworkNotice");
+    const __mod = createNotificationOverhaul(buildRoute);
+    deliverHomeworkNotice = __mod.deliverHomeworkNotice;
+    HOMEWORK_KINDS = __mod.HOMEWORK_KINDS;
+    deliverOrdinaryRtdbNotice = __mod.deliverOrdinaryRtdbNotice;
+    ORDINARY_RTDB_KINDS = __mod.ORDINARY_RTDB_KINDS;
+    validateOrdinaryRtdbEventPayload = __mod.validateOrdinaryRtdbEventPayload;
+    buildCanonicalNotification = __mod.buildCanonicalNotification;
+    isCompatibleNotificationReplay = __mod.isCompatibleNotificationReplay;
+    renderNotificationMessage = __mod.renderNotificationMessage;
   }
 });
 
@@ -2961,7 +3925,7 @@ var init_notification_firestore_bridge = __esm({
       return void 0;
     }, "field");
     fields = /* @__PURE__ */ __name((value) => Object.fromEntries(Object.entries(row2(value) ?? {}).map(([key, child]) => [key, field(child)])), "fields");
-    json = /* @__PURE__ */ __name((request, status, statusText) => {
+    json = /* @__PURE__ */ __name((request, status, statusText, extra) => {
       const headers2 = new Headers({ "Content-Type": "application/json", "Cache-Control": "no-store", Vary: "Origin" });
       const origin = request.headers.get("Origin");
       if (origin && ORIGINS.has(origin)) {
@@ -2969,8 +3933,11 @@ var init_notification_firestore_bridge = __esm({
         headers2.set("Access-Control-Allow-Methods", "POST, OPTIONS");
         headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
       }
-      return new Response(JSON.stringify({ status: statusText }), { status, headers: headers2 });
+      return new Response(JSON.stringify({ status: statusText, ...extra ?? {} }), { status, headers: headers2 });
     }, "json");
+    const emitEventTelemetry = /* @__PURE__ */ __name((kind, outcome, status) => {
+      console.log(JSON.stringify({ event: "notification_event", kind, outcome, status }));
+    }, "emitEventTelemetry");
     token = /* @__PURE__ */ __name(async (env, fetcher, requestRay) => {
       if (cachedToken && cachedToken.until > Date.now() + 3e4) {
         console.info("notification_bridge_oauth", { requestRay, cache: "cached" });
@@ -3160,14 +4127,63 @@ var init_notification_firestore_bridge = __esm({
                 };
               }, "database")
             });
+            emitEventTelemetry(input.kind, status, 200);
             return json(request, 200, status);
           } catch (error) {
             const code = error instanceof Error ? error.message : "homework_unknown";
-            return json(
-              request,
-              code === "homework_denied" ? 403 : code === "homework_conflict" ? 409 : 503,
-              ["homework_denied", "homework_conflict"].includes(code) ? code : "delivery_unknown"
-            );
+            const httpStatus = code === "homework_denied" ? 403 : code === "homework_conflict" ? 409 : 503;
+            const outcome = ["homework_denied", "homework_conflict"].includes(code) ? code : "delivery_unknown";
+            emitEventTelemetry(input.kind, outcome, httpStatus);
+            return json(request, httpStatus, outcome);
+          }
+        }
+        if (input && typeof input.kind === "string" && ORDINARY_RTDB_KINDS.includes(input.kind)) {
+          if (!validateOrdinaryRtdbEventPayload(input)) {
+            emitEventTelemetry(input.kind, "invalid_event", 400);
+            return json(request, 400, "invalid_event");
+          }
+          try {
+            const { createFirebaseVerifier: createFirebaseVerifier3 } = await Promise.resolve().then(() => (init_firebase_verification(), firebase_verification_exports));
+            const identity = await createFirebaseVerifier3().verifyAuthorizationHeader(auth, env);
+            if (!identity.valid || typeof identity.uid !== "string" || !ID4.test(identity.uid)) {
+              emitEventTelemetry(input.kind, "unauthenticated", 401);
+              return json(request, 401, "unauthenticated");
+            }
+            if (!env.NOTIFICATION_RATE_LIMITER?.limit) {
+              emitEventTelemetry(input.kind, "limiter_missing", 503);
+              return json(request, 503, "limiter_missing");
+            }
+            if (!(await env.NOTIFICATION_RATE_LIMITER.limit({ key: `firestore-bridge:${identity.uid}` })).success) {
+              emitEventTelemetry(input.kind, "rate_limited", 429);
+              return json(request, 429, "rate_limited");
+            }
+            const delivery = await deliverOrdinaryRtdbNotice({
+              payload: input,
+              actorUid: identity.uid,
+              database: /* @__PURE__ */ __name(async () => {
+                const accessToken = await token(env, fetcher, request.headers.get("CF-Ray"));
+                const headers2 = { Authorization: `Bearer ${accessToken}` };
+                const base = env.FIREBASE_DB_URL.replace(/\/$/u, "");
+                return {
+                  read: /* @__PURE__ */ __name(async (path, shallow) => {
+                    const response10 = await fetcher(`${base}/${path}.json${shallow ? "?shallow=true" : ""}`, { headers: headers2 });
+                    if (!response10.ok) throw Error("ordinary_unknown");
+                    return response10.json();
+                  }, "read"),
+                  create: /* @__PURE__ */ __name(async (path, value) => {
+                    const response10 = await fetcher(`${base}/${path}.json`, { method: "PUT", headers: { ...headers2, "Content-Type": "application/json", "If-Match": "null_etag" }, body: JSON.stringify(value) });
+                    if (response10.ok) return true;
+                    if (response10.status === 412) return false;
+                    throw Error("ordinary_unknown");
+                  }, "create")
+                };
+              }, "database")
+            });
+            emitEventTelemetry(input.kind, delivery.status, delivery.httpStatus);
+            return json(request, delivery.httpStatus, delivery.status, delivery.outcomes ? { outcomes: delivery.outcomes } : void 0);
+          } catch {
+            emitEventTelemetry(input.kind, "delivery_unknown", 503);
+            return json(request, 503, "delivery_unknown");
           }
         }
         if (!input || Object.keys(input).sort().join(",") !== "eventId,kind" || !["writing-submitted-student", "writing-submitted-teacher", "writing-session-submitted", "writing-graded"].includes(String(input.kind)) || typeof input.eventId !== "string" || !ID4.test(input.eventId)) {
@@ -3218,6 +4234,7 @@ var init_notification_firestore_bridge = __esm({
             "context.type",
             "context.selectedTeacherId",
             "context.classId",
+            "testMeta.testTitle",
             ...grade ? ["publishedGrading.teacherId", "publishedGrading.auditVersion", "publishedGrading.gradedAt", "auditTrail"] : [],
             ...session ? ["context.sessionCode", "context.assigningTeacherId", "testMeta.testId"] : []
           ];
@@ -3256,6 +4273,7 @@ var init_notification_firestore_bridge = __esm({
           }, "readLimited");
           const resultPath = `test_results/${encodeURIComponent(sourceId)}`;
           const indexPath = `test_results_by_student/${encodeURIComponent(source.studentId)}/${encodeURIComponent(sourceId)}`;
+          const studentProfilePath = `users/${encodeURIComponent(source.studentId)}`;
           const projectionPaths = [
             `${resultPath}/resultId`,
             `${resultPath}/studentId`,
@@ -3272,8 +4290,17 @@ var init_notification_firestore_bridge = __esm({
             `${indexPath}/writingData/teacherId`,
             `${indexPath}/writingData/gradedAt`
           );
+          const displayOffset = projectionPaths.length;
+          projectionPaths.push(`${resultPath}/testTitle`);
+          if (input.kind === "writing-submitted-teacher") {
+            projectionPaths.push(`${studentProfilePath}/displayName`, `${studentProfilePath}/name`, `${resultPath}/studentName`);
+          }
           const projection = await readLimited(projectionPaths);
           const [resultId, studentId, submittedAt, skill, writingId, indexedResultId, indexedStudentId, indexedSubmittedAt] = projection;
+          const resultTestTitle = projection[displayOffset];
+          const studentDisplayName = projection[displayOffset + 1];
+          const studentProfileName = projection[displayOffset + 2];
+          const resultStudentName = projection[displayOffset + 3];
           if (resultId !== sourceId || indexedResultId !== sourceId || studentId !== source.studentId || indexedStudentId !== source.studentId || submittedAt !== source.submittedAt || indexedSubmittedAt !== source.submittedAt || skill !== "writing" || writingId !== sourceId)
             return json(request, 403, "result_invalid");
           if (grade && (projection[8] !== actor || projection[9] !== proof.occurredAt || projection[10] !== actor || projection[11] !== proof.occurredAt)) return json(request, 403, "grade_projection_invalid");
@@ -3322,15 +4349,9 @@ var init_notification_firestore_bridge = __esm({
           }
           const recipient = typeof teacher === "string" ? teacher : source.studentId;
           const inboxUrl = `${env.FIREBASE_DB_URL.replace(/\/$/u, "")}/notifications/${encodeURIComponent(recipient)}/${encodeURIComponent(eventId)}.json`;
-          const notice = input.kind === "writing-submitted-teacher" ? {
-            id: eventId,
-            type: "info",
-            title: "New writing submission",
-            message: "A student submitted writing for review.",
-            link: buildRoute("TEACHER_STUDENT_HISTORY", { studentId: source.studentId }),
-            read: false,
-            createdAt: proof.occurredAt
-          } : grade ? {
+          const testMeta = row2(source.testMeta);
+          const writingTemplateKind = input.kind === "writing-submitted-teacher" ? "writing-submitted-teacher" : "writing-submitted-student";
+          const notice = grade ? {
             id: eventId,
             type: "success",
             title: "Writing graded",
@@ -3346,21 +4367,36 @@ var init_notification_firestore_bridge = __esm({
             link: buildRoute("STUDENT_ACADEMIC_RECORD"),
             read: false,
             createdAt: proof.occurredAt
-          } : {
+          } : buildCanonicalNotification({
             id: eventId,
-            type: "success",
-            title: "Writing submitted",
-            message: "Your writing submission has been received for review.",
-            link: buildRoute("STUDENT_ACADEMIC_RECORD"),
-            read: false,
-            createdAt: proof.occurredAt
-          };
+            link: input.kind === "writing-submitted-teacher"
+              ? buildRoute("TEACHER_STUDENT_HISTORY", { studentId: source.studentId })
+              : buildRoute("STUDENT_ACADEMIC_RECORD"),
+            createdAt: Number(proof.occurredAt),
+            template: input.kind === "writing-submitted-teacher"
+              ? {
+                kind: "writing-submitted-teacher",
+                studentName: studentDisplayName ?? studentProfileName,
+                fallbackStudentName: resultStudentName,
+                taskTitle: resultTestTitle,
+                fallbackTaskTitle: testMeta?.testTitle
+              }
+              : {
+                kind: "writing-submitted-student",
+                taskTitle: resultTestTitle,
+                fallbackTaskTitle: testMeta?.testTitle
+              }
+          });
+          if (!notice) return json(request, 403, "notice_too_large");
           const write = await fetcher(inboxUrl, {
             method: "PUT",
             headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", "If-Match": "null_etag" },
             body: JSON.stringify(notice)
           });
-          if (write.ok) return json(request, 200, "created");
+          if (write.ok) {
+            emitEventTelemetry(input.kind, "created", 200);
+            return json(request, 200, "created");
+          }
           if (write.status !== 412) throw Error("inbox_write");
           const prior = await fetcher(inboxUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
           if (!prior.ok) throw Error("inbox_read");
@@ -3368,7 +4404,10 @@ var init_notification_firestore_bridge = __esm({
           const expectedKeys = ["id", "type", "title", "message", "link", "read", "createdAt"];
           if (!saved || !expectedKeys.every((key) => Object.hasOwn(saved, key)) || typeof saved.read !== "boolean")
             return json(request, 503, "delivery_unknown");
-          const replayed = Object.keys(saved).every((key) => expectedKeys.includes(key)) && saved.id === notice.id && saved.type === notice.type && saved.title === notice.title && saved.message === notice.message && saved.link === notice.link && saved.createdAt === notice.createdAt;
+          const replayed = !grade && !session
+            ? isCompatibleNotificationReplay(saved, notice, writingTemplateKind)
+            : Object.keys(saved).every((key) => expectedKeys.includes(key)) && saved.id === notice.id && saved.type === notice.type && saved.title === notice.title && saved.message === notice.message && saved.link === notice.link && saved.createdAt === notice.createdAt;
+          emitEventTelemetry(input.kind, replayed ? "replayed" : "conflict", replayed ? 200 : 409);
           return json(request, replayed ? 200 : 409, replayed ? "replayed" : "conflict");
         } catch {
           return json(request, 503, "delivery_unknown");
@@ -6560,7 +7599,7 @@ var retryDueHomeworkNotifications = /* @__PURE__ */ __name2(async (env, now = Da
           notification: {
             type: "info",
             title: "Homework Submitted",
-            message: "A student submitted homework.",
+            message: renderNotificationMessage({ kind: "homework-submitted" }),
             link: buildRoute2("TEACHER_HOMEWORK_DETAIL", { homeworkId: intent.homeworkId })
           },
           now: intent.submittedAt
@@ -7896,7 +8935,7 @@ var createHomeworkSubmissionNotificationWorker = /* @__PURE__ */ __name2((option
             notification: {
               type: "info",
               title: "Homework Submitted",
-              message: "A student submitted homework.",
+              message: renderNotificationMessage({ kind: "homework-submitted" }),
               link: buildRoute2("TEACHER_HOMEWORK_DETAIL", { homeworkId: canonical3.homeworkId })
             },
             now: now()
@@ -8124,7 +9163,7 @@ var bridgeCandidate = /* @__PURE__ */ __name((importPKCS83, SignJWT3, buildRoute
           id: eventId,
           type: "info",
           title: "New writing submission",
-          message: "A student submitted writing for review.",
+          message: renderNotificationMessage({ kind: "writing-submitted-teacher" }),
           link: buildRoute3("TEACHER_GRADING_DETAIL", { submissionId: sourceId }),
           read: false,
           createdAt: proof.occurredAt
@@ -8132,7 +9171,7 @@ var bridgeCandidate = /* @__PURE__ */ __name((importPKCS83, SignJWT3, buildRoute
           id: eventId,
           type: "success",
           title: "Writing submitted",
-          message: "Your writing submission has been received for review.",
+          message: renderNotificationMessage({ kind: "writing-submitted-student" }),
           link: buildRoute3("STUDENT_ACADEMIC_RECORD"),
           read: false,
           createdAt: proof.occurredAt
@@ -10845,7 +11884,7 @@ var writingGradeNotification = /* @__PURE__ */ __name2((intentValue, submissionV
       notification: {
         type: "success",
         title: "Writing submitted",
-        message: "Your writing submission has been received for review.",
+        message: renderNotificationMessage({ kind: "writing-submitted-student" }),
         link: buildRoute2("STUDENT_ACADEMIC_RECORD")
       }
     };
@@ -10857,7 +11896,7 @@ var writingGradeNotification = /* @__PURE__ */ __name2((intentValue, submissionV
     notification: {
       type: "info",
       title: "New writing submission",
-      message: "A student submitted writing for review.",
+      message: renderNotificationMessage({ kind: "writing-submitted-teacher" }),
       link: buildRoute2("TEACHER_GRADING_DETAIL", { submissionId: submission.id })
     }
   };

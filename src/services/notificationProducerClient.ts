@@ -1,11 +1,12 @@
-import { get, ref, update } from 'firebase/database';
+import { get, ref } from 'firebase/database';
 import { database } from './firebase';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { isRestoreInProgress } from './restoreGuard';
 import { notifyCourseAnnouncementCommitted } from './courseAnnouncementActionClient';
+import { postOrdinaryNotificationEvent } from './ordinaryNotificationEventsClient';
+import { RESULT_ID_PATTERN, SAFE_ID_PATTERN as ID, UUID_PATTERN as UUID } from './notificationTemplates';
 import { reportingService } from './reportingService';
 import { getAuth } from 'firebase/auth';
-import { buildRoute } from '../constants/routes';
 import type { NotificationType } from '../types/notification.types';
 import {
     createNotificationCommandClient,
@@ -63,8 +64,6 @@ export type CommittedDomainEvent =
 type BoundedEvent = Extract<CommittedDomainEvent, { eventKind: 'feedback-saved' | 'result-reviewed' | 'result-completed' | 'assignment-approved' | 'course-type-decided' }>;
 type WritingEvent = Extract<CommittedDomainEvent, { eventKind: 'writing-submitted' }>;
 
-const ID = /^[A-Za-z0-9_-]{1,128}$/u;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 type DeliveryAttempt = { actor: string | undefined; signal: AbortSignal; started: boolean };
 const activeDeliveries = new Map<string, { actor: string | undefined; promise: Promise<NotificationDeliveryResult> }>();
 const failedDelivery = (code: string, count: number): NotificationDeliveryResult =>
@@ -96,7 +95,7 @@ function notifyBoundedEvent(event: BoundedEvent): Promise<NotificationDeliveryRe
         if (result.status === 'failed' || result.status === 'unknown') {
             try { reportingService.reportNotificationFailure({
                 eventId, feature: assignment || courseType ? FEATURE_IDS.adminPanel : FEATURE_IDS.results,
-                action: assignment ? 'approveStudentRequest' : courseType ? (event.decision === 'approved' ? 'approveCourseType' : 'rejectCourseType') : completed ? 'notification_delivery_failed' : feedback ? 'saveFeedback' : 'markAsReviewed', route: 'rtdb', status: result.status,
+                action: assignment ? 'approveStudentRequest' : courseType ? (event.decision === 'approved' ? 'approveCourseType' : 'rejectCourseType') : completed ? 'notification_delivery_failed' : feedback ? 'saveFeedback' : 'markAsReviewed', route: 'firestore-do', status: result.status,
                 code: result.code || result.status, occurredAt: assignment || courseType ? event.occurredAt : 0, attemptedAt: Date.now(),
                 recipientCount: result.delivered + result.failed + result.unknown + result.unattempted,
                 delivered: result.delivered, failed: result.failed, unknown: result.unknown, unattempted: result.unattempted,
@@ -126,254 +125,120 @@ function notifyBoundedEvent(event: BoundedEvent): Promise<NotificationDeliveryRe
 }
 
 async function notifyAssignmentApproved(event: Extract<CommittedDomainEvent, { eventKind: 'assignment-approved' }>, attempt: DeliveryAttempt): Promise<NotificationDeliveryResult> {
-    const eventId = `ordinary_assignment_approved_${event.requestId}_${event.occurredAt}`;
-    try {
-        const [{ get, ref, update }, { database }, { isRestoreInProgress }] = await Promise.all([import('firebase/database'), import('./firebase'), import('./restoreGuard')]);
-        if (!ID.test(event.requestId) || !Number.isSafeInteger(event.occurredAt) || event.occurredAt <= 0) {
-            return unattemptedDelivery('notification_event_invalid', 2);
-        }
-        if (await isRestoreInProgress()) return { status: 'skipped', delivered: 0, failed: 0, unknown: 0, unattempted: 2, code: 'restore_in_progress' };
-        checkAttempt(attempt);
-        const actor = attempt.actor;
-        if (!actor) return unattemptedDelivery('notification_unauthenticated', 2);
-        const role = (await get(ref(database, `users/${actor}/role`))).val();
-        checkAttempt(attempt);
-        if (role !== 'super_admin') return unattemptedDelivery('notification_actor_unauthorized', 2);
-        const source = (await get(ref(database, `student_requests/${event.requestId}`))).val() as Record<string, unknown> | null;
-        checkAttempt(attempt);
-        if (!source || source.id !== event.requestId || source.status !== 'approved'
-            || source.reviewedBy !== actor || source.reviewedAt !== event.occurredAt
-            || typeof source.studentId !== 'string' || !ID.test(source.studentId)
-            || typeof source.teacherId !== 'string' || !ID.test(source.teacherId)
-            || typeof source.assignmentId !== 'string' || !ID.test(source.assignmentId)) {
-            return { status: 'skipped', delivered: 0, failed: 0, unknown: 0, unattempted: 2, code: 'source_not_current' };
-        }
-        const assignment = (await get(ref(database, `student_teacher_assignments/${source.assignmentId}`))).val() as Record<string, unknown> | null;
-        checkAttempt(attempt);
-        if (!assignment || assignment.status !== 'active' || assignment.id !== source.assignmentId
-            || assignment.studentId !== source.studentId || assignment.teacherId !== source.teacherId) {
-            return { status: 'skipped', delivered: 0, failed: 0, unknown: 0, unattempted: 2, code: 'source_not_current' };
-        }
-        const metadata = { eventKind: 'ordinary-assignment', requestId: event.requestId, occurredAt: event.occurredAt };
-        const recipients = [
-            { id: source.teacherId, title: 'Student Request Approved', message: 'Your student request was approved.', link: buildRoute('TEACHER_STUDENTS') },
-            { id: source.studentId, title: 'New Teacher Assigned', message: 'A teacher has been assigned to you.', link: buildRoute('STUDENT_DASHBOARD') },
-        ];
-        const patch: Record<string, unknown> = {};
-        for (const recipient of recipients) {
-            const body = { id: eventId, type: 'info', title: recipient.title, message: recipient.message,
-                createdAt: event.occurredAt, link: recipient.link, metadata };
-            for (const [field, value] of Object.entries(body)) patch[`notifications/${recipient.id}/${eventId}/${field}`] = value;
-        }
-        checkAttempt(attempt);
-        attempt.started = true;
-        await update(ref(database), patch);
-        return { status: 'written', delivered: 2, failed: 0, unknown: 0, unattempted: 0 };
-    } catch (error) {
-        return attempt.started ? failedDelivery('notification_write_failed', 2)
-            : unattemptedDelivery(error instanceof Error ? error.message : 'notification_failed', 2);
+    if (!ID.test(event.requestId) || !Number.isSafeInteger(event.occurredAt) || event.occurredAt <= 0) {
+        return unattemptedDelivery('notification_event_invalid', 2);
     }
+    if (await isRestoreInProgress()) return { status: 'skipped', delivered: 0, failed: 0, unknown: 0, unattempted: 2, code: 'restore_in_progress' };
+    checkAttempt(attempt);
+    if (!attempt.actor) return unattemptedDelivery('notification_unauthenticated', 2);
+    return postOrdinaryNotificationEvent({
+        payload: { kind: 'assignment-approved', requestId: event.requestId, occurredAt: event.occurredAt },
+        intendedCount: 2,
+        actorUid: attempt.actor,
+        signal: attempt.signal,
+        onStarted: () => { attempt.started = true; },
+    });
 }
 
 async function notifyCourseTypeDecision(event: Extract<CommittedDomainEvent, { eventKind: 'course-type-decided' }>, attempt: DeliveryAttempt): Promise<NotificationDeliveryResult> {
     if (!ID.test(event.requestId) || !['approved', 'rejected'].includes(event.decision)
-        || !Number.isSafeInteger(event.occurredAt) || event.occurredAt <= 0) return unattemptedDelivery('notification_event_invalid', 1);
-    const [{ get, ref, update }, { database }, { isRestoreInProgress }] = await Promise.all([import('firebase/database'), import('./firebase'), import('./restoreGuard')]);
-    if (await isRestoreInProgress()) return { status: 'skipped', delivered: 0, failed: 0, unknown: 0, unattempted: 1, code: 'restore_in_progress' };
-    checkAttempt(attempt);
-    if (!attempt.actor || (await get(ref(database, `users/${attempt.actor}/role`))).val() !== 'super_admin') return unattemptedDelivery('notification_actor_unauthorized', 1);
-    checkAttempt(attempt);
-    const source = (await get(ref(database, `course_type_requests/${event.requestId}`))).val() as Record<string, unknown> | null;
-    checkAttempt(attempt);
-    const approved = event.decision === 'approved';
-    if (!source || source.id !== event.requestId || source.status !== event.decision
-        || source[approved ? 'approvedBy' : 'handledBy'] !== attempt.actor
-        || source[approved ? 'approvedAt' : 'handledAt'] !== event.occurredAt
-        || typeof source.teacherId !== 'string' || !ID.test(source.teacherId)) {
-        return { status: 'skipped', delivered: 0, failed: 0, unknown: 0, unattempted: 1, code: 'source_not_current' };
+        || !Number.isSafeInteger(event.occurredAt) || event.occurredAt <= 0) {
+        return unattemptedDelivery('notification_event_invalid', 1);
     }
-    const id = `ordinary_course_type_${event.decision}_${event.requestId}_${event.occurredAt}`;
-    const body = { id, type: 'info', title: approved ? 'Course Type Approved' : 'Course Type Rejected',
-        message: approved ? 'Your course type request was approved.' : 'Your course type request was rejected.',
-        createdAt: event.occurredAt, link: buildRoute('TEACHER_COURSES'),
-        metadata: { eventKind: 'ordinary-course-type', requestId: event.requestId, decision: event.decision, occurredAt: event.occurredAt } };
-    const patch = Object.fromEntries(Object.entries(body).map(([field, value]) => [`notifications/${source.teacherId}/${id}/${field}`, value]));
-    checkAttempt(attempt);
-    attempt.started = true;
-    await update(ref(database), patch);
-    return { status: 'written', delivered: 1, failed: 0, unknown: 0, unattempted: 0 };
-}
-
-async function notifyResultCompleted(event: Extract<CommittedDomainEvent, { eventKind: 'result-completed' }>, attempt: DeliveryAttempt): Promise<NotificationDeliveryResult> {
-    // RTDB keys are limited to 768 bytes including this deterministic prefix.
-    if (!/^[A-Za-z0-9_%!~*'()-]{1,750}$/u.test(event.resultId)) return unattemptedDelivery('notification_event_invalid', 1);
     if (await isRestoreInProgress()) return { status: 'skipped', delivered: 0, failed: 0, unknown: 0, unattempted: 1, code: 'restore_in_progress' };
     checkAttempt(attempt);
     if (!attempt.actor) return unattemptedDelivery('notification_unauthenticated', 1);
-    const result = (await get(ref(database, `test_results/${event.resultId}`))).val();
+    return postOrdinaryNotificationEvent({
+        payload: { kind: 'course-type-decided', requestId: event.requestId, decision: event.decision, occurredAt: event.occurredAt },
+        intendedCount: 1,
+        actorUid: attempt.actor,
+        signal: attempt.signal,
+        onStarted: () => { attempt.started = true; },
+    });
+}
+
+async function notifyResultCompleted(event: Extract<CommittedDomainEvent, { eventKind: 'result-completed' }>, attempt: DeliveryAttempt): Promise<NotificationDeliveryResult> {
+    if (!RESULT_ID_PATTERN.test(event.resultId)) return unattemptedDelivery('notification_event_invalid', 1);
+    if (await isRestoreInProgress()) return { status: 'skipped', delivered: 0, failed: 0, unknown: 0, unattempted: 1, code: 'restore_in_progress' };
     checkAttempt(attempt);
-    if (!result || result.resultId !== event.resultId || !ID.test(result.studentId) || result.isGuest === true
-        || !Number.isSafeInteger(result.submittedAt) || result.submittedAt <= 0) return unattemptedDelivery('completion_occurrence_unproven', 1);
-    if (result.studentId !== attempt.actor) return unattemptedDelivery('completion_context_unqualified', 1);
-    const id = `ordinary_complete_${event.resultId}`;
-    const body = { id, type: 'success', title: 'Test Complete', message: 'You completed a test. View your result.',
-        createdAt: result.submittedAt, link: buildRoute('RESULT_DETAIL', { resultId: event.resultId }),
-        metadata: { eventKind: 'ordinary-result-completed', resultId: event.resultId } };
-    const patch = Object.fromEntries(Object.entries(body).map(([field, value]) => [`notifications/${result.studentId}/${id}/${field}`, value]));
-    checkAttempt(attempt);
-    attempt.started = true;
-    await update(ref(database), patch);
-    return { status: 'written', delivered: 1, failed: 0, unknown: 0, unattempted: 0 };
+    if (!attempt.actor) return unattemptedDelivery('notification_unauthenticated', 1);
+    return postOrdinaryNotificationEvent({
+        payload: { kind: 'result-completed', resultId: event.resultId },
+        intendedCount: 1,
+        actorUid: attempt.actor,
+        signal: attempt.signal,
+        onStarted: () => { attempt.started = true; },
+    });
 }
 
 async function notifyResultReviewed(event: Extract<CommittedDomainEvent, { eventKind: 'result-reviewed' }>, attempt: DeliveryAttempt): Promise<NotificationDeliveryResult> {
-    if (!ID.test(event.resultId) || !UUID.test(event.eventId)) return unattemptedDelivery('notification_event_invalid', 1);
-    const { isRestoreInProgress } = await import('./restoreGuard');
+    if (!RESULT_ID_PATTERN.test(event.resultId) || !UUID.test(event.eventId)) return unattemptedDelivery('notification_event_invalid', 1);
     if (await isRestoreInProgress()) return { status: 'skipped', delivered: 0, failed: 0, unknown: 0, unattempted: 1, code: 'restore_in_progress' };
     checkAttempt(attempt);
-    const { getAuthorizedTeacherResult } = await import('./feedbackService');
-    const { result } = await getAuthorizedTeacherResult(event.resultId, attempt.actor);
-    checkAttempt(attempt);
-    if (result.resultId !== event.resultId || !ID.test(result.studentId) || result.markingStatus !== 'reviewed'
-        || result.reviewNotificationEventId !== event.eventId || result.reviewedBy !== attempt.actor
-        || !Number.isSafeInteger(result.reviewedAt) || result.reviewedAt <= 0) {
-        return unattemptedDelivery('review_occurrence_unproven', 1);
-    }
-    const id = `ordinary_review_${event.resultId}_${event.eventId}`;
-    const body = { id, type: 'success', title: 'Test Reviewed', message: 'Your teacher reviewed your result. View your score.',
-        createdAt: result.reviewedAt, link: buildRoute('RESULT_DETAIL', { resultId: event.resultId }),
-        metadata: { eventKind: 'ordinary-result-reviewed', resultId: event.resultId, eventId: event.eventId } };
-    const patch = Object.fromEntries(Object.entries(body).map(([field, value]) => [`notifications/${result.studentId}/${id}/${field}`, value]));
-    const [{ ref, update }, { database }] = await Promise.all([import('firebase/database'), import('./firebase')]);
-    checkAttempt(attempt);
-    attempt.started = true;
-    await update(ref(database), patch);
-    return { status: 'written', delivered: 1, failed: 0, unknown: 0, unattempted: 0 };
+    if (!attempt.actor) return unattemptedDelivery('notification_unauthenticated', 1);
+    return postOrdinaryNotificationEvent({
+        payload: { kind: 'result-reviewed', resultId: event.resultId, eventId: event.eventId },
+        intendedCount: 1,
+        actorUid: attempt.actor,
+        signal: attempt.signal,
+        onStarted: () => { attempt.started = true; },
+    });
 }
 
 async function notifyFeedbackSaved(event: Extract<CommittedDomainEvent, { eventKind: 'feedback-saved' }>, attempt: DeliveryAttempt): Promise<NotificationDeliveryResult> {
-    if (!ID.test(event.resultId) || !UUID.test(event.eventId)) return unattemptedDelivery('notification_event_invalid', 1);
-    const { isRestoreInProgress } = await import('./restoreGuard');
+    if (!RESULT_ID_PATTERN.test(event.resultId) || !UUID.test(event.eventId)) return unattemptedDelivery('notification_event_invalid', 1);
     if (await isRestoreInProgress()) return { status: 'skipped', delivered: 0, failed: 0, unknown: 0, unattempted: 1, code: 'restore_in_progress' };
     checkAttempt(attempt);
-    const { getAuthorizedTeacherResult } = await import('./feedbackService');
-    const { result } = await getAuthorizedTeacherResult(event.resultId, attempt.actor);
-    checkAttempt(attempt);
-    const occurrence = result.feedbackHistory?.[event.eventId];
-    if (!occurrence || occurrence.eventId !== event.eventId || occurrence.resultId !== event.resultId
-        || occurrence.studentId !== result.studentId || occurrence.teacherId !== attempt.actor
-        || !['question', 'overall'].includes(occurrence.type) || !Number.isSafeInteger(occurrence.timestamp) || occurrence.timestamp <= 0
-        || !Number.isSafeInteger(occurrence.expectedRevision) || occurrence.expectedRevision < 0
-        || occurrence.revision !== occurrence.expectedRevision + 1 || result.feedbackRevision < occurrence.revision) {
-        return unattemptedDelivery('feedback_occurrence_unproven', 1);
-    }
-    const id = `ordinary_feedback_${event.resultId}_${event.eventId}`;
-    const body = { id, type: 'info', title: 'New Teacher Feedback', message: 'Your teacher left feedback on your result.',
-        createdAt: occurrence.timestamp, link: buildRoute('RESULT_DETAIL', { resultId: event.resultId }),
-        metadata: { eventKind: 'ordinary-feedback', resultId: event.resultId, eventId: event.eventId } };
-    const patch = Object.fromEntries(Object.entries(body).map(([field, value]) => [`notifications/${result.studentId}/${id}/${field}`, value]));
-    const [{ ref, update }, { database }] = await Promise.all([import('firebase/database'), import('./firebase')]);
-    checkAttempt(attempt);
-    attempt.started = true;
-    await update(ref(database), patch);
-    return { status: 'written', delivered: 1, failed: 0, unknown: 0, unattempted: 0 };
+    if (!attempt.actor) return unattemptedDelivery('notification_unauthenticated', 1);
+    return postOrdinaryNotificationEvent({
+        payload: { kind: 'feedback-saved', resultId: event.resultId, eventId: event.eventId },
+        intendedCount: 1,
+        actorUid: attempt.actor,
+        signal: attempt.signal,
+        onStarted: () => { attempt.started = true; },
+    });
 }
 
 const CLASS_ID = /^[A-Za-z0-9_-]{1,64}$/u;
-const CLASS_NOTICE = {
-    'join-pending': {
-        student: ['Class request pending', 'Your class request is awaiting approval.'],
-        teacher: ['New class request', 'A student requested to join your class.'],
-    },
-    'direct-add': { student: ['Added to class', 'You were added to a class.'] },
-    approve: { student: ['Class request approved', 'Your class request was approved.'] },
-    reject: { student: ['Class request declined', 'Your class request was declined.'] },
-} as const;
 
 async function notifyClassMembership(event: Extract<CommittedDomainEvent, { eventKind: 'class-membership' }>): Promise<NotificationDeliveryResult> {
     const intended = event.action === 'join-pending' ? 2 : 1;
-    const eventId = `ordinary_class_${event.action}_${event.classId}_${event.studentId}_${event.occurredAt}`;
+    if (!CLASS_ID.test(event.classId) || !ID.test(event.studentId)
+        || !Number.isSafeInteger(event.occurredAt) || event.occurredAt <= 0) {
+        return unattemptedDelivery('notification_event_invalid', intended);
+    }
+    if (await isRestoreInProgress()) {
+        return { status: 'skipped', delivered: 0, failed: 0, unknown: 0, unattempted: intended, code: 'restore_in_progress' };
+    }
+    const actor = getAuth().currentUser?.uid;
+    if (!actor) return unattemptedDelivery('notification_unauthenticated', intended);
+
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-        if (!CLASS_ID.test(event.classId) || !/^[A-Za-z0-9_-]{1,128}$/u.test(event.studentId)
-            || !Number.isSafeInteger(event.occurredAt) || event.occurredAt <= 0) {
-            return unattemptedDelivery('notification_event_invalid', intended);
-        }
-        if (await isRestoreInProgress()) {
-            return { status: 'skipped', delivered: 0, failed: 0, unknown: 0, unattempted: intended, code: 'restore_in_progress' };
-        }
-
-        const actor = getAuth().currentUser?.uid;
-        if (!actor) return unattemptedDelivery('notification_unauthenticated', intended);
-        const role = (await get(ref(database, `users/${actor}/role`))).val();
-        if (event.action === 'join-pending' ? role !== 'student' : !['teacher', 'super_admin'].includes(role)) {
-            return unattemptedDelivery('notification_actor_unauthorized', intended);
-        }
-
-        const owner = (await get(ref(database, `classes/${event.classId}/createdBy`))).val();
-        const sourcePath = event.action === 'reject'
-            ? `classes/${event.classId}/membershipDecisions/${event.studentId}`
-            : `classes/${event.classId}/students/${event.studentId}`;
-        const source = (await get(ref(database, sourcePath))).val() as Record<string, unknown> | null;
-        const expectedAt = event.action === 'approve' ? source?.approvedAt
-            : event.action === 'reject' ? source?.decidedAt : source?.joinedAt;
-        const expectedStatus = event.action === 'join-pending' ? 'pending_approval'
-            : event.action === 'reject' ? 'rejected' : 'active';
-        if (!source || source.status !== expectedStatus || expectedAt !== event.occurredAt
-            || typeof owner !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/u.test(owner)
-            || (event.action === 'join-pending' ? actor !== event.studentId
-                : actor !== owner && role !== 'super_admin')) {
-            return unattemptedDelivery('notification_source_not_current', intended);
-        }
-
-        const metadata = {
-            eventKind: 'ordinary-class', action: event.action, classId: event.classId,
-            studentId: event.studentId, occurredAt: event.occurredAt,
-        };
-        const recipients = event.action === 'join-pending'
-            ? [
-                { id: event.studentId, content: CLASS_NOTICE['join-pending'].student, link: buildRoute('STUDENT_DASHBOARD') },
-                { id: owner, content: CLASS_NOTICE['join-pending'].teacher, link: buildRoute('TEACHER_CLASS_DETAIL', { classId: event.classId }) },
-            ]
-            : [{
-                id: event.studentId,
-                content: CLASS_NOTICE[event.action].student,
-                link: buildRoute('STUDENT_DASHBOARD'),
-            }];
-        const patch: Record<string, unknown> = {};
-        for (const recipient of recipients) {
-            const body = {
-                id: eventId,
-                type: 'info',
-                title: recipient.content[0],
-                message: recipient.content[1],
-                createdAt: event.occurredAt,
-                link: recipient.link,
-                metadata,
-            };
-            if (new TextEncoder().encode(JSON.stringify(body)).byteLength > 1024) {
-                return unattemptedDelivery('notification_content_too_large', intended);
-            }
-            for (const [field, value] of Object.entries(body)) {
-                patch[`notifications/${recipient.id}/${eventId}/${field}`] = value;
-            }
-        }
-        if (new TextEncoder().encode(JSON.stringify(patch)).byteLength > 128 * 1024) {
-            return unattemptedDelivery('notification_patch_too_large', intended);
-        }
-        if (getAuth().currentUser?.uid !== actor) {
-            return unattemptedDelivery('notification_actor_changed', intended);
-        }
-        await update(ref(database), patch);
-        return { status: 'written', delivered: recipients.length, failed: 0, unknown: 0, unattempted: 0 };
-    } catch (error) {
-        const rawCode = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
-            ? error.code
-            : '';
-        const code = rawCode.replace(/[^A-Za-z0-9_.:-]/gu, '_').slice(0, 80) || 'notification_write_failed';
-        const ambiguous = /network|timeout|timed_out|disconnected|unavailable|cancelled/iu.test(code);
-        return ambiguous
-            ? { status: 'unknown', delivered: 0, failed: 0, unknown: intended, unattempted: 0, code }
-            : failedDelivery(code, intended);
+        const timeoutPromise = new Promise<NotificationDeliveryResult>(resolve => {
+            timer = setTimeout(() => {
+                controller.abort();
+                resolve({ status: 'unknown', delivered: 0, failed: 0, unknown: intended, unattempted: 0, code: 'notification_timeout' });
+            }, 15_000);
+        });
+        return await Promise.race([
+            postOrdinaryNotificationEvent({
+                payload: {
+                    kind: 'class-membership',
+                    action: event.action,
+                    classId: event.classId,
+                    studentId: event.studentId,
+                    occurredAt: event.occurredAt,
+                },
+                intendedCount: intended,
+                actorUid: actor,
+                signal: controller.signal,
+            }),
+            timeoutPromise,
+        ]);
+    } finally {
+        if (timer !== undefined) clearTimeout(timer);
     }
 }
 
@@ -381,59 +246,42 @@ async function notifyClassMembership(event: Extract<CommittedDomainEvent, { even
 async function notifyCourseRequestDecision(
     input: Extract<CommittedDomainEvent, { eventKind: 'course-request-decided' }>,
 ): Promise<NotificationDeliveryResult> {
+    if (!ID.test(input.requestId)
+        || (input.decision !== 'approved' && input.decision !== 'denied')
+        || !Number.isSafeInteger(input.occurredAt) || input.occurredAt <= 0) {
+        return unattemptedDelivery('notification_event_invalid', 1);
+    }
+    if (await isRestoreInProgress()) {
+        return { status: 'skipped', delivered: 0, failed: 0, unknown: 0, unattempted: 1, code: 'restore_in_progress' };
+    }
+    const actor = getAuth().currentUser?.uid;
+    if (!actor) return unattemptedDelivery('notification_unauthenticated', 1);
+
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-        if (!/^[A-Za-z0-9_-]{1,128}$/u.test(input.requestId)
-            || !Number.isSafeInteger(input.occurredAt) || input.occurredAt <= 0) {
-            return { status: 'failed', delivered: 0, failed: 0, unknown: 0,
-                unattempted: 1, code: 'notification_event_invalid' };
-        }
-        if (await isRestoreInProgress()) return { status: 'skipped', delivered: 0, failed: 0,
-            unknown: 0, unattempted: 1, code: 'restore_in_progress' };
-        const actor = getAuth().currentUser?.uid;
-        if (!actor) return { status: 'failed', delivered: 0, failed: 0, unknown: 0,
-            unattempted: 1, code: 'notification_unauthenticated' };
-        const request = (await get(ref(database, `course_requests/${input.requestId}`))).val() as Record<string, unknown> | null;
-        if (!request || request.id !== input.requestId || request.status !== input.decision
-            || request.processedBy !== actor || request.processedAt !== input.occurredAt
-            || (request.type !== 'join' && request.type !== 'unenroll')
-            || typeof request.studentId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/u.test(request.studentId)
-            || typeof request.courseId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/u.test(request.courseId)
-            || typeof request.teacherId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/u.test(request.teacherId)) {
-            return { status: 'skipped', delivered: 0, failed: 0, unknown: 0,
-                unattempted: 1, code: 'source_not_current' };
-        }
-        const [role, owner] = await Promise.all([
-            get(ref(database, `users/${actor}/role`)),
-            get(ref(database, `courses/${request.courseId}/ownerId`)),
+        const timeoutPromise = new Promise<NotificationDeliveryResult>(resolve => {
+            timer = setTimeout(() => {
+                controller.abort();
+                resolve({ status: 'unknown', delivered: 0, failed: 0, unknown: 1, unattempted: 0, code: 'notification_timeout' });
+            }, 15_000);
+        });
+        return await Promise.race([
+            postOrdinaryNotificationEvent({
+                payload: {
+                    kind: 'course-request-decided',
+                    requestId: input.requestId,
+                    decision: input.decision,
+                    occurredAt: input.occurredAt,
+                },
+                intendedCount: 1,
+                actorUid: actor,
+                signal: controller.signal,
+            }),
+            timeoutPromise,
         ]);
-        if ((role.val() !== 'teacher' && role.val() !== 'super_admin')
-            || owner.val() !== request.teacherId
-            || (role.val() === 'teacher' && owner.val() !== actor)
-            || getAuth().currentUser?.uid !== actor) {
-            return { status: 'failed', delivered: 0, failed: 0, unknown: 0,
-                unattempted: 1, code: 'notification_actor_unauthorized' };
-        }
-        const notificationId = `ordinary_course_request_${input.decision}_${input.requestId}_${input.occurredAt}`;
-        const approved = input.decision === 'approved';
-        const body = {
-            id: notificationId,
-            type: 'info',
-            title: approved ? 'Course Request Approved' : 'Course Request Declined',
-            message: `Your request to ${request.type === 'join' ? 'join' : 'leave'} the course was ${approved ? 'approved' : 'declined'}.`,
-            createdAt: input.occurredAt,
-            link: buildRoute('STUDENT_COURSES'),
-            metadata: { eventKind: 'ordinary-course-request', requestId: input.requestId,
-                decision: input.decision, occurredAt: input.occurredAt },
-        };
-        const patch = Object.fromEntries(Object.entries(body).map(([field, value]) =>
-            [`notifications/${request.studentId}/${notificationId}/${field}`, value]));
-        await update(ref(database), patch);
-        return { status: 'written', delivered: 1, failed: 0, unknown: 0, unattempted: 0 };
-    } catch (error) {
-        const definite = (error as { code?: string })?.code === 'PERMISSION_DENIED';
-        return { status: definite ? 'failed' : 'unknown', delivered: 0, failed: definite ? 1 : 0,
-            unknown: definite ? 0 : 1, unattempted: 0,
-            code: definite ? 'notification_permission_denied' : 'notification_write_unknown' };
+    } finally {
+        if (timer !== undefined) clearTimeout(timer);
     }
 }
 
@@ -573,7 +421,7 @@ async function notifyOtherEvent(event: Exclude<CommittedDomainEvent, BoundedEven
             feature: classEvent ? FEATURE_IDS.classes : FEATURE_IDS.courses,
             action: classEvent ? 'notification_delivery_failed' : announcement ? 'addAnnouncement'
                 : event.decision === 'approved' ? 'approveCourseRequest' : 'denyCourseRequest',
-            route: 'rtdb', status: result.status, code: result.code || result.status,
+            route: 'firestore-do', status: result.status, code: result.code || result.status,
             occurredAt: announcement ? 0 : event.occurredAt, attemptedAt: Date.now(),
             recipientCount: result.delivered + result.failed + result.unknown + result.unattempted,
             delivered: result.delivered, failed: result.failed, unknown: result.unknown, unattempted: result.unattempted,
@@ -671,20 +519,3 @@ export async function createTrustedBulkNotifications(
         ? { success: false, notificationIds, error: failed.error }
         : { success: true, notificationIds };
 }
-
-export const sendTrustedHomeworkReminderNotification = (
-    studentId: string,
-    homeworkId: string,
-    homeworkTitle: string,
-    teacherName?: string,
-    reminderKey = String(Date.now()),
-): Promise<TrustedProducerNotificationResult> => createTrustedNotification({
-    producerFamily: 'deadline',
-    authorityRecordId: homeworkId,
-    recipientId: studentId,
-    operationKey: `teacher-manual-reminder:${homeworkId}:${reminderKey}`,
-    type: 'homework_reminder',
-    title: '⚡ Homework Reminder',
-    message: `${teacherName || 'Your teacher'} sent you a reminder for "${homeworkTitle}".`,
-    link: buildRoute('STUDENT_HOMEWORK_DETAIL', { homeworkId }),
-});
