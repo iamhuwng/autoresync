@@ -1,0 +1,513 @@
+/* ============================================================================
+ * ScheduleRangeCalendar.css — Soft Iris Desk Range Calendar
+ *
+ * - Composed Opens -> Duration -> Due header above the airy calendar
+ * - Inline typographic time inputs (browser clock icon hidden cleanly)
+ * - Whisper-soft iris wash + 6px rounded caps + restrained #4D44E3 Due anchor
+ * - Single quiet Quick + Timezone footline with zero extra rules
+ * ============================================================================ */
+
+.hw-sd-schedule {
+  display: flex;
+  flex-direction: column;
+  gap: 0.72rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hw-sd-schedule__side-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 315px);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.hw-sd-schedule__side-left {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.hw-sd-schedule__side-right {
+  min-width: 0;
+}
+
+/* ── Composed Opens -> Duration -> Due Range Header ───────────────────────── */
+
+.hw-sd-window {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: 0.6rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--hw-border, rgba(29, 36, 51, 0.08));
+}
+
+.hw-sd-schedule--side-by-side .hw-sd-window {
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+
+.hw-sd-schedule--side-by-side .hw-sd-arrow-col {
+  flex-direction: row;
+  justify-content: flex-start;
+  padding-bottom: 0;
+  gap: 0.4rem;
+}
+
+.hw-sd-ep {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  padding-bottom: 0.42rem;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.14s ease;
+}
+
+.hw-sd-ep.is-active {
+  border-bottom-color: var(--hw-accent, #4d44e3);
+}
+
+.hw-sd-ep__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  min-height: 18px;
+}
+
+.hw-sd-ep__trigger {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+.hw-sd-ep__k {
+  font-size: 0.65625rem;
+  font-weight: 650;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+  color: var(--hw-text-muted, #7b869a);
+}
+
+.hw-sd-ep.is-active .hw-sd-ep__k {
+  color: var(--hw-accent-ink, #393b78);
+}
+
+.hw-sd-ep__now {
+  flex: 0 0 auto;
+}
+
+.hw-sd-ep__value-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.hw-sd-ep__v {
+  font-size: 0.9rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--hw-text-primary, #1d2433);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.hw-sd-ep__v.is-placeholder {
+  font-weight: 500;
+  color: var(--hw-text-muted, #7b869a);
+}
+
+/* Inline Typographic Time Input (no clunky browser clock icon) */
+.hw-sd-time__input {
+  width: auto;
+  max-width: 5.4rem;
+  border: none;
+  border-bottom: 1px dashed var(--hw-border-strong, rgba(29, 36, 51, 0.16));
+  border-radius: 0;
+  background: transparent;
+  padding: 0 1px 1px;
+  color: var(--hw-text-secondary, #4e596e);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease;
+}
+
+.hw-sd-time__input.is-muted {
+  opacity: 0.45;
+}
+
+.hw-sd-time__input::-webkit-calendar-picker-indicator {
+  display: none;
+  -webkit-appearance: none;
+}
+
+.hw-sd-time__input:hover:not(:disabled),
+.hw-sd-time__input:focus {
+  outline: none;
+  color: var(--hw-text-primary, #1d2433);
+  border-bottom-color: var(--hw-accent, #4d44e3);
+  border-bottom-style: solid;
+}
+
+.hw-sd-arrow-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding-bottom: 0.35rem;
+  color: var(--hw-text-muted, #7b869a);
+}
+
+.hw-sd-arrow-dur {
+  font-size: 0.65625rem;
+  font-weight: 600;
+  color: var(--hw-accent-ink, #393b78);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hw-sd-text-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--hw-accent-ink, #393b78);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.hw-sd-text-link:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.hw-sd-text-link:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ── Airy Frameless Month Calendar ────────────────────────────────────────── */
+
+.hw-sd-cal {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.hw-sd-cal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.hw-sd-cal__month-group {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.hw-sd-cal__month {
+  font-size: 0.84375rem;
+  font-weight: 650;
+  color: var(--hw-text-primary, #1d2433);
+  letter-spacing: -0.015em;
+}
+
+.hw-sd-cal__navs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.hw-sd-cal__nav {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--hw-text-muted, #7b869a);
+  font-size: 1rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.hw-sd-cal__nav:hover:not(:disabled) {
+  background: var(--hw-row-hover, rgba(29, 36, 51, 0.032));
+  color: var(--hw-text-primary, #1d2433);
+}
+
+.hw-sd-cal__weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+
+.hw-sd-cal__weekday {
+  text-align: center;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--hw-text-muted, #7b869a);
+  padding: 0.1rem 0 0.25rem;
+}
+
+.hw-sd-cal__days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  row-gap: 3px;
+  column-gap: 0;
+}
+
+.hw-sd-cal__empty {
+  height: 31px;
+}
+
+.hw-sd-cal__day {
+  position: relative;
+  height: 31px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--hw-text-primary, #1d2433);
+  font: inherit;
+  font-size: 0.785rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.hw-sd-cal__day:hover:not(:disabled):not(.is-start):not(.is-end):not(.is-single) {
+  background: rgba(29, 36, 51, 0.055);
+  border-radius: 6px;
+}
+
+.hw-sd-cal__day:disabled {
+  color: var(--hw-text-muted, #7b869a);
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+/* Subtle Today dot */
+.hw-sd-cal__day.is-today::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 999px;
+  background: var(--hw-accent, #4d44e3);
+}
+
+.hw-sd-cal__day.is-today:is(.is-end, .is-single)::after {
+  background: #ffffff;
+}
+
+/* Whisper iris range wash & 6px rounded caps */
+.hw-sd-cal__day.is-in-range {
+  background: var(--hw-range-wash, rgba(77, 68, 227, 0.085));
+  color: var(--hw-text-primary, #1d2433);
+  font-weight: 550;
+}
+
+.hw-sd-cal__day.is-in-range.is-week-start {
+  border-radius: 6px 0 0 6px;
+}
+
+.hw-sd-cal__day.is-in-range.is-week-end {
+  border-radius: 0 6px 6px 0;
+}
+
+.hw-sd-cal__day.is-preview {
+  background: rgba(77, 68, 227, 0.06);
+  color: var(--hw-accent-ink, #393b78);
+}
+
+.hw-sd-cal__day.is-start {
+  background: var(--hw-bg-canvas, #ffffff);
+  color: var(--hw-accent-ink, #393b78);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1.5px var(--hw-start-ring, rgba(77, 68, 227, 0.45));
+  border-radius: 6px 0 0 6px;
+}
+
+.hw-sd-cal__day.is-start.is-start-only,
+.hw-sd-cal__day.is-start.is-week-end {
+  border-radius: 6px;
+}
+
+.hw-sd-cal__day.is-end {
+  background: var(--hw-accent, #4d44e3);
+  color: #ffffff;
+  font-weight: 650;
+  border-radius: 0 6px 6px 0;
+}
+
+.hw-sd-cal__day.is-end.is-week-start {
+  border-radius: 6px;
+}
+
+.hw-sd-cal__day.is-single {
+  background: var(--hw-accent, #4d44e3);
+  color: #ffffff;
+  font-weight: 650;
+  border-radius: 6px;
+}
+
+/* ── Single Quiet Quick-Due + Timezone Footline ───────────────────────────── */
+
+.hw-sd-cal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding-top: 0.3rem;
+  margin-top: auto;
+}
+
+.hw-sd-presets {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.45rem;
+}
+
+.hw-sd-presets__label {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--hw-text-muted, #7b869a);
+  margin-inline-end: 0.15rem;
+}
+
+.hw-sd-presets__links {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.35rem;
+}
+
+.hw-sd-preset-btn {
+  border: none;
+  background: transparent;
+  padding: 0.18rem 0.36rem;
+  border-radius: 5px;
+  color: var(--hw-text-secondary, #4e596e);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+
+.hw-sd-preset-btn:hover:not(:disabled) {
+  color: var(--hw-text-primary, #1d2433);
+  background: var(--hw-row-hover, rgba(29, 36, 51, 0.032));
+}
+
+.hw-sd-preset-btn.is-active {
+  color: var(--hw-accent-ink, #393b78);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1.5px;
+}
+
+.hw-sd-preset-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.hw-sd-tz {
+  font-size: 0.6875rem;
+  color: var(--hw-text-muted, #7b869a);
+  white-space: nowrap;
+}
+
+/* ── Responsive & Reduced Motion ──────────────────────────────────────────── */
+
+@media (max-width: 680px) {
+  .hw-sd-schedule__side-grid {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+
+  .hw-sd-window {
+    grid-template-columns: 1fr;
+    gap: 0.65rem;
+  }
+
+  .hw-sd-arrow-col {
+    flex-direction: row;
+    justify-content: flex-start;
+    padding-bottom: 0;
+    gap: 0.4rem;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .hw-sd-cal__nav {
+    width: 44px;
+    height: 44px;
+  }
+
+  .hw-sd-cal__day {
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .hw-sd-preset-btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0.25rem 0.55rem;
+  }
+
+  .hw-sd-ep__trigger {
+    min-height: 44px;
+  }
+
+  .hw-sd-time__input {
+    min-height: 44px;
+    font-size: 0.9375rem;
+    max-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hw-sd-cal__nav,
+  .hw-sd-cal__day,
+  .hw-sd-preset-btn,
+  .hw-sd-ep {
+    transition: none;
+  }
+}

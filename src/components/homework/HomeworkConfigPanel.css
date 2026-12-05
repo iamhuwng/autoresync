@@ -16,6 +16,16 @@
   flex: 1 1 240px;
 }
 
+.homework-config-panel__late--frameless {
+  margin-inline-start: -8px;
+}
+
+.homework-config-panel--frameless .homework-config-panel__template-select {
+  min-height: 28px;
+  padding: 0.2rem 0;
+  min-width: 140px;
+}
+
 .homework-config-panel__template-actions {
   display: inline-flex;
   align-items: center;

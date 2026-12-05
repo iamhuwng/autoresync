@@ -150,7 +150,35 @@ vi.mock('./HomeworkTagChips', () => ({
 }));
 
 vi.mock('./StudentGroupSelector', () => ({
-    StudentGroupSelector: () => <div>Student group selector</div>,
+    StudentGroupSelector: ({
+        availableStudents = [],
+        selectedStudentIds = [],
+        onSelectionChange,
+    }: {
+        availableStudents?: Array<{ id: string; name: string }>;
+        selectedStudentIds?: string[];
+        onSelectionChange?: (ids: string[]) => void;
+    }) => (
+        <div data-testid="inline-student-selector">
+            <input aria-label="Search students" type="search" placeholder="Search students by name or email" />
+            {availableStudents.map((s) => (
+                <label key={s.id}>
+                    <input
+                        type="checkbox"
+                        checked={selectedStudentIds.includes(s.id)}
+                        onChange={() =>
+                            onSelectionChange?.(
+                                selectedStudentIds.includes(s.id)
+                                    ? selectedStudentIds.filter((id) => id !== s.id)
+                                    : [...selectedStudentIds, s.id],
+                            )
+                        }
+                    />
+                    {s.name}
+                </label>
+            ))}
+        </div>
+    ),
 }));
 
 vi.mock('./AntiCheatConfigSection', () => ({
@@ -237,7 +265,7 @@ describe('HomeworkCreateModal', () => {
             expect(screen.queryByText('Other Private Test')).not.toBeInTheDocument();
         });
 
-        expect(screen.getByText('Public Library')).toBeInTheDocument();
+        expect(screen.getByText(/Public Library/)).toBeInTheDocument();
     });
 
     it('uses the trusted Listening assignment path with only public audio QA enabled', async () => {
@@ -272,8 +300,7 @@ describe('HomeworkCreateModal', () => {
             );
 
             fireEvent.click(await screen.findByRole('button', { name: '+1 week' }));
-            fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-            fireEvent.click(screen.getByRole('button', { name: /Create Homework/i }));
+            fireEvent.click(screen.getByRole('button', { name: 'Assign Homework' }));
 
             await waitFor(() => {
                 expect(createHomeworkAssignmentViaWorker).toHaveBeenCalledWith(expect.objectContaining({
@@ -323,16 +350,10 @@ describe('HomeworkCreateModal', () => {
         );
 
         expect(mockGetAllTests).not.toHaveBeenCalled();
-        await waitFor(() => {
-            expect(screen.getByRole('button', { name: /Next/i })).not.toBeDisabled();
-        });
-
-        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+        fireEvent.click(await screen.findByRole('button', { name: '+1 week' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Assign Homework' }));
         expect(mockTrackAction).toHaveBeenCalledWith('confirmHomeworkTarget', { targetType: 'class' });
-        fireEvent.click(screen.getByRole('button', { name: '+1 week' }));
-        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
         expect(mockTrackAction).toHaveBeenCalledWith('configureHomework', { materialType: 'test' });
-        fireEvent.click(screen.getByRole('button', { name: /Create Homework/i }));
 
         await waitFor(() => {
             expect(createHomeworkAssignment).toHaveBeenCalledWith(expect.objectContaining({
@@ -386,8 +407,7 @@ describe('HomeworkCreateModal', () => {
         expect(screen.queryByText(/Select Target/)).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Back/ })).not.toBeInTheDocument();
         fireEvent.click(await screen.findByRole('button', { name: '+1 week' }));
-        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-        fireEvent.click(screen.getByRole('button', { name: /Create Homework/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Assign Homework' }));
         fireEvent.click(container.querySelector('.homework-create-modal-overlay')!);
         expect(onClose).not.toHaveBeenCalled();
 
@@ -423,13 +443,10 @@ describe('HomeworkCreateModal', () => {
             />
         );
 
-        const next = screen.getByRole('button', { name: /Next/ });
+        const next = screen.getByRole('button', { name: 'Next →' });
         expect(next).toBeDisabled();
-        const dueCalendar = screen.getByText('Due Date').parentElement!;
-        fireEvent.click(within(dueCalendar).getByText('Select date & time...'));
-        fireEvent.click(within(dueCalendar).getByRole('button', { name: '›' }));
-        fireEvent.click(within(dueCalendar).getByRole('button', { name: '1', exact: true }));
-        fireEvent.click(within(dueCalendar).getByRole('button', { name: 'Done' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Next month' }));
+        fireEvent.click(screen.getByRole('button', { name: /^1 / }));
         expect(next).toBeEnabled();
         expect(onConfigureNext).not.toHaveBeenCalled();
         expect(onClose).not.toHaveBeenCalled();
@@ -441,7 +458,7 @@ describe('HomeworkCreateModal', () => {
         fireEvent.click(screen.getByRole('button', { name: /Back/ }));
         expect(screen.getByPlaceholderText('Special instructions or notes for this assignment...')).toHaveValue('Read carefully');
         expect(screen.queryByRole('button', { name: /Back/ })).not.toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: /Next/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Next →' }));
         fireEvent.click(await screen.findByRole('button', { name: /Create Homework/ }));
         await waitFor(() => expect(onSubmitHomework).toHaveBeenCalledWith(expect.objectContaining({
             materialId: 'thcs-1', instructions: 'Read carefully',
@@ -480,8 +497,7 @@ describe('HomeworkCreateModal', () => {
         );
 
         fireEvent.click(await screen.findByRole('button', { name: '+1 week' }));
-        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-        fireEvent.click(screen.getByRole('button', { name: /Create Homework/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Assign Homework' }));
 
         await waitFor(() => expect(createHomeworkAssignment).toHaveBeenCalledWith(expect.objectContaining({
             target: {
@@ -561,14 +577,8 @@ describe('HomeworkCreateModal', () => {
             />
         );
 
-        await waitFor(() => {
-            expect(screen.getByRole('button', { name: /Next/i })).not.toBeDisabled();
-        });
-
-        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-        fireEvent.click(screen.getByRole('button', { name: '+1 week' }));
-        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-        fireEvent.click(screen.getByRole('button', { name: /Create Homework/i }));
+        fireEvent.click(await screen.findByRole('button', { name: '+1 week' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Assign Homework' }));
 
         expect(await screen.findByText(/Content is missing a safe delivery projection/i)).toBeInTheDocument();
     });
@@ -603,14 +613,8 @@ describe('HomeworkCreateModal', () => {
         );
 
         expect(mockGetAllTests).not.toHaveBeenCalled();
-        await waitFor(() => {
-            expect(screen.getByRole('button', { name: /Next/i })).not.toBeDisabled();
-        });
-
-        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-        fireEvent.click(screen.getByRole('button', { name: '+1 week' }));
-        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-        fireEvent.click(screen.getByRole('button', { name: /Create Homework/i }));
+        fireEvent.click(await screen.findByRole('button', { name: '+1 week' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Assign Homework' }));
 
         await waitFor(() => {
             expect(createHomework).toHaveBeenCalledWith(expect.objectContaining({
@@ -662,14 +666,8 @@ describe('HomeworkCreateModal', () => {
             />
         );
 
-        await waitFor(() => {
-            expect(screen.getByRole('button', { name: /Next/i })).not.toBeDisabled();
-        });
-
-        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-        fireEvent.click(screen.getByRole('button', { name: '+1 week' }));
-        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-        fireEvent.click(screen.getByRole('button', { name: /Create Homework/i }));
+        fireEvent.click(await screen.findByRole('button', { name: '+1 week' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Assign Homework' }));
 
         await waitFor(() => {
             expect(createHomeworkAssignment).toHaveBeenCalledWith(expect.objectContaining({
@@ -1413,14 +1411,8 @@ describe('HomeworkCreateModal', () => {
         );
 
         expect(mockGetAllTests).not.toHaveBeenCalled();
-        await waitFor(() => {
-            expect(screen.getByRole('button', { name: /Next/i })).not.toBeDisabled();
-        });
-
-        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-        fireEvent.click(screen.getByRole('button', { name: '+1 week' }));
-        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-        fireEvent.click(screen.getByRole('button', { name: /Create Homework/i }));
+        fireEvent.click(await screen.findByRole('button', { name: '+1 week' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Assign Homework' }));
 
         await waitFor(() => {
             expect(createHomework).toHaveBeenCalledWith(expect.objectContaining({
@@ -1623,7 +1615,7 @@ describe('HomeworkCreateModal', () => {
             />,
         );
 
-        expect(await screen.findByText('Material 2 of 3')).toBeInTheDocument();
+        expect(await screen.findByText(/Material 2 of 3/)).toBeInTheDocument();
         const nav = screen.getByRole('navigation', { name: 'Assignment progress' });
         expect(within(nav).queryByText('Material')).not.toBeInTheDocument();
         expect(within(nav).queryByText('Target')).not.toBeInTheDocument();
@@ -1635,7 +1627,7 @@ describe('HomeworkCreateModal', () => {
 
         // One-click due-date preset enables Next immediately
         fireEvent.click(screen.getByRole('button', { name: '+3 days' }));
-        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Next →' }));
 
         expect(await screen.findByRole('heading', { name: 'Review Assignment' })).toBeInTheDocument();
         // Writing Review hides Feedback Timing
@@ -1663,13 +1655,11 @@ describe('HomeworkCreateModal', () => {
         );
 
         fireEvent.click(await screen.findByText('Midterm Grade 9'));
-        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Next →' }));
 
-        // Single modal dialog remains — no stacked THCS dialog overlay
+        // Single modal dialog remains — Split Desk shows Audience + Schedule + THCS Optional settings together
         expect(screen.getAllByRole('dialog')).toHaveLength(1);
-        fireEvent.click(await screen.findByText('Grade 9A'));
-        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-
+        expect(await screen.findByText('Grade 9A')).toBeInTheDocument();
         expect(await screen.findByText('Timer Mode')).toBeInTheDocument();
         expect(screen.getAllByRole('dialog')).toHaveLength(1);
     });
@@ -1760,7 +1750,7 @@ describe('HomeworkCreateModal', () => {
         expect(onPreviousMaterial).toHaveBeenCalledTimes(1);
 
         fireEvent.click(screen.getByRole('button', { name: '+3 days' }));
-        fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Next →' }));
 
         expect(await screen.findByRole('heading', { name: 'Review 2 Assignments' })).toBeInTheDocument();
         expect(screen.getByText('Cambridge 18 Reading Test 1')).toBeInTheDocument();
@@ -1811,7 +1801,7 @@ describe('HomeworkCreateModal', () => {
         expect(screen.getByRole('button', { name: /Load Preview/i })).toBeEnabled();
     });
 
-    it('defaults Available From to 00:00 and Due Date to 23:59 when selecting a calendar day', async () => {
+    it('defaults Available From to 00:00 on future dates and Due Date to 23:59 on the open range calendar', async () => {
         render(
             <HomeworkCreateModal
                 isOpen
@@ -1829,18 +1819,16 @@ describe('HomeworkCreateModal', () => {
             />,
         );
 
-        const availableCalendar = (await screen.findByText('Available From')).closest('.hw-dt-picker') as HTMLElement;
-        fireEvent.click(within(availableCalendar).getByText('Select date & time...'));
-        fireEvent.click(within(availableCalendar).getByRole('button', { name: '›' }));
-        fireEvent.click(within(availableCalendar).getByRole('button', { name: '10' }));
-        expect(within(availableCalendar).getByLabelText('Available From time')).toHaveValue('00:00');
-        fireEvent.click(within(availableCalendar).getByRole('button', { name: 'Done' }));
+        // Start is preselected to Now; retargeting Available From to a future date defaults to 00:00
+        fireEvent.click(await screen.findByRole('button', { name: /Available From/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Next month' }));
+        fireEvent.click(screen.getByRole('button', { name: /^10 / }));
+        expect(screen.getByLabelText('Available From time')).toHaveValue('00:00');
 
-        const dueCalendar = screen.getByText('Due Date').closest('.hw-dt-picker') as HTMLElement;
-        fireEvent.click(within(dueCalendar).getByText('Select date & time...'));
-        fireEvent.click(within(dueCalendar).getByRole('button', { name: '›' }));
-        fireEvent.click(within(dueCalendar).getByRole('button', { name: '15' }));
-        expect(within(dueCalendar).getByLabelText('Due Date time')).toHaveValue('23:59');
+        // Next click immediately sets Due Date at 23:59 and highlights the range
+        fireEvent.click(screen.getByRole('button', { name: /^15 / }));
+        expect(screen.getByLabelText('Due Date time')).toHaveValue('23:59');
+        expect(screen.getByRole('button', { name: /^12 .*\(Within assignment window\)/ })).toHaveClass('is-in-range');
     });
 
     it('shows footer readiness hints without untouched red alerts and locks rapid double-click Next', async () => {
@@ -1919,12 +1907,11 @@ describe('HomeworkCreateModal', () => {
 
         render(<HomeworkCreateModal isOpen onClose={vi.fn()} onSuccess={vi.fn()} />);
 
-        // Pick THCS Test A -> Target (auto-selected single class) -> Config
+        // Pick THCS Test A -> Split Desk (single class auto-selected)
         fireEvent.click(await screen.findByText('THCS Test A'));
         fireEvent.click(screen.getByRole('button', { name: 'Next →' }));
-        fireEvent.click(await screen.findByRole('button', { name: 'Next →' }));
 
-        // No untouched red error banner on THCS Config; footer shows readiness hint
+        // No untouched red error banner on THCS Split Desk; footer shows readiness hint
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
         expect(screen.getByRole('status')).toHaveTextContent('Due date is required.');
 
@@ -1932,17 +1919,16 @@ describe('HomeworkCreateModal', () => {
         fireEvent.change(instructionsBox, { target: { value: 'Custom note for Test A' } });
         expect(instructionsBox).toHaveValue('Custom note for Test A');
 
-        // Go back to Material via stepper, pick THCS Test B, return to Config
+        // Go back to Material via stepper, pick THCS Test B, return to Split Desk
         fireEvent.click(screen.getByRole('button', { name: /Material/i }));
         fireEvent.click(await screen.findByText('THCS Test B'));
         fireEvent.click(screen.getByRole('button', { name: 'Next →' }));
-        fireEvent.click(await screen.findByRole('button', { name: 'Next →' }));
 
         // Test A's stale instructions were reset, AND Class 1 target stayed intact (no target deadlock)
         const resetInstructionsBox = await screen.findByLabelText(/Instructions for Students/i);
         expect(resetInstructionsBox).toHaveValue('');
         fireEvent.click(screen.getByRole('button', { name: '+3 days' }));
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Next →' })).toBeEnabled());
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Assign Homework' })).toBeEnabled());
     });
 
     it('includes position: fixed focusable controls inside HomeworkModalShell Tab trap', () => {
@@ -2040,7 +2026,64 @@ describe('HomeworkCreateModal', () => {
 
         const antiCheatSelect = await screen.findByLabelText(/Anti-Cheat Preset/i);
         expect(antiCheatSelect).toHaveValue('standard');
-        expect(screen.getByText('1 question')).toBeInTheDocument();
+        expect(screen.getByText(/1 question/)).toBeInTheDocument();
+    });
+
+    it('opens inline student search immediately without an intermediate Select Students step and assigns directly from Split Desk', async () => {
+        const createHomeworkAssignment = vi.fn(async () => 'homework-inline-students');
+        mockGetClasses.mockResolvedValue([{ id: 'class-1', name: 'IELTS 6.5', studentCount: 2 }]);
+        mockGetClass.mockResolvedValue({
+            id: 'class-1',
+            name: 'IELTS 6.5',
+            students: {
+                'student-1': { uid: 'student-1', name: 'Nguyen Minh Anh', email: 'minhanh@school.edu' },
+                'student-2': { uid: 'student-2', name: 'Tran Bao Long', email: 'baolong@school.edu' },
+            },
+        });
+
+        render(
+            <HomeworkCreateModal
+                isOpen
+                onClose={vi.fn()}
+                onSuccess={vi.fn()}
+                preselectedMaterial={{
+                    id: 'reading-inline-1',
+                    title: 'Cambridge 18 Reading 1',
+                    type: 'test',
+                    skill: 'reading',
+                    questionCount: 40,
+                }}
+                createHomeworkAssignment={createHomeworkAssignment}
+            />,
+        );
+
+        // Optional settings starts collapsed with live summary readout
+        const optionalSummary = await screen.findByText('Optional settings');
+        const detailsEl = optionalSummary.closest('details');
+        expect(detailsEl).not.toBeNull();
+        expect(detailsEl).not.toHaveAttribute('open');
+
+        // Switching to Students immediately renders inline search box (no intermediate Select Students button)
+        fireEvent.click(screen.getByLabelText(/Students/i));
+        expect(screen.queryByRole('button', { name: /Select Students/i })).not.toBeInTheDocument();
+        expect(screen.getByLabelText('Search students')).toBeInTheDocument();
+
+        fireEvent.click(await screen.findByLabelText('Nguyen Minh Anh'));
+        fireEvent.click(screen.getByRole('button', { name: '+1 week' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Assign Homework' }));
+
+        await waitFor(() => {
+            expect(createHomeworkAssignment).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    materialId: 'reading-inline-1',
+                    target: {
+                        type: 'students',
+                        studentIds: ['student-1'],
+                        studentNames: ['Nguyen Minh Anh'],
+                    },
+                }),
+            );
+        });
     });
 
     it('settles Book Homework recovery via scoped bookRecoveryStore even when modal unmounts mid-flight', async () => {

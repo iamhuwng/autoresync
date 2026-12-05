@@ -705,6 +705,8 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
       'bookActivityIntegrityClosed',
       'bookActivityResultOpened',
       'selectBookHomeworkMaterial',
+      'saveStudentGroup',
+      'editBatchHomeworkItem',
     ],
     description: 'Homework assignment and management',
   },

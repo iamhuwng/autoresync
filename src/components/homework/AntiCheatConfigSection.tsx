@@ -14,6 +14,8 @@ import './AntiCheatConfigSection.css';
 interface AntiCheatConfigSectionProps {
   config: AntiCheatConfig;
   onChange: (config: AntiCheatConfig) => void;
+  /** Render frameless inline inside Split Desk's single Optional settings disclosure. */
+  embedded?: boolean;
 }
 
 const TOGGLE_FIELDS: Array<{
@@ -71,6 +73,7 @@ export function summarizeAntiCheatConfig(config?: AntiCheatConfig): string {
 export const AntiCheatConfigSection: React.FC<AntiCheatConfigSectionProps> = ({
   config,
   onChange,
+  embedded = false,
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [showCustomize, setShowCustomize] = useState(false);
@@ -108,6 +111,81 @@ export const AntiCheatConfigSection: React.FC<AntiCheatConfigSectionProps> = ({
     [config, onChange],
   );
 
+  const innerControls = (
+    <div className={embedded ? 'anticheat-embedded' : 'anticheat-inner'}>
+      <div className={embedded ? 'anticheat-embedded-row' : 'hw-field'}>
+        <div className="hw-field" style={embedded ? { flex: '1 1 220px' } : undefined}>
+          <label className="hw-label" htmlFor={presetId}>
+            Preset
+          </label>
+          <select
+            id={presetId}
+            className={embedded ? 'hw-sd-line-select' : 'hw-select'}
+            value={derivedPreset}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val !== 'custom') {
+                handlePresetChange(val as AntiCheatPreset);
+              }
+            }}
+          >
+            <option value="none">None</option>
+            <option value="standard">Standard</option>
+            <option value="strict">Strict</option>
+            <option value="custom">Custom</option>
+          </select>
+        </div>
+
+        <button
+          className={embedded ? 'hw-sd-text-link anticheat-embedded-toggle' : 'ac-customize-btn'}
+          onClick={() => setShowCustomize(!showCustomize)}
+          type="button"
+          aria-expanded={showCustomize}
+        >
+          {showCustomize ? 'Hide individual rules' : 'Customize individual rules'}
+        </button>
+      </div>
+
+      {showCustomize ? (
+        <div className={`ac-toggle-list${embedded ? ' ac-toggle-list--frameless' : ''}`}>
+          {TOGGLE_FIELDS.map(({ key, label }) => (
+            <React.Fragment key={key}>
+              <label className={embedded ? 'hw-sd-row ac-toggle-row--frameless' : 'ac-toggle-row'}>
+                <input
+                  type="checkbox"
+                  className="ac-switch"
+                  checked={Boolean(config[key])}
+                  onChange={(e) => handleToggle(key, e.target.checked)}
+                />
+                <span className="ac-toggle-label">{label}</span>
+              </label>
+              {key === 'enableAutoSubmit' && config.enableAutoSubmit ? (
+                <div className="ac-threshold-row">
+                  <span>Auto-submit after</span>
+                  <input
+                    type="number"
+                    step="1"
+                    aria-label="Violation threshold"
+                    className={embedded ? 'hw-sd-line-input ac-threshold-input--frameless' : 'ac-threshold-input'}
+                    value={config.autoSubmitThreshold}
+                    min={1}
+                    max={20}
+                    onChange={(e) => handleThresholdChange(parseInt(e.target.value, 10) || 5)}
+                  />
+                  <span>violations</span>
+                </div>
+              ) : null}
+            </React.Fragment>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+
+  if (embedded) {
+    return innerControls;
+  }
+
   return (
     <div className="anticheat-section">
       <button
@@ -127,75 +205,7 @@ export const AntiCheatConfigSection: React.FC<AntiCheatConfigSectionProps> = ({
       </button>
 
       <div id={contentId} className={`anticheat-content ${isExpanded ? 'expanded' : ''}`} hidden={!isExpanded}>
-        <div className="anticheat-inner">
-          <div className="hw-field">
-            <label className="hw-label" htmlFor={presetId}>
-              Preset
-            </label>
-            <select
-              id={presetId}
-              className="hw-select"
-              value={derivedPreset}
-              onChange={(e) => {
-                const val = e.target.value;
-                if (val !== 'custom') {
-                  handlePresetChange(val as AntiCheatPreset);
-                }
-              }}
-            >
-              <option value="none">None</option>
-              <option value="standard">Standard</option>
-              <option value="strict">Strict</option>
-              <option value="custom">Custom</option>
-            </select>
-          </div>
-
-          <button
-            className="ac-customize-btn"
-            onClick={() => setShowCustomize(!showCustomize)}
-            type="button"
-            aria-expanded={showCustomize}
-          >
-            <span className={`anticheat-chevron ${showCustomize ? 'expanded' : ''}`} aria-hidden="true">
-              ▸
-            </span>
-            Customize individual rules
-          </button>
-
-          {showCustomize ? (
-            <div className="ac-toggle-list">
-              {TOGGLE_FIELDS.map(({ key, label }) => (
-                <React.Fragment key={key}>
-                  <label className="ac-toggle-row">
-                    <span className="ac-toggle-label">{label}</span>
-                    <input
-                      type="checkbox"
-                      className="ac-switch"
-                      checked={Boolean(config[key])}
-                      onChange={(e) => handleToggle(key, e.target.checked)}
-                    />
-                  </label>
-                  {key === 'enableAutoSubmit' && config.enableAutoSubmit ? (
-                    <div className="ac-threshold-row">
-                      <span>Auto-submit after</span>
-                      <input
-                        type="number"
-                        step="1"
-                        aria-label="Violation threshold"
-                        className="ac-threshold-input"
-                        value={config.autoSubmitThreshold}
-                        min={1}
-                        max={20}
-                        onChange={(e) => handleThresholdChange(parseInt(e.target.value, 10) || 5)}
-                      />
-                      <span>violations</span>
-                    </div>
-                  ) : null}
-                </React.Fragment>
-              ))}
-            </div>
-          ) : null}
-        </div>
+        {innerControls}
       </div>
     </div>
   );
