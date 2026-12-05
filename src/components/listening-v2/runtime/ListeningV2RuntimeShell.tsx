@@ -348,11 +348,14 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
       );
       if (!el) return;
       el.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
-      const focusable =
-        el.matches('input, button, select, textarea')
-          ? el
-          : el.querySelector<HTMLElement>('input, button, select, textarea');
-      focusable?.focus?.();
+      const selector = 'input:not(:disabled), button:not(:disabled), select:not(:disabled), textarea:not(:disabled)';
+      const focusable = el.matches(selector)
+        ? el
+        : el.querySelector<HTMLElement>(selector) ?? el;
+      if (focusable === el && !el.hasAttribute('tabindex')) {
+        el.setAttribute('tabindex', '-1');
+      }
+      focusable.focus?.();
     };
     if (typeof window.requestAnimationFrame === 'function') {
       window.requestAnimationFrame(run);
@@ -383,13 +386,16 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
 
   const handleStepQuestion = useCallback(
     (delta: -1 | 1) => {
-      const idx = questionSlots.findIndex((s) => s.interactionId === activeInteractionId);
-      const target = questionSlots[idx + delta];
+      const ordered = projection.numbering.orderedInteractions;
+      const idx = ordered.findIndex((item) => item.interactionId === activeInteractionId);
+      const nextItem = idx >= 0 ? ordered[idx + delta] : undefined;
+      if (!nextItem) return;
+      const target = questionSlots.find((s) => s.interactionId === nextItem.interactionId);
       if (target) {
         handleJumpToQuestion(target);
       }
     },
-    [questionSlots, activeInteractionId, handleJumpToQuestion],
+    [projection.numbering.orderedInteractions, questionSlots, activeInteractionId, handleJumpToQuestion],
   );
 
   const handleToggleFlagActive = useCallback(() => {

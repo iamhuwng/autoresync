@@ -100,7 +100,7 @@ export function buildListeningV2ImportPrompt(options: ListeningV2ImportPromptOpt
     '  "title": "Optional descriptive title",',
     '  "difficulty": "Beginner" | "Intermediate" | "Advanced",',
     '  "durationMinutes": 32,',
-    '  "parts": [{ "partNumber": 1 | 2 | 3 | 4, "title": "Optional part title", "groups": [], "transcript": [] }],',
+    '  "parts": [{ "partNumber": 1 | 2 | 3 | 4, "title": "Optional part title", "groups": [] }],',
     '  "answerKey": { "1": { "accepted": ["canonical", "variant"], "raw": "verbatim source row" } },',
     '  "notes": ["Q14: Optional located uncertainty note"]',
     '}',

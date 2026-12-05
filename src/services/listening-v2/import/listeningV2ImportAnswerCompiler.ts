@@ -129,15 +129,26 @@ function compileSingleOptionOwner(owner: ListeningV2ImportAnswerOwner, meta: Ind
     if (!used) { used = new Map(); state.nonReusableByGroup.set(owner.groupPath, used); }
     const prior = used.get(label);
     if (prior) {
-      // Clear BOTH conflicting owners — never pick a winner (§3.3); emit 1 review row per owner even on 3-way conflicts
+      // Clear BOTH conflicting owners — never pick a winner (§3.3); emit 1 distinct review row per owner even on 3-way conflicts
       state.rulesByOwnerKey[prior.ownerKey] = { acceptedAnswers: [] };
       state.rulesByOwnerKey[owner.ownerKey] = { acceptedAnswers: [] };
-      const msg = `Q${prior.questionNumber} & Q${first}: option "${label}" was assigned twice while allowReuse is false. Both answers were cleared for review.`;
       if (!prior.reported) {
         prior.reported = true;
-        state.answerReviews.push({ ownerKey: prior.ownerKey, questionNumbers: [prior.questionNumber, first], code: 'duplicate_non_reusable_option_answer', message: msg, ...(prior.raw ? { raw: prior.raw } : {}) });
+        state.answerReviews.push({
+          ownerKey: prior.ownerKey,
+          questionNumbers: [prior.questionNumber],
+          code: 'duplicate_non_reusable_option_answer',
+          message: `Q${prior.questionNumber}: option "${label}" is also assigned to Q${first} while allowReuse is false (cleared for review).`,
+          ...(prior.raw ? { raw: prior.raw } : {}),
+        });
       }
-      state.answerReviews.push({ ownerKey: owner.ownerKey, questionNumbers: [prior.questionNumber, first], code: 'duplicate_non_reusable_option_answer', message: msg, ...(raw ? { raw } : {}) });
+      state.answerReviews.push({
+        ownerKey: owner.ownerKey,
+        questionNumbers: [first],
+        code: 'duplicate_non_reusable_option_answer',
+        message: `Q${first}: option "${label}" was already assigned to Q${prior.questionNumber} while allowReuse is false (cleared for review).`,
+        ...(raw ? { raw } : {}),
+      });
       return;
     }
     used.set(label, { ownerKey: owner.ownerKey, questionNumber: first, raw });

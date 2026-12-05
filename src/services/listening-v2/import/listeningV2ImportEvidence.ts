@@ -2,6 +2,7 @@ import type { ListeningV2PartNumber } from '../../../types/listeningV2.types';
 import { collectListeningV2ImportGroupOwners } from './listeningV2ImportGroupCompiler';
 import type { ListeningV2ImportAnswerOwner } from './listeningV2ImportAnswerCompiler';
 import {
+  extractExplicitMultiSelectRanges,
   extractQuestionRangeLedger,
   extractSuppliedAnswerKeyQuestionNumbers,
   getIeltsPartPriorRange,
@@ -152,6 +153,38 @@ function checkAnswerKeyCoverage(input: {
   return unboundAnswerKeyNumbers;
 }
 
+function checkMultiSelectOwnership(input: {
+  readonly partNumber: ListeningV2PartNumber;
+  readonly owners: readonly ListeningV2ImportAnswerOwner[];
+  readonly sourceText?: string;
+  readonly issues: ListeningV2ImportIssue[];
+}): void {
+  const expectedRanges = extractExplicitMultiSelectRanges(input.sourceText);
+  for (const range of expectedRanges) {
+    const expectedNums = Array.from(
+      { length: range.selectionLimit },
+      (_, idx) => range.start + idx,
+    );
+    const hasExactOwner = input.owners.some(
+      (owner) =>
+        owner.taskType === 'multiple-select'
+        && owner.selectionLimit === range.selectionLimit
+        && owner.questionNumbers.length === expectedNums.length
+        && owner.questionNumbers.every((q, i) => q === expectedNums[i]),
+    );
+    if (!hasExactOwner) {
+      input.issues.push({
+        path: '$.parts[0].groups',
+        code: 'multi_select_ownership_mismatch',
+        partNumber: input.partNumber,
+        questionNumbers: expectedNums,
+        severity: 'error',
+        message: `Source Questions ${range.start}-${range.end} explicitly requires a single "multiple-select" group (selectionLimit: ${range.selectionLimit}); do not split it into separate single-choice items.`,
+      });
+    }
+  }
+}
+
 /** Post-AI evidence check (§4.5 v3.1) — runs on every checkpoint regardless of origin. */
 export function checkListeningV2PartEvidence(input: {
   readonly partNumber: ListeningV2PartNumber;
@@ -179,6 +212,7 @@ export function checkListeningV2PartEvidence(input: {
   const ledger = input.expectedRange ?? extractQuestionRangeLedger(sourceText);
 
   checkQuestionCoverage({ partNumber, questionNumbers, ownedSet, ledger, issues, warnings });
+  checkMultiSelectOwnership({ partNumber, owners, sourceText, issues });
   const unboundAnswerKeyNumbers = checkAnswerKeyCoverage({
     partNumber, answerKey: compiledPartIr.answerKey, questionNumbers, ownedSet, ledger, suppliedAnswerKeyText, strictSinglePartKeys, warnings,
   });

@@ -142,6 +142,45 @@ export function extractQuestionRangeLedger(sourceText?: string): ListeningV2Ques
   return { start: min, end: max, ranges };
 }
 
+export interface ListeningV2ExplicitMultiSelectRange {
+  readonly start: number;
+  readonly end: number;
+  readonly selectionLimit: 2 | 3;
+}
+
+const EXPLICIT_MULTI_SELECT_CUE_RE =
+  /\b(?:choose|select)\s+(two|three|2|3)\s+(?:letters?|answers?|options?)\b/i;
+
+/**
+ * Finds printed `Questions N-M` headings (span 2 or 3) immediately followed by an explicit
+ * `"Choose TWO/THREE letters/answers/options"` cue so evidence verification can catch split items.
+ */
+export function extractExplicitMultiSelectRanges(
+  sourceText?: string,
+): readonly ListeningV2ExplicitMultiSelectRange[] {
+  const ledger = extractQuestionRangeLedger(sourceText);
+  if (!ledger || !sourceText) return [];
+  const lines = sourceText.replace(/\r\n/g, '\n').split('\n');
+  const results: ListeningV2ExplicitMultiSelectRange[] = [];
+
+  for (let idx = 0; idx < ledger.ranges.length; idx += 1) {
+    const entry = ledger.ranges[idx]!;
+    const span = entry.end - entry.start + 1;
+    if (span !== 2 && span !== 3) continue;
+    const nextHeadingLine = ledger.ranges[idx + 1]?.lineIndex ?? lines.length;
+    const stopLine = Math.min(nextHeadingLine, entry.lineIndex + 6);
+    const windowText = lines.slice(entry.lineIndex, stopLine).join(' ');
+    const cue = EXPLICIT_MULTI_SELECT_CUE_RE.exec(windowText);
+    if (!cue) continue;
+    const rawCount = cue[1]!.toLowerCase();
+    const cueLimit = rawCount === 'two' || rawCount === '2' ? 2 : 3;
+    if (cueLimit === span) {
+      results.push({ start: entry.start, end: entry.end, selectionLimit: cueLimit });
+    }
+  }
+  return results;
+}
+
 /** Extracts printed question numbers referenced in a teacher-supplied Answer Key block. */
 export function extractSuppliedAnswerKeyQuestionNumbers(answerKeyText?: string): readonly number[] {
   if (!answerKeyText?.trim()) return [];

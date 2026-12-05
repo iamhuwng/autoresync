@@ -593,14 +593,22 @@ export function validateListeningV2Document(
           }
         }
 
-        // Multi-select pool count check
+        // Multi-select limit & pool count check (rejects incomplete keys and duplicate entries like ['A','A','C'])
         if (group.taskType === 'multiple-select') {
+          if (group.selectionLimit !== 2 && group.selectionLimit !== 3) {
+            issues.push({
+              code: 'invalid-multi-select-limit',
+              severity: 'publish-blocker',
+              message: `Multiple-select question must require 2 or 3 selections (found ${String(group.selectionLimit)}).`,
+              ...interactionContext,
+            });
+          }
           const uniqueAccepted = new Set(accepted.map((a) => a.toUpperCase()));
-          if (uniqueAccepted.size !== group.selectionLimit) {
+          if (accepted.length !== group.selectionLimit || uniqueAccepted.size !== group.selectionLimit) {
             issues.push({
               code: 'multi-select-pool-mismatch',
               severity: 'publish-blocker',
-              message: `Multiple-select question requires exactly ${group.selectionLimit} unique correct answers (found ${uniqueAccepted.size}).`,
+              message: `Multiple-select question requires exactly ${group.selectionLimit} unique correct answers without duplicates (found ${accepted.length} entries, ${uniqueAccepted.size} unique).`,
               ...interactionContext,
             });
           }

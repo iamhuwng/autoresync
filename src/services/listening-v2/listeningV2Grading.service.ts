@@ -29,6 +29,13 @@ export type ListeningV2MatchedRule =
   | 'mismatch'
   | 'unanswered';
 
+export interface ListeningV2SlotBreakdown {
+  readonly questionNumber: number;
+  readonly score: number;
+  readonly studentAnswer: string;
+  readonly correctAnswer: string;
+}
+
 export interface ListeningV2GradedItem {
   readonly interactionId: string;
   readonly taskGroupId: string;
@@ -51,6 +58,8 @@ export interface ListeningV2GradedItem {
   readonly matchedPattern?: string;
   readonly wordLimitViolated: boolean;
   readonly duplicateSelectionCount: number;
+  /** Deterministic per-question-number mark attribution for multi-slot items (multi-select & multi-slot short-answer). */
+  readonly slotBreakdowns?: readonly ListeningV2SlotBreakdown[];
 }
 
 export interface ListeningV2GradingResult {
@@ -206,7 +215,10 @@ function matchTextAgainstAcceptedList(
  * Exact maximum bipartite matching (augmenting path DFS) between student entries
  * and distinct synonym groups so each group can be credited at most once.
  */
-function maxBipartiteMatchCount(adjacency: readonly (readonly number[])[], rightSize: number): number {
+function computeBipartiteMatching(
+  adjacency: readonly (readonly number[])[],
+  rightSize: number,
+): { readonly matched: number; readonly matchRight: readonly number[] } {
   const matchRight = new Array<number>(rightSize).fill(-1);
 
   const dfs = (leftIdx: number, visited: Set<number>): boolean => {
@@ -227,7 +239,7 @@ function maxBipartiteMatchCount(adjacency: readonly (readonly number[])[], right
       matched += 1;
     }
   }
-  return matched;
+  return { matched, matchRight };
 }
 
 function toMultiSelectArray(raw: ListeningV2RawAnswer): string[] {
@@ -305,13 +317,33 @@ export function gradeListeningV2Submission(
       }
 
       const evaluated = uniqueSubmitted.slice(0, limit);
-      const canonicalPool = new Set(acceptedAnswers.map((ans) => ans.trim().toUpperCase()));
-      let earnedScore = 0;
-      for (const choice of evaluated) {
-        if (canonicalPool.has(choice)) {
-          earnedScore += 1;
+      const expectedLabels = acceptedAnswers.map((ans) => ans.trim().toUpperCase());
+      const usedSubmitted = new Set<number>();
+      const slotScores = derived.numbers.map(() => 0);
+      const slotStudentAnswers = derived.numbers.map(() => '');
+      derived.numbers.forEach((_qNum, slotIndex) => {
+        const expected = expectedLabels[slotIndex];
+        if (!expected) return;
+        const hitIdx = evaluated.findIndex((choice, idx) => !usedSubmitted.has(idx) && choice === expected);
+        if (hitIdx >= 0) {
+          usedSubmitted.add(hitIdx);
+          slotScores[slotIndex] = 1;
+          slotStudentAnswers[slotIndex] = evaluated[hitIdx]!;
         }
-      }
+      });
+      const unmatchedChoices = evaluated.filter((_choice, idx) => !usedSubmitted.has(idx));
+      let unmatchedCursor = 0;
+      const slotBreakdowns: ListeningV2SlotBreakdown[] = derived.numbers.map((questionNumber, slotIndex) => {
+        const score = slotScores[slotIndex]!;
+        const studentAns = score === 1 ? slotStudentAnswers[slotIndex]! : (unmatchedChoices[unmatchedCursor++] ?? '');
+        return {
+          questionNumber,
+          score,
+          studentAnswer: studentAns,
+          correctAnswer: expectedLabels[slotIndex] ?? '',
+        };
+      });
+      const earnedScore = slotScores.reduce((sum, s) => sum + s, 0);
 
       const matchedRule: ListeningV2MatchedRule =
         submitted.length === 0
@@ -338,9 +370,9 @@ export function gradeListeningV2Submission(
         earnedScore,
         maxScore,
         isCorrect: earnedScore === maxScore,
-        studentAnswer: uniqueSubmitted,
+        studentAnswer: evaluated,
         canonicalAnswers: acceptedAnswers,
-        resolvedStudentDisplay: uniqueSubmitted
+        resolvedStudentDisplay: evaluated
           .map((label) => formatOptionLabelDisplay(label, optionSet))
           .join('; '),
         resolvedCorrectDisplay: acceptedAnswers
@@ -349,6 +381,7 @@ export function gradeListeningV2Submission(
         matchedRule,
         wordLimitViolated: false,
         duplicateSelectionCount,
+        slotBreakdowns,
       });
       continue;
     }
@@ -405,10 +438,11 @@ export function gradeListeningV2Submission(
         }
       }
 
-      const earnedScore = Math.min(
-        maxScore,
-        maxBipartiteMatchCount(adjacency, answerGroups.length),
+      const { matched: bipartiteMatched, matchRight } = computeBipartiteMatching(
+        adjacency,
+        answerGroups.length,
       );
+      const earnedScore = Math.min(maxScore, bipartiteMatched);
 
       const matchedRule: ListeningV2MatchedRule =
         submitted.length === 0
@@ -424,6 +458,21 @@ export function gradeListeningV2Submission(
                   : 'mismatch';
 
       const canonicalDisplay = answerGroups.map((grp) => grp.join(' / '));
+      const usedUniqueIdx = new Set<number>(matchRight.filter((idx) => idx >= 0));
+      const unmatchedTextEntries = uniqueEntries.filter((_entry, idx) => !usedUniqueIdx.has(idx));
+      let unmatchedTextCursor = 0;
+      let creditedSlots = 0;
+      const slotBreakdowns: ListeningV2SlotBreakdown[] = derived.numbers.map((questionNumber, slotIndex) => {
+        const matchedLeft = slotIndex < matchRight.length ? matchRight[slotIndex]! : -1;
+        const score = matchedLeft >= 0 && creditedSlots < earnedScore ? 1 : 0;
+        if (score === 1) creditedSlots += 1;
+        return {
+          questionNumber,
+          score,
+          studentAnswer: score === 1 ? (uniqueEntries[matchedLeft] ?? '') : (unmatchedTextEntries[unmatchedTextCursor++] ?? ''),
+          correctAnswer: canonicalDisplay[slotIndex] ?? '',
+        };
+      });
       correctCount += earnedScore;
       items.push({
         interactionId: derived.interactionId,
@@ -446,6 +495,7 @@ export function gradeListeningV2Submission(
         ...(matchedPatterns.length > 0 ? { matchedPattern: Array.from(new Set(matchedPatterns)).join('; ') } : {}),
         wordLimitViolated,
         duplicateSelectionCount,
+        slotBreakdowns,
       });
       continue;
     }

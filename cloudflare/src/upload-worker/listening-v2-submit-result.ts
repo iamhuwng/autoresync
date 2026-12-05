@@ -4,6 +4,7 @@ import {
 } from '../../../src/services/listening-v2/listeningV2Grading.service.ts';
 import {
   buildListeningV2PassageResults,
+  buildListeningV2QuestionResults,
   buildListeningV2ReviewPayload,
   buildListeningV2ReviewSections,
 } from '../../../src/services/listening-v2/listeningV2ReviewPayload.service.ts';
@@ -25,6 +26,7 @@ export function buildCanonicalResult(input: {
   const doc = version.document;
   const grading = gradeListeningV2Submission(doc, answers);
   const reviewPayload = buildListeningV2ReviewPayload(doc, grading);
+  const questionResults = buildListeningV2QuestionResults(grading);
   const passageResults = buildListeningV2PassageResults(reviewPayload);
   const reviewSections = buildListeningV2ReviewSections(reviewPayload);
 
@@ -92,6 +94,7 @@ export function buildCanonicalResult(input: {
     moduleId,
     listeningV2ReviewPayload: reviewPayload,
     listeningReviewSections: reviewSections,
+    questionResults,
     ieltsData: passageResults.length > 0 ? { passageResults } : undefined,
     context: {
       type: contextType,

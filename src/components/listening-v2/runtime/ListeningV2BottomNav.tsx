@@ -57,11 +57,13 @@ export const ListeningV2BottomNav: React.FC<ListeningV2BottomNavProps> = ({
   onToggleFlagActive,
 }) => {
   const activePartSlots = questionSlots.filter((s) => s.partNumber === activePartNumber);
-  const currentSlotIndex = questionSlots.findIndex(
-    (s) => s.interactionId === activeInteractionId,
+  const orderedInteractions = projection.numbering.orderedInteractions;
+  const currentInteractionIndex = orderedInteractions.findIndex(
+    (item) => item.interactionId === activeInteractionId,
   );
-  const canStepPrev = currentSlotIndex > 0;
-  const canStepNext = currentSlotIndex >= 0 && currentSlotIndex < questionSlots.length - 1;
+  const canStepPrev = currentInteractionIndex > 0;
+  const canStepNext =
+    currentInteractionIndex >= 0 && currentInteractionIndex < orderedInteractions.length - 1;
   const isActiveFlagged = Boolean(activeInteractionId && flaggedSet.has(activeInteractionId));
 
   const populatedParts = projection.parts.filter((part) => part.taskGroupIds.length > 0);

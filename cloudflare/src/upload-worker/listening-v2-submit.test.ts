@@ -105,7 +105,13 @@ describe('listening-v2-submit Cloudflare Worker handler', () => {
     expect(response.body).toMatchObject({ totalScore: 10, maxScore: 10, percentage: 100 });
     expect(response.body.bandScore).toBeNull();
     expect(response.body.reviewPayload?.parts).toHaveLength(1);
-    expect(data.get(`test_results/${response.body.resultId}`)).toMatchObject({ deliveryEngine: 'listening-v2' });
+    const savedRecord = data.get(`test_results/${response.body.resultId}`) as {
+      deliveryEngine?: string;
+      questionResults?: Array<{ questionNumber: number; score: number; maxScore: number }>;
+    };
+    expect(savedRecord).toMatchObject({ deliveryEngine: 'listening-v2' });
+    expect(savedRecord.questionResults).toHaveLength(10);
+    expect(savedRecord.questionResults?.reduce((sum, qr) => sum + qr.score, 0)).toBe(10);
   });
 
   it('starts assigned Listening V2 homework when RTDB omits an empty audio asset list', async () => {

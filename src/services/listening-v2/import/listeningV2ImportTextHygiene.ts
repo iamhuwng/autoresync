@@ -101,6 +101,51 @@ export function cleanGroupInstructions(input: {
   };
 }
 
+const ALLOW_REUSE_INSTRUCTION_RE =
+  /\b(?:more\s+than\s+once|re-?use\s+(?:any\s+)?(?:letter|option)|use\s+any\s+(?:letter|option)\s+again)\b/i;
+
+function countTemplateBlanks(templates: readonly string[]): number {
+  let count = 0;
+  for (const t of templates) {
+    const matches = t.match(/\{\{\d+\}\}/g);
+    if (matches) count += matches.length;
+  }
+  return count;
+}
+
+function resolveOptionBankAllowReuse(input: {
+  readonly allowReuse: boolean;
+  readonly instructions: string;
+  readonly slotCount: number;
+  readonly optionCount: number;
+  readonly path: string;
+  readonly partNumber: 1 | 2 | 3 | 4;
+  readonly warnings: ListeningV2ImportIssue[];
+}): boolean {
+  if (input.allowReuse) return true;
+  if (input.slotCount > input.optionCount) {
+    input.warnings.push({
+      path: `${input.path}.allowReuse`,
+      code: 'allow_reuse_inferred',
+      partNumber: input.partNumber,
+      severity: 'warning',
+      message: `Enabled option reuse automatically because ${input.slotCount} questions share ${input.optionCount} options.`,
+    });
+    return true;
+  }
+  if (ALLOW_REUSE_INSTRUCTION_RE.test(input.instructions)) {
+    input.warnings.push({
+      path: `${input.path}.allowReuse`,
+      code: 'allow_reuse_inferred',
+      partNumber: input.partNumber,
+      severity: 'warning',
+      message: 'Enabled option reuse automatically because the instructions allow using a letter more than once.',
+    });
+    return true;
+  }
+  return false;
+}
+
 function applyHygieneToGroup(
   group: ListeningV2ImportGroup,
   path: string,
@@ -145,25 +190,56 @@ function applyHygieneToGroup(
       };
     case 'summary-completion-text':
       return { ...group, instructions: cleaned.instructions, ...wl, summaryTitle: sanitizeStudentPlainText(group.summaryTitle), paragraphs: group.paragraphs.map(cleanTemplate) };
-    case 'summary-completion-list':
-      return { ...group, instructions: cleaned.instructions, summaryTitle: sanitizeStudentPlainText(group.summaryTitle), paragraphs: group.paragraphs.map(cleanTemplate), options: cleanOptions(group.options) };
+    case 'summary-completion-list': {
+      const paragraphs = group.paragraphs.map(cleanTemplate);
+      const options = cleanOptions(group.options);
+      const allowReuse = resolveOptionBankAllowReuse({
+        allowReuse: group.allowReuse, instructions: cleaned.instructions,
+        slotCount: countTemplateBlanks(paragraphs), optionCount: options.length, path, partNumber, warnings,
+      });
+      return { ...group, instructions: cleaned.instructions, summaryTitle: sanitizeStudentPlainText(group.summaryTitle), paragraphs, options, allowReuse };
+    }
     case 'flowchart-completion-text':
       return { ...group, instructions: cleaned.instructions, ...wl, flowchartTitle: sanitizeStudentPlainText(group.flowchartTitle), steps: group.steps.map((s) => ({ ...s, template: cleanTemplate(s.template) })) };
-    case 'flowchart-completion-list':
-      return { ...group, instructions: cleaned.instructions, flowchartTitle: sanitizeStudentPlainText(group.flowchartTitle), steps: group.steps.map((s) => ({ ...s, template: cleanTemplate(s.template) })), options: cleanOptions(group.options) };
+    case 'flowchart-completion-list': {
+      const steps = group.steps.map((s) => ({ ...s, template: cleanTemplate(s.template) }));
+      const options = cleanOptions(group.options);
+      const allowReuse = resolveOptionBankAllowReuse({
+        allowReuse: group.allowReuse, instructions: cleaned.instructions,
+        slotCount: countTemplateBlanks(steps.filter((s) => !s.isContextOnly).map((s) => s.template)),
+        optionCount: options.length, path, partNumber, warnings,
+      });
+      return { ...group, instructions: cleaned.instructions, flowchartTitle: sanitizeStudentPlainText(group.flowchartTitle), steps, options, allowReuse };
+    }
     case 'multiple-choice':
       return { ...group, instructions: cleaned.instructions, items: group.items.map((it) => ({ ...it, prompt: sanitizeStudentPlainText(it.prompt), options: cleanOptions(it.options) })) };
     case 'multiple-select':
       return { ...group, instructions: cleaned.instructions, prompt: sanitizeStudentPlainText(group.prompt), options: cleanOptions(group.options) };
-    case 'matching':
-      return { ...group, instructions: cleaned.instructions, optionBankTitle: sanitizeStudentPlainText(group.optionBankTitle), options: cleanOptions(group.options), items: group.items.map((it) => ({ ...it, prompt: sanitizeStudentPlainText(it.prompt) })) };
-    case 'visual-labelling':
+    case 'matching': {
+      const options = cleanOptions(group.options);
+      const allowReuse = resolveOptionBankAllowReuse({
+        allowReuse: group.allowReuse, instructions: cleaned.instructions,
+        slotCount: group.items.length, optionCount: options.length, path, partNumber, warnings,
+      });
+      return { ...group, instructions: cleaned.instructions, allowReuse, optionBankTitle: sanitizeStudentPlainText(group.optionBankTitle), options, items: group.items.map((it) => ({ ...it, prompt: sanitizeStudentPlainText(it.prompt) })) };
+    }
+    case 'visual-labelling': {
+      const options = group.options ? cleanOptions(group.options) : undefined;
+      const allowReuse =
+        group.presentation !== 'text-entry' && options
+          ? resolveOptionBankAllowReuse({
+              allowReuse: group.allowReuse === true, instructions: cleaned.instructions,
+              slotCount: group.items.length, optionCount: options.length, path, partNumber, warnings,
+            })
+          : group.allowReuse;
       return {
         ...group, instructions: cleaned.instructions, ...(supportsWordLimit ? wl : {}),
         imageAlt: sanitizeStudentPlainText(group.imageAlt),
-        ...(group.options ? { options: cleanOptions(group.options) } : {}),
+        ...(options ? { options } : {}),
+        ...(allowReuse !== undefined ? { allowReuse } : {}),
         items: group.items.map((it) => ({ ...it, label: sanitizeStudentPlainText(it.label) })),
       };
+    }
     case 'short-answer':
       return { ...group, instructions: cleaned.instructions, ...wl, items: group.items.map((it) => ({ ...it, prompt: sanitizeStudentPlainText(it.prompt) })) };
   }

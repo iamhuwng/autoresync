@@ -33,8 +33,8 @@ export const PROMPT_TASK_RECOGNITION_TABLE: readonly string[] = [
   '- "flowchart-completion-text": Sequential process steps with write-in blanks (NO option box). Steps without blanks MUST set isContextOnly: true.',
   '- "flowchart-completion-list": Sequential process steps WITH a printed option box. Context-only steps MUST have isContextOnly: true and NO {{Q}} tokens.',
   '- "multiple-choice": Single-answer MCQ ("Choose the correct letter, A, B or C"). Each item has its own options array.',
-  '- "multiple-select": Multi-answer MCQ ("Choose TWO/THREE letters, A-E"). Emit ONE group owning the full consecutive questionNumbers range [n, n+1] or [n, n+1, n+2] with matching selectionLimit (2|3).',
-  '- "matching": Shared lettered option bank matched to numbered prompts. Set allowReuse: true if source says "You may choose any letter more than once", otherwise false. Use layout: "drag-bank" (default) or "radio-matrix" for short labels.',
+  '- "multiple-select": Multi-answer MCQ ("Choose TWO/THREE letters, A-E"). Emit ONE group owning the full consecutive questionNumbers range [n, n+1] or [n, n+1, n+2] with matching selectionLimit (2|3). For back-to-back prompts (e.g. Q11-12 AND Q13-14, or Q21-22 AND Q23-24), emit TWO separate "multiple-select" groups — NEVER split a Choose TWO into two "multiple-choice" items and NEVER merge two prompts into one group.',
+  '- "matching": Shared lettered option bank matched to numbered prompts. Set allowReuse: true if the source says "more than once", if there are more questions than options (e.g. 6 questions with options A-C), or if the printed answer key reuses a letter; otherwise false. Use layout: "drag-bank" (default) or "radio-matrix" for short labels.',
   '- "visual-labelling": "Label the map / plan / diagram below". Letters printed on the image/box -> presentation: "split-matrix" with options + allowReuse. Write words directly -> presentation: "text-entry" with wordLimitRule and NO options. Never invent imageUrl or hotspot coordinates.',
   '- "short-answer": Direct questions ("Answer the questions below" or "List TWO/THREE..."). Each item owns 1..3 consecutive questionNumbers.',
 ];

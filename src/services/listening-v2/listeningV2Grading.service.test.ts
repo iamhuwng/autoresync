@@ -5,6 +5,7 @@ import {
   convertListeningRawScoreToBand,
   gradeListeningV2Submission,
 } from './listeningV2Grading.service';
+import { buildListeningV2QuestionResults } from './listeningV2ReviewPayload.service';
 
 describe('listeningV2Grading.service', () => {
   it('grades case-insensitively, trims whitespace, and distinguishes exact vs variant matches', () => {
@@ -161,13 +162,34 @@ describe('listeningV2Grading.service', () => {
       resolvedCorrectDisplay: 'B — Outdoor amphitheatre; D — Sensory herb garden',
     });
 
-    // Partial credit ['D', 'A'] earns 1/2 with matchedRule: 'partial'
+    // Partial credit ['D', 'A'] earns 1/2 with matchedRule: 'partial' and deterministic per-slot breakdown
     const partial = gradeListeningV2Submission(doc, { 'i13-14': ['D', 'A'] });
     expect(partial.items.find((i) => i.interactionId === 'i13-14')).toMatchObject({
       earnedScore: 1,
       maxScore: 2,
       isCorrect: false,
       matchedRule: 'partial',
+      slotBreakdowns: [
+        { questionNumber: 13, score: 0, studentAnswer: 'A', correctAnswer: 'B' },
+        { questionNumber: 14, score: 1, studentAnswer: 'D', correctAnswer: 'D' },
+      ],
+    });
+    const partialQuestionResults = buildListeningV2QuestionResults(partial);
+    expect(partialQuestionResults).toHaveLength(40);
+    expect(partialQuestionResults.reduce((sum, qr) => sum + qr.score, 0)).toBe(partial.correctCount);
+    expect(partialQuestionResults.find((qr) => qr.questionNumber === 13)).toMatchObject({
+      isCorrect: false,
+      score: 0,
+      maxScore: 1,
+      studentAnswer: 'A',
+      correctAnswer: 'B',
+    });
+    expect(partialQuestionResults.find((qr) => qr.questionNumber === 14)).toMatchObject({
+      isCorrect: true,
+      score: 1,
+      maxScore: 1,
+      studentAnswer: 'D',
+      correctAnswer: 'D',
     });
 
     // Duplicate selection ['B', 'B'] earns only 1/2 and records duplicateSelectionCount

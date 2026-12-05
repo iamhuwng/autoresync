@@ -414,4 +414,99 @@ describe('Listening V2 Phase 2H Sequential Runner, Repair & Quota Halt', () => {
       expect(result.code).toBe('ai_timeout');
     }
   });
+
+  it('flags split Choose TWO source ranges in evidence check while accepting adjacent Q11-12 + Q13-14 and ordinary 2-item MCQ', () => {
+    const splitSource = [
+      'PART 2',
+      'Questions 11-12',
+      'Choose TWO letters, A-E.',
+      'Which TWO facilities are free?',
+      'Questions 13-14',
+      'Choose TWO letters, A-E.',
+      'Which TWO events require booking?',
+    ].join('\n');
+
+    const splitIr: ListeningV2ImportIRv1 = {
+      schema: 'lisv2-import-v1',
+      parts: [
+        {
+          partNumber: 2,
+          groups: [
+            {
+              taskType: 'multiple-choice',
+              instructions: 'Choose TWO letters, A-E.',
+              items: [
+                { questionNumber: 11, prompt: 'Facility 1', options: [{ label: 'A', text: 'One' }, { label: 'B', text: 'Two' }] },
+                { questionNumber: 12, prompt: 'Facility 2', options: [{ label: 'A', text: 'One' }, { label: 'B', text: 'Two' }] },
+              ],
+            },
+            {
+              taskType: 'multiple-select',
+              instructions: 'Choose TWO letters, A-E.',
+              questionNumbers: [13, 14],
+              selectionLimit: 2,
+              prompt: 'Which TWO events require booking?',
+              options: [{ label: 'A', text: 'Tour' }, { label: 'B', text: 'Talk' }, { label: 'C', text: 'Lunch' }],
+            },
+          ],
+        },
+      ],
+      answerKey: { '11': { accepted: ['A'] }, '12': { accepted: ['B'] }, '13-14': { accepted: ['A', 'C'] } },
+    };
+    const splitCheck = checkListeningV2PartEvidence({ partNumber: 2, compiledPartIr: splitIr, sourceText: splitSource });
+    expect(splitCheck.ok).toBe(false);
+    expect(splitCheck.issues.some((i) => i.code === 'multi_select_ownership_mismatch' && i.questionNumbers?.join(',') === '11,12')).toBe(true);
+
+    const validAdjacentIr: ListeningV2ImportIRv1 = {
+      schema: 'lisv2-import-v1',
+      parts: [
+        {
+          partNumber: 2,
+          groups: [
+            {
+              taskType: 'multiple-select',
+              instructions: 'Choose TWO letters, A-E.',
+              questionNumbers: [11, 12],
+              selectionLimit: 2,
+              prompt: 'Which TWO facilities are free?',
+              options: [{ label: 'A', text: 'Pool' }, { label: 'B', text: 'Gym' }, { label: 'C', text: 'Sauna' }],
+            },
+            {
+              taskType: 'multiple-select',
+              instructions: 'Choose TWO letters, A-E.',
+              questionNumbers: [13, 14],
+              selectionLimit: 2,
+              prompt: 'Which TWO events require booking?',
+              options: [{ label: 'A', text: 'Tour' }, { label: 'B', text: 'Talk' }, { label: 'C', text: 'Lunch' }],
+            },
+          ],
+        },
+      ],
+      answerKey: { '11-12': { accepted: ['A', 'B'] }, '13-14': { accepted: ['A', 'C'] } },
+    };
+    const validCheck = checkListeningV2PartEvidence({ partNumber: 2, compiledPartIr: validAdjacentIr, sourceText: splitSource });
+    expect(validCheck.ok).toBe(true);
+
+    const singleMcqSource = 'PART 2\nQuestions 11-12\nChoose the correct letter, A, B or C.\n11 First question\n12 Second question';
+    const singleMcqIr: ListeningV2ImportIRv1 = {
+      schema: 'lisv2-import-v1',
+      parts: [
+        {
+          partNumber: 2,
+          groups: [
+            {
+              taskType: 'multiple-choice',
+              instructions: 'Choose the correct letter, A, B or C.',
+              items: [
+                { questionNumber: 11, prompt: 'First?', options: [{ label: 'A', text: 'One' }, { label: 'B', text: 'Two' }] },
+                { questionNumber: 12, prompt: 'Second?', options: [{ label: 'A', text: 'One' }, { label: 'B', text: 'Two' }] },
+              ],
+            },
+          ],
+        },
+      ],
+      answerKey: { '11': { accepted: ['A'] }, '12': { accepted: ['B'] } },
+    };
+    expect(checkListeningV2PartEvidence({ partNumber: 2, compiledPartIr: singleMcqIr, sourceText: singleMcqSource }).ok).toBe(true);
+  });
 });

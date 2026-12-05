@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createEmptyListeningV2Document, type ListeningV2Document } from '../../types/listeningV2.types';
 import { createCanonical40QuestionListeningV2Document } from './fixtures/listeningV2CanonicalFixtures';
 import { validateListeningV2Document } from './listeningV2Validation.service';
+import { updateOptionSetWithAnswerRemap } from '../../components/listening-v2/studio/listeningV2StudioFactories';
 
 describe('listeningV2Validation.service', () => {
   it('validates the canonical 40-question 13-type document with zero blockers and zero suggestions', () => {
@@ -309,5 +310,47 @@ describe('listeningV2Validation.service', () => {
         expect.objectContaining({ code: 'missing-word-limit-rule', taskGroupId: 'g4-note' }),
       ]),
     );
+  });
+
+  it('blocks duplicate multi-select keys like ["B","B","D"] and never auto-promotes distractors when deleting a correct option', () => {
+    const full = createCanonical40QuestionListeningV2Document();
+
+    // Duplicate entry ['B', 'B', 'D'] for selectionLimit 2 must be blocked
+    const dupKeyDoc: ListeningV2Document = {
+      ...full,
+      interactions: {
+        ...full.interactions,
+        'i13-14': {
+          ...full.interactions['i13-14']!,
+          scoringRule: { acceptedAnswers: ['B', 'B', 'D'] },
+        },
+      },
+    };
+    const dupReport = validateListeningV2Document(dupKeyDoc);
+    expect(dupReport.canPublish).toBe(false);
+    expect(dupReport.blockers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 'multi-select-pool-mismatch', interactionId: 'i13-14' }),
+      ]),
+    );
+
+    // Deleting correct option B from ['B', 'D'] must remap D -> C and leave only ['C'] (never promote distractor A)
+    const multiOptSet = full.optionSets['os-ms-13']!;
+    const afterDelete = updateOptionSetWithAnswerRemap(
+      full,
+      'os-ms-13',
+      {
+        ...multiOptSet,
+        items: [
+          { label: 'A', text: multiOptSet.items[0]!.text },
+          { label: 'B', text: multiOptSet.items[2]!.text },
+          { label: 'C', text: multiOptSet.items[3]!.text },
+          { label: 'D', text: multiOptSet.items[4]!.text },
+        ],
+      },
+      { A: 'A', B: null, C: 'B', D: 'C', E: 'D' },
+    );
+    expect(afterDelete.interactions['i13-14']!.scoringRule.acceptedAnswers).toEqual(['C']);
+    expect(validateListeningV2Document(afterDelete).canPublish).toBe(false);
   });
 });

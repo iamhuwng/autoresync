@@ -265,6 +265,10 @@ export const ChoiceEditors: React.FC<ListeningV2StudioEditorProps<ChoiceStudioGr
                 const trimmedAnswers = existingInt
                   ? existingInt.scoringRule.acceptedAnswers.slice(0, nextLimit)
                   : [];
+                const syncedInstructions =
+                  nextLimit === 3
+                    ? g.instructions.replace(/\bChoose\s+TWO\s+letters\b/i, 'Choose THREE letters')
+                    : g.instructions.replace(/\bChoose\s+THREE\s+letters\b/i, 'Choose TWO letters');
                 return {
                   ...current,
                   interactions: existingInt
@@ -281,7 +285,7 @@ export const ChoiceEditors: React.FC<ListeningV2StudioEditorProps<ChoiceStudioGr
                     : current.interactions,
                   taskGroups: {
                     ...current.taskGroups,
-                    [group.taskGroupId]: { ...g, selectionLimit: nextLimit },
+                    [group.taskGroupId]: { ...g, selectionLimit: nextLimit, instructions: syncedInstructions },
                   },
                 };
               });
@@ -306,7 +310,11 @@ export const ChoiceEditors: React.FC<ListeningV2StudioEditorProps<ChoiceStudioGr
           />
           <div className="lisv2-studio-answer-box">
             <strong style={{ fontSize: '0.8125rem' }}>
-              Correct Answers (select exactly {group.selectionLimit})
+              Correct Answers ({selectedKeys.size}/{group.selectionLimit} selected
+              {selectedKeys.size < group.selectionLimit
+                ? ` — select ${group.selectionLimit - selectedKeys.size} more`
+                : ''}
+              )
             </strong>
             <div className="lisv2-studio-row">
               {optSet.items.map((opt) => {

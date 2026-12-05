@@ -685,12 +685,9 @@ export function updateOptionSetWithAnswerRemap(
     const parentGroup = doc.taskGroups[interaction.taskGroupId];
     let finalAnswers = remapped;
     if (parentGroup?.taskType === 'multiple-select') {
-      const limit = parentGroup.selectionLimit;
-      finalAnswers = remapped.slice(0, limit);
-      for (const lbl of validLabels) {
-        if (finalAnswers.length >= limit) break;
-        if (!finalAnswers.includes(lbl)) finalAnswers.push(lbl);
-      }
+      // Never auto-promote a distractor when a correct option is deleted;
+      // keep surviving remapped answers only so incomplete keys remain visible and blocked at publish.
+      finalAnswers = remapped.slice(0, parentGroup.selectionLimit);
     } else if (finalAnswers.length === 0) {
       finalAnswers = [fallbackLabel];
     }

@@ -131,6 +131,7 @@ export const ChoiceRenderers: React.FC<ListeningV2TaskRendererProps<ChoiceTaskGr
         style={{ margin: '0 0 0.625rem', fontSize: '0.875rem', fontWeight: 600 }}
       >
         Selected {selectedList.length} of {limit}
+        {atCap ? ' — deselect an option to change your choice' : ''}
       </p>
       <div className="lisv2-choice-list">
         {(optionSet?.items ?? []).map((opt) => {

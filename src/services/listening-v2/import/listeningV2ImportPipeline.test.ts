@@ -656,14 +656,13 @@ describe('Listening V2 P2A Import Pipeline', () => {
       }
     }
 
-    // 4. Coerced schema values & empty supplied transcript still fail structural parse
+    // 4. Coerced schema values still fail structural parse; standalone blank transcript still fails
     const badSchema = parseListeningV2ImportJson(
       JSON.stringify({
         schema: 'lisv2-import-v1',
         parts: [
           {
             partNumber: 1,
-            transcript: [{ startSeconds: 0, text: '   ' }],
             groups: [
               {
                 taskType: 'note-completion',
@@ -682,7 +681,73 @@ describe('Listening V2 P2A Import Pipeline', () => {
     if (!badSchema.ok) {
       expect(badSchema.errors.some((e) => e.code === 'invalid_word_limit')).toBe(true);
       expect(badSchema.errors.some((e) => e.code === 'invalid_note_block')).toBe(true);
-      expect(badSchema.errors.some((e) => e.code === 'empty_transcript')).toBe(true);
+    }
+
+    const emptyStandaloneTranscript = parseListeningV2TranscriptImportJson(
+      JSON.stringify({
+        schema: 'lisv2-transcript-v1',
+        segments: [{ startSeconds: 0, text: '   ' }],
+      }),
+    );
+    expect(emptyStandaloneTranscript.ok).toBe(false);
+    if (!emptyStandaloneTranscript.ok) {
+      expect(emptyStandaloneTranscript.errors.some((e) => e.code === 'empty_transcript')).toBe(true);
+    }
+
+    // 5. Optional Part transcript (`[]`, `null`, or blank-only) and `null` optional fields do NOT fail a Part
+    const emptyPartTranscript = parseListeningV2ImportJson(
+      JSON.stringify({
+        schema: 'lisv2-import-v1',
+        difficulty: null,
+        durationMinutes: null,
+        parts: [
+          {
+            partNumber: 1,
+            transcript: [],
+            groups: [
+              {
+                taskType: 'form-completion',
+                instructions: 'Complete the form below.',
+                wordLimitRule: null,
+                formTitle: 'Booking',
+                exampleRow: null,
+                rows: [{ label: 'Name', template: '{{1}}' }],
+              },
+            ],
+          },
+          {
+            partNumber: 2,
+            transcript: null,
+            groups: [
+              {
+                taskType: 'note-completion',
+                instructions: 'Complete the notes below.',
+                notesTitle: 'Notes',
+                blocks: [{ kind: 'bullet', indent: 0, template: 'Item {{2}}' }],
+              },
+            ],
+          },
+          {
+            partNumber: 3,
+            transcript: [{ startSeconds: 0, text: '   ' }],
+            groups: [
+              {
+                taskType: 'note-completion',
+                instructions: 'Complete the notes below.',
+                notesTitle: 'More Notes',
+                blocks: [{ kind: 'bullet', indent: 0, template: 'Item {{3}}' }],
+              },
+            ],
+          },
+        ],
+        answerKey: null,
+      }),
+    );
+    expect(emptyPartTranscript.ok).toBe(true);
+    if (emptyPartTranscript.ok) {
+      expect(emptyPartTranscript.data.parts[0]!.transcript).toBeUndefined();
+      expect(emptyPartTranscript.data.parts[1]!.transcript).toBeUndefined();
+      expect(emptyPartTranscript.data.parts[2]!.transcript).toBeUndefined();
     }
   });
 
@@ -834,7 +899,67 @@ describe('Listening V2 P2A Import Pipeline', () => {
       if (applied.ok) {
         const dupRows = applied.answerReviews.filter((r) => r.code === 'duplicate_non_reusable_option_answer');
         expect(dupRows).toHaveLength(3);
+        expect(new Set(dupRows.map((r) => r.message)).size).toBe(3);
         expect(applied.summary.missingAnswerCount).toBe(3);
+      }
+    }
+
+    // Real IELTS 6-item, 3-option (A/B/C) matching where AI emitted allowReuse: false -> auto-enables allowReuse & keeps all 6 answers
+    const sixItemsThreeOptions = parseListeningV2ImportJson(
+      JSON.stringify({
+        schema: 'lisv2-import-v1',
+        parts: [
+          {
+            partNumber: 2,
+            groups: [
+              {
+                taskType: 'matching',
+                instructions: 'Write the correct letter, A, B or C, next to Questions 15-20.',
+                layout: 'drag-bank',
+                allowReuse: false,
+                optionBankTitle: 'Decisions',
+                options: [
+                  { label: 'A', text: 'Will happen' },
+                  { label: 'B', text: 'Might happen' },
+                  { label: 'C', text: 'Will not happen' },
+                ],
+                items: [
+                  { questionNumber: 15, prompt: 'Item 15' },
+                  { questionNumber: 16, prompt: 'Item 16' },
+                  { questionNumber: 17, prompt: 'Item 17' },
+                  { questionNumber: 18, prompt: 'Item 18' },
+                  { questionNumber: 19, prompt: 'Item 19' },
+                  { questionNumber: 20, prompt: 'Item 20' },
+                ],
+              },
+            ],
+          },
+        ],
+        answerKey: {
+          '15': { accepted: ['B'] },
+          '16': { accepted: ['B'] },
+          '17': { accepted: ['C'] },
+          '18': { accepted: ['A'] },
+          '19': { accepted: ['A'] },
+          '20': { accepted: ['C'] },
+        },
+      }),
+    );
+    expect(sixItemsThreeOptions.ok).toBe(true);
+    if (sixItemsThreeOptions.ok) {
+      const applied = applyImportToListeningV2Document(
+        createEmptyListeningV2Document(),
+        sixItemsThreeOptions.data,
+        { mode: 'slot', targetSlot: 2 },
+      );
+      expect(applied.ok).toBe(true);
+      if (applied.ok) {
+        expect(applied.summary.missingAnswerCount).toBe(0);
+        expect(applied.answerReviews).toHaveLength(0);
+        expect(applied.warnings.some((w) => w.code === 'allow_reuse_inferred')).toBe(true);
+        const groupId = applied.document.parts[1]!.taskGroupIds[0]!;
+        const group = applied.document.taskGroups[groupId]!;
+        expect(group.taskType === 'matching' && group.allowReuse).toBe(true);
       }
     }
   });

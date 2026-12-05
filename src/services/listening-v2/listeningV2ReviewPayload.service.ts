@@ -75,6 +75,17 @@ export interface ListeningV2PassageResultSummary {
   readonly percentage: number;
 }
 
+export interface ListeningV2QuestionResultRow {
+  readonly questionNumber: number;
+  readonly questionType: ListeningV2CanonicalTaskType;
+  readonly isCorrect: boolean;
+  readonly score: number;
+  readonly maxScore: number;
+  readonly studentAnswer: string;
+  readonly correctAnswer: string;
+  readonly feedback: string;
+}
+
 export interface ListeningV2ReviewSectionSummary {
   readonly sectionNumber: ListeningV2PartNumber;
   readonly title: string;
@@ -236,6 +247,44 @@ export function buildListeningV2PassageResults(
     total: part.maxScore,
     percentage: part.maxScore > 0 ? Math.round((part.earnedScore / part.maxScore) * 100) : 0,
   }));
+}
+
+export function buildListeningV2QuestionResults(
+  gradingResult: ListeningV2GradingResult,
+): readonly ListeningV2QuestionResultRow[] {
+  const rows: ListeningV2QuestionResultRow[] = [];
+  for (const item of gradingResult.items) {
+    if (item.slotBreakdowns && item.slotBreakdowns.length > 0) {
+      for (const slot of item.slotBreakdowns) {
+        rows.push({
+          questionNumber: slot.questionNumber,
+          questionType: item.taskType,
+          isCorrect: slot.score === 1,
+          score: slot.score,
+          maxScore: 1,
+          studentAnswer: slot.studentAnswer,
+          correctAnswer: slot.correctAnswer,
+          feedback: '',
+        });
+      }
+      continue;
+    }
+    const studentAnswer =
+      typeof item.studentAnswer === 'string'
+        ? item.studentAnswer
+        : item.studentAnswer.join('; ');
+    rows.push({
+      questionNumber: item.start,
+      questionType: item.taskType,
+      isCorrect: item.isCorrect,
+      score: item.earnedScore,
+      maxScore: item.maxScore,
+      studentAnswer,
+      correctAnswer: item.canonicalAnswers[0] ?? '',
+      feedback: '',
+    });
+  }
+  return rows;
 }
 
 export function buildListeningV2ReviewSections(

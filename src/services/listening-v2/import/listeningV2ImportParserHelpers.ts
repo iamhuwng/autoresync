@@ -236,7 +236,7 @@ export function parseTolerantJsonObject(
 }
 
 export function parseWordLimit(val: unknown, path: string, errors: ListeningV2ImportIssue[]): ListeningV2WordLimitRule | undefined {
-  if (val === undefined) return undefined;
+  if (val === undefined || val === null || val === '') return undefined;
   if (typeof val !== 'string' || !Object.prototype.hasOwnProperty.call(LISTENING_V2_WORD_LIMIT_SPECS, val)) {
     addImportError(errors, path, 'invalid_word_limit', `Invalid wordLimitRule "${String(val)}".`);
     return undefined;
@@ -306,7 +306,7 @@ export function parseTranscriptSegments(raw: unknown, path: string, errors: List
       return;
     }
     let endSeconds: number | undefined;
-    if (seg.endSeconds !== undefined) {
+    if (seg.endSeconds !== undefined && seg.endSeconds !== null) {
       if (typeof seg.endSeconds !== 'number' || !Number.isFinite(seg.endSeconds) || seg.endSeconds < seg.startSeconds) {
         addImportError(errors, `${p}.endSeconds`, 'invalid_end_seconds', 'endSeconds must be a finite number >= startSeconds.');
         return;

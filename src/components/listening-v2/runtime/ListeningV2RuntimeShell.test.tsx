@@ -194,6 +194,16 @@ describe('ListeningV2RuntimeShell', () => {
     fireEvent.click(screen.getByLabelText(/Questions 13–14 option D/i));
     expect(screen.getByTestId('lisv2-pill-13')).toHaveAttribute('data-answered', 'true');
     expect(screen.getByTestId('lisv2-pill-14')).toHaveAttribute('data-answered', 'true');
+    expect(screen.getByText(/Selected 2 of 2 — deselect an option to change your choice/i)).toBeInTheDocument();
+
+    // Next arrow advances past multi-select Q13-14 to Q15 in one step; Previous returns to Q13-14
+    expect(screen.getByTestId('lisv2-pill-13')).toHaveAttribute('data-current', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Next question' }));
+    expect(screen.getByTestId('lisv2-pill-15')).toHaveAttribute('data-current', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous question' }));
+    expect(screen.getByTestId('lisv2-pill-13')).toHaveAttribute('data-current', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous question' }));
+    expect(screen.getByTestId('lisv2-pill-12')).toHaveAttribute('data-current', 'true');
 
     // Submit review modal -> Confirm submit
     fireEvent.click(screen.getByRole('button', { name: 'Finish test' }));

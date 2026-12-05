@@ -56,7 +56,7 @@ function parseFormNoteTableGroup(ctx: GroupParseCtx, taskType: string): Listenin
       const formTitle = reqStr(ctx, 'formTitle');
       const wordLimitRule = parseWordLimit(raw.wordLimitRule, `${path}.wordLimitRule`, errors);
       let exampleRow: { label: string; value: string } | undefined;
-      if (raw.exampleRow !== undefined) {
+      if (raw.exampleRow !== undefined && raw.exampleRow !== null) {
         if (!isRecord(raw.exampleRow) || typeof raw.exampleRow.label !== 'string' || typeof raw.exampleRow.value !== 'string') {
           addImportError(errors, `${path}.exampleRow`, 'invalid_example_row', 'exampleRow must have string label and value.');
         } else {
@@ -115,8 +115,8 @@ function parseFormNoteTableGroup(ctx: GroupParseCtx, taskType: string): Listenin
                 addImportError(errors, cp, 'invalid_table_cell', 'Table cell requires role ("header"|"body") and template.');
                 return { role: 'body' as const, rowSpan: 1, colSpan: 1, template: '' };
               }
-              const rowSpan = c.rowSpan === undefined ? 1 : c.rowSpan;
-              const colSpan = c.colSpan === undefined ? 1 : c.colSpan;
+              const rowSpan = c.rowSpan === undefined || c.rowSpan === null ? 1 : c.rowSpan;
+              const colSpan = c.colSpan === undefined || c.colSpan === null ? 1 : c.colSpan;
               if (!isPosInt(rowSpan)) addImportError(errors, `${cp}.rowSpan`, 'invalid_table_span', 'rowSpan must be a positive integer.');
               if (!isPosInt(colSpan)) addImportError(errors, `${cp}.colSpan`, 'invalid_table_span', 'colSpan must be a positive integer.');
               return { role: c.role, rowSpan: isPosInt(rowSpan) ? rowSpan : 1, colSpan: isPosInt(colSpan) ? colSpan : 1, template: claimTemplate(ctx, c.template, `${cp}.template`) };
@@ -266,11 +266,12 @@ function parseChoiceMatchingVisualGroup(ctx: GroupParseCtx, taskType: string): L
       let allowReuse: boolean | undefined;
       if (presentation === 'text-entry') {
         wordLimitRule = parseWordLimit(raw.wordLimitRule, `${path}.wordLimitRule`, errors);
-        if (raw.options !== undefined) addImportError(errors, `${path}.options`, 'unexpected_options', 'visual-labelling (text-entry) must not define options.');
+        const hasOptions = raw.options !== undefined && raw.options !== null && !(Array.isArray(raw.options) && raw.options.length === 0);
+        if (hasOptions) addImportError(errors, `${path}.options`, 'unexpected_options', 'visual-labelling (text-entry) must not define options.');
       } else if (presentation) {
-        if (raw.wordLimitRule !== undefined) addImportError(errors, `${path}.wordLimitRule`, 'unexpected_word_limit', `visual-labelling (${presentation}) must not define wordLimitRule.`);
+        if (raw.wordLimitRule !== undefined && raw.wordLimitRule !== null && raw.wordLimitRule !== '') addImportError(errors, `${path}.wordLimitRule`, 'unexpected_word_limit', `visual-labelling (${presentation}) must not define wordLimitRule.`);
         options = parseOptions(raw.options, `${path}.options`, errors);
-        allowReuse = raw.allowReuse === undefined ? false : reqBool(ctx, 'allowReuse');
+        allowReuse = raw.allowReuse === undefined || raw.allowReuse === null ? false : reqBool(ctx, 'allowReuse');
       }
       const items = Array.isArray(raw.items) && raw.items.length > 0
         ? raw.items.map((it, i) => {

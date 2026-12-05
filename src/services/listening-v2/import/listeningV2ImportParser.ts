@@ -32,7 +32,7 @@ function parseAnswerKey(
   raw: unknown,
   warnings: ListeningV2ImportIssue[],
 ): Record<string, ListeningV2ImportAnswerEntry> {
-  if (raw === undefined) return {};
+  if (raw === undefined || raw === null) return {};
   if (!isRecord(raw)) {
     warnings.push({
       path: '$.answerKey',
@@ -185,10 +185,11 @@ function parseSinglePartEntry(
     }
   }
 
-  const transcript =
-    rawPart.transcript !== undefined
-      ? parseTranscriptSegments(rawPart.transcript, `${pp}.transcript`, issues, true)
-      : undefined;
+  let transcript: ListeningV2ImportPart['transcript'];
+  if (rawPart.transcript !== undefined && rawPart.transcript !== null) {
+    const parsedSegments = parseTranscriptSegments(rawPart.transcript, `${pp}.transcript`, issues, false);
+    if (parsedSegments.length > 0) transcript = parsedSegments;
+  }
 
   const taggedIssues = issues.map((issue) => ({ ...issue, partNumber }));
   if (taggedIssues.length > 0) {
@@ -233,10 +234,10 @@ export function parseListeningV2ImportJson(
       `Expected schema "${LISTENING_V2_IMPORT_SCHEMA}", got "${String(root.schema)}".`,
     );
   }
-  if (root.difficulty !== undefined && !VALID_DIFFICULTIES.has(root.difficulty as ListeningV2Difficulty)) {
+  if (root.difficulty !== undefined && root.difficulty !== null && !VALID_DIFFICULTIES.has(root.difficulty as ListeningV2Difficulty)) {
     addImportError(rootErrors, '$.difficulty', 'invalid_difficulty', 'difficulty must be Beginner, Intermediate, or Advanced.');
   }
-  if (root.durationMinutes !== undefined && (!isPosInt(root.durationMinutes) || root.durationMinutes > 180)) {
+  if (root.durationMinutes !== undefined && root.durationMinutes !== null && (!isPosInt(root.durationMinutes) || root.durationMinutes > 180)) {
     addImportError(rootErrors, '$.durationMinutes', 'invalid_duration', 'durationMinutes must be an integer between 1 and 180.');
   }
   if (!Array.isArray(root.parts) || root.parts.length === 0 || root.parts.length > 4) {
@@ -292,8 +293,8 @@ export function parseListeningV2ImportJson(
   const baseMeta = {
     schema: LISTENING_V2_IMPORT_SCHEMA,
     ...(typeof root.title === 'string' && root.title.trim() ? { title: root.title.trim() } : {}),
-    ...(root.difficulty !== undefined ? { difficulty: root.difficulty as ListeningV2Difficulty } : {}),
-    ...(root.durationMinutes !== undefined ? { durationMinutes: root.durationMinutes as number } : {}),
+    ...(typeof root.difficulty === 'string' ? { difficulty: root.difficulty as ListeningV2Difficulty } : {}),
+    ...(typeof root.durationMinutes === 'number' ? { durationMinutes: root.durationMinutes } : {}),
     ...(notes && notes.length > 0 ? { notes } : {}),
   };
 
