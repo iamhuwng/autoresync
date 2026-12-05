@@ -4,6 +4,10 @@ import {
   READING_V2_PRODUCT_LABEL,
 } from '../../config/readingV2FeatureFlags';
 import { READING_V2_PROJECTION_FIXTURES } from '../reading-v2/fixtures/readingV2ProjectionFixtures';
+import { createCanonical40QuestionListeningV2Document } from '../listening-v2/fixtures/listeningV2CanonicalFixtures';
+import { extractListeningV2PartPackage } from '../listening-v2/listeningV2PartPackages.service';
+import { buildListeningV2StudentProjection } from '../listening-v2/listeningV2Projection.service';
+import type { ListeningV2MaterialMetadata } from '../listening-v2/listeningV2Repository.service';
 import {
   buildExpectedMaterialSummaries,
   buildMaterialSummaryParityReport,
@@ -45,6 +49,38 @@ const nestedSnapshotFromPayload = (
 };
 
 describe('materialSummaryReconciliation', () => {
+  it('repairs false listening readiness when the pinned projection is absent or belongs to a different Part', () => {
+    const doc = createCanonical40QuestionListeningV2Document();
+    const metadata: ListeningV2MaterialMetadata = {
+      engine: 'listening-v2', materialKind: 'listening-v2-part',
+      testId: 'test_part_part-3', ownerId: 'teacher-1', sourceFullTestId: 'test', sourceSlot: 3,
+      state: 'published', visibility: 'private', title: 'Listening Part', description: '',
+      difficulty: 'Intermediate', tags: [], latestVersionId: 'part-version-1',
+      totalQuestions: 10, durationMinutes: 9, updatedAt: legacyTest.updatedAt,
+    };
+    const versionId = metadata.latestVersionId!;
+    const projection = buildListeningV2StudentProjection(
+      extractListeningV2PartPackage(doc, doc.parts[2], metadata.testId),
+      { testId: metadata.testId, versionId },
+    );
+    const listeningV2Metadata = { [metadata.testId]: metadata };
+    const initial = planMaterialSummaryReconciliation({
+      listeningV2Metadata, listeningV2StudentSafeProjections: { [versionId]: projection }, currentIndex: null,
+    });
+    const currentIndex = nestedSnapshotFromPayload(buildMaterialSummaryReconciliationUpdatePayload(initial.operations));
+    expect(currentIndex.by_id[metadata.testId]).toMatchObject({
+      hasStudentSafeProjection: true, sourceOrderDisplay: 'Part 3', sourceSnapshotVersionId: versionId,
+    });
+    for (const projections of [{}, { [versionId]: { ...projection, testId: 'different-part' } }]) {
+      const repaired = planMaterialSummaryReconciliation({
+        listeningV2Metadata, listeningV2StudentSafeProjections: projections, currentIndex,
+      });
+      expect(repaired.operations.find(({ path }) => path.includes('/by_id/'))).toMatchObject({
+        reason: 'stale', value: { hasStudentSafeProjection: false, sourceOrderDisplay: 'Part 3' },
+      });
+    }
+  });
+
   it('plans missing rows, repairs drift, removes orphans, then becomes idempotent', () => {
     const initial = planMaterialSummaryReconciliation({
       legacyTests: { 'test-1': legacyTest },

@@ -93,6 +93,9 @@ import SessionBanner from '../components/SessionBanner';
 import ClassSelectionModal from '../components/ClassSelectionModal';
 import UseAsIsModal from '../components/UseAsIsModal';
 import { HomeworkAssignmentFlow } from '../components/homework/HomeworkAssignmentFlow';
+import ListeningPartsPanel from '../components/listening-v2/materials/ListeningPartsPanel';
+import { ListeningV2MasterArchiveModal } from '../components/listening-v2/materials/ListeningV2MasterArchiveModal';
+import { ListeningV2PreviewOverlay } from '../components/listening-v2/studio/ListeningV2PreviewOverlay';
 import CreateBookModal from '../components/books/CreateBookModal';
 import CreateBookSuccessorModal from '../components/books/CreateBookSuccessorModal';
 import BookEditorModal from '../components/books/BookEditorModal';
@@ -509,6 +512,8 @@ const TeacherLobbyPage = () => {
     master: null,
   });
   const [readingV2MasterRemoveRequest, setReadingV2MasterRemoveRequest] = useState(null);
+  const [listeningV2PreviewTarget, setListeningV2PreviewTarget] = useState(null);
+  const [listeningV2ArchiveTarget, setListeningV2ArchiveTarget] = useState(null);
   const [readingV2MasterRemoveAcknowledged, setReadingV2MasterRemoveAcknowledged] = useState(false);
   const [readingV2MasterRemoveError, setReadingV2MasterRemoveError] = useState(null);
   const [readingV2MasterRemoveStatus, setReadingV2MasterRemoveStatus] = useState('idle');
@@ -1288,9 +1293,33 @@ const TeacherLobbyPage = () => {
     }
   };
 
+  const handlePreviewListeningV2Test = useCallback((test) => {
+    const testId = test?.testId || test?.id;
+    const versionId = test?.listeningV2VersionId || test?.sourceSnapshotVersionId || test?.latestVersionId;
+    if (!testId || !versionId) {
+      toast.error('Preview is unavailable for this Listening V2 test.');
+      return;
+    }
+    trackAction('teacher_lobby_listening_v2_preview', {
+      testId,
+      versionId,
+      source: contentFilter === 'public' ? 'public_library' : 'my_content',
+    });
+    setListeningV2PreviewTarget({
+      testId,
+      versionId,
+      title: test?.title || test?.metadata?.title || 'Listening V2 Test',
+    });
+  }, [contentFilter, trackAction]);
+
   const handleEditTest = useCallback((test) => {
-    if (test?.engine === 'listening-v2') {
+    if (isListeningV2Item(test)) {
       const listeningV2TestId = test?.testId || test?.id;
+      const ownedByCurrent = Boolean(user?.uid && test?.ownerId === user.uid);
+      if (!ownedByCurrent || contentFilter === 'public') {
+        handlePreviewListeningV2Test(test);
+        return;
+      }
       if (listeningV2TestId) {
         trackAction('editTest', {
           source: 'teacher_lobby_test_card',
@@ -1490,16 +1519,23 @@ const TeacherLobbyPage = () => {
         return 'reviewing-reading-v2-master';
       }
 
+      if (archive) {
+        const masterId = test?.testId || test?.id;
+        trackAction('listening_v2_master_archive_opened', {
+          materialId: masterId,
+          source,
+        });
+        setListeningV2ArchiveTarget({
+          masterId,
+          masterTitle: testTitle || 'Untitled Listening Test',
+        });
+        return 'reviewing-listening-v2-master';
+      }
+
       if (!window.confirm(`Are you sure you want to ${verb} "${testTitle || 'this test'}"?`)) {
         return 'cancelled';
       }
-      if (archive) trackAction('archiveListeningV2Test', { materialId: test.id, source });
       await deleteTest(test);
-      if (archive) {
-        await refreshTests();
-        toast.success(`Archived "${testTitle || 'test'}".`);
-        return 'archived';
-      }
       toast.success(`Deleted "${testTitle || 'test'}".`);
       return 'deleted';
     } catch (error) {
@@ -2574,24 +2610,16 @@ const TeacherLobbyPage = () => {
   }, [handleDeleteTest, selectedReadingV2MasterTests, trackAction]);
 
   const handleArchiveSelectedListeningV2Tests = useCallback(async () => {
-    const count = selectedListeningV2Tests.length;
-    if (!count || !window.confirm(`Archive ${count} selected Listening V2 ${count === 1 ? 'test' : 'tests'}?`)) return;
+    if (selectedListeningV2Tests.length === 0) return;
     trackAction('archiveSelectedMaterials', {
-      count,
+      count: selectedListeningV2Tests.length,
       materialKind: 'listening-v2',
       source: 'teacher_materials_selection_toolbar',
     });
-    const outcomes = await Promise.allSettled(selectedListeningV2Tests.map((test) => deleteTest(test)));
-    const archivedIds = new Set(selectedListeningV2Tests
-      .filter((_, index) => outcomes[index].status === 'fulfilled')
-      .map(getTestSelectionId));
-    setSelectedMaterialIds((ids) => ids.filter((id) => !archivedIds.has(id)));
-    if (archivedIds.size) {
-      await refreshTests();
-      toast.success(`Archived ${archivedIds.size} Listening V2 ${archivedIds.size === 1 ? 'test' : 'tests'}.`);
-    }
-    if (archivedIds.size < count) toast.error('Some selected Listening V2 tests could not be archived.');
-  }, [deleteTest, refreshTests, selectedListeningV2Tests, trackAction]);
+    await handleDeleteTest(selectedListeningV2Tests[0], {
+      source: 'teacher_materials_selection_toolbar',
+    });
+  }, [handleDeleteTest, selectedListeningV2Tests, trackAction]);
 
   const handleDeleteSelectedDrafts = useCallback(async () => {
     if (selectedDrafts.length === 0) {
@@ -2977,9 +3005,11 @@ const TeacherLobbyPage = () => {
       ...(contentFilter === 'my' && selectedListeningV2Tests.length ? [
         {
           key: 'archive-selected-listening-v2-tests',
-          label: 'Archive selected Listening V2 tests',
+          label: 'Review Listening V2 archive',
           variant: 'danger',
           iconKind: 'archive',
+          disabled: selectedListeningV2Tests.length > 1,
+          disabledReason: 'Select one Listening V2 test at a time so linked derived Part choices stay explicit.',
           onClick: handleArchiveSelectedListeningV2Tests,
         },
       ] : []),
@@ -3213,6 +3243,7 @@ const TeacherLobbyPage = () => {
     selected: selectedMaterialIdSet.has(getTestSelectionId(test)),
     handlers: {
       onEdit: handleEditTest,
+      onPreview: handlePreviewListeningV2Test,
       onDelete: handleDeleteTest,
       onStartTest: handleStartTest,
       onUseAsIs: modals.openUseAsIs,
@@ -3362,7 +3393,9 @@ const TeacherLobbyPage = () => {
               ))}
 
               {/* Drafts Tab */}
-              {contentFilter === 'drafts' ? (
+              {contentFilter === 'listening-part' ? (
+                <ListeningPartsPanel ownerId={user?.uid} testTypeId={activeTestTypeId} />
+              ) : contentFilter === 'drafts' ? (
                 <div>
                   <Card
                     variant="glass"
@@ -3656,7 +3689,7 @@ const TeacherLobbyPage = () => {
                   )}
                 </>
               )}
-              {!currentUnavailable && (currentCount > 0 || currentHasMore) && (
+              {contentFilter !== 'listening-part' && !currentUnavailable && (currentCount > 0 || currentHasMore) && (
                 <MaterialPagination count={currentCount} hasMore={currentHasMore}
                   loading={currentLoadingMore} scopeKey={paginationScopeKey} onLoadMore={handleLoadMore} />
               )}
@@ -4044,6 +4077,29 @@ const TeacherLobbyPage = () => {
           onStartLiveSession={handleUseAsIsStartLive}
           onAssignHomework={handleUseAsIsAssignHW}
           userId={user?.uid}
+        />
+
+        <ListeningV2PreviewOverlay
+          open={Boolean(listeningV2PreviewTarget)}
+          publishedTarget={listeningV2PreviewTarget}
+          onClose={() => setListeningV2PreviewTarget(null)}
+        />
+
+        <ListeningV2MasterArchiveModal
+          open={Boolean(listeningV2ArchiveTarget)}
+          masterId={listeningV2ArchiveTarget?.masterId ?? ''}
+          masterTitle={listeningV2ArchiveTarget?.masterTitle ?? ''}
+          ownerId={user?.uid ?? ''}
+          onArchived={({ masterId, archivedDerivedPartIds }) => {
+            trackAction('archiveListeningV2Test', {
+              materialId: masterId,
+              archivedDerivedPartCount: archivedDerivedPartIds.length,
+            });
+            setListeningV2ArchiveTarget(null);
+            setSelectedMaterialIds((ids) => ids.filter((id) => id !== masterId));
+            void refreshTests();
+          }}
+          onClose={() => setListeningV2ArchiveTarget(null)}
         />
     </div>
   );

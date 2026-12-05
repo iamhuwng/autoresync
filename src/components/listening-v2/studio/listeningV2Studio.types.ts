@@ -1,5 +1,6 @@
 import type {
   ListeningV2Document,
+  ListeningV2MaterialKind,
   ListeningV2PartNumber,
   ListeningV2TaskGroup,
 } from '../../../types/listeningV2.types';
@@ -11,6 +12,7 @@ import type {
   ListeningV2Visibility,
   PublishListeningV2Result,
 } from '../../../services/listening-v2/listeningV2Repository.service';
+import type { ListeningV2PartRef } from '../../../services/listening-v2/listeningV2PartPackages.service';
 import type { ListeningV2ReviewIssue } from '../../../services/listening-v2/listeningV2Validation.service';
 
 export type ListeningV2SaveStatus = 'saved' | 'saving' | 'unsaved' | 'error';
@@ -42,17 +44,27 @@ export interface ListeningV2StudioEditorProps<
 
 export interface ListeningV2StudioShellProps {
   readonly testId: string;
+  readonly ownerId?: string;
+  readonly scopeMode?: 'full-test' | 'part';
+  readonly materialKind?: ListeningV2MaterialKind;
+  readonly initialPartRefs?: readonly ListeningV2PartRef[];
   readonly initialDraft: ListeningV2DraftRecord;
   readonly initialVisibility?: ListeningV2Visibility;
+  readonly initialOpenImport?: 'external' | 'in-app' | false;
   readonly onBackToMaterials: () => void;
   readonly onSaveDraft: (
     doc: ListeningV2Document,
     expectedRevision: number,
   ) => Promise<ListeningV2DraftRecord>;
   readonly onDuplicateAsCopy: (doc: ListeningV2Document) => Promise<ListeningV2DraftRecord>;
-  readonly onPublishDraft: (visibility: ListeningV2Visibility) => Promise<PublishListeningV2Result>;
+  readonly onPublishDraft: (
+    visibility: ListeningV2Visibility,
+    expectedRevision: number,
+    options?: { readonly publishDerivedPartsPublic?: boolean },
+  ) => Promise<PublishListeningV2Result>;
   readonly onListVersions?: () => Promise<readonly ListeningV2VersionIndexEntry[]>;
   readonly onTrackAction?: (action: string, metadata?: Record<string, unknown>) => void;
+  readonly onBuildFullTestFromPart?: () => Promise<void> | void;
   /** Optional override for DraftAudioChooser in unit tests / custom hosts. */
   readonly renderExternalAudioChooser?: (props: {
     partId: string;

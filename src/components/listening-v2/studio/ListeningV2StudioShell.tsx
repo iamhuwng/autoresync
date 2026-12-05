@@ -1,33 +1,22 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { toast } from '../../modern';
-import {
-  LISTENING_V2_WORD_LIMIT_SPECS,
-  type ListeningV2CanonicalTaskType,
-  type ListeningV2WordLimitRule,
-} from '../../../types/listeningV2Taxonomy';
-import {
-  isTextEntryTaskGroup,
-  type ListeningV2Document,
-  type ListeningV2Part,
-  type ListeningV2PartNumber,
-  type ListeningV2TaskGroup,
+import type {
+  ListeningV2Document,
+  ListeningV2Part,
+  ListeningV2PartNumber,
+  ListeningV2TaskGroup,
 } from '../../../types/listeningV2.types';
 import { deriveListeningV2Numbers } from '../../../services/listening-v2/listeningV2Numbering.service';
-import { validateListeningV2Document } from '../../../services/listening-v2/listeningV2Validation.service';
+import { hydrateListeningV2Document } from '../../../services/listening-v2/listeningV2Hydration';
+import { validateListeningV2StudioDocument } from '../../../services/listening-v2/listeningV2PartAssembly.service';
+import { previewListeningV2PublishPlan } from '../../../services/listening-v2/listeningV2PublishHelpers';
 import {
   ListeningV2RevisionConflictError,
-  type ListeningV2DraftRecord,
   type ListeningV2VersionIndexEntry,
   type ListeningV2Visibility,
 } from '../../../services/listening-v2/listeningV2Repository.service';
-import type { ListeningV2SaveStatus, ListeningV2StudioShellProps } from './listeningV2Studio.types';
-import {
-  createTaskGroupInDocument,
-  deleteTaskGroupFromDocument,
-  duplicateTaskGroupInDocument,
-  LISTENING_V2_STUDIO_TASK_CATALOG,
-  moveTaskGroupInPart,
-} from './listeningV2StudioFactories';
+import type { ListeningV2StudioShellProps } from './listeningV2Studio.types';
+import { createTaskGroupInDocument } from './listeningV2StudioFactories';
 import { ListeningV2AudioScriptDesk } from './ListeningV2AudioScriptDesk';
 import { AddQuestionGroupModal } from './AddQuestionGroupModal';
 import { ListeningV2ReviewIssuesPanel } from './ListeningV2ReviewIssuesPanel';
@@ -38,39 +27,42 @@ import {
   VersionHistoryModal,
 } from './ListeningV2StudioModals';
 import { ListeningV2PreviewOverlay } from './ListeningV2PreviewOverlay';
-import { CompletionEditors } from './editors/CompletionEditors';
-import { ChoiceEditors } from './editors/ChoiceEditors';
-import { MatchingEditor } from './editors/MatchingEditor';
-import { VisualLabellingEditor } from './editors/VisualLabellingEditor';
-import { ShortAnswerEditor } from './editors/ShortAnswerEditor';
+import { ListeningV2ImportModal } from './ListeningV2ImportModal';
+import { ListeningV2TranscriptImportModal } from './ListeningV2TranscriptImportModal';
+import { ListeningV2StudioEmptyState } from './ListeningV2StudioEmptyState';
+import { ListeningV2StudioTopBar } from './ListeningV2StudioTopBar';
+import { ListeningV2StudioPartsBar } from './ListeningV2StudioPartsBar';
+import { ListeningV2StudioGroupCard } from './ListeningV2StudioGroupCard';
+import { useListeningV2DraftSaveQueue } from './useListeningV2DraftSaveQueue';
+import type { ListeningV2ReviewIssue } from '../../../services/listening-v2/listeningV2Validation.service';
+import type { ListeningV2ImportSummary } from '../../../services/listening-v2/import/listeningV2ImportCompiler';
 import './listeningV2Studio.css';
 
-const WORD_LIMIT_OPTIONS = Object.values(LISTENING_V2_WORD_LIMIT_SPECS);
-
-const TASK_LABEL_BY_TYPE: Readonly<Record<ListeningV2CanonicalTaskType, string>> =
-  Object.fromEntries(
-    LISTENING_V2_STUDIO_TASK_CATALOG.map((item) => [item.taskType, item.label]),
-  ) as Record<ListeningV2CanonicalTaskType, string>;
-
 export const ListeningV2StudioShell: React.FC<ListeningV2StudioShellProps> = ({
+  ownerId,
+  scopeMode = 'full-test',
+  materialKind,
+  initialPartRefs,
   initialDraft,
   initialVisibility = 'private',
+  initialOpenImport = false,
   onBackToMaterials,
   onSaveDraft,
   onDuplicateAsCopy,
   onPublishDraft,
   onListVersions,
   onTrackAction,
+  onBuildFullTestFromPart,
   renderExternalAudioChooser,
 }) => {
   const [doc, setDoc] = useState<ListeningV2Document>(initialDraft.document);
-  const [revision, setRevision] = useState<number>(initialDraft.revision);
+  const latestDocRef = useRef<ListeningV2Document>(initialDraft.document);
+  latestDocRef.current = doc;
+
   const [publishedVersionNumber, setPublishedVersionNumber] = useState<number | undefined>(
     initialDraft.publishedVersionNumber,
   );
   const [dirtySincePublish, setDirtySincePublish] = useState<boolean>(false);
-  const [saveStatus, setSaveStatus] = useState<ListeningV2SaveStatus>('saved');
-
   const [activePartNumber, setActivePartNumber] = useState<ListeningV2PartNumber>(1);
   const [deskCollapsed, setDeskCollapsed] = useState<boolean>(false);
   const [highlightedGroupId, setHighlightedGroupId] = useState<string | null>(null);
@@ -81,26 +73,62 @@ export const ListeningV2StudioShell: React.FC<ListeningV2StudioShellProps> = ({
   const [showPublishModal, setShowPublishModal] = useState(false);
   const [showUnsavedModal, setShowUnsavedModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(Boolean(initialOpenImport));
+  const [importModalInitialTab, setImportModalInitialTab] = useState<'external' | 'in-app'>(
+    initialOpenImport === 'in-app' ? 'in-app' : 'external',
+  );
+  const [importModalInitialSlot, setImportModalInitialSlot] = useState<ListeningV2PartNumber | undefined>(undefined);
+  const [sessionImportIssues, setSessionImportIssues] = useState<readonly ListeningV2ReviewIssue[]>([]);
+  const [showTranscriptImport, setShowTranscriptImport] = useState(false);
   const [versions, setVersions] = useState<readonly ListeningV2VersionIndexEntry[]>([]);
   const [loadingVersions, setLoadingVersions] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [conflictBusy, setConflictBusy] = useState(false);
-  const [conflictState, setConflictState] = useState<{
-    expectedRevision: number;
-    actualRevision: number;
-    remoteDraft: ListeningV2DraftRecord;
-  } | null>(null);
 
+  const {
+    revisionRef,
+    saveStatus,
+    setSaveStatus,
+    conflictState,
+    setConflictState,
+    syncingAudioSlots,
+    syncRevision,
+    saveDocumentNow,
+  } = useListeningV2DraftSaveQueue({
+    initialRevision: initialDraft.revision,
+    latestDocRef,
+    onSaveDraft,
+    onTrackAction,
+  });
+
+  const isPublishedMaster = Boolean(publishedVersionNumber) && scopeMode !== 'part';
   const numbering = useMemo(() => deriveListeningV2Numbers(doc), [doc]);
-  const validation = useMemo(() => validateListeningV2Document(doc), [doc]);
+  const validation = useMemo(
+    () => validateListeningV2StudioDocument(doc, scopeMode, { isPublishedMaster }),
+    [doc, scopeMode, isPublishedMaster],
+  );
+  const publishPreview = useMemo(
+    () =>
+      previewListeningV2PublishPlan({
+        doc,
+        isPublishedMaster: materialKind === 'listening-v2-full-test' || isPublishedMaster,
+        isStandalonePart: scopeMode === 'part' || materialKind === 'listening-v2-part',
+        existingPartRefs: initialPartRefs,
+      }),
+    [doc, materialKind, isPublishedMaster, scopeMode, initialPartRefs],
+  );
 
   const patchDocument = useCallback(
     (updater: (current: ListeningV2Document) => ListeningV2Document) => {
-      setDoc((prev) => updater(prev));
+      setDoc((prev) => {
+        const next = updater(prev);
+        latestDocRef.current = next;
+        return next;
+      });
       setSaveStatus('unsaved');
       setDirtySincePublish(true);
     },
-    [],
+    [setSaveStatus],
   );
 
   const updateActivePart = useCallback(
@@ -115,31 +143,43 @@ export const ListeningV2StudioShell: React.FC<ListeningV2StudioShellProps> = ({
     [activePartNumber, patchDocument],
   );
 
-  const handleSave = useCallback(async () => {
-    setSaveStatus('saving');
-    onTrackAction?.('listeningV2StudioSaveDraft', { totalQuestions: numbering.totalQuestions });
-    try {
-      const saved = await onSaveDraft(doc, revision);
-      setRevision(saved.revision);
-      setSaveStatus('saved');
-      toast.success('Draft saved.');
-      return true;
-    } catch (err) {
-      if (err instanceof ListeningV2RevisionConflictError) {
-        setSaveStatus('error');
-        setConflictState({
-          expectedRevision: err.expectedRevision,
-          actualRevision: err.actualRevision,
-          remoteDraft: err.remoteDraft,
-        });
-        toast.error('A newer version of this draft exists.');
+  const handleSave = useCallback(
+    () => saveDocumentNow(latestDocRef.current, { totalQuestions: numbering.totalQuestions }),
+    [saveDocumentNow, numbering.totalQuestions],
+  );
+
+  const handleCommitImport = useCallback(
+    async (
+      nextDoc: ListeningV2Document,
+      _summary?: ListeningV2ImportSummary,
+      reportIssues?: readonly ListeningV2ReviewIssue[],
+    ) => {
+      const previousDoc = latestDocRef.current;
+      const nextTotal = deriveListeningV2Numbers(nextDoc).totalQuestions;
+      const savedRevision = await saveDocumentNow(nextDoc, { silent: true, totalQuestions: nextTotal });
+      if (savedRevision === null) {
+        latestDocRef.current = previousDoc;
         return false;
       }
-      setSaveStatus('error');
-      toast.error(err instanceof Error ? err.message : 'Could not save draft.');
-      return false;
-    }
-  }, [doc, revision, onSaveDraft, onTrackAction, numbering.totalQuestions]);
+      setDoc(nextDoc);
+      latestDocRef.current = nextDoc;
+      setDirtySincePublish(true);
+      if (reportIssues && reportIssues.length > 0) {
+        setSessionImportIssues((prev) => [...prev, ...reportIssues]);
+      }
+      return true;
+    },
+    [saveDocumentNow],
+  );
+
+  const openImportModalWith = useCallback(
+    (opts?: { readonly tab?: 'external' | 'in-app'; readonly targetSlot?: ListeningV2PartNumber }) => {
+      setImportModalInitialTab(opts?.tab ?? 'external');
+      setImportModalInitialSlot(opts?.targetSlot);
+      setShowImportModal(true);
+    },
+    [],
+  );
 
   const handleOpenPublish = () => {
     if (!validation.canPublish) {
@@ -150,27 +190,39 @@ export const ListeningV2StudioShell: React.FC<ListeningV2StudioShellProps> = ({
     setShowPublishModal(true);
   };
 
-  const handleConfirmPublish = async (visibility: ListeningV2Visibility) => {
+  const handleConfirmPublish = async (
+    visibility: ListeningV2Visibility,
+    options?: { readonly publishDerivedPartsPublic?: boolean },
+  ) => {
     setPublishing(true);
-    onTrackAction?.('listeningV2StudioPublish', { visibility, totalQuestions: numbering.totalQuestions });
+    onTrackAction?.('listeningV2StudioPublish', {
+      visibility,
+      totalQuestions: numbering.totalQuestions,
+      publishDerivedPartsPublic: Boolean(options?.publishDerivedPartsPublic),
+    });
     try {
-      if (saveStatus !== 'saved') {
-        const ok = await handleSave();
-        if (!ok) {
-          setPublishing(false);
-          return;
-        }
-      }
-      const published = await onPublishDraft(visibility);
+      const expectedRevision = saveStatus === 'saved' ? revisionRef.current : await handleSave();
+      if (expectedRevision === null) return;
+      const published = await onPublishDraft(visibility, expectedRevision, options);
       setPublishedVersionNumber(published.version.versionNumber);
-      setRevision((r) => r + 1);
+      syncRevision(expectedRevision + 1);
+      setDoc(published.version.document);
+      latestDocRef.current = published.version.document;
       setDirtySincePublish(false);
       setSaveStatus('saved');
       setShowPublishModal(false);
       toast.success(
-        `Published "${doc.title}" (Version ${published.version.versionNumber}).`,
+        `Published "${published.version.document.title}" (Version ${published.version.versionNumber}).`,
       );
     } catch (err) {
+      if (err instanceof ListeningV2RevisionConflictError) {
+        setShowPublishModal(false);
+        setConflictState({
+          expectedRevision: err.expectedRevision,
+          actualRevision: err.actualRevision,
+          remoteDraft: err.remoteDraft,
+        });
+      }
       toast.error(err instanceof Error ? err.message : 'Could not publish test.');
     } finally {
       setPublishing(false);
@@ -182,8 +234,7 @@ export const ListeningV2StudioShell: React.FC<ListeningV2StudioShellProps> = ({
     if (!onListVersions) return;
     setLoadingVersions(true);
     try {
-      const list = await onListVersions();
-      setVersions(list);
+      setVersions(await onListVersions());
     } catch {
       toast.error('Could not load version history.');
     } finally {
@@ -194,9 +245,10 @@ export const ListeningV2StudioShell: React.FC<ListeningV2StudioShellProps> = ({
   const handleKeepAsCopy = async () => {
     setConflictBusy(true);
     try {
-      const copied = await onDuplicateAsCopy(doc);
+      const copied = await onDuplicateAsCopy(latestDocRef.current);
       setDoc(copied.document);
-      setRevision(copied.revision);
+      latestDocRef.current = copied.document;
+      syncRevision(copied.revision);
       setPublishedVersionNumber(undefined);
       setDirtySincePublish(false);
       setSaveStatus('saved');
@@ -211,397 +263,170 @@ export const ListeningV2StudioShell: React.FC<ListeningV2StudioShellProps> = ({
 
   const handleReloadLatest = () => {
     if (!conflictState) return;
-    setDoc(conflictState.remoteDraft.document);
-    setRevision(conflictState.remoteDraft.revision);
+    const hydrated = hydrateListeningV2Document(conflictState.remoteDraft.document);
+    setDoc(hydrated);
+    latestDocRef.current = hydrated;
+    syncRevision(conflictState.remoteDraft.revision);
     setPublishedVersionNumber(conflictState.remoteDraft.publishedVersionNumber);
     setSaveStatus('saved');
     setConflictState(null);
     toast.info('Reloaded latest draft.');
   };
 
-  const handleJumpToIssue = (partNumber?: ListeningV2PartNumber, taskGroupId?: string) => {
-    if (partNumber) {
-      setActivePartNumber(partNumber);
-    }
+  const handleJumpToIssue = (
+    partNumber?: ListeningV2PartNumber,
+    taskGroupId?: string,
+    interactionId?: string,
+  ) => {
+    if (partNumber) setActivePartNumber(partNumber);
     if (taskGroupId) {
       setHighlightedGroupId(taskGroupId);
       if (typeof requestAnimationFrame === 'function') {
         requestAnimationFrame(() => {
-          const el = document.querySelector(`[data-task-group-id="${taskGroupId}"]`);
+          const el =
+            (interactionId ? document.querySelector(`[data-interaction-id="${interactionId}"]`) : null)
+            ?? document.querySelector(`[data-task-group-id="${taskGroupId}"]`);
           if (el && typeof el.scrollIntoView === 'function') {
             el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          }
+          if (el instanceof HTMLElement) {
+            const focusTarget = el.querySelector<HTMLElement>('input, select, textarea, button') ?? el;
+            if (typeof focusTarget.focus === 'function') focusTarget.focus({ preventScroll: true });
           }
         });
       }
     }
   };
 
-  const activePart =
-    doc.parts.find((p) => p.partNumber === activePartNumber) ?? doc.parts[0];
+  const activePart = doc.parts.find((p) => p.partNumber === activePartNumber) ?? doc.parts[0];
+  const isEntireDraftEmpty = doc.parts.every((p) => p.taskGroupIds.length === 0 && !p.libraryPin);
+  const activePartHasAudio = Boolean(
+    activePart.audio?.audioUrl?.trim()
+    || activePart.audio?.assetId?.trim()
+    || activePart.audio?.externalAudio?.assetId?.trim(),
+  );
   const activePartGroups = activePart.taskGroupIds
     .map((id) => doc.taskGroups[id])
     .filter((g): g is ListeningV2TaskGroup => Boolean(g));
-
   const lifecycleLabel = publishedVersionNumber
     ? dirtySincePublish
       ? `Published v${publishedVersionNumber} · Editing draft`
       : `Published v${publishedVersionNumber} · Up to date`
     : 'Draft';
 
-  const renderGroupEditor = (group: ListeningV2TaskGroup) => {
-    const localIssues = [
-      ...validation.blockers.filter((i) => i.taskGroupId === group.taskGroupId),
-      ...validation.suggestions.filter((i) => i.taskGroupId === group.taskGroupId),
-    ];
-    const commonProps = {
-      doc,
-      numbering,
-      localIssues,
-      onPatchDocument: patchDocument,
-    };
-
-    switch (group.taskType) {
-      case 'form-completion':
-      case 'note-completion':
-      case 'table-completion':
-      case 'sentence-completion':
-      case 'summary-completion-text':
-      case 'summary-completion-list':
-      case 'flowchart-completion-text':
-      case 'flowchart-completion-list':
-        return <CompletionEditors {...commonProps} group={group} />;
-      case 'multiple-choice':
-      case 'multiple-select':
-        return <ChoiceEditors {...commonProps} group={group} />;
-      case 'matching':
-        return <MatchingEditor {...commonProps} group={group} />;
-      case 'visual-labelling':
-        return <VisualLabellingEditor {...commonProps} group={group} />;
-      case 'short-answer':
-        return <ShortAnswerEditor {...commonProps} group={group} />;
-    }
-  };
-
   return (
     <div className="lisv2-studio-root" data-testid="lisv2-studio-shell">
-      <header className="lisv2-studio-topbar">
-        <div className="lisv2-studio-topbar-left">
-          <button
-            type="button"
-            className="lisv2-studio-btn"
-            onClick={() => {
-              if (saveStatus === 'unsaved') {
-                setShowUnsavedModal(true);
-                return;
-              }
-              onBackToMaterials();
-            }}
-          >
-            ← Back to Materials
-          </button>
-          <input
-            type="text"
-            className="lisv2-studio-title-input"
-            aria-label="Test title"
-            value={doc.title}
-            onChange={(e) => {
-              const val = e.target.value;
-              patchDocument((current) => ({ ...current, title: val }));
-            }}
-          />
-          <span className="lisv2-studio-meta-pill" data-testid="lisv2-studio-question-count">
-            {numbering.totalQuestions} / 40
-          </span>
-          <label className="lisv2-studio-row" style={{ fontSize: '0.75rem', color: 'var(--studio-muted)' }}>
-            <span>Min:</span>
-            <input
-              type="number"
-              min={1}
-              max={120}
-              aria-label="Duration in minutes"
-              className="lisv2-studio-input"
-              style={{ width: '64px', padding: '0.25rem 0.375rem' }}
-              value={doc.durationMinutes}
-              onChange={(e) => {
-                const mins = Math.max(1, Number(e.target.value) || 30);
-                patchDocument((current) => ({ ...current, durationMinutes: mins }));
-              }}
-            />
-          </label>
-        </div>
+      <ListeningV2StudioTopBar
+        scopeMode={scopeMode}
+        title={doc.title}
+        durationMinutes={doc.durationMinutes}
+        totalQuestions={numbering.totalQuestions}
+        publishedVersionNumber={publishedVersionNumber}
+        lifecycleLabel={lifecycleLabel}
+        saveStatus={saveStatus}
+        blockerCount={validation.blockers.length}
+        warningBadgeCount={validation.suggestions.length + sessionImportIssues.length}
+        onBack={() => {
+          if (saveStatus === 'unsaved') {
+            setShowUnsavedModal(true);
+            return;
+          }
+          onBackToMaterials();
+        }}
+        onChangeTitle={(val) => patchDocument((current) => ({ ...current, title: val }))}
+        onChangeDuration={(mins) => patchDocument((current) => ({ ...current, durationMinutes: mins }))}
+        onBuildFullTestFromPart={onBuildFullTestFromPart ? () => void onBuildFullTestFromPart() : undefined}
+        onOpenImport={() => {
+          onTrackAction?.('listeningV2StudioImportOpen', { scopeMode, activePartNumber });
+          openImportModalWith();
+        }}
+        onSaveDraft={() => void handleSave()}
+        onOpenHistory={() => void handleOpenHistory()}
+        onOpenReviewIssues={() => setShowReviewIssues(true)}
+        onOpenPreview={() => {
+          onTrackAction?.('listeningV2StudioPreview', { totalQuestions: numbering.totalQuestions });
+          setShowPreview(true);
+        }}
+        onOpenPublish={handleOpenPublish}
+      />
 
-        <div className="lisv2-studio-topbar-center">
-          <span
-            className="lisv2-studio-meta-pill"
-            data-tone={publishedVersionNumber ? 'published' : undefined}
-            data-testid="lisv2-studio-lifecycle-badge"
-          >
-            {lifecycleLabel}
-          </span>
-          <span className="lisv2-studio-meta-pill" data-testid="lisv2-studio-save-status">
-            {saveStatus === 'saving'
-              ? 'Saving…'
-              : saveStatus === 'unsaved'
-                ? 'Unsaved changes'
-                : saveStatus === 'error'
-                  ? 'Save failed'
-                  : 'Saved'}
-          </span>
-        </div>
-
-        <div className="lisv2-studio-topbar-right">
-          <button
-            type="button"
-            className="lisv2-studio-btn"
-            disabled={saveStatus === 'saving'}
-            onClick={() => void handleSave()}
-          >
-            Save Draft
-          </button>
-          <button type="button" className="lisv2-studio-btn" onClick={() => void handleOpenHistory()}>
-            History
-          </button>
-          <button
-            type="button"
-            className="lisv2-studio-btn"
-            onClick={() => setShowReviewIssues(true)}
-          >
-            Review Issues
-            {validation.blockers.length > 0 && (
-              <span className="lisv2-studio-meta-pill" data-tone="danger">
-                {validation.blockers.length}
-              </span>
-            )}
-            {validation.suggestions.length > 0 && (
-              <span className="lisv2-studio-meta-pill" data-tone="warn">
-                {validation.suggestions.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            className="lisv2-studio-btn"
-            onClick={() => {
-              onTrackAction?.('listeningV2StudioPreview', { totalQuestions: numbering.totalQuestions });
-              setShowPreview(true);
-            }}
-          >
-            Preview
-          </button>
-          <button
-            type="button"
-            className="lisv2-studio-btn lisv2-studio-btn-primary"
-            onClick={handleOpenPublish}
-          >
-            Publish
-          </button>
-        </div>
-      </header>
-
-      <div className="lisv2-studio-parts-bar">
-        <div className="lisv2-studio-part-tabs" role="tablist" aria-label="Listening parts">
-          {doc.parts.map((part) => {
-            const pNum = numbering.byPartId[part.partId];
-            const hasAudio = Boolean(
-              part.audio?.audioUrl?.trim()
-                || part.audio?.assetId?.trim()
-                || part.audio?.externalAudio?.assetId?.trim(),
-            );
-            return (
-              <button
-                key={part.partId}
-                type="button"
-                role="tab"
-                aria-selected={part.partNumber === activePartNumber}
-                className="lisv2-studio-part-tab"
-                data-testid={`lisv2-studio-part-tab-${part.partNumber}`}
-                data-active={String(part.partNumber === activePartNumber)}
-                onClick={() => setActivePartNumber(part.partNumber)}
-              >
-                <span>Part {part.partNumber}</span>
-                <span>({pNum?.count ?? 0})</span>
-                {hasAudio && <span className="lisv2-studio-audio-dot" title="Audio attached" />}
-              </button>
-            );
-          })}
-        </div>
-
-        <button
-          type="button"
-          className="lisv2-studio-btn lisv2-studio-btn-primary"
-          onClick={() => setShowAddGroup(true)}
-        >
-          + Add Question Group
-        </button>
-      </div>
+      <ListeningV2StudioPartsBar
+        scopeMode={scopeMode}
+        ownerId={ownerId}
+        doc={doc}
+        numbering={numbering}
+        activePartNumber={activePartNumber}
+        initialPartRefs={initialPartRefs}
+        onSelectPart={setActivePartNumber}
+        onAddGroup={() => setShowAddGroup(true)}
+        onPatchDocument={patchDocument}
+        onSaveDocumentNow={saveDocumentNow}
+        onTrackAction={onTrackAction}
+      />
 
       <div className="lisv2-studio-workspace">
         <ListeningV2AudioScriptDesk
           part={activePart}
+          scopeMode={scopeMode}
+          ieltsPartType={doc.ieltsPartType}
+          onChangeIeltsPartType={(partType) =>
+            patchDocument((current) => ({ ...current, ieltsPartType: partType }))
+          }
+          audioSyncing={syncingAudioSlots.includes(activePart.partNumber)}
           collapsed={deskCollapsed}
           onToggleCollapse={() => setDeskCollapsed((prev) => !prev)}
           onUpdatePart={updateActivePart}
+          onOpenTranscriptImport={() => {
+            onTrackAction?.('listeningV2StudioTranscriptImportOpen', { partNumber: activePart.partNumber });
+            setShowTranscriptImport(true);
+          }}
           renderExternalAudioChooser={renderExternalAudioChooser}
         />
 
         <main className="lisv2-studio-canvas" aria-label={`Part ${activePart.partNumber} question groups`}>
           {activePartGroups.length === 0 ? (
-            <div className="lisv2-studio-empty">
-              <p style={{ margin: '0 0 0.75rem' }}>
-                Part {activePart.partNumber} has no question groups yet.
-              </p>
-              <button
-                type="button"
-                className="lisv2-studio-btn lisv2-studio-btn-primary"
-                onClick={() => setShowAddGroup(true)}
-              >
-                + Add Question Group
-              </button>
-            </div>
+            <ListeningV2StudioEmptyState
+              isEntireDraftEmpty={isEntireDraftEmpty}
+              activePartNumber={activePart.partNumber}
+              activePartHasAudio={activePartHasAudio}
+              onOpenExternalImport={() => {
+                onTrackAction?.('listeningV2StudioEmptyStateAction', { choice: 'external-ai' });
+                onTrackAction?.('listeningV2StudioImportOpen', { scopeMode, activePartNumber, entry: 'empty-state' });
+                openImportModalWith({ tab: 'external' });
+              }}
+              onOpenInAppImport={() => {
+                onTrackAction?.('listeningV2StudioEmptyStateAction', { choice: 'in-app-ai' });
+                onTrackAction?.('listeningV2StudioImportOpen', { scopeMode, activePartNumber, entry: 'empty-state' });
+                openImportModalWith({ tab: 'in-app' });
+              }}
+              onOpenPartImport={(partNum) => {
+                onTrackAction?.('listeningV2StudioImportPartCta', { partNumber: partNum });
+                onTrackAction?.('listeningV2StudioImportOpen', { scopeMode, activePartNumber: partNum, entry: 'part-cta' });
+                openImportModalWith({ tab: 'external', targetSlot: partNum });
+              }}
+              onBuildManually={() => {
+                onTrackAction?.('listeningV2StudioEmptyStateAction', { choice: 'manual', partNumber: activePart.partNumber });
+                setShowAddGroup(true);
+              }}
+            />
           ) : (
-            activePartGroups.map((group, gIdx) => {
-              const gNum = numbering.byTaskGroupId[group.taskGroupId];
-              return (
-                <section
-                  key={group.taskGroupId}
-                  className="lisv2-studio-group-card"
-                  data-task-group-id={group.taskGroupId}
-                  data-highlighted={String(highlightedGroupId === group.taskGroupId)}
-                  data-task-type={group.taskType}
-                >
-                  <div className="lisv2-studio-group-header">
-                    <div className="lisv2-studio-row">
-                      {gNum && (
-                        <span className="lisv2-studio-range-badge">
-                          Questions {gNum.displayRange}
-                        </span>
-                      )}
-                      <strong>{TASK_LABEL_BY_TYPE[group.taskType]}</strong>
-                    </div>
-
-                    <div className="lisv2-studio-row">
-                      <button
-                        type="button"
-                        className="lisv2-studio-btn"
-                        disabled={gIdx === 0}
-                        onClick={() =>
-                          patchDocument((c) =>
-                            moveTaskGroupInPart(c, activePartNumber, group.taskGroupId, -1),
-                          )
-                        }
-                      >
-                        Move Up
-                      </button>
-                      <button
-                        type="button"
-                        className="lisv2-studio-btn"
-                        disabled={gIdx === activePartGroups.length - 1}
-                        onClick={() =>
-                          patchDocument((c) =>
-                            moveTaskGroupInPart(c, activePartNumber, group.taskGroupId, 1),
-                          )
-                        }
-                      >
-                        Move Down
-                      </button>
-                      <button
-                        type="button"
-                        className="lisv2-studio-btn"
-                        onClick={() =>
-                          patchDocument(
-                            (c) => duplicateTaskGroupInDocument(c, activePartNumber, group.taskGroupId).doc,
-                          )
-                        }
-                      >
-                        Duplicate
-                      </button>
-                      <button
-                        type="button"
-                        className="lisv2-studio-btn lisv2-studio-btn-danger"
-                        onClick={() =>
-                          patchDocument((c) =>
-                            deleteTaskGroupFromDocument(c, activePartNumber, group.taskGroupId),
-                          )
-                        }
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="lisv2-studio-row">
-                    <div className="lisv2-studio-field" style={{ flex: 1 }}>
-                      <label>Instructions</label>
-                      <input
-                        type="text"
-                        className="lisv2-studio-input"
-                        value={group.instructions}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          patchDocument((current) => ({
-                            ...current,
-                            taskGroups: {
-                              ...current.taskGroups,
-                              [group.taskGroupId]: {
-                                ...current.taskGroups[group.taskGroupId]!,
-                                instructions: val,
-                              },
-                            },
-                          }));
-                        }}
-                      />
-                    </div>
-
-                    {isTextEntryTaskGroup(group) && (
-                      <div className="lisv2-studio-field" style={{ width: '240px' }}>
-                        <label>Word Limit</label>
-                        <select
-                          className="lisv2-studio-select"
-                          aria-label="Word Limit"
-                          value={group.wordLimitRule ?? ''}
-                          onChange={(e) => {
-                            const raw = e.target.value;
-                            patchDocument((current) => {
-                              const target = current.taskGroups[group.taskGroupId];
-                              if (!target) return current;
-                              if (!raw) {
-                                const { wordLimitRule: _removed, ...rest } = target;
-                                return {
-                                  ...current,
-                                  taskGroups: {
-                                    ...current.taskGroups,
-                                    [group.taskGroupId]: rest as ListeningV2TaskGroup,
-                                  },
-                                };
-                              }
-                              return {
-                                ...current,
-                                taskGroups: {
-                                  ...current.taskGroups,
-                                  [group.taskGroupId]: {
-                                    ...target,
-                                    wordLimitRule: raw as ListeningV2WordLimitRule,
-                                  },
-                                },
-                              };
-                            });
-                          }}
-                        >
-                          <option value="">No word limit set</option>
-                          {WORD_LIMIT_OPTIONS.map((spec) => (
-                            <option key={spec.rule} value={spec.rule}>
-                              {spec.instructionText}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-                  </div>
-
-                  {renderGroupEditor(group)}
-                </section>
-              );
-            })
+            activePartGroups.map((group, gIdx) => (
+              <ListeningV2StudioGroupCard
+                key={group.taskGroupId}
+                doc={doc}
+                group={group}
+                groupIndex={gIdx}
+                totalGroupsInPart={activePartGroups.length}
+                activePartNumber={activePartNumber}
+                numbering={numbering}
+                localIssues={[
+                  ...validation.blockers.filter((i) => i.taskGroupId === group.taskGroupId),
+                  ...validation.suggestions.filter((i) => i.taskGroupId === group.taskGroupId),
+                ]}
+                highlighted={highlightedGroupId === group.taskGroupId}
+                onPatchDocument={patchDocument}
+              />
+            ))
           )}
         </main>
       </div>
@@ -611,7 +436,7 @@ export const ListeningV2StudioShell: React.FC<ListeningV2StudioShellProps> = ({
         onSelectTaskType={(taskType) => {
           onTrackAction?.('listeningV2StudioAddGroup', { taskType, partNumber: activePartNumber });
           const { doc: nextDoc, taskGroupId } = createTaskGroupInDocument(
-            doc,
+            latestDocRef.current,
             activePartNumber,
             taskType,
           );
@@ -624,53 +449,43 @@ export const ListeningV2StudioShell: React.FC<ListeningV2StudioShellProps> = ({
       <ListeningV2ReviewIssuesPanel
         open={showReviewIssues}
         report={validation}
+        sessionImportIssues={sessionImportIssues}
+        onClearSessionImportIssues={() => setSessionImportIssues([])}
         onJumpToIssue={handleJumpToIssue}
         onClose={() => setShowReviewIssues(false)}
       />
-
-      <VersionHistoryModal
-        open={showHistoryModal}
-        versions={versions}
-        loading={loadingVersions}
-        onClose={() => setShowHistoryModal(false)}
-      />
-
-      <RevisionConflictModal
-        conflict={conflictState}
-        busy={conflictBusy}
-        onKeepAsCopy={() => void handleKeepAsCopy()}
-        onReloadLatest={handleReloadLatest}
-        onClose={() => setConflictState(null)}
-      />
-
-      <PublishConfirmModal
-        open={showPublishModal}
-        totalQuestions={numbering.totalQuestions}
-        warningCount={validation.suggestions.length}
-        defaultVisibility={initialVisibility}
-        publishing={publishing}
-        onConfirmPublish={(vis) => void handleConfirmPublish(vis)}
-        onClose={() => setShowPublishModal(false)}
-      />
-
+      <VersionHistoryModal open={showHistoryModal} versions={versions} loading={loadingVersions} onClose={() => setShowHistoryModal(false)} />
+      <RevisionConflictModal conflict={conflictState} busy={conflictBusy} onKeepAsCopy={() => void handleKeepAsCopy()} onReloadLatest={handleReloadLatest} onClose={() => setConflictState(null)} />
+      <PublishConfirmModal open={showPublishModal} totalQuestions={numbering.totalQuestions} warningCount={validation.suggestions.length} defaultVisibility={initialVisibility} publishing={publishing} publishPreview={publishPreview} onConfirmPublish={(vis, options) => void handleConfirmPublish(vis, options)} onClose={() => setShowPublishModal(false)} />
       <UnsavedChangesModal
         open={showUnsavedModal}
         saving={saveStatus === 'saving'}
-        onStayAndSave={() => {
-          setShowUnsavedModal(false);
-          void handleSave();
-        }}
-        onDiscardAndLeave={() => {
-          setShowUnsavedModal(false);
-          onBackToMaterials();
-        }}
+        onStayAndSave={() => { setShowUnsavedModal(false); void handleSave(); }}
+        onDiscardAndLeave={() => { setShowUnsavedModal(false); onBackToMaterials(); }}
         onClose={() => setShowUnsavedModal(false)}
       />
+      <ListeningV2PreviewOverlay open={showPreview} draftId={initialDraft.testId} doc={doc} onClose={() => setShowPreview(false)} />
 
-      <ListeningV2PreviewOverlay
-        open={showPreview}
+      <ListeningV2ImportModal
+        open={showImportModal}
+        scopeMode={scopeMode}
+        activePartNumber={activePartNumber}
+        initialTab={importModalInitialTab}
+        initialTargetSlot={importModalInitialSlot}
         doc={doc}
-        onClose={() => setShowPreview(false)}
+        getCurrentDocument={() => latestDocRef.current}
+        onCommitImport={handleCommitImport}
+        onTrackAction={onTrackAction}
+        onClose={() => setShowImportModal(false)}
+      />
+      <ListeningV2TranscriptImportModal
+        open={showTranscriptImport}
+        partNumber={activePart.partNumber}
+        existingSegmentCount={activePart.transcript?.length ?? 0}
+        getCurrentDocument={() => latestDocRef.current}
+        onCommitTranscript={handleCommitImport}
+        onTrackAction={onTrackAction}
+        onClose={() => setShowTranscriptImport(false)}
       />
     </div>
   );

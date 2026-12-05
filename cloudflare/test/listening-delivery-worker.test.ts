@@ -1,3 +1,4 @@
+import { exportPKCS8, generateKeyPair } from 'jose';
 import { describe, expect, it, vi } from 'vitest';
 
 if (!('DurableObject' in globalThis)) {
@@ -7,6 +8,12 @@ if (!('DurableObject' in globalThis)) {
 const { createUploadWorker } = await import('../worker.js');
 const { createListeningDeliveryWorkerHandlers } = await import(
   '../src/upload-worker/listening-delivery.ts'
+);
+const { createAudioCredentialStore } = await import(
+  '../src/upload-worker/external-audio/credential-store.ts'
+);
+const { BackblazeAudioSource } = await import(
+  '../src/upload-worker/external-audio/b2-source.ts'
 );
 
 const deliveryResponse = {
@@ -362,6 +369,285 @@ describe('PRD-0055 Worker result-review Listening delivery', () => {
 });
 
 describe('PRD-0055 default private Listening delivery runtime', () => {
+  it('serves a pinned private LisV2 Course Part only to enrolled students and plays retained R2 bytes', async () => {
+    const f = makeDefaultDeliveryWorker();
+    const testId = 'master_part_source-part';
+    const versionId = `${testId}_v1`;
+    const partId = 'source-part';
+    const ownerId = 'teacher-1';
+    const durableKey = 'assessment-assets/listening/teacher-1/asset-1/voice.mp3';
+    const asset = {
+      assetId: 'asset-1', canonicalAssetId: 'asset-1', ownerId, state: 'committed', uploadSessionId: 'session-1',
+      tempKey: 'temp/listening/teacher-1/session-1/asset-1-voice.mp3', durableKey, sizeBytes: 4, checksum: 'a'.repeat(64),
+      contentType: 'audio/mpeg', references: { versions: { [versionId]: true } },
+    };
+    const projection = { testId, versionId, engine: 'listening-v2', projectionKind: 'student' };
+    const rows: Record<string, unknown> = {
+      'users/student-1': { role: 'student' }, 'users/student-2': { role: 'student' },
+      [`listening_v2/versions/${versionId}`]: { testId, versionId, ownerId,
+        document: { engine: 'listening-v2', answerKeys: ['private'], parts: [{ partId, audio: { assetId: 'asset-1' } }] } },
+      [`listening_v2/projections/student_safe/${versionId}`]: projection,
+      [`listening_v2/material_metadata/${testId}`]: { ownerId, state: 'published', visibility: 'private', latestVersionId: `${testId}_v2` },
+      'courses/course-1': { ownerId }, 'course_modules/module-1': { courseId: 'course-1' },
+      course_enrollments: { entry: { studentId: 'student-1', courseId: 'course-1', status: 'active', expiresAt: 0 } },
+      course_materials: { entry: { materialId: testId, materialKind: 'listening-v2-part', moduleId: 'module-1', courseId: 'course-1', snapshotVersionId: versionId } },
+      'media_assets/asset-1': asset,
+    };
+    f.readDatabaseValue.mockImplementation(async (path) => rows[path] ?? null);
+    const scope = { testId, versionId, courseId: 'course-1', moduleId: 'module-1', mode: 'course_material' };
+    const deliver = (overrides = {}, token = 'student-token') => f.worker.fetch(
+      post('/api/listening-v2/delivery', { ...scope, ...overrides }, token), f.env,
+    );
+    expect(await (await deliver()).json()).toEqual({ projection });
+    expect((await deliver({}, 'student-2-token')).status).toBe(403);
+    expect((await deliver({ partId: 'different-part' })).status).toBe(403);
+    expect((await deliver({ versionId: `${testId}_v2` })).status).toBe(403);
+    const signed = await deliver({ partId });
+    expect(signed.status).toBe(200);
+    const { url } = await signed.json() as { url: string };
+    const bytes = await f.worker.fetch(new Request(url, { headers: { Range: 'bytes=0-0' } }), f.env);
+    expect(bytes.status).toBe(206);
+    expect(new Uint8Array(await bytes.arrayBuffer())).toEqual(new Uint8Array([10]));
+    expect(f.get).toHaveBeenCalledWith(durableKey, { range: { offset: 0, length: 1 } });
+    asset.references.versions[versionId] = false;
+    expect((await deliver({ partId })).status).toBe(403);
+  });
+
+  it.each([
+    { label: 'full-test', testId: 'lisv2-b2-full', versionId: 'lisv2-b2-full_v1' },
+    { label: 'part', testId: 'lisv2-b2-full_part_part-1', versionId: 'lisv2-b2-full_part_part-1_v1' },
+  ])('enforces per-surface B2 rollback flags on LisV2 $label delivery', async ({ testId, versionId }) => {
+    const f = makeDefaultDeliveryWorker();
+    const partId = 'part-1';
+    const ownerId = 'teacher-1';
+    const assetId = '11111111-1111-4111-8111-111111111111';
+    const connectionId = '22222222-2222-4222-8222-222222222222';
+    const sourceDraftId = 'lisv2-b2-full';
+    const keyBytes = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
+    const rsaPrivateKey = await exportPKCS8((await generateKeyPair('RS256', { extractable: true })).privateKey);
+    const storeProject = 'fixture-external-audio-local';
+    const storeHost = `${storeProject}-default-rtdb.firebaseio.com`;
+    const storeDb = new Map<string, string>();
+    const baseB2Env = {
+      ...f.env,
+      EXTERNAL_AUDIO_ROUTES_ENABLED: 'enabled',
+      EXTERNAL_AUDIO_DRAFTS_ENABLED: 'enabled',
+      EXTERNAL_AUDIO_ENVIRONMENT: 'local',
+      FIREBASE_PROJECT_ID: 'demo-luyentap-local',
+      FIREBASE_DATABASE_EMULATOR_URL: 'http://localhost:9000',
+      EXTERNAL_AUDIO_STORE_PROJECT_ID: storeProject,
+      EXTERNAL_AUDIO_STORE_DATABASE_URL: `https://${storeHost}`,
+      EXTERNAL_AUDIO_STORE_SERVICE_ACCOUNT: JSON.stringify({
+        project_id: storeProject,
+        client_email: `external-audio-worker@${storeProject}.iam.gserviceaccount.com`,
+        private_key: rsaPrivateKey,
+      }),
+      EXTERNAL_AUDIO_ENCRYPTION_KEYRING: JSON.stringify({ environment: 'local', active: 'v1', keys: { v1: keyBytes } }),
+    };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const req = new Request(input, init);
+      const url = new URL(req.url);
+      if (url.hostname === 'oauth2.googleapis.com') {
+        return Response.json({ access_token: 'test-oauth-token' });
+      }
+      if (url.hostname !== storeHost) throw new Error(`Unexpected fetch: ${url.href}`);
+      const dbPath = url.pathname.replace(/\.json$/u, '');
+      if (req.method === 'PUT') {
+        const bodyText = await req.text();
+        storeDb.set(dbPath, bodyText);
+        return new Response(bodyText, { status: 200, headers: { 'Content-Type': 'application/json', ETag: 'etag-1' } });
+      }
+      const existing = storeDb.get(dbPath) ?? 'null';
+      return new Response(existing, { status: 200, headers: { 'Content-Type': 'application/json', ETag: 'etag-1' } });
+    });
+    try {
+      const store = createAudioCredentialStore(baseB2Env);
+      const scope = {
+        accountId: 'acc-1',
+        bucketId: 'bkt-1',
+        bucketName: 'teacher-archive',
+        prefix: 'shared/',
+        apiUrl: 'https://api004.backblazeb2.com',
+        s3ApiUrl: 'https://s3.us-west-004.backblazeb2.com',
+        region: 'us-west-004',
+      };
+      const envelope = await store.seal(ownerId, connectionId, scope, {
+        applicationKeyId: 'test-key-id',
+        applicationKey: 'test-key-secret',
+      });
+      const initial = await store.read(ownerId);
+      await store.replace(ownerId, initial, {
+        generation: initial.value.generation + 1,
+        activeConnectionId: connectionId,
+        connections: {
+          [connectionId]: {
+            id: connectionId,
+            scope,
+            state: 'active',
+            envelope,
+            health: 'healthy',
+            checkedAt: 1_700_000_000_000,
+            lastSuccessfulAt: 1_700_000_000_000,
+          },
+        },
+      });
+      await store.writeDraftAsset(ownerId, assetId, {
+        testType: 'ielts-listening',
+        draftId: sourceDraftId,
+        sectionId: partId,
+        asset: {
+          ownerId,
+          assetId,
+          storageProvider: 'b2',
+          connectionId,
+          bucketId: 'bkt-1',
+          bucketName: 'teacher-archive',
+          objectKey: 'shared/part1.mp3',
+          providerVersionId: '4_zbucket1_fversion1',
+          contentType: 'audio/mpeg',
+          sizeBytes: 4096,
+          attachedAt: 1_700_000_000_000,
+        },
+      });
+      vi.spyOn(BackblazeAudioSource.prototype, 'playback').mockImplementation(async (_key, _scope, pinned, clock, ttl = 120) => ({
+        file: pinned,
+        url: `https://s3.us-west-004.backblazeb2.com/teacher-archive/${pinned.objectKey}?sig=ok`,
+        expiresAt: clock() + ttl * 1000,
+      }));
+
+      const meta = { ownerId, state: 'published', visibility: 'public', latestVersionId: versionId };
+      const rows: Record<string, unknown> = {
+        'users/student-1': { role: 'student' },
+        [`listening_v2/versions/${versionId}`]: {
+          testId, versionId, ownerId,
+          document: { engine: 'listening-v2', parts: [{ partId, audio: { externalAudio: { assetId } } }] },
+        },
+        [`listening_v2/material_metadata/${testId}`]: meta,
+        'courses/course-1': { ownerId },
+        'course_modules/module-1': { courseId: 'course-1' },
+        course_enrollments: { entry: { studentId: 'student-1', courseId: 'course-1', status: 'active', expiresAt: 0 } },
+        course_materials: {
+          entry: {
+            materialId: testId,
+            materialKind: testId.includes('_part_') ? 'listening-v2-part' : 'listening-v2-full-test',
+            moduleId: 'module-1',
+            courseId: 'course-1',
+            snapshotVersionId: versionId,
+          },
+        },
+        [`homework_test_access/${testId}/student-1/hw-1`]: {
+          contentKind: 'ielts_listening', versionId, teacherId: ownerId, assetIds: [assetId], createdAt: 1_700_000_000_000,
+        },
+        [`media_assets/${assetId}`]: {
+          assetId, canonicalAssetId: assetId, ownerId, state: 'committed', storageProvider: 'b2',
+          sourceDraftId, sectionId: partId, contentType: 'audio/mpeg', sizeBytes: 4096,
+          references: { versions: { [versionId]: true } },
+        },
+      };
+      f.readDatabaseValue.mockImplementation(async (path) => rows[path] ?? null);
+      const homeworkDoc = {
+        id: 'hw-1', status: 'active', archived: false, createdBy: ownerId, createdAt: 1_700_000_000_000,
+        materialId: testId, materialType: 'test', materialSkill: 'listening',
+        target: { type: 'students', studentIds: ['student-1'] },
+        contentRef: { source: 'listening-v2', contentKind: 'ielts_listening', contentId: testId, version: versionId },
+        scheduling: { availableFrom: 1_699_999_000_000, dueDate: 1_700_100_000_000, allowLateSubmission: true },
+        config: {},
+      };
+      const submissionDoc = {
+        id: 'sub-1', homeworkId: 'hw-1', studentId: 'student-1', teacherId: ownerId, status: 'in_progress', listeningVersionId: versionId,
+      };
+      const readListeningHomeworkDocument = vi.fn(async (path: string) =>
+        path === 'homework_assignments/hw-1' ? homeworkDoc : path === 'homework_submissions/sub-1' ? submissionDoc : null);
+      const deliver = (bodyPayload: Record<string, unknown>, flags: Record<string, string | undefined>) =>
+        f.worker.fetch(
+          post('/api/listening-v2/delivery', { testId, versionId, partId, ...bodyPayload }, 'student-token'),
+          { ...baseB2Env, readListeningHomeworkDocument, ...flags },
+        );
+
+      // 1. self_study requires EXTERNAL_AUDIO_PUBLIC_LISTENING_ENABLED
+      expect((await deliver({ mode: 'self_study' }, { EXTERNAL_AUDIO_PRIVATE_HOMEWORK_ENABLED: 'enabled' })).status).toBe(403);
+      const selfStudyOk = await deliver({ mode: 'self_study' }, { EXTERNAL_AUDIO_PUBLIC_LISTENING_ENABLED: 'enabled' });
+      expect(selfStudyOk.status).toBe(200);
+      expect((await selfStudyOk.json() as { url: string }).url).toContain('s3.us-west-004.backblazeb2.com');
+
+      // 2. private homework requires EXTERNAL_AUDIO_PRIVATE_HOMEWORK_ENABLED
+      meta.visibility = 'private';
+      expect((await deliver({ mode: 'homework', homeworkId: 'hw-1', submissionId: 'sub-1' }, { EXTERNAL_AUDIO_PUBLIC_LISTENING_ENABLED: 'enabled' })).status).toBe(403);
+      expect((await deliver({ mode: 'homework', homeworkId: 'hw-1', submissionId: 'sub-1' }, { EXTERNAL_AUDIO_PRIVATE_HOMEWORK_ENABLED: 'enabled' })).status).toBe(200);
+
+      // 3. public homework allows EXTERNAL_AUDIO_PUBLIC_LISTENING_ENABLED or EXTERNAL_AUDIO_PRIVATE_HOMEWORK_ENABLED
+      meta.visibility = 'public';
+      expect((await deliver({ mode: 'homework', homeworkId: 'hw-1', submissionId: 'sub-1' }, {})).status).toBe(403);
+      expect((await deliver({ mode: 'homework', homeworkId: 'hw-1', submissionId: 'sub-1' }, { EXTERNAL_AUDIO_PUBLIC_LISTENING_ENABLED: 'enabled' })).status).toBe(200);
+
+      // 4. course_material uses unified additive B2 gate: publicEligible allows public OR private flag, strictly private requires private flag
+      expect((await deliver({ mode: 'course_material', courseId: 'course-1', moduleId: 'module-1' }, {})).status).toBe(403);
+      expect((await deliver({ mode: 'course_material', courseId: 'course-1', moduleId: 'module-1' }, { EXTERNAL_AUDIO_PRIVATE_HOMEWORK_ENABLED: 'enabled' })).status).toBe(200);
+      expect((await deliver({ mode: 'course_material', courseId: 'course-1', moduleId: 'module-1' }, { EXTERNAL_AUDIO_PUBLIC_LISTENING_ENABLED: 'enabled' })).status).toBe(200);
+      meta.visibility = 'private';
+      expect((await deliver({ mode: 'course_material', courseId: 'course-1', moduleId: 'module-1' }, { EXTERNAL_AUDIO_PUBLIC_LISTENING_ENABLED: 'enabled' })).status).toBe(403);
+      expect((await deliver({ mode: 'course_material', courseId: 'course-1', moduleId: 'module-1' }, { EXTERNAL_AUDIO_PRIVATE_HOMEWORK_ENABLED: 'enabled' })).status).toBe(200);
+
+      // 5. Remapped-slot owned B2 Part (partId 's2_part-1' vs asset.sectionId 'part-1') & cross-owner public Part via partRefs
+      const remappedPartId = 's2_part-1';
+      const foreignOwner = 'teacher-foreign';
+      const foreignAssetId = '33333333-3333-4333-8333-333333333333';
+      const foreignPinVer = 'foreign_part_p1_v1';
+      rows[`listening_v2/versions/${versionId}`] = {
+        testId, versionId, ownerId,
+        partRefs: [{ slot: 2, partMaterialId: 'foreign_part_p1', versionId: foreignPinVer }],
+        document: {
+          engine: 'listening-v2',
+          parts: [
+            { partNumber: 1, partId: remappedPartId, audio: { externalAudio: { assetId } } },
+            { partNumber: 2, partId: 's2_foreign', audio: { assetId: foreignAssetId } },
+          ],
+        },
+      };
+      rows[`listening_v2/versions/${foreignPinVer}`] = {
+        versionId: foreignPinVer, testId: 'foreign_part_p1', ownerId: foreignOwner, materialKind: 'listening-v2-part',
+      };
+      rows[`media_assets/${foreignAssetId}`] = {
+        assetId: foreignAssetId, canonicalAssetId: foreignAssetId, ownerId: foreignOwner, state: 'committed',
+        uploadSessionId: 'u-foreign',
+        tempKey: `temp/listening/${foreignOwner}/u-foreign/${foreignAssetId}-clip.mp3`,
+        durableKey: `assessment-assets/listening/${foreignOwner}/${foreignAssetId}/clip.mp3`,
+        publicUrl: `https://assets.example/assessment-assets/listening/${foreignOwner}/${foreignAssetId}/clip.mp3`,
+        checksum: 'a'.repeat(64), checksumAlgorithm: 'sha256',
+        contentType: 'audio/mpeg', sizeBytes: 1024,
+        references: { versions: { [foreignPinVer]: true, [versionId]: true } },
+      };
+      meta.visibility = 'public';
+      const remappedOk = await f.worker.fetch(
+        post('/api/listening-v2/delivery', { testId, versionId, partId: remappedPartId, mode: 'self_study' }, 'student-token'),
+        { ...f.env, ...baseB2Env, EXTERNAL_AUDIO_PUBLIC_LISTENING_ENABLED: 'enabled' },
+      );
+      expect(remappedOk.status).toBe(200);
+      const foreignR2Ok = await f.worker.fetch(
+        post('/api/listening-v2/delivery', { testId, versionId, partId: 's2_foreign', mode: 'self_study' }, 'student-token'),
+        { ...f.env, ...baseB2Env, EXTERNAL_AUDIO_PUBLIC_LISTENING_ENABLED: 'enabled' },
+      );
+      expect(foreignR2Ok.status).toBe(200);
+
+      // 6. Archived pinned Part: course_material stays 200 while self_study stays 403
+      if (testId.includes('_part_')) {
+        (meta as Record<string, unknown>).materialKind = 'listening-v2-part';
+        meta.state = 'archived';
+        meta.visibility = 'private';
+        expect((await f.worker.fetch(
+          post('/api/listening-v2/delivery', { testId, versionId, partId: remappedPartId, mode: 'self_study' }, 'student-token'),
+          { ...f.env, ...baseB2Env, EXTERNAL_AUDIO_PUBLIC_LISTENING_ENABLED: 'enabled' },
+        )).status).toBe(403);
+        expect((await f.worker.fetch(
+          post('/api/listening-v2/delivery', { testId, versionId, partId: remappedPartId, mode: 'course_material', courseId: 'course-1', moduleId: 'module-1' }, 'student-token'),
+          { ...f.env, ...baseB2Env, EXTERNAL_AUDIO_PRIVATE_HOMEWORK_ENABLED: 'enabled' },
+        )).status).toBe(200);
+      }
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('issues an opaque live URL from the RTDB graph and serves exact R2 byte ranges without Firebase auth', async () => {
     const fixture = makeDefaultDeliveryWorker();
     const issuedResponse = await fixture.worker.fetch(post('/listening-delivery/live', {

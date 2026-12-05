@@ -4,8 +4,10 @@ import { listTeacherThcsDraftPage, deleteThcsDraft } from '../../services/thcsDr
 import { listTeacherWritingDraftPage, deleteWritingDraft } from '../../services/writingTestService';
 import {
   deleteListeningV2Draft,
+  getListeningV2Draft,
   listTeacherListeningV2Metadata,
 } from '../../services/listening-v2/listeningV2Repository.service';
+import { countPopulatedListeningV2Parts } from '../../services/listening-v2/listeningV2PublishHelpers';
 
 interface UseTeacherDraftsParams {
   userId: string;
@@ -73,23 +75,45 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
       }
 
       if (reset) {
-        remainingListeningDrafts.current = listeningV2Meta
-          .filter((entry) => entry.state === 'draft' && !entry.latestVersionId)
-          .map((entry) => ({
-            id: entry.testId,
-            testType: 'IELTS',
-            skill: 'Listening',
-            engine: 'listening-v2',
-            status: 'editing',
-            questionCount: entry.totalQuestions ?? 0,
-            metadata: {
-              title: entry.title || 'Untitled Listening Test',
-              description: entry.description || '',
-              duration: entry.durationMinutes ?? 30,
-            },
-            updatedAt: new Date(entry.updatedAt),
-            draftKind: 'listening-v2' as const,
-          }))
+        const unpublishedEntries = listeningV2Meta.filter(
+          (entry) => entry.state === 'draft' && !entry.latestVersionId,
+        );
+        const draftRecords = await Promise.all(
+          unpublishedEntries.map((entry) => getListeningV2Draft(entry.testId).catch(() => null)),
+        );
+        if (request !== generation.current) return;
+        remainingListeningDrafts.current = unpublishedEntries
+          .map((entry, idx) => {
+            const draftRecord = draftRecords[idx];
+            const populatedPartCount = draftRecord
+              ? countPopulatedListeningV2Parts(draftRecord.document)
+              : 0;
+            const draftClassificationLabel =
+              populatedPartCount === 1
+                ? '1 Part · Listening Part'
+                : populatedPartCount >= 2
+                  ? `${populatedPartCount} Parts · Full Test`
+                  : 'Empty Draft';
+            return {
+              id: entry.testId,
+              testType: 'IELTS',
+              skill: 'Listening',
+              engine: 'listening-v2',
+              status: 'editing',
+              questionCount: entry.totalQuestions ?? 0,
+              populatedPartCount,
+              draftClassificationLabel,
+              metadata: {
+                title: entry.title || 'Untitled Listening Test',
+                description: entry.description || '',
+                duration: entry.durationMinutes ?? 30,
+                populatedPartCount,
+                draftClassificationLabel,
+              },
+              updatedAt: new Date(entry.updatedAt),
+              draftKind: 'listening-v2' as const,
+            };
+          })
           .sort(sortRecent);
       }
 

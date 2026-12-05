@@ -290,7 +290,7 @@ export function adaptListeningV2ProjectionToBookActivities(
         authorizedAssetRefs: buildAssetRefsForGroup(part, group, callerContext?.authorizedAssetRefs),
         sourceContext: callerContext?.sourceContext ?? {
           available: true,
-          sourcePartLabel: `Part ${part.partNumber}: ${part.title}`,
+          sourcePartLabel: projection.materialKind === 'listening-v2-part' ? (part.title || projection.title) : `Part ${part.partNumber}: ${part.title}`,
           sourceExerciseLabel: groupNumbering ? `Questions ${groupNumbering.displayRange}` : group.taskGroupId,
           description: group.instructions || part.title,
         },

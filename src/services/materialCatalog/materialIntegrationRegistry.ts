@@ -31,6 +31,7 @@ interface MaterialProducerSummaryV1Registration
   readonly lifecycleEntrypoints: readonly string[];
   readonly reconciliationSource:
     'tests'
+    | 'listening_v2/material_metadata'
     | 'reading_v2/material_metadata'
     | 'material_catalog/books';
 }
@@ -55,6 +56,7 @@ export class MaterialIntegrationRegistryContractError extends Error {
 const MATERIAL_SUMMARY_SURFACE_FAMILIES = [
   'assessment',
   'passage',
+  'listening-part',
   'activity',
   'book',
   'draft',
@@ -85,6 +87,14 @@ const MATERIAL_KIND_TAXONOMY = {
   },
   'listening-part': {
     surfaceFamily: 'assessment',
+    publicEligible: true,
+  },
+  'listening-v2-full-test': {
+    surfaceFamily: 'assessment',
+    publicEligible: true,
+  },
+  'listening-v2-part': {
+    surfaceFamily: 'listening-part',
     publicEligible: true,
   },
   'writing-prompt': {
@@ -249,7 +259,7 @@ const MATERIAL_PRODUCER_REGISTRATIONS = [
   {
     producerId: 'listening-v2',
     canonicalFamily: 'listening',
-    materialKinds: ['listening-part'],
+    materialKinds: ['listening-v2-full-test', 'listening-part'],
     surfaceFamilies: ['assessment'],
     skillIds: ['listening'],
     lifecycleOwner: 'listening',
@@ -258,6 +268,19 @@ const MATERIAL_PRODUCER_REGISTRATIONS = [
     summaryContractVersion: 1,
     lifecycleEntrypoints: ['src/services/listening-v2/listeningV2Repository.service.ts'],
     reconciliationSource: 'tests',
+  },
+  {
+    producerId: 'listening-v2-part',
+    canonicalFamily: 'listening',
+    materialKinds: ['listening-v2-part'],
+    surfaceFamilies: ['listening-part'],
+    skillIds: ['listening'],
+    lifecycleOwner: 'listening',
+    canonicalRootPaths: ['listening_v2/material_metadata', 'listening_v2/versions'],
+    integrationMode: 'summary-v1',
+    summaryContractVersion: 1,
+    lifecycleEntrypoints: ['src/services/listening-v2/listeningV2Publish.service.ts'],
+    reconciliationSource: 'listening_v2/material_metadata',
   },
 ] as const satisfies readonly MaterialProducerRegistration[];
 

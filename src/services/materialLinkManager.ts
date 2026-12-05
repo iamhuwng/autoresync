@@ -10,15 +10,97 @@ const COURSE_MATERIALS_REF = 'course_materials';
 // Helper to generate unique ID
 const generateId = () => `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
 
+export interface ListeningV2CoursePlacementPinInput {
+    readonly snapshotVersionId: string;
+    readonly titleSnapshot: string;
+    readonly materialKind?: 'listening-v2-part' | 'listening-v2-full-test';
+    readonly publicAudioEligible?: boolean;
+}
+
+async function resolveListeningV2PlacementFields(
+    materialId: string,
+    explicitPin?: ListeningV2CoursePlacementPinInput,
+): Promise<Partial<CourseMaterial>> {
+    let meta: Record<string, unknown> | null = null;
+    try {
+        const metaSnap = await get(ref(database, `listening_v2/material_metadata/${materialId}`));
+        if (metaSnap?.exists?.()) {
+            const raw = metaSnap.val();
+            if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+                meta = raw as Record<string, unknown>;
+            }
+        }
+    } catch {
+        // Non-Listening-V2 or unreadable metadata falls back to explicit pin if supplied.
+    }
+
+    if (meta?.engine === 'listening-v2') {
+        const materialKind: 'listening-v2-part' | 'listening-v2-full-test' =
+            meta.materialKind === 'listening-v2-part'
+                ? 'listening-v2-part'
+                : 'listening-v2-full-test';
+        const snapshotVersionId =
+            explicitPin?.snapshotVersionId
+            ?? (typeof meta.latestVersionId === 'string' && meta.latestVersionId ? meta.latestVersionId : undefined);
+        if (!snapshotVersionId) {
+            throw new Error('Listening V2 material has no published version to link.');
+        }
+        let ver: Record<string, unknown> | null = null;
+        try {
+            const verSnap = await get(ref(database, `listening_v2/versions/${snapshotVersionId}`));
+            if (verSnap?.exists?.()) {
+                const rawVer = verSnap.val();
+                if (rawVer && typeof rawVer === 'object' && !Array.isArray(rawVer)) {
+                    ver = rawVer as Record<string, unknown>;
+                }
+            }
+        } catch {
+            // Fall back to metadata fields if version read is unavailable.
+        }
+        const everPublic =
+            meta.everPublicVersionIds && typeof meta.everPublicVersionIds === 'object'
+                ? (meta.everPublicVersionIds as Record<string, unknown>)[snapshotVersionId] === true
+                : false;
+        const publicAudioEligible =
+            ver?.publishedVisibility === 'public'
+            || everPublic
+            || (meta.latestVersionId === snapshotVersionId && meta.visibility === 'public');
+        const titleSnapshot =
+            explicitPin?.titleSnapshot
+            || (typeof meta.title === 'string' && meta.title.trim() ? meta.title : 'Listening Material');
+        return {
+            materialKind,
+            snapshotVersionId,
+            titleSnapshot,
+            placementPinRuleVersion: 2,
+            publicAudioEligible,
+        };
+    }
+
+    if (explicitPin) {
+        return {
+            materialKind: explicitPin.materialKind ?? 'listening-v2-part',
+            snapshotVersionId: explicitPin.snapshotVersionId,
+            titleSnapshot: explicitPin.titleSnapshot,
+            placementPinRuleVersion: 2,
+            publicAudioEligible: explicitPin.publicAudioEligible === true,
+        };
+    }
+
+    return {};
+}
+
 /**
  * Link an existing material to a course module (Shared link)
  */
 export async function linkMaterialToModule(
     courseId: string,
     moduleId: string,
-    materialId: string
+    materialId: string,
+    listeningPart?: ListeningV2CoursePlacementPinInput,
 ): Promise<CourseMaterial> {
     const id = generateId();
+    const listeningFields = await resolveListeningV2PlacementFields(materialId, listeningPart);
     const link: CourseMaterial = {
         id,
         courseId,
@@ -27,6 +109,7 @@ export async function linkMaterialToModule(
         order: Date.now(), // Default order
         linkedAt: Date.now(),
         isCopy: false,
+        ...listeningFields,
     };
 
     await set(ref(database, `${COURSE_MATERIALS_REF}/${id}`), link);

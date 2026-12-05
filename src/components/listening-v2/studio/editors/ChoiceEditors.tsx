@@ -97,7 +97,7 @@ export const ChoiceEditors: React.FC<ListeningV2StudioEditorProps<ChoiceStudioGr
             doc.interactions[item.interactionId]?.scoringRule.acceptedAnswers?.[0] ?? 'A';
 
           return (
-            <div key={item.interactionId} className="lisv2-studio-subcard">
+            <div key={item.interactionId} data-interaction-id={item.interactionId} tabIndex={-1} className="lisv2-studio-subcard">
               <div className="lisv2-studio-row" style={{ justifyContent: 'space-between' }}>
                 <strong>Question {qLabel}</strong>
                 {group.items.length > 1 && (
@@ -226,7 +226,7 @@ export const ChoiceEditors: React.FC<ListeningV2StudioEditorProps<ChoiceStudioGr
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+    <div data-interaction-id={interactionId} tabIndex={-1} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
       <div className="lisv2-studio-row">
         <div className="lisv2-studio-field" style={{ flex: 1 }}>
           <label>Question prompt (Questions {qLabel})</label>

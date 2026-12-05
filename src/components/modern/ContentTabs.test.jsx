@@ -23,13 +23,17 @@ describe('ContentTabs', () => {
     expect(publicLibrary).toHaveAttribute('aria-selected', 'false');
     expect(screen.getByRole('tab', { name: /Drafts/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Reading Passage/i })).toBeInTheDocument();
+    const listeningParts = screen.getByRole('tab', { name: 'Listening Parts' });
+    expect(listeningParts).toHaveAttribute('id', 'listening-parts-tab');
     expect(screen.getByRole('tab', { name: /Book/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Reading Passage/i }));
     fireEvent.click(screen.getByRole('tab', { name: /Book/i }));
+    fireEvent.click(listeningParts);
 
     expect(onTabChange).toHaveBeenNthCalledWith(1, 'reading-passage');
     expect(onTabChange).toHaveBeenNthCalledWith(2, 'book');
+    expect(onTabChange).toHaveBeenNthCalledWith(3, 'listening-part');
   }, 15000);
 
   it('hides PRD-0052 gated tabs when capabilities are disabled', () => {

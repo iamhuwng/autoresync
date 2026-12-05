@@ -107,12 +107,26 @@ class NavigationService {
       return { success: false, blocked: true, reason: 'already_navigating' };
     }
 
-    const from = window.location.pathname;
-    const to = buildRoute(destination, params);
+    const from = `${window.location.pathname}${window.location.search}`;
+    const baseTo = buildRoute(destination, params);
 
-    if (typeof to !== 'string' || to.length === 0) {
+    if (typeof baseTo !== 'string' || baseTo.length === 0) {
       this.log('❌ Invalid destination route', { destination, params });
       return { success: false, reason: 'invalid_route' };
+    }
+
+    let to = baseTo;
+    if (options?.query) {
+      const searchParams = new URLSearchParams();
+      for (const [key, val] of Object.entries(options.query)) {
+        if (typeof val === 'string' && val.length > 0) {
+          searchParams.set(key, val);
+        }
+      }
+      const queryString = searchParams.toString();
+      if (queryString) {
+        to = `${baseTo}${baseTo.includes('?') ? '&' : '?'}${queryString}`;
+      }
     }
 
     // Guard: Check if already at destination

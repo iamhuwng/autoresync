@@ -344,7 +344,7 @@ export const VisualLabellingEditor: React.FC<
           const currentKey = interaction?.scoringRule.acceptedAnswers?.[0] ?? 'A';
 
           return (
-            <div key={item.interactionId} className="lisv2-studio-subcard">
+            <div key={item.interactionId} data-interaction-id={item.interactionId} tabIndex={-1} className="lisv2-studio-subcard">
               <div className="lisv2-studio-row">
                 <button
                   type="button"

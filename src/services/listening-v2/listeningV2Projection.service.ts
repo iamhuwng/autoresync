@@ -4,6 +4,7 @@ import type {
   ListeningV2OptionSet,
   ListeningV2PartAudio,
   ListeningV2PartNumber,
+  ListeningV2PublishedMaterialKind,
   ListeningV2TaskGroup,
   ListeningV2TranscriptSegment,
 } from '../../types/listeningV2.types';
@@ -58,6 +59,8 @@ export interface ListeningV2StudentProjection {
   readonly documentId: string;
   readonly testId?: string;
   readonly versionId?: string;
+  readonly materialKind?: ListeningV2PublishedMaterialKind;
+  readonly ieltsPartType?: ListeningV2PartNumber;
   readonly title: string;
   readonly description: string;
   readonly difficulty: ListeningV2Difficulty;
@@ -80,6 +83,8 @@ export interface ListeningV2StudentProjection {
 export interface BuildListeningV2ProjectionMeta {
   readonly testId?: string;
   readonly versionId?: string;
+  readonly materialKind?: ListeningV2PublishedMaterialKind;
+  readonly ieltsPartType?: ListeningV2PartNumber;
   readonly includeTranscript?: boolean;
 }
 
@@ -335,6 +340,10 @@ function buildProjection(
     documentId: doc.documentId,
     ...(meta.testId !== undefined ? { testId: meta.testId } : {}),
     ...(meta.versionId !== undefined ? { versionId: meta.versionId } : {}),
+    ...(meta.materialKind !== undefined ? { materialKind: meta.materialKind } : {}),
+    ...((meta.ieltsPartType ?? doc.ieltsPartType) !== undefined
+      ? { ieltsPartType: meta.ieltsPartType ?? doc.ieltsPartType }
+      : {}),
     title: doc.title,
     description: doc.description,
     difficulty: doc.difficulty,

@@ -50,7 +50,7 @@ export const CompletionEditors: React.FC<ListeningV2StudioEditorProps<Completion
         if (isOptionList && optionSet) {
           const currentKey = interaction.scoringRule.acceptedAnswers?.[0] ?? 'A';
           return (
-            <div key={interactionId} className="lisv2-studio-row">
+            <div key={interactionId} data-interaction-id={interactionId} tabIndex={-1} className="lisv2-studio-row">
               <span className="lisv2-studio-range-badge">Q{qLabel}</span>
               <span style={{ fontSize: '0.8125rem' }}>Correct option:</span>
               <select
@@ -99,6 +99,7 @@ export const CompletionEditors: React.FC<ListeningV2StudioEditorProps<Completion
         return (
           <AnswerKeyEditor
             key={interactionId}
+            interactionId={interactionId}
             questionLabel={qLabel}
             scoringRule={interaction.scoringRule}
             wordLimitRule={group.wordLimitRule}
@@ -831,7 +832,7 @@ export const CompletionEditors: React.FC<ListeningV2StudioEditorProps<Completion
           {group.items.map((item) => {
             const qLabel = numbering.byInteractionId[item.interactionId]?.displayRange ?? '?';
             return (
-              <div key={item.interactionId} className="lisv2-studio-row">
+              <div key={item.interactionId} data-interaction-id={item.interactionId} tabIndex={-1} className="lisv2-studio-row">
                 <span className="lisv2-studio-range-badge">Q{qLabel}</span>
                 <input
                   type="text"

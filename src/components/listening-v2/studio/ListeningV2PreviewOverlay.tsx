@@ -1,13 +1,35 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ListeningV2Document } from '../../../types/listeningV2.types';
-import { buildListeningV2StudentProjection } from '../../../services/listening-v2/listeningV2Projection.service';
+import {
+  buildListeningV2StudentProjection,
+  type ListeningV2StudentPart,
+  type ListeningV2StudentProjection,
+} from '../../../services/listening-v2/listeningV2Projection.service';
+import {
+  ListeningV2DeliveryClientError,
+  loadListeningV2PartProjection,
+  resolveListeningV2PartAudio,
+  type ListeningV2ResolvedAudio,
+} from '../../../services/listening-v2/listeningV2DeliveryClient';
+import './listeningV2PreviewOverlay.css';
+import { getListeningV2StudentProjection } from '../../../services/listening-v2/listeningV2Repository.service';
+import { getAuth } from 'firebase/auth';
+import { createExternalAudioClient, resolveExternalAudioOrigin } from '../../../services/externalAudioClient';
 import { ListeningV2RuntimeShell } from '../runtime/ListeningV2RuntimeShell';
 import { useFocusTrap } from '../runtime/hooks/useFocusTrap';
 import type { ListeningV2AudioPolicy } from '../runtime/listeningV2Runtime.types';
 
+export interface ListeningV2PublishedPreviewTarget {
+  readonly testId: string;
+  readonly versionId: string;
+  readonly title?: string;
+}
+
 export interface ListeningV2PreviewOverlayProps {
   readonly open: boolean;
-  readonly doc: ListeningV2Document;
+  readonly draftId?: string;
+  readonly doc?: ListeningV2Document | null;
+  readonly publishedTarget?: ListeningV2PublishedPreviewTarget | null;
   readonly onClose: () => void;
 }
 
@@ -25,9 +47,68 @@ const PRACTICE_PREVIEW_POLICY: ListeningV2AudioPolicy = {
   allowPauseAudio: true,
 };
 
+function usePublishedPreviewProjection(
+  open: boolean,
+  publishedTarget?: ListeningV2PublishedPreviewTarget | null,
+) {
+  const [projection, setProjection] = useState<ListeningV2StudentProjection | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || !publishedTarget) {
+      setProjection(null);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+    let active = true;
+    setLoading(true);
+    setError(null);
+    setProjection(null);
+
+    async function load() {
+      const target = publishedTarget!;
+      try {
+        const next = await loadListeningV2PartProjection({
+          testId: target.testId,
+          versionId: target.versionId,
+          mode: 'teacher_preview',
+        });
+        if (active) setProjection(next);
+      } catch (err) {
+        if (err instanceof ListeningV2DeliveryClientError && (err.status === 401 || err.status === 403 || err.status === 404)) {
+          if (active) setError(err.message || 'You are not authorized to preview this Listening material.');
+          return;
+        }
+        try {
+          const fallback = await getListeningV2StudentProjection(target.versionId);
+          if (!active) return;
+          if (fallback && fallback.testId === target.testId && fallback.versionId === target.versionId) {
+            setProjection(fallback);
+          } else {
+            setError('Preview is currently unavailable for this Listening material.');
+          }
+        } catch {
+          if (active) setError('Preview is currently unavailable for this Listening material.');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void load();
+    return () => { active = false; };
+  }, [open, publishedTarget?.testId, publishedTarget?.versionId]);
+
+  return { projection, loading, error };
+}
+
 export const ListeningV2PreviewOverlay: React.FC<ListeningV2PreviewOverlayProps> = ({
   open,
+  draftId,
   doc,
+  publishedTarget,
   onClose,
 }) => {
   const [mobilePreview, setMobilePreview] = useState(false);
@@ -36,16 +117,49 @@ export const ListeningV2PreviewOverlay: React.FC<ListeningV2PreviewOverlayProps>
 
   useFocusTrap({ active: open, containerRef, onClose });
 
-  const projection = useMemo(() => {
-    if (!open) return null;
+  const publishedState = usePublishedPreviewProjection(open, publishedTarget);
+
+  const draftProjection = useMemo(() => {
+    if (!open || publishedTarget || !doc) return null;
     return buildListeningV2StudentProjection(doc, {
       testId: doc.documentId,
       versionId: 'preview',
       includeTranscript: false,
     });
-  }, [open, doc]);
+  }, [open, publishedTarget, doc]);
 
-  if (!open || !projection) return null;
+  const projection = publishedTarget ? publishedState.projection : draftProjection;
+
+  const resolvePartAudioUrl = useCallback(async (
+    part: ListeningV2StudentPart,
+  ): Promise<ListeningV2ResolvedAudio> => {
+    if (publishedTarget) {
+      return resolveListeningV2PartAudio({
+        testId: publishedTarget.testId,
+        versionId: publishedTarget.versionId,
+        mode: 'teacher_preview',
+      }, part);
+    }
+    const sourcePart = doc?.parts.find((p) => p.partId === part.partId);
+    const externalAssetId = sourcePart?.audio?.externalAudio?.assetId;
+    if (doc && externalAssetId) {
+      const origin = resolveExternalAudioOrigin({ role: 'teacher' });
+      if (!origin) return null;
+      const client = createExternalAudioClient(origin, async () => {
+        const user = getAuth().currentUser;
+        if (!user) throw new Error('Teacher session required for audio preview.');
+        return user.getIdToken();
+      });
+      const preview = await client.previewDraft(
+        { testType: 'ielts-listening', draftId: draftId || doc.documentId, sectionId: part.partId },
+        externalAssetId,
+      );
+      return { url: preview.url, expiresAt: preview.expiresAt };
+    }
+    return sourcePart?.audio?.streamUrl || sourcePart?.audio?.audioUrl || part.audio?.streamUrl || part.audio?.audioUrl || null;
+  }, [doc, draftId, publishedTarget]);
+
+  if (!open || (!publishedTarget && !doc)) return null;
 
   return (
     <div
@@ -59,62 +173,48 @@ export const ListeningV2PreviewOverlay: React.FC<ListeningV2PreviewOverlayProps>
     >
       <div className="lisv2-studio-preview-bar">
         <div className="lisv2-studio-row">
-          <strong>Student Preview</strong>
-          <button
-            type="button"
-            className="lisv2-studio-btn"
-            aria-pressed={!mobilePreview}
-            onClick={() => setMobilePreview(false)}
-          >
+          <strong>{publishedTarget?.title ? `Preview: ${publishedTarget.title}` : 'Student Preview'}</strong>
+          <button type="button" className="lisv2-studio-btn" aria-pressed={!mobilePreview} onClick={() => setMobilePreview(false)}>
             Desktop
           </button>
-          <button
-            type="button"
-            className="lisv2-studio-btn"
-            aria-pressed={mobilePreview}
-            onClick={() => setMobilePreview(true)}
-          >
+          <button type="button" className="lisv2-studio-btn" aria-pressed={mobilePreview} onClick={() => setMobilePreview(true)}>
             Mobile (390px)
           </button>
-          <button
-            type="button"
-            className="lisv2-studio-btn"
-            aria-pressed={strictAudio}
-            onClick={() => setStrictAudio(true)}
-          >
+          <button type="button" className="lisv2-studio-btn" aria-pressed={strictAudio} onClick={() => setStrictAudio(true)}>
             Inspera Strict
           </button>
-          <button
-            type="button"
-            className="lisv2-studio-btn"
-            aria-pressed={!strictAudio}
-            onClick={() => setStrictAudio(false)}
-          >
+          <button type="button" className="lisv2-studio-btn" aria-pressed={!strictAudio} onClick={() => setStrictAudio(false)}>
             Practice Controls
           </button>
         </div>
-
-        <button type="button" className="lisv2-studio-btn" onClick={onClose}>
-          Close Preview
-        </button>
+        <button type="button" className="lisv2-studio-btn" onClick={onClose}>Close Preview</button>
       </div>
 
       <div className="lisv2-studio-preview-body">
-        <div
-          className="lisv2-studio-preview-frame"
-          data-mobile={String(mobilePreview)}
-          data-testid="lisv2-studio-preview-frame"
-        >
-          <ListeningV2RuntimeShell
-            projection={projection}
-            deliveryMode="preview"
-            audioPolicy={strictAudio ? STRICT_PREVIEW_POLICY : PRACTICE_PREVIEW_POLICY}
-            forceMobileLayout={mobilePreview}
-            skipSoundCheck
-            onSubmit={() => {
-              // Preview mode never submits to backend
-            }}
-          />
+        <div className="lisv2-studio-preview-frame" data-mobile={String(mobilePreview)} data-testid="lisv2-studio-preview-frame">
+          {publishedTarget && publishedState.loading && (
+            <div role="status" style={{ padding: '2rem', textAlign: 'center', color: '#475569' }}>
+              Loading student preview…
+            </div>
+          )}
+          {publishedTarget && publishedState.error && (
+            <div role="alert" style={{ padding: '2rem', textAlign: 'center', color: '#b91c1c' }}>
+              {publishedState.error}
+            </div>
+          )}
+          {projection && (
+            <ListeningV2RuntimeShell
+              projection={projection}
+              deliveryMode="preview"
+              audioPolicy={strictAudio ? STRICT_PREVIEW_POLICY : PRACTICE_PREVIEW_POLICY}
+              resolvePartAudioUrl={resolvePartAudioUrl}
+              forceMobileLayout={mobilePreview}
+              skipSoundCheck
+              onSubmit={() => {
+                // Preview mode never submits to backend
+              }}
+            />
+          )}
         </div>
       </div>
     </div>

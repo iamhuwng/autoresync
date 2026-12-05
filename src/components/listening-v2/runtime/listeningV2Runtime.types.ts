@@ -4,6 +4,7 @@ import type {
   ListeningV2TaskGroup,
 } from '../../../types/listeningV2.types';
 import type { ListeningV2RawAnswers } from '../../../services/listening-v2/listeningV2Grading.service';
+import type { ListeningV2ResolvedAudio } from '../../../services/listening-v2/listeningV2DeliveryClient';
 import type {
   ListeningV2StudentPart,
   ListeningV2StudentProjection,
@@ -47,6 +48,15 @@ export interface ListeningV2Note {
   readonly createdAt: number;
 }
 
+export interface ListeningV2CourseDraftMeta {
+  readonly placementId: string;
+  readonly moduleId: string;
+  readonly pinnedVersionId: string;
+  readonly courseAttemptId?: string;
+  readonly m4DraftAttachAllowed?: boolean;
+  readonly supersededDraftVersion?: boolean;
+}
+
 export interface ListeningV2DraftEnvelope {
   readonly version: 1;
   readonly answers: ListeningV2RawAnswers;
@@ -61,6 +71,12 @@ export interface ListeningV2DraftEnvelope {
   readonly startedAt?: number;
   readonly deadlineAt?: number;
   readonly reviewDeadlineAt?: number | null;
+  readonly placementId?: string;
+  readonly moduleId?: string;
+  readonly pinnedVersionId?: string;
+  readonly clientVersion?: 'm4' | 'm5';
+  readonly draftSubmissionId?: string;
+  readonly courseAttemptId?: string;
   readonly updatedAt: number;
 }
 
@@ -80,6 +96,9 @@ export interface ListeningV2RuntimeShellProps {
   readonly onAnswersChange?: (answers: ListeningV2RawAnswers) => void;
   readonly onSubmit: (payload: ListeningV2SubmitPayload) => void | Promise<void>;
   readonly draftStorageKey?: string;
+  readonly courseDraftMeta?: ListeningV2CourseDraftMeta;
+  readonly onDraftSubmissionIdReady?: (draftSubmissionId: string) => void;
+  readonly legacyDraftNotice?: string | null;
   readonly skipSoundCheck?: boolean;
   /** Official 2-minute Inspera answer-check period after Part 4 audio completes (default 120; 0 disables). */
   readonly reviewWindowSeconds?: number;
@@ -87,7 +106,7 @@ export interface ListeningV2RuntimeShellProps {
   readonly audioReplaced?: boolean;
   readonly resolvePartAudioUrl?: (
     part: ListeningV2StudentPart,
-  ) => Promise<string | null> | string | null;
+  ) => Promise<ListeningV2ResolvedAudio> | ListeningV2ResolvedAudio;
   readonly forceMobileLayout?: boolean;
 }
 

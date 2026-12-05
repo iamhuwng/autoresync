@@ -139,6 +139,11 @@
   background: rgba(16, 185, 129, 0.12);
 }
 
+.material-list-row__badge--mint {
+  color: #0f766e;
+  background: rgba(20, 184, 166, 0.14);
+}
+
 .material-list-row__badge--warning {
   color: #b45309;
   background: rgba(251, 191, 36, 0.16);

@@ -5,16 +5,27 @@ import { useFeatureTracking } from '../../../hooks/useFeatureTracking';
 import { useNavigation } from '../../../hooks/useNavigation';
 import { useTestIntegrity } from '../../../hooks/test/useTestIntegrity';
 import { useAntiCopyPaste } from '../../../hooks/test/useAntiCopyPaste';
-import { createListeningSoloDeliveryIssuer } from '../../../features/assessment/listening/runtime/solo/listeningSoloDeliveryClient';
+import {
+  resolveListeningV2PartAudio,
+  type ListeningV2ResolvedAudio,
+} from '../../../services/listening-v2/listeningV2DeliveryClient';
+import {
+  buildLegacyPreM4CourseDraftKey,
+  buildListeningV2CourseDraftKey,
+  isCourseSessionReloadError,
+} from '../../../services/listening-v2/listeningV2CoursePlacement.service';
+import { storage } from '../../../core/platform/storage';
 import type { AntiCheatConfig } from '../../../types/integrity.types';
+import type { ListeningV2PublishedMaterialKind } from '../../../types/listeningV2.types';
 import type { ListeningV2StudentPart, ListeningV2StudentProjection } from '../../../services/listening-v2/listeningV2Projection.service';
-import { getListeningV2StudentProjection } from '../../../services/listening-v2/listeningV2Repository.service';
 import {
   submitListeningV2Attempt,
   type ListeningV2SubmitClientResponse,
   type ListeningV2SubmitMode,
 } from '../../../services/listening-v2/listeningV2SubmitClient';
 import { ListeningV2RuntimeShell } from './ListeningV2RuntimeShell';
+import { ListeningV2SessionReloadDialog } from './ListeningV2SessionReloadDialog';
+import { useListeningV2Projection } from './hooks/useListeningV2Projection';
 import type {
   ListeningV2AudioPolicy,
   ListeningV2DeliveryMode,
@@ -35,12 +46,15 @@ export interface ListeningV2PracticeHostContext {
   readonly submissionId?: string;
   readonly courseId?: string;
   readonly moduleId?: string;
+  readonly placementId?: string;
+  readonly courseAttemptId?: string;
 }
 
 export interface ListeningV2PracticeHostProps {
   readonly testId: string;
-  readonly versionId: string;
+  readonly versionId?: string;
   readonly studentId: string;
+  readonly materialKind?: ListeningV2PublishedMaterialKind;
   readonly candidateLabel?: string;
   readonly practiceContext: ListeningV2PracticeHostContext;
   readonly resolvedSettings?: ListeningV2PracticeHostSettings;
@@ -49,7 +63,7 @@ export interface ListeningV2PracticeHostProps {
   readonly audioReplaced?: boolean;
   readonly resolvePartAudioUrl?: (
     part: ListeningV2StudentPart,
-  ) => Promise<string | null> | string | null;
+  ) => Promise<ListeningV2ResolvedAudio> | ListeningV2ResolvedAudio;
   readonly onSubmitted?: (response: ListeningV2SubmitClientResponse) => void;
 }
 
@@ -70,10 +84,257 @@ function resolveAudioPolicy(
   };
 }
 
+function ListeningLoadState({ status, errorMessage }: { status: string; errorMessage: string | null }) {
+  if (status === 'reload_required') {
+    return <ListeningV2SessionReloadDialog open message={errorMessage} />;
+  }
+  if (status === 'loading') {
+    return (
+      <div
+        role="status"
+        data-testid="lisv2-host-loading"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          minHeight: '60vh',
+          fontFamily: 'system-ui, sans-serif',
+          color: '#475569',
+        }}
+      >
+        Loading Listening V2 test…
+      </div>
+    );
+  }
+
+  return (
+    <div
+      role="alert"
+      data-testid="lisv2-host-error"
+      style={{
+        maxWidth: '32rem',
+        margin: '4rem auto',
+        padding: '1.5rem',
+        border: '1px solid #fecaca',
+        borderRadius: '0.5rem',
+        background: '#fef2f2',
+        color: '#991b1b',
+      }}
+    >
+      <h2 style={{ marginTop: 0 }}>Listening Test Unavailable</h2>
+      <p style={{ marginBottom: 0 }}>
+        {errorMessage ?? 'This Listening V2 test could not be loaded.'}
+      </p>
+    </div>
+  );
+}
+
+function useListeningV2Submission({
+  testId,
+  versionId,
+  practiceContext,
+  antiCheatConfig,
+  integrity,
+  draftSubmissionIdRef,
+  onSubmitted,
+}: {
+  testId: string;
+  versionId: string;
+  practiceContext: ListeningV2PracticeHostContext;
+  antiCheatConfig: AntiCheatConfig | null;
+  integrity: ReturnType<typeof useTestIntegrity>;
+  draftSubmissionIdRef: React.MutableRefObject<string | null>;
+  onSubmitted?: ListeningV2PracticeHostProps['onSubmitted'];
+}) {
+  const { navigateTo } = useNavigation('student');
+  const { trackAction } = useFeatureTracking(FEATURE_IDS.testTaking);
+  const operationIdRef = useRef(crypto.randomUUID());
+  const handleSubmit = useCallback(
+    async (payload: ListeningV2SubmitPayload) => {
+      trackAction('submitListeningV2', {
+        testId,
+        versionId,
+        mode: practiceContext.mode,
+        autoSubmitted: payload.autoSubmitted === true,
+      });
+
+      const integrityReport = antiCheatConfig ? integrity.getIntegrityReport() : undefined;
+      const effectiveOperationId =
+        practiceContext.mode === 'course_material' && draftSubmissionIdRef.current
+          ? draftSubmissionIdRef.current
+          : operationIdRef.current;
+
+      try {
+        const response = await submitListeningV2Attempt({
+          mode: practiceContext.mode,
+          testId,
+          versionId,
+          operationId: effectiveOperationId,
+          answers: payload.answers,
+          homeworkId: practiceContext.homeworkId,
+          submissionId: practiceContext.submissionId,
+          courseId: practiceContext.courseId,
+          moduleId: practiceContext.moduleId,
+          placementId: practiceContext.placementId,
+          courseAttemptId: practiceContext.courseAttemptId,
+          timeElapsed: payload.elapsedSeconds,
+          integrity: integrityReport as Record<string, unknown> | undefined,
+        });
+
+        toast.success('Listening test submitted.');
+        if (onSubmitted) {
+          onSubmitted(response);
+        } else {
+          navigateTo('RESULT_DETAIL', { resultId: response.resultId });
+        }
+      } catch (err) {
+        if (!isCourseSessionReloadError(err)) {
+          const message =
+            err instanceof Error && err.message
+              ? err.message
+              : 'Could not submit Listening test. Please try again.';
+          toast.error(message);
+        }
+        throw err;
+      }
+    },
+    [
+      trackAction,
+      testId,
+      versionId,
+      practiceContext,
+      antiCheatConfig,
+      integrity,
+      draftSubmissionIdRef,
+      onSubmitted,
+      navigateTo,
+    ],
+  );
+
+  return handleSubmit;
+}
+
+function useCourseDraftConfig(input: {
+  readonly studentId: string;
+  readonly testId: string;
+  readonly effectiveVersionId: string;
+  readonly effectivePlacementId?: string;
+  readonly effectiveCourseAttemptId?: string;
+  readonly practiceContext: ListeningV2PracticeHostContext;
+  readonly courseStart: ReturnType<typeof useListeningV2Projection>['courseStart'];
+}) {
+  const {
+    studentId, testId, effectiveVersionId, effectivePlacementId,
+    effectiveCourseAttemptId, practiceContext, courseStart,
+  } = input;
+  const [legacyDraftNotice, setLegacyDraftNotice] = useState<string | null>(null);
+
+  const draftStorageKey = useMemo(() => {
+    if (!effectiveVersionId) return undefined;
+    if (practiceContext.mode === 'course_material') {
+      if (!practiceContext.courseId || !effectivePlacementId) return undefined;
+      return buildListeningV2CourseDraftKey({
+        studentId,
+        testId,
+        versionId: effectiveVersionId,
+        courseId: practiceContext.courseId,
+        placementId: effectivePlacementId,
+      });
+    }
+    const draftScope = practiceContext.submissionId || practiceContext.homeworkId || 'solo';
+    return `lisv2_draft_${studentId}_${testId}_${effectiveVersionId}_${draftScope}`;
+  }, [
+    studentId,
+    testId,
+    effectiveVersionId,
+    practiceContext.mode,
+    practiceContext.submissionId,
+    practiceContext.homeworkId,
+    practiceContext.courseId,
+    effectivePlacementId,
+  ]);
+
+  const courseDraftMeta = useMemo(() => {
+    if (
+      practiceContext.mode !== 'course_material' ||
+      !effectivePlacementId ||
+      !practiceContext.moduleId ||
+      !effectiveVersionId
+    ) {
+      return undefined;
+    }
+    return {
+      placementId: effectivePlacementId,
+      moduleId: practiceContext.moduleId,
+      pinnedVersionId: effectiveVersionId,
+      ...(effectiveCourseAttemptId ? { courseAttemptId: effectiveCourseAttemptId } : {}),
+      ...(courseStart
+        ? {
+            m4DraftAttachAllowed: courseStart.m4DraftAttachAllowed,
+            supersededDraftVersion: courseStart.supersededDraftVersion,
+          }
+        : {}),
+    };
+  }, [
+    practiceContext.mode,
+    effectivePlacementId,
+    practiceContext.moduleId,
+    effectiveVersionId,
+    effectiveCourseAttemptId,
+    courseStart,
+  ]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (practiceContext.mode !== 'course_material' || !practiceContext.courseId || !effectiveVersionId) {
+      setLegacyDraftNotice(null);
+      return;
+    }
+    if (courseStart?.supersededDraftVersion) {
+      setLegacyDraftNotice(
+        'A newer version of this Course material is now active. Your earlier saved draft was kept locally and not overwritten.',
+      );
+      return;
+    }
+    const legacyKey = buildLegacyPreM4CourseDraftKey({
+      studentId,
+      testId,
+      versionId: effectiveVersionId,
+      courseId: practiceContext.courseId,
+    });
+    void storage
+      .get(legacyKey)
+      .then((legacyDraft) => {
+        if (cancelled) return;
+        setLegacyDraftNotice(
+          legacyDraft
+            ? 'An older unsaved draft from a previous version was kept locally and not auto-loaded into this placement.'
+            : null,
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setLegacyDraftNotice(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    practiceContext.mode,
+    practiceContext.courseId,
+    studentId,
+    testId,
+    effectiveVersionId,
+    courseStart?.supersededDraftVersion,
+  ]);
+
+  return { draftStorageKey, courseDraftMeta, legacyDraftNotice };
+}
+
 export const ListeningV2PracticeHost: React.FC<ListeningV2PracticeHostProps> = ({
   testId,
   versionId,
   studentId,
+  materialKind,
   candidateLabel,
   practiceContext,
   resolvedSettings,
@@ -84,21 +345,51 @@ export const ListeningV2PracticeHost: React.FC<ListeningV2PracticeHostProps> = (
   onSubmitted,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const operationIdRef = useRef<string>(
-    `lisv2_op_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
+  const draftSubmissionIdRef = useRef<string | null>(null);
+
+  const loadScope = useMemo(
+    () => ({
+      testId,
+      versionId,
+      studentId,
+      mode: practiceContext.mode,
+      homeworkId: practiceContext.homeworkId,
+      submissionId: practiceContext.submissionId,
+      courseId: practiceContext.courseId,
+      moduleId: practiceContext.moduleId,
+      placementId: practiceContext.placementId,
+    }),
+    [
+      testId, versionId, studentId, practiceContext.mode, practiceContext.homeworkId,
+      practiceContext.submissionId, practiceContext.courseId, practiceContext.moduleId, practiceContext.placementId,
+    ],
   );
-
-  const { navigateTo } = useNavigation('student');
-  const { trackAction } = useFeatureTracking(FEATURE_IDS.testTaking);
-
-  const [projection, setProjection] = useState<ListeningV2StudentProjection | null>(
+  const { projection, courseStart, status, errorMessage } = useListeningV2Projection(
+    loadScope,
+    materialKind,
     initialProjection,
   );
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
-    initialProjection ? 'ready' : 'loading',
+  const effectiveVersionId = courseStart?.versionId ?? versionId ?? '';
+  const effectivePlacementId = courseStart?.placementId ?? practiceContext.placementId;
+  const effectiveCourseAttemptId = courseStart?.courseAttemptId ?? practiceContext.courseAttemptId;
+  const activeScope = useMemo(
+    () => ({
+      testId,
+      versionId: effectiveVersionId,
+      mode: practiceContext.mode,
+      homeworkId: practiceContext.homeworkId,
+      submissionId: practiceContext.submissionId,
+      courseId: practiceContext.courseId,
+      moduleId: practiceContext.moduleId,
+      placementId: effectivePlacementId,
+      courseAttemptId: effectiveCourseAttemptId,
+    }),
+    [
+      testId, effectiveVersionId, practiceContext.mode, practiceContext.homeworkId,
+      practiceContext.submissionId, practiceContext.courseId, practiceContext.moduleId,
+      effectivePlacementId, effectiveCourseAttemptId,
+    ],
   );
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
   const isHomework = practiceContext.mode === 'homework';
   const antiCheatConfig = isHomework ? (resolvedSettings?.antiCheat ?? null) : null;
 
@@ -120,190 +411,27 @@ export const ListeningV2PracticeHost: React.FC<ListeningV2PracticeHostProps> = (
     detectKeyboardShortcuts: Boolean(antiCheatConfig?.detectKeyboardShortcuts),
   });
 
-  useEffect(() => {
-    if (initialProjection) {
-      setProjection(initialProjection);
-      setStatus('ready');
-      setErrorMessage(null);
-      return;
-    }
-
-    let cancelled = false;
-    setStatus('loading');
-    setErrorMessage(null);
-
-    void getListeningV2StudentProjection(versionId)
-      .then((loaded) => {
-        if (cancelled) return;
-        if (!loaded) {
-          setStatus('error');
-          setErrorMessage('This Listening V2 test version is unavailable.');
-          return;
-        }
-        setProjection(loaded);
-        setStatus('ready');
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setStatus('error');
-        setErrorMessage(
-          err instanceof Error && err.message
-            ? err.message
-            : 'Unable to load Listening V2 test.',
-        );
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [versionId, initialProjection]);
-
   const audioPolicy = useMemo(() => resolveAudioPolicy(resolvedSettings), [resolvedSettings]);
-  const deliveryMode = useMemo(
-    () => mapSubmitModeToDeliveryMode(practiceContext.mode),
-    [practiceContext.mode],
-  );
+  const deliveryMode = useMemo(() => mapSubmitModeToDeliveryMode(practiceContext.mode), [practiceContext.mode]);
+  const { draftStorageKey, courseDraftMeta, legacyDraftNotice } = useCourseDraftConfig({
+    studentId, testId, effectiveVersionId, effectivePlacementId, effectiveCourseAttemptId, practiceContext, courseStart,
+  });
 
-  const draftStorageKey = useMemo(() => {
-    const scope =
-      practiceContext.submissionId ||
-      practiceContext.homeworkId ||
-      practiceContext.courseId ||
-      'solo';
-    return `lisv2_draft_${studentId}_${testId}_${versionId}_${scope}`;
-  }, [studentId, testId, versionId, practiceContext]);
+  const handleDraftSubmissionIdReady = useCallback((subId: string) => {
+    draftSubmissionIdRef.current = subId;
+  }, []);
 
-  const handleSubmit = useCallback(
-    async (payload: ListeningV2SubmitPayload) => {
-      trackAction('submitListeningV2', {
-        testId,
-        versionId,
-        mode: practiceContext.mode,
-        autoSubmitted: payload.autoSubmitted === true,
-      });
-
-      const integrityReport = antiCheatConfig ? integrity.getIntegrityReport() : undefined;
-
-      try {
-        const response = await submitListeningV2Attempt({
-          mode: practiceContext.mode,
-          testId,
-          versionId,
-          operationId: operationIdRef.current,
-          answers: payload.answers,
-          homeworkId: practiceContext.homeworkId,
-          submissionId: practiceContext.submissionId,
-          courseId: practiceContext.courseId,
-          moduleId: practiceContext.moduleId,
-          timeElapsed: payload.elapsedSeconds,
-          integrity: integrityReport as Record<string, unknown> | undefined,
-        });
-
-        toast.success('Listening test submitted.');
-        if (onSubmitted) {
-          onSubmitted(response);
-        } else {
-          navigateTo('RESULT_DETAIL', { resultId: response.resultId });
-        }
-      } catch (err) {
-        const message =
-          err instanceof Error && err.message
-            ? err.message
-            : 'Could not submit Listening test. Please try again.';
-        toast.error(message);
-        throw err;
-      }
-    },
-    [
-      trackAction,
-      testId,
-      versionId,
-      practiceContext,
-      antiCheatConfig,
-      integrity,
-      onSubmitted,
-      navigateTo,
-    ],
-  );
-
-  const defaultResolvePartAudioUrl = useCallback(
-    async (part: ListeningV2StudentPart): Promise<string | null> => {
-      const directUrl = part.audio?.streamUrl || part.audio?.audioUrl;
-      if (directUrl) return directUrl;
-      if (part.audio?.assetId) {
-        try {
-          const issuer = createListeningSoloDeliveryIssuer();
-          const issued = await issuer.issue({
-            assetId: part.audio.assetId,
-            context: {
-              runtime: 'trusted-server',
-              callerUserId: studentId,
-            },
-            now: Date.now(),
-            soloScope: {
-              testId,
-              versionId,
-              studentId,
-              mode: practiceContext.mode,
-              homeworkId: practiceContext.homeworkId,
-              submissionId: practiceContext.submissionId,
-              courseId: practiceContext.courseId,
-              moduleId: practiceContext.moduleId,
-            },
-          });
-          return issued?.url ?? null;
-        } catch {
-          return null;
-        }
-      }
-      return null;
-    },
-    [testId, versionId, studentId, practiceContext],
-  );
-
-  const effectiveResolvePartAudioUrl = resolvePartAudioUrl ?? defaultResolvePartAudioUrl;
-
-  if (status === 'loading') {
-    return (
-      <div
-        role="status"
-        data-testid="lisv2-host-loading"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          minHeight: '60vh',
-          fontFamily: 'system-ui, sans-serif',
-          color: '#475569',
-        }}
-      >
-        Loading Listening V2 test…
-      </div>
-    );
-  }
-
-  if (status === 'error' || !projection) {
-    return (
-      <div
-        role="alert"
-        data-testid="lisv2-host-error"
-        style={{
-          maxWidth: '32rem',
-          margin: '4rem auto',
-          padding: '1.5rem',
-          border: '1px solid #fecaca',
-          borderRadius: '0.5rem',
-          background: '#fef2f2',
-          color: '#991b1b',
-        }}
-      >
-        <h2 style={{ marginTop: 0 }}>Listening Test Unavailable</h2>
-        <p style={{ marginBottom: 0 }}>
-          {errorMessage ?? 'This Listening V2 test could not be loaded.'}
-        </p>
-      </div>
-    );
-  }
+  const handleSubmit = useListeningV2Submission({
+    testId,
+    versionId: effectiveVersionId,
+    practiceContext: activeScope,
+    antiCheatConfig,
+    integrity,
+    draftSubmissionIdRef,
+    onSubmitted,
+  });
+  const resolveAudio = useCallback((part: ListeningV2StudentPart) => resolveListeningV2PartAudio(activeScope, part), [activeScope]);
+  if (status !== 'ready' || !projection) return <ListeningLoadState status={status} errorMessage={errorMessage} />;
 
   return (
     <div ref={containerRef} data-testid="lisv2-practice-host">
@@ -313,10 +441,13 @@ export const ListeningV2PracticeHost: React.FC<ListeningV2PracticeHostProps> = (
         audioPolicy={audioPolicy}
         candidateLabel={candidateLabel}
         draftStorageKey={draftStorageKey}
+        courseDraftMeta={courseDraftMeta}
+        onDraftSubmissionIdReady={handleDraftSubmissionIdReady}
+        legacyDraftNotice={legacyDraftNotice}
         skipSoundCheck={skipSoundCheck}
         antiSelectClass={antiCheatConfig?.detectCopyPaste ? 'anti-select' : undefined}
         audioReplaced={audioReplaced}
-        resolvePartAudioUrl={effectiveResolvePartAudioUrl}
+        resolvePartAudioUrl={resolvePartAudioUrl ?? resolveAudio}
         onSubmit={handleSubmit}
       />
     </div>

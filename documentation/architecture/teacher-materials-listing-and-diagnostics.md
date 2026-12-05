@@ -64,6 +64,7 @@ Content tab presents published tests only. The published-test material kinds are
 
 - `full-test`
 - `listening-part`
+- `listening-v2-full-test`
 - `writing-prompt`
 - `thcs-thpt-test`
 
@@ -72,8 +73,8 @@ Public rows owned by other teachers, including THCS `Use as-is` or
 into My Content. A future Saved/Linked view should own those references if the
 product needs them.
 
-Reading Passage and Book rows must not render in My Content. They belong to
-their dedicated tabs. The hook must not read all `/tests`, read another
+Reading Passage, Listening Part, and Book rows are outside My Content's
+published-test list. The hook must not read all `/tests`, read another
 teacher's owner bucket, or convert permission/contract failures into an empty
 list.
 

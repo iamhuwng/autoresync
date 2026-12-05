@@ -426,7 +426,14 @@ async function startHomework(input: Input, repository: ListeningSubmitRepository
       }
       if (!existing) {
         const meta = await repository.read(`listening_v2/material_metadata/${testId}`);
-        if (!record(meta) || meta.state !== 'published' || !record(current) || lisv2Version.ownerId !== current.ownerId) {
+        const pinnedListeningV2 = record(meta)
+          && typeof assignment.contentRef?.version === 'string'
+          && assignment.contentRef.version === versionId;
+        const allowedState = record(meta) && (meta.state === 'published' || (pinnedListeningV2 && meta.state === 'archived'));
+        if (!record(meta) || !allowedState ||
+          (meta.materialKind === 'listening-v2-part'
+            ? lisv2Version.materialKind !== 'listening-v2-part' || lisv2Version.ownerId !== meta.ownerId
+            : !record(current) || lisv2Version.ownerId !== current.ownerId)) {
           fail('listening_version_not_authorized');
         }
       }

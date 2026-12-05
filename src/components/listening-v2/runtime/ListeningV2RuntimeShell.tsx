@@ -28,6 +28,8 @@ import {
   ListeningV2TapAssignSheet,
 } from './ListeningV2Dialogs';
 import { ListeningV2NotesDrawer } from './ListeningV2NotesDrawer';
+import { ListeningV2SessionReloadDialog } from './ListeningV2SessionReloadDialog';
+import { isCourseSessionReloadError } from '../../../services/listening-v2/listeningV2CoursePlacement.service';
 import { useListeningV2Countdown } from './hooks/useListeningV2Countdown';
 import { useListeningV2Draft } from './hooks/useListeningV2Draft';
 import { mergeHighlightsForNode, useSelectionHighlights } from './hooks/useSelectionHighlights';
@@ -63,13 +65,18 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
   onAnswersChange,
   onSubmit,
   draftStorageKey,
+  courseDraftMeta,
+  onDraftSubmissionIdReady,
+  legacyDraftNotice,
   skipSoundCheck = false,
-  reviewWindowSeconds = 120,
+  reviewWindowSeconds,
   antiSelectClass,
   audioReplaced = false,
   resolvePartAudioUrl,
   forceMobileLayout,
 }) => {
+  const effectiveReviewWindowSeconds =
+    reviewWindowSeconds ?? (projection.materialKind === 'listening-v2-part' ? 30 : 120);
   const screen = useScreenSize();
   const isMobile = forceMobileLayout !== undefined ? forceMobileLayout : screen.isMobile;
   const firstPartNumber: ListeningV2PartNumber =
@@ -107,6 +114,7 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [hasSubmitted, setHasSubmitted] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [sessionReloadMessage, setSessionReloadMessage] = useState<string | null>(null);
 
   const mainRef = useRef<HTMLElement | null>(null);
   const optionsBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -185,6 +193,12 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
       } catch (err) {
         submittingRef.current = false;
         setIsSubmitting(false);
+        const reload = isCourseSessionReloadError(err);
+        if (reload) {
+          setShowSubmitDialog(false);
+          setSessionReloadMessage(reload.message);
+          return;
+        }
         setSubmitError(
           err instanceof Error && err.message
             ? err.message
@@ -241,6 +255,8 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
 
   const draft = useListeningV2Draft({
     draftStorageKey,
+    courseDraftMeta,
+    onHydrateDraftSubmissionId: onDraftSubmissionIdReady,
     enabled: !hasSubmitted,
     envelope: draftEnvelope,
     callbacks: {
@@ -492,11 +508,12 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
             onVolumeChange={setVolume}
             onPlayingPartChange={setPlayingPartNumber}
             onAllPartsCompleted={() => {
-              if (reviewWindowSeconds > 0) {
-                countdown.startReviewWindow(reviewWindowSeconds);
+              if (effectiveReviewWindowSeconds > 0) {
+                countdown.startReviewWindow(effectiveReviewWindowSeconds);
               }
             }}
             resolvePartAudioUrl={resolvePartAudioUrl}
+            onSessionReloadRequired={(message) => setSessionReloadMessage(message)}
             isActive={examActive}
             initialPositionSeconds={restoredAudioPosition}
             onPositionChange={setAudioPositionSeconds}
@@ -547,6 +564,12 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
       {audioReplaced && (
         <div className="lisv2-replacement-notice" role="note">
           Audio for this test was recently updated by your teacher.
+        </div>
+      )}
+
+      {legacyDraftNotice && (
+        <div className="lisv2-replacement-notice" role="note" data-testid="lisv2-legacy-draft-notice">
+          {legacyDraftNotice}
         </div>
       )}
 
@@ -722,6 +745,11 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
           setTapAssign(null);
         }}
         onClose={() => setTapAssign(null)}
+      />
+
+      <ListeningV2SessionReloadDialog
+        open={Boolean(sessionReloadMessage)}
+        message={sessionReloadMessage}
       />
     </div>
   );

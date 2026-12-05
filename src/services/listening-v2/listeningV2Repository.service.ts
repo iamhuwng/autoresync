@@ -11,145 +11,45 @@ import {
 // @ts-ignore - JS firebase entry
 import { database } from '../firebase';
 import { isRestoreInProgress } from '../restoreGuard';
+import { getAuth } from 'firebase/auth';
 import { LISTENING_V2_ENGINE } from '../../types/listeningV2Taxonomy';
-import type { ListeningV2Difficulty, ListeningV2Document } from '../../types/listeningV2.types';
+import type { ListeningV2Document } from '../../types/listeningV2.types';
 import { deriveListeningV2Numbers } from './listeningV2Numbering.service';
-import {
-  hydrateListeningV2Document,
-  hydrateListeningV2StudentProjection,
-} from './listeningV2Hydration';
+import { hydrateListeningV2Document } from './listeningV2Hydration';
 import { createLegacyTestMaterialSummary } from '../materialCatalog/legacyTestMaterialSummary.service';
-import { buildMaterialSummaryUpdatePayload } from '../materialCatalog/materialSummaryPort.service';
+import { createListeningV2PartSummary } from '../materialCatalog/listeningV2PartSummary.service';
 import {
-  buildListeningV2StudentProjection,
-  type ListeningV2StudentProjection,
-} from './listeningV2Projection.service';
+  buildMaterialSummaryUpdatePayload,
+  getMaterialSummaryRecordPath,
+  type MaterialSummary,
+} from '../materialCatalog/materialSummaryPort.service';
 import {
-  validateListeningV2Document,
-  type ListeningV2ValidationReport,
-} from './listeningV2Validation.service';
-
-export type ListeningV2Visibility = 'private' | 'public';
-export type ListeningV2MaterialState = 'draft' | 'published' | 'archived';
-
-export interface ListeningV2DraftRecord {
-  readonly testId: string;
-  readonly ownerId: string;
-  readonly revision: number;
-  readonly document: ListeningV2Document;
-  readonly updatedAt: number;
-  readonly publishedVersionId?: string;
-  readonly publishedVersionNumber?: number;
-}
-
-export interface ListeningV2PublishedVersionRecord {
-  readonly versionId: string;
-  readonly versionNumber: number;
-  readonly testId: string;
-  readonly ownerId: string;
-  readonly publishedAt: number;
-  readonly document: ListeningV2Document;
-}
-
-export interface ListeningV2VersionIndexEntry {
-  readonly versionId: string;
-  readonly versionNumber: number;
-  readonly testId: string;
-  readonly ownerId: string;
-  readonly publishedAt: number;
-}
-
-export interface ListeningV2MaterialMetadata {
-  readonly engine: typeof LISTENING_V2_ENGINE;
-  readonly testId: string;
-  readonly ownerId: string;
-  readonly title: string;
-  readonly description: string;
-  readonly difficulty: ListeningV2Difficulty;
-  readonly tags: readonly string[];
-  readonly visibility: ListeningV2Visibility;
-  readonly state: ListeningV2MaterialState;
-  readonly latestVersionId?: string;
-  readonly latestVersionNumber?: number;
-  readonly totalQuestions: number;
-  readonly durationMinutes: number;
-  readonly updatedAt: number;
-}
-
-export interface ListeningV2CatalogBridgeRecord {
-  readonly id: string;
-  readonly engine: typeof LISTENING_V2_ENGINE;
-  readonly skill: 'Listening';
-  readonly type: 'ielts';
-  readonly testType: 'IELTS';
-  readonly title: string;
-  readonly description: string;
-  readonly difficulty: ListeningV2Difficulty;
-  readonly tags: readonly string[];
-  readonly duration: number;
-  readonly totalQuestions: number;
-  readonly questionCount: number;
-  readonly listeningV2VersionId: string;
-  readonly listeningV2VersionNumber: number;
-  readonly ownerId: string;
-  readonly createdBy: string;
-  readonly visibility: ListeningV2Visibility;
-  readonly isPublic: boolean;
-  readonly isPublished: boolean;
-  readonly updatedAt: number;
-}
-
-export class ListeningV2RevisionConflictError extends Error {
-  readonly code = 'LISTENING_V2_REVISION_CONFLICT';
-  readonly expectedRevision: number;
-  readonly actualRevision: number;
-  readonly remoteDraft: ListeningV2DraftRecord;
-
-  constructor(
-    expectedRevision: number,
-    actualRevision: number,
-    remoteDraft: ListeningV2DraftRecord,
-  ) {
-    super(
-      `Draft revision conflict: expected revision ${expectedRevision}, but remote is at revision ${actualRevision}.`,
-    );
-    this.name = 'ListeningV2RevisionConflictError';
-    this.expectedRevision = expectedRevision;
-    this.actualRevision = actualRevision;
-    this.remoteDraft = remoteDraft;
-  }
-}
-
-export class ListeningV2PublishBlockedError extends Error {
-  readonly code = 'LISTENING_V2_PUBLISH_BLOCKED';
-  readonly blockers: ListeningV2ValidationReport['blockers'];
-
-  constructor(blockers: ListeningV2ValidationReport['blockers']) {
-    super(`Cannot publish Listening V2 test: ${blockers.length} blocker(s) found.`);
-    this.name = 'ListeningV2PublishBlockedError';
-    this.blockers = blockers;
-  }
-}
-
-export class ListeningV2RestoreInProgressError extends Error {
-  readonly code = 'LISTENING_V2_RESTORE_IN_PROGRESS';
-
-  constructor() {
-    super('Database restore is currently in progress. Please try again shortly.');
-    this.name = 'ListeningV2RestoreInProgressError';
-  }
-}
-
-export interface ListeningV2RtdbAdapter {
-  read<T>(path: string): Promise<T | null>;
-  queryByChildEqual?<T>(path: string, childKey: string, value: string | boolean): Promise<Record<string, T> | null>;
-  write(path: string, value: unknown): Promise<void>;
-  patch(updates: Record<string, unknown>): Promise<void>;
-  runTransaction?<T>(
-    path: string,
-    updater: (current: T | null) => T | undefined,
-  ): Promise<{ committed: boolean; snapshot: T | null }>;
-}
+  LISTENING_V2_PATHS,
+  ListeningV2PartRevisionConflictError,
+  ListeningV2RestoreInProgressError,
+  ListeningV2RevisionConflictError,
+  getListeningV2Draft as readDraft,
+  getListeningV2MaterialMetadata as readMetadata,
+  getListeningV2PublishedVersion as readVersion,
+  getListeningV2StudentProjection as readProjection,
+  publishListeningV2FromStore,
+  stripUndefinedDeep,
+  type ListeningV2DraftRecord,
+  type ListeningV2MaterialMetadata,
+  type ListeningV2RtdbAdapter,
+  type ListeningV2VersionIndexEntry,
+  type ListeningV2Visibility,
+  type PublishListeningV2DraftInput,
+  type PublishListeningV2Result,
+} from './listeningV2Publish.service';
+import {
+  archiveListeningV2PartInStore,
+  openOrCreateListeningV2PartDraftFromStore,
+  publishListeningV2PartFromStore,
+  resyncListeningV2PartDraftInStore,
+} from './listeningV2PartLifecycle.service';
+export * from './listeningV2Publish.service';
+export { publishListeningV2PartFromStore } from './listeningV2PartLifecycle.service';
 
 const defaultRtdbAdapter: ListeningV2RtdbAdapter = {
   async read<T>(path: string): Promise<T | null> {
@@ -184,22 +84,6 @@ const defaultRtdbAdapter: ListeningV2RtdbAdapter = {
     };
   },
 };
-
-export const LISTENING_V2_PATHS = {
-  draft: (testId: string) => `listening_v2/drafts/${testId}`,
-  version: (versionId: string) => `listening_v2/versions/${versionId}`,
-  versionIndex: (testId: string) => `listening_v2/version_index/${testId}`,
-  versionIndexEntry: (testId: string, versionId: string) =>
-    `listening_v2/version_index/${testId}/${versionId}`,
-  studentProjection: (versionId: string) => `listening_v2/projections/student_safe/${versionId}`,
-  materialMetadataRoot: () => `listening_v2/material_metadata`,
-  materialMetadata: (testId: string) => `listening_v2/material_metadata/${testId}`,
-  catalogBridge: (testId: string) => `tests/${testId}`,
-} as const;
-
-function stripUndefinedDeep<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
-}
 
 function generateId(prefix: string): string {
   const random = Math.random().toString(36).slice(2, 10);
@@ -247,6 +131,8 @@ export async function createListeningV2Draft(
     tags: input.document.tags,
     visibility: input.visibility ?? 'private',
     state: 'draft',
+    materialKind: 'listening-v2-draft',
+    draftRevision: 1,
     totalQuestions: numbering.totalQuestions,
     durationMinutes: input.document.durationMinutes,
     updatedAt: now,
@@ -258,18 +144,6 @@ export async function createListeningV2Draft(
   });
 
   return draft;
-}
-
-export async function getListeningV2Draft(
-  testId: string,
-  adapter: ListeningV2RtdbAdapter = defaultRtdbAdapter,
-): Promise<ListeningV2DraftRecord | null> {
-  const raw = await adapter.read<ListeningV2DraftRecord>(LISTENING_V2_PATHS.draft(testId));
-  if (!raw || !raw.document) return null;
-  return {
-    ...raw,
-    document: hydrateListeningV2Document(raw.document),
-  };
 }
 
 export interface SaveListeningV2DraftInput {
@@ -291,10 +165,15 @@ export async function saveListeningV2Draft(
   let savedDraft: ListeningV2DraftRecord | null = null;
 
   if (adapter.runTransaction) {
+    const initialDraft = await adapter.read<ListeningV2DraftRecord>(LISTENING_V2_PATHS.draft(input.testId));
+    if (!initialDraft || initialDraft.ownerId !== input.ownerId) {
+      throw new Error('Listening V2 draft is unavailable.');
+    }
     const tx = await adapter.runTransaction<ListeningV2DraftRecord>(
       LISTENING_V2_PATHS.draft(input.testId),
-      (current) => {
-        if (current && current.revision !== input.expectedRevision) {
+      (cached) => {
+        const current = cached ?? initialDraft;
+        if (current.ownerId !== input.ownerId || current.revision !== input.expectedRevision) {
           return undefined; // abort transaction on revision mismatch
         }
         return stripUndefinedDeep({
@@ -313,22 +192,35 @@ export async function saveListeningV2Draft(
       },
     );
     if (!tx.committed && tx.snapshot) {
+      const hydratedRemote: ListeningV2DraftRecord = {
+        ...tx.snapshot,
+        document: hydrateListeningV2Document(tx.snapshot.document),
+      };
       throw new ListeningV2RevisionConflictError(
         input.expectedRevision,
-        tx.snapshot.revision,
-        tx.snapshot,
+        hydratedRemote.revision,
+        hydratedRemote,
       );
     }
-    savedDraft = tx.snapshot;
+    savedDraft = tx.snapshot
+      ? { ...tx.snapshot, document: hydrateListeningV2Document(tx.snapshot.document) }
+      : null;
   } else {
     const existing = await adapter.read<ListeningV2DraftRecord>(
       LISTENING_V2_PATHS.draft(input.testId),
     );
-    if (existing && existing.revision !== input.expectedRevision) {
+    if (!existing || existing.ownerId !== input.ownerId) {
+      throw new Error('Listening V2 draft is unavailable.');
+    }
+    if (existing.revision !== input.expectedRevision) {
+      const hydratedRemote: ListeningV2DraftRecord = {
+        ...existing,
+        document: hydrateListeningV2Document(existing.document),
+      };
       throw new ListeningV2RevisionConflictError(
         input.expectedRevision,
-        existing.revision,
-        existing,
+        hydratedRemote.revision,
+        hydratedRemote,
       );
     }
     savedDraft = stripUndefinedDeep({
@@ -349,29 +241,35 @@ export async function saveListeningV2Draft(
     throw new Error(`Failed to persist Listening V2 draft for testId=${input.testId}`);
   }
 
-  const existingMeta = await adapter.read<ListeningV2MaterialMetadata>(
-    LISTENING_V2_PATHS.materialMetadata(input.testId),
-  );
-  const nextMeta: ListeningV2MaterialMetadata = stripUndefinedDeep({
-    engine: LISTENING_V2_ENGINE,
-    testId: input.testId,
-    ownerId: existingMeta?.ownerId ?? savedDraft.ownerId,
-    title: input.document.title,
-    description: input.document.description,
-    difficulty: input.document.difficulty,
-    tags: input.document.tags,
-    visibility: existingMeta?.visibility ?? 'private',
-    state: existingMeta?.state ?? 'draft',
-    ...(existingMeta?.latestVersionId ? { latestVersionId: existingMeta.latestVersionId } : {}),
-    ...(existingMeta?.latestVersionNumber !== undefined
-      ? { latestVersionNumber: existingMeta.latestVersionNumber }
-      : {}),
-    totalQuestions: numbering.totalQuestions,
-    durationMinutes: input.document.durationMinutes,
-    updatedAt: now,
-  });
-
-  await adapter.write(LISTENING_V2_PATHS.materialMetadata(input.testId), nextMeta);
+  const metadataPath = LISTENING_V2_PATHS.materialMetadata(input.testId);
+  const savedRevision = savedDraft.revision;
+  const refreshDraftMetadata = (current: ListeningV2MaterialMetadata | null) => {
+    if (current?.state !== 'draft' || (current.draftRevision ?? 0) >= savedRevision) return undefined;
+    return {
+      ...current,
+      title: input.document.title,
+      description: input.document.description,
+      difficulty: input.document.difficulty,
+      tags: input.document.tags,
+      totalQuestions: numbering.totalQuestions,
+      durationMinutes: input.document.durationMinutes,
+      draftRevision: savedRevision,
+      updatedAt: now,
+    };
+  };
+  if (!savedDraft.publishedVersionId) {
+    const existingMeta = await adapter.read<ListeningV2MaterialMetadata>(metadataPath);
+    if (existingMeta?.state === 'draft') {
+      if (adapter.runTransaction) {
+        await adapter.runTransaction<ListeningV2MaterialMetadata>(
+          metadataPath, (current) => refreshDraftMetadata(current ?? existingMeta),
+        );
+      } else {
+        const next = refreshDraftMetadata(existingMeta);
+        if (next) await adapter.write(metadataPath, next);
+      }
+    }
+  }
   return savedDraft;
 }
 
@@ -402,158 +300,6 @@ export async function duplicateListeningV2Draft(
   });
 }
 
-export interface PublishListeningV2DraftInput {
-  readonly testId: string;
-  readonly ownerId: string;
-  readonly visibility?: ListeningV2Visibility;
-  readonly adapter?: ListeningV2RtdbAdapter;
-}
-
-export interface PublishListeningV2Result {
-  readonly version: ListeningV2PublishedVersionRecord;
-  readonly projection: ListeningV2StudentProjection;
-  readonly metadata: ListeningV2MaterialMetadata;
-  readonly catalogBridge: ListeningV2CatalogBridgeRecord;
-}
-
-export async function publishListeningV2Draft(
-  input: PublishListeningV2DraftInput,
-): Promise<PublishListeningV2Result> {
-  await assertNotRestoring();
-  const adapter = input.adapter ?? defaultRtdbAdapter;
-  const rawDraft = await adapter.read<ListeningV2DraftRecord>(LISTENING_V2_PATHS.draft(input.testId));
-  if (!rawDraft || !rawDraft.document) {
-    throw new Error(`Listening V2 draft not found for testId=${input.testId}`);
-  }
-  const draft: ListeningV2DraftRecord = {
-    ...rawDraft,
-    document: hydrateListeningV2Document(rawDraft.document),
-  };
-
-  const validation = validateListeningV2Document(draft.document);
-  if (!validation.canPublish) {
-    throw new ListeningV2PublishBlockedError(validation.blockers);
-  }
-
-  const now = Date.now();
-  const nextVersionNumber = (draft.publishedVersionNumber ?? 0) + 1;
-  const versionId = `${input.testId}_v${nextVersionNumber}_${now}`;
-  const visibility = input.visibility ?? 'private';
-  const ownerId = draft.ownerId || input.ownerId;
-
-  const version: ListeningV2PublishedVersionRecord = stripUndefinedDeep({
-    versionId,
-    versionNumber: nextVersionNumber,
-    testId: input.testId,
-    ownerId,
-    publishedAt: now,
-    document: draft.document,
-  });
-
-  const versionIndexEntry: ListeningV2VersionIndexEntry = stripUndefinedDeep({
-    versionId,
-    versionNumber: nextVersionNumber,
-    testId: input.testId,
-    ownerId,
-    publishedAt: now,
-  });
-
-  const projection = stripUndefinedDeep(
-    buildListeningV2StudentProjection(draft.document, {
-      testId: input.testId,
-      versionId,
-      includeTranscript: false,
-    }),
-  );
-
-  const metadata: ListeningV2MaterialMetadata = stripUndefinedDeep({
-    engine: LISTENING_V2_ENGINE,
-    testId: input.testId,
-    ownerId,
-    title: draft.document.title,
-    description: draft.document.description,
-    difficulty: draft.document.difficulty,
-    tags: draft.document.tags,
-    visibility,
-    state: 'published',
-    latestVersionId: versionId,
-    latestVersionNumber: nextVersionNumber,
-    totalQuestions: projection.totalQuestions,
-    durationMinutes: draft.document.durationMinutes,
-    updatedAt: now,
-  });
-
-  // Student-safe catalog discovery bridge under tests/{testId} — strictly ZERO answer keys!
-  const catalogBridge: ListeningV2CatalogBridgeRecord = stripUndefinedDeep({
-    id: input.testId,
-    engine: LISTENING_V2_ENGINE,
-    skill: 'Listening',
-    type: 'ielts',
-    testType: 'IELTS',
-    title: draft.document.title,
-    description: draft.document.description,
-    difficulty: draft.document.difficulty,
-    tags: draft.document.tags,
-    duration: draft.document.durationMinutes,
-    totalQuestions: projection.totalQuestions,
-    questionCount: projection.totalQuestions,
-    listeningV2VersionId: versionId,
-    listeningV2VersionNumber: nextVersionNumber,
-    ownerId,
-    createdBy: ownerId,
-    visibility,
-    isPublic: visibility === 'public',
-    isPublished: true,
-    updatedAt: now,
-  });
-
-  const updatedDraft: ListeningV2DraftRecord = stripUndefinedDeep({
-    ...draft,
-    revision: draft.revision + 1,
-    updatedAt: now,
-    publishedVersionId: versionId,
-    publishedVersionNumber: nextVersionNumber,
-  });
-
-  const existingBridge = await adapter.read<Record<string, unknown>>(
-    LISTENING_V2_PATHS.catalogBridge(input.testId),
-  );
-  const nextSummary = createLegacyTestMaterialSummary(input.testId, {
-    ...catalogBridge,
-    questionCount: projection.totalQuestions,
-    publishedSnapshotVersionId: versionId,
-    metadata: { tags: draft.document.tags },
-  });
-  const previousSummary =
-    existingBridge && existingBridge.title && (existingBridge.ownerId || existingBridge.createdBy)
-      ? createLegacyTestMaterialSummary(input.testId, existingBridge)
-      : null;
-
-  await adapter.patch({
-    [LISTENING_V2_PATHS.version(versionId)]: version,
-    [LISTENING_V2_PATHS.versionIndexEntry(input.testId, versionId)]: versionIndexEntry,
-    [LISTENING_V2_PATHS.studentProjection(versionId)]: projection,
-    [LISTENING_V2_PATHS.materialMetadata(input.testId)]: metadata,
-    [LISTENING_V2_PATHS.draft(input.testId)]: updatedDraft,
-    [LISTENING_V2_PATHS.catalogBridge(input.testId)]: catalogBridge,
-    ...buildMaterialSummaryUpdatePayload(nextSummary, previousSummary),
-  });
-
-  return { version, projection, metadata, catalogBridge };
-}
-
-export async function getListeningV2PublishedVersion(
-  versionId: string,
-  adapter: ListeningV2RtdbAdapter = defaultRtdbAdapter,
-): Promise<ListeningV2PublishedVersionRecord | null> {
-  const raw = await adapter.read<ListeningV2PublishedVersionRecord>(LISTENING_V2_PATHS.version(versionId));
-  if (!raw || !raw.document) return null;
-  return {
-    ...raw,
-    document: hydrateListeningV2Document(raw.document),
-  };
-}
-
 export async function listListeningV2Versions(
   testId: string,
   adapter: ListeningV2RtdbAdapter = defaultRtdbAdapter,
@@ -565,13 +311,6 @@ export async function listListeningV2Versions(
   return Object.values(index)
     .filter((entry) => Boolean(entry && entry.testId === testId))
     .sort((a, b) => b.versionNumber - a.versionNumber);
-}
-
-export async function getListeningV2MaterialMetadata(
-  testId: string,
-  adapter: ListeningV2RtdbAdapter = defaultRtdbAdapter,
-): Promise<ListeningV2MaterialMetadata | null> {
-  return adapter.read<ListeningV2MaterialMetadata>(LISTENING_V2_PATHS.materialMetadata(testId));
 }
 
 export async function deleteListeningV2Draft(
@@ -611,22 +350,16 @@ export async function listTeacherListeningV2Metadata(
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-export async function getListeningV2StudentProjection(
-  versionId: string,
-  adapter: ListeningV2RtdbAdapter = defaultRtdbAdapter,
-): Promise<ListeningV2StudentProjection | null> {
-  const raw = await adapter.read<ListeningV2StudentProjection>(
-    LISTENING_V2_PATHS.studentProjection(versionId),
-  );
-  if (!raw) return null;
-  return hydrateListeningV2StudentProjection(raw);
-}
-
 export async function archiveListeningV2Test(
   testId: string,
-  adapter: ListeningV2RtdbAdapter = defaultRtdbAdapter,
+  adapter?: ListeningV2RtdbAdapter,
 ): Promise<void> {
   await assertNotRestoring();
+  if (!adapter) {
+    const { archiveListeningV2MaterialViaWorker } = await import('./listeningV2ArchiveClient');
+    await archiveListeningV2MaterialViaWorker({ materialId: testId, includeDerivedParts: false });
+    return;
+  }
   const now = Date.now();
   const existingBridge = await adapter.read<Record<string, unknown>>(
     LISTENING_V2_PATHS.catalogBridge(testId),
@@ -646,4 +379,186 @@ export async function archiveListeningV2Test(
     [`${LISTENING_V2_PATHS.catalogBridge(testId)}/updatedAt`]: now,
     ...summaryUpdates,
   });
+}
+
+export interface SetListeningV2PartVisibilityInput {
+  readonly partMaterialId: string;
+  readonly visibility: ListeningV2Visibility;
+  readonly ownerId?: string;
+  readonly adapter?: ListeningV2RtdbAdapter;
+}
+
+export async function setListeningV2PartVisibility(
+  input: SetListeningV2PartVisibilityInput,
+): Promise<{ metadata: ListeningV2MaterialMetadata; summary: MaterialSummary }> {
+  await assertNotRestoring();
+  const adapter = input.adapter ?? defaultRtdbAdapter;
+  const meta = await readMetadata(input.partMaterialId, adapter);
+  if (!meta || meta.materialKind !== 'listening-v2-part' || meta.state !== 'published' || !meta.latestVersionId) {
+    throw new Error('Published Listening Part metadata is required to update visibility.');
+  }
+  if (input.ownerId && meta.ownerId !== input.ownerId) {
+    throw new Error('Only the Part owner can change its visibility.');
+  }
+  const now = Date.now();
+  const [projection, existingSummary] = await Promise.all([
+    readProjection(meta.latestVersionId, adapter),
+    adapter.read<MaterialSummary>(getMaterialSummaryRecordPath(input.partMaterialId)),
+  ]);
+  const stampEverPublic = input.visibility === 'public' || meta.visibility === 'public';
+  const nextMeta: ListeningV2MaterialMetadata = {
+    ...meta,
+    visibility: input.visibility,
+    ...(stampEverPublic
+      ? { everPublicVersionIds: { ...(meta.everPublicVersionIds ?? {}), [meta.latestVersionId]: true } }
+      : {}),
+    updatedAt: now,
+  };
+  const nextSummary = createListeningV2PartSummary(nextMeta, projection);
+  const previousSummary = existingSummary ?? createListeningV2PartSummary(meta, projection);
+  const summaryUpdates = buildMaterialSummaryUpdatePayload(nextSummary, previousSummary);
+  await adapter.patch({
+    [`${LISTENING_V2_PATHS.materialMetadata(input.partMaterialId)}/visibility`]: input.visibility,
+    ...(stampEverPublic
+      ? { [`${LISTENING_V2_PATHS.materialMetadata(input.partMaterialId)}/everPublicVersionIds/${meta.latestVersionId}`]: true }
+      : {}),
+    [`${LISTENING_V2_PATHS.materialMetadata(input.partMaterialId)}/updatedAt`]: now,
+    ...summaryUpdates,
+  });
+  return { metadata: nextMeta, summary: nextSummary };
+}
+
+export async function openOrCreateListeningV2PartDraft(input: {
+  readonly partMaterialId: string;
+  readonly ownerId: string;
+  readonly adapter?: ListeningV2RtdbAdapter;
+}) {
+  await assertNotRestoring();
+  return openOrCreateListeningV2PartDraftFromStore({
+    ...input,
+    adapter: input.adapter ?? defaultRtdbAdapter,
+  });
+}
+
+export async function resyncListeningV2PartDraft(input: {
+  readonly partMaterialId: string;
+  readonly ownerId: string;
+  readonly nextDraft: ListeningV2DraftRecord;
+  readonly adapter?: ListeningV2RtdbAdapter;
+}): Promise<ListeningV2DraftRecord> {
+  await assertNotRestoring();
+  return resyncListeningV2PartDraftInStore({
+    ...input,
+    adapter: input.adapter ?? defaultRtdbAdapter,
+  });
+}
+
+export async function resyncListeningV2MasterDraft(input: {
+  readonly masterId: string;
+  readonly ownerId: string;
+  readonly expectedRevision: number;
+  readonly nextDraft: ListeningV2DraftRecord;
+  readonly adapter?: ListeningV2RtdbAdapter;
+}): Promise<ListeningV2DraftRecord> {
+  await assertNotRestoring();
+  const adapter = input.adapter ?? defaultRtdbAdapter;
+  const current = await adapter.read<ListeningV2DraftRecord>(LISTENING_V2_PATHS.draft(input.masterId));
+  if (!current || current.ownerId !== input.ownerId) {
+    throw new Error('Listening Master draft is unavailable for rebase.');
+  }
+  if (current.revision !== input.expectedRevision) {
+    throw new ListeningV2RevisionConflictError(input.expectedRevision, current.revision, current);
+  }
+  const resynced: ListeningV2DraftRecord = stripUndefinedDeep({
+    ...current,
+    document: input.nextDraft.document,
+    revision: current.revision + 1,
+    publishedVersionId: input.nextDraft.publishedVersionId,
+    publishedVersionNumber: input.nextDraft.publishedVersionNumber,
+    updatedAt: Date.now(),
+  });
+  await adapter.write(LISTENING_V2_PATHS.draft(input.masterId), resynced);
+  return resynced;
+}
+
+export async function archiveListeningV2Part(input: {
+  readonly partMaterialId: string;
+  readonly ownerId?: string;
+  readonly adapter?: ListeningV2RtdbAdapter;
+}): Promise<{ metadata: ListeningV2MaterialMetadata; summary: MaterialSummary } | { materialId: string; archivedAt: string }> {
+  await assertNotRestoring();
+  if (!input.adapter) {
+    const { archiveListeningV2MaterialViaWorker } = await import('./listeningV2ArchiveClient');
+    const result = await archiveListeningV2MaterialViaWorker({ materialId: input.partMaterialId });
+    return { materialId: result.materialId, archivedAt: result.archivedAt };
+  }
+  return archiveListeningV2PartInStore({
+    ...input,
+    adapter: input.adapter,
+  });
+}
+
+export const getListeningV2Draft = (id: string, adapter = defaultRtdbAdapter) => readDraft(id, adapter);
+export const getListeningV2PublishedVersion = (id: string, adapter = defaultRtdbAdapter) => readVersion(id, adapter);
+export const getListeningV2MaterialMetadata = (id: string, adapter = defaultRtdbAdapter) => readMetadata(id, adapter);
+export const getListeningV2StudentProjection = (id: string, adapter = defaultRtdbAdapter) => readProjection(id, adapter);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isPublishListeningV2Result(value: unknown): value is PublishListeningV2Result {
+  return isPlainRecord(value) &&
+    isPlainRecord(value.version) &&
+    isPlainRecord(value.projection) &&
+    isPlainRecord(value.metadata);
+}
+
+export async function publishListeningV2Draft(input: PublishListeningV2DraftInput): Promise<PublishListeningV2Result> {
+  await assertNotRestoring();
+  const adapter = input.adapter ?? defaultRtdbAdapter;
+  const url = (import.meta.env.VITE_R2_UPLOAD_WORKER_URL || import.meta.env.VITE_UPLOAD_WORKER_URL || '').replace(/\/+$/u, '');
+  if (!input.adapter) {
+    if (!url) {
+      throw new Error('Listening V2 publication requires the configured Listening V2 publish Worker.');
+    }
+    const user = getAuth().currentUser;
+    if (!user || user.uid !== input.ownerId) throw new Error('Listening V2 publish requires your teacher session.');
+    const response = await fetch(`${url}/api/listening-v2/publish`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${await user.getIdToken()}`,
+        'Content-Type': 'application/json',
+        'X-Listening-V2-Client-Version': 'm4',
+      },
+      body: JSON.stringify({
+        testId: input.testId,
+        expectedRevision: input.expectedRevision,
+        visibility: input.visibility,
+        publishDerivedPartsPublic: input.publishDerivedPartsPublic === true,
+      }),
+    });
+    const raw = await response.json().catch(() => null);
+    const data = isPlainRecord(raw) ? raw : {};
+    if (response.ok && data.ok === true && isPublishListeningV2Result(data.result)) return data.result;
+    if (data.error === 'draft_conflict') {
+      const current = await readDraft(input.testId, adapter);
+      if (current) throw new ListeningV2RevisionConflictError(input.expectedRevision, current.revision, current);
+    }
+    if (data.error === 'part_conflict' && typeof data.partMaterialId === 'string') {
+      throw new ListeningV2PartRevisionConflictError(data.partMaterialId);
+    }
+    throw new Error(typeof data.message === 'string' && data.message ? data.message : 'Listening V2 publication failed.');
+  }
+  const [draft, existingMeta] = await Promise.all([
+    readDraft(input.testId, adapter),
+    readMetadata(input.testId, adapter),
+  ]);
+  if (draft?.document.parts.some(({ audio }) => audio?.assetId || audio?.externalAudio)) {
+    throw new Error('Managed audio requires the Listening V2 publish Worker.');
+  }
+  if (existingMeta?.materialKind === 'listening-v2-part' && existingMeta.state === 'published') {
+    return publishListeningV2PartFromStore(input, adapter);
+  }
+  return publishListeningV2FromStore(input, adapter);
 }

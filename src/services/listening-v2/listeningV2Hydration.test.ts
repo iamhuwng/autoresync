@@ -91,4 +91,62 @@ describe('listeningV2Hydration (Firebase RTDB empty-array round-trip safety)', (
       expect(Array.isArray(optSet.items)).toBe(true);
     }
   });
+
+  it('re-hydrates RTDB-stripped empty scoringRule for both single-slot and multi-slot missing answers', () => {
+    const full = createCanonical40QuestionListeningV2Document();
+
+    // Find one single-slot interaction and one multi-slot short-answer interaction
+    const singleGroup = Object.values(full.taskGroups).find(
+      (g) => g.taskType === 'form-completion' && g.interactionIds.length > 0,
+    );
+    const multiShortGroup = Object.values(full.taskGroups).find(
+      (g) => g.taskType === 'short-answer' && g.items.some((item) => item.slotCount > 1),
+    );
+    expect(singleGroup).toBeDefined();
+    expect(multiShortGroup).toBeDefined();
+
+    const singleId = singleGroup!.interactionIds[0]!;
+    const multiItem =
+      multiShortGroup!.taskType === 'short-answer'
+        ? multiShortGroup!.items.find((item) => item.slotCount > 1)!
+        : undefined;
+    expect(multiItem).toBeDefined();
+    const multiId = multiItem!.interactionId;
+
+    const docWithMissingKeys = {
+      ...full,
+      interactions: {
+        ...full.interactions,
+        [singleId]: {
+          ...full.interactions[singleId]!,
+          scoringRule: { acceptedAnswers: [] },
+        },
+        [multiId]: {
+          ...full.interactions[multiId]!,
+          scoringRule: { acceptedAnswers: [], acceptedAnswerGroups: [] },
+        },
+      },
+    };
+
+    const stripped = simulateRtdbStrip(docWithMissingKeys);
+    expect((stripped.interactions[singleId] as { scoringRule?: unknown }).scoringRule).toBeUndefined();
+    expect((stripped.interactions[multiId] as { scoringRule?: unknown }).scoringRule).toBeUndefined();
+
+    const hydrated = hydrateListeningV2Document(stripped);
+    expect(hydrated.interactions[singleId]?.scoringRule).toEqual({ acceptedAnswers: [] });
+    expect(hydrated.interactions[multiId]?.scoringRule).toEqual({ acceptedAnswers: [] });
+
+    const validation = validateListeningV2Document(hydrated);
+    expect(validation.canPublish).toBe(false);
+    expect(
+      validation.blockers.some(
+        (issue) => issue.code === 'missing-answer-key' && issue.interactionId === singleId,
+      ),
+    ).toBe(true);
+    expect(
+      validation.blockers.some(
+        (issue) => issue.code === 'multi-slot-pool-mismatch' && issue.interactionId === multiId,
+      ),
+    ).toBe(true);
+  });
 });

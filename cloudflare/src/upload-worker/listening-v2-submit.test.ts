@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createCanonical40QuestionListeningV2Document } from '../../../src/services/listening-v2/fixtures/listeningV2CanonicalFixtures.ts';
+import { extractListeningV2PartPackage } from '../../../src/services/listening-v2/listeningV2PartPackages.service.ts';
 import { createListeningSubmitWorkerHandlers } from './listening-submit.ts';
 import {
   createDefaultListeningV2SubmitRepository,
@@ -75,6 +76,37 @@ function jsonRequest(body: Record<string, unknown>): Request {
 describe('listening-v2-submit Cloudflare Worker handler', () => {
   const doc = createCanonical40QuestionListeningV2Document();
   const perfectAnswers = buildPerfectAnswersFromDoc(doc);
+
+  it.each(['self_study', 'course_material'])('grades the pinned Listening Part in %s out of 10', async (mode) => {
+    const testId = 'master_part_part-3';
+    const versionId = `${testId}_v1`;
+    const latestVersionId = mode === 'course_material' ? `${testId}_v2` : versionId;
+    const document = extractListeningV2PartPackage(doc, doc.parts[2], testId);
+    const ownerId = 'teacher-1';
+    const { repository, data } = createFakeRepo({
+      'users/student-1': { role: 'student' },
+      [`listening_v2/versions/${versionId}`]: { testId, ownerId, versionId, document },
+      [`listening_v2/material_metadata/${testId}`]: {
+        testId, ownerId, latestVersionId, state: 'published', visibility: mode === 'self_study' ? 'public' : 'private',
+      },
+      'courses/course-1': { ownerId }, 'course_modules/module-1': { courseId: 'course-1' },
+      course_enrollments: { e: { studentId: 'student-1', courseId: 'course-1', status: 'active', expiresAt: 0 } },
+      course_materials: { m: { courseId: 'course-1', moduleId: 'module-1', materialId: testId,
+        materialKind: 'listening-v2-part', snapshotVersionId: versionId } },
+    });
+    const { submit } = createListeningV2SubmitWorkerHandlers({ repository });
+    const response = await submit({
+      request: jsonRequest({ mode, testId, versionId, operationId: 'part-attempt-1', timeElapsed: 90,
+        answers: buildPerfectAnswersFromDoc(document),
+        ...(mode === 'course_material' ? { courseId: 'course-1', moduleId: 'module-1' } : {}),
+      }), env: {}, uid: 'student-1', now: () => 1_700_000_000_000,
+    });
+    expect(response.init.status).toBe(200);
+    expect(response.body).toMatchObject({ totalScore: 10, maxScore: 10, percentage: 100 });
+    expect(response.body.bandScore).toBeNull();
+    expect(response.body.reviewPayload?.parts).toHaveLength(1);
+    expect(data.get(`test_results/${response.body.resultId}`)).toMatchObject({ deliveryEngine: 'listening-v2' });
+  });
 
   it('starts assigned Listening V2 homework when RTDB omits an empty audio asset list', async () => {
     const now = 1_700_000_000_000;
@@ -545,5 +577,123 @@ describe('listening-v2-submit Cloudflare Worker handler', () => {
     });
     expect(allowed.init.status).toBe(200);
     expect(allowed.body.totalScore).toBe(40);
+  });
+
+  it('allows unstarted Homework start and pinned Course submit on an archived Part while keeping self_study 403', async () => {
+    const canonicalDoc = createCanonical40QuestionListeningV2Document();
+    const partTestId = 'test-1_part_part-1';
+    const partVersionId = `${partTestId}_v1`;
+    const partDoc = extractListeningV2PartPackage(canonicalDoc, canonicalDoc.parts[0], partTestId);
+    const { repository, data } = createFakeRepo({
+      'users/student-1': { role: 'student', name: 'Alex', status: 'active' },
+      [`listening_v2/versions/${partVersionId}`]: {
+        versionId: partVersionId,
+        versionNumber: 1,
+        testId: partTestId,
+        ownerId: 'teacher-1',
+        materialKind: 'listening-v2-part',
+        document: partDoc,
+      },
+      [`listening_v2/material_metadata/${partTestId}`]: {
+        testId: partTestId,
+        ownerId: 'teacher-1',
+        materialKind: 'listening-v2-part',
+        visibility: 'private',
+        state: 'archived',
+        latestVersionId: partVersionId,
+      },
+      'courses/course-1': { ownerId: 'teacher-1' },
+      'course_modules/module-1': { courseId: 'course-1' },
+      course_enrollments: { e1: { studentId: 'student-1', courseId: 'course-1', status: 'active', expiresAt: 0 } },
+      course_materials: {
+        m1: {
+          materialId: partTestId,
+          materialKind: 'listening-v2-part',
+          courseId: 'course-1',
+          moduleId: 'module-1',
+          snapshotVersionId: partVersionId,
+        },
+      },
+      [`homework_test_access/${partTestId}/student-1/hw-arch`]: {
+        contentKind: 'ielts_listening',
+        versionId: partVersionId,
+        teacherId: 'teacher-1',
+        createdAt: 1_699_000_000_000,
+      },
+    });
+    const handlers = createListeningV2SubmitWorkerHandlers({ repository });
+
+    // self_study on archived Part -> 403
+    const soloRes = await handlers.submit({
+      request: jsonRequest({
+        mode: 'self_study',
+        testId: partTestId,
+        versionId: partVersionId,
+        operationId: 'op-arch-solo',
+        answers: {},
+      }),
+      env: {},
+      uid: 'student-1',
+      now: () => 1_700_000_000_000,
+    });
+    expect(soloRes.init.status).toBe(403);
+
+    // course_material on pinned archived Part -> 200
+    const courseRes = await handlers.submit({
+      request: jsonRequest({
+        mode: 'course_material',
+        testId: partTestId,
+        versionId: partVersionId,
+        courseId: 'course-1',
+        moduleId: 'module-1',
+        operationId: 'op-arch-course',
+        answers: {},
+      }),
+      env: {},
+      uid: 'student-1',
+      now: () => 1_700_000_000_000,
+    });
+    expect(courseRes.init.status).toBe(200);
+    expect(courseRes.body.maxScore).toBe(10);
+
+    // Unstarted Homework start on pinned archived Part -> 200
+    const hwAssignment = {
+      id: 'hw-arch',
+      status: 'active',
+      archived: false,
+      createdBy: 'teacher-1',
+      createdAt: 1_699_000_000_000,
+      materialId: partTestId,
+      materialType: 'test',
+      materialSkill: 'listening',
+      target: { type: 'students', studentIds: ['student-1'] },
+      contentRef: { source: 'listening-v2', contentKind: 'ielts_listening', contentId: partTestId, version: partVersionId },
+      scheduling: { availableFrom: 1_699_000_000_000, dueDate: 1_800_000_000_000, allowLateSubmission: true },
+      config: { maxAttempts: 2 },
+    };
+    const createHomeworkAttempt = vi.fn().mockResolvedValue(true);
+    const startHandlers = createListeningSubmitWorkerHandlers({
+      repository: () => ({
+        read: (path: string, query?: unknown) => repository.read(path, query as any),
+        readWithEtag: (path: string) => repository.readWithEtag(path),
+        putIfMatch: (path: string, value: unknown, etag: string) => repository.putIfMatch(path, value, etag),
+        patch: (updates: Record<string, unknown>) => repository.patch(updates),
+        readHomework: async () => ({ id: 'hw-arch', updateTime: '2026-12-03T00:00:00Z', data: hwAssignment }),
+        readHomeworkAttempts: async () => [],
+        createHomeworkAttempt,
+        completeHomework: async () => undefined,
+      }) as any,
+    });
+    const started = await startHandlers.homeworkStart({
+      request: jsonRequest({ homeworkId: 'hw-arch', operationId: 'op-arch-start' }),
+      env: {},
+      uid: 'student-1',
+      now: () => 1_700_000_000_000,
+    });
+    expect(started.body).toMatchObject({
+      submission: { studentId: 'student-1', status: 'in_progress', listeningVersionId: partVersionId },
+    });
+    expect(createHomeworkAttempt).toHaveBeenCalledTimes(1);
+    expect(data.size).toBeGreaterThan(0);
   });
 });

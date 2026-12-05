@@ -1,4 +1,5 @@
 import type { Result } from '../../types/result.types';
+import { convertDocxHtmlToStructuredText } from './docxTableHtml';
 
 /**
  * File extraction service
@@ -71,10 +72,15 @@ async function extractMd(file: File): Promise<Result<string>> {
   }
 }
 
+export interface ExtractTextOptions {
+  /** Opt-in DOCX table preservation (`convertToHtml` -> Markdown pipe tables + plain text). */
+  readonly preserveTables?: boolean;
+}
+
 /**
  * Extract text from a DOCX file using mammoth
  */
-async function extractDocx(file: File): Promise<Result<string>> {
+async function extractDocx(file: File, options?: ExtractTextOptions): Promise<Result<string>> {
   try {
     // Dynamic import to avoid bundling if not used
     const mammoth = await import('mammoth');
@@ -82,7 +88,19 @@ async function extractDocx(file: File): Promise<Result<string>> {
     // Convert file to array buffer
     const arrayBuffer = await file.arrayBuffer();
 
-    // Extract text with mammoth
+    if (options?.preserveTables && typeof mammoth.convertToHtml === 'function') {
+      const htmlResult = await mammoth.convertToHtml({ arrayBuffer });
+      const structured = htmlResult.value ? convertDocxHtmlToStructuredText(htmlResult.value) : '';
+      if (structured) {
+        return { success: true, data: structured };
+      }
+      return {
+        success: false,
+        error: 'No text content found in DOCX file',
+      };
+    }
+
+    // Default behavior unchanged for all other callers
     const result = await mammoth.extractRawText({ arrayBuffer });
 
     if (result.value) {
@@ -125,11 +143,14 @@ async function extractDocx(file: File): Promise<Result<string>> {
  */
 async function extractPdf(file: File): Promise<Result<string>> {
   try {
-    // Dynamic import to avoid bundling if not used
-    const pdfjsLib = await import('pdfjs-dist');
+    // Dynamic import to avoid bundling if not used; load Vite-bundled PDF.js v5 .mjs worker
+    const [pdfjsLib, workerModule] = await Promise.all([
+      import('pdfjs-dist'),
+      import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+    ]);
 
-    // Set worker path (required for pdf.js) - use CDN for worker
-    pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`;
+    // Set bundled .mjs worker URL (PDF.js 5.x does not ship pdf.worker.min.js)
+    pdfjsLib.GlobalWorkerOptions.workerSrc = workerModule.default;
 
     // Convert file to array buffer
     const arrayBuffer = await file.arrayBuffer();
@@ -251,7 +272,10 @@ async function extractPdf(file: File): Promise<Result<string>> {
 /**
  * Extract text from any supported file type
  */
-export async function extractTextFromFile(file: File): Promise<Result<string>> {
+export async function extractTextFromFile(
+  file: File,
+  options?: ExtractTextOptions,
+): Promise<Result<string>> {
   // Validate file exists
   if (!file) {
     return {
@@ -283,7 +307,7 @@ export async function extractTextFromFile(file: File): Promise<Result<string>> {
       return validateAndReturn(await extractMd(file), file.name);
 
     case 'docx':
-      return validateAndReturn(await extractDocx(file), file.name);
+      return validateAndReturn(await extractDocx(file, options), file.name);
 
     case 'pdf':
       return validateAndReturn(await extractPdf(file), file.name);

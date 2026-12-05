@@ -244,6 +244,44 @@ async function expectError(response: Response, status: number, error: string) {
 }
 
 describe('external audio through the upload Worker entry', () => {
+  it('signs immutable B2 audio for both an extracted Listening Part and its published full test', async () => {
+    const f = fixture(true);
+    const connectionId = await f.connect();
+    const draftId = 'lisv2-draft';
+    const partId = 'part-3';
+    f.appValues.set(`listening_v2/drafts/${draftId}`, {
+      testId: draftId, ownerId: 'owner-1', document: { engine: 'listening-v2', parts: [{ partId }] },
+    });
+    const attached = await f.call('attach-draft', {
+      testType: 'ielts-listening', draftId, sectionId: partId, connectionId, generation: 1, ...selection,
+    });
+    expect(attached.status).toBe(200);
+    const externalAudio = await attached.json() as { assetId: string };
+    const { assetId } = externalAudio;
+    const partTestId = `${draftId}_part_${partId}`;
+    const requests = [draftId, partTestId].map((testId) => ({ testId, versionId: `${testId}_v1` }));
+    f.appValues.set(`media_assets/${assetId}`, {
+      assetId, canonicalAssetId: assetId, ownerId: 'owner-1', state: 'committed', storageProvider: 'b2',
+      sourceDraftId: draftId, sectionId: partId, contentType: file.contentType, sizeBytes: file.contentLength,
+      references: { versions: Object.fromEntries(requests.map(({ versionId }) => [versionId, true])) },
+    });
+    for (const { testId, versionId } of requests) {
+      f.appValues.set(`listening_v2/material_metadata/${testId}`, {
+        ownerId: 'owner-1', state: 'published', visibility: 'public', latestVersionId: versionId,
+      });
+      f.appValues.set(`listening_v2/versions/${versionId}`, {
+        testId, versionId, ownerId: 'owner-1', document: { engine: 'listening-v2', parts: [{ partId, audio: { externalAudio } }] },
+      });
+      const res = await f.worker.fetch(new Request('http://localhost:5173/api/listening-v2/delivery', {
+        method: 'POST', headers: { Authorization: 'Bearer student-1', 'Content-Type': 'application/json', Origin: 'http://localhost:5173' },
+        body: JSON.stringify({ mode: 'self_study', testId, versionId, partId }),
+      }), { ...f.env, EXTERNAL_AUDIO_PUBLIC_LISTENING_ENABLED: 'enabled' });
+      expect(res.status).toBe(200);
+      const { url } = await res.json() as { url: string };
+      expect(new URL(url).searchParams.get('versionId')).toBe(file.fileId);
+    }
+  });
+
   it('gates THCS issuance and rechecks public access when renewing the exact publisher pin', async () => {
     const f = fixture(true);
     const connectionId = await f.connect();

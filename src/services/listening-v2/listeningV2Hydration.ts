@@ -68,7 +68,14 @@ function hydrateOptionSet(set: ListeningV2OptionSet): ListeningV2OptionSet {
 
 function hydrateInteraction(interaction: ListeningV2Interaction): ListeningV2Interaction {
   const rule = interaction.scoringRule;
-  if (!rule) return interaction;
+  if (!rule) {
+    return {
+      ...interaction,
+      scoringRule: {
+        acceptedAnswers: [],
+      },
+    };
+  }
   const acceptedAnswers = toArray<string>(rule.acceptedAnswers);
   const acceptedAnswerGroups =
     rule.acceptedAnswerGroups !== undefined

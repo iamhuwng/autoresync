@@ -7,6 +7,10 @@ export const MATERIAL_VISUAL_KIND = Object.freeze({
     iconKind: 'reading',
     accentKind: 'rose',
   }),
+  listeningV2: Object.freeze({
+    iconKind: 'listening',
+    accentKind: 'mint',
+  }),
   ieltsReading: Object.freeze({
     iconKind: 'reading',
     accentKind: 'rose',
@@ -46,6 +50,15 @@ export function resolveMaterialVisualKind(item) {
   }
   if (item?.deliveryEngine === 'reading-v2') {
     return 'readingV2';
+  }
+  if (
+    item?.engine === 'listening-v2'
+    || item?.deliveryEngine === 'listening-v2'
+    || item?.producerId === 'listening-v2'
+    || item?.materialKind === 'listening-v2-part'
+    || item?.materialKind === 'listening-v2-full-test'
+  ) {
+    return 'listeningV2';
   }
   if (item?.status === 'draft' || item?.kind === 'draft') {
     return 'draft';

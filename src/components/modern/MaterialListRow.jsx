@@ -5,6 +5,7 @@ import {
   DeleteIcon,
   EditIcon,
   FileIcon,
+  HeadphonesIcon,
   PlayIcon,
   SchoolIcon,
   UseAsIsIcon,
@@ -28,6 +29,7 @@ const ICONS = {
 const ROW_ICONS = {
   school: SchoolIcon,
   reading: FileIcon,
+  listening: HeadphonesIcon,
   writing: EditIcon,
   draft: EditIcon,
   incomplete: AlertTriangleIcon,

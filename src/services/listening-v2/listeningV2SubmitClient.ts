@@ -3,6 +3,7 @@ import { notifyCommittedEvent } from '../notificationProducerClient';
 import { toast } from '../../components/modern';
 import type { ListeningV2RawAnswers } from './listeningV2Grading.service';
 import type { ListeningV2ReviewPayload } from './listeningV2ReviewPayload.service';
+import { LISTENING_V2_CLIENT_VERSION } from './listeningV2CoursePlacement.service';
 
 export type ListeningV2SubmitMode = 'homework' | 'self_study' | 'course_material';
 
@@ -16,6 +17,8 @@ export interface ListeningV2SubmitClientRequest {
   readonly submissionId?: string;
   readonly courseId?: string;
   readonly moduleId?: string;
+  readonly placementId?: string;
+  readonly courseAttemptId?: string;
   readonly timeElapsed?: number;
   readonly integrity?: Record<string, unknown>;
   readonly attemptsNullified?: boolean;
@@ -79,6 +82,7 @@ export async function submitListeningV2Attempt(
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
+      'X-Listening-V2-Client-Version': LISTENING_V2_CLIENT_VERSION,
     },
     body: JSON.stringify(payload),
   });
@@ -86,7 +90,8 @@ export async function submitListeningV2Attempt(
   const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok || data.ok !== true) {
     const code = typeof data.error === 'string' ? data.error : `http_${response.status}`;
-    throw new ListeningV2SubmitClientError(code, response.status);
+    const message = typeof data.message === 'string' && data.message.trim() ? data.message : undefined;
+    throw new ListeningV2SubmitClientError(code, response.status, message);
   }
 
   const result = data as unknown as ListeningV2SubmitClientResponse;

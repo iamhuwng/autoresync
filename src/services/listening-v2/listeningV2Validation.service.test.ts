@@ -39,7 +39,21 @@ describe('listeningV2Validation.service', () => {
     const report = validateListeningV2Document(singlePartDoc);
     expect(report.canPublish).toBe(true);
     expect(report.blockers).toEqual([]);
-    expect(report.suggestions.map((s) => s.code)).toEqual(
+    // M4: single-part standalone drafts suppress 40-question and empty-other-parts suggestions.
+    expect(report.suggestions).toEqual([]);
+
+    const twoPartDoc: ListeningV2Document = {
+      ...full,
+      parts: [
+        full.parts[0],
+        full.parts[1],
+        { ...full.parts[2], taskGroupIds: [], audio: undefined },
+        { ...full.parts[3], taskGroupIds: [], audio: undefined },
+      ],
+    };
+    const multiPartReport = validateListeningV2Document(twoPartDoc);
+    expect(multiPartReport.canPublish).toBe(true);
+    expect(multiPartReport.suggestions.map((s) => s.code)).toEqual(
       expect.arrayContaining(['non-standard-total-questions', 'empty-part']),
     );
   });

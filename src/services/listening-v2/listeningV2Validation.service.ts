@@ -11,6 +11,7 @@ import {
   type ListeningV2WordLimitRule,
 } from '../../types/listeningV2Taxonomy';
 import { deriveListeningV2Numbers, getInteractionSlotCount } from './listeningV2Numbering.service';
+import { isGenericListeningPartTitle } from './listeningV2PartPackages.service';
 import {
   expandOptionalParentheticals,
   extractTemplateInteractionIds,
@@ -184,19 +185,42 @@ function checkCanonicalAnswerWordLimit(
   }
 }
 
+export interface ValidateListeningV2Options {
+  readonly isStandalonePart?: boolean;
+}
+
+function hasOutOfRangeQuestionMention(instructions: string, totalQuestions: number): boolean {
+  const matches = instructions.matchAll(/\bquestions?\s+(\d{1,2})(?:\s*(?:-|–|—|to)\s*(\d{1,2}))?/giu);
+  for (const match of matches) {
+    const start = Number(match[1]);
+    const end = match[2] ? Number(match[2]) : start;
+    if (start < 1 || end > totalQuestions) return true;
+  }
+  return false;
+}
+
 export function validateListeningV2Document(
   doc: ListeningV2Document,
+  options?: ValidateListeningV2Options,
 ): ListeningV2ValidationReport {
   const issues: ListeningV2ReviewIssue[] = [];
   const validatedOptionSetIds = new Set<string>();
   const claimedInteractionOwners = new Map<string, string>();
   const numbering = deriveListeningV2Numbers(doc);
+  const populatedPartCount = doc.parts.filter((p) => (numbering.byPartId[p.partId]?.count ?? 0) > 0).length;
+  const isStandalonePart = options?.isStandalonePart ?? false;
 
   if (!doc.title.trim()) {
     issues.push({
       code: 'missing-title',
       severity: 'publish-blocker',
-      message: 'Test title is required before publishing.',
+      message: isStandalonePart ? 'Listening Part title is required before publishing.' : 'Test title is required before publishing.',
+    });
+  } else if (isStandalonePart && isGenericListeningPartTitle(doc.title)) {
+    issues.push({
+      code: 'generic-title',
+      severity: 'publish-blocker',
+      message: 'Give this Listening Part a descriptive title instead of a generic label like "Part 1".',
     });
   }
 
@@ -206,7 +230,7 @@ export function validateListeningV2Document(
       severity: 'publish-blocker',
       message: 'Add at least one question before publishing.',
     });
-  } else if (numbering.totalQuestions !== 40) {
+  } else if (!isStandalonePart && populatedPartCount > 1 && numbering.totalQuestions !== 40) {
     issues.push({
       code: 'non-standard-total-questions',
       severity: 'suggestion',
@@ -219,12 +243,14 @@ export function validateListeningV2Document(
     const partQuestionCount = partNumbering?.count ?? 0;
 
     if (part.taskGroupIds.length === 0) {
-      issues.push({
-        code: 'empty-part',
-        severity: 'suggestion',
-        message: `Part ${part.partNumber} has no question groups yet.`,
-        partNumber: part.partNumber,
-      });
+      if (!isStandalonePart && populatedPartCount !== 1) {
+        issues.push({
+          code: 'empty-part',
+          severity: 'suggestion',
+          message: `Part ${part.partNumber} has no question groups yet.`,
+          partNumber: part.partNumber,
+        });
+      }
       continue;
     }
 
@@ -257,6 +283,15 @@ export function validateListeningV2Document(
           taskGroupId,
         });
         continue;
+      }
+      if (isStandalonePart && group.instructions && hasOutOfRangeQuestionMention(group.instructions, numbering.totalQuestions)) {
+        issues.push({
+          code: 'standalone-instruction-question-range',
+          severity: 'suggestion',
+          message: `Instructions reference question numbers outside 1–${numbering.totalQuestions}. Standalone Parts always number questions from 1.`,
+          partNumber: part.partNumber,
+          taskGroupId,
+        });
       }
 
       const groupContext = { partNumber: part.partNumber, taskGroupId };

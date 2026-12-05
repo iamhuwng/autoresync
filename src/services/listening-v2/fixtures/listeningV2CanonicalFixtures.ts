@@ -369,7 +369,6 @@ export function createCanonical40QuestionListeningV2Document(): ListeningV2Docum
         title: 'Part 1: Sports Centre Membership',
         audio: {
           audioUrl: 'https://cdn.example.com/listening-v2/part-1.mp3',
-          assetId: 'asset-part-1',
           durationSeconds: 360,
           waitTimeBefore: 0,
         },
@@ -384,7 +383,6 @@ export function createCanonical40QuestionListeningV2Document(): ListeningV2Docum
         title: 'Part 2: Riverside Park Tour',
         audio: {
           audioUrl: 'https://cdn.example.com/listening-v2/part-2.mp3',
-          assetId: 'asset-part-2',
           durationSeconds: 420,
           waitTimeBefore: 10,
         },
@@ -396,7 +394,6 @@ export function createCanonical40QuestionListeningV2Document(): ListeningV2Docum
         title: 'Part 3: Coastal Survey Seminar',
         audio: {
           audioUrl: 'https://cdn.example.com/listening-v2/part-3.mp3',
-          assetId: 'asset-part-3',
           durationSeconds: 480,
           waitTimeBefore: 10,
         },
@@ -408,7 +405,6 @@ export function createCanonical40QuestionListeningV2Document(): ListeningV2Docum
         title: 'Part 4: Urban Microclimates',
         audio: {
           audioUrl: 'https://cdn.example.com/listening-v2/part-4.mp3',
-          assetId: 'asset-part-4',
           durationSeconds: 540,
           waitTimeBefore: 15,
         },

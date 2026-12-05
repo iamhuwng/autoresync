@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCanonical40QuestionListeningV2Document } from '../../../services/listening-v2/fixtures/listeningV2CanonicalFixtures';
 import { buildListeningV2StudentProjection } from '../../../services/listening-v2/listeningV2Projection.service';
 import { ListeningV2PracticeHost } from './ListeningV2PracticeHost';
+import { extractListeningV2PartPackage } from '../../../services/listening-v2/listeningV2PartPackages.service';
 
 const mockNavigateTo = vi.fn();
 const mockTrackAction = vi.fn();
@@ -11,6 +12,12 @@ const mockToastSuccess = vi.fn();
 const mockToastError = vi.fn();
 const mockSubmitAttempt = vi.fn();
 const mockGetProjection = vi.fn();
+const mockLoadPart = vi.fn();
+
+vi.mock('../../../services/listening-v2/listeningV2DeliveryClient', () => ({
+  loadListeningV2PartProjection: (...args: unknown[]) => mockLoadPart(...args),
+  resolveListeningV2PartAudio: (_scope: unknown, part: { audio?: { audioUrl?: string } }) => part.audio?.audioUrl ?? null,
+}));
 
 vi.mock('../../../hooks/useNavigation', () => ({
   useNavigation: () => ({ navigateTo: mockNavigateTo }),
@@ -38,6 +45,26 @@ vi.mock('../../../services/listening-v2/listeningV2SubmitClient', () => ({
 describe('ListeningV2PracticeHost', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('loads the assigned Part at its pin and displays only questions 1–10 without reloading on inline context rerenders', async () => {
+    const testId = 'source_part_part-3';
+    const versionId = `${testId}_v1`;
+    const full = createCanonical40QuestionListeningV2Document();
+    const doc = extractListeningV2PartPackage(full, full.parts[2], testId);
+    mockLoadPart.mockResolvedValue(buildListeningV2StudentProjection(doc, { testId, versionId }));
+    const { rerender } = render(<ListeningV2PracticeHost testId={testId} versionId={versionId} studentId="student-1" materialKind="listening-v2-part" skipSoundCheck
+      practiceContext={{ mode: 'homework', homeworkId: 'hw-1', submissionId: 'sub-1' }} />);
+    expect(await screen.findByTestId('lisv2-runtime-shell')).toBeInTheDocument();
+    expect(mockLoadPart).toHaveBeenCalledTimes(1);
+    expect(mockLoadPart).toHaveBeenCalledWith(expect.objectContaining({ testId, versionId, homeworkId: 'hw-1', submissionId: 'sub-1' }));
+    expect(mockGetProjection).not.toHaveBeenCalled();
+    expect(screen.getByText('Questions 1–10')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Part [234]/ })).not.toBeInTheDocument();
+
+    rerender(<ListeningV2PracticeHost testId={testId} versionId={versionId} studentId="student-1" materialKind="listening-v2-part" skipSoundCheck
+      practiceContext={{ mode: 'homework', homeworkId: 'hw-1', submissionId: 'sub-1' }} />);
+    expect(mockLoadPart).toHaveBeenCalledTimes(1);
   });
 
   it('wires Homework Inspera-strict audio policy, anti-select class, trusted submit, toast announcement, and navigation', async () => {

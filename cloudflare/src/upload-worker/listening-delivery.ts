@@ -58,8 +58,8 @@ export type ListeningDeliveryWorkerEnv = RepositoryEnv & DraftAudioEnv & Record<
 type WorkerEnv = ListeningDeliveryWorkerEnv;
 
 export class ListeningDeliveryWorkerError extends Error {
-  constructor(public readonly code: string, public readonly statusCode = 400) {
-    super(code);
+  constructor(public readonly code: string, public readonly statusCode = 400, message?: string) {
+    super(message ?? code);
     this.name = 'ListeningDeliveryWorkerError';
   }
 }
@@ -694,13 +694,18 @@ export const authorizeListeningHomework = async (input: {
   const { env, scope, authorization, now, graph } = input;
   const homeworkId = assertHomeworkId(scope.homeworkId);
   const submissionId = assertHomeworkId(scope.submissionId);
-  const [grant, homework, submission] = await Promise.all([
+  const [rawGrant, homework, submission] = await Promise.all([
     readWorkerDatabaseValue(env, `homework_test_access/${scope.testId}/${scope.studentId}/${homeworkId}`),
     readHomeworkDocument(env, `homework_assignments/${homeworkId}`, authorization),
     input.startingSubmission ?? readHomeworkDocument(env, `homework_submissions/${submissionId}`, authorization),
   ]);
   const content = isRecord(homework) && isRecord(homework.contentRef) ? homework.contentRef : {};
   const isListeningV2 = content.source === 'listening-v2';
+  const contentVersion = typeof content.version === 'string' ? content.version : undefined;
+  const versionedGrants = isRecord(rawGrant) && isRecord(rawGrant.versions) ? rawGrant.versions : undefined;
+  const grant = (contentVersion && versionedGrants && isRecord(versionedGrants[contentVersion]))
+    ? versionedGrants[contentVersion]
+    : (isRecord(rawGrant) && rawGrant.versionId === content.version ? rawGrant : undefined);
   const grantAssetIds = isRecord(grant) ? grant.assetIds : undefined;
   const assetIds = Array.isArray(grantAssetIds) ? grantAssetIds : undefined;
   // RTDB omits empty lists. A V2 attempt with direct audio has no asset graph.

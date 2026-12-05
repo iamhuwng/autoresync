@@ -163,7 +163,7 @@ export const MatchingEditor: React.FC<ListeningV2StudioEditorProps<ListeningV2Ma
           const key = doc.interactions[item.interactionId]?.scoringRule.acceptedAnswers?.[0] ?? 'A';
 
           return (
-            <div key={item.interactionId} className="lisv2-studio-row">
+            <div key={item.interactionId} data-interaction-id={item.interactionId} tabIndex={-1} className="lisv2-studio-row">
               <span className="lisv2-studio-range-badge">Q{qLabel}</span>
               <input
                 type="text"

@@ -10,6 +10,7 @@ import {
 } from '../../../../services/listening-v2/listeningV2TextNormalization';
 
 export interface AnswerKeyEditorProps {
+  readonly interactionId?: string;
   readonly questionLabel: string;
   readonly scoringRule: ListeningV2ScoringRule;
   readonly wordLimitRule?: ListeningV2WordLimitRule;
@@ -18,6 +19,7 @@ export interface AnswerKeyEditorProps {
 }
 
 export const AnswerKeyEditor: React.FC<AnswerKeyEditorProps> = ({
+  interactionId,
   questionLabel,
   scoringRule,
   wordLimitRule,
@@ -53,7 +55,7 @@ export const AnswerKeyEditor: React.FC<AnswerKeyEditorProps> = ({
     : [];
 
   return (
-    <div className="lisv2-studio-answer-box">
+    <div className="lisv2-studio-answer-box" data-interaction-id={interactionId} tabIndex={interactionId ? -1 : undefined}>
       <div className="lisv2-studio-row" style={{ justifyContent: 'space-between' }}>
         <strong style={{ fontSize: '0.8125rem' }}>Q{questionLabel} Answer Key</strong>
         <div className="lisv2-studio-row">

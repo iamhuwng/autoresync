@@ -117,7 +117,7 @@ export const ShortAnswerEditor: React.FC<
         if (!interaction) return null;
 
         return (
-          <div key={item.interactionId} className="lisv2-studio-subcard">
+          <div key={item.interactionId} data-interaction-id={item.interactionId} tabIndex={-1} className="lisv2-studio-subcard">
             <div className="lisv2-studio-row" style={{ justifyContent: 'space-between' }}>
               <strong>{item.slotCount > 1 ? `Questions ${qLabel}` : `Question ${qLabel}`}</strong>
               <div className="lisv2-studio-row">

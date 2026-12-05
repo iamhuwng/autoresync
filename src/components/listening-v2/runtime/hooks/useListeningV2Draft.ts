@@ -4,11 +4,13 @@ import type { ListeningV2PartNumber } from '../../../../types/listeningV2.types'
 import type { ListeningV2RawAnswers } from '../../../../services/listening-v2/listeningV2Grading.service';
 import type {
   ListeningV2ContrastMode,
+  ListeningV2CourseDraftMeta,
   ListeningV2DraftEnvelope,
   ListeningV2Highlight,
   ListeningV2Note,
   ListeningV2TextSize,
 } from '../listeningV2Runtime.types';
+import { LISTENING_V2_CLIENT_VERSION } from '../../../../services/listening-v2/listeningV2CoursePlacement.service';
 
 export interface HydratedDraftCallbacks {
   readonly onHydrateAnswers: (
@@ -34,6 +36,8 @@ export interface HydratedDraftCallbacks {
 
 export interface UseListeningV2DraftOptions {
   readonly draftStorageKey?: string;
+  readonly courseDraftMeta?: ListeningV2CourseDraftMeta;
+  readonly onHydrateDraftSubmissionId?: (draftSubmissionId: string) => void;
   readonly enabled: boolean;
   readonly envelope: Omit<ListeningV2DraftEnvelope, 'version' | 'updatedAt'>;
   readonly callbacks: HydratedDraftCallbacks;
@@ -46,12 +50,74 @@ export interface UseListeningV2DraftResult {
   readonly clearDraft: () => Promise<void>;
 }
 
+function evaluateCourseDraftHydration(
+  saved: ListeningV2DraftEnvelope,
+  meta: ListeningV2CourseDraftMeta | undefined,
+): { readonly allowHydrate: boolean; readonly shouldClearStaleDraft: boolean } {
+  const baseMetaMatches =
+    !meta ||
+    (saved.placementId === meta.placementId &&
+      saved.moduleId === meta.moduleId &&
+      saved.pinnedVersionId === meta.pinnedVersionId);
+  if (!meta || !baseMetaMatches) {
+    return { allowHydrate: baseMetaMatches, shouldClearStaleDraft: false };
+  }
+  if (typeof saved.courseAttemptId === 'string' && saved.courseAttemptId.trim()) {
+    if (meta.courseAttemptId && saved.courseAttemptId !== meta.courseAttemptId) {
+      return { allowHydrate: false, shouldClearStaleDraft: true };
+    }
+    return { allowHydrate: true, shouldClearStaleDraft: false };
+  }
+  if (saved.clientVersion === 'm4') {
+    if (!meta.courseAttemptId) return { allowHydrate: true, shouldClearStaleDraft: false };
+    return meta.m4DraftAttachAllowed === true
+      ? { allowHydrate: true, shouldClearStaleDraft: false }
+      : { allowHydrate: false, shouldClearStaleDraft: meta.supersededDraftVersion !== true };
+  }
+  return { allowHydrate: !meta.courseAttemptId, shouldClearStaleDraft: false };
+}
+
+function applyHydratedDraft(
+  saved: ListeningV2DraftEnvelope,
+  cb: HydratedDraftCallbacks,
+  dirtyIds: ReadonlySet<string>,
+) {
+  if (saved.answers && typeof saved.answers === 'object') {
+    cb.onHydrateAnswers(saved.answers, dirtyIds);
+  }
+  if (Array.isArray(saved.highlights)) cb.onHydrateHighlights(saved.highlights);
+  if (Array.isArray(saved.notes)) cb.onHydrateNotes(saved.notes);
+  if (Array.isArray(saved.flaggedInteractionIds)) cb.onHydrateFlagged(saved.flaggedInteractionIds);
+  if (saved.contrast) cb.onHydrateContrast(saved.contrast);
+  if (saved.textSize) cb.onHydrateTextSize(saved.textSize);
+  if (saved.activePartNumber) cb.onHydrateActivePart(saved.activePartNumber);
+  if (saved.playingPartNumber !== undefined || saved.audioPositionSeconds !== undefined) {
+    cb.onHydrateAudioState({
+      playingPartNumber: saved.playingPartNumber,
+      audioPositionSeconds: saved.audioPositionSeconds,
+    });
+  }
+  if (
+    saved.startedAt !== undefined ||
+    saved.deadlineAt !== undefined ||
+    saved.reviewDeadlineAt !== undefined
+  ) {
+    cb.onHydrateTiming({
+      startedAt: saved.startedAt,
+      deadlineAt: saved.deadlineAt,
+      reviewDeadlineAt: saved.reviewDeadlineAt,
+    });
+  }
+}
+
 /**
  * Persists and hydrates LisV2 runtime draft state via platform `storage`.
  * Tracks interaction IDs edited before async hydration resolves so user input is never clobbered.
  */
 export function useListeningV2Draft({
   draftStorageKey,
+  courseDraftMeta,
+  onHydrateDraftSubmissionId,
   enabled,
   envelope,
   callbacks,
@@ -60,6 +126,11 @@ export function useListeningV2Draft({
   const dirtyIdsRef = useRef<Set<string>>(new Set());
   const callbacksRef = useRef(callbacks);
   callbacksRef.current = callbacks;
+  const courseDraftMetaRef = useRef(courseDraftMeta);
+  courseDraftMetaRef.current = courseDraftMeta;
+  const onHydrateSubIdRef = useRef(onHydrateDraftSubmissionId);
+  onHydrateSubIdRef.current = onHydrateDraftSubmissionId;
+  const draftSubmissionIdRef = useRef<string | undefined>(undefined);
 
   const markInteractionDirty = useCallback((interactionId: string) => {
     dirtyIdsRef.current.add(interactionId);
@@ -85,54 +156,39 @@ export function useListeningV2Draft({
       .get<ListeningV2DraftEnvelope>(draftStorageKey)
       .then((saved) => {
         if (cancelled) return;
+        const meta = courseDraftMetaRef.current;
         if (saved && saved.version === 1) {
-          const cb = callbacksRef.current;
-          if (saved.answers && typeof saved.answers === 'object') {
-            cb.onHydrateAnswers(saved.answers, dirtyIdsRef.current);
+          const { allowHydrate, shouldClearStaleDraft } = evaluateCourseDraftHydration(saved, meta);
+          if (shouldClearStaleDraft) void storage.remove(draftStorageKey);
+          if (allowHydrate) {
+            if (meta) {
+              const existingSubId =
+                typeof saved.draftSubmissionId === 'string' && saved.draftSubmissionId.trim()
+                  ? saved.draftSubmissionId
+                  : crypto.randomUUID();
+              draftSubmissionIdRef.current = existingSubId;
+              onHydrateSubIdRef.current?.(existingSubId);
+            }
+            applyHydratedDraft(saved, callbacksRef.current, dirtyIdsRef.current);
+          } else if (meta) {
+            const freshSubId = crypto.randomUUID();
+            draftSubmissionIdRef.current = freshSubId;
+            onHydrateSubIdRef.current?.(freshSubId);
           }
-          if (Array.isArray(saved.highlights)) {
-            cb.onHydrateHighlights(saved.highlights);
-          }
-          if (Array.isArray(saved.notes)) {
-            cb.onHydrateNotes(saved.notes);
-          }
-          if (Array.isArray(saved.flaggedInteractionIds)) {
-            cb.onHydrateFlagged(saved.flaggedInteractionIds);
-          }
-          if (saved.contrast) {
-            cb.onHydrateContrast(saved.contrast);
-          }
-          if (saved.textSize) {
-            cb.onHydrateTextSize(saved.textSize);
-          }
-          if (saved.activePartNumber) {
-            cb.onHydrateActivePart(saved.activePartNumber);
-          }
-          if (
-            saved.playingPartNumber !== undefined ||
-            saved.audioPositionSeconds !== undefined
-          ) {
-            cb.onHydrateAudioState({
-              playingPartNumber: saved.playingPartNumber,
-              audioPositionSeconds: saved.audioPositionSeconds,
-            });
-          }
-          if (
-            saved.startedAt !== undefined ||
-            saved.deadlineAt !== undefined ||
-            saved.reviewDeadlineAt !== undefined
-          ) {
-            cb.onHydrateTiming({
-              startedAt: saved.startedAt,
-              deadlineAt: saved.deadlineAt,
-              reviewDeadlineAt: saved.reviewDeadlineAt,
-            });
-          }
+        } else if (meta) {
+          const freshSubId = crypto.randomUUID();
+          draftSubmissionIdRef.current = freshSubId;
+          onHydrateSubIdRef.current?.(freshSubId);
         }
         setHydrated(true);
       })
       .catch(() => {
         if (!cancelled) {
+          if (courseDraftMetaRef.current && !draftSubmissionIdRef.current) {
+            const freshSubId = crypto.randomUUID();
+            draftSubmissionIdRef.current = freshSubId;
+            onHydrateSubIdRef.current?.(freshSubId);
+          }
           setHydrated(true);
         }
       });
@@ -145,9 +201,25 @@ export function useListeningV2Draft({
   // Persist changes after hydration completes
   useEffect(() => {
     if (!draftStorageKey || !hydrated || !enabled) return;
+    const meta = courseDraftMetaRef.current;
+    if (meta && !draftSubmissionIdRef.current) {
+      const freshSubId = crypto.randomUUID();
+      draftSubmissionIdRef.current = freshSubId;
+      onHydrateSubIdRef.current?.(freshSubId);
+    }
     const payload: ListeningV2DraftEnvelope = {
       version: 1,
       ...envelope,
+      ...(meta
+        ? {
+            placementId: meta.placementId,
+            moduleId: meta.moduleId,
+            pinnedVersionId: meta.pinnedVersionId,
+            clientVersion: LISTENING_V2_CLIENT_VERSION,
+            draftSubmissionId: draftSubmissionIdRef.current,
+            ...(meta.courseAttemptId ? { courseAttemptId: meta.courseAttemptId } : {}),
+          }
+        : {}),
       updatedAt: Date.now(),
     };
     void storage.set(draftStorageKey, payload);

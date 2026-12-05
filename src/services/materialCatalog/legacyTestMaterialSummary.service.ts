@@ -94,7 +94,9 @@ const classify = (test: LegacyTestRecord): {
     const isListeningV2 = nonEmpty(test.engine) === 'listening-v2';
     return {
       producerId: isListeningV2 ? 'listening-v2' : 'listening',
-      materialKind: 'listening-part',
+      materialKind: isListeningV2 && test.materialKind === 'listening-v2-full-test'
+        ? 'listening-v2-full-test'
+        : 'listening-part',
       skillId: 'listening',
     };
   }

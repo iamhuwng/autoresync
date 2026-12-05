@@ -121,8 +121,8 @@ export function createExternalAudioConnections({ store, source, now, proxy, read
       const { value } = await store.read(ownerId);
       if (!Object.hasOwn(value.connections ?? {}, id)) fail('connection_not_found');
       if (!readAppValue) fail('store_unavailable');
-      const [committed, authoring, tests, thcsVersions, homework, results, thcsResults, draftAssets, thcsDrafts] = await Promise.all([
-        readAppValue('media_assets'), readAppValue('listening_authoring'), readAppValue('tests'),
+      const [committed, authoring, listeningV2, tests, thcsVersions, homework, results, thcsResults, draftAssets, thcsDrafts] = await Promise.all([
+        readAppValue('media_assets'), readAppValue('listening_authoring'), readAppValue('listening_v2'), readAppValue('tests'),
         readAppValue('thcs_published_versions'), readAppValue('homework_test_access'), readAppValue('test_results'),
         readAppValue('thcs_result_audio'),
         store.readDraftAssets(ownerId),
@@ -142,14 +142,34 @@ export function createExternalAudioConnections({ store, source, now, proxy, read
         return linked;
       };
       const listening = record(authoring);
-      const drafts = [...Object.values(record(listening.drafts)), ...Object.values(record(listening.revision_drafts)), ...thcsDrafts]
-        .filter((draft) => ['active', 'editing', 'review'].includes(String(record(draft).state ?? record(draft).status)));
+      const lisv2 = record(listeningV2);
+      const lisv2Meta = record(lisv2.material_metadata);
+      const lisv2ActiveDrafts = Object.entries(record(lisv2.drafts))
+        .filter(([testId]) => record(lisv2Meta[testId]).state !== 'archived')
+        .map(([, draft]) => draft);
+      const drafts = [...Object.values(record(listening.drafts)), ...Object.values(record(listening.revision_drafts)), ...lisv2ActiveDrafts, ...thcsDrafts]
+        .filter((draft) => {
+          const row = record(draft);
+          return row.document !== undefined || ['active', 'editing', 'review'].includes(String(row.state ?? row.status));
+        });
       const draftCount = drafts.filter(usesConnection).length;
       const published = Object.entries(record(tests)).filter(([, test]) => record(test).state !== 'archived' && usesConnection(test));
       const publishedIds = new Set(published.map(([testId]) => testId));
+      const publicIds = new Set(published.filter(([, test]) => record(test).isPublic === true).map(([testId]) => testId));
       const versions = new Set<string>();
       for (const [versionId, version] of Object.entries(record(listening.versions))) {
         if (usesConnection(version)) versions.add(versionId);
+      }
+      for (const [versionId, version] of Object.entries(record(lisv2.versions))) {
+        if (usesConnection(version)) {
+          versions.add(versionId);
+          const testId = String(record(version).testId ?? '');
+          const metaRow = record(lisv2Meta[testId]);
+          if (testId && metaRow.state !== 'archived') {
+            publishedIds.add(testId);
+            if (metaRow.visibility === 'public') publicIds.add(testId);
+          }
+        }
       }
       const affectedThcsTests = new Set<string>();
       for (const [testId, test] of Object.entries(record(thcsVersions))) {
@@ -185,8 +205,8 @@ export function createExternalAudioConnections({ store, source, now, proxy, read
           if (usesConnection(row) || versions.has(String(row.versionId ?? row.materialVersionId))) resultIds.add(resultId);
         }
       }
-      return { connectionId: id, linkedFileCount: files.size, draftCount, publishedCount: published.length,
-        publicTestCount: published.filter(([, test]) => record(test).isPublic === true).length, homeworkCount: homeworkIds.size,
+      return { connectionId: id, linkedFileCount: files.size, draftCount, publishedCount: publishedIds.size,
+        publicTestCount: publicIds.size, homeworkCount: homeworkIds.size,
         resultCount: resultIds.size, cleanupEligible: files.size === 0 };
     },
     async validate(ownerId: string, input: CredentialsInput) {

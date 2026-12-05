@@ -100,6 +100,7 @@ const summarizeMaterialsForDiagnostics = (materials: any[]) => ({
 const teacherTestMaterialKinds = new Set([
   'full-test',
   'listening-part',
+  'listening-v2-full-test',
   'writing-prompt',
   'thcs-thpt-test',
 ]);
@@ -417,6 +418,11 @@ export function useTeacherTests(options: UseTeacherTestsOptions = {}) {
       ...(current.engine === 'listening-v2' ? { visibility: nextVisibility } : {}),
       updatedAt,
     };
+    const listeningV2LatestVersionId =
+      current.engine === 'listening-v2' && typeof current.listeningV2VersionId === 'string'
+        ? current.listeningV2VersionId
+        : null;
+    const stampEverPublic = Boolean(listeningV2LatestVersionId && (nextIsPublic || currentIsPublic));
     await dbUpdate(ref(database), {
       [`tests/${id}/isPublic`]: nextIsPublic,
       [`tests/${id}/updatedAt`]: updatedAt,
@@ -424,6 +430,9 @@ export function useTeacherTests(options: UseTeacherTestsOptions = {}) {
         ? {
             [`tests/${id}/visibility`]: nextVisibility,
             [`listening_v2/material_metadata/${id}/visibility`]: nextVisibility,
+            ...(stampEverPublic && listeningV2LatestVersionId
+              ? { [`listening_v2/material_metadata/${id}/everPublicVersionIds/${listeningV2LatestVersionId}`]: true }
+              : {}),
             [`listening_v2/material_metadata/${id}/updatedAt`]: updatedAt,
           }
         : {}),

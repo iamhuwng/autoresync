@@ -2,15 +2,21 @@ import React, { useState } from 'react';
 import type {
   ListeningV2Part,
   ListeningV2PartAudio,
+  ListeningV2PartNumber,
   ListeningV2TranscriptSegment,
 } from '../../../types/listeningV2.types';
 import { nextStudioId } from './listeningV2StudioFactories';
 
 export interface ListeningV2AudioScriptDeskProps {
   readonly part: ListeningV2Part;
+  readonly scopeMode?: 'full-test' | 'part';
+  readonly ieltsPartType?: ListeningV2PartNumber;
+  readonly onChangeIeltsPartType?: (partType: ListeningV2PartNumber) => void;
+  readonly audioSyncing?: boolean;
   readonly collapsed: boolean;
   readonly onToggleCollapse: () => void;
   readonly onUpdatePart: (updater: (part: ListeningV2Part) => ListeningV2Part) => void;
+  readonly onOpenTranscriptImport?: () => void;
   readonly renderExternalAudioChooser?: (props: {
     partId: string;
     partNumber: ListeningV2Part['partNumber'];
@@ -21,9 +27,14 @@ export interface ListeningV2AudioScriptDeskProps {
 
 export const ListeningV2AudioScriptDesk: React.FC<ListeningV2AudioScriptDeskProps> = ({
   part,
+  scopeMode = 'full-test',
+  ieltsPartType,
+  onChangeIeltsPartType,
+  audioSyncing = false,
   collapsed,
   onToggleCollapse,
   onUpdatePart,
+  onOpenTranscriptImport,
   renderExternalAudioChooser,
 }) => {
   const [scriptOpen, setScriptOpen] = useState(false);
@@ -85,11 +96,14 @@ export const ListeningV2AudioScriptDesk: React.FC<ListeningV2AudioScriptDeskProp
       </div>
 
       <div className="lisv2-studio-field">
-        <label htmlFor={`lisv2-part-title-${part.partNumber}`}>Part Title</label>
+        <label htmlFor={`lisv2-part-title-${part.partNumber}`}>
+          {scopeMode === 'part' ? 'Part Subtitle (optional)' : 'Part Title'}
+        </label>
         <input
           id={`lisv2-part-title-${part.partNumber}`}
           type="text"
           className="lisv2-studio-input"
+          placeholder={scopeMode === 'part' ? 'e.g. Library Tour' : undefined}
           value={part.title}
           onChange={(e) => {
             const val = e.target.value;
@@ -98,30 +112,58 @@ export const ListeningV2AudioScriptDesk: React.FC<ListeningV2AudioScriptDeskProp
         />
       </div>
 
+      {scopeMode === 'part' && onChangeIeltsPartType && (
+        <div className="lisv2-studio-field">
+          <label htmlFor="lisv2-ielts-part-type">IELTS Part Type</label>
+          <select
+            id="lisv2-ielts-part-type"
+            aria-label="IELTS Part Type"
+            className="lisv2-studio-select"
+            value={ieltsPartType ?? 1}
+            onChange={(e) => onChangeIeltsPartType(Number(e.target.value) as ListeningV2PartNumber)}
+          >
+            <option value={1}>Part 1 (Everyday conversation)</option>
+            <option value={2}>Part 2 (Everyday monologue)</option>
+            <option value={3}>Part 3 (Academic discussion)</option>
+            <option value={4}>Part 4 (Academic lecture)</option>
+          </select>
+        </div>
+      )}
+
       <div className="lisv2-studio-desk-section">
         <strong style={{ fontSize: '0.8125rem' }}>Part Recording</strong>
-        <div className="lisv2-studio-field">
-          <label htmlFor={`lisv2-part-audio-url-${part.partNumber}`}>Direct Audio URL</label>
-          <input
-            id={`lisv2-part-audio-url-${part.partNumber}`}
-            type="url"
-            className="lisv2-studio-input"
-            placeholder="https://..."
-            value={audioUrl}
-            onChange={(e) => updateAudio({ audioUrl: e.target.value })}
-          />
-        </div>
+        {audioSyncing && (
+          <div
+            role="status"
+            data-testid="lisv2-audio-syncing-lock"
+            style={{
+              fontSize: '0.8125rem',
+              color: '#0f766e',
+              background: '#f0fdfa',
+              border: '1px solid #99f6e4',
+              borderRadius: '6px',
+              padding: '0.4rem 0.6rem',
+            }}
+          >
+            Syncing audio…
+          </div>
+        )}
+        {renderExternalAudioChooser && (
+          <div
+            aria-disabled={audioSyncing}
+            style={audioSyncing ? { opacity: 0.6, pointerEvents: 'none' } : undefined}
+          >
+            {renderExternalAudioChooser({
+              partId: part.partId,
+              partNumber: part.partNumber,
+              value: part.audio,
+              onChange: (nextAudio) =>
+                onUpdatePart((current) => ({ ...current, audio: nextAudio })),
+            })}
+          </div>
+        )}
 
-        {renderExternalAudioChooser &&
-          renderExternalAudioChooser({
-            partId: part.partId,
-            partNumber: part.partNumber,
-            value: part.audio,
-            onChange: (nextAudio) =>
-              onUpdatePart((current) => ({ ...current, audio: nextAudio })),
-          })}
-
-        {audioUrl && (
+        {audioUrl && !part.audio?.externalAudio && !audioSyncing && (
           <audio
             controls
             preload="metadata"
@@ -180,14 +222,26 @@ export const ListeningV2AudioScriptDesk: React.FC<ListeningV2AudioScriptDeskProp
           <strong style={{ fontSize: '0.8125rem' }}>
             Transcript Script ({transcript.length})
           </strong>
-          <button
-            type="button"
-            className="lisv2-studio-btn"
-            aria-expanded={scriptOpen}
-            onClick={() => setScriptOpen((prev) => !prev)}
-          >
-            {scriptOpen ? 'Hide' : 'Edit'}
-          </button>
+          <div className="lisv2-studio-row" style={{ gap: '0.35rem' }}>
+            {onOpenTranscriptImport && (
+              <button
+                type="button"
+                className="lisv2-studio-btn"
+                data-testid="lisv2-open-transcript-import-btn"
+                onClick={onOpenTranscriptImport}
+              >
+                Import JSON
+              </button>
+            )}
+            <button
+              type="button"
+              className="lisv2-studio-btn"
+              aria-expanded={scriptOpen}
+              onClick={() => setScriptOpen((prev) => !prev)}
+            >
+              {scriptOpen ? 'Hide' : 'Edit'}
+            </button>
+          </div>
         </div>
 
         {scriptOpen && (

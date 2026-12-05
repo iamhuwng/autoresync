@@ -143,7 +143,11 @@ const ipClass = (request) => {
 };
 
 export const enforceRateLimit = async ({ env, uid, request, group = 'upload-worker' }) => {
-  const limiter = env.UPLOAD_RATE_LIMITER;
+  const dedicatedListeningImportLimiter =
+    group === 'listening_v2_import' && env.LISTENING_V2_IMPORT_RATE_LIMITER
+      ? env.LISTENING_V2_IMPORT_RATE_LIMITER
+      : null;
+  const limiter = dedicatedListeningImportLimiter ?? env.UPLOAD_RATE_LIMITER;
   if (!limiter || typeof limiter.limit !== 'function') {
     fail('rate_limit_unavailable', 500);
   }

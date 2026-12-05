@@ -8,6 +8,9 @@ import {
 
 export type ListeningV2Difficulty = 'Beginner' | 'Intermediate' | 'Advanced';
 export type ListeningV2PartNumber = 1 | 2 | 3 | 4;
+export type ListeningV2PublishedMaterialKind = 'listening-v2-full-test' | 'listening-v2-part';
+export type ListeningV2MaterialKind = 'listening-v2-draft' | ListeningV2PublishedMaterialKind;
+export type ListeningV2TitleSource = 'derived' | 'custom';
 
 /** Reuses the exact Image-Mode R2/B2 per-part audio model. */
 export interface ListeningV2PartAudio {
@@ -28,6 +31,12 @@ export interface ListeningV2TranscriptSegment {
   readonly text: string;
 }
 
+export interface ListeningV2PartLibraryPin {
+  readonly partMaterialId: string;
+  readonly versionId: string;
+  readonly versionNumber: number;
+}
+
 export interface ListeningV2Part {
   readonly partId: string;
   readonly partNumber: ListeningV2PartNumber;
@@ -35,6 +44,7 @@ export interface ListeningV2Part {
   readonly audio?: ListeningV2PartAudio;
   readonly transcript?: readonly ListeningV2TranscriptSegment[];
   readonly taskGroupIds: readonly string[];
+  readonly libraryPin?: ListeningV2PartLibraryPin;
 }
 
 export interface ListeningV2OptionItem {
@@ -258,6 +268,8 @@ export interface ListeningV2Document {
   readonly difficulty: ListeningV2Difficulty;
   readonly tags: readonly string[];
   readonly targetBand?: string;
+  /** IELTS Part type (1–4) for standalone Listening Part documents. */
+  readonly ieltsPartType?: ListeningV2PartNumber;
   /** Default 32 minutes (30 min audio + 2 min Inspera answer check). */
   readonly durationMinutes: number;
   readonly parts: readonly [
@@ -289,7 +301,7 @@ export function isTextEntryTaskGroup(group: ListeningV2TaskGroup): boolean {
 }
 
 export function createEmptyListeningV2Document(
-  overrides: Partial<Pick<ListeningV2Document, 'documentId' | 'title' | 'description' | 'difficulty' | 'tags' | 'targetBand' | 'durationMinutes'>> = {},
+  overrides: Partial<Pick<ListeningV2Document, 'documentId' | 'title' | 'description' | 'difficulty' | 'tags' | 'targetBand' | 'ieltsPartType' | 'durationMinutes'>> = {},
 ): ListeningV2Document {
   const parts: [ListeningV2Part, ListeningV2Part, ListeningV2Part, ListeningV2Part] = [
     { partId: 'part-1', partNumber: 1, title: 'Part 1', taskGroupIds: [] },
@@ -307,6 +319,7 @@ export function createEmptyListeningV2Document(
     difficulty: overrides.difficulty ?? 'Intermediate',
     tags: overrides.tags ?? [],
     ...(overrides.targetBand !== undefined ? { targetBand: overrides.targetBand } : {}),
+    ...(overrides.ieltsPartType !== undefined ? { ieltsPartType: overrides.ieltsPartType } : {}),
     durationMinutes: overrides.durationMinutes ?? 32,
     parts,
     taskGroups: {},

@@ -148,10 +148,12 @@ function buildBadges(item) {
     badges.push({
       key: 'type',
       label: skill ? `${type} - ${skill}` : type,
-      tone: isReadingV2Material(item) ? 'rose' : 'purple',
+      tone: isReadingV2Material(item) ? 'rose' : isListeningV2Item(item) ? 'mint' : 'purple',
     });
     if (isReadingV2Material(item)) {
       badges.push({ key: 'engine', label: 'Reading V2', tone: 'rose' });
+    } else if (isListeningV2Item(item)) {
+      badges.push({ key: 'engine', label: 'Listening V2', tone: 'mint' });
     }
   }
 
@@ -181,6 +183,9 @@ function getStatusKind(item) {
   }
   if (isReadingV2Material(item)) {
     return 'reading-v2';
+  }
+  if (isListeningV2Item(item)) {
+    return 'listening-v2';
   }
   if (item?.testType === 'THCS-THPT') {
     return 'thcs';
@@ -269,7 +274,7 @@ function buildPublicActions(item, handlers) {
       label: 'View',
       variant: 'secondary',
       iconKind: 'view',
-      onSelect: () => handlers?.onEdit?.(item),
+      onSelect: () => (listeningV2 && handlers?.onPreview ? handlers.onPreview(item) : handlers?.onEdit?.(item)),
       onError: handlers?.onActionError,
     }),
     ...((item?.isComplete === false || listeningV2) ? [] : [

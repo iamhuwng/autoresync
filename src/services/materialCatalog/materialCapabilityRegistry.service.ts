@@ -66,6 +66,12 @@ const MATERIAL_CAPABILITY_REGISTRY = {
     assignable: true,
     gradable: true,
   },
+  'listening-v2-full-test': {
+    ...unsupported('listening-v2-full-test'), playable: true, assignable: true, embeddableInBook: true, gradable: true,
+  },
+  'listening-v2-part': {
+    ...unsupported('listening-v2-part'), playable: true, assignable: true, embeddableInBook: true, gradable: true,
+  },
   'writing-prompt': {
     ...unsupported('writing-prompt'),
     playable: true,

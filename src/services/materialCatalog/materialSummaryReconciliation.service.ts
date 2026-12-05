@@ -1,6 +1,8 @@
 import type { MaterialBookMetadata } from '../../types/materialCatalog.types';
 import type { ReadingV2MaterialMetadata } from '../reading-v2/readingV2MaterialMetadata.service';
 import type { ReadingV2DerivedProjection } from '../reading-v2/readingV2Projection.service';
+import type { ListeningV2MaterialMetadata } from '../listening-v2/listeningV2Repository.service';
+import { createListeningV2PartSummary } from './listeningV2PartSummary.service';
 import {
   createMaterialBookSummary,
   createReadingV2MaterialSummary,
@@ -19,6 +21,8 @@ export interface MaterialSummaryReconciliationInput {
   readonly legacyTests?: Readonly<Record<string, LegacyTestRecord>>;
   readonly readingV2Metadata?: Readonly<Record<string, ReadingV2MaterialMetadata>>;
   readonly readingV2StudentSafeProjections?: Readonly<Record<string, unknown>>;
+  readonly listeningV2Metadata?: Readonly<Record<string, ListeningV2MaterialMetadata>>;
+  readonly listeningV2StudentSafeProjections?: Readonly<Record<string, unknown>>;
   readonly books?: Readonly<Record<string, MaterialBookMetadata>>;
   readonly currentIndex: unknown;
 }
@@ -183,10 +187,16 @@ export const buildExpectedMaterialSummaries = (
     if (test.deliveryEngine === 'reading-v2') {
       return;
     }
+    if (test.engine === 'listening-v2' && input.listeningV2Metadata?.[materialId]?.state === 'archived') {
+      return;
+    }
     try {
       addSummary(
         summaries,
-        createLegacyTestMaterialSummary(materialId, test),
+        createLegacyTestMaterialSummary(materialId, {
+          ...test,
+          ...(test.engine === 'listening-v2' ? { metadata: { tags: test.tags } } : {}),
+        }),
         `tests/${materialId}`,
       );
     } catch (error) {
@@ -215,6 +225,20 @@ export const buildExpectedMaterialSummaries = (
         `Cannot summarize reading_v2/material_metadata/${materialId}: ${
           error instanceof Error ? error.message : String(error)
         }`,
+      );
+    }
+  });
+
+  Object.entries(input.listeningV2Metadata ?? {}).forEach(([materialId, metadata]) => {
+    if (metadata.materialKind !== 'listening-v2-part' || metadata.state !== 'published') return;
+    try {
+      const projection = metadata.latestVersionId
+        ? input.listeningV2StudentSafeProjections?.[metadata.latestVersionId]
+        : undefined;
+      addSummary(summaries, createListeningV2PartSummary(metadata, projection), `listening_v2/material_metadata/${materialId}`);
+    } catch (error) {
+      throw new MaterialSummaryReconciliationError(
+        `Cannot summarize listening_v2/material_metadata/${materialId}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   });
@@ -378,4 +402,29 @@ export const buildMaterialSummaryParityReport = (
       expectedIds.length === currentIds.length &&
       expectedIds.every((id, index) => id === currentIds[index]),
   };
+};
+
+/**
+ * Idempotent M4 pre-cutover backfill pass for Listening V2 metadata:
+ * 1. Normalizes pre-M4 published/archived Masters lacking `materialKind` → `'listening-v2-full-test'`.
+ * 2. Stamps `everPublicVersionIds/{latestVersionId}: true` on every currently `visibility === 'public'` record.
+ */
+export const buildListeningV2PreCutoverBackfillUpdates = (
+  listeningV2Metadata: Readonly<Record<string, ListeningV2MaterialMetadata>> | undefined,
+): Record<string, unknown> => {
+  const updates: Record<string, unknown> = {};
+  Object.entries(listeningV2Metadata ?? {}).forEach(([materialId, metadata]) => {
+    if (!metadata || typeof metadata !== 'object') return;
+    if (metadata.state !== 'draft' && !metadata.materialKind) {
+      updates[`listening_v2/material_metadata/${materialId}/materialKind`] = 'listening-v2-full-test';
+    }
+    if (
+      metadata.visibility === 'public' &&
+      metadata.latestVersionId &&
+      metadata.everPublicVersionIds?.[metadata.latestVersionId] !== true
+    ) {
+      updates[`listening_v2/material_metadata/${materialId}/everPublicVersionIds/${metadata.latestVersionId}`] = true;
+    }
+  });
+  return updates;
 };

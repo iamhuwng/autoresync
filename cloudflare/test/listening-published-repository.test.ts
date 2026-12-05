@@ -347,6 +347,32 @@ describe('Listening published material discovery', () => {
     expect(unconfigured.read('media_assets')).toBeNull();
   });
 
+  it('keeps legacy R2 bytes when a LisV2 version also retains the recording', async () => {
+    const db = makeDatabase();
+    expect((await db.repository.publishDraftTransaction(db.publish)).kind).toBe('published');
+    const original = db.read('media_assets/asset-1');
+    original.references.versions['lisv2-test_revision_1'] = true;
+    const draft = db.read('listening_authoring/drafts/draft-1');
+    const assetId = 'replacement-1';
+    const replacementKey = durableKey.replace('asset-1', assetId);
+    db.state.media_assets[assetId] = {
+      ...structuredClone(original), assetId, canonicalAssetId: assetId, durableKey: replacementKey,
+      tempKey: tempKey.replace('asset-1', assetId), publicUrl: `${publicUrl}/${replacementKey}`, references: {},
+    };
+    db.objects.set(replacementKey, { bytes: audioBytes.slice(), contentType: 'audio/mpeg' });
+    draft.document.audioSections = [{
+      ...draft.document.audioSections[0], assetId,
+      audioUrl: `${publicUrl}/${replacementKey}`, streamUrl: `${publicUrl}/${replacementKey}`,
+    }];
+    draft.assetIds = { [assetId]: true };
+    await expect(db.createRepository().publishDraftTransaction({
+      ...db.publish, expectedConflictToken: draft.conflictToken, versionId: 'version-2',
+      operationId: 'publish-2', idempotencyKeyHash: 'publish-key-2', requestHash: 'publish-request-2',
+    })).resolves.toMatchObject({ kind: 'published' });
+    expect(db.objects.get(durableKey)?.bytes).toEqual(audioBytes);
+    expect(db.read('media_assets/asset-1').references.versions['lisv2-test_revision_1']).toBe(true);
+  });
+
   it('repairs registry finalization on publish replay before exposing a launchable test', async () => {
     const db = makeDatabase();
     db.failCommit();

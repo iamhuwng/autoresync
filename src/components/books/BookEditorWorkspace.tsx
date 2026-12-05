@@ -4,6 +4,7 @@ import { FEATURE_IDS } from '../../config/featureRegistry';
 import { useAuth } from '../../hooks/useAuth';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { database } from '../../services/firebase';
+import { createListeningV2BookHomeworkIntent, isListeningV2BookMaterial, loadListeningV2BookCandidates } from './listeningV2BookMaterials';
 import r2StorageService from '../../services/r2Storage';
 import { DEFAULT_MATERIAL_TEST_TYPES } from '../../services/materialCatalog/testTypeConfig.service';
 import {
@@ -36,7 +37,6 @@ import {
   type MaterialBookPublicProjection,
   type MaterialBookVisibility,
 } from '../../types/materialCatalog.types';
-import type { ReadingPassageHomeworkCandidate } from '../../services/reading-v2/readingV2PassageHomework.service';
 import { writeReadingV2AuditEvent } from '../../services/reading-v2/readingV2AuditTrail.service';
 import {
   HomeworkAssignmentFlow,
@@ -83,18 +83,6 @@ interface MetadataFormState {
 }
 
 export type BookEditorTab = 'overview' | 'content' | 'settings';
-
-type AssignmentRequest =
-  | {
-      readonly kind: 'reading-passage';
-      readonly ref: MaterialBookMaterialRef;
-      readonly candidate: ReadingPassageHomeworkCandidate;
-    }
-  | {
-      readonly kind: 'material';
-      readonly ref: MaterialBookMaterialRef;
-      readonly filter: 'test' | 'thcs-test';
-    };
 
 type MaterialIndexRow = {
   readonly materialId: string;
@@ -398,7 +386,7 @@ const brokenRefLabel = (availability: string): string => {
 };
 
 const isBrokenBookRef = (ref: MaterialBookMaterialRef): boolean =>
-  ref.materialKind === 'reading-passage' &&
+  (ref.materialKind === 'reading-passage' || isListeningV2BookMaterial(ref.materialKind)) &&
   (ref.availability !== 'available' || !ref.snapshotVersionId);
 
 const sortedBookChildren = (
@@ -474,7 +462,7 @@ const BookEditorWorkspace = forwardRef<BookEditorWorkspaceHandle, BookEditorWork
     status: 'idle',
     message: null,
   });
-  const [assignmentRequest, setAssignmentRequest] = useState<AssignmentRequest | null>(null);
+  const [homeworkIntent, setHomeworkIntent] = useState<HomeworkAssignmentIntent | null>(null);
   const [loadVersion, setLoadVersion] = useState(0);
   const [internalActiveTab, setInternalActiveTab] = useState<BookEditorTab>('content');
   const effectiveActiveTab = activeTab ?? internalActiveTab;
@@ -652,28 +640,28 @@ const BookEditorWorkspace = forwardRef<BookEditorWorkspaceHandle, BookEditorWork
 
     let cancelled = false;
 
-    Promise.all([
-      get(ref(database, `material_catalog/material_indexes/by_owner/${user.uid}`)),
-      get(ref(database, 'material_catalog/material_indexes/by_visibility/public')),
+    const read = async (path: string) => (await get(ref(database, path))).val();
+    const legacyPaths = [
+      `material_catalog/material_indexes/by_owner/${user.uid}`,
+      'material_catalog/material_indexes/by_visibility/public',
+    ];
+
+    void Promise.allSettled([
+      ...legacyPaths.map(async (path) => rowsFromIndexValue(await read(path)).map(rowToSummary)),
+      loadListeningV2BookCandidates(database, user.uid),
     ])
-      .then(([ownerSnapshot, publicSnapshot]) => {
+      .then((results) => {
         if (cancelled) {
           return;
         }
 
         const byKey = new Map<string, BookMaterialSummary>();
-        [...rowsFromIndexValue(ownerSnapshot.val()), ...rowsFromIndexValue(publicSnapshot.val())]
-          .map(rowToSummary)
+        results.flatMap((result) => result.status === 'fulfilled' ? result.value : [])
           .forEach((summary) => {
             byKey.set(`${summary.materialKind}:${summary.materialId}`, summary);
           });
 
         setLoadedCandidates(filterPublishedMaterialSummaries([...byKey.values()]));
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setLoadedCandidates([]);
-        }
       });
 
     return () => {
@@ -1028,10 +1016,10 @@ const BookEditorWorkspace = forwardRef<BookEditorWorkspaceHandle, BookEditorWork
 
   const handleAssignMaterialRef = (materialRef: MaterialBookMaterialRef) => {
     if (materialRef.materialKind === 'reading-passage') {
-      setAssignmentRequest({
-        kind: 'reading-passage',
-        ref: materialRef,
-        candidate: {
+      setHomeworkIntent({
+        kind: 'material',
+        materialFilter: 'reading-passage',
+        readingPassage: {
           materialId: materialRef.materialId,
           title: materialRef.titleSnapshot,
           questionCount: 0,
@@ -1042,31 +1030,27 @@ const BookEditorWorkspace = forwardRef<BookEditorWorkspaceHandle, BookEditorWork
           archived: materialRef.availability === 'archived',
         },
       });
-      trackAction('assignBookMaterialRef', {
-        bookId: book?.bookId,
-        materialId: materialRef.materialId,
-        materialKind: materialRef.materialKind,
-      });
       trackAction('teacher_materials_reading_passage_assigned', {
         bookId: book?.bookId,
         materialId: materialRef.materialId,
         source: 'book_editor_material_ref',
       });
+    } else if (isListeningV2BookMaterial(materialRef.materialKind) && materialRef.snapshotVersionId) {
+      setHomeworkIntent(createListeningV2BookHomeworkIntent(materialRef));
+    } else if (materialRef.materialKind === 'full-test' || materialRef.materialKind === 'thcs-thpt-test') {
+      setHomeworkIntent({
+        kind: 'material',
+        materialId: materialRef.materialId,
+        materialFilter: materialRef.materialKind === 'thcs-thpt-test' ? 'thcs-test' : 'test',
+      });
+    } else {
       return;
     }
-
-    if (materialRef.materialKind === 'full-test' || materialRef.materialKind === 'thcs-thpt-test') {
-      setAssignmentRequest({
-        kind: 'material',
-        ref: materialRef,
-        filter: materialRef.materialKind === 'thcs-thpt-test' ? 'thcs-test' : 'test',
-      });
-      trackAction('assignBookMaterialRef', {
-        bookId: book?.bookId,
-        materialId: materialRef.materialId,
-        materialKind: materialRef.materialKind,
-      });
-    }
+    trackAction('assignBookMaterialRef', {
+      bookId: book?.bookId,
+      materialId: materialRef.materialId,
+      materialKind: materialRef.materialKind,
+    });
   };
 
   const handleAttachMaterialToSelectedNode = (material: BookMaterialSummary) => {
@@ -1339,23 +1323,10 @@ const BookEditorWorkspace = forwardRef<BookEditorWorkspaceHandle, BookEditorWork
     return `${selectedNodePath(node)} - Depth ${getBookNodeDepth(nodes, node.nodeId)} - Order ${node.order}`;
   };
 
-  const homeworkIntent = useMemo<HomeworkAssignmentIntent | null>(
-    () =>
-      assignmentRequest
-        ? {
-            kind: 'material',
-            materialId: assignmentRequest.kind === 'material' ? assignmentRequest.ref.materialId : undefined,
-            materialFilter: assignmentRequest.kind === 'material' ? assignmentRequest.filter : 'reading-passage',
-            readingPassage: assignmentRequest.kind === 'reading-passage' ? assignmentRequest.candidate : undefined,
-          }
-        : null,
-    [assignmentRequest],
-  );
-
   const homeworkModal = (
     <HomeworkAssignmentFlow
       intent={homeworkIntent}
-      onFinish={() => setAssignmentRequest(null)}
+      onFinish={() => setHomeworkIntent(null)}
     />
   );
 
@@ -1522,11 +1493,22 @@ const BookEditorWorkspace = forwardRef<BookEditorWorkspaceHandle, BookEditorWork
         ) : (
           <ul className="book-editor-page__repair-list">
             {brokenRefPlacements.map((placement) => {
-              const selection = repairSelections[placement.ref.refId] ?? repairCandidates[0]?.materialId ?? '';
+              const isListeningRef = isListeningV2BookMaterial(placement.ref.materialKind);
+              const itemCandidates = isListeningRef
+                ? filterPublishedMaterialSummaries(pickerMaterials)
+                    .filter((material) => isListeningV2BookMaterial(material.materialKind) && !material.archived)
+                    .sort((left, right) => left.title.localeCompare(right.title))
+                : repairCandidates;
+              const selection = repairSelections[placement.ref.refId] ?? itemCandidates[0]?.materialId ?? '';
               const isOwnedArchived =
                 placement.ref.availability === 'archived' &&
                 Boolean(user?.uid) &&
                 (placement.ref.ownerIdSnapshot ?? placement.ref.addedBy) === user?.uid;
+              const listeningArchivedNote = isListeningRef && placement.ref.availability === 'archived'
+                ? placement.ref.snapshotVersionId
+                  ? 'Archived in library — pinned snapshot retained for playback if its version/audio remain intact; replace to receive future updates.'
+                  : 'Archived without a pinned snapshot — replace required.'
+                : null;
 
               return (
                 <li key={placement.ref.refId} className="book-editor-page__repair-item">
@@ -1535,6 +1517,15 @@ const BookEditorWorkspace = forwardRef<BookEditorWorkspaceHandle, BookEditorWork
                     <span>{placement.node.title}</span>
                     <span>{brokenRefLabel(placement.ref.availability)}</span>
                   </div>
+                  {listeningArchivedNote && (
+                    <p
+                      className="book-editor-page__repair-note"
+                      data-testid={`book-listening-archived-note-${placement.ref.refId}`}
+                      style={{ margin: '0.25rem 0 0.5rem', fontSize: '0.82rem', color: '#92400e' }}
+                    >
+                      {listeningArchivedNote}
+                    </p>
+                  )}
                   <label>
                     <span>{`Replacement for ${placement.ref.titleSnapshot}`}</span>
                     <select
@@ -1545,7 +1536,7 @@ const BookEditorWorkspace = forwardRef<BookEditorWorkspaceHandle, BookEditorWork
                         [placement.ref.refId]: event.target.value,
                       }))}
                     >
-                      {repairCandidates.map((candidate) => (
+                      {itemCandidates.map((candidate) => (
                         <option key={candidate.materialId} value={candidate.materialId}>
                           {candidate.title}
                         </option>
@@ -1611,7 +1602,9 @@ const BookEditorWorkspace = forwardRef<BookEditorWorkspaceHandle, BookEditorWork
             aria-label="Assign selected"
             title="Assign selected"
             onClick={() => handleAssignMaterialRef(selectedPlacement.ref)}
-            disabled={!['available'].includes(selectedPlacement.ref.availability)}
+            disabled={selectedPlacement.ref.availability !== 'available' ||
+              (isListeningV2BookMaterial(selectedPlacement.ref.materialKind) &&
+                !selectedPlacement.ref.snapshotVersionId)}
           >
             {iconButtonContent('Assign selected', 'assign')}
           </button>

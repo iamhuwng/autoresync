@@ -335,7 +335,9 @@ describe('ListeningV2StudioShell', () => {
     fireEvent.click(within(publishDialog).getByRole('button', { name: /Confirm Publish/i }));
 
     await waitFor(() => {
-      expect(onPublishDraft).toHaveBeenCalledWith('public');
+      expect(onPublishDraft).toHaveBeenCalledWith('public', draft.revision, {
+        publishDerivedPartsPublic: false,
+      });
       expect(screen.getByText(/Published v1/i)).toBeInTheDocument();
       expect(toast.success).toHaveBeenCalled();
     });

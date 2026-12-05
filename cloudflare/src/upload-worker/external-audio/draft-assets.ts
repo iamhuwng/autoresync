@@ -30,7 +30,14 @@ export interface DraftAudioTarget {
 }
 
 const targetId = /^[A-Za-z0-9_-]{1,128}$/u;
+const listeningTargetId = /^(?:[A-Za-z0-9_-]|%[0-9A-F]{2})+$/u;
 const localEndpoint = /^http:\/\/localhost:[1-9][0-9]{1,4}$/u;
+
+function isValidTargetId(testType: AudioTestType, value: string): boolean {
+  return testType === 'ielts-listening'
+    ? value.length >= 1 && value.length <= 200 && listeningTargetId.test(value)
+    : targetId.test(value);
+}
 
 export function externalAudioDraftsEnabled(env: DraftAudioEnv, request: Request) {
   if (env.EXTERNAL_AUDIO_ROUTES_ENABLED !== 'enabled' || env.EXTERNAL_AUDIO_DRAFTS_ENABLED !== 'enabled') return false;
@@ -94,8 +101,8 @@ function resolveFirestoreTarget(env: DraftAudioEnv): { origin: string; projectId
 
 export function parseDraftAudioTarget(body: Record<string, unknown>): DraftAudioTarget {
   const { testType, draftId, sectionId } = body;
-  if (!supportsTestAudio(testType, 'section') || typeof draftId !== 'string' || !targetId.test(draftId)
-    || typeof sectionId !== 'string' || !targetId.test(sectionId)) fail('invalid_request');
+  if (!supportsTestAudio(testType, 'section') || typeof draftId !== 'string' || !isValidTargetId(testType as AudioTestType, draftId)
+    || typeof sectionId !== 'string' || !isValidTargetId(testType as AudioTestType, sectionId)) fail('invalid_request');
   return { testType: testType as AudioTestType, draftId, sectionId };
 }
 
@@ -111,11 +118,14 @@ export async function assertDraftAudioTarget(
     const draft = record(await readAppValue(`${LISTENING_AUTHORING_PATHS.drafts}/${target.draftId}`)
       ?? await readAppValue(`${LISTENING_AUTHORING_PATHS.revisionDrafts}/${target.draftId}`));
     const sections = record(draft.document).audioSections;
-    if (draft.ownerId !== uid || draft.state !== 'active' || !Array.isArray(sections)
-      || sections.filter((section) => String(record(section).number) === target.sectionId).length !== 1) {
-      fail('draft_audio_not_found');
-    }
-    return;
+    if (draft.ownerId === uid && draft.state === 'active' && Array.isArray(sections)
+      && sections.filter((section) => String(record(section).number) === target.sectionId).length === 1) return;
+    const v2 = record(await readAppValue(`listening_v2/drafts/${target.draftId}`));
+    const document = record(v2.document);
+    const parts = document.parts;
+    if (v2.ownerId === uid && v2.testId === target.draftId && document.engine === 'listening-v2' &&
+      Array.isArray(parts) && parts.filter((part) => record(part).partId === target.sectionId).length === 1) return;
+    fail('draft_audio_not_found');
   }
   if (target.testType !== 'thcs-thpt') fail('invalid_request');
 
@@ -228,11 +238,78 @@ export async function readAudioHomeworkVersions(
   return versions;
 }
 
-export async function readDraftAudioAsset(store: Store, ownerId: string, target: DraftAudioTarget, assetId: string): Promise<Asset> {
+async function readForeignPublicPartB2Asset(
+  store: Store,
+  target: DraftAudioTarget,
+  assetId: string,
+  media: Record<string, unknown>,
+  readAppValue: (path: string) => Promise<unknown>,
+): Promise<Asset | null> {
+  if (typeof media.ownerId !== 'string' || typeof media.sourceDraftId !== 'string' || typeof media.sectionId !== 'string') {
+    return null;
+  }
+  const draft = record(await readAppValue(`listening_v2/drafts/${target.draftId}`));
+  const parts = record(draft.document).parts;
+  const slotPart = Array.isArray(parts) ? parts.map(record).find((p) => p.partId === target.sectionId) : undefined;
+  const pin = record(slotPart?.libraryPin);
+  if (typeof pin.partMaterialId !== 'string' || typeof pin.versionId !== 'string') return null;
+  const [pinMetaRaw, pinVersionRaw] = await Promise.all([
+    readAppValue(`listening_v2/material_metadata/${pin.partMaterialId}`),
+    readAppValue(`listening_v2/versions/${pin.versionId}`),
+  ]);
+  const pinMeta = record(pinMetaRaw);
+  const pinVersion = record(pinVersionRaw);
+  const refs = record(record(media.references).versions);
+  const publicLatestAllowed = pinMeta.materialKind === 'listening-v2-part' && pinMeta.visibility === 'public' &&
+    pinMeta.state === 'published' && pinMeta.latestVersionId === pin.versionId &&
+    pinVersion.materialKind === 'listening-v2-part' && pinVersion.testId === pin.partMaterialId &&
+    pinVersion.ownerId === media.ownerId && refs[pin.versionId] === true;
+  let carriedForwardAllowed = false;
+  if (!publicLatestAllowed && typeof draft.publishedVersionId === 'string' && draft.publishedVersionId) {
+    const publishedVersion = record(await readAppValue(`listening_v2/versions/${draft.publishedVersionId}`));
+    carriedForwardAllowed = publishedVersion.testId === target.draftId &&
+      record(publishedVersion.assetIds)[assetId] === true &&
+      refs[draft.publishedVersionId] === true;
+  }
+  if (!publicLatestAllowed && !carriedForwardAllowed) {
+    return null;
+  }
+  const foreignStored = record(await store.readDraftAsset(media.ownerId, assetId));
+  const foreignAsset = record(foreignStored.asset);
+  if (foreignStored.testType !== 'ielts-listening' || foreignStored.draftId !== media.sourceDraftId ||
+      foreignStored.sectionId !== media.sectionId || foreignAsset.ownerId !== media.ownerId ||
+      foreignAsset.assetId !== assetId || foreignAsset.storageProvider !== 'b2') {
+    return null;
+  }
+  return foreignAsset as unknown as Asset;
+}
+
+export async function readDraftAudioAsset(
+  store: Store,
+  ownerId: string,
+  target: DraftAudioTarget,
+  assetId: string,
+  readAppValue?: (path: string) => Promise<unknown>,
+): Promise<Asset> {
   if (!DRAFT_AUDIO_ASSET_ID.test(assetId)) fail('invalid_request');
   const stored = record(await store.readDraftAsset(ownerId, assetId));
   const asset = record(stored.asset);
-  if (stored.testType !== target.testType || stored.draftId !== target.draftId || stored.sectionId !== target.sectionId
-    || asset.ownerId !== ownerId || asset.assetId !== assetId || asset.storageProvider !== 'b2') fail('draft_audio_not_found');
-  return asset as unknown as Asset;
+  const ownedValid = stored.testType === target.testType && asset.ownerId === ownerId &&
+    asset.assetId === assetId && asset.storageProvider === 'b2';
+  if (ownedValid && stored.draftId === target.draftId && stored.sectionId === target.sectionId) {
+    return asset as unknown as Asset;
+  }
+  if (target.testType === 'ielts-listening' && readAppValue) {
+    const media = record(await readAppValue(`media_assets/${assetId}`));
+    if (media.assetId === assetId && media.storageProvider === 'b2' && media.state === 'committed') {
+      if (ownedValid && media.ownerId === ownerId && media.sourceDraftId === stored.draftId && media.sectionId === stored.sectionId) {
+        return asset as unknown as Asset;
+      }
+      if (media.ownerId !== ownerId) {
+        const foreign = await readForeignPublicPartB2Asset(store, target, assetId, media, readAppValue);
+        if (foreign) return foreign;
+      }
+    }
+  }
+  fail('draft_audio_not_found');
 }
