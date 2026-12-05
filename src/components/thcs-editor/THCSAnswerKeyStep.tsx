@@ -1,9 +1,8 @@
 /**
- * THCSAnswerKeyStep — Soft Iris Answer Key workspace (Opus 5.5 UX upgrades).
- * - Unified completeness stats + live A/B/C/D key-spread balance indicator.
- * - Inline Type-the-key strip (ACBDA... or 1A 2C 3B) alongside Bulk Input dialog.
- * - Separate type tabs + Missing only toggle with safe focus handoff.
- * - Full readOnly support.
+ * THCSAnswerKeyStep — Compact Soft Iris Answer Key workspace matching the preferred modal mockup.
+ * - Single clean top bar with completion summary, Missing-only toggle, Clear MCQ, and Bulk Input.
+ * - Type filter tabs appear only when 2+ question types exist.
+ * - Smart next-row focus handoff in Missing-only mode.
  */
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import THCSAnswerKeyPanel, { type AnswerKeyTypeFilter } from './THCSAnswerKeyPanel';
@@ -13,7 +12,6 @@ import { FEATURE_IDS } from '../../config/featureRegistry';
 import type { THCSSection } from '../../types/thcs-test.types';
 import {
     getThcsAnswerKeyStats,
-    getThcsKeySpread,
     isThcsClozeQuestion,
     isThcsFillInQuestion,
     isThcsMcqQuestion,
@@ -82,7 +80,6 @@ const THCSAnswerKeyStep: React.FC<THCSAnswerKeyStepProps> = ({
     const [showBulkModal, setShowBulkModal] = useState(false);
     const [typeFilter, setTypeFilter] = useState<AnswerKeyTypeFilter>('all');
     const [missingOnly, setMissingOnly] = useState(initialMissingOnly);
-    const [quickKeyInput, setQuickKeyInput] = useState('');
     const panelContainerRef = useRef<HTMLDivElement>(null);
     const { trackAction } = useFeatureTracking(FEATURE_IDS.testCreation);
 
@@ -133,8 +130,6 @@ const THCSAnswerKeyStep: React.FC<THCSAnswerKeyStepProps> = ({
         [sections],
     );
 
-    const keySpread = useMemo(() => getThcsKeySpread(sections), [sections]);
-
     const handleClearAll = useCallback(() => {
         if (readOnly) return;
         mcqQuestions.forEach((q) => {
@@ -162,48 +157,12 @@ const THCSAnswerKeyStep: React.FC<THCSAnswerKeyStepProps> = ({
         [mcqQuestions, onUpdateAnswer, readOnly, trackAction],
     );
 
-    const handleQuickKeyApply = useCallback(() => {
-        if (readOnly) return;
-        const cleaned = quickKeyInput.trim();
-        if (!cleaned) return;
-
-        let appliedCount = 0;
-        if (/\d/.test(cleaned)) {
-            const parsed = parseBulkAnswers(cleaned);
-            parsed.forEach((answer, questionNumber) => {
-                const mcq = mcqQuestions.find((q) => q.questionNumber === questionNumber);
-                if (mcq) {
-                    onUpdateAnswer(mcq.sectionIndex, mcq.questionIndex, answer);
-                    appliedCount += 1;
-                }
-            });
-        } else {
-            const letters = cleaned.replace(/[^ABCDabcd]/g, '').toUpperCase();
-            const targetList = missingOnly
-                ? mcqQuestions.filter((q) => !q.correctAnswer)
-                : mcqQuestions;
-            for (let i = 0; i < letters.length && i < targetList.length; i++) {
-                const ans = letters[i] as ValidAnswer;
-                const mcq = targetList[i]!;
-                onUpdateAnswer(mcq.sectionIndex, mcq.questionIndex, ans);
-                appliedCount += 1;
-            }
-        }
-
-        if (appliedCount > 0) {
-            trackAction('applyBulkAnswerKey', { count: appliedCount, source: 'quick-type' });
-            toast.success(`Applied ${appliedCount} MCQ answer${appliedCount === 1 ? '' : 's'}.`);
-            setQuickKeyInput('');
-        }
-    }, [readOnly, quickKeyInput, mcqQuestions, missingOnly, onUpdateAnswer, trackAction]);
-
     const handleBulkClose = useCallback(() => {
         trackAction('cancelBulkAnswerKey');
         setShowBulkModal(false);
     }, [trackAction]);
 
-    // Safe focus handoff when answering a question inside Missing-only mode:
-    // advance to the next remaining row at the same position instead of jumping back to row 0.
+    // Safe focus handoff when answering a question inside Missing-only mode
     const handleAfterAnswerChange = useCallback((answeredQuestionId: string) => {
         if (!missingOnly) return;
         const root = panelContainerRef.current;
@@ -213,7 +172,6 @@ const THCSAnswerKeyStep: React.FC<THCSAnswerKeyStepProps> = ({
         requestAnimationFrame(() => {
             const currentRoot = panelContainerRef.current;
             if (!currentRoot) return;
-            // Only move focus if the answered row actually left the filtered list
             if (currentRoot.querySelector(`[data-ak-qid="${answeredQuestionId}"]`)) return;
 
             const afterRows = Array.from(currentRoot.querySelectorAll<HTMLElement>('[data-ak-qid]'));
@@ -229,93 +187,63 @@ const THCSAnswerKeyStep: React.FC<THCSAnswerKeyStepProps> = ({
         });
     }, [missingOnly]);
 
-    const availableTabs: Array<{ id: AnswerKeyTypeFilter; label: string; count: number }> = [
-        { id: 'all', label: 'All', count: totalQuestions },
+    const distinctTypeTabs: Array<{ id: AnswerKeyTypeFilter; label: string; count: number }> = [
         ...(typeCounts.mcq > 0 ? [{ id: 'mcq' as const, label: 'MCQ', count: typeCounts.mcq }] : []),
         ...(typeCounts.fillin > 0 ? [{ id: 'fillin' as const, label: 'Fill-in', count: typeCounts.fillin }] : []),
         ...(typeCounts.writing > 0 ? [{ id: 'writing' as const, label: 'Writing', count: typeCounts.writing }] : []),
         ...(typeCounts.cloze > 0 ? [{ id: 'cloze' as const, label: 'Cloze', count: typeCounts.cloze }] : []),
     ];
+    const showTypeTabs = distinctTypeTabs.length > 1;
+    const availableTabs = showTypeTabs
+        ? [{ id: 'all' as const, label: 'All', count: totalQuestions }, ...distinctTypeTabs]
+        : [];
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0 }}>
-            {/* Top Soft Iris Progress, Key-Spread & Quick-Type Bar */}
+            {/* Compact Soft Iris Top Bar */}
             <div className="thcs-ak-top">
                 <div className="thcs-ak-top__row">
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '0.875rem', fontWeight: 650, color: 'var(--thcs-ink)', fontVariantNumeric: 'tabular-nums' }}>
-                            {answeredCount}/{totalQuestions} answers completed · {missingCount} missing
-                        </span>
+                    <span style={{ fontSize: '0.84rem', fontWeight: 650, color: 'var(--thcs-ink)', fontVariantNumeric: 'tabular-nums' }}>
+                        {answeredCount}/{totalQuestions} answers completed · {missingCount} missing
+                    </span>
 
-                        {keySpread.total >= 4 && (
-                            <span
-                                style={{
-                                    fontSize: '0.74rem',
-                                    fontVariantNumeric: 'tabular-nums',
-                                    color: keySpread.isSkewed ? 'var(--thcs-warn)' : 'var(--thcs-ink-muted)',
-                                    fontWeight: keySpread.isSkewed ? 650 : 500,
-                                }}
-                                title="MCQ answer distribution across A, B, C, and D"
-                            >
-                                A:{keySpread.counts.A} · B:{keySpread.counts.B} · C:{keySpread.counts.C} · D:{keySpread.counts.D}
-                                {keySpread.isSkewed && keySpread.dominantLetter
-                                    ? ` (${keySpread.dominantLetter} ${keySpread.dominantPct}%)`
-                                    : ''}
-                            </span>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.9rem', flexWrap: 'wrap' }}>
+                        {(missingCount > 0 || missingOnly) && (
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.76rem', fontWeight: 500, color: 'var(--thcs-ink-sec)', cursor: 'pointer' }}>
+                                <input
+                                    className="thcs-check"
+                                    type="checkbox"
+                                    checked={missingOnly}
+                                    onChange={(e) => setMissingOnly(e.target.checked)}
+                                />
+                                <span>Missing only ({missingCount})</span>
+                            </label>
+                        )}
+
+                        {!readOnly && (
+                            <>
+                                <button
+                                    type="button"
+                                    className="thcs-muted-link thcs-muted-link--danger"
+                                    disabled={mcqQuestions.filter((q) => q.correctAnswer).length === 0}
+                                    onClick={handleClearAll}
+                                >
+                                    Clear MCQ answers
+                                </button>
+                                <button
+                                    type="button"
+                                    className="thcs-text-link"
+                                    disabled={mcqQuestions.length === 0}
+                                    onClick={() => {
+                                        trackAction('openBulkAnswerKey');
+                                        setShowBulkModal(true);
+                                    }}
+                                >
+                                    Bulk Input
+                                </button>
+                            </>
                         )}
                     </div>
-
-                    {!readOnly && (
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
-                            {mcqQuestions.length > 0 && (
-                                <div className="thcs-typekey-bar">
-                                    <input
-                                        type="text"
-                                        className="thcs-typekey-input"
-                                        aria-label="Quick type MCQ answer key"
-                                        placeholder="Type key: ACBDA… or 1A 2C"
-                                        value={quickKeyInput}
-                                        onChange={(e) => setQuickKeyInput(e.target.value)}
-                                        onKeyDown={(e) => {
-                                            if (e.key === 'Enter') {
-                                                e.preventDefault();
-                                                handleQuickKeyApply();
-                                            }
-                                        }}
-                                    />
-                                    {quickKeyInput.trim() && (
-                                        <button
-                                            type="button"
-                                            className="thcs-text-link"
-                                            onClick={handleQuickKeyApply}
-                                        >
-                                            Apply key
-                                        </button>
-                                    )}
-                                </div>
-                            )}
-
-                            <button
-                                type="button"
-                                className="thcs-muted-link thcs-muted-link--danger"
-                                disabled={mcqQuestions.filter((q) => q.correctAnswer).length === 0}
-                                onClick={handleClearAll}
-                            >
-                                Clear MCQ answers
-                            </button>
-                            <button
-                                type="button"
-                                className="thcs-text-link"
-                                disabled={mcqQuestions.length === 0}
-                                onClick={() => {
-                                    trackAction('openBulkAnswerKey');
-                                    setShowBulkModal(true);
-                                }}
-                            >
-                                Bulk Input
-                            </button>
-                        </div>
-                    )}
                 </div>
 
                 <div className="thcs-progress-track">
@@ -326,40 +254,32 @@ const THCSAnswerKeyStep: React.FC<THCSAnswerKeyStepProps> = ({
                 </div>
             </div>
 
-            {/* Type Filter Tabs + Separate Missing-Only Toggle */}
-            <div className="thcs-ak-toolbar">
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1.15rem', overflowX: 'auto' }} role="tablist" aria-label="Filter answer key by question type">
-                    {availableTabs.map((tab) => (
-                        <button
-                            key={tab.id}
-                            type="button"
-                            role="tab"
-                            className="thcs-tab"
-                            aria-selected={typeFilter === tab.id}
-                            onClick={() => setTypeFilter(tab.id)}
-                        >
-                            {tab.label} <span className="thcs-tab__count">{tab.count}</span>
-                        </button>
-                    ))}
+            {/* Type Filter Tabs — shown only when 2+ question types exist */}
+            {showTypeTabs && (
+                <div className="thcs-ak-toolbar">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '1.15rem', overflowX: 'auto' }} role="tablist" aria-label="Filter answer key by question type">
+                        {availableTabs.map((tab) => (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                role="tab"
+                                className="thcs-tab"
+                                aria-selected={typeFilter === tab.id}
+                                onClick={() => setTypeFilter(tab.id)}
+                            >
+                                {tab.label} <span className="thcs-tab__count">{tab.count}</span>
+                            </button>
+                        ))}
+                    </div>
                 </div>
+            )}
 
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.78rem', fontWeight: 500, color: 'var(--thcs-ink-sec)', cursor: 'pointer', padding: '0.4rem 0' }}>
-                    <input
-                        className="thcs-check"
-                        type="checkbox"
-                        checked={missingOnly}
-                        onChange={(e) => setMissingOnly(e.target.checked)}
-                    />
-                    <span>Missing only ({missingCount})</span>
-                </label>
-            </div>
-
-            {/* Answer Key Grid */}
+            {/* Compact Answer Key Grid */}
             <div ref={panelContainerRef} style={{ flex: '1 1 auto' }}>
                 <THCSAnswerKeyPanel
                     sections={sections}
                     readOnly={readOnly}
-                    typeFilter={typeFilter}
+                    typeFilter={showTypeTabs ? typeFilter : 'all'}
                     missingOnly={missingOnly}
                     onUpdateAnswer={onUpdateAnswer}
                     onUpdateFillInAnswers={onUpdateFillInAnswers}
@@ -419,7 +339,7 @@ const BulkInputModal: React.FC<{
                 <div>
                     <h3 className="thcs-sd-dialog__title">Bulk Answer Key Input</h3>
                     <p className="thcs-sd-dialog__subtitle">
-                        Paste your MCQ answer key below · {mcqCount} MCQ question{mcqCount === 1 ? '' : 's'} detected
+                        Paste or type your MCQ answer key · {mcqCount} MCQ question{mcqCount === 1 ? '' : 's'}
                     </p>
                 </div>
                 <button type="button" className="thcs-icon-btn" onClick={onClose} aria-label="Close bulk answer key">
@@ -445,7 +365,7 @@ const BulkInputModal: React.FC<{
                     aria-label="Answer key"
                     value={text}
                     onChange={(e) => setText(e.target.value)}
-                    placeholder="1.A 2.B 3.C 4.D..."
+                    placeholder="1.A 2.B 3.C 4.D or ABCDABCD..."
                     rows={6}
                     style={{
                         width: '100%',

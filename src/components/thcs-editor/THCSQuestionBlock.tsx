@@ -248,11 +248,12 @@ const THCSQuestionBlock: React.FC<THCSQuestionBlockProps> = ({
 
                 <button
                     type="button"
-                    className={`thcs-chip${showStudentView ? ' is-active' : ''}`}
+                    className="thcs-muted-link"
+                    style={{ fontSize: '0.75rem', marginLeft: 'auto' }}
                     aria-pressed={showStudentView}
                     onClick={() => setShowStudentView((prev) => !prev)}
                 >
-                    {showStudentView ? 'Edit view' : 'Student view'}
+                    {showStudentView ? 'Edit' : 'Student view'}
                 </button>
 
                 {!readOnly && (

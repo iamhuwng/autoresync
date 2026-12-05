@@ -1,10 +1,10 @@
 /**
- * THCSAnswerKeyPanel — Section-grouped Soft Iris Answer Key panel (Opus 5.5 UX upgrades).
- * - Groups questions under their actual exam section headers with per-section progress.
- * - Segmented A | B | C | D radio controls with chosen option text rendered in reading serif.
- * - Keyboard cursor auto-advance: click any MCQ row, press A/B/C/D to key & advance to next row.
+ * THCSAnswerKeyPanel — Compact Soft Iris Answer Key panel matching the preferred modal mockup.
+ * - Clean 2–3 column MCQ grid (`.thcs-ak-grid`) with quiet section headers when 2+ sections exist.
+ * - Crisp segmented A | B | C | D radios with option text on hover tooltips & accessible labels.
+ * - Focus-derived keyboard A–D auto-advance and WAI-ARIA ArrowLeft/ArrowRight radio semantics.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { THCSSection, THCSQuestion } from '../../types/thcs-test.types';
 import THCSFillInAnswerInput from './THCSFillInAnswerInput';
 import THCSWritingAnswerInput from './THCSWritingAnswerInput';
@@ -64,6 +64,9 @@ const THCSAnswerKeyPanel: React.FC<THCSAnswerKeyPanelProps> = ({
     onAfterAnswerChange,
 }) => {
     const [cursorQuestionId, setCursorQuestionId] = useState<string | null>(null);
+    const panelRef = useRef<HTMLDivElement | null>(null);
+    const cursorQuestionIdRef = useRef<string | null>(cursorQuestionId);
+    cursorQuestionIdRef.current = cursorQuestionId;
 
     const groupedSections = useMemo(() => {
         return sections
@@ -82,29 +85,50 @@ const THCSAnswerKeyPanel: React.FC<THCSAnswerKeyPanelProps> = ({
                     name: section.name || `Section ${si + 1}`,
                     totalGradable: gradable.length,
                     answeredInSection,
-                    visible,
+                    visibleMcqs: visible.filter(isThcsMcqQuestion),
+                    visibleOther: visible.filter((q) => !isThcsMcqQuestion(q)),
+                    totalVisible: visible.length,
                 };
             })
-            .filter((group) => group.visible.length > 0);
+            .filter((group) => group.totalVisible > 0);
     }, [sections, typeFilter, missingOnly]);
 
     const visibleMcqs = useMemo(
-        () => groupedSections.flatMap((g) => g.visible.filter(isThcsMcqQuestion)),
+        () => groupedSections.flatMap((g) => g.visibleMcqs),
         [groupedSections],
     );
 
-    // Keep cursor valid if the visible list changes
+    const visibleMcqsRef = useRef(visibleMcqs);
+    visibleMcqsRef.current = visibleMcqs;
+    const onUpdateAnswerRef = useRef(onUpdateAnswer);
+    onUpdateAnswerRef.current = onUpdateAnswer;
+    const onAfterAnswerChangeRef = useRef(onAfterAnswerChange);
+    onAfterAnswerChangeRef.current = onAfterAnswerChange;
+
     useEffect(() => {
         if (cursorQuestionId && !visibleMcqs.some((q) => q.id === cursorQuestionId)) {
             setCursorQuestionId(visibleMcqs[0]?.id ?? null);
         }
     }, [cursorQuestionId, visibleMcqs]);
 
-    // Keyboard cursor auto-advance: derive target from focused row first, fall back to active cursor
+    // Focus-derived keyboard cursor auto-advance across the MCQ grid
     useEffect(() => {
-        if (readOnly || visibleMcqs.length === 0) return;
+        if (readOnly) return;
+
+        const focusQuestionRow = (questionId: string) => {
+            const root = panelRef.current ?? document;
+            const row = Array.from(root.querySelectorAll<HTMLElement>('[data-ak-qid]')).find(
+                (el) => el.getAttribute('data-ak-qid') === questionId,
+            );
+            const btn =
+                row?.querySelector<HTMLElement>('button[role="radio"][aria-checked="true"]') ??
+                row?.querySelector<HTMLElement>('button[role="radio"]');
+            btn?.focus();
+        };
 
         const handleKeyDown = (event: KeyboardEvent) => {
+            const mcqs = visibleMcqsRef.current;
+            if (mcqs.length === 0) return;
             if (event.ctrlKey || event.metaKey || event.altKey) return;
             if (document.querySelector('[data-thcs-preview="true"], dialog[open]:not(.thcs-sd-dialog--xl)')) return;
 
@@ -120,24 +144,26 @@ const THCSAnswerKeyPanel: React.FC<THCSAnswerKeyPanelProps> = ({
             }
 
             const focusedRowId = target?.closest?.('[data-ak-qid]')?.getAttribute('data-ak-qid') ?? null;
-            const effectiveId = focusedRowId || cursorQuestionId;
-            const activeIdx = effectiveId ? visibleMcqs.findIndex((q) => q.id === effectiveId) : -1;
+            const effectiveId = focusedRowId || cursorQuestionIdRef.current;
+            const activeIdx = effectiveId ? mcqs.findIndex((q) => q.id === effectiveId) : -1;
 
             if (event.key === 'ArrowDown' && activeIdx >= 0) {
                 event.preventDefault();
-                const next = visibleMcqs[Math.min(visibleMcqs.length - 1, activeIdx + 1)];
+                const next = mcqs[Math.min(mcqs.length - 1, activeIdx + 1)];
                 if (next) {
+                    cursorQuestionIdRef.current = next.id;
                     setCursorQuestionId(next.id);
-                    document.querySelector<HTMLElement>(`[data-ak-qid="${next.id}"] button[role="radio"]`)?.focus();
+                    focusQuestionRow(next.id);
                 }
                 return;
             }
             if (event.key === 'ArrowUp' && activeIdx >= 0) {
                 event.preventDefault();
-                const prev = visibleMcqs[Math.max(0, activeIdx - 1)];
+                const prev = mcqs[Math.max(0, activeIdx - 1)];
                 if (prev) {
+                    cursorQuestionIdRef.current = prev.id;
                     setCursorQuestionId(prev.id);
-                    document.querySelector<HTMLElement>(`[data-ak-qid="${prev.id}"] button[role="radio"]`)?.focus();
+                    focusQuestionRow(prev.id);
                 }
                 return;
             }
@@ -145,19 +171,23 @@ const THCSAnswerKeyPanel: React.FC<THCSAnswerKeyPanelProps> = ({
             const key = event.key.toUpperCase();
             if (key === 'A' || key === 'B' || key === 'C' || key === 'D') {
                 if (activeIdx < 0) return;
-                const current = visibleMcqs[activeIdx];
+                const current = mcqs[activeIdx];
                 if (!current) return;
                 event.preventDefault();
-                onUpdateAnswer(current.sectionIndex, current.questionIndex, key);
-                onAfterAnswerChange?.(current.id);
-                const next = visibleMcqs[activeIdx + 1];
-                if (next) setCursorQuestionId(next.id);
+                onUpdateAnswerRef.current(current.sectionIndex, current.questionIndex, key);
+                onAfterAnswerChangeRef.current?.(current.id);
+                const next = mcqs[activeIdx + 1];
+                if (next) {
+                    cursorQuestionIdRef.current = next.id;
+                    setCursorQuestionId(next.id);
+                    focusQuestionRow(next.id);
+                }
             }
         };
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [readOnly, visibleMcqs, cursorQuestionId, onUpdateAnswer, onAfterAnswerChange]);
+    }, [readOnly]);
 
     if (groupedSections.length === 0) {
         return (
@@ -166,8 +196,8 @@ const THCSAnswerKeyPanel: React.FC<THCSAnswerKeyPanelProps> = ({
                 data-ak-empty="true"
                 role="status"
                 style={{
-                    padding: '1.75rem 1.35rem',
-                    fontSize: '0.875rem',
+                    padding: '1.5rem 1.25rem',
+                    fontSize: '0.85rem',
                     fontWeight: 600,
                     color: missingOnly ? 'var(--thcs-ok)' : 'var(--thcs-ink-muted)',
                 }}
@@ -177,51 +207,54 @@ const THCSAnswerKeyPanel: React.FC<THCSAnswerKeyPanelProps> = ({
         );
     }
 
+    const showSectionHeaders = sections.length > 1;
+
     return (
-        <div style={{ padding: '1rem 1.35rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <div ref={panelRef} style={{ padding: '0.9rem 1.25rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
             {groupedSections.map((group) => (
                 <section key={group.key} aria-label={`${group.name} answer key`}>
-                    <div className="thcs-ak-sec-head">
-                        <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--thcs-ink)', letterSpacing: '-0.01em' }}>
-                            {group.name}
-                        </span>
-                        <span
-                            className="thcs-micro"
-                            style={{
-                                fontVariantNumeric: 'tabular-nums',
-                                color:
-                                    group.answeredInSection === group.totalGradable && group.totalGradable > 0
-                                        ? 'var(--thcs-ok)'
-                                        : 'var(--thcs-ink-muted)',
-                            }}
-                        >
-                            {group.answeredInSection}/{group.totalGradable} keyed
-                        </span>
-                    </div>
+                    {showSectionHeaders && (
+                        <div className="thcs-ak-sec-head">
+                            <span style={{ fontSize: '0.76rem', fontWeight: 650, color: 'var(--thcs-ink)' }}>
+                                {group.name}
+                            </span>
+                            <span
+                                className="thcs-micro"
+                                style={{
+                                    fontVariantNumeric: 'tabular-nums',
+                                    color:
+                                        group.answeredInSection === group.totalGradable && group.totalGradable > 0
+                                            ? 'var(--thcs-ok)'
+                                            : 'var(--thcs-ink-muted)',
+                                }}
+                            >
+                                {group.answeredInSection}/{group.totalGradable}
+                            </span>
+                        </div>
+                    )}
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                        {group.visible.map((q) => {
-                            const answered = isThcsQuestionAnswered(q);
-
-                            if (isThcsMcqQuestion(q)) {
+                    {/* Compact 2–3 Column MCQ Grid */}
+                    {group.visibleMcqs.length > 0 && (
+                        <div className="thcs-ak-grid">
+                            {group.visibleMcqs.map((q) => {
+                                const answered = isThcsQuestionAnswered(q);
                                 const isCursor = cursorQuestionId === q.id;
-                                const answerIdx = LABELS.indexOf(q.correctAnswer as (typeof LABELS)[number]);
-                                const chosenOptionText =
-                                    answerIdx >= 0 ? stripInlineHtml(q.options?.[answerIdx]) : '';
-                                const fallbackStem = stripInlineHtml(q.questionText);
+                                const stemTitle = stripInlineHtml(q.questionText);
 
                                 return (
                                     <div
                                         key={q.id}
                                         data-ak-qid={q.id}
-                                        className={`thcs-ak-row${isCursor ? ' is-cursor' : ''}${!answered ? ' is-missing' : ''}`}
+                                        className={`thcs-ak-cell${isCursor ? ' is-cursor' : ''}${!answered ? ' is-missing' : ''}`}
+                                        title={stemTitle || undefined}
                                         onClick={() => setCursorQuestionId(q.id)}
                                         onFocus={() => setCursorQuestionId(q.id)}
                                     >
                                         <span
                                             style={{
                                                 fontWeight: 700,
-                                                fontSize: '0.8rem',
+                                                fontSize: '0.78rem',
+                                                minWidth: 30,
                                                 fontVariantNumeric: 'tabular-nums',
                                                 color: answered ? 'var(--thcs-ink-sec)' : 'var(--thcs-warn)',
                                             }}
@@ -249,8 +282,9 @@ const THCSAnswerKeyPanel: React.FC<THCSAnswerKeyPanelProps> = ({
                                                 btns[nextIdx]?.focus();
                                             }}
                                         >
-                                            {LABELS.map((label) => {
+                                            {LABELS.map((label, optIdx) => {
                                                 const picked = q.correctAnswer === label;
+                                                const optText = stripInlineHtml(q.options?.[optIdx]);
                                                 return (
                                                     <button
                                                         key={label}
@@ -258,15 +292,14 @@ const THCSAnswerKeyPanel: React.FC<THCSAnswerKeyPanelProps> = ({
                                                         role="radio"
                                                         aria-checked={picked}
                                                         aria-label={`Question ${q.questionNumber}: ${label}`}
+                                                        title={optText ? `${label}. ${optText}` : `Option ${label}`}
                                                         disabled={readOnly}
                                                         onClick={(e) => {
                                                             e.stopPropagation();
                                                             if (readOnly) return;
                                                             onUpdateAnswer(q.sectionIndex, q.questionIndex, label);
                                                             onAfterAnswerChange?.(q.id);
-                                                            const idx = visibleMcqs.findIndex((item) => item.id === q.id);
-                                                            const next = idx >= 0 ? visibleMcqs[idx + 1] : undefined;
-                                                            setCursorQuestionId(next ? next.id : q.id);
+                                                            setCursorQuestionId(q.id);
                                                         }}
                                                     >
                                                         {label}
@@ -274,132 +307,127 @@ const THCSAnswerKeyPanel: React.FC<THCSAnswerKeyPanelProps> = ({
                                                 );
                                             })}
                                         </div>
-
-                                        <div className="thcs-ak-chosen" title={chosenOptionText || fallbackStem || undefined}>
-                                            {chosenOptionText ? (
-                                                <span>{chosenOptionText}</span>
-                                            ) : answered ? (
-                                                <span style={{ color: 'var(--thcs-ink-muted)', fontFamily: 'var(--thcs-font)', fontSize: '0.78rem' }}>
-                                                    Option {q.correctAnswer}
-                                                </span>
-                                            ) : (
-                                                <span style={{ color: 'var(--thcs-warn)', fontFamily: 'var(--thcs-font)', fontSize: '0.76rem' }}>
-                                                    {fallbackStem ? `Missing · ${fallbackStem}` : 'Select A–D'}
-                                                </span>
-                                            )}
-                                        </div>
                                     </div>
                                 );
-                            }
+                            })}
+                        </div>
+                    )}
 
-                            if (isThcsFillInQuestion(q)) {
-                                const blankCount = Math.max(1, getFillInBlankCount(q));
-                                const normalizedBlanks = Array.from(
-                                    { length: blankCount },
-                                    (_, i) => q.blankAnswers?.[i] || { acceptedAnswers: [] },
-                                );
-                                return (
-                                    <div
-                                        key={q.id}
-                                        data-ak-qid={q.id}
-                                        style={{
-                                            padding: '0.55rem 0.75rem',
-                                            borderLeftWidth: '2.5px',
-                                            borderLeftStyle: 'solid',
-                                            borderLeftColor: answered ? 'var(--thcs-hairline)' : '#c27803',
-                                            background: answered ? 'transparent' : 'var(--thcs-warn-bg)',
-                                            borderRadius: '0 6px 6px 0',
-                                        }}
-                                    >
-                                        <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--thcs-indigo-slate)', fontVariantNumeric: 'tabular-nums' }}>
-                                            Q{q.questionNumber}
-                                            {q.sentenceTemplate && (
-                                                <span className="thcs-exam-serif" style={{ fontWeight: 400, fontSize: '0.86rem', color: 'var(--thcs-ink-sec)', marginLeft: '0.5rem' }}>
-                                                    {q.sentenceTemplate}
-                                                </span>
-                                            )}
-                                        </div>
-                                        <THCSFillInAnswerInput
-                                            blankAnswers={normalizedBlanks}
-                                            readOnly={readOnly}
-                                            onUpdate={(blankIndex, answers) => {
-                                                onUpdateFillInAnswers?.(q.sectionIndex, q.questionIndex, blankIndex, answers);
-                                                onAfterAnswerChange?.(q.id);
+                    {/* Fill-in, Writing & Cloze Type-Specific Editors */}
+                    {group.visibleOther.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', marginTop: group.visibleMcqs.length > 0 ? '0.75rem' : 0 }}>
+                            {group.visibleOther.map((q) => {
+                                const answered = isThcsQuestionAnswered(q);
+
+                                if (isThcsFillInQuestion(q)) {
+                                    const blankCount = Math.max(1, getFillInBlankCount(q));
+                                    const normalizedBlanks = Array.from(
+                                        { length: blankCount },
+                                        (_, i) => q.blankAnswers?.[i] || { acceptedAnswers: [] },
+                                    );
+                                    return (
+                                        <div
+                                            key={q.id}
+                                            data-ak-qid={q.id}
+                                            style={{
+                                                padding: '0.5rem 0.7rem',
+                                                borderLeftWidth: '2.5px',
+                                                borderLeftStyle: 'solid',
+                                                borderLeftColor: answered ? 'var(--thcs-hairline)' : '#c27803',
+                                                background: answered ? 'transparent' : 'var(--thcs-warn-bg)',
+                                                borderRadius: '0 6px 6px 0',
                                             }}
-                                            onRequestAI={() => onRequestAISuggestions?.(q.sectionIndex, q.questionIndex)}
-                                        />
-                                    </div>
-                                );
-                            }
-
-                            if (isThcsWritingQuestion(q)) {
-                                return (
-                                    <div
-                                        key={q.id}
-                                        data-ak-qid={q.id}
-                                        style={{
-                                            padding: '0.55rem 0.75rem',
-                                            borderLeftWidth: '2.5px',
-                                            borderLeftStyle: 'solid',
-                                            borderLeftColor: answered ? 'var(--thcs-hairline)' : '#c27803',
-                                            background: answered ? 'transparent' : 'var(--thcs-warn-bg)',
-                                            borderRadius: '0 6px 6px 0',
-                                        }}
-                                    >
-                                        <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--thcs-indigo-slate)', fontVariantNumeric: 'tabular-nums' }}>
-                                            Q{q.questionNumber} ({q.type === 'sentence-rewrite' ? 'Given start' : 'Keyword'})
-                                        </div>
-                                        <THCSWritingAnswerInput
-                                            modelAnswers={q.modelAnswers || []}
-                                            readOnly={readOnly}
-                                            onUpdate={(answers) => {
-                                                onUpdateModelAnswers?.(q.sectionIndex, q.questionIndex, answers);
-                                                onAfterAnswerChange?.(q.id);
-                                            }}
-                                            onRequestAI={() => onRequestAISuggestions?.(q.sectionIndex, q.questionIndex)}
-                                        />
-                                    </div>
-                                );
-                            }
-
-                            if (isThcsClozeQuestion(q)) {
-                                const blanks = getClozeBlankNumbers(q.passageTemplate || q.questionText);
-                                return (
-                                    <div
-                                        key={q.id}
-                                        data-ak-qid={q.id}
-                                        style={{
-                                            padding: '0.55rem 0.75rem',
-                                            borderLeftWidth: '2.5px',
-                                            borderLeftStyle: 'solid',
-                                            borderLeftColor: answered ? 'var(--thcs-hairline)' : '#c27803',
-                                            background: answered ? 'transparent' : 'var(--thcs-warn-bg)',
-                                            borderRadius: '0 6px 6px 0',
-                                        }}
-                                    >
-                                        <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--thcs-indigo-slate)', marginBottom: '0.25rem', fontVariantNumeric: 'tabular-nums' }}>
-                                            Q{q.questionNumber} · {blanks.length} blank{blanks.length === 1 ? '' : 's'}
-                                        </div>
-                                        {blanks.map((blankNum) => (
-                                            <THCSClozeAnswerInput
-                                                key={blankNum}
-                                                wordBank={q.wordBank || []}
-                                                selectedWord={(q.blankMapping || {})[blankNum] || ''}
-                                                blankNumber={blankNum}
+                                        >
+                                            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--thcs-indigo-slate)', fontVariantNumeric: 'tabular-nums' }}>
+                                                Q{q.questionNumber}
+                                                {q.sentenceTemplate && (
+                                                    <span style={{ fontWeight: 400, color: 'var(--thcs-ink-sec)', marginLeft: '0.5rem' }}>
+                                                        {q.sentenceTemplate}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <THCSFillInAnswerInput
+                                                blankAnswers={normalizedBlanks}
                                                 readOnly={readOnly}
-                                                onUpdate={(word) => {
-                                                    onUpdateClozeMapping?.(q.sectionIndex, q.questionIndex, blankNum, word);
+                                                onUpdate={(blankIndex, answers) => {
+                                                    onUpdateFillInAnswers?.(q.sectionIndex, q.questionIndex, blankIndex, answers);
                                                     onAfterAnswerChange?.(q.id);
                                                 }}
+                                                onRequestAI={() => onRequestAISuggestions?.(q.sectionIndex, q.questionIndex)}
                                             />
-                                        ))}
-                                    </div>
-                                );
-                            }
+                                        </div>
+                                    );
+                                }
 
-                            return null;
-                        })}
-                    </div>
+                                if (isThcsWritingQuestion(q)) {
+                                    return (
+                                        <div
+                                            key={q.id}
+                                            data-ak-qid={q.id}
+                                            style={{
+                                                padding: '0.5rem 0.7rem',
+                                                borderLeftWidth: '2.5px',
+                                                borderLeftStyle: 'solid',
+                                                borderLeftColor: answered ? 'var(--thcs-hairline)' : '#c27803',
+                                                background: answered ? 'transparent' : 'var(--thcs-warn-bg)',
+                                                borderRadius: '0 6px 6px 0',
+                                            }}
+                                        >
+                                            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--thcs-indigo-slate)', fontVariantNumeric: 'tabular-nums' }}>
+                                                Q{q.questionNumber} ({q.type === 'sentence-rewrite' ? 'Given start' : 'Keyword'})
+                                            </div>
+                                            <THCSWritingAnswerInput
+                                                modelAnswers={q.modelAnswers || []}
+                                                readOnly={readOnly}
+                                                onUpdate={(answers) => {
+                                                    onUpdateModelAnswers?.(q.sectionIndex, q.questionIndex, answers);
+                                                    onAfterAnswerChange?.(q.id);
+                                                }}
+                                                onRequestAI={() => onRequestAISuggestions?.(q.sectionIndex, q.questionIndex)}
+                                            />
+                                        </div>
+                                    );
+                                }
+
+                                if (isThcsClozeQuestion(q)) {
+                                    const blanks = getClozeBlankNumbers(q.passageTemplate || q.questionText);
+                                    return (
+                                        <div
+                                            key={q.id}
+                                            data-ak-qid={q.id}
+                                            style={{
+                                                padding: '0.5rem 0.7rem',
+                                                borderLeftWidth: '2.5px',
+                                                borderLeftStyle: 'solid',
+                                                borderLeftColor: answered ? 'var(--thcs-hairline)' : '#c27803',
+                                                background: answered ? 'transparent' : 'var(--thcs-warn-bg)',
+                                                borderRadius: '0 6px 6px 0',
+                                            }}
+                                        >
+                                            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--thcs-indigo-slate)', marginBottom: '0.25rem', fontVariantNumeric: 'tabular-nums' }}>
+                                                Q{q.questionNumber} · {blanks.length} blank{blanks.length === 1 ? '' : 's'}
+                                            </div>
+                                            {blanks.map((blankNum) => (
+                                                <THCSClozeAnswerInput
+                                                    key={blankNum}
+                                                    wordBank={q.wordBank || []}
+                                                    selectedWord={(q.blankMapping || {})[blankNum] || ''}
+                                                    blankNumber={blankNum}
+                                                    readOnly={readOnly}
+                                                    onUpdate={(word) => {
+                                                        onUpdateClozeMapping?.(q.sectionIndex, q.questionIndex, blankNum, word);
+                                                        onAfterAnswerChange?.(q.id);
+                                                    }}
+                                                />
+                                            ))}
+                                        </div>
+                                    );
+                                }
+
+                                return null;
+                            })}
+                        </div>
+                    )}
                 </section>
             ))}
         </div>

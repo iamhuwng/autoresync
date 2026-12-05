@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { THCSSection } from '../../types/thcs-test.types';
 import THCSAnswerKeyPanel from './THCSAnswerKeyPanel';
 
@@ -41,4 +41,29 @@ it('edits fill-in, writing and cloze answers with native controls without a prov
     expect(onUpdateClozeMapping).toHaveBeenCalledWith(0, 2, 1, 'cat');
     fireEvent.change(cloze, { target: { value: '' } });
     expect(onUpdateClozeMapping).toHaveBeenLastCalledWith(0, 2, 1, '');
+});
+
+it('advances DOM focus on sequential A-D keyboard entry instead of overwriting the previous question', () => {
+    const onUpdateAnswer = vi.fn();
+    const sections = [{
+        questions: [
+            { id: 'q1', type: 'mcq-grammar', questionNumber: 1, correctAnswer: '' },
+            { id: 'q2', type: 'mcq-grammar', questionNumber: 2, correctAnswer: '' },
+            { id: 'q3', type: 'mcq-grammar', questionNumber: 3, correctAnswer: '' },
+        ],
+    }] as THCSSection[];
+    render(<THCSAnswerKeyPanel sections={sections} onUpdateAnswer={onUpdateAnswer} />);
+
+    const q1FirstRadio = screen.getByRole('radio', { name: 'Question 1: A' });
+    act(() => {
+        q1FirstRadio.focus();
+    });
+
+    fireEvent.keyDown(document.activeElement!, { key: 'a' });
+    expect(onUpdateAnswer).toHaveBeenNthCalledWith(1, 0, 0, 'A');
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Question 2: A' }));
+
+    fireEvent.keyDown(document.activeElement!, { key: 'b' });
+    expect(onUpdateAnswer).toHaveBeenNthCalledWith(2, 0, 1, 'B');
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Question 3: A' }));
 });

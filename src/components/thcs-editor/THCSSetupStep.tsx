@@ -113,30 +113,11 @@ const THCSSetupStep: React.FC<THCSSetupStepProps> = ({
             )}
 
             <div className="thcs-setup-grid">
-                <div className="thcs-field">
-                    <label className="thcs-field__label" htmlFor={`thcs-grade-select-${layout}`}>
-                        Grade Level
-                    </label>
-                    <div className="thcs-chip-row" role="group" aria-label="Quick grade selection">
-                        {GRADE_LEVELS.map((grade) => {
-                            const active = metadata.gradeLevel === grade;
-                            return (
-                                <button
-                                    key={grade}
-                                    type="button"
-                                    className={`thcs-chip${active ? ' is-active' : ''}`}
-                                    aria-pressed={active}
-                                    disabled={readOnly}
-                                    onClick={() => onMetadataChange('gradeLevel', grade as THCSTestMetadata['gradeLevel'])}
-                                >
-                                    G{grade}
-                                </button>
-                            );
-                        })}
-                    </div>
+                <label className="thcs-field">
+                    <span className="thcs-field__label">Grade Level</span>
                     <select
                         id={`thcs-grade-select-${layout}`}
-                        className="thcs-line-select thcs-sd-sr-only"
+                        className="thcs-line-select"
                         aria-label="Grade Level"
                         disabled={readOnly}
                         value={metadata.gradeLevel?.toString() || ''}
@@ -147,29 +128,10 @@ const THCSSetupStep: React.FC<THCSSetupStepProps> = ({
                             <option key={grade} value={grade}>Grade {grade}</option>
                         ))}
                     </select>
-                </div>
+                </label>
 
-                <div className="thcs-field">
-                    <label className="thcs-field__label" htmlFor={`thcs-exam-type-${layout}`}>
-                        Exam Type
-                    </label>
-                    <div className="thcs-chip-row" role="group" aria-label="Quick exam type selection">
-                        {(['giữa kì', 'cuối kì', 'thi vào 10', 'ôn tập'] as const).map((preset) => {
-                            const active = metadata.examType === preset;
-                            return (
-                                <button
-                                    key={preset}
-                                    type="button"
-                                    className={`thcs-chip${active ? ' is-active' : ''}`}
-                                    aria-pressed={active}
-                                    disabled={readOnly}
-                                    onClick={() => onMetadataChange('examType', preset)}
-                                >
-                                    {preset}
-                                </button>
-                            );
-                        })}
-                    </div>
+                <label className="thcs-field">
+                    <span className="thcs-field__label">Exam Type</span>
                     <select
                         id={`thcs-exam-type-${layout}`}
                         className="thcs-line-select"
@@ -177,9 +139,8 @@ const THCSSetupStep: React.FC<THCSSetupStepProps> = ({
                         disabled={readOnly}
                         value={metadata.examType || ''}
                         onChange={(e) => onMetadataChange('examType', e.target.value)}
-                        style={{ marginTop: '0.2rem' }}
                     >
-                        <option value="" disabled>Or select unit / exam type</option>
+                        <option value="" disabled>Select exam type</option>
                         {EXAM_TYPE_OPTIONS.map((exam) => (
                             <option key={exam} value={exam}>{exam}</option>
                         ))}
@@ -189,7 +150,7 @@ const THCSSetupStep: React.FC<THCSSetupStepProps> = ({
                             {fieldErrors.examType}
                         </span>
                     )}
-                </div>
+                </label>
             </div>
 
             <fieldset className="thcs-setup-duration" disabled={readOnly}>
@@ -416,72 +377,73 @@ const THCSSetupStep: React.FC<THCSSetupStepProps> = ({
 
             {!isEditMode && !readOnly && (
                 <>
-                    {onApplyBlueprint && (
-                        <section className="thcs-setup-start" aria-label="Exam blueprints">
-                            <h3 className="thcs-micro">Exam Blueprints</h3>
-                            <div className="thcs-setup-start-grid">
-                                {THCS_EXAM_BLUEPRINTS.map((bp) => (
-                                    <button
-                                        key={bp.id}
-                                        type="button"
-                                        className="thcs-setup-start-card"
-                                        onClick={() => onApplyBlueprint(bp)}
-                                    >
-                                        <strong>{bp.name}</strong>
-                                        <span>{bp.subtitle}</span>
-                                        <span className="thcs-bp-outline">
-                                            {bp.outline.join(' · ')}
-                                        </span>
-                                    </button>
-                                ))}
-                            </div>
-                        </section>
-                    )}
-
                     <section className="thcs-setup-start" aria-label="Start from">
-                    <h3 className="thcs-micro">Start from</h3>
-                    <div className="thcs-setup-start-grid">
-                        <button
-                            type="button"
-                            className="thcs-setup-start-card"
-                            onClick={() => {
-                                onAction?.('thcsSetupTemplateOpened');
-                                setShowTemplatePicker(true);
-                            }}
-                        >
-                            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                <rect x="5" y="3" width="14" height="18" rx="2" stroke="currentColor" strokeWidth="1.7" />
-                                <path d="M9 8h6M9 12h6M9 16h4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-                            </svg>
-                            <strong>Template</strong>
-                            <span>Reuse a saved section and point structure.</span>
-                        </button>
+                        <h3 className="thcs-micro">Start from</h3>
+                        <div className="thcs-setup-start-grid">
+                            <button
+                                type="button"
+                                className="thcs-setup-start-card"
+                                onClick={() => {
+                                    onAction?.('thcsSetupTemplateOpened');
+                                    setShowTemplatePicker(true);
+                                }}
+                            >
+                                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                    <rect x="5" y="3" width="14" height="18" rx="2" stroke="currentColor" strokeWidth="1.7" />
+                                    <path d="M9 8h6M9 12h6M9 16h4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                                </svg>
+                                <strong>Template</strong>
+                            </button>
 
-                        <button
-                            type="button"
-                            className="thcs-setup-start-card"
-                            onClick={onStartPasteText}
-                        >
-                            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                <path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-                            </svg>
-                            <strong>Paste Test</strong>
-                            <span>Paste extracted text and import into Studio.</span>
-                        </button>
+                            <button
+                                type="button"
+                                className="thcs-setup-start-card"
+                                onClick={onStartPasteText}
+                            >
+                                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                    <path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                                </svg>
+                                <strong>Paste Test</strong>
+                            </button>
 
-                        <button
-                            type="button"
-                            className="thcs-setup-start-card"
-                            onClick={onStartBlank}
-                        >
-                            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-                            </svg>
-                            <strong>Start Blank</strong>
-                            <span>Go straight to the question builder.</span>
-                        </button>
-                    </div>
-                </section>
+                            <button
+                                type="button"
+                                className="thcs-setup-start-card"
+                                onClick={onStartBlank}
+                            >
+                                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                    <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                                </svg>
+                                <strong>Start Blank</strong>
+                            </button>
+                        </div>
+                    </section>
+
+                    {onApplyBlueprint && (
+                        <details className="thcs-details" style={{ borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--thcs-hairline)', borderRadius: 8 }}>
+                            <summary>
+                                <span className="thcs-details__title">Exam Blueprints</span>
+                                <span className="thcs-details__preview">Giữa kì · Thi vào 10 · 15 phút</span>
+                            </summary>
+                            <div className="thcs-details__body">
+                                <div className="thcs-setup-start-grid">
+                                    {THCS_EXAM_BLUEPRINTS.map((bp) => (
+                                        <button
+                                            key={bp.id}
+                                            type="button"
+                                            className="thcs-setup-start-card"
+                                            onClick={() => onApplyBlueprint(bp)}
+                                        >
+                                            <strong>{bp.name}</strong>
+                                            <span className="thcs-bp-outline">
+                                                {bp.outline.join(' · ')}
+                                            </span>
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        </details>
+                    )}
                 </>
             )}
 

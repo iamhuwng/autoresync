@@ -1226,29 +1226,6 @@ setIsDirty(true);
                         {stepBackLabels[currentStep]}
                     </button>
                 )}
-
-                {setupMode !== 'paste' && (currentStep === 1 || currentStep === 2) && totalQuestions > 0 && (
-                    <div className="thcs-health-chips" aria-label="Test readiness summary">
-                        <button
-                            type="button"
-                            className={`thcs-health-chip${answerKeyStats.missingCount > 0 ? ' is-warn' : ''}`}
-                            onClick={() => handleJumpToIssue({ step: 2, filterMissing: answerKeyStats.missingCount > 0 })}
-                            title={answerKeyStats.missingCount > 0 ? 'Jump to missing answer keys' : 'All answer keys filled'}
-                        >
-                            Keys {answerKeyStats.answeredCount}/{answerKeyStats.totalQuestions}
-                        </button>
-                        {currentStep === 2 && (
-                            <button
-                                type="button"
-                                className={`thcs-health-chip${Math.abs(totalPoints - 10) > 0.01 ? ' is-warn' : ''}`}
-                                onClick={() => handleJumpToIssue({ step: 1 })}
-                                title="Review section point budget"
-                            >
-                                {totalPoints}/10 pts
-                            </button>
-                        )}
-                    </div>
-                )}
             </div>
 
             <div className="thcs-footer__stack">

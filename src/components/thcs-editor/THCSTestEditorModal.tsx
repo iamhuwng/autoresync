@@ -226,14 +226,6 @@ const THCSTestEditorModal: React.FC<THCSTestEditorModalProps> = ({ test, show, h
         [isAudioProtected, editedSections],
     );
 
-    const audioSectionNames = useMemo(
-        () =>
-            editedSections
-                .filter((s) => Boolean(s.externalAudio))
-                .map((s, idx) => s.name || `Part ${idx + 1}`),
-        [editedSections],
-    );
-
     const hasRealChanges = useMemo(() => {
         if (!show || !test || isReadOnly) return false;
         const current = JSON.stringify({
@@ -635,21 +627,13 @@ const THCSTestEditorModal: React.FC<THCSTestEditorModalProps> = ({ test, show, h
                                 <span style={{ color: 'var(--thcs-warn)', fontWeight: 600 }}>Read-only</span>
                             </>
                         )}
-                        {!isReadOnly && hasRealChanges && (
-                            <>
-                                <span aria-hidden="true">·</span>
-                                <span style={{ color: 'var(--thcs-indigo-slate)', fontWeight: 600 }}>
-                                    Unsaved changes
-                                </span>
-                            </>
-                        )}
                     </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexShrink: 0 }}>
                     <button
                         type="button"
-                        className="thcs-btn thcs-btn--secondary"
+                        className="thcs-btn thcs-btn--ghost"
                         onClick={() => setShowPreview(true)}
                         disabled={totalQuestions === 0}
                     >
@@ -679,8 +663,8 @@ const THCSTestEditorModal: React.FC<THCSTestEditorModalProps> = ({ test, show, h
                 <div className="thcs-banner thcs-banner--warn" role="status">
                     <span>
                         {isAudioProtected
-                            ? `This published test includes protected audio recordings${audioSectionNames.length > 0 ? ` (${audioSectionNames.join(', ')})` : ''} and cannot be edited directly here. Open it in THCS Studio to revise and republish.`
-                            : 'This published test version is frozen and cannot be edited directly here. Open it in THCS Studio to create a new revision.'}
+                            ? 'This published test includes protected audio recordings and cannot be edited directly here.'
+                            : 'This published test version is frozen and cannot be edited directly here.'}
                     </span>
                     {isOwnerOrAdmin && sourceDraftId && (
                         <button
@@ -794,15 +778,15 @@ const THCSTestEditorModal: React.FC<THCSTestEditorModalProps> = ({ test, show, h
                 )}
             </div>
 
-            {/* ── Quiet Sticky Footer ──────────────────────────── */}
+            {/* ── Quiet Sticky Footer (Single Status Slot matching mockup) ── */}
             <footer className="thcs-sd-dialog__footer">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0, flexWrap: 'wrap' }}>
                     {isReadOnly ? (
-                        <span style={{ fontSize: '0.78rem', color: 'var(--thcs-ink-muted)' }}>
+                        <span style={{ fontSize: '0.76rem', color: 'var(--thcs-ink-muted)' }}>
                             {isAudioProtected
-                                ? 'Protected audio test · Read-only'
+                                ? 'Read-only · Open in THCS Studio to revise audio tests'
                                 : isFrozenVersion
-                                    ? 'Frozen test version · Read-only'
+                                    ? 'Read-only · Frozen test version'
                                     : 'Read-only view'}
                         </span>
                     ) : isUploading ? (
@@ -834,32 +818,15 @@ const THCSTestEditorModal: React.FC<THCSTestEditorModalProps> = ({ test, show, h
                             <span className="thcs-dot thcs-dot--warn" aria-hidden="true" />
                             {validation.errors.length} check{validation.errors.length !== 1 ? 's' : ''} need attention
                         </button>
+                    ) : hasRealChanges ? (
+                        <span className="thcs-save-status" style={{ color: 'var(--thcs-indigo-slate)' }}>
+                            <span className="thcs-dot thcs-dot--indigo" aria-hidden="true" />
+                            Unsaved changes
+                        </span>
                     ) : (
                         <span className="thcs-save-status">
-                            <span className="thcs-dot thcs-dot--ok" aria-hidden="true" />
-                            All checks passing
+                            Ready
                         </span>
-                    )}
-
-                    {!isReadOnly && totalQuestions > 0 && (
-                        <div className="thcs-health-chips" aria-label="Test readiness summary">
-                            <button
-                                type="button"
-                                className={`thcs-health-chip${answerStats.missingCount > 0 ? ' is-warn' : ''}`}
-                                onClick={() => handleJumpToIssue({ step: 2, filterMissing: answerStats.missingCount > 0 })}
-                            >
-                                Keys {answerStats.answeredCount}/{answerStats.totalQuestions}
-                            </button>
-                            {activeTab !== 'build' && (
-                                <button
-                                    type="button"
-                                    className={`thcs-health-chip${Math.abs(totalPoints - 10) > 0.01 ? ' is-warn' : ''}`}
-                                    onClick={() => handleJumpToIssue({ step: 1 })}
-                                >
-                                    {Math.round(totalPoints * 100) / 100}/10 pts
-                                </button>
-                            )}
-                        </div>
                     )}
                 </div>
 

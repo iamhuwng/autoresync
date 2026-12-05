@@ -743,10 +743,10 @@
 
 .thcs-build-desk {
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: 204px minmax(0, 1fr);
   align-items: stretch;
   flex: 1 1 auto;
-  min-height: 480px;
+  min-height: 460px;
 }
 
 .thcs-group-rail {
@@ -1315,19 +1315,30 @@
 
 .thcs-ak-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 0.4rem 1.25rem;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 0.4rem 0.9rem;
 }
 
 .thcs-ak-cell {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  padding: 0.35rem 0.55rem;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.3rem 0.5rem;
   border: 0;
   margin: 0;
   border-left: 2.5px solid transparent;
-  border-radius: 4px;
+  border-radius: 5px;
+  transition: background-color 0.12s ease;
+}
+
+.thcs-ak-cell:hover {
+  background: var(--thcs-wash-row);
+}
+
+.thcs-ak-cell.is-cursor {
+  background: var(--thcs-wash-active);
+  border-left-color: var(--thcs-indigo);
 }
 
 .thcs-ak-cell.is-missing {
@@ -1551,11 +1562,6 @@
 
   .thcs-icon-btn {
     min-width: 44px;
-  }
-
-  .thcs-ak-seg button {
-    min-width: 44px;
-    min-height: 44px;
   }
 
   .thcs-float-arrow {
@@ -2215,5 +2221,17 @@
 
   .thcs-overview-cards {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .thcs-ak-grid {
+    grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
+  }
+
+  .thcs-ak-seg button {
+    min-width: 44px;
+    min-height: 44px;
+    height: auto;
   }
 }

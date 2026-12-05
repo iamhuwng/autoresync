@@ -377,14 +377,21 @@ const THCSReviewStep: React.FC<THCSReviewStepProps> = ({
                         )}
 
                         {passedChecks.length > 0 && (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--thcs-ok)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                                    Passed ({passedChecks.length})
-                                </span>
-                                {passedChecks.map((label) => (
-                                    <CheckRow key={label} label={label} ok={true} />
-                                ))}
-                            </div>
+                            <details className="thcs-details" style={{ borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--thcs-hairline)', borderRadius: 6 }}>
+                                <summary style={{ padding: '0.45rem 0.75rem' }}>
+                                    <span style={{ fontSize: '0.74rem', fontWeight: 650, color: 'var(--thcs-ok)' }}>
+                                        Passed ({passedChecks.length})
+                                    </span>
+                                    <span className="thcs-details__preview">
+                                        {passedChecks.join(' · ')}
+                                    </span>
+                                </summary>
+                                <div className="thcs-details__body" style={{ padding: '0.55rem 0.75rem', gap: '0.35rem' }}>
+                                    {passedChecks.map((label) => (
+                                        <CheckRow key={label} label={label} ok={true} />
+                                    ))}
+                                </div>
+                            </details>
                         )}
                     </div>
                 </div>
