@@ -90,14 +90,15 @@ function SortableQuestionPill({
             style={style}
             className={`thcs-q-pill${!summary.answered ? ' is-missing' : ''}${isLastEdited ? ' is-last-edited' : ''}${isSelected ? ' is-selected' : ''}`}
             aria-label={`Edit question ${globalNumber}: ${summary.label}`}
-            title={`Q${globalNumber} (${question.type})${previewPrompt ? `: ${previewPrompt.slice(0, 90)}` : ''} · Shift+click to select`}
+            title={`Q${globalNumber} (${question.type})${previewPrompt ? `: ${previewPrompt.slice(0, 90)}` : ''}`}
             onClick={onSelect}
             {...attributes}
             {...listeners}
         >
-            {!summary.answered && <span className="thcs-dot thcs-dot--warn" aria-hidden="true" />}
+            <span className={`thcs-dot ${summary.answered ? 'thcs-dot--ok' : 'thcs-dot--warn'}`} aria-hidden="true" />
             <span className="thcs-q-pill__num">Q{globalNumber}</span>
-            <span className="thcs-q-pill__slot">{summary.answered ? summary.label : '—'}</span>
+            <span className="thcs-q-pill__sep" aria-hidden="true">·</span>
+            <span className="thcs-q-pill__ans">{summary.answered ? summary.label : 'Missing'}</span>
         </button>
     );
 }
@@ -230,7 +231,6 @@ const THCSSectionBlock: React.FC<THCSSectionBlockProps> = ({
     const [lastEditedQuestionId, setLastEditedQuestionId] = useState<string | null>(null);
     const [showPassageRefInFocus, setShowPassageRefInFocus] = useState(true);
     const [selectedPillIds, setSelectedPillIds] = useState<string[]>([]);
-    const [showAllOverviewCards, setShowAllOverviewCards] = useState(false);
     type UndoPatch =
         | { kind: 'reinsert'; label: string; items: Array<{ index: number; question: THCSQuestion }> }
         | { kind: 'remove-ids'; label: string; ids: string[] };
@@ -250,7 +250,6 @@ const THCSSectionBlock: React.FC<THCSSectionBlockProps> = ({
         }
         setShowPassageRefInFocus(true);
         setSelectedPillIds([]);
-        setShowAllOverviewCards(false);
     }, [section.id, focusedQuestionId]);
 
     const activeQuestionId = internalQuestionId;
@@ -1220,7 +1219,7 @@ const THCSSectionBlock: React.FC<THCSSectionBlockProps> = ({
                         <div style={{ fontSize: '0.78rem', color: 'var(--thcs-ink-muted)', marginTop: '0.2rem', fontVariantNumeric: 'tabular-nums' }}>
                             {structuredQuestions.length === 0
                                 ? 'No questions yet — add or paste questions below.'
-                                : `${answeredCount} of ${structuredQuestions.length} answered · Click a pill to edit${readOnly ? '' : ', Shift+click to select, or drag to reorder'}.`}
+                                : `${answeredCount} of ${structuredQuestions.length} answered · Click any pill to edit.`}
                         </div>
                     </div>
 
@@ -1310,82 +1309,6 @@ const THCSSectionBlock: React.FC<THCSSectionBlockProps> = ({
                         </SortableContext>
                     </DndContext>
 
-                    {/* Compact Proofreading Overview Cards below pills */}
-                    {structuredQuestions.length > 0 && (
-                        <div>
-                            <div className="thcs-overview-cards">
-                                {(showAllOverviewCards ? structuredQuestions : structuredQuestions.slice(0, 12)).map(
-                                    ({ question, index }) => {
-                                        const qNum = globalQuestionOffset + index + 1;
-                                        const summary = getThcsQuestionAnswerSummary(question);
-                                        const stem =
-                                            question.questionText?.trim() ||
-                                            question.sentenceTemplate?.trim() ||
-                                            question.originalSentence?.trim() ||
-                                            question.passageTemplate?.trim() ||
-                                            '';
-                                        const isMcq = isThcsMcqQuestion(question);
-
-                                        return (
-                                            <button
-                                                key={`card-${question.id}`}
-                                                type="button"
-                                                className={`thcs-overview-card${!summary.answered ? ' is-missing' : ''}`}
-                                                onClick={() => setActiveQuestionId(question.id)}
-                                            >
-                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                                                    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--thcs-indigo-slate)', fontVariantNumeric: 'tabular-nums' }}>
-                                                        Question {qNum}
-                                                    </span>
-                                                    <span
-                                                        style={{
-                                                            fontSize: '0.72rem',
-                                                            fontWeight: 650,
-                                                            color: summary.answered ? 'var(--thcs-ok)' : 'var(--thcs-warn)',
-                                                        }}
-                                                    >
-                                                        {summary.answered ? `Key: ${summary.label}` : 'Missing key'}
-                                                    </span>
-                                                </div>
-                                                <div className="thcs-overview-card__stem">
-                                                    {stem || (isMcq ? '(No prompt text — options only)' : '(Empty prompt)')}
-                                                </div>
-                                                {isMcq && question.options?.some((o) => o?.trim()) && (
-                                                    <div className="thcs-overview-card__opts">
-                                                        {(['A', 'B', 'C', 'D'] as const).map((letter, optIdx) => {
-                                                            const text = question.options?.[optIdx]?.trim() || '—';
-                                                            const isKey = question.correctAnswer === letter;
-                                                            return (
-                                                                <span
-                                                                    key={letter}
-                                                                    className={`thcs-overview-card__opt${isKey ? ' is-key' : ''}`}
-                                                                >
-                                                                    {letter}. {text}
-                                                                </span>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                )}
-                                            </button>
-                                        );
-                                    },
-                                )}
-                            </div>
-                            {structuredQuestions.length > 12 && (
-                                <button
-                                    type="button"
-                                    className="thcs-text-link"
-                                    style={{ marginTop: '0.6rem' }}
-                                    onClick={() => setShowAllOverviewCards((prev) => !prev)}
-                                >
-                                    {showAllOverviewCards
-                                        ? 'Show fewer cards'
-                                        : `Show all ${structuredQuestions.length} question cards`}
-                                </button>
-                            )}
-                        </div>
-                    )}
-
                     <div className="thcs-pills-foot">
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.9rem' }}>
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
@@ -1399,26 +1322,14 @@ const THCSSectionBlock: React.FC<THCSSectionBlockProps> = ({
                         </div>
 
                         {!readOnly && (
-                            <div className="thcs-pills-bulk">
-                                {[5, 10, 20].map((n) => (
-                                    <button
-                                        key={n}
-                                        type="button"
-                                        className="thcs-muted-link"
-                                        onClick={() => handleAddQuestions(n, false)}
-                                    >
-                                        + Add {n}
-                                    </button>
-                                ))}
-                                <span style={{ color: 'var(--thcs-hairline)' }}>·</span>
-                                <button
-                                    type="button"
-                                    className="thcs-text-link"
-                                    onClick={() => setShowBulkPaste(true)}
-                                >
-                                    Paste Questions
-                                </button>
-                            </div>
+                            <button
+                                type="button"
+                                className="thcs-muted-link"
+                                style={{ color: 'var(--thcs-ink-sec)' }}
+                                onClick={() => setShowBulkPaste(true)}
+                            >
+                                Paste Questions into Group
+                            </button>
                         )}
                     </div>
                 </div>

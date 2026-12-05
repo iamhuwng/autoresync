@@ -70,6 +70,7 @@ const THCSWizardStepper: React.FC<THCSWizardStepperProps> = ({
 }) => {
     const tone = resolveTone(saveStatusTone, saveStatusText);
     const [jumpValue, setJumpValue] = useState('');
+    const [showJumpInput, setShowJumpInput] = useState(false);
     const [showShortcuts, setShowShortcuts] = useState(false);
     const jumpInputRef = useRef<HTMLInputElement>(null);
     const shortcutsDialogRef = useRef<HTMLDialogElement>(null);
@@ -93,8 +94,11 @@ const THCSWizardStepper: React.FC<THCSWizardStepperProps> = ({
             if (event.key === '/' && onJumpToQuestionNumber && totalQuestions > 0) {
                 if (showShortcuts) return;
                 event.preventDefault();
-                jumpInputRef.current?.focus();
-                jumpInputRef.current?.select();
+                setShowJumpInput(true);
+                requestAnimationFrame(() => {
+                    jumpInputRef.current?.focus();
+                    jumpInputRef.current?.select();
+                });
             } else if (event.key === '?') {
                 event.preventDefault();
                 setShowShortcuts((prev) => !prev);
@@ -122,6 +126,7 @@ const THCSWizardStepper: React.FC<THCSWizardStepperProps> = ({
         if (!Number.isFinite(num) || num < 1 || num > totalQuestions) return;
         onJumpToQuestionNumber?.(num);
         setJumpValue('');
+        setShowJumpInput(false);
         jumpInputRef.current?.blur();
     };
 
@@ -185,19 +190,43 @@ const THCSWizardStepper: React.FC<THCSWizardStepperProps> = ({
 
             <div className="thcs-step-utils">
                 {onJumpToQuestionNumber && totalQuestions > 0 && (
-                    <form onSubmit={handleJumpSubmit} style={{ display: 'inline-flex', alignItems: 'center' }}>
-                        <input
-                            ref={jumpInputRef}
-                            type="text"
-                            inputMode="numeric"
-                            className="thcs-jump-input"
-                            aria-label="Jump to question number"
-                            placeholder={`Q# (1–${totalQuestions})`}
+                    showJumpInput ? (
+                        <form onSubmit={handleJumpSubmit} style={{ display: 'inline-flex', alignItems: 'center' }}>
+                            <input
+                                ref={jumpInputRef}
+                                type="text"
+                                inputMode="numeric"
+                                className="thcs-jump-input"
+                                aria-label="Jump to question number"
+                                placeholder={`Q# (1–${totalQuestions})`}
+                                value={jumpValue}
+                                onChange={(e) => setJumpValue(e.target.value)}
+                                onBlur={() => {
+                                    if (!jumpValue.trim()) setShowJumpInput(false);
+                                }}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Escape') {
+                                        setJumpValue('');
+                                        setShowJumpInput(false);
+                                    }
+                                }}
+                            />
+                        </form>
+                    ) : (
+                        <button
+                            type="button"
+                            className="thcs-muted-link"
+                            style={{ fontSize: '0.74rem' }}
                             title="Jump to question number (press /)"
-                            value={jumpValue}
-                            onChange={(e) => setJumpValue(e.target.value)}
-                        />
-                    </form>
+                            aria-label="Jump to question number"
+                            onClick={() => {
+                                setShowJumpInput(true);
+                                requestAnimationFrame(() => jumpInputRef.current?.focus());
+                            }}
+                        >
+                            Go to Q#
+                        </button>
+                    )
                 )}
 
                 {saveStatusText && (

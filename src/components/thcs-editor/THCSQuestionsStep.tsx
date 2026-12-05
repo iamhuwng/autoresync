@@ -1,11 +1,10 @@
 /**
- * THCSQuestionsStep — Split Desk Build Test workspace (Opus 5.5 UX upgrades).
- * - Scales cleanly to 16+ sections with exam-part subheaders, Q# range, key-progress bar,
- *   search by name or Q#, and "Missing keys only" filter.
- * - 10-point budget meter with one-click balance fix.
- * - Section presets popover on `+ Add` (creates N typed questions + passage for reading).
- * - Cross-section navigation handoff so floating arrows continue across section boundaries.
- * - Mobile bottom-sheet section switcher (`<= 768px`).
+ * THCSQuestionsStep — Compact Soft Iris Split Desk Build Test workspace.
+ * Matches the preferred 204px Group Rail -> Group Pills -> Focused Question mockup:
+ * - Quiet 204px rail with status dot, group title, single meta line, and 1-line totals footer.
+ * - `+ Add` opens the blank + section presets menu cleanly on demand.
+ * - Search & Missing-only rail filter stay hidden until triggered (shown for 6+ sections).
+ * - Preserves cross-section navigation handoff, Cloze move protection, and mobile section sheet.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import THCSSectionBlock from './THCSSectionBlock';
@@ -13,14 +12,12 @@ import { THCSDndSectionsContainer } from './THCSDndSectionsContainer';
 import { toast } from '../modern/ToastNotification';
 import type { THCSSection } from '../../types/thcs-test.types';
 import {
-    classifyThcsExamPart,
     createThcsSectionFromPreset,
     getThcsPointBudgetSuggestion,
     getThcsQuestionAnswerSummary,
     getThcsSectionEffectivePoints,
     isThcsClozePassageBound,
     recalculateThcsQuestionNumbers,
-    THCS_EXAM_PARTS,
     THCS_SECTION_PRESETS,
     type ThcsSectionPreset,
 } from '../../utils/thcsQuestionReadiness';
@@ -65,6 +62,7 @@ const THCSQuestionsStep: React.FC<THCSQuestionsStepProps> = ({
     );
     const [pendingSelectLast, setPendingSelectLast] = useState(false);
     const [focusedQuestionId, setFocusedQuestionId] = useState<string | null>(null);
+    const [showRailSearch, setShowRailSearch] = useState(false);
     const [railQuery, setRailQuery] = useState('');
     const [missingOnlyFilter, setMissingOnlyFilter] = useState(false);
     const [showPresetMenu, setShowPresetMenu] = useState(false);
@@ -112,7 +110,7 @@ const THCSQuestionsStep: React.FC<THCSQuestionsStepProps> = ({
         }
     }, [showMobileSheet]);
 
-    // Per-section global question offsets & ranges
+    // Per-section global question offsets & missing counts
     const sectionRanges = useMemo(() => {
         const ranges: Array<{ start: number; end: number; offset: number; missing: number; answered: number }> = [];
         let acc = 0;
@@ -138,23 +136,9 @@ const THCSQuestionsStep: React.FC<THCSQuestionsStepProps> = ({
     }, [sections]);
 
     const totalQuestions = sections.reduce((sum, s) => sum + s.questions.length, 0);
-    const totalPoints = sections.reduce((sum, s) => sum + getThcsSectionEffectivePoints(s), 0);
+    const totalPoints = Math.round(sections.reduce((sum, s) => sum + getThcsSectionEffectivePoints(s), 0) * 100) / 100;
     const totalMissingSections = sectionRanges.filter((r) => r.missing > 0).length;
     const budget = useMemo(() => getThcsPointBudgetSuggestion(sections, 10), [sections]);
-
-    const partTotals = useMemo(() => {
-        const map = new Map<string, { qCount: number; pts: number; label: string }>();
-        for (const meta of THCS_EXAM_PARTS) {
-            map.set(meta.key, { qCount: 0, pts: 0, label: meta.label });
-        }
-        sections.forEach((sec) => {
-            const key = classifyThcsExamPart(sec);
-            const entry = map.get(key)!;
-            entry.qCount += sec.questions.length;
-            entry.pts = +(entry.pts + getThcsSectionEffectivePoints(sec)).toFixed(2);
-        });
-        return map;
-    }, [sections]);
 
     const activeIndex = pendingSelectLast
         ? sections.length - 1
@@ -188,7 +172,6 @@ const THCSQuestionsStep: React.FC<THCSQuestionsStepProps> = ({
         return null;
     }, [sections, selectedIndex]);
 
-    // Filter matching for rail
     const isFiltering = railQuery.trim().length > 0 || missingOnlyFilter;
     const visibleSectionIds = useMemo(() => {
         const q = railQuery.trim().toLowerCase();
@@ -274,7 +257,7 @@ const THCSQuestionsStep: React.FC<THCSQuestionsStepProps> = ({
         toast.success(`Moved ${moving.length} question${moving.length === 1 ? '' : 's'} to "${destName}".`);
     };
 
-    const renderSectionRow = (section: THCSSection, index: number, showPartHeader: boolean) => {
+    const renderSectionRow = (section: THCSSection, index: number) => {
         const isActive = section.id === selectedSection?.id;
         const range = sectionRanges[index] || { start: 0, end: 0, missing: 0, answered: 0 };
         const qCount = section.questions.length;
@@ -283,73 +266,51 @@ const THCSQuestionsStep: React.FC<THCSQuestionsStepProps> = ({
             section.importSourceNeedsReview !== false &&
             (section.isRawTextFallback || section.questions.some((q) => q.type === 'raw-text-fallback'));
         const hasWarn = needsReview || range.missing > 0 || qCount === 0;
-        const gradable = range.answered + range.missing;
-        const pct = gradable > 0 ? Math.round((range.answered / gradable) * 100) : 0;
-        const rangeLabel = range.start > 0 ? (range.start === range.end ? `Q${range.start}` : `Q${range.start}–${range.end}`) : 'Empty';
-        const partKey = classifyThcsExamPart(section);
-        const partInfo = partTotals.get(partKey);
 
         return (
-            <div key={section.id} style={{ width: '100%' }}>
-                {showPartHeader && partInfo && (
-                    <div className="thcs-rail-part">
-                        <span>{partInfo.label}</span>
-                        <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                            {partInfo.qCount} Q · {partInfo.pts} pts
-                        </span>
-                    </div>
-                )}
-                <button
-                    type="button"
-                    className="thcs-group-row"
-                    aria-current={isActive ? 'true' : undefined}
-                    onClick={() => selectSection(section.id)}
-                >
-                    <span
-                        className={`thcs-dot ${hasWarn ? 'thcs-dot--warn' : 'thcs-dot--ok'}`}
-                        style={{ marginTop: 5 }}
-                        aria-hidden="true"
-                    />
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.35rem' }}>
-                            <span className="thcs-group-row__title">{section.name || 'Untitled'}</span>
-                            {section.externalAudio && (
-                                <svg
-                                    width="12"
-                                    height="12"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="var(--thcs-sky)"
-                                    strokeWidth="2"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    aria-label="Audio attached"
-                                    style={{ flexShrink: 0 }}
-                                >
-                                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                                </svg>
-                            )}
-                        </div>
-                        <div className="thcs-group-row__meta">
-                            {rangeLabel} · {qCount} Q · {pts} pts
-                            {needsReview
-                                ? ' · Needs review'
-                                : range.missing > 0
-                                    ? ` · ${range.missing} missing`
-                                    : ''}
-                        </div>
-                        {gradable > 0 && (
-                            <div className="thcs-rail-bar" aria-hidden="true">
-                                <div
-                                    className={`thcs-rail-bar__fill${range.missing > 0 ? ' is-warn' : ''}`}
-                                    style={{ width: `${pct}%` }}
-                                />
-                            </div>
+            <button
+                key={section.id}
+                type="button"
+                className="thcs-group-row"
+                aria-current={isActive ? 'true' : undefined}
+                onClick={() => selectSection(section.id)}
+            >
+                <span
+                    className={`thcs-dot ${hasWarn ? 'thcs-dot--warn' : 'thcs-dot--ok'}`}
+                    style={{ marginTop: 5 }}
+                    aria-hidden="true"
+                />
+                <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.3rem' }}>
+                        <span className="thcs-group-row__title">{section.name || 'Untitled'}</span>
+                        {section.externalAudio && (
+                            <svg
+                                width="11"
+                                height="11"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="var(--thcs-sky)"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-label="Audio attached"
+                                style={{ flexShrink: 0 }}
+                            >
+                                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                            </svg>
                         )}
                     </div>
-                </button>
-            </div>
+                    <div className="thcs-group-row__meta">
+                        {qCount} Q · {pts} pts
+                        {needsReview
+                            ? ' · Review'
+                            : range.missing > 0
+                                ? ` · ${range.missing} missing`
+                                : ''}
+                    </div>
+                </div>
+            </button>
         );
     };
 
@@ -396,11 +357,11 @@ const THCSQuestionsStep: React.FC<THCSQuestionsStepProps> = ({
         </div>
     );
 
-    const showPartSubheaders = sections.length >= 4;
+    const canShowSearchToggle = sections.length >= 6 || isFiltering;
 
     return (
         <div className="thcs-questions-root" style={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0, minHeight: 0 }}>
-            {/* Compact Mobile Question Group Trigger (opens native bottom sheet) */}
+            {/* Compact Mobile Question Group Trigger */}
             <div className="thcs-mobile-sec-bar">
                 <button
                     type="button"
@@ -412,7 +373,7 @@ const THCSQuestionsStep: React.FC<THCSQuestionsStepProps> = ({
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {selectedSection?.name || 'Select section'}{' '}
                         <span style={{ color: 'var(--thcs-ink-muted)', fontWeight: 500 }}>
-                            ({selectedRange.start > 0 ? `Q${selectedRange.start}–${selectedRange.end}` : '0 Q'})
+                            ({selectedSection?.questions.length ?? 0} Q)
                         </span>
                     </span>
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -427,21 +388,47 @@ const THCSQuestionsStep: React.FC<THCSQuestionsStepProps> = ({
             </div>
 
             <div className="thcs-build-desk">
-                {/* Left Soft Iris Question Group Rail */}
+                {/* Quiet 204px Soft Iris Question-Group Rail */}
                 <aside className="thcs-group-rail" aria-label="Question groups">
                     <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}>
                         <div className="thcs-group-rail__head">
-                            <span className="thcs-micro">Sections ({sections.length})</span>
-                            {addPresetMenu}
+                            <span className="thcs-micro">Groups ({sections.length})</span>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                                {canShowSearchToggle && (
+                                    <button
+                                        type="button"
+                                        className="thcs-icon-btn"
+                                        style={{ width: 24, height: 24 }}
+                                        aria-label="Filter question groups"
+                                        aria-expanded={showRailSearch || isFiltering}
+                                        title="Filter groups or Q#"
+                                        onClick={() => {
+                                            if (showRailSearch || isFiltering) {
+                                                setShowRailSearch(false);
+                                                setRailQuery('');
+                                                setMissingOnlyFilter(false);
+                                            } else {
+                                                setShowRailSearch(true);
+                                            }
+                                        }}
+                                    >
+                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                            <circle cx="11" cy="11" r="7" />
+                                            <path d="m20 20-3.5-3.5" />
+                                        </svg>
+                                    </button>
+                                )}
+                                {addPresetMenu}
+                            </div>
                         </div>
 
-                        {sections.length >= 4 && (
+                        {(showRailSearch || isFiltering) && (
                             <div className="thcs-rail-filter">
                                 <input
                                     type="search"
                                     className="thcs-rail-search"
                                     aria-label="Filter sections or question number"
-                                    placeholder="Filter sections or Q#..."
+                                    placeholder="Filter group or Q#…"
                                     value={railQuery}
                                     onChange={(e) => setRailQuery(e.target.value)}
                                 />
@@ -449,11 +436,11 @@ const THCSQuestionsStep: React.FC<THCSQuestionsStepProps> = ({
                                     <button
                                         type="button"
                                         className={`thcs-chip${missingOnlyFilter ? ' is-active' : ''}`}
-                                        style={{ alignSelf: 'flex-start', fontSize: '0.72rem' }}
+                                        style={{ alignSelf: 'flex-start', fontSize: '0.7rem' }}
                                         aria-pressed={missingOnlyFilter}
                                         onClick={() => setMissingOnlyFilter((prev) => !prev)}
                                     >
-                                        Missing keys only ({totalMissingSections})
+                                        Missing ({totalMissingSections})
                                     </button>
                                 )}
                             </div>
@@ -467,67 +454,40 @@ const THCSQuestionsStep: React.FC<THCSQuestionsStepProps> = ({
                                         .filter(({ sec }) => visibleSectionIds.has(sec.id));
                                     if (filtered.length === 0) {
                                         return (
-                                            <div style={{ padding: '0.75rem 0.6rem', fontSize: '0.78rem', color: 'var(--thcs-ink-muted)' }}>
-                                                No sections match filter.
+                                            <div style={{ padding: '0.65rem 0.55rem', fontSize: '0.76rem', color: 'var(--thcs-ink-muted)' }}>
+                                                No matching groups.
                                             </div>
                                         );
                                     }
-                                    return filtered.map(({ sec, idx }) => renderSectionRow(sec, idx, false));
+                                    return filtered.map(({ sec, idx }) => renderSectionRow(sec, idx));
                                 })()
                             ) : (
                                 <THCSDndSectionsContainer
                                     sections={sections}
                                     disabled={readOnly}
                                     onReorder={onReorder}
-                                    renderSection={(section, idx) => {
-                                        const prevPart = idx > 0 ? classifyThcsExamPart(sections[idx - 1]!) : null;
-                                        const curPart = classifyThcsExamPart(section);
-                                        return renderSectionRow(section, idx, showPartSubheaders && curPart !== prevPart);
-                                    }}
+                                    renderSection={(section, idx) => renderSectionRow(section, idx)}
                                 />
                             )}
                         </div>
                     </div>
 
-                    {/* 10-Point Budget Meter */}
-                    <div className="thcs-budget" aria-label="Point budget">
-                        <div className="thcs-budget__head">
-                            <span className="thcs-micro">Point Budget</span>
-                            <strong style={{ color: budget.isBalanced ? 'var(--thcs-ok)' : 'var(--thcs-ink)' }}>
-                                {budget.totalPoints} / {budget.targetPoints} pts
-                            </strong>
-                        </div>
-                        <div className="thcs-budget__track" aria-hidden="true">
-                            {budget.parts.map((part) => (
-                                <div
-                                    key={part.key}
-                                    title={`${part.label}: ${part.points} pts`}
-                                    style={{
-                                        width: `${Math.min(100, (part.points / Math.max(budget.targetPoints, budget.totalPoints || 1)) * 100)}%`,
-                                        background: part.color,
-                                    }}
-                                />
-                            ))}
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: '0.71rem', color: budget.isBalanced ? 'var(--thcs-ok)' : 'var(--thcs-ink-muted)', fontVariantNumeric: 'tabular-nums' }}>
-                                {totalQuestions} Q
-                                {!budget.isBalanced && totalQuestions > 0
-                                    ? ` · ${Math.abs(budget.delta)} pts ${budget.delta > 0 ? 'short' : 'over'}`
-                                    : totalQuestions > 0
-                                        ? ' · On target'
-                                        : ''}
-                            </span>
-                            {!readOnly && !budget.isBalanced && budget.fixOption && (
-                                <button
-                                    type="button"
-                                    className="thcs-budget__fix"
-                                    onClick={handleApplyBudgetFix}
-                                >
-                                    Fix: {budget.fixOption.sectionName} → {budget.fixOption.perQuestionLabel}
-                                </button>
-                            )}
-                        </div>
+                    {/* Minimal 1-line rail totals matching mockup */}
+                    <div className="thcs-group-rail__foot" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem' }}>
+                        <span>
+                            {totalQuestions} Q · {totalPoints} pts
+                        </span>
+                        {!readOnly && !budget.isBalanced && totalQuestions > 0 && budget.fixOption && (
+                            <button
+                                type="button"
+                                className="thcs-text-link"
+                                style={{ fontSize: '0.72rem' }}
+                                title={`Adjust "${budget.fixOption.sectionName}" to ${budget.fixOption.nextTotalPoints} pts to reach 10 pts`}
+                                onClick={handleApplyBudgetFix}
+                            >
+                                Balance 10
+                            </button>
+                        )}
                     </div>
                 </aside>
 
@@ -597,9 +557,9 @@ const THCSQuestionsStep: React.FC<THCSQuestionsStepProps> = ({
             >
                 <div className="thcs-sd-dialog__header">
                     <div>
-                        <h3 className="thcs-sd-dialog__title">Sections ({sections.length})</h3>
+                        <h3 className="thcs-sd-dialog__title">Groups ({sections.length})</h3>
                         <p className="thcs-sd-dialog__subtitle">
-                            {totalQuestions} Q · {totalPoints} / 10 pts
+                            {totalQuestions} Q · {totalPoints} pts
                         </p>
                     </div>
                     <button
@@ -611,12 +571,8 @@ const THCSQuestionsStep: React.FC<THCSQuestionsStepProps> = ({
                         ×
                     </button>
                 </div>
-                <div className="thcs-sd-dialog__body" style={{ padding: '0.65rem 0.75rem' }}>
-                    {sections.map((sec, idx) => {
-                        const prevPart = idx > 0 ? classifyThcsExamPart(sections[idx - 1]!) : null;
-                        const curPart = classifyThcsExamPart(sec);
-                        return renderSectionRow(sec, idx, showPartSubheaders && curPart !== prevPart);
-                    })}
+                <div className="thcs-sd-dialog__body" style={{ padding: '0.6rem 0.75rem' }}>
+                    {sections.map((sec, idx) => renderSectionRow(sec, idx))}
                 </div>
             </dialog>
         </div>
