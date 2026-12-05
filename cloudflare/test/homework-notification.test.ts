@@ -204,13 +204,41 @@ describe('homework committed notice authority', () => {
     const f = fixture('homework-reminder'); f.docs.homework_assignments.target = { type: 'group', groupId: 'group', studentIds: ['student'] };
     expect(await f.deliver()).toBe('created'); f.docs.student_groups.teacherId = 'other'; await expect(f.deliver()).rejects.toThrow('homework_denied');
   });
+  it('personalizes homework-reset, homework-reminder, and thcs-homework-assigned with assignment title and UTC due date', async () => {
+    const reset = fixture('homework-reset');
+    reset.docs.homework_assignments.title = 'IELTS Reading Unit 4';
+    expect(await reset.deliver()).toBe('created');
+    expect(reset.values['notifications/student/ordinary_homework_reset_event_student']).toMatchObject({
+      title: 'Homework reset',
+      message: 'Your teacher removed a homework attempt for "IELTS Reading Unit 4". Open Homework to check your current status.',
+    });
+
+    const reminder = fixture('homework-reminder');
+    reminder.docs.homework_assignments.materialTitle = 'Listening Drill 2';
+    expect(await reminder.deliver()).toBe('created');
+    expect(reminder.values['notifications/student/ordinary_homework_reminder_event_student']).toMatchObject({
+      type: 'homework_reminder',
+      title: 'Homework reminder',
+      message: 'Your teacher reminded you to complete "Listening Drill 2".',
+    });
+
+    const thcs = fixture('thcs-homework-assigned');
+    thcs.docs.homework_assignments.title = 'Grade 8 Midterm';
+    thcs.docs.homework_assignments.scheduling = { dueDate: Date.UTC(2026, 11, 20) };
+    expect(await thcs.deliver()).toBe('created');
+    expect(thcs.values['notifications/student/ordinary_thcs_homework_assigned_homework_student']).toMatchObject({
+      title: 'New THCS homework',
+      message: 'Your teacher assigned "Grade 8 Midterm" (due Dec 20, 2026).',
+    });
+  });
+
   it('notifies after Firestore attempt deletion when private canonical and student-index rows remain, preserving replay read state', async () => {
     const f = fixture('homework-reset');
     f.values['test_results/removed'] = { resultId: 'removed', studentId: 'student', answerData: 'private' };
     f.values['test_results_by_student/student/removed'] = { resultId: 'removed', studentId: 'student' };
     expect(await f.deliver()).toBe('created');
     const path = Object.keys(f.values).find(key => key.startsWith('notifications/'))!;
-    expect(f.values[path]).toMatchObject({ message: 'Your teacher removed a homework attempt. Open Homework to check your current status.' });
+    expect(f.values[path]).toMatchObject({ message: 'Your teacher removed a homework attempt for "Homework". Open Homework to check your current status.' });
     (f.values[path] as Record<string, unknown>).read = true;
     expect(await f.deliver()).toBe('replayed');
     expect((f.values[path] as Record<string, unknown>).read).toBe(true);

@@ -2,167 +2,196 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { notifyCommittedEvent } from './notificationProducerClient';
 
 const eventId = '00000000-0000-4000-8000-000000000123';
-const foundation = vi.hoisted(() => ({ actor: 'teacher-1', token: vi.fn(), get: vi.fn(), update: vi.fn(), report: vi.fn(), authority: vi.fn(), restore: vi.fn(), writing: vi.fn() }));
+const foundation = vi.hoisted(() => ({
+    actor: 'teacher-1',
+    token: vi.fn(),
+    get: vi.fn(),
+    report: vi.fn(),
+    restore: vi.fn(),
+    writing: vi.fn(),
+}));
+
 vi.mock('firebase/auth', () => ({ getAuth: () => ({ currentUser: { uid: foundation.actor, getIdToken: foundation.token } }) }));
-vi.mock('firebase/database', () => ({ ref: (_db: unknown, path?: string) => path || '', get: foundation.get, update: foundation.update }));
+vi.mock('firebase/database', () => ({ ref: (_db: unknown, path?: string) => path || '', get: foundation.get }));
 vi.mock('./firebase', () => ({ database: {} }));
 vi.mock('./restoreGuard', () => ({ isRestoreInProgress: foundation.restore }));
 vi.mock('./reportingService', () => ({ reportingService: { reportNotificationFailure: foundation.report } }));
-vi.mock('./feedbackService', () => ({ getAuthorizedTeacherResult: foundation.authority }));
 vi.mock('./writingNotificationClient', () => ({ notifyWritingCommitted: foundation.writing }));
 
 beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('VITE_HOMEWORK_NOTIFICATION_URL', 'https://notify.example');
     foundation.actor = 'teacher-1';
     foundation.token.mockResolvedValue('token');
-    foundation.update.mockResolvedValue(undefined);
-    foundation.get.mockResolvedValue({ val: () => ({ resultId: 'result-1', studentId: 'student-1', submittedAt: 123,
-        visibility: { contextType: 'class_session', sourceType: 'session' } }) });
     foundation.restore.mockResolvedValue(false);
-    foundation.authority.mockResolvedValue({ result: {
-        resultId: 'result-1', studentId: 'student-1', feedbackRevision: 1, markingStatus: 'reviewed',
-        reviewNotificationEventId: eventId, reviewedBy: 'teacher-1', reviewedAt: 124,
-        feedbackHistory: { [eventId]: { eventId, resultId: 'result-1', studentId: 'student-1', teacherId: 'teacher-1',
-            type: 'overall', timestamp: 123, expectedRevision: 0, revision: 1 } },
-    } });
     foundation.writing.mockResolvedValue({ status: 'written', delivered: 1, failed: 0, unknown: 0, unattempted: 0 });
 });
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-describe('feedback and review committed port', () => {
+afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+});
 
-    it('writes one fixed canonical student completion notice; replay excludes read', async () => {
+describe('committed ordinary notifications routed through Worker /events', () => {
+    it('routes result-completed including 167+ byte Listening solo result IDs through /events', async () => {
         foundation.actor = 'student-1';
-        const event = { eventKind: 'result-completed', resultId: 'result-1' } as const;
-        await expect(notifyCommittedEvent(event)).resolves.toMatchObject({ status: 'written', delivered: 1 });
-        await expect(notifyCommittedEvent(event)).resolves.toMatchObject({ status: 'written', delivered: 1 });
-        const prefix = 'notifications/student-1/ordinary_complete_result-1';
-        expect(foundation.update.mock.calls[0]![1]).toEqual({ [`${prefix}/id`]: 'ordinary_complete_result-1',
-            [`${prefix}/type`]: 'success', [`${prefix}/title`]: 'Test Complete',
-            [`${prefix}/message`]: 'You completed a test. View your result.', [`${prefix}/createdAt`]: 123,
-            [`${prefix}/link`]: '/result/result-1', [`${prefix}/metadata`]: { eventKind: 'ordinary-result-completed', resultId: 'result-1' } });
-        expect(foundation.update.mock.calls[1]![1]).toEqual(foundation.update.mock.calls[0]![1]);
-        expect(foundation.authority).not.toHaveBeenCalled();
+        const listeningResultId = 'listening_solo__course_material__student1__material_cambridge_18_test_1__course_ielts_band_7__module_listening_section_4__attempt-2026-12-05T10%2E20%2E30Z-abcdef123456';
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+            new Response(JSON.stringify({ status: 'created' }), { status: 200 }),
+        );
+
+        await expect(notifyCommittedEvent({ eventKind: 'result-completed', resultId: listeningResultId }))
+            .resolves.toEqual({ status: 'written', delivered: 1, failed: 0, unknown: 0, unattempted: 0 });
+
+        expect(fetchMock).toHaveBeenCalledWith(
+            'https://notify.example/events',
+            expect.objectContaining({
+                method: 'POST',
+                headers: expect.objectContaining({ Authorization: 'Bearer token' }),
+                body: JSON.stringify({ kind: 'result-completed', resultId: listeningResultId }),
+            }),
+        );
     });
 
-    it('holds foreign completion and reports rejected writes without rejecting product caller', async () => {
-        foundation.get.mockResolvedValueOnce({ val: () => ({ resultId: 'result-1', studentId: 'student-1', submittedAt: 123,
-            visibility: { contextType: 'homework' } }) });
-        await expect(notifyCommittedEvent({ eventKind: 'result-completed', resultId: 'result-1' }))
-            .resolves.toMatchObject({ status: 'failed', unattempted: 1, code: 'completion_context_unqualified' });
-        expect(foundation.update).not.toHaveBeenCalled();
+    it('reports rejected result-completed delivery without rejecting caller', async () => {
         foundation.actor = 'student-1';
-        foundation.update.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+        vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+            new Response(JSON.stringify({ status: 'ordinary_denied' }), { status: 403 }),
+        );
+
         await expect(notifyCommittedEvent({ eventKind: 'result-completed', resultId: 'result-1' }))
-            .resolves.toMatchObject({ status: 'failed', failed: 1 });
-        expect(foundation.report).toHaveBeenCalledWith(expect.objectContaining({ action: 'notification_delivery_failed', route: 'rtdb', failed: 1 }));
+            .resolves.toMatchObject({ status: 'failed', failed: 1, code: 'ordinary_denied' });
+        expect(foundation.report).toHaveBeenCalledWith(expect.objectContaining({
+            action: 'notification_delivery_failed',
+            route: 'firestore-do',
+            failed: 1,
+        }));
     });
 
-    it('bounds pending completion source reads and prevents late writes', async () => {
-        vi.useFakeTimers();
-        let finish!: (value: unknown) => void;
-        foundation.get.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
-        const pending = notifyCommittedEvent({ eventKind: 'result-completed', resultId: 'result-1' });
-        await vi.advanceTimersByTimeAsync(15_000);
-        await expect(pending).resolves.toMatchObject({ status: 'failed', unattempted: 1, code: 'notification_timeout' });
-        finish({ val: () => ({ resultId: 'result-1', studentId: 'student-1', submittedAt: 123 }) });
-        await vi.advanceTimersByTimeAsync(0);
-        expect(foundation.update).not.toHaveBeenCalled();
-    });
-    it('writes source-proven feedback to the recipient inbox without resetting read state on replay', async () => {
-        const event = { eventKind: 'feedback-saved', resultId: 'result-1', eventId } as const;
-        await expect(notifyCommittedEvent(event)).resolves.toMatchObject({ status: 'written', delivered: 1 });
-        await expect(notifyCommittedEvent(event)).resolves.toMatchObject({ status: 'written', delivered: 1 });
-        expect(foundation.authority).toHaveBeenCalledWith('result-1', 'teacher-1');
-        const patch = foundation.update.mock.calls[0]![1];
-        const prefix = `notifications/student-1/ordinary_feedback_result-1_${eventId}`;
-        expect(patch).toMatchObject({ [`${prefix}/id`]: `ordinary_feedback_result-1_${eventId}`,
-            [`${prefix}/createdAt`]: 123, [`${prefix}/link`]: '/result/result-1' });
-        expect(patch[`${prefix}/read`]).toBeUndefined();
-        expect(foundation.update.mock.calls[1]![1]).toEqual(patch);
-    });
+    it('routes feedback-saved and result-reviewed through /events with identity-only payloads', async () => {
+        const fetchMock = vi.spyOn(globalThis, 'fetch')
+            .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'created' }), { status: 200 }))
+            .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'replayed' }), { status: 200 }));
 
-    it('rejects an unproven feedback occurrence before inbox writes', async () => {
-        foundation.authority.mockResolvedValue({ result: { studentId: 'student-1', feedbackRevision: 1, feedbackHistory: {} } });
         await expect(notifyCommittedEvent({ eventKind: 'feedback-saved', resultId: 'result-1', eventId }))
-            .resolves.toMatchObject({ status: 'failed', unattempted: 1, code: 'feedback_occurrence_unproven' });
-        expect(foundation.update).not.toHaveBeenCalled();
-        expect(foundation.report).toHaveBeenCalledWith(expect.objectContaining({ action: 'saveFeedback', route: 'rtdb', unattempted: 1 }));
+            .resolves.toEqual({ status: 'written', delivered: 1, failed: 0, unknown: 0, unattempted: 0 });
+        await expect(notifyCommittedEvent({ eventKind: 'result-reviewed', resultId: 'result-1', eventId }))
+            .resolves.toEqual({ status: 'written', delivered: 1, failed: 0, unknown: 0, unattempted: 0 });
+
+        expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+            kind: 'feedback-saved',
+            resultId: 'result-1',
+            eventId,
+        });
+        expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
+            kind: 'result-reviewed',
+            resultId: 'result-1',
+            eventId,
+        });
     });
 
-    it('bounds a hung authority read and prevents its late completion from writing', async () => {
+    it('coalesces an active feedback occurrence, rejects an actor change, and bounds timeout', async () => {
         vi.useFakeTimers();
-        let finish!: (value: unknown) => void;
-        foundation.authority.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
-        const pending = notifyCommittedEvent({ eventKind: 'feedback-saved', resultId: 'result-1', eventId });
-        await vi.advanceTimersByTimeAsync(15_000);
-        await expect(pending).resolves.toMatchObject({ status: 'failed', unattempted: 1, code: 'notification_timeout' });
-        finish({ result: {} });
-        await vi.advanceTimersByTimeAsync(0);
-        expect(foundation.update).not.toHaveBeenCalled();
-        expect(foundation.report).toHaveBeenCalledOnce();
-    });
-
-    it('coalesces an active feedback occurrence and rejects an actor change', async () => {
-        vi.useFakeTimers();
-        foundation.update.mockReturnValueOnce(new Promise(() => {}));
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(new Promise(() => {}));
         const event = { eventKind: 'feedback-saved', resultId: 'result-1', eventId } as const;
         const pending = notifyCommittedEvent(event);
         expect(notifyCommittedEvent(event)).toBe(pending);
         await vi.advanceTimersByTimeAsync(0);
         foundation.actor = 'teacher-2';
-        await expect(notifyCommittedEvent(event)).resolves.toMatchObject({ status: 'failed', unattempted: 1, code: 'notification_actor_changed' });
-        await vi.advanceTimersByTimeAsync(15_000);
-        await expect(pending).resolves.toMatchObject({ status: 'unknown', unknown: 1 });
-        expect(foundation.update).toHaveBeenCalledOnce();
-    });
-
-    it('writes the canonical review occurrence through RTDB and preserves read on replay', async () => {
-        const network = vi.spyOn(globalThis, 'fetch');
-        const event = { eventKind: 'result-reviewed', resultId: 'result-1', eventId } as const;
-        await expect(notifyCommittedEvent(event)).resolves.toMatchObject({ status: 'written', delivered: 1 });
-        await expect(notifyCommittedEvent(event)).resolves.toMatchObject({ status: 'written', delivered: 1 });
-        const patch = foundation.update.mock.calls[0]![1];
-        const prefix = `notifications/student-1/ordinary_review_result-1_${eventId}`;
-        expect(patch).toEqual({ [`${prefix}/id`]: `ordinary_review_result-1_${eventId}`, [`${prefix}/type`]: 'success',
-            [`${prefix}/title`]: 'Test Reviewed', [`${prefix}/message`]: 'Your teacher reviewed your result. View your score.',
-            [`${prefix}/createdAt`]: 124, [`${prefix}/link`]: '/result/result-1',
-            [`${prefix}/metadata`]: { eventKind: 'ordinary-result-reviewed', resultId: 'result-1', eventId } });
-        expect(patch[`${prefix}/read`]).toBeUndefined();
-        expect(foundation.update.mock.calls[1]![1]).toEqual(patch);
-        expect(network).not.toHaveBeenCalled();
-    });
-
-    it.each(['resultId', 'studentId', 'markingStatus', 'reviewNotificationEventId', 'reviewedBy', 'reviewedAt'])('rejects a forged review %s before inbox writes', async field => {
-        foundation.authority.mockResolvedValue({ result: { resultId: 'result-1', studentId: 'student-1', markingStatus: 'reviewed',
-            reviewNotificationEventId: eventId, reviewedBy: 'teacher-1', reviewedAt: 124, [field]: field === 'reviewedAt' ? 0 : '../forged' } });
-        await expect(notifyCommittedEvent({ eventKind: 'result-reviewed', resultId: 'result-1', eventId }))
-            .resolves.toMatchObject({ status: 'failed', unattempted: 1, code: 'review_occurrence_unproven' });
-        expect(foundation.update).not.toHaveBeenCalled();
-    });
-
-    it('bounds and reports a pending review inbox write without retrying', async () => {
-        vi.useFakeTimers();
-        foundation.update.mockReturnValueOnce(new Promise(() => {}));
-        const pending = notifyCommittedEvent({ eventKind: 'result-reviewed', resultId: 'result-1', eventId });
+        await expect(notifyCommittedEvent(event))
+            .resolves.toMatchObject({ status: 'failed', unattempted: 1, code: 'notification_actor_changed' });
         await vi.advanceTimersByTimeAsync(15_000);
         await expect(pending).resolves.toMatchObject({ status: 'unknown', unknown: 1, code: 'notification_timeout' });
-        expect(foundation.update).toHaveBeenCalledOnce();
-        expect(foundation.report).toHaveBeenCalledWith(expect.objectContaining({ action: 'markAsReviewed', route: 'rtdb', unknown: 1 }));
-    });
-
-    it('reports a rejected review inbox write without rejecting the caller', async () => {
-        foundation.update.mockRejectedValueOnce(new Error('permission denied'));
-        await expect(notifyCommittedEvent({ eventKind: 'result-reviewed', resultId: 'result-1', eventId }))
-            .resolves.toMatchObject({ status: 'failed', failed: 1, code: 'permission denied' });
-        expect(foundation.report).toHaveBeenCalledWith(expect.objectContaining({ action: 'markAsReviewed', route: 'rtdb', failed: 1 }));
+        expect(fetchMock).toHaveBeenCalledOnce();
     });
 
     it('skips delivery during restore and rejects invalid identity before sending', async () => {
         const network = vi.spyOn(globalThis, 'fetch');
         foundation.restore.mockResolvedValueOnce(true);
-        await expect(notifyCommittedEvent({ eventKind: 'result-reviewed', resultId: 'result-1', eventId })).resolves.toMatchObject({ status: 'skipped', code: 'restore_in_progress' });
-        await expect(notifyCommittedEvent({ eventKind: 'result-reviewed', resultId: 'result-1', eventId: '../x' })).resolves.toMatchObject({ status: 'failed', unattempted: 1, code: 'notification_event_invalid' });
+        await expect(notifyCommittedEvent({ eventKind: 'result-reviewed', resultId: 'result-1', eventId }))
+            .resolves.toMatchObject({ status: 'skipped', code: 'restore_in_progress' });
+        await expect(notifyCommittedEvent({ eventKind: 'result-reviewed', resultId: 'result-1', eventId: '../x' }))
+            .resolves.toMatchObject({ status: 'failed', unattempted: 1, code: 'notification_event_invalid' });
         expect(network).not.toHaveBeenCalled();
+    });
+
+    it('routes class-membership join-pending to /events and maps paired outcomes', async () => {
+        foundation.actor = 'student-1';
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+            new Response(JSON.stringify({
+                status: 'created',
+                outcomes: [
+                    { recipient: 'student', status: 'created' },
+                    { recipient: 'teacher', status: 'created' },
+                ],
+            }), { status: 200 }),
+        );
+
+        const result = await notifyCommittedEvent({
+            eventKind: 'class-membership',
+            action: 'join-pending',
+            classId: 'class-1',
+            studentId: 'student-1',
+            occurredAt: 1765000000000,
+        });
+
+        expect(result).toMatchObject({ status: 'written', delivered: 2, failed: 0, unknown: 0, unattempted: 0 });
+        expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+            kind: 'class-membership',
+            action: 'join-pending',
+            classId: 'class-1',
+            studentId: 'student-1',
+            occurredAt: 1765000000000,
+        });
+    });
+
+    it('maps partial paired outcomes on assignment-approved and reports delivery failure', async () => {
+        foundation.actor = 'admin-1';
+        vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+            new Response(JSON.stringify({
+                status: 'partial',
+                outcomes: [
+                    { recipient: 'teacher', status: 'created' },
+                    { recipient: 'student', status: 'unknown' },
+                ],
+            }), { status: 503 }),
+        );
+
+        const result = await notifyCommittedEvent({
+            eventKind: 'assignment-approved',
+            requestId: 'req-1',
+            occurredAt: 1765000000000,
+        });
+
+        expect(result).toMatchObject({ status: 'unknown', delivered: 1, failed: 0, unknown: 1, unattempted: 0 });
+        expect(foundation.report).toHaveBeenCalledWith(expect.objectContaining({
+            action: 'approveStudentRequest',
+            route: 'firestore-do',
+            delivered: 1,
+            unknown: 1,
+        }));
+    });
+
+    it('routes course-type-decided through /events with identity-only payload', async () => {
+        foundation.actor = 'admin-1';
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+            new Response(JSON.stringify({ status: 'created' }), { status: 200 }),
+        );
+
+        const result = await notifyCommittedEvent({
+            eventKind: 'course-type-decided',
+            requestId: 'ct-1',
+            decision: 'rejected',
+            occurredAt: 1765000000000,
+        });
+
+        expect(result).toEqual({ status: 'written', delivered: 1, failed: 0, unknown: 0, unattempted: 0 });
+        expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+            kind: 'course-type-decided',
+            requestId: 'ct-1',
+            decision: 'rejected',
+            occurredAt: 1765000000000,
+        });
     });
 });

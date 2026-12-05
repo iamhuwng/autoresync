@@ -76,12 +76,39 @@ function getPlainMessage(message = '') {
 }
 
 function getFeedKind(notification) {
-    if (notification.metadata?.homeworkId) return 'homework';
-    if (notification.metadata?.resultId) return 'tests';
-    if (notification.title?.includes('Graded') || notification.title?.includes('Band') || notification.metadata?.writingId) return 'tests';
-    if (notification.metadata?.sessionCode || notification.metadata?.className || notification.title?.includes('Joined Class')
-        || notification.title?.includes('Test Started') || notification.title?.includes('Test Completed')
-        || notification.title?.includes('Session Available') || notification.title?.includes('session')) return 'classes';
+    const link = typeof notification.link === 'string' ? notification.link : '';
+    const title = typeof notification.title === 'string' ? notification.title : '';
+    const lowerTitle = title.toLowerCase();
+
+    if (notification.metadata?.homeworkId
+        || /^\/student\/homework(?:\/|$)/u.test(link)
+        || notification.type === 'homework_reminder') {
+        return 'homework';
+    }
+    if (notification.metadata?.resultId
+        || /^\/result\/[^/]+$/u.test(link)
+        || link === '/student/academic-record'
+        || notification.metadata?.writingId
+        || title.includes('Graded')
+        || title.includes('Band')
+        || title === 'Writing submitted'
+        || title === 'Test Complete'
+        || title === 'Test Reviewed'
+        || title === 'New Teacher Feedback') {
+        return 'tests';
+    }
+    if (notification.metadata?.sessionCode
+        || notification.metadata?.className
+        || /^\/student\/classes(?:\/|$)/u.test(link)
+        || /^\/student\/courses(?:\/|$)/u.test(link)
+        || (link === '/student/dashboard' && lowerTitle.includes('class'))
+        || title.includes('Joined Class')
+        || title.includes('Test Started')
+        || title.includes('Test Completed')
+        || title.includes('Session Available')
+        || lowerTitle.includes('session')) {
+        return 'classes';
+    }
     return 'updates';
 }
 
@@ -93,21 +120,25 @@ function getFeedActionLabel(notification) {
 }
 
 function getFeedEyebrow(notification) {
-    if (notification.metadata?.resultId) {
+    const kind = getFeedKind(notification);
+    const link = typeof notification.link === 'string' ? notification.link : '';
+
+    if (kind === 'tests') {
+        if (notification.title === 'Writing submitted' || notification.title?.includes('Graded') || notification.title?.includes('Band') || notification.metadata?.writingId) {
+            return `Test Results • ${notification.metadata?.className || 'Writing Assessment'}`;
+        }
         return `Test Results • ${notification.metadata?.className || notification.metadata?.courseName || 'Academic Record'}`;
     }
-    if (notification.title?.includes('Graded') || notification.title?.includes('Band') || notification.metadata?.writingId) {
-        return `Test Results • ${notification.metadata?.className || 'Writing Assessment'}`;
-    }
-    if (notification.metadata?.homeworkId) {
+    if (kind === 'homework') {
         const dueDate = notification.metadata?.dueDate
             ? new Date(notification.metadata.dueDate).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }).toUpperCase()
-            : 'Upcoming';
-        return `Assignment Due • ${dueDate}`;
+            : 'Homework';
+        return notification.metadata?.dueDate ? `Assignment Due • ${dueDate}` : `Assignment Update • ${dueDate}`;
     }
-    if (notification.metadata?.className || notification.title?.includes('Joined Class') || notification.metadata?.sessionCode
-        || notification.title?.includes('Test Started') || notification.title?.includes('Test Completed')
-        || notification.title?.includes('Session Available')) {
+    if (kind === 'classes') {
+        if (/^\/student\/courses(?:\/|$)/u.test(link)) {
+            return `Course Update • ${notification.metadata?.courseName || 'Courses'}`;
+        }
         return `Class Update • ${notification.metadata?.className || 'Student Workspace'}`;
     }
     return `Academic Update • ${notification.metadata?.courseName || 'Student Workspace'}`;
@@ -307,9 +338,9 @@ const StudentDashboardPage = () => {
         }
 
         if (feedFilter === 'homework') {
-            result = result.filter(notification => notification.metadata?.homeworkId);
+            result = result.filter(notification => getFeedKind(notification) === 'homework');
         } else if (feedFilter === 'tests') {
-            result = result.filter(notification => notification.metadata?.resultId);
+            result = result.filter(notification => getFeedKind(notification) === 'tests');
         } else if (feedFilter === 'classes') {
             result = result.filter(notification => getFeedKind(notification) === 'classes');
         }

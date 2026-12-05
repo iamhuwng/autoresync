@@ -993,4 +993,6 @@ The login expansion removed the retired /profile/complete route from authenticat
 
 The Google-student password setup correction preserves the assigned ID and adds profile action tracking. Result routes, reads, writes, permissions and closure status remain unchanged; focused profile/auth tests cover the correction.
 
-\n
+## 2026-12-05 Notification content overhaul (StudentDashboardPage feed filters)
+
+`StudentDashboardPage` classifies metadata-free Worker notifications via registered `link` destinations and canonical titles (preserving legacy `metadata` fallback), and `notificationDestinationResolver` supports up to 280-byte Listening solo `resultId` values for `RESULT_DETAIL` -> `ResultSlidePanel`. Result shells, ownership rules, data paths, and PRD-0040 closure status remain unchanged. Regression coverage: `src/pages/StudentDashboardPage.feedFilters.test.jsx`, `src/services/notificationDestinationResolver.test.ts`, `cloudflare/test/ordinary-rtdb-notifications.test.ts`.

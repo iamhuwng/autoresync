@@ -9,6 +9,7 @@ vi.mock('firebase/database', () => ({
     query: (value: unknown) => value,
     orderByChild: (value: string) => value,
     equalTo: (value: string) => value,
+    serverTimestamp: () => ({ '.sv': 'timestamp' }),
 }));
 vi.mock('./firebase', () => ({ database: {} }));
 vi.mock('./notificationProducerClient', () => ({ notifyCommittedEvent: mocks.notify }));

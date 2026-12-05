@@ -1,29 +1,14 @@
 import { buildRoute } from '../src/constants/routes.ts';
+import {
+  buildCanonicalNotification,
+  isCompatibleNotificationReplay,
+  SAFE_ID_PATTERN as ID,
+  type NotificationTemplateInput,
+} from '../src/services/notificationTemplates.ts';
 
-const ID = /^[A-Za-z0-9_-]{1,128}$/u;
-const DISPLAY_TEXT_MAX_BYTES = 160;
-const textEncoder = new TextEncoder();
 const row = (value: unknown): Record<string, unknown> | null => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 const deny = (): never => { throw Error('homework_denied'); };
 const time = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0;
-const displayText = (value: unknown): string => {
-  if (typeof value !== 'string') return '';
-  const normalized = value.replace(/[\u0000-\u001F\u007F\u2028\u2029"]+/gu, ' ').replace(/\s+/gu, ' ').trim();
-  let bytes = 0;
-  let bounded = '';
-  for (const character of normalized) {
-    const characterBytes = textEncoder.encode(character).byteLength;
-    if (bytes + characterBytes > DISPLAY_TEXT_MAX_BYTES) break;
-    bounded += character;
-    bytes += characterBytes;
-  }
-  return bounded;
-};
-const homeworkSubmittedMessage = (studentName: unknown, homeworkTitle: unknown, sourceNameSnapshot: unknown): string => {
-  const safeStudentName = displayText(studentName) || 'A student';
-  const safeHomeworkTitle = displayText(homeworkTitle) || displayText(sourceNameSnapshot) || 'Homework';
-  return `${safeStudentName} submitted "${safeHomeworkTitle}".`;
-};
 export const HOMEWORK_KINDS = ['homework-submitted', 'thcs-homework-assigned', 'homework-reminder', 'homework-reset'] as const;
 export type HomeworkKind = typeof HOMEWORK_KINDS[number];
 type Source = { data: Record<string, unknown>; createTime?: unknown; exists?: boolean };
@@ -85,7 +70,7 @@ export async function deliverHomeworkNotice(input: {
   }
   if (typeof homeworkId !== 'string' || !ID.test(homeworkId) || typeof studentId !== 'string' || !ID.test(studentId)) return deny();
   const assignment = (await input.readSource('homework_assignments', homeworkId,
-    ['id', 'createdBy', 'createdAt', 'materialId', 'materialType', 'target', 'assignmentKind', 'archived'])).data;
+    ['id', 'createdBy', 'createdAt', 'materialId', 'materialType', 'target', 'assignmentKind', 'archived', 'title', 'materialTitle', 'scheduling'])).data;
   const owner = assignment.createdBy;
   if (assignment.id !== homeworkId || typeof owner !== 'string' || !ID.test(owner)
     || assignment.assignmentKind || assignment.materialType === 'book' || assignment.archived === true) return deny();
@@ -165,22 +150,25 @@ export async function deliverHomeworkNotice(input: {
   }
   const recipient = kind === 'homework-submitted' ? owner : studentId;
   const noticeId = `ordinary_${kind.replaceAll('-', '_')}_${eventId}_${recipient}`;
-  const notice = {
-    id: noticeId, type: kind === 'homework-reminder' ? 'homework_reminder' : 'info',
-    title: kind === 'homework-submitted' ? 'Homework submitted' : kind === 'homework-reset' ? 'Homework reset'
-      : kind === 'homework-reminder' ? 'Homework reminder' : 'New THCS homework',
-    message: kind === 'homework-submitted' ? homeworkSubmittedMessage(studentName, homeworkTitle, sourceNameSnapshot) : kind === 'homework-reset'
-      ? 'Your teacher removed a homework attempt. Open Homework to check your current status.' : kind === 'homework-reminder'
-        ? 'Your teacher reminded you to complete your homework.' : 'Your teacher assigned new THCS homework.',
+  const scheduling = row(assignment.scheduling);
+  const template: NotificationTemplateInput = kind === 'homework-submitted'
+    ? { kind: 'homework-submitted', studentName, homeworkTitle: homeworkTitle ?? assignment.title, sourceNameSnapshot: sourceNameSnapshot ?? assignment.materialTitle }
+    : kind === 'homework-reset'
+      ? { kind: 'homework-reset', homeworkTitle: assignment.title, materialTitle: assignment.materialTitle }
+      : kind === 'homework-reminder'
+        ? { kind: 'homework-reminder', homeworkTitle: assignment.title, materialTitle: assignment.materialTitle }
+        : { kind: 'thcs-homework-assigned', homeworkTitle: assignment.title, materialTitle: assignment.materialTitle, dueDate: scheduling?.dueDate };
+  const notice = buildCanonicalNotification({
+    id: noticeId,
     link: buildRoute(kind === 'homework-submitted' ? 'TEACHER_HOMEWORK_DETAIL' : 'STUDENT_HOMEWORK_DETAIL', { homeworkId }),
-    createdAt: occurredAt, read: false,
-  };
-  if (new TextEncoder().encode(JSON.stringify(notice)).byteLength > 1024) return deny();
+    createdAt: Number(occurredAt),
+    template,
+  });
+  if (!notice) return deny();
   const path = `notifications/${recipient}/${noticeId}`;
   if (await db.create(path, notice)) return 'created';
   const saved = row(await db.read(path));
   if (!saved) throw Error('homework_unknown');
-  if (Object.keys(saved).some(key => !Object.hasOwn(notice, key))
-    || Object.entries(notice).some(([key, value]) => key !== 'read' && saved[key] !== value)) throw Error('homework_conflict');
+  if (!isCompatibleNotificationReplay(saved, notice, kind)) throw Error('homework_conflict');
   return 'replayed';
 }

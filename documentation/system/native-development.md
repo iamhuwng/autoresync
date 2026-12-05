@@ -47,7 +47,7 @@ The command is dry-run by default. It may synchronize RTDB and Firestore and
 optionally Auth from `temp-a1437` to the spare project. R2 and B2 object copy is
 forbidden. Existing shared media URLs remain read-only references.
 
-Use `npm.cmd run dev:emulators` for Firebase emulator work. Worker packages use their
+Use `npm.cmd run dev:emulators` for Firebase emulator work (this also launches the emulator-only notification `/events` bridge at `http://localhost:8790` via `scripts/local-notification-worker.mjs`, strictly gated on `LOCAL_EMULATOR_AUTH=true` and `FIREBASE_PROJECT_ID=demo-luyentap-local`). Worker packages use their
 own native dependencies and lockfiles. Production Hosting uses a separately approved
 `dist/` artifact through the [routine Hosting release](release-safety.md#routine-hosting-release).
 See the [qualification foundation runbook](qualification-foundation-runbook.md) for

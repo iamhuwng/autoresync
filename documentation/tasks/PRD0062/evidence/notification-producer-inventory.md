@@ -12,7 +12,11 @@ cleanup are not content producers.
 | `src/services/courseManager.ts` | #95 | course |
 | `src/services/courseRequestManager.ts` | #95 | course-request |
 | `src/pages/TeacherHomeworkDetailPage.tsx` | #95 | deadline |
+| `src/components/homework/HomeworkCreateModal.tsx` | #96 | homework |
+| `src/components/practice/THCSPracticeView.tsx` | #96 | result |
 | `src/components/thcs-grading/InlineWritingGrader.tsx` | #96 | result |
+| `src/features/assessment/listening/runtime/listeningSubmissionClient.ts` | #96 | homework |
+| `src/pages/TeacherLobbyPage.jsx` | #96 | homework |
 | `src/services/homeworkSubmissionService.ts` | #96 | homework |
 | `src/services/homeworkNotificationClient.ts` | #96 | homework |
 | `src/services/feedbackService.ts` | #96 | feedback |
@@ -97,3 +101,29 @@ producer is retired; enrollmentManager has no remaining notification producer.
 This inventory records canonical source ownership and does not claim runtime or
 deployed delivery. Integration qualification is tracked in the current verification
 packet; historical claims above retain their original scope.
+
+## Notification content overhaul — 2026-12-05
+
+All 20 active ordinary in-app notification variants (Homework, solo Writing,
+class membership, teacher-student assignment approval, course type decisions,
+course join/leave requests, course announcements, student test completion,
+teacher review, and teacher feedback) now route through `notifyCommittedEvent`
+to the server-owned `POST /events` pipeline in `NotificationBridgeObject`
+(`luyentap-notification-command`), with all copy centralized in
+`src/services/notificationTemplates.ts` and synced into
+`cloudflare/notification-release/notification-command-active.mjs`.
+
+- **No browser RTDB inbox content writes:** `notificationProducerClient.ts` and
+  `courseAnnouncementActionClient.ts` no longer write `notifications/` rows
+  directly from the browser. `database.rules.json` denies browser content writes
+  under `notifications/$userId/$notificationId` while preserving recipient
+  `read: true` across metadata-free Worker rows, Book structured-metadata rows,
+  and legacy rows (plus `super_admin` pending account deletion cleanup).
+- **Removed dead helpers/workers:** `sendTrustedHomeworkReminderNotification`
+  and unused `cloudflare/src/upload-worker/notifications/homework-submission-worker.ts`
+  have been removed.
+- **Separate Book route preserved:** Book Homework (`book-homework/worker.ts`)
+  and Book Activity updates (`book-updates/update-notification-emitter.ts`)
+  retain their separate Book Worker route.
+- **Full inventory & design record:**
+  [`documentation/tasks/notification-content-overhaul-design-2026-12-05.md`](../../notification-content-overhaul-design-2026-12-05.md).

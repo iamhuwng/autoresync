@@ -12,7 +12,7 @@ callers and readers. For every applicable concern, use the owning shared port:
 | Concern | Shared port and rule |
 | --- | --- |
 | Immediate success, failure, or progress feedback to the actor | `toast` from `src/components/modern/ToastNotification.tsx`; follow [`announcements.md`](announcements.md). |
-| Persistent notice to a student or teacher | The shared notification producer interface (currently `src/services/notificationProducerClient.ts`) and `src/services/notificationService.ts` for inbox reads/read state. Verify that delivery reaches the recipient's existing `notifications/{userId}/{notificationId}` inbox. |
+| Persistent notice to a student or teacher | Call `notifyCommittedEvent(...)` in `src/services/notificationProducerClient.ts` with only the committed event kind and record identity (never caller-authored title/message/audience or direct browser RTDB `notifications/` writes). Copy is rendered server-side via the shared template module `src/services/notificationTemplates.ts` inside `NotificationBridgeObject` (`POST /events` in `luyentap-notification-command`), delivered conditionally to `notifications/{userId}/{notificationId}`. Inbox reads and `read: true` transitions go through `src/services/notificationService.ts`. |
 | Action and page reporting for the admin reporting surface | `src/config/featureRegistry.ts`, `src/hooks/useFeatureTracking.ts`, and `src/services/reportingService.ts`; follow [`observability.md`](observability.md). |
 | Error, health, or audit information needed by administrators | Use the reporting service and the existing admin read surface. For a domain-specific audit stream, follow its owning architecture contract and access rules. |
 

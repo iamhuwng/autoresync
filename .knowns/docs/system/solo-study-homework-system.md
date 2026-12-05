@@ -98,7 +98,7 @@ src/services/
 ├── courseMaterialAccessService.ts  # Course material access verification
 ├── homeworkAutoTransitionService.ts# Automatic status transitions
 ├── homeworkBulkOperations.ts       # Bulk operations for teachers
-└── deadlineReminderService.ts      # Deadline reminder notifications
+└── homeworkNotificationClient.ts   # Detached homework /events notification adapter (via notificationProducerClient.ts)
 ```
 
 ### Hooks

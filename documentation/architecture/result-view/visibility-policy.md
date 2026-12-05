@@ -158,3 +158,7 @@ See [the dated remaining-work record](../../release-audits/2026-10-18-remaining-
 ## 2026-10-20 Reading V2 multiple-slot review
 
 Rendering a multi-slot Reading V2 result as one prompt with a question-number range does not change student or teacher access. The existing `reviewState` release gate still controls correct-answer visibility, and the existing shared ownership verdict still controls teacher access and actions.
+
+## 2026-12-05 Notification content overhaul (StudentDashboardPage & `/events` result notices)
+
+Server-owned `result-completed`, `result-reviewed`, and `feedback-saved` notifications preserve the exact existing student-self and 3-branch teacher result authority rules without exposing scores, answers, or feedback bodies in inbox copy. `StudentDashboardPage` feed classification and `RESULT_DETAIL` destination resolution do not change any result visibility or ownership rule.

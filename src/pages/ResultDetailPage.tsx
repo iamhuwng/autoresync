@@ -80,7 +80,7 @@ export const ResultDetailPage: React.FC = () => {
     if (profile?.role === 'student' && !bookResultAddress) {
         return (
             <Navigate
-                to={`/student/academic-record?result=${resultId}`}
+                to={`/student/academic-record?${new URLSearchParams({ result: resultId }).toString()}`}
                 replace
             />
         );

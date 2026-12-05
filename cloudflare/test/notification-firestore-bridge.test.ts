@@ -309,15 +309,18 @@ describe('isolated Firestore notification bridge', () => {
       'eventId', 'kind', 'authorityRecordId', 'occurrenceId', 'actorUid', 'occurredAt', 'auditVersion',
     ]);
     expect(new URL(calls[1].url).searchParams.getAll('mask.fieldPaths')).toEqual([
-      'id', 'studentId', 'sourceActorUid', 'submittedAt', 'context.type', 'context.selectedTeacherId', 'context.classId',
+      'id', 'studentId', 'sourceActorUid', 'submittedAt', 'context.type', 'context.selectedTeacherId', 'context.classId', 'testMeta.testTitle',
     ]);
     expect(bindings.NOTIFICATION_RATE_LIMITER.limit).toHaveBeenCalledWith({ key: 'firestore-bridge:student1' });
     expect(calls.at(-1)?.init?.headers).toMatchObject({ Authorization: 'Bearer service-token', 'If-Match': 'null_etag' });
-    expect(calls.filter(call => call.url.includes('/test_results'))).toHaveLength(8);
+    expect(calls.filter(call => call.url.includes('/test_results'))).toHaveLength(9);
     const oauthCalls = calls.filter(call => call.url.includes('oauth2.googleapis.com')).length;
     expect(oauthCalls).toBeLessThanOrEqual(1); // the imported bridge may reuse the token from an earlier test
-    expect(calls).toHaveLength(11 + oauthCalls); // proof, source, eight keyed RTDB reads, conditional inbox write, optional OAuth refresh
-    expect(JSON.parse(String(calls.at(-1)?.init?.body))).toMatchObject({ id: eventId, read: false, createdAt: 123 });
+    expect(calls).toHaveLength(13 + oauthCalls); // proof, source, restore guard, nine keyed RTDB reads, conditional inbox write, optional OAuth refresh
+    expect(JSON.parse(String(calls.at(-1)?.init?.body))).toMatchObject({
+      id: eventId, read: false, createdAt: 123,
+      message: 'Your writing submission for "Writing task" has been received for review.',
+    });
   });
 
   it('activates only fresh solo submission notices while retaining proof auth and closed other families', async () => {
@@ -414,12 +417,12 @@ describe('isolated Firestore notification bridge', () => {
     }) as unknown as typeof fetch;
     const response = await createNotificationFirestoreBridge(fetcher).fetch(request(), env());
     expect(await response.json()).toEqual({ status: 'replayed' });
-    expect(fetcher).toHaveBeenCalledTimes(12);
+    expect(fetcher).toHaveBeenCalledTimes(14);
     priorRow = { ...original, title: 'Conflicting content' };
     const collision = await createNotificationFirestoreBridge(fetcher).fetch(request(), env());
     expect(collision.status).toBe(409);
     expect(await collision.json()).toEqual({ status: 'conflict' });
-    expect(fetcher).toHaveBeenCalledTimes(24);
+    expect(fetcher).toHaveBeenCalledTimes(28);
     for (const undecidable of [null, { id: eventId }, { ...original, read: null }]) {
       priorRow = undecidable;
       const unknown = await createNotificationFirestoreBridge(fetcher).fetch(request(), env());
@@ -446,11 +449,15 @@ describe('isolated Firestore notification bridge', () => {
       if (url.includes('writing_submissions')) return Response.json(teacherSource);
       if (url.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'service-token', expires_in: 3600 });
       if (resultLeaf(url)) return resultLeaf(url)!;
+      if (url.includes('/users/student1/displayName')) return Response.json('An Nguyen');
+      if (url.includes('/test_results/solo1/testTitle')) return Response.json('IELTS Task 2');
       if (url.includes('/classes/class1/createdBy')) return Response.json(owner);
       if (url.includes('/classes/class1/status')) return Response.json(classStatus);
       if (url.includes('/classes/class1/students/student1/status')) return Response.json(membership);
       if (init?.method === 'PUT') {
-        expect(JSON.parse(String(init.body)).link).toBe('/teacher/student/student1/history');
+        const body = JSON.parse(String(init.body));
+        expect(body.link).toBe('/teacher/student/student1/history');
+        expect(body.message).toBe('An Nguyen submitted writing for "IELTS Task 2".');
         writes.push(url);
       }
       return Response.json({});
@@ -459,7 +466,7 @@ describe('isolated Firestore notification bridge', () => {
       { ...env(), NOTIFICATION_BRIDGE_QA_EVENT_ID: teacherEvent });
     expect(await result.json()).toEqual({ status: 'created' });
     expect(writes).toEqual(['https://project1.firebaseio.com/notifications/teacher1/writing-solo1-submitted-teacher.json']);
-    expect(vi.mocked(fetcher).mock.calls.filter(([url]) => !String(url).includes('oauth2.googleapis.com'))).toHaveLength(14);
+    expect(vi.mocked(fetcher).mock.calls.filter(([url]) => !String(url).includes('oauth2.googleapis.com'))).toHaveLength(19);
     for (const invalid of [
       () => { owner = 'other-teacher'; },
       () => { owner = 'teacher1'; classStatus = 'archived'; },
@@ -493,5 +500,46 @@ describe('isolated Firestore notification bridge', () => {
         expect(fetcher.mock.calls.some(([url]) => String(url).includes('/notifications/'))).toBe(false);
       }
     }
+  });
+
+  it('skips Writing delivery with 403 restore_in_progress when restore guard is active and falls back from email displayName', async () => {
+    const teacherEvent = 'writing-solo1-submitted-teacher';
+    const teacherProof = doc({ eventId: teacherEvent, kind: 'writing-submitted-teacher', authorityRecordId: 'solo1', occurrenceId: teacherEvent, actorUid: 'student1', occurredAt: 123 });
+    const teacherSource = doc({ id: 'solo1', studentId: 'student1', submittedAt: 123, context: { type: 'solo-practice', selectedTeacherId: 'teacher1', classId: 'class1' }, testMeta: { testTitle: 'IELTS Task 2' } });
+    let restoring = true;
+    const writes: string[] = [];
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('writing_notification_intents')) return Response.json(teacherProof);
+      if (url.includes('writing_submissions')) return Response.json(teacherSource);
+      if (url.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'service-token', expires_in: 3600 });
+      if (url.includes('/system_flags/restore_in_progress.json')) return Response.json(restoring);
+      if (resultLeaf(url)) return resultLeaf(url)!;
+      if (url.includes('/test_results/solo1/testTitle.json')) return Response.json('IELTS Task 2');
+      if (url.includes('/users/student1/displayName.json')) return Response.json('student@example.com');
+      if (url.includes('/users/student1/name.json')) return Response.json('Minh Tran');
+      if (url.includes('/test_results/solo1/studentName.json')) return Response.json('Fallback Name');
+      if (url.includes('/classes/class1/createdBy')) return Response.json('teacher1');
+      if (url.includes('/classes/class1/status')) return Response.json('active');
+      if (url.includes('/classes/class1/students/student1/status')) return Response.json('active');
+      if (init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body));
+        expect(body.message).toBe('Minh Tran submitted writing for "IELTS Task 2".');
+        writes.push(url);
+      }
+      return Response.json({});
+    }) as unknown as typeof fetch;
+
+    const blocked = await createNotificationFirestoreBridge(fetcher).fetch(request('writing-submitted-teacher', teacherEvent),
+      { ...env(), NOTIFICATION_BRIDGE_QA_EVENT_ID: teacherEvent });
+    expect(blocked.status).toBe(403);
+    expect(await blocked.json()).toEqual({ status: 'restore_in_progress' });
+    expect(writes).toHaveLength(0);
+
+    restoring = false;
+    const allowed = await createNotificationFirestoreBridge(fetcher).fetch(request('writing-submitted-teacher', teacherEvent),
+      { ...env(), NOTIFICATION_BRIDGE_QA_EVENT_ID: teacherEvent });
+    expect(allowed.status).toBe(200);
+    expect(await allowed.json()).toEqual({ status: 'created' });
+    expect(writes).toHaveLength(1);
   });
 });

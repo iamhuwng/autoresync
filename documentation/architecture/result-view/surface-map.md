@@ -153,3 +153,7 @@ See [the dated remaining-work record](../../release-audits/2026-10-18-remaining-
 ## 2026-10-20 Reading V2 multiple-slot review
 
 Reading V2 saved-result review displays one prompt spanning multiple answer slots as one interaction with a number range (for example, `25-26`). Scoring remains represented by one `questionResults` row per answer slot inside the existing saved-result body. The shared shells, entry owners, and stored-result ownership boundaries are unchanged.
+
+## 2026-12-05 Notification content overhaul (StudentDashboardPage feed filters)
+
+`StudentDashboardPage` now classifies metadata-free Worker notifications (homework, tests/results, classes/courses, teacher assignment) using registered destination links and canonical titles (preserving legacy `metadata` fallback), and `notificationDestinationResolver` accepts multi-segment Listening solo `resultId` values up to 280 bytes when opening `ResultSlidePanel`. No result shell, route owner, or result data path changed.
