@@ -301,6 +301,56 @@ describe('student authentication Worker', () => {
     expect(await readJson(response)).toEqual({ code: 'invalid_credentials' });
   });
 
+  it('allows an active teacher account with a provisioned login ID to sign in by ID', async () => {
+    const teacherHash = 'd6a78e7024124b13ef172b5853e9c63943a618655af216be3cfa02b519eb8455';
+    const database = createMemoryDatabase({
+      [`student_login_ids/${teacherHash}`]: { uid: 'teacher-uid', createdAt: 1_800_000_000_000 },
+      'student_identifiers/teacher-uid': {
+        uid: 'teacher-uid',
+        studentId: 'teacher1',
+        normalizedStudentId: 'teacher1',
+        createdAt: 1_800_000_000_000,
+      },
+      'users/teacher-uid': {
+        uid: 'teacher-uid',
+        email: 'teacher@example.com',
+        role: 'teacher',
+        status: 'active',
+      },
+    });
+    const identityToolkit = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      data: { localId: 'teacher-uid', idToken: 'teacher-id-token', email: 'teacher@example.com' },
+    }));
+    const worker = createStudentAuthWorkerHandlers({
+      databaseFactory: () => database,
+      identityToolkit: identityToolkit as never,
+      createCustomToken: async () => 'teacher-custom-token',
+      rateLimit: async () => true,
+    });
+
+    const response = await worker.fetch(makeRequest('/auth/student/login', {
+      studentId: 'TEACHER1',
+      password: 'password123',
+    }), makeEnv());
+    expect(response.status).toBe(200);
+    expect(await readJson(response)).toEqual({ customToken: 'teacher-custom-token' });
+
+    database.values.set('users/teacher-uid', {
+      uid: 'teacher-uid',
+      email: 'teacher@example.com',
+      role: 'teacher',
+      status: 'blocked',
+    });
+    const blockedResponse = await worker.fetch(makeRequest('/auth/student/login', {
+      studentId: 'teacher1',
+      password: 'password123',
+    }), makeEnv());
+    expect(blockedResponse.status).toBe(401);
+    expect(await readJson(blockedResponse)).toEqual({ code: 'invalid_credentials' });
+  });
+
   it('assigns an opaque generated ID to an existing student after Google sign-in', async () => {
     const database = createMemoryDatabase({
       'users/google-student': {
