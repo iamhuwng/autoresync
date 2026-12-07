@@ -9,8 +9,10 @@
  */
 
 import {
+    type ExternalNotificationRuntimeMode,
     type PilotDestinationAllowlist,
     isPilotDestinationAllowed,
+    isValidProductionZaloChatId,
     validatePilotAllowlist,
 } from './allowlist';
 import type { ZaloTextStyleRun } from '../../src/services/externalNotifications/richText';
@@ -54,7 +56,8 @@ export interface ZaloDeliveryAdapter {
 
 export interface CreateZaloDeliveryAdapterOptions {
     readonly token?: string | null;
-    readonly allowlist: PilotDestinationAllowlist;
+    readonly runtimeMode?: ExternalNotificationRuntimeMode;
+    readonly allowlist?: PilotDestinationAllowlist;
     readonly fetchImpl?: typeof fetch;
     readonly apiBase?: string;
 }
@@ -134,12 +137,15 @@ async function callBotApi(
 export function createZaloDeliveryAdapter(
     options: CreateZaloDeliveryAdapterOptions,
 ): ZaloDeliveryAdapter {
-    const allowlist = validatePilotAllowlist(options.allowlist);
+    const runtimeMode = options.runtimeMode ?? 'disposable-spare';
+    const allowlist = runtimeMode === 'production'
+        ? null
+        : validatePilotAllowlist(options.allowlist as PilotDestinationAllowlist);
     const token = String(options.token ?? '').trim();
     const fetchImpl = options.fetchImpl ?? fetch;
     const apiBase = (options.apiBase ?? ZALO_BOT_API_BASE).replace(/\/+$/, '');
     const isDestinationAllowed = (kind: ZaloSendKind, chatId: string) =>
-        isPilotDestinationAllowed(kind, chatId, allowlist);
+        allowlist ? isPilotDestinationAllowed(kind, chatId, allowlist) : isValidProductionZaloChatId(chatId);
 
     return {
         isConfigured: () => Boolean(token),

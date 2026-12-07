@@ -1,6 +1,17 @@
 import type { ClientLookupFailure, CreateExternalNotificationClientOptions } from './clientTypes';
 
 const DEFAULT_CLIENT_TIMEOUT_MS = 10_000;
+const PRODUCTION_FIREBASE_PROJECT_ID = 'temp-a1437';
+export const PRODUCTION_EXTERNAL_NOTIFICATION_WORKER_URL =
+    'https://luyentap-external-notifications.iamhuwng.workers.dev';
+
+function isProductionDefaultEnabled(): boolean {
+    return (
+        import.meta.env.MODE === 'production' &&
+        import.meta.env.VITE_FIREBASE_PROJECT_ID === PRODUCTION_FIREBASE_PROJECT_ID &&
+        import.meta.env.VITE_EXTERNAL_NOTIFICATIONS_ENABLED !== 'false'
+    );
+}
 
 async function defaultGetIdToken(): Promise<string | null> {
     const { auth } = await import('../firebase');
@@ -19,11 +30,16 @@ export function createClientTransport(
 ) {
     const isEnabled = (): boolean => {
         if (options.enabled !== undefined) return options.enabled;
-        return import.meta.env.VITE_EXTERNAL_NOTIFICATIONS_ENABLED === 'true';
+        if (import.meta.env.VITE_EXTERNAL_NOTIFICATIONS_ENABLED === 'true') return true;
+        if (import.meta.env.VITE_EXTERNAL_NOTIFICATIONS_ENABLED === 'false') return false;
+        return isProductionDefaultEnabled();
     };
 
     const getWorkerBaseUrl = (): string => {
-        const raw = options.workerUrl ?? import.meta.env.VITE_EXTERNAL_NOTIFICATION_WORKER_URL ?? '';
+        const raw =
+            options.workerUrl ??
+            import.meta.env.VITE_EXTERNAL_NOTIFICATION_WORKER_URL ??
+            (isProductionDefaultEnabled() ? PRODUCTION_EXTERNAL_NOTIFICATION_WORKER_URL : '');
         return String(raw).trim().replace(/\/+$/, '');
     };
 

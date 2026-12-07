@@ -21,7 +21,12 @@ function templateText(value: unknown): string | undefined {
     return value;
 }
 
-function renderMessages(plan: ResolvedNotificationPlan, input: DispatchServiceInput, homeworkId: string) {
+function renderMessages(
+    plan: ResolvedNotificationPlan,
+    input: DispatchServiceInput,
+    homeworkId: string,
+    appOrigin: string,
+) {
     const { eventKind, audience, effectiveDeliveryMode } = plan;
     if (eventKind !== 'homework_assigned' && eventKind !== 'homework_deadline_reminder') {
         throw new ServiceHttpError(400, 'INVALID_EVENT_KIND', 'Only homework assignments and deadline reminders are supported.');
@@ -39,7 +44,7 @@ function renderMessages(plan: ResolvedNotificationPlan, input: DispatchServiceIn
         groupName: templateText(input.templateValues?.groupName ?? (audience.kind === 'saved_group' ? audience.groupName : undefined)),
         homeworkTitle: templateText(input.templateValues?.homeworkTitle ?? input.homeworkTitle),
         dueDate: templateText(input.templateValues?.dueDate) ?? dueDate?.toISOString() ?? 'No deadline',
-        homeworkLink: buildHomeworkAppUrl(homeworkId, APP_ORIGIN),
+        homeworkLink: buildHomeworkAppUrl(homeworkId, appOrigin),
     };
     const customTemplate = templateText(plan.customTemplate);
     const render = (scope: 'group_class' | 'group_saved' | 'individual') => {
@@ -85,11 +90,12 @@ async function loadOrCreateRun(
     }
 
     const skipped = plan.effectiveDeliveryMode === 'none' || (plan.eventKind === 'homework_assigned' && !plan.sendOnAssignment);
+    const appOrigin = deps.appOrigin ?? APP_ORIGIN;
     const run: StoredDeliveryRun = {
         runId, eventId: runId, eventKind: plan.eventKind,
         runType: input.runType ?? (plan.eventKind === 'homework_deadline_reminder' ? 'deadline_reminder' : 'assignment'),
         homeworkId, homeworkTitle: templateText(input.homeworkTitle) || homeworkId, teacherId, plan,
-        ...(skipped ? {} : renderMessages(plan, input, homeworkId)),
+        ...(skipped ? {} : renderMessages(plan, input, homeworkId, appOrigin)),
         outcomes: [], summary: summarizeDeliveryOutcomes([]), createdAt: now, updatedAt: now,
     };
     if (await store.createDeliveryRun(run)) return run;

@@ -9,6 +9,7 @@
 
 import {
     type PilotDestinationAllowlist,
+    isBlockedSyntheticEmail,
     isPilotDestinationAllowed,
     validatePilotAllowlist,
 } from './allowlist';
@@ -127,6 +128,26 @@ export function createPilotEmailAdapter(
                 status: 'accepted',
                 outboxId,
                 acceptedAt: createdAt,
+            };
+        },
+    };
+}
+
+export function createProductionEmailFallbackAdapter(): EmailFallbackAdapter {
+    return {
+        async sendFallbackEmail(input: EmailFallbackSendInput): Promise<EmailFallbackSendResult> {
+            const to = String(input.to ?? '').trim().toLowerCase();
+            if (!to || isBlockedSyntheticEmail(to)) {
+                return {
+                    status: 'failed',
+                    errorCode: 'INVALID_EMAIL',
+                    message: 'Recipient email address is invalid or blocked.',
+                };
+            }
+            return {
+                status: 'failed',
+                errorCode: 'EMAIL_PROVIDER_UNCONFIGURED',
+                message: 'Email fallback delivery is not configured in production yet.',
             };
         },
     };

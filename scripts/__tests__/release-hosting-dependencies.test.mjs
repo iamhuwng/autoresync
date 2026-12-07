@@ -91,6 +91,10 @@ test('Hosting dependency scope selects only affected backend probes', () => {
     rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
     privateAudio: false, workers: ['luyentap-book-pdf-prod'], cloudflareCommon: true,
   });
+  assert.deepEqual(selectHostingDependencyScope(['cloudflare/wrangler.external-notifications.jsonc', 'cloudflare/external-notifications-worker.ts', 'cloudflare/external-notifications/service.ts']), {
+    rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
+    privateAudio: false, workers: ['luyentap-external-notifications'], cloudflareCommon: true,
+  });
   for (const excluded of [
     'cloudflare/wrangler.book-source-capacity-probe.jsonc',
     'cloudflare/wrangler.book-source-b2.jsonc',

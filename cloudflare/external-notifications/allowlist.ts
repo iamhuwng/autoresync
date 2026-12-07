@@ -6,10 +6,20 @@
  * Works identically in Node and Cloudflare Workers without Node-only imports.
  */
 
+export type ExternalNotificationRuntimeMode = 'disposable-spare' | 'production';
+
 export const ZALO_DISPOSABLE_PROJECT_ID = 'luyentap-zalo-qa-20261207';
 
 export const ZALO_DISPOSABLE_RTDB_ORIGIN =
     'https://luyentap-zalo-qa-20261207-default-rtdb.asia-southeast1.firebasedatabase.app';
+
+export const PRODUCTION_FIREBASE_PROJECT_ID = 'temp-a1437';
+
+export const PRODUCTION_RTDB_ORIGIN = 'https://temp-a1437-default-rtdb.firebaseio.com';
+
+export const PRODUCTION_APP_ORIGIN = 'https://kahut1.web.app';
+
+const PRODUCTION_ZALO_CHAT_ID_PATTERN = /^[A-Za-z0-9._:-]{3,128}$/u;
 
 export const ZALO_FORBIDDEN_PROJECT_IDS: readonly string[] = Object.freeze([
     'temp-a1437',
@@ -82,6 +92,68 @@ export function assertDisposableDatabaseUrl(databaseUrl: unknown): string {
         );
     }
     return parsed.origin;
+}
+
+export function assertProductionProject(
+    projectId: unknown,
+    context = 'External notification production target',
+): string {
+    const normalized = String(projectId ?? '').trim();
+    if (normalized !== PRODUCTION_FIREBASE_PROJECT_ID) {
+        throw new Error(
+            `Refusing ${context} "${normalized}". Production mode requires exact project ${PRODUCTION_FIREBASE_PROJECT_ID}.`,
+        );
+    }
+    return normalized;
+}
+
+export function assertProductionDatabaseUrl(databaseUrl: unknown): string {
+    const normalized = String(databaseUrl ?? '').trim().replace(/\/+$/, '');
+    let parsed: URL;
+    try {
+        parsed = new URL(normalized);
+    } catch {
+        throw new Error(`Invalid RTDB URL "${normalized}".`);
+    }
+    if (parsed.origin !== PRODUCTION_RTDB_ORIGIN || (parsed.pathname !== '/' && parsed.pathname !== '')) {
+        throw new Error(
+            `Refusing RTDB URL "${normalized}". Production mode requires exact origin ${PRODUCTION_RTDB_ORIGIN}.`,
+        );
+    }
+    return parsed.origin;
+}
+
+export function assertRuntimeProject(
+    projectId: unknown,
+    runtimeMode: ExternalNotificationRuntimeMode = 'disposable-spare',
+    context = 'External notification target',
+): string {
+    return runtimeMode === 'production'
+        ? assertProductionProject(projectId, context)
+        : assertDisposableProject(projectId, context);
+}
+
+export function assertRuntimeDatabaseUrl(
+    databaseUrl: unknown,
+    runtimeMode: ExternalNotificationRuntimeMode = 'disposable-spare',
+): string {
+    return runtimeMode === 'production'
+        ? assertProductionDatabaseUrl(databaseUrl)
+        : assertDisposableDatabaseUrl(databaseUrl);
+}
+
+export function isValidProductionZaloChatId(chatId: unknown): boolean {
+    return PRODUCTION_ZALO_CHAT_ID_PATTERN.test(String(chatId ?? '').trim());
+}
+
+export function isBlockedSyntheticEmail(email: unknown): boolean {
+    const normalized = normalizeEmail(email);
+    if (!normalized || !normalized.includes('@')) return true;
+    const domain = normalized.split('@')[1] ?? '';
+    return (
+        HARDCODED_BLOCKED_EMAIL_ADDRESSES.includes(normalized) ||
+        HARDCODED_BLOCKED_EMAIL_DOMAINS.includes(domain)
+    );
 }
 
 export function validatePilotAllowlist(
