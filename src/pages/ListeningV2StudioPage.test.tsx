@@ -416,7 +416,9 @@ describe('ListeningV2StudioPage', () => {
       </MemoryRouter>,
     );
     await screen.findByRole('heading', { name: 'Listening Studio' });
-    expect(screen.getByTestId('mock-dirty-since-publish')).toHaveTextContent('true');
+    await waitFor(() => {
+      expect(screen.getByTestId('mock-dirty-since-publish')).toHaveTextContent('true');
+    });
   });
 
   it('derives initialDirtySincePublish accurately on reload for Standalone Parts (clean vs modified)', async () => {
@@ -508,7 +510,9 @@ describe('ListeningV2StudioPage', () => {
       </MemoryRouter>,
     );
     await screen.findByRole('heading', { name: 'Listening Studio' });
-    expect(screen.getByTestId('mock-dirty-since-publish')).toHaveTextContent('true');
+    await waitFor(() => {
+      expect(screen.getByTestId('mock-dirty-since-publish')).toHaveTextContent('true');
+    });
   });
 
   it('treats a clean Master draft with libraryPin matching published partRefs as not dirty on reload', async () => {
@@ -588,5 +592,66 @@ describe('ListeningV2StudioPage', () => {
     );
     await screen.findByRole('heading', { name: 'Listening Studio' });
     expect(screen.getByTestId('mock-dirty-since-publish')).toHaveTextContent('false');
+  });
+
+  it('fetches metadata and draft in parallel, mounts Studio before published version resolves, and renders a quiet skeleton while loading', async () => {
+    const publishedDoc = createBlankListeningV2Document('Published Fast');
+    const modifiedDoc = { ...publishedDoc, title: 'Edited Fast Draft' };
+
+    let resolveMeta!: (v: unknown) => void;
+    let resolveDraft!: (v: unknown) => void;
+    let resolvePublished!: (v: unknown) => void;
+
+    getMaterialMetadata.mockImplementationOnce(() => new Promise((r) => { resolveMeta = r; }));
+    getDraft.mockImplementationOnce(() => new Promise((r) => { resolveDraft = r; }));
+    getPublishedVersion.mockImplementationOnce(() => new Promise((r) => { resolvePublished = r; }));
+
+    render(
+      <MemoryRouter initialEntries={['/teacher/listening-v2/drafts/master_fast']}>
+        <Routes>
+          <Route path="/teacher/listening-v2/drafts/:testId" element={<ListeningV2StudioPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const loadingShell = screen.getByTestId('lisv2-studio-loading');
+    expect(loadingShell).toHaveAttribute('role', 'status');
+    expect(loadingShell.querySelector('.lisv2-skel-shell')).not.toBeNull();
+    expect(screen.queryByText(/Opening Listening V2 Studio/i)).toBeNull();
+
+    // Both metadata and draft requests must start in parallel before either resolves.
+    expect(getMaterialMetadata).toHaveBeenCalledWith('master_fast');
+    expect(getDraft).toHaveBeenCalledWith('master_fast');
+
+    resolveMeta({
+      materialKind: 'listening-v2-full-test',
+      state: 'published',
+      latestVersionId: 'master_fast_v1',
+      visibility: 'private',
+    });
+    resolveDraft({
+      testId: 'master_fast',
+      ownerId: 'teacher',
+      revision: 3,
+      document: modifiedDoc,
+      publishedVersionId: 'master_fast_v1',
+      publishedVersionNumber: 1,
+      updatedAt: 3000,
+    });
+
+    // Studio must mount immediately even while getPublishedVersion is still pending!
+    await screen.findByRole('heading', { name: 'Listening Studio' });
+    expect(screen.getByTestId('mock-dirty-since-publish')).toHaveTextContent('false');
+    expect(getPublishedVersion).toHaveBeenCalledWith('master_fast_v1');
+
+    // Background hydration updates dirty-since-publish once resolved.
+    resolvePublished({
+      versionId: 'master_fast_v1',
+      versionNumber: 1,
+      document: publishedDoc,
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('mock-dirty-since-publish')).toHaveTextContent('true');
+    });
   });
 });

@@ -21,6 +21,7 @@ import {
 } from './useListeningPartsPanel';
 import { FEATURE_IDS } from '../../../config/featureRegistry';
 import { useFeatureTracking } from '../../../hooks/useFeatureTracking';
+import { prefetchListeningV2Studio } from '../../../utils/prefetchListeningV2Studio';
 
 type PartFilterKey = 'all' | 'Part 1' | 'Part 2' | 'Part 3' | 'Part 4';
 
@@ -262,7 +263,11 @@ export default function ListeningPartsPanel({
   });
 
   return (
-    <div data-testid="listening-parts-panel">
+    <div
+      data-testid="listening-parts-panel"
+      onMouseEnter={prefetchListeningV2Studio}
+      onFocus={prefetchListeningV2Studio}
+    >
       <ListeningPartsHeaderToolbar
         onSelect={onSelect}
         search={search}
