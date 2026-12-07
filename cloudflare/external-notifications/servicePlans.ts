@@ -6,7 +6,62 @@ import { assertEntityAccess } from './connectionService';
 import { assertSafeId, ServiceHttpError } from './serviceErrors';
 import { getAudienceEntityRef, isSuperAdmin, isTeacherOrAdmin, validateStudentIds } from './serviceHelpers';
 import type { CheckReadinessServiceInput, CreateExternalNotificationServiceOptions } from './serviceTypes';
-import type { AuthenticatedCaller, ExternalNotificationStore } from './storeTypes';
+import type { AuthenticatedCaller, ExternalNotificationStore, HomeworkAuthorityRecord } from './storeTypes';
+
+export async function assertHomeworkAudienceAuthorized(
+    store: ExternalNotificationStore,
+    homework: HomeworkAuthorityRecord | null | undefined,
+    audience: NotificationAudience,
+    explicitStudentIds?: readonly string[],
+): Promise<void> {
+    const target = homework?.target;
+    if (!target) {
+        throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_UNKNOWN', 'Homework recipients could not be verified.');
+    }
+
+    let authorizedStudentIds: ReadonlySet<string>;
+    if (target.type === 'class') {
+        if (audience.kind === 'class') {
+            if (target.classId !== audience.classId) {
+                throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_MISMATCH', 'Notification audience does not match the assigned class.');
+            }
+            authorizedStudentIds = new Set(audience.studentIds);
+        } else if (audience.kind === 'students') {
+            const classStudents = await store.readClassStudentIds(target.classId);
+            if (!classStudents) {
+                throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_UNKNOWN', 'Homework class roster could not be verified.');
+            }
+            authorizedStudentIds = new Set(classStudents);
+            if (audience.studentIds.some(studentId => !authorizedStudentIds.has(studentId))) {
+                throw new ServiceHttpError(403, 'UNAUTHORIZED_RECIPIENTS', 'One or more selected students are not assigned to this homework.');
+            }
+        } else {
+            throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_MISMATCH', 'Notification audience does not match the assigned class.');
+        }
+    } else if (audience.kind === 'class') {
+        throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_MISMATCH', 'Notification audience does not match the assigned homework recipients.');
+    } else if (audience.kind === 'saved_group') {
+        if (target.type === 'group' && target.groupId && target.groupId !== audience.groupId) {
+            throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_MISMATCH', 'Notification saved group does not match the assigned homework group.');
+        }
+        authorizedStudentIds = new Set(target.studentIds);
+        if (audience.selectedStudentIds.some(studentId => !authorizedStudentIds.has(studentId))) {
+            throw new ServiceHttpError(403, 'UNAUTHORIZED_RECIPIENTS', 'One or more selected students are not assigned to this homework.');
+        }
+        if (!audience.detachedFromZaloGroup && audience.persistedStudentIds.some(studentId => !authorizedStudentIds.has(studentId))) {
+            throw new ServiceHttpError(403, 'UNAUTHORIZED_RECIPIENTS', 'The saved Zalo group includes students not assigned to this homework.');
+        }
+    } else {
+        authorizedStudentIds = new Set(target.studentIds);
+        if (audience.studentIds.some(studentId => !authorizedStudentIds.has(studentId))) {
+            throw new ServiceHttpError(403, 'UNAUTHORIZED_RECIPIENTS', 'One or more selected students are not assigned to this homework.');
+        }
+    }
+
+    if (explicitStudentIds && explicitStudentIds.some(studentId => !authorizedStudentIds.has(studentId))) {
+        throw new ServiceHttpError(403, 'UNAUTHORIZED_RECIPIENTS', 'One or more students are not assigned to this homework.');
+    }
+}
 
 export function assertHomeworkOwner(caller: AuthenticatedCaller, owner?: string | null): string {
     if (!isTeacherOrAdmin(caller)) {

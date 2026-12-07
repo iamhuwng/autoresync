@@ -4,6 +4,7 @@ import {
     type AuthenticatedCaller,
     type ExternalNotificationStore,
     type GroupEntityKind,
+    type HomeworkAuthorityTarget,
     type PersistedStudentUserInfo,
     type PilotDestinationAllowlist,
     type PilotEmailOutboxRecord,
@@ -38,6 +39,7 @@ export const STUDENT_1: AuthenticatedCaller = { uid: 'stu-1', role: 'student' };
 interface Seed {
     entityOwners?: Record<string, string>;
     homeworkOwners?: Record<string, string>;
+    homeworkTargets?: Record<string, HomeworkAuthorityTarget>;
     homeworkTimes?: Record<string, { assignedAt?: number; scheduledAvailableFrom?: number }>;
     classStudents?: Record<string, string[]>;
     savedGroupStudents?: Record<string, string[]>;
@@ -146,7 +148,10 @@ export function createMemoryStore(seed?: Seed) {
         },
         async readHomework(homeworkId) {
             const ownerTeacherId = homeworkOwners.get(homeworkId);
-            return ownerTeacherId ? { ownerTeacherId, assignedAt: 1, ...seed?.homeworkTimes?.[homeworkId] } : null;
+            const target = seed?.homeworkTargets?.[homeworkId];
+            return ownerTeacherId
+                ? { ownerTeacherId, assignedAt: 1, ...seed?.homeworkTimes?.[homeworkId], ...(target ? { target } : {}) }
+                : null;
         },
         async readHomeworkOwner(homeworkId) {
             return homeworkOwners.get(homeworkId) ?? null;

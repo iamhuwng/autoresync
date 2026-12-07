@@ -22,6 +22,7 @@ it('dispatches Book homework through the real HTTP handler using a safe ID and t
     const mem = createMemoryStore({
         entityOwners: { class_cls1: TEACHER.uid },
         homeworkOwners: { [homeworkId]: TEACHER.uid },
+        homeworkTargets: { [homeworkId]: { type: 'class', classId: 'cls1' } },
         classStudents: { cls1: [STUDENT_1.uid] },
     });
     const provider = vi.fn(async () => Response.json({ ok: true, result: { message_id: 'fake-message' } }));

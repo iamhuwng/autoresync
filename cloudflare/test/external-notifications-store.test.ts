@@ -1,5 +1,10 @@
 import { expect, it, vi } from 'vitest';
-import { createFirebaseRtdbExternalNotificationStore, ZALO_DISPOSABLE_PROJECT_ID } from '../external-notifications/index';
+import {
+    createFirebaseRtdbExternalNotificationStore,
+    PRODUCTION_FIREBASE_PROJECT_ID,
+    PRODUCTION_RTDB_ORIGIN,
+    ZALO_DISPOSABLE_PROJECT_ID,
+} from '../external-notifications/index';
 
 const project = ZALO_DISPOSABLE_PROJECT_ID;
 const databaseUrl = `https://${project}-default-rtdb.asia-southeast1.firebasedatabase.app`;
@@ -126,4 +131,52 @@ it('prefers the server-owned verified email and skips the Auth lookup when avail
         displayName: 'Student', verifiedEmail: 'server@example.test',
     });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+});
+
+it('omits x-goog-user-project in production service-account mode, uses redirect manual, and parses Firestore homework target', async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        expect(init?.redirect).toBe('manual');
+        expect(new Headers(init?.headers).get('x-goog-user-project')).toBeNull();
+        const url = new URL(String(input));
+        if (url.pathname.endsWith('/homework_assignments/hw-prod')) {
+            return Response.json({
+                fields: {
+                    createdBy: { stringValue: 'teacher-1' },
+                    createdAt: { integerValue: '1700000000000' },
+                    target: {
+                        mapValue: {
+                            fields: {
+                                type: { stringValue: 'group' },
+                                groupId: { stringValue: 'grp-1' },
+                                studentIds: { arrayValue: { values: [{ stringValue: 'stu-1' }, { stringValue: 'stu-2' }] } },
+                            },
+                        },
+                    },
+                },
+            });
+        }
+        if (url.pathname.endsWith('/accounts:lookup')) {
+            return Response.json({ users: [{ localId: 'stu-1', email: 's1@example.com', emailVerified: true }] });
+        }
+        return Response.json(null);
+    });
+
+    const prodStore = createFirebaseRtdbExternalNotificationStore({
+        projectId: PRODUCTION_FIREBASE_PROJECT_ID,
+        databaseUrl: PRODUCTION_RTDB_ORIGIN,
+        runtimeMode: 'production',
+        fetchImpl,
+        getAccessToken: async () => 'sa-prod-token',
+    });
+
+    await expect(prodStore.readHomework('hw-prod')).resolves.toEqual({
+        ownerTeacherId: 'teacher-1',
+        assignedAt: 1_700_000_000_000,
+        scheduledAvailableFrom: undefined,
+        target: { type: 'group', groupId: 'grp-1', studentIds: ['stu-1', 'stu-2'] },
+    });
+    await expect(prodStore.readStudentUserInfo('stu-1')).resolves.toEqual({
+        displayName: undefined,
+        verifiedEmail: 's1@example.com',
+    });
 });

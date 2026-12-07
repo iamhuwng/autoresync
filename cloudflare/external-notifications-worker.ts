@@ -21,6 +21,7 @@ import {
     createFirebaseRtdbExternalNotificationStore,
     createProductionEmailFallbackAdapter,
     createZaloDeliveryAdapter,
+    ServiceHttpError,
     type AuthenticatedCaller,
     type CallerRole,
 } from './external-notifications';
@@ -103,7 +104,7 @@ async function mintGoogleAccessToken(
 
     const response = await fetchImpl(OAUTH_TOKEN_URL, {
         method: 'POST',
-        redirect: 'error',
+        redirect: 'manual',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
             grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
@@ -219,19 +220,58 @@ export function createExternalNotificationsWorkerHandler(
             const verified = await verifyAuth(req.headers.get('Authorization'), env);
             if (!verified.valid || !verified.uid) return null;
 
-            const userUrl = new URL(`/users/${encodeURIComponent(verified.uid)}.json`, databaseUrl);
-            const userResp = await fetchImpl(userUrl.href, {
-                method: 'GET',
-                redirect: 'error',
-                headers: { Authorization: `Bearer ${await getAccessToken()}` },
-            });
-            if (!userResp.ok) return null;
+            let accessToken: string;
+            try {
+                accessToken = await getAccessToken();
+            } catch {
+                throw new ServiceHttpError(
+                    503,
+                    'AUTH_OAUTH_UNAVAILABLE',
+                    'Authentication service is temporarily unavailable.',
+                );
+            }
 
-            const userRecord = (await userResp.json()) as {
+            const userUrl = new URL(`/users/${encodeURIComponent(verified.uid)}.json`, databaseUrl);
+            let userResp: Response;
+            try {
+                userResp = await fetchImpl(userUrl.href, {
+                    method: 'GET',
+                    redirect: 'manual',
+                    headers: { Authorization: `Bearer ${accessToken}` },
+                });
+            } catch {
+                throw new ServiceHttpError(
+                    503,
+                    'AUTH_PROFILE_LOOKUP_FAILED',
+                    'Authentication profile lookup is temporarily unavailable.',
+                );
+            }
+            if (!userResp.ok) {
+                throw new ServiceHttpError(
+                    503,
+                    'AUTH_PROFILE_LOOKUP_FAILED',
+                    'Authentication profile lookup is temporarily unavailable.',
+                );
+            }
+
+            let userRecord: {
                 role?: unknown;
                 status?: unknown;
                 email?: unknown;
             } | null;
+            try {
+                userRecord = (await userResp.json()) as {
+                    role?: unknown;
+                    status?: unknown;
+                    email?: unknown;
+                } | null;
+            } catch {
+                throw new ServiceHttpError(
+                    503,
+                    'AUTH_PROFILE_LOOKUP_FAILED',
+                    'Authentication profile lookup is temporarily unavailable.',
+                );
+            }
             if (!userRecord || typeof userRecord !== 'object') return null;
             if (typeof userRecord.status === 'string' && userRecord.status !== 'active') return null;
 

@@ -11,6 +11,7 @@ describe('External Notification planning', () => {
         const mem = createMemoryStore({
             entityOwners: { class_cls1: 'teacher-1' },
             homeworkOwners: { hw1: 'teacher-1' },
+            homeworkTargets: { hw1: { type: 'class', classId: 'cls1' } },
             users: {
                 'stu-1': { displayName: 'Active Unsubmitted', verifiedEmail: 'sky4@hocthem.net' },
                 'stu-2': { displayName: 'Extended Student', verifiedEmail: 'sky5@hocthem.net' },
@@ -100,6 +101,7 @@ it('uses canonical saved-group membership and renders the template with its own 
         entityOwners: { saved_group_group1: TEACHER.uid },
         savedGroupStudents: { group1: ['stu-1', 'stu-2'] },
         homeworkOwners: { hw1: TEACHER.uid },
+        homeworkTargets: { hw1: { type: 'students', studentIds: ['stu-1'] } },
     });
     const { service, provider } = makeService(mem);
     await mem.store.saveStudentConnection('stu-1', PRIVATE);
@@ -165,6 +167,7 @@ it('rejects forbidden literal links and empty messages before updating group def
 it('evaluates within the 24-hour window from committed timing and strips addresses from the HTTP preview', async () => {
     const mem = createMemoryStore({
         homeworkOwners: { hw1: TEACHER.uid },
+        homeworkTargets: { hw1: { type: 'students', studentIds: ['stu-1', 'stu-2'] } },
         homeworkTimes: { hw1: { assignedAt: NOW - 2 * DAY, scheduledAvailableFrom: NOW - DAY } },
         users: { 'stu-2': { verifiedEmail: 'sky5@hocthem.net' } },
     });

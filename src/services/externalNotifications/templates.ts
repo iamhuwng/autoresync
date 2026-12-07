@@ -33,6 +33,8 @@ export const DEFAULT_ALLOWED_APP_ORIGINS: readonly string[] = [
     'https://portal.mstu.work',
     'https://kahut1.web.app',
     'https://kahut1.firebaseapp.com',
+    'https://temp-a1437.web.app',
+    'https://temp-a1437.firebaseapp.com',
     'https://luyentap-pdf-qa-20261021.web.app',
     'https://luyentap-zalo-qa-20261207.web.app',
     'http://localhost:5193',

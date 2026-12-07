@@ -28,8 +28,8 @@ export function createFirebaseRest(options: CreateFirebaseRtdbStoreOptions) {
         try {
             const headers = new Headers(init.headers);
             headers.set('Authorization', `Bearer ${await options.getAccessToken()}`);
-            if (quotaProject) headers.set('x-goog-user-project', projectId);
-            return await fetchImpl(url, { ...init, headers, redirect: 'error' });
+            if (quotaProject && runtimeMode !== 'production') headers.set('x-goog-user-project', projectId);
+            return await fetchImpl(url, { ...init, headers, redirect: 'manual' });
         } catch {
             throw new ServiceHttpError(503, 'UPSTREAM_LOOKUP_FAILED', `${label} is temporarily unavailable.`);
         }

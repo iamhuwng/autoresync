@@ -90,6 +90,11 @@ it('handles Zalo success, runtime Zalo failure -> email fallback, group failure 
     const mem = createMemoryStore({
         entityOwners: { class_cls1: 'teacher-1' },
         homeworkOwners: { hw1: 'teacher-1', hw2: 'teacher-1', hw3: 'teacher-1' },
+        homeworkTargets: {
+            hw1: { type: 'students', studentIds: ['stu-1', 'stu-2'] },
+            hw2: { type: 'class', classId: 'cls1' },
+            hw3: { type: 'students', studentIds: ['stu-1'] },
+        },
         users: {
             'stu-1': { displayName: 'Alice', verifiedEmail: 'sky4@hocthem.net' },
             'stu-2': { displayName: 'Bob', verifiedEmail: 'sky5@hocthem.net' },
@@ -195,6 +200,7 @@ it('handles Zalo success, runtime Zalo failure -> email fallback, group failure 
 it('prevents double-send on concurrent dispatch and retries ONLY failed/skipped targets server-side', async () => {
     const mem = createMemoryStore({
         homeworkOwners: { hw1: 'teacher-1' },
+        homeworkTargets: { hw1: { type: 'students', studentIds: ['stu-1', 'stu-2'] } },
         users: {
             'stu-1': { displayName: 'Alice' },
             'stu-2': { displayName: 'Bob' },
@@ -278,7 +284,16 @@ it('prevents double-send on concurrent dispatch and retries ONLY failed/skipped 
 });
 
 it('fails closed on unknown ownership, blocks super_admin clearing student opt-out, and enforces timing + targetKind validation', async () => {
-    const mem = createMemoryStore({ homeworkOwners: { hw1: 'teacher-1' } });
+    const mem = createMemoryStore({
+        entityOwners: { class_cls1: 'teacher-1', class_cls2: 'teacher-1', saved_group_grp1: 'teacher-1' },
+        homeworkOwners: { hw1: 'teacher-1', hwClass: 'teacher-1', hwUntargeted: 'teacher-1' },
+        homeworkTargets: {
+            hw1: { type: 'students', studentIds: ['stu-1'] },
+            hwClass: { type: 'class', classId: 'cls1' },
+        },
+        classStudents: { cls1: ['stu-1'], cls2: ['stu-2'] },
+        savedGroupStudents: { grp1: ['stu-1', 'stu-2'] },
+    });
     const service = createExternalNotificationService({
         store: mem.store,
         zaloAdapter: createZaloDeliveryAdapter({ token: 'tok', allowlist: TEST_ALLOWLIST }),
@@ -310,6 +325,71 @@ it('fails closed on unknown ownership, blocks super_admin clearing student opt-o
             scheduledAvailableFrom: 99_999,
         }),
     ).rejects.toMatchObject({ statusCode: 409, code: 'NOT_YET_AVAILABLE' });
+
+    // Unknown homework recipients fail closed
+    await expect(
+        service.dispatch(TEACHER, {
+            eventId: 'ev-untargeted',
+            eventKind: 'homework_assigned',
+            homeworkId: 'hwUntargeted',
+            homeworkTitle: 'Untargeted HW',
+            audience: { kind: 'students', studentIds: ['stu-1'] },
+        }),
+    ).rejects.toMatchObject({ statusCode: 403, code: 'HOMEWORK_AUDIENCE_UNKNOWN' });
+
+    // Unassigned student IDs cannot receive direct or edited saved-group dispatches
+    await expect(
+        service.dispatch(TEACHER, {
+            eventId: 'ev-unassigned-direct',
+            eventKind: 'homework_assigned',
+            homeworkId: 'hw1',
+            homeworkTitle: 'Scoped HW',
+            audience: { kind: 'students', studentIds: ['stu-1', 'stu-victim'] },
+        }),
+    ).rejects.toMatchObject({ statusCode: 403, code: 'UNAUTHORIZED_RECIPIENTS' });
+
+    await expect(
+        service.dispatch(TEACHER, {
+            eventId: 'ev-unassigned-group',
+            eventKind: 'homework_assigned',
+            homeworkId: 'hw1',
+            homeworkTitle: 'Scoped HW',
+            audience: {
+                kind: 'saved_group',
+                groupId: 'grp1',
+                groupName: 'Group 1',
+                persistedStudentIds: ['stu-1', 'stu-2'],
+                selectedStudentIds: ['stu-1', 'stu-2'],
+            },
+        }),
+    ).rejects.toMatchObject({ statusCode: 403, code: 'UNAUTHORIZED_RECIPIENTS' });
+
+    // Mismatched class audience rejected
+    await expect(
+        service.dispatch(TEACHER, {
+            eventId: 'ev-wrong-class',
+            eventKind: 'homework_assigned',
+            homeworkId: 'hwClass',
+            homeworkTitle: 'Class 1 HW',
+            audience: { kind: 'class', classId: 'cls2', studentIds: ['stu-2'] },
+        }),
+    ).rejects.toMatchObject({ statusCode: 403, code: 'HOMEWORK_AUDIENCE_MISMATCH' });
+
+    // Reminder evaluation also rejects unassigned students
+    await expect(
+        service.evaluateReminders(TEACHER, {
+            eventKind: 'homework_deadline_reminder',
+            homeworkId: 'hw1',
+            homeworkTitle: 'Scoped HW',
+            audience: { kind: 'students', studentIds: ['stu-1'] },
+            dueAt: 50_000,
+            homeworkLifecycle: {},
+            students: [
+                { studentId: 'stu-1', membershipStatus: 'active', submissionStatus: 'not_started' },
+                { studentId: 'stu-victim', membershipStatus: 'active', submissionStatus: 'not_started' },
+            ],
+        }),
+    ).rejects.toMatchObject({ statusCode: 403, code: 'UNAUTHORIZED_RECIPIENTS' });
 
     // Malformed targetKind rejected at HTTP layer before touching store
     const handler = createExternalNotificationHttpHandler({

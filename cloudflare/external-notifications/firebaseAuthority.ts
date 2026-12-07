@@ -1,7 +1,12 @@
 import { parseTimestampMs } from '../../src/services/externalNotifications/policy';
 import type { FirebaseRest } from './firebaseRest';
 import { assertSafeId } from './serviceErrors';
-import type { GroupEntityKind, HomeworkAuthorityRecord, StoredGroupConnection } from './storeTypes';
+import type {
+    GroupEntityKind,
+    HomeworkAuthorityRecord,
+    HomeworkAuthorityTarget,
+    StoredGroupConnection,
+} from './storeTypes';
 
 function asRecord(value: unknown): Record<string, unknown> | null {
     return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -15,6 +20,71 @@ function field(value: unknown, key: string): unknown {
     return asRecord(value)?.[key];
 }
 
+function safeId(value: unknown): string | undefined {
+    const raw = text(value);
+    if (!raw) return undefined;
+    try {
+        return assertSafeId(raw, 'id');
+    } catch {
+        return undefined;
+    }
+}
+
+function uniqueSafeIds(values: readonly unknown[]): string[] {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of values) {
+        const id = safeId(item);
+        if (id && !seen.has(id)) {
+            seen.add(id);
+            out.push(id);
+        }
+    }
+    return out;
+}
+
+function firestoreTarget(rawTarget: unknown): HomeworkAuthorityTarget | undefined {
+    const fields = asRecord(field(field(rawTarget, 'mapValue'), 'fields'));
+    if (!fields) return undefined;
+    const type = text(field(fields.type, 'stringValue'));
+    if (type === 'class') {
+        const classId = safeId(field(fields.classId, 'stringValue'));
+        return classId ? { type: 'class', classId } : undefined;
+    }
+    if (type === 'students' || type === 'group') {
+        const arrayValues = field(field(fields.studentIds, 'arrayValue'), 'values');
+        if (!Array.isArray(arrayValues)) return undefined;
+        const studentIds = uniqueSafeIds(arrayValues.map(item => field(item, 'stringValue')));
+        if (type === 'group') {
+            const groupId = safeId(field(fields.groupId, 'stringValue'));
+            return { type: 'group', ...(groupId ? { groupId } : {}), studentIds };
+        }
+        return { type: 'students', studentIds };
+    }
+    return undefined;
+}
+
+function rtdbTarget(doc: Record<string, unknown>): HomeworkAuthorityTarget | undefined {
+    const nested = asRecord(doc.target);
+    const type = text(nested?.type);
+    if (type === 'class') {
+        const classId = safeId(nested?.classId);
+        return classId ? { type: 'class', classId } : undefined;
+    }
+    if ((type === 'students' || type === 'group') && Array.isArray(nested?.studentIds)) {
+        const studentIds = uniqueSafeIds(nested.studentIds);
+        if (type === 'group') {
+            const groupId = safeId(nested?.groupId);
+            return { type: 'group', ...(groupId ? { groupId } : {}), studentIds };
+        }
+        return { type: 'students', studentIds };
+    }
+    const legacyClassId = safeId(doc.classId);
+    if (legacyClassId) return { type: 'class', classId: legacyClassId };
+    if (Array.isArray(doc.studentIds)) return { type: 'students', studentIds: uniqueSafeIds(doc.studentIds) };
+    return undefined;
+}
+
 function timestamp(value: unknown): number | undefined {
     const raw = field(value, 'timestampValue') ?? field(value, 'integerValue') ?? field(value, 'stringValue') ?? value;
     const millis = typeof raw === 'string' && /^\d+$/u.test(raw) ? Number(raw) : raw;
@@ -23,18 +93,22 @@ function timestamp(value: unknown): number | undefined {
 
 function firestoreHomework(doc: Record<string, unknown>): HomeworkAuthorityRecord {
     const schedule = asRecord(field(field(doc.scheduling, 'mapValue'), 'fields'));
+    const target = firestoreTarget(doc.target);
     return {
         ownerTeacherId: text(field(doc.createdBy, 'stringValue')) ?? text(field(doc.teacherId, 'stringValue')),
         assignedAt: timestamp(doc.assignedAt) ?? timestamp(doc.createdAt),
         scheduledAvailableFrom: timestamp(schedule?.availableFrom) ?? timestamp(doc.availableFrom),
+        ...(target ? { target } : {}),
     };
 }
 
 function rtdbHomework(doc: Record<string, unknown>): HomeworkAuthorityRecord {
+    const target = rtdbTarget(doc);
     return {
         ownerTeacherId: text(doc.createdBy) ?? text(doc.teacherId),
         assignedAt: timestamp(doc.assignedAt) ?? timestamp(doc.createdAt),
         scheduledAvailableFrom: timestamp(field(doc.scheduling, 'availableFrom')) ?? timestamp(doc.availableFrom),
+        ...(target ? { target } : {}),
     };
 }
 
@@ -45,7 +119,7 @@ export function createAuthorityReaders(
     async function readHomework(rawHomeworkId: string) {
         const id = assertSafeId(rawHomeworkId, 'homeworkId');
         const doc = await rest.readDocument('homework_assignments', id, [
-            'teacherId', 'createdBy', 'assignedAt', 'createdAt', 'availableFrom', 'scheduling',
+            'teacherId', 'createdBy', 'assignedAt', 'createdAt', 'availableFrom', 'scheduling', 'target',
         ]);
         if (doc) return firestoreHomework(doc);
 

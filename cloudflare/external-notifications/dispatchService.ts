@@ -7,9 +7,15 @@ import type { ResolvedNotificationPlan } from '../../src/services/externalNotifi
 import { ZALO_DISPOSABLE_PROJECT_ID } from './allowlist';
 import { assignmentTargets, completeDeliveryRun, processDeliveryTargets, readRunOutcomes } from './deliveryRuns';
 import { assertSafeId, ServiceHttpError } from './serviceErrors';
-import { assertHomeworkAccess, resolvePlanServerSide, type ServiceDependencies } from './servicePlans';
+import { isTeacherOrAdmin } from './serviceHelpers';
+import {
+    assertHomeworkAudienceAuthorized,
+    assertHomeworkOwner,
+    resolvePlanServerSide,
+    type ServiceDependencies,
+} from './servicePlans';
 import type { DispatchServiceInput, DispatchServiceResult } from './serviceTypes';
-import type { AuthenticatedCaller, StoredDeliveryRun } from './storeTypes';
+import type { AuthenticatedCaller, HomeworkAuthorityRecord, StoredDeliveryRun } from './storeTypes';
 
 const APP_ORIGIN = `https://${ZALO_DISPOSABLE_PROJECT_ID}.web.app`;
 
@@ -75,6 +81,7 @@ async function loadOrCreateRun(
     homeworkId: string,
     runId: string,
     teacherId: string,
+    homework: HomeworkAuthorityRecord,
     now: number,
 ): Promise<StoredDeliveryRun> {
     const { store } = deps;
@@ -85,6 +92,7 @@ async function loadOrCreateRun(
         ? deliveryOverrides
         : { ...deliveryOverrides, customTemplate: customTemplate ?? undefined };
     const plan = await resolvePlanServerSide(store, caller, { ...input, overrides }, now);
+    await assertHomeworkAudienceAuthorized(store, homework, plan.audience);
     if (plan.eventKind === 'homework_assigned' && plan.scheduledAvailableFrom !== undefined && now < plan.scheduledAvailableFrom) {
         throw new ServiceHttpError(409, 'NOT_YET_AVAILABLE', 'Homework is not yet available; scheduled assignment notification cannot be dispatched early.');
     }
@@ -111,12 +119,14 @@ export async function dispatch(
 ): Promise<DispatchServiceResult> {
     const homeworkId = assertSafeId(input.homeworkId, 'homeworkId');
     const runId = assertSafeId(input.eventId, 'eventId');
-    const teacherId = await assertHomeworkAccess(deps.store, caller, homeworkId);
+    if (!isTeacherOrAdmin(caller)) assertHomeworkOwner(caller);
+    const homework = await deps.store.readHomework(homeworkId);
+    const teacherId = assertHomeworkOwner(caller, homework?.ownerTeacherId);
     if (await deps.store.isRestoreInProgress()) {
         throw new ServiceHttpError(409, 'RESTORE_IN_PROGRESS', 'External notification dispatch is blocked during database restore.');
     }
     const now = deps.nowFn();
-    const run = await loadOrCreateRun(deps, caller, input, homeworkId, runId, teacherId, now);
+    const run = await loadOrCreateRun(deps, caller, input, homeworkId, runId, teacherId, homework!, now);
     const targets = assignmentTargets(run, await readRunOutcomes(deps, run));
     const recordedAny = await processDeliveryTargets(deps, caller, run, targets, now);
     return completeDeliveryRun(deps, run, recordedAny, now);

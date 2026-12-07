@@ -2,7 +2,12 @@ import { evaluateDeadlineReminder } from '../../src/services/externalNotificatio
 import type { ReminderIndividualAction } from '../../src/services/externalNotifications/types';
 import { assertSafeId, ServiceHttpError } from './serviceErrors';
 import { isTeacherOrAdmin, loadAuthoritativeGroupConnection, loadAuthoritativeStudentProfiles } from './serviceHelpers';
-import { assertHomeworkOwner, resolvePlanServerSide, type ServiceDependencies } from './servicePlans';
+import {
+    assertHomeworkAudienceAuthorized,
+    assertHomeworkOwner,
+    resolvePlanServerSide,
+    type ServiceDependencies,
+} from './servicePlans';
 import type { EvaluateRemindersServiceInput } from './serviceTypes';
 import type { AuthenticatedCaller } from './storeTypes';
 
@@ -35,6 +40,7 @@ export async function evaluateReminders(deps: ServiceDependencies, caller: Authe
     const plan = await resolvePlanServerSide(store, caller, {
         ...input, scheduledAvailableFrom: homework?.scheduledAvailableFrom,
     }, now, assignedAt);
+    await assertHomeworkAudienceAuthorized(store, homework, plan.audience, students.map(student => student.studentId));
     const [connection, profiles] = await Promise.all([
         loadAuthoritativeGroupConnection(store, plan.audience),
         loadAuthoritativeStudentProfiles(store, students.map(student => student.studentId)),

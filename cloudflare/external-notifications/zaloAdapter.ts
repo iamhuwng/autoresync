@@ -96,7 +96,7 @@ async function callBotApi(
     try {
         response = await fetchImpl(`${apiBase}/bot${token}/${method}`, {
             method: 'POST',
-            redirect: 'error',
+            redirect: 'manual',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
         });

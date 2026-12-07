@@ -107,10 +107,16 @@ export interface PersistedStudentUserInfo {
     readonly verifiedEmail?: string;
 }
 
+export type HomeworkAuthorityTarget =
+    | { readonly type: 'class'; readonly classId: string }
+    | { readonly type: 'group'; readonly groupId?: string; readonly studentIds: readonly string[] }
+    | { readonly type: 'students'; readonly studentIds: readonly string[] };
+
 export interface HomeworkAuthorityRecord {
     readonly ownerTeacherId?: string;
     readonly assignedAt?: number;
     readonly scheduledAvailableFrom?: number;
+    readonly target?: HomeworkAuthorityTarget;
 }
 
 export interface ExternalNotificationStore {

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+    clearExternalNotificationsTokenCache,
     createExternalNotificationsWorkerHandler,
     type ExternalNotificationsWorkerEnv,
 } from '../external-notifications-worker';
@@ -10,6 +11,7 @@ import {
     createProductionEmailFallbackAdapter,
     createZaloDeliveryAdapter,
 } from '../external-notifications';
+import { buildHomeworkAppUrl } from '../../src/services/externalNotifications/templates';
 
 const PROD_ENV: ExternalNotificationsWorkerEnv = {
     EXTERNAL_NOTIFICATIONS_ENV: 'production',
@@ -30,7 +32,8 @@ describe('Production external-notifications Cloudflare Worker', () => {
             verifyAuthHeader: async () => ({ valid: false }),
         });
 
-        for (const origin of ['https://hocthem.net', 'https://www.hocthem.net', 'https://kahut1.web.app', 'https://mstu.work']) {
+        for (const origin of ['https://hocthem.net', 'https://www.hocthem.net', 'https://kahut1.web.app', 'https://mstu.work', 'https://temp-a1437.web.app', 'https://temp-a1437.firebaseapp.com']) {
+            expect(buildHomeworkAppUrl('hw-origin-check', origin)).toBe(`${origin}/student/homework/hw-origin-check`);
             const healthRes = await handler(
                 new Request('https://luyentap-external-notifications.iamhuwng.workers.dev/health', {
                     method: 'GET',
@@ -125,11 +128,20 @@ describe('Production external-notifications Cloudflare Worker', () => {
                 );
             }
             if (url.includes('/documents/homework_assignments/hw-prod-1')) {
+                expect(new Headers(init?.headers).get('x-goog-user-project')).toBeNull();
                 return new Response(
                     JSON.stringify({
                         fields: {
                             teacherId: { stringValue: 'teacher-1' },
                             createdAt: { integerValue: '1765000000000' },
+                            target: {
+                                mapValue: {
+                                    fields: {
+                                        type: { stringValue: 'class' },
+                                        classId: { stringValue: 'cls-1' },
+                                    },
+                                },
+                            },
                         },
                     }),
                     { status: 200 },
@@ -225,20 +237,45 @@ describe('Production external-notifications Cloudflare Worker', () => {
         expect(unconfigured).toMatchObject({ status: 'failed', errorCode: 'EMAIL_PROVIDER_UNCONFIGURED' });
     });
 
-    it('invokes default globalThis.fetch with globalThis receiver (prevents workerd Illegal invocation 401)', async () => {
+    it('invokes default globalThis.fetch with globalThis receiver and redirect=manual across real OAuth minting, RTDB, and Zalo', async () => {
+        clearExternalNotificationsTokenCache();
+        const keyPair = await crypto.subtle.generateKey(
+            { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+            true,
+            ['sign', 'verify'],
+        );
+        const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', keyPair.privateKey));
+        const base64 = Buffer.from(pkcs8).toString('base64').replace(/(.{64})/gu, '$1\n');
+        const saJson = JSON.stringify({
+            client_email: PROD_ENV.EXTERNAL_NOTIFICATIONS_SERVICE_IDENTITY,
+            private_key: `-----BEGIN PRIVATE KEY-----\n${base64}\n-----END PRIVATE KEY-----\n`,
+        });
+
         const originalFetch = globalThis.fetch;
         const calledUrls: string[] = [];
 
         globalThis.fetch = async function strictWorkerdFetch(
             this: unknown,
             input: RequestInfo | URL,
+            init?: RequestInit,
         ): Promise<Response> {
             if (this !== globalThis) {
                 throw new TypeError('Illegal invocation');
             }
+            if (init?.redirect === 'error') {
+                throw new TypeError('The "fetch_redirect_error" compatibility flag is required for redirect: "error"');
+            }
+            expect(init?.redirect).toBe('manual');
             const url = String(input);
             calledUrls.push(url);
+            if (url === 'https://oauth2.googleapis.com/token') {
+                return new Response(
+                    JSON.stringify({ access_token: 'minted-sa-token', expires_in: 3600 }),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } },
+                );
+            }
             if (url.includes('/users/teacher-1.json')) {
+                expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer minted-sa-token');
                 return new Response(
                     JSON.stringify({ role: 'teacher', status: 'active', email: 'teacher@school.edu' }),
                     { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -261,7 +298,6 @@ describe('Production external-notifications Cloudflare Worker', () => {
 
         try {
             const handler = createExternalNotificationsWorkerHandler({
-                getAccessToken: async () => 'sa-token',
                 verifyAuthHeader: async () => ({ valid: true, uid: 'teacher-1' }),
             });
 
@@ -276,11 +312,12 @@ describe('Production external-notifications Cloudflare Worker', () => {
                         },
                     },
                 ),
-                PROD_ENV,
+                { ...PROD_ENV, EXTERNAL_NOTIFICATIONS_GOOGLE_SA_KEY: saJson },
             );
 
             expect(res.status).toBe(200);
             expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://hocthem.net');
+            expect(calledUrls).toContain('https://oauth2.googleapis.com/token');
             expect(calledUrls.some((u) => u.includes('/users/teacher-1.json'))).toBe(true);
             expect(calledUrls.some((u) => u.includes('/classes/Z25QKA.json'))).toBe(true);
 
@@ -293,6 +330,54 @@ describe('Production external-notifications Cloudflare Worker', () => {
             expect(sendResult).toMatchObject({ status: 'accepted', providerMessageId: 'msg-receiver-ok' });
         } finally {
             globalThis.fetch = originalFetch;
+            clearExternalNotificationsTokenCache();
+        }
+    });
+
+    it('returns 503 with fixed diagnostic codes when OAuth or RTDB profile lookup fails upstream', async () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const oauthFailedHandler = createExternalNotificationsWorkerHandler({
+                fetchImpl: vi.fn() as unknown as typeof fetch,
+                getAccessToken: async () => {
+                    throw new Error('secret-token-or-uid-should-never-be-logged');
+                },
+                verifyAuthHeader: async () => ({ valid: true, uid: 'teacher-secret-uid' }),
+            });
+            const oauthRes = await oauthFailedHandler(
+                new Request(
+                    'https://luyentap-external-notifications.iamhuwng.workers.dev/external-notifications/connections?entityKind=class&entityId=Z25QKA',
+                    { headers: { Authorization: 'Bearer valid-jwt', Origin: 'https://hocthem.net' } },
+                ),
+                PROD_ENV,
+            );
+            expect(oauthRes.status).toBe(503);
+            expect(oauthRes.headers.get('Access-Control-Allow-Origin')).toBe('https://hocthem.net');
+            expect(await oauthRes.json()).toMatchObject({ status: 'error', code: 'AUTH_OAUTH_UNAVAILABLE' });
+
+            const rtdbRedirectHandler = createExternalNotificationsWorkerHandler({
+                fetchImpl: vi.fn(async () => new Response(null, { status: 302, headers: { Location: 'https://evil.example' } })) as unknown as typeof fetch,
+                getAccessToken: async () => 'sa-token',
+                verifyAuthHeader: async () => ({ valid: true, uid: 'teacher-secret-uid' }),
+            });
+            const rtdbRes = await rtdbRedirectHandler(
+                new Request(
+                    'https://luyentap-external-notifications.iamhuwng.workers.dev/external-notifications/connections?entityKind=class&entityId=Z25QKA',
+                    { headers: { Authorization: 'Bearer valid-jwt', Origin: 'https://hocthem.net' } },
+                ),
+                PROD_ENV,
+            );
+            expect(rtdbRes.status).toBe(503);
+            expect(rtdbRes.headers.get('Access-Control-Allow-Origin')).toBe('https://hocthem.net');
+            expect(await rtdbRes.json()).toMatchObject({ status: 'error', code: 'AUTH_PROFILE_LOOKUP_FAILED' });
+
+            const loggedArgs = errorSpy.mock.calls.flat().map(String);
+            expect(loggedArgs).toContain('AUTH_OAUTH_UNAVAILABLE');
+            expect(loggedArgs).toContain('AUTH_PROFILE_LOOKUP_FAILED');
+            expect(loggedArgs.join(' ')).not.toContain('secret-token-or-uid-should-never-be-logged');
+            expect(loggedArgs.join(' ')).not.toContain('teacher-secret-uid');
+        } finally {
+            errorSpy.mockRestore();
         }
     });
 });

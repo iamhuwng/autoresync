@@ -127,7 +127,7 @@ export function resolveSafeStudentSetupUrl(): string {
   ) {
     return `${origin}${pathWithHash}`;
   }
-  return `https://luyentap-zalo-qa-20261207.web.app${pathWithHash}`;
+  return `https://hocthem.net${pathWithHash}`;
 }
 
 export function getConnectionStatusLabel(status: ConnectionStatus): string {
