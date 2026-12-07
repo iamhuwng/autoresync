@@ -594,7 +594,7 @@ describe('ListeningV2StudioPage', () => {
     expect(screen.getByTestId('mock-dirty-since-publish')).toHaveTextContent('false');
   });
 
-  it('fetches metadata and draft in parallel, mounts Studio before published version resolves, and renders a quiet skeleton while loading', async () => {
+  it('fetches metadata and draft in parallel, mounts Studio before published version resolves, and renders a minimal macOS spinner while loading', async () => {
     const publishedDoc = createBlankListeningV2Document('Published Fast');
     const modifiedDoc = { ...publishedDoc, title: 'Edited Fast Draft' };
 
@@ -616,7 +616,8 @@ describe('ListeningV2StudioPage', () => {
 
     const loadingShell = screen.getByTestId('lisv2-studio-loading');
     expect(loadingShell).toHaveAttribute('role', 'status');
-    expect(loadingShell.querySelector('.lisv2-skel-shell')).not.toBeNull();
+    expect(loadingShell.querySelector('.lisv2-macos-spinner')).not.toBeNull();
+    expect(loadingShell.querySelectorAll('.lisv2-macos-spinner-spoke')).toHaveLength(12);
     expect(screen.queryByText(/Opening Listening V2 Studio/i)).toBeNull();
 
     // Both metadata and draft requests must start in parallel before either resolves.
