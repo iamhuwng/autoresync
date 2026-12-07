@@ -302,10 +302,18 @@ const createFirebaseCustomToken = async (
     .sign(privateKey);
 };
 
-const accountAvailable = (profile: Record<string, unknown> | null): boolean => (
-  profile?.role === 'student'
+const accountStatusActive = (profile: Record<string, unknown> | null): boolean => (
+  profile !== null
   && !['blocked', 'disabled', 'inactive', 'suspended'].includes(String(profile.status ?? 'active'))
   && profile.forceReauth !== true
+);
+
+const accountAvailable = (profile: Record<string, unknown> | null): boolean => (
+  profile?.role === 'student' && accountStatusActive(profile)
+);
+
+const loginAccountAvailable = (profile: Record<string, unknown> | null): boolean => (
+  (profile?.role === 'student' || profile?.role === 'teacher') && accountStatusActive(profile)
 );
 
 const getAllowedOrigins = (env: StudentAuthWorkerEnv): Set<string> => {
@@ -618,7 +626,7 @@ export const createStudentAuthWorkerHandlers = (options: StudentAuthWorkerOption
         database.readValue(`users/${uid}`).then(asRecord),
         database.readValue(`student_identifiers/${uid}`).then(asRecord),
       ]);
-      if (!accountAvailable(profile)
+      if (!loginAccountAvailable(profile)
         || normalizeStudentId(identifier?.studentId)?.normalized !== studentId.normalized
         || typeof profile?.email !== 'string') {
         return workerError('invalid_credentials', 401);
