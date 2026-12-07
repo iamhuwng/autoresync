@@ -64,10 +64,18 @@ test('zalo isolated dev allocates a free port from 5193-5196 and skips occupied 
   const server = net.createServer();
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen({ host: 'localhost', port: 5193, exclusive: true }, resolve);
+    server.listen({ host: 'localhost', port: 0, exclusive: true }, resolve);
   });
+  const occupiedPort = server.address().port;
+  const probe = net.createServer();
+  await new Promise((resolve, reject) => {
+    probe.once('error', reject);
+    probe.listen({ host: 'localhost', port: 0, exclusive: true }, resolve);
+  });
+  const freePort = probe.address().port;
+  await new Promise((resolve, reject) => probe.close(error => error ? reject(error) : resolve()));
   try {
-    assert.equal(await allocateZaloFreePort('localhost', { pool: [5193, 5194] }), 5194);
+    assert.equal(await allocateZaloFreePort('localhost', { pool: [occupiedPort, freePort] }), freePort);
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
