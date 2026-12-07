@@ -97,6 +97,8 @@ import UseAsIsModal from '../components/UseAsIsModal';
 import { HomeworkAssignmentFlow } from '../components/homework/HomeworkAssignmentFlow';
 import ListeningPartsPanel from '../components/listening-v2/materials/ListeningPartsPanel';
 import { ListeningV2MasterArchiveModal } from '../components/listening-v2/materials/ListeningV2MasterArchiveModal';
+import { ListeningV2MasterEditModal } from '../components/listening-v2/master/ListeningV2MasterEditModal';
+import { useListeningV2MasterModal } from '../components/listening-v2/master/useListeningV2MasterModal';
 import { ListeningV2PreviewOverlay } from '../components/listening-v2/studio/ListeningV2PreviewOverlay';
 import CreateBookModal from '../components/books/CreateBookModal';
 import CreateBookSuccessorModal from '../components/books/CreateBookSuccessorModal';
@@ -213,6 +215,21 @@ const isPublishedReadingV2MasterMaterial = (material) => (
     material?.state === 'published'
     || material?.status === 'published'
     || Boolean(material?.publishedVersionId || material?.publishedSnapshotVersionId)
+  )
+);
+
+const isPublishedListeningV2MasterMaterial = (material) => (
+  isListeningV2Item(material)
+  && material?.materialKind !== 'listening-v2-part'
+  && (
+    material?.state === 'published'
+    || material?.status === 'published'
+    || material?.isPublished === true
+    || Boolean(
+      material?.listeningV2VersionId
+      || material?.sourceSnapshotVersionId
+      || material?.latestVersionId,
+    )
   )
 );
 
@@ -615,6 +632,12 @@ const TeacherLobbyPage = () => {
     thcsExamTypeFilter,
     skillFilter,
     visibilityFilter: contentFilter === 'my' ? visibilityFilter : 'all',
+  });
+  const listeningV2MasterModal = useListeningV2MasterModal({
+    ownerId: user?.uid || '',
+    refreshTests,
+    onPublishedDraft: () => setContentFilter('my'),
+    trackAction,
   });
   const visibleTests = useMemo(() => (
     filteredTests
@@ -1341,6 +1364,14 @@ const TeacherLobbyPage = () => {
         return;
       }
       if (listeningV2TestId) {
+        if (isPublishedListeningV2MasterMaterial(test)) {
+          listeningV2MasterModal.openListeningV2MasterModal(listeningV2TestId, 'published', {
+            title: test?.title || test?.metadata?.title,
+            durationMinutes: test?.duration ?? test?.durationMinutes,
+            visibility: test?.visibility === 'public' || test?.isPublic ? 'public' : 'private',
+          });
+          return;
+        }
         trackAction('editTest', {
           source: 'teacher_lobby_test_card',
           skill: 'listening-v2',
@@ -1495,7 +1526,7 @@ const TeacherLobbyPage = () => {
         console.error('[TeacherLobby] Failed to open IELTS editor:', error);
         toast.error(error instanceof Error ? error.message : 'Could not load this test for editing.');
       });
-  }, [modals.openEditThcsTest, modals.openEditTest, navigateTo, openWritingDraftEditor, readingV2CompositionRepository, trackAction, user?.uid]);
+  }, [contentFilter, handlePreviewListeningV2Test, listeningV2MasterModal.openListeningV2MasterModal, modals.openEditThcsTest, modals.openEditTest, navigateTo, openWritingDraftEditor, readingV2CompositionRepository, trackAction, user?.uid]);
 
   const handedOffEditMaterialId = location.state?.editMaterialId;
   const handledEditMaterialRef = useRef(null);
@@ -1516,6 +1547,21 @@ const TeacherLobbyPage = () => {
         navigateTo('LOBBY', {}, { force: true, replace: true, reason: 'teacher_material_profile_edit_handoff_consumed' });
       });
   }, [handleEditTest, handedOffEditMaterialId, navigateTo]);
+
+  const handedOffListeningV2MasterId = location.state?.editListeningV2MasterId;
+  const handedOffListeningV2MasterMode = location.state?.editListeningV2MasterMode === 'draft' ? 'draft' : 'published';
+  const handledListeningMasterRef = useRef(null);
+  useEffect(() => {
+    if (!handedOffListeningV2MasterId) {
+      handledListeningMasterRef.current = null;
+      return;
+    }
+    if (handledListeningMasterRef.current === handedOffListeningV2MasterId) return;
+    if (!user?.uid) return;
+    handledListeningMasterRef.current = handedOffListeningV2MasterId;
+    listeningV2MasterModal.openListeningV2MasterModal(handedOffListeningV2MasterId, handedOffListeningV2MasterMode);
+    navigateTo('LOBBY', {}, { force: true, replace: true, reason: 'listening_v2_master_edit_handoff_consumed' });
+  }, [handedOffListeningV2MasterId, handedOffListeningV2MasterMode, listeningV2MasterModal.openListeningV2MasterModal, navigateTo, user?.uid]);
 
   const handleDeleteTest = useCallback(async (test, options = {}) => {
     const source = options.source || 'teacher_materials_test_card';
@@ -3456,7 +3502,11 @@ const TeacherLobbyPage = () => {
 
               {/* Drafts Tab */}
               {contentFilter === 'listening-part' ? (
-                <ListeningPartsPanel ownerId={user?.uid} testTypeId={activeTestTypeId} />
+                <ListeningPartsPanel
+                  ownerId={user?.uid}
+                  testTypeId={activeTestTypeId}
+                  onOpenMasterDraftModal={(testId) => listeningV2MasterModal.openListeningV2MasterModal(testId, 'draft')}
+                />
               ) : contentFilter === 'drafts' ? (
                 <div>
                   <Card
@@ -3626,7 +3676,13 @@ const TeacherLobbyPage = () => {
                             }
                             if (draftToResume?.draftKind === 'listening-v2') {
                               trackAction('resumeListeningV2Draft', { materialId: draftToResume.id });
-                              navigateTo('TEACHER_LISTENING_V2_DRAFT', { testId: draftToResume.id }, { reason: 'teacher_lobby_resume_listening_v2_draft' });
+                              if (draftToResume.listeningV2Collection) {
+                                listeningV2MasterModal.openListeningV2MasterModal(draftToResume.id, 'draft');
+                                return;
+                              }
+                              navigateTo('TEACHER_LISTENING_V2_DRAFT', { testId: draftToResume.id }, {
+                                reason: 'teacher_lobby_resume_listening_v2_draft', state: { listeningV2StudioKind: 'scratch' },
+                              });
                               return;
                             }
                             navigateTo('TEACHER_THCS_EDIT', { draftId: draftToResume.id }, { reason: 'teacher_lobby_resume_thcs_draft' });
@@ -3988,6 +4044,26 @@ const TeacherLobbyPage = () => {
             });
           }}
           onPublish={handlePublishReadingV2MasterEdit}
+        />
+
+        <ListeningV2MasterEditModal
+          open={listeningV2MasterModal.open}
+          currentTeacherId={user?.uid || ''}
+          master={listeningV2MasterModal.master}
+          selectableParts={listeningV2MasterModal.selectableParts}
+          selectablePartsLoading={listeningV2MasterModal.selectablePartsLoading}
+          operation={listeningV2MasterModal.operation}
+          onClose={listeningV2MasterModal.handleClose}
+          onRetryLoad={listeningV2MasterModal.openListeningV2MasterModal}
+          onSaveDraft={listeningV2MasterModal.handleSaveDraft}
+          onPublish={listeningV2MasterModal.handlePublish}
+          onRebase={listeningV2MasterModal.handleRebase}
+          onRefreshVersionStatus={listeningV2MasterModal.handleRefreshVersionStatus}
+          onOpenPartStudio={listeningV2MasterModal.handleOpenPartStudio}
+          onClonePart={listeningV2MasterModal.handleClonePart}
+          onRestorePart={listeningV2MasterModal.handleRestorePart}
+          onReadPart={listeningV2MasterModal.handleReadPart}
+          trackAction={trackAction}
         />
 
         {readingPassageArchiveRequest && (

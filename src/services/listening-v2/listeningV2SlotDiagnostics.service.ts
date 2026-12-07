@@ -12,6 +12,7 @@ export type ListeningV2SlotDiagnosticState =
   | 'missing-version'
   | 'missing-projection'
   | 'audio-unavailable'
+  | 'unverified'
   | 'stale-draft-pin';
 
 export interface ListeningV2SlotDiagnostic {
@@ -22,6 +23,8 @@ export interface ListeningV2SlotDiagnostic {
   readonly title: string;
   readonly isOwned: boolean;
   readonly playable: boolean;
+  readonly isArchived?: boolean;
+  readonly canVerifyOnPublish?: boolean;
   readonly latestVersionId?: string;
   readonly latestVersionNumber?: number;
   readonly message: string;
@@ -76,17 +79,20 @@ async function safeRead<T>(fn: () => Promise<T | null>): Promise<{ value: T | nu
   }
 }
 
-async function diagnoseSingleSlot(input: {
+export async function diagnoseListeningV2PartReference(input: {
   slot: ListeningV2PartNumber;
   partMaterialId: string;
   pinnedVersionId: string;
   partAudioAssetId?: string;
   isExternalB2: boolean;
-  hasDraftPin: boolean;
+  retainedByMaster?: boolean;
   ownerId: string;
-  readers: SlotDiagnosticsReaders;
+  readers?: SlotDiagnosticsReaders;
 }): Promise<ListeningV2SlotDiagnostic | null> {
-  const { slot, partMaterialId, pinnedVersionId, partAudioAssetId, isExternalB2, ownerId, readers } = input;
+  const {
+    slot, partMaterialId, pinnedVersionId, partAudioAssetId, isExternalB2, ownerId,
+    readers = defaultReaders, retainedByMaster = false,
+  } = input;
   const [metaRes, versionRes, projectionRes, mediaRes] = await Promise.all([
     safeRead(() => readers.readMetadata(partMaterialId)),
     safeRead(() => readers.readVersion(pinnedVersionId)),
@@ -101,17 +107,20 @@ async function diagnoseSingleSlot(input: {
   const projection = projectionRes.value;
   const title = meta?.title || version?.document?.title || `Part ${slot}`;
   const isOwned = Boolean(meta && meta.ownerId === ownerId);
-  // RTDB rules restrict direct client reads of foreign media_assets/versions; for owned Parts, permission denial means missing.
-  const foreignVersionRetained = !isOwned && versionRes.denied;
-  const foreignProjectionRetained = !isOwned && projectionRes.denied;
-  const foreignMediaRetained = !isOwned && mediaRes.denied;
-  const audioOk = !partAudioAssetId || foreignMediaRetained || isAssetAvailable(mediaRes.value, isExternalB2);
-  const playable = Boolean((version || foreignVersionRetained) && (projection || foreignProjectionRetained) && audioOk);
+  const audioOk = !partAudioAssetId || isAssetAvailable(mediaRes.value, isExternalB2);
+  const playable = Boolean(version && projection && audioOk);
+  const publicLatest = meta?.state === 'published' && meta.visibility === 'public' && meta.latestVersionId === pinnedVersionId;
+  const canVerifyOnPublish = !isOwned && (retainedByMaster || publicLatest) &&
+    Boolean(version || (retainedByMaster && versionRes.denied)) &&
+    Boolean(projection || (retainedByMaster && projectionRes.denied)) &&
+    (audioOk || mediaRes.denied);
+  const lifecycle = { isArchived: meta?.state === 'archived', canVerifyOnPublish };
 
   if (metaRes.denied) {
     return {
       slot, partMaterialId, pinnedVersionId, state: 'inaccessible', title, isOwned: false, playable,
-      message: 'Pinned foreign Part is now private or inaccessible (retained snapshot remains playable if unchanged).',
+      ...lifecycle,
+      message: 'The source Part is private, archived, or unavailable. Publishing verifies any retained pin.',
     };
   }
   if (!meta) {
@@ -120,23 +129,23 @@ async function diagnoseSingleSlot(input: {
       message: 'Pinned Listening Part metadata is missing from the library.',
     };
   }
-  if (!version && !foreignVersionRetained) {
+  if (!version && !(retainedByMaster && versionRes.denied && !isOwned)) {
     return {
-      slot, partMaterialId, pinnedVersionId, state: 'missing-version', title, isOwned, playable: false,
+      slot, partMaterialId, pinnedVersionId, state: 'missing-version', title, isOwned, playable: false, ...lifecycle,
       latestVersionId: meta.latestVersionId, latestVersionNumber: meta.latestVersionNumber,
       message: 'Pinned Listening Part version snapshot is missing.',
     };
   }
-  if (!projection && !foreignProjectionRetained) {
+  if (!projection && !(retainedByMaster && projectionRes.denied && !isOwned)) {
     return {
-      slot, partMaterialId, pinnedVersionId, state: 'missing-projection', title, isOwned, playable: false,
+      slot, partMaterialId, pinnedVersionId, state: 'missing-projection', title, isOwned, playable: false, ...lifecycle,
       latestVersionId: meta.latestVersionId, latestVersionNumber: meta.latestVersionNumber,
       message: 'Pinned Listening Part is missing its student-safe runtime projection.',
     };
   }
-  if (!audioOk) {
+  if (!audioOk && !canVerifyOnPublish) {
     return {
-      slot, partMaterialId, pinnedVersionId, state: 'audio-unavailable', title, isOwned, playable: false,
+      slot, partMaterialId, pinnedVersionId, state: 'audio-unavailable', title, isOwned, playable: false, ...lifecycle,
       latestVersionId: meta.latestVersionId, latestVersionNumber: meta.latestVersionNumber,
       message: isExternalB2
         ? 'External B2 audio for this pinned Part is unavailable or revoked.'
@@ -145,7 +154,7 @@ async function diagnoseSingleSlot(input: {
   }
   if (meta.state === 'archived') {
     return {
-      slot, partMaterialId, pinnedVersionId, state: 'archived', title, isOwned, playable,
+      slot, partMaterialId, pinnedVersionId, state: 'archived', title, isOwned, playable, ...lifecycle,
       latestVersionId: meta.latestVersionId, latestVersionNumber: meta.latestVersionNumber,
       message: isOwned
         ? 'Pinned Part is archived in your library (playable via pinned snapshot). Restore or replace it.'
@@ -154,16 +163,22 @@ async function diagnoseSingleSlot(input: {
   }
   if (!isOwned && meta.visibility !== 'public') {
     return {
-      slot, partMaterialId, pinnedVersionId, state: 'inaccessible', title, isOwned: false, playable,
+      slot, partMaterialId, pinnedVersionId, state: 'inaccessible', title, isOwned: false, playable, ...lifecycle,
       latestVersionId: meta.latestVersionId, latestVersionNumber: meta.latestVersionNumber,
-      message: 'Pinned foreign Part is now private (retained snapshot remains playable if unchanged).',
+      message: 'The source Part is private. Publishing verifies any retained pin.',
     };
   }
   if (meta.state === 'published' && meta.latestVersionId && meta.latestVersionId !== pinnedVersionId) {
     return {
-      slot, partMaterialId, pinnedVersionId, state: 'stale-draft-pin', title, isOwned, playable,
+      slot, partMaterialId, pinnedVersionId, state: 'stale-draft-pin', title, isOwned, playable, ...lifecycle,
       latestVersionId: meta.latestVersionId, latestVersionNumber: meta.latestVersionNumber,
       message: `Newer version available (v${meta.latestVersionNumber ?? ''}) for "${title}".`,
+    };
+  }
+  if (!playable) {
+    return {
+      slot, partMaterialId, pinnedVersionId, state: 'unverified', title, isOwned, playable, ...lifecycle,
+      message: 'Audio access could not be verified. Publishing checks the pinned audio.',
     };
   }
   return null;
@@ -183,13 +198,13 @@ export async function diagnoseListeningV2StudioSlots(input: {
     if (!partMaterialId || !pinnedVersionId) return null;
     const extAssetId = part.audio?.externalAudio?.assetId;
     const partAudioAssetId = extAssetId ?? part.audio?.assetId;
-    return diagnoseSingleSlot({
+    return diagnoseListeningV2PartReference({
       slot: part.partNumber,
       partMaterialId,
       pinnedVersionId,
       partAudioAssetId,
       isExternalB2: Boolean(extAssetId),
-      hasDraftPin: Boolean(part.libraryPin),
+      retainedByMaster: Boolean(refPin && refPin.partMaterialId === partMaterialId && refPin.versionId === pinnedVersionId),
       ownerId,
       readers,
     });

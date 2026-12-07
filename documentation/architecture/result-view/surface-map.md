@@ -1,5 +1,9 @@
 # Result View Surface Map
 
+## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
+
+Teacher Lobby hosts `ListeningV2MasterEditModal` for published Listening V2 Masters and collection drafts. Studio's /revise and /drafts routes hand off editing to Lobby. `ListeningV2StudioPage.test.tsx`, `TeacherLobbyPage.test.jsx`, and `ListeningV2CrossBrowserCss.test.ts` cover the authoring routes, Lobby integration baseline, and modal stylesheet. The saved-result surface inventory below describes the result routes.
+
 ## 2026-11-27 Teacher Lobby Students Post-Merge Audit Hardening
 
 Follow-up audit fixes to PR #344 add `clearStudentSearch` and `clearStudentFilters` to `FEATURE_IDS.teacherStudents` (`/teacher/students`) in `src/config/featureRegistry.ts`. No saved-result shell (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), `TeacherStudentHistoryPage`, `ResultDetailPage` dispatch, `AcademicRecordPage`, result route, or `test_results/{resultId}` data path changes.

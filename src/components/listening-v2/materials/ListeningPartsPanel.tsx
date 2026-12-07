@@ -204,10 +204,12 @@ export default function ListeningPartsPanel({
   ownerId,
   testTypeId = null,
   onSelect,
+  onOpenMasterDraftModal,
 }: {
   ownerId?: string;
   testTypeId?: string | null;
   onSelect?: (row: MaterialSummary) => void;
+  onOpenMasterDraftModal?: (testId: string) => void;
 }) {
   const { trackAction } = useFeatureTracking(FEATURE_IDS.testCreation);
   const [scope, setScope] = useState<ListeningPartScope>('private');
@@ -253,7 +255,7 @@ export default function ListeningPartsPanel({
 
   const actions = useListeningPartsActions({
     ownerId: ownerId ?? '', scope, selectedRows, assignableSelected, ownedActiveSelected,
-    setRows: data.setRows, setArchivedRows: data.setArchivedRows, setSelectedIds, trackAction,
+    setRows: data.setRows, setArchivedRows: data.setArchivedRows, setSelectedIds, onOpenMasterDraftModal, trackAction,
   });
 
   if (!ownerId) return null;

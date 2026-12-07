@@ -272,4 +272,23 @@ describe('M5A ListeningPartsPanel', () => {
       { limit: 25, cursor: undefined },
     );
   });
+
+  it('invokes onOpenMasterDraftModal instead of navigating to Studio when provided', async () => {
+    const onOpenMasterDraftModal = vi.fn();
+    render(<ListeningPartsPanel ownerId="teacher-1" onOpenMasterDraftModal={onOpenMasterDraftModal} />);
+
+    await waitFor(() => expect(screen.getByTestId('material-list-row-part-1')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('material-list-row-part-1'));
+    fireEvent.click(screen.getByTestId('material-list-row-part-2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Create Full Test from selected' }));
+
+    await waitFor(() => {
+      expect(onOpenMasterDraftModal).toHaveBeenCalledWith('lisv2_test_new_master');
+    });
+    expect(mockNavigateTo).not.toHaveBeenCalledWith(
+      'TEACHER_LISTENING_V2_DRAFT',
+      expect.anything(),
+      expect.anything(),
+    );
+  });
 });

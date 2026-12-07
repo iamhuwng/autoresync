@@ -55,6 +55,7 @@ interface InitialListeningV2StudioMetadata {
 }
 
 interface StudioLocationState {
+  readonly listeningV2StudioKind?: 'scratch';
   readonly initialMetadata?: InitialListeningV2StudioMetadata;
   readonly openImport?: 'external' | 'in-app';
 }
@@ -172,7 +173,8 @@ export default function ListeningV2StudioPage() {
   const { navigateTo } = useNavigation('teacher');
   const { trackAction } = useFeatureTracking(FEATURE_IDS.listeningV2Studio);
 
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error' | 'archived'>('loading');
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [draft, setDraft] = useState<ListeningV2DraftRecord | null>(null);
   const [materialKind, setMaterialKind] = useState<ListeningV2MaterialKind | undefined>(undefined);
   const [partRefs, setPartRefs] = useState<readonly ListeningV2PartRef[] | undefined>(undefined);
@@ -195,7 +197,6 @@ export default function ListeningV2StudioPage() {
     promise: Promise<ListeningV2DraftRecord>;
   } | null>(null);
   const draftTestIdRef = useRef<string | null>(null);
-  draftTestIdRef.current = draft?.testId ?? null;
 
   useEffect(() => {
     let cancelled = false;
@@ -211,6 +212,7 @@ export default function ListeningV2StudioPage() {
 
     // Already loaded this exact draft (e.g. right after create or Keep as copy)
     if (testId && draftTestIdRef.current === testId) {
+      draftTestIdRef.current = null;
       setStatus('ready');
       return () => {
         cancelled = true;
@@ -222,13 +224,27 @@ export default function ListeningV2StudioPage() {
       setErrorMessage(null);
       try {
         if (testId) {
-          const [meta, draftResult] = await Promise.all([
-            Promise.resolve(getListeningV2MaterialMetadata(testId)).catch(() => null),
-            Promise.resolve(getListeningV2Draft(testId))
-              .then((value) => ({ value, error: null as unknown }))
-              .catch((error: unknown) => ({ value: null as ListeningV2DraftRecord | null, error })),
-          ]);
+          const metadataRequest = getListeningV2MaterialMetadata(testId);
+          const draftRequest = (location.state as StudioLocationState | null)?.listeningV2StudioKind === 'scratch'
+            ? Promise.resolve(getListeningV2Draft(testId)).then((value) => ({ value, error: null as unknown }))
+              .catch((error: unknown) => ({ value: null, error }))
+            : null;
+          const meta = await metadataRequest;
           if (cancelled) return;
+          if (meta?.state === 'archived' && meta.materialKind !== 'listening-v2-part') {
+            setStatus('archived');
+            return;
+          }
+          const collectionDraft = meta?.materialKind === 'listening-v2-full-test' && meta.state === 'draft';
+          const publishedMaster = meta?.state === 'published' && meta.materialKind !== 'listening-v2-part';
+          if (publishedMaster || collectionDraft) {
+            navigateTo('LOBBY', {}, {
+              replace: true,
+              state: { editListeningV2MasterId: testId, ...(collectionDraft ? { editListeningV2MasterMode: 'draft' } : {}) },
+              reason: collectionDraft ? 'listening_v2_collection_draft_redirects_to_master_editor' : 'listening_v2_published_master_redirects_to_master_editor',
+            });
+            return;
+          }
           if (meta?.materialKind === 'listening-v2-part') {
             const { draft: partDraft, metadata: partMeta, divergedLatestDraft } = await openOrCreateListeningV2PartDraft({
               partMaterialId: testId,
@@ -262,12 +278,17 @@ export default function ListeningV2StudioPage() {
             }
             return;
           }
+          const draftResult = draftRequest ? await draftRequest : { value: await getListeningV2Draft(testId), error: null };
+          if (cancelled) return;
           if (draftResult.error) throw draftResult.error;
           const existing = draftResult.value;
           if (!existing) {
             setStatus('error');
             setErrorMessage('This Listening V2 test draft could not be found.');
             return;
+          }
+          if (!meta && existing.publishedVersionId) {
+            throw new Error('Listening V2 material status is unavailable. Retry loading before editing.');
           }
           setDraft(existing);
           setMaterialKind(
@@ -370,7 +391,7 @@ export default function ListeningV2StudioPage() {
     return () => {
       cancelled = true;
     };
-  }, [testId, user?.uid, navigateTo, location.key, location.search, location.state]);
+  }, [testId, user?.uid, navigateTo, location.key, location.search, location.state, loadAttempt]);
 
   const handleBackToMaterials = useCallback(() => {
     navigateTo('LOBBY', {}, { reason: 'listening_v2_studio_back' });
@@ -486,17 +507,25 @@ export default function ListeningV2StudioPage() {
     return listListeningV2Versions(draft.testId);
   }, [draft]);
 
-  if (status === 'loading') {
+  if (status === 'loading' || (status === 'ready' && testId && draft?.testId !== testId)) {
     return <ListeningV2StudioLoadingIndicator />;
   }
 
-  if (status === 'error' || !draft) {
+  if (status === 'error' || status === 'archived' || !draft) {
     return (
       <div className="lisv2-studio-root" data-testid="lisv2-studio-error">
         <div className="lisv2-studio-backdrop" style={{ position: 'static', background: 'transparent' }}>
           <div className="lisv2-studio-empty">
-            <h2>Unable to open Listening V2 Studio</h2>
-            <p>{errorMessage ?? 'The requested draft could not be loaded.'}</p>
+            <h2>{status === 'archived' ? 'This Listening V2 Master is archived' : 'Unable to open Listening V2 Studio'}</h2>
+            <p>{status === 'archived' ? 'Archived Masters cannot be edited.' : errorMessage ?? 'The requested draft could not be loaded.'}</p>
+            {status === 'error' && testId && (
+              <button type="button" className="lisv2-studio-btn" onClick={() => {
+                trackAction('listening_v2_studio_load_retried', { testId });
+                setLoadAttempt((attempt) => attempt + 1);
+              }}>
+                Retry loading
+              </button>
+            )}
             <button
               type="button"
               className="lisv2-studio-btn lisv2-studio-btn-primary"
@@ -556,7 +585,9 @@ export default function ListeningV2StudioPage() {
                   newMasterTestId,
                 });
                 toast.success('Created a new Full Test draft with this Listening Part.');
-                navigateTo('TEACHER_LISTENING_V2_DRAFT', { testId: newMasterTestId }, { reason: 'build_full_test_from_part' });
+                navigateTo('TEACHER_LISTENING_V2_DRAFT', { testId: newMasterTestId }, {
+                  reason: 'build_full_test_from_part', state: { listeningV2StudioKind: 'scratch' },
+                });
               } catch (err) {
                 toast.error(err instanceof Error ? err.message : 'Could not build Full Test from this Part.');
               }

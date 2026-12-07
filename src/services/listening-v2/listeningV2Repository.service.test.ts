@@ -4,6 +4,7 @@ import { createEmptyListeningV2Document } from '../../types/listeningV2.types';
 import { getMaterialSummaryRecordPath } from '../materialCatalog/materialSummaryPort.service';
 import { buildExpectedMaterialSummaries } from '../materialCatalog/materialSummaryReconciliation.service';
 import { gradeListeningV2Submission } from './listeningV2Grading.service';
+import { clearListeningV2PartSlot, insertLibraryPartIntoSlot } from './listeningV2PartAssembly.service';
 import {
   archiveListeningV2Part,
   archiveListeningV2Test,
@@ -20,6 +21,7 @@ import {
   listTeacherListeningV2Metadata,
   openOrCreateListeningV2PartDraft,
   publishListeningV2Draft,
+  resyncListeningV2MasterDraft,
   saveListeningV2Draft,
   setListeningV2PartVisibility,
   type ListeningV2RtdbAdapter,
@@ -123,6 +125,100 @@ function createInMemoryAdapter(): {
 describe('listeningV2Repository.service', () => {
   beforeEach(() => {
     mockIsRestoreInProgress.mockResolvedValue(false);
+  });
+
+  it('removes a reused derived Part without changing its source Master provenance', async () => {
+    const { adapter, store } = createInMemoryAdapter();
+    const ownerId = 'teacher-1';
+    const sourceDoc = createCanonical40QuestionListeningV2Document();
+    const source = await createListeningV2Draft({ testId: 'source', ownerId, document: sourceDoc, adapter });
+    const original = await publishListeningV2Draft({ testId: source.testId, ownerId, expectedRevision: source.revision, adapter });
+    const refs = original.version.partRefs!.slice(0, 3);
+    let document = createEmptyListeningV2Document({ documentId: 'collection-doc', title: 'Collection' });
+    for (const ref of refs) {
+      const version = (await getListeningV2PublishedVersion(ref.versionId, adapter))!;
+      document = insertLibraryPartIntoSlot(document, ref.slot, version.document, { ...ref, versionNumber: version.versionNumber });
+    }
+    const collection = await createListeningV2Draft({
+      testId: 'collection', ownerId, document, compositionMode: 'collection', adapter,
+    });
+    const initial = await publishListeningV2Draft({ testId: collection.testId, ownerId, expectedRevision: collection.revision, adapter });
+    const removedMetaPath = LISTENING_V2_PATHS.materialMetadata(refs[2]!.partMaterialId);
+    const removedMeta = store.get(removedMetaPath);
+    const saved = await saveListeningV2Draft({
+      testId: collection.testId, ownerId, expectedRevision: collection.revision + 1,
+      document: clearListeningV2PartSlot(document, 3), adapter,
+    });
+    const updated = await publishListeningV2Draft({ testId: collection.testId, ownerId, expectedRevision: saved.revision, adapter });
+    expect(updated.version.partRefs).toEqual(initial.version.partRefs!.slice(0, 2));
+    expect(store.get(removedMetaPath)).toEqual(removedMeta);
+    expect(removedMeta).toMatchObject({ sourceFullTestId: 'source', sourceSlot: 3 });
+  });
+
+  it('reuses the exact derived pin after moving a scratch Part authored with repeated Part prefixes', async () => {
+    const { adapter } = createInMemoryAdapter();
+    const ownerId = 'teacher-1';
+    const document = createCanonical40QuestionListeningV2Document();
+    const parts = [{ ...document.parts[0], title: 'Part 1: Part 2: Part 3: Campus Tour' }, ...document.parts.slice(1)] as typeof document.parts;
+    const scratch = await createListeningV2Draft({ ownerId, document: { ...document, parts }, adapter });
+    const initial = await publishListeningV2Draft({ testId: scratch.testId, ownerId, expectedRevision: 1, adapter });
+    const refs = initial.version.partRefs!;
+    const order = [refs[1]!, refs[0]!, refs[2]!, refs[3]!];
+    let rebuilt = createEmptyListeningV2Document({ documentId: document.documentId, title: 'Updated Master title' });
+    for (const [index, ref] of order.entries()) {
+      const version = (await getListeningV2PublishedVersion(ref.versionId, adapter))!;
+      rebuilt = insertLibraryPartIntoSlot(rebuilt, (index + 1) as typeof ref.slot, version.document, {
+        partMaterialId: ref.partMaterialId, versionId: ref.versionId, versionNumber: version.versionNumber,
+      });
+    }
+    const saved = await saveListeningV2Draft({
+      testId: scratch.testId, ownerId, expectedRevision: 2, document: rebuilt, compositionMode: 'collection', adapter,
+    });
+    const updated = await publishListeningV2Draft({ testId: scratch.testId, ownerId, expectedRevision: saved.revision, adapter });
+    expect(updated.version.partRefs).toEqual(order.map((ref, index) => ({ ...ref, slot: index + 1 })));
+    expect(updated.version.document.parts[1].title).toBe('Campus Tour');
+  });
+
+  it('blocks an ineligible collection pin at its slot without deriving a replacement', async () => {
+    const { adapter, store } = createInMemoryAdapter();
+    const ownerId = 'teacher-1';
+    const document = createCanonical40QuestionListeningV2Document();
+    const draft = await createListeningV2Draft({ ownerId, document, compositionMode: 'collection', adapter });
+    const before = new Map(store);
+    await expect(publishListeningV2Draft({ testId: draft.testId, ownerId, expectedRevision: 1, adapter })).rejects.toMatchObject({
+      blockers: [expect.objectContaining({ code: 'COLLECTION_PIN_UNAVAILABLE', partNumber: expect.any(Number) })],
+    });
+    expect(store).toEqual(before);
+  });
+
+  it('rebases an existing or missing working draft against the current published pointer', async () => {
+    const { adapter, store } = createInMemoryAdapter();
+    const ownerId = 'teacher-1';
+    const document = createCanonical40QuestionListeningV2Document();
+    const draft = await createListeningV2Draft({ ownerId, document, adapter });
+    const publish = await publishListeningV2Draft({ testId: draft.testId, ownerId, expectedRevision: 1, adapter });
+    let pinnedDocument = publish.version.document;
+    for (const ref of publish.version.partRefs!) {
+      const version = (await getListeningV2PublishedVersion(ref.versionId, adapter))!;
+      pinnedDocument = insertLibraryPartIntoSlot(pinnedDocument, ref.slot, version.document, {
+        ...ref, versionNumber: version.versionNumber,
+      });
+    }
+    const nextDraft = {
+      ...draft, document: { ...pinnedDocument, title: 'Working title' },
+      publishedVersionId: publish.version.versionId, publishedVersionNumber: publish.version.versionNumber,
+      compositionMode: 'collection' as const, pendingVisibility: 'public' as const,
+    };
+    const rebased = await resyncListeningV2MasterDraft({ masterId: draft.testId, ownerId, expectedRevision: 2, nextDraft, adapter });
+    expect(rebased).toMatchObject({ revision: 3, document: { title: 'Working title' }, pendingVisibility: 'public' });
+    await expect(resyncListeningV2MasterDraft({ masterId: draft.testId, ownerId, expectedRevision: 2, nextDraft, adapter }))
+      .rejects.toBeInstanceOf(ListeningV2RevisionConflictError);
+    store.delete(LISTENING_V2_PATHS.draft(draft.testId));
+    const recovered = await resyncListeningV2MasterDraft({ masterId: draft.testId, ownerId, nextDraft, adapter });
+    expect(recovered).toMatchObject({ revision: 1, publishedVersionId: publish.version.versionId, compositionMode: 'collection' });
+    const updated = await publishListeningV2Draft({ testId: draft.testId, ownerId, expectedRevision: 1, adapter });
+    expect(updated.version.versionId).not.toBe(publish.version.versionId);
+    expect(updated.version.partRefs).toEqual(publish.version.partRefs);
   });
 
   it('creates, loads, saves via atomic transaction, and duplicates drafts with revision conflict detection', async () => {

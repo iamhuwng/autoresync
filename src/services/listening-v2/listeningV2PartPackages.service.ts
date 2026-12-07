@@ -16,7 +16,7 @@ export interface ListeningV2PartRef {
 
 const DEFAULT_PART_DURATION_MINUTES = 8;
 const GENERIC_PART_TITLE_RE = /^(?:ielts\s+)?(?:listening\s+)?(?:part|section)\s*[1-4]?$/iu;
-const LEADING_PART_PREFIX_RE = /^(?:ielts\s+)?(?:listening\s+)?(?:part|section)\s*[1-4]\s*[:\-–—]+\s*/iu;
+const LEADING_PART_PREFIX_RE = /^(?:(?:ielts\s+)?(?:listening\s+)?(?:part|section)\s*[1-4]\s*[:\-–—]+\s*)+/iu;
 
 export function isGenericListeningPartTitle(raw: string | undefined): boolean {
   const trimmed = raw?.trim() ?? '';

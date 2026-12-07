@@ -66,6 +66,7 @@ export type ListeningV2IssueCode =
   | 'ASSEMBLY_DUPLICATE_INTERACTION_ID'
   // Publish-time lifecycle guards
   | 'ARCHIVED_PART_EDITED'
+  | 'COLLECTION_PIN_UNAVAILABLE'
   | 'STANDALONE_LIBRARY_DUPLICATE'
   // Session-only import review notes
   | 'import-answer-review'

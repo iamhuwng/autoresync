@@ -284,6 +284,7 @@ export async function createMasterDraftFromSelectedParts(input: {
   const draft = await createListeningV2Draft({
     ownerId: input.ownerId,
     document: nextDoc,
+    compositionMode: 'collection',
   });
   return draft.testId;
 }

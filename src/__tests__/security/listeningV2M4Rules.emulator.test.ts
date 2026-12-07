@@ -156,6 +156,33 @@ describe('Listening V2 M4 RTDB Security Rules (Emulator)', () => {
     await environment?.cleanup();
   });
 
+  it('accepts teacher collection creation, pending visibility saves, and revision-one recovery under current rules', async () => {
+    const db = environment.authenticatedContext('teacher-1').database();
+    const document = validMinimalDoc('Collection draft');
+    const ownerId = 'teacher-1';
+    const testId = 'collection-draft';
+    await assertSucceeds(db.ref().update({
+      [`listening_v2/drafts/${testId}`]: { testId, ownerId, document, revision: 1, updatedAt: NOW, compositionMode: 'collection' },
+      [`listening_v2/material_metadata/${testId}`]: {
+        engine: 'listening-v2', testId, ownerId, title: document.title, materialKind: 'listening-v2-full-test',
+        visibility: 'private', state: 'draft', updatedAt: NOW,
+      },
+    }));
+    await assertSucceeds(db.ref(`listening_v2/drafts/${testId}`).update({ revision: 2, pendingVisibility: 'public' }));
+    expect((await db.ref(`listening_v2/material_metadata/${testId}/visibility`).get()).val()).toBe('private');
+    await assertSucceeds(db.ref('listening_v2/drafts/master_legacy').update({
+      revision: 3, pendingVisibility: 'private', compositionMode: 'collection',
+    }));
+    await environment.withSecurityRulesDisabled(async (context) => {
+      await context.database().ref('listening_v2/drafts/master_legacy').remove();
+    });
+    await assertSucceeds(db.ref('listening_v2/drafts/master_legacy').set({
+      testId: 'master_legacy', ownerId, document, revision: 1, updatedAt: NOW,
+      publishedVersionId: 'master_legacy_v1', publishedVersionNumber: 1,
+      pendingVisibility: 'private', compositionMode: 'collection',
+    }));
+  });
+
   it('reserves placementPinRuleVersion on course_materials in M4', async () => {
     const teacherDb = environment.authenticatedContext('teacher-1').database();
     await assertFails(

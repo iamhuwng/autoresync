@@ -101,6 +101,7 @@ export interface CreateListeningV2DraftInput {
   readonly ownerId: string;
   readonly document: ListeningV2Document;
   readonly visibility?: ListeningV2Visibility;
+  readonly compositionMode?: ListeningV2DraftRecord['compositionMode'];
   readonly adapter?: ListeningV2RtdbAdapter;
 }
 
@@ -119,6 +120,7 @@ export async function createListeningV2Draft(
     revision: 1,
     document: input.document,
     updatedAt: now,
+    compositionMode: input.compositionMode,
   });
 
   const metadata: ListeningV2MaterialMetadata = stripUndefinedDeep({
@@ -131,7 +133,7 @@ export async function createListeningV2Draft(
     tags: input.document.tags,
     visibility: input.visibility ?? 'private',
     state: 'draft',
-    materialKind: 'listening-v2-draft',
+    materialKind: input.compositionMode === 'collection' ? 'listening-v2-full-test' : 'listening-v2-draft',
     draftRevision: 1,
     totalQuestions: numbering.totalQuestions,
     durationMinutes: input.document.durationMinutes,
@@ -151,6 +153,8 @@ export interface SaveListeningV2DraftInput {
   readonly ownerId: string;
   readonly expectedRevision: number;
   readonly document: ListeningV2Document;
+  readonly compositionMode?: ListeningV2DraftRecord['compositionMode'];
+  readonly pendingVisibility?: ListeningV2Visibility;
   readonly adapter?: ListeningV2RtdbAdapter;
 }
 
@@ -177,17 +181,12 @@ export async function saveListeningV2Draft(
           return undefined; // abort transaction on revision mismatch
         }
         return stripUndefinedDeep({
-          testId: input.testId,
-          ownerId: current?.ownerId ?? input.ownerId,
-          revision: (current?.revision ?? 0) + 1,
+          ...current,
+          revision: current.revision + 1,
           document: input.document,
           updatedAt: now,
-          ...(current?.publishedVersionId
-            ? { publishedVersionId: current.publishedVersionId }
-            : {}),
-          ...(current?.publishedVersionNumber !== undefined
-            ? { publishedVersionNumber: current.publishedVersionNumber }
-            : {}),
+          compositionMode: input.compositionMode ?? current.compositionMode,
+          pendingVisibility: input.pendingVisibility ?? current.pendingVisibility,
         });
       },
     );
@@ -224,15 +223,12 @@ export async function saveListeningV2Draft(
       );
     }
     savedDraft = stripUndefinedDeep({
-      testId: input.testId,
-      ownerId: existing?.ownerId ?? input.ownerId,
-      revision: (existing?.revision ?? 0) + 1,
+      ...existing,
+      revision: existing.revision + 1,
       document: input.document,
       updatedAt: now,
-      ...(existing?.publishedVersionId ? { publishedVersionId: existing.publishedVersionId } : {}),
-      ...(existing?.publishedVersionNumber !== undefined
-        ? { publishedVersionNumber: existing.publishedVersionNumber }
-        : {}),
+      compositionMode: input.compositionMode ?? existing.compositionMode,
+      pendingVisibility: input.pendingVisibility ?? existing.pendingVisibility,
     });
     await adapter.write(LISTENING_V2_PATHS.draft(input.testId), savedDraft);
   }
@@ -456,28 +452,50 @@ export async function resyncListeningV2PartDraft(input: {
 export async function resyncListeningV2MasterDraft(input: {
   readonly masterId: string;
   readonly ownerId: string;
-  readonly expectedRevision: number;
+  readonly expectedRevision?: number;
   readonly nextDraft: ListeningV2DraftRecord;
   readonly adapter?: ListeningV2RtdbAdapter;
 }): Promise<ListeningV2DraftRecord> {
   await assertNotRestoring();
   const adapter = input.adapter ?? defaultRtdbAdapter;
-  const current = await adapter.read<ListeningV2DraftRecord>(LISTENING_V2_PATHS.draft(input.masterId));
-  if (!current || current.ownerId !== input.ownerId) {
-    throw new Error('Listening Master draft is unavailable for rebase.');
+  const draftPath = LISTENING_V2_PATHS.draft(input.masterId);
+  const [initial, metadata] = await Promise.all([
+    readDraft(input.masterId, adapter),
+    readMetadata(input.masterId, adapter),
+  ]);
+  if (!metadata || metadata.ownerId !== input.ownerId || metadata.state !== 'published' ||
+      metadata.materialKind === 'listening-v2-part' || !metadata.latestVersionId ||
+      metadata.latestVersionId !== input.nextDraft.publishedVersionId ||
+      metadata.latestVersionNumber !== input.nextDraft.publishedVersionNumber) {
+    throw new Error('The latest published Master changed. Refresh before rebasing.');
   }
-  if (current.revision !== input.expectedRevision) {
-    throw new ListeningV2RevisionConflictError(input.expectedRevision, current.revision, current);
+  if (initial && initial.ownerId !== input.ownerId) throw new Error('Listening Master draft is unavailable for rebase.');
+  const rebase = (current: ListeningV2DraftRecord | null) => {
+    if (current?.revision !== input.expectedRevision || (current && current.ownerId !== input.ownerId)) return undefined;
+    return stripUndefinedDeep({
+      ...current,
+      ...input.nextDraft,
+      testId: input.masterId,
+      ownerId: input.ownerId,
+      revision: (current?.revision ?? 0) + 1,
+      updatedAt: Date.now(),
+    });
+  };
+  const resynced = rebase(initial);
+  if (adapter.runTransaction && resynced) {
+    const tx = await adapter.runTransaction<ListeningV2DraftRecord>(draftPath, (current) => rebase(current ?? initial));
+    if (tx.committed && tx.snapshot) return { ...tx.snapshot, document: hydrateListeningV2Document(tx.snapshot.document) };
+    if (tx.snapshot) {
+      const remote = { ...tx.snapshot, document: hydrateListeningV2Document(tx.snapshot.document) };
+      throw new ListeningV2RevisionConflictError(input.expectedRevision ?? 0, remote.revision, remote);
+    }
+    throw new Error('Listening Master draft changed. Refresh before rebasing.');
   }
-  const resynced: ListeningV2DraftRecord = stripUndefinedDeep({
-    ...current,
-    document: input.nextDraft.document,
-    revision: current.revision + 1,
-    publishedVersionId: input.nextDraft.publishedVersionId,
-    publishedVersionNumber: input.nextDraft.publishedVersionNumber,
-    updatedAt: Date.now(),
-  });
-  await adapter.write(LISTENING_V2_PATHS.draft(input.masterId), resynced);
+  if (!resynced) {
+    if (initial) throw new ListeningV2RevisionConflictError(input.expectedRevision ?? 0, initial.revision, initial);
+    throw new Error('Listening Master draft changed. Refresh before rebasing.');
+  }
+  await adapter.write(draftPath, resynced);
   return resynced;
 }
 

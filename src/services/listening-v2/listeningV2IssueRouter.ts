@@ -85,6 +85,7 @@ export const LISTENING_V2_ISSUE_ROUTE_MAP = {
   ASSEMBLY_DUPLICATE_INTERACTION_ID: 'interaction',
   // Publish-time lifecycle guards
   ARCHIVED_PART_EDITED: 'part-header',
+  COLLECTION_PIN_UNAVAILABLE: 'part-header',
   STANDALONE_LIBRARY_DUPLICATE: 'part-header',
   // Session-only import review notes
   'import-answer-review': 'interaction',
