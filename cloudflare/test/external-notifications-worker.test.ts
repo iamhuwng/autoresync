@@ -224,4 +224,75 @@ describe('Production external-notifications Cloudflare Worker', () => {
         });
         expect(unconfigured).toMatchObject({ status: 'failed', errorCode: 'EMAIL_PROVIDER_UNCONFIGURED' });
     });
+
+    it('invokes default globalThis.fetch with globalThis receiver (prevents workerd Illegal invocation 401)', async () => {
+        const originalFetch = globalThis.fetch;
+        const calledUrls: string[] = [];
+
+        globalThis.fetch = async function strictWorkerdFetch(
+            this: unknown,
+            input: RequestInfo | URL,
+        ): Promise<Response> {
+            if (this !== globalThis) {
+                throw new TypeError('Illegal invocation');
+            }
+            const url = String(input);
+            calledUrls.push(url);
+            if (url.includes('/users/teacher-1.json')) {
+                return new Response(
+                    JSON.stringify({ role: 'teacher', status: 'active', email: 'teacher@school.edu' }),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } },
+                );
+            }
+            if (url.includes('/classes/Z25QKA.json')) {
+                return new Response(
+                    JSON.stringify({ teacherId: 'teacher-1', name: 'TEST' }),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } },
+                );
+            }
+            if (url.startsWith('https://bot-api.zaloplatforms.com/')) {
+                return new Response(
+                    JSON.stringify({ ok: true, result: { message_id: 'msg-receiver-ok', date: 1_765_000_000_000 } }),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } },
+                );
+            }
+            return new Response('null', { status: 200, headers: { 'Content-Type': 'application/json' } });
+        } as typeof fetch;
+
+        try {
+            const handler = createExternalNotificationsWorkerHandler({
+                getAccessToken: async () => 'sa-token',
+                verifyAuthHeader: async () => ({ valid: true, uid: 'teacher-1' }),
+            });
+
+            const res = await handler(
+                new Request(
+                    'https://luyentap-external-notifications.iamhuwng.workers.dev/external-notifications/connections?entityKind=class&entityId=Z25QKA',
+                    {
+                        method: 'GET',
+                        headers: {
+                            Authorization: 'Bearer valid-jwt',
+                            Origin: 'https://hocthem.net',
+                        },
+                    },
+                ),
+                PROD_ENV,
+            );
+
+            expect(res.status).toBe(200);
+            expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://hocthem.net');
+            expect(calledUrls.some((u) => u.includes('/users/teacher-1.json'))).toBe(true);
+            expect(calledUrls.some((u) => u.includes('/classes/Z25QKA.json'))).toBe(true);
+
+            const zaloAdapter = createZaloDeliveryAdapter({ runtimeMode: 'production', token: 'tok' });
+            const sendResult = await zaloAdapter.sendMessage({
+                kind: 'zalo-group',
+                chatId: 'zgr-prodgroup12345',
+                text: 'Test message',
+            });
+            expect(sendResult).toMatchObject({ status: 'accepted', providerMessageId: 'msg-receiver-ok' });
+        } finally {
+            globalThis.fetch = originalFetch;
+        }
+    });
 });

@@ -159,7 +159,8 @@ export interface CreateExternalNotificationsWorkerOptions {
 export function createExternalNotificationsWorkerHandler(
     options: CreateExternalNotificationsWorkerOptions = {},
 ) {
-    const fetchImpl = options.fetchImpl ?? fetch;
+    const fetchImpl: typeof fetch =
+        options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     const defaultVerifier = createFirebaseVerifier();
 
     return async function handleWorkerRequest(

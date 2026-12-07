@@ -21,7 +21,8 @@ export function createFirebaseRest(options: CreateFirebaseRtdbStoreOptions) {
     const label = runtimeMode === 'production' ? 'Firebase' : 'Disposable Firebase';
     const projectId = assertRuntimeProject(options.projectId, runtimeMode, 'ExternalNotificationStore Firebase project');
     const databaseUrl = assertRuntimeDatabaseUrl(options.databaseUrl, runtimeMode);
-    const fetchImpl = options.fetchImpl ?? fetch;
+    const fetchImpl: typeof fetch =
+        options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
 
     async function request(url: string, init: RequestInit, quotaProject = false) {
         try {
