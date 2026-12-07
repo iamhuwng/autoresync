@@ -34,6 +34,7 @@ export interface StoredGroupConnection extends GroupConnection {
     readonly entityKind: GroupEntityKind;
     readonly entityId: string;
     readonly ownerTeacherId: string;
+    readonly verifiedMemberIds?: readonly string[];
     readonly updatedAt: number;
     readonly updatedBy: string;
 }
@@ -117,6 +118,7 @@ export interface HomeworkAuthorityRecord {
     readonly assignedAt?: number;
     readonly scheduledAvailableFrom?: number;
     readonly target?: HomeworkAuthorityTarget;
+    readonly isBookHomework?: boolean;
 }
 
 export interface ExternalNotificationStore {
@@ -176,6 +178,7 @@ export interface ExternalNotificationStore {
     readEntityOwner(entityKind: GroupEntityKind, entityId: string): Promise<string | null>;
     readClassStudentIds(classId: string): Promise<readonly string[] | null>;
     readSavedGroupStudentIds(groupId: string): Promise<readonly string[] | null>;
+    readTeacherStudentIds?(teacherId: string): Promise<readonly string[] | null>;
     readHomework(homeworkId: string): Promise<HomeworkAuthorityRecord | null>;
     readHomeworkOwner(homeworkId: string): Promise<string | null>;
     readStudentUserInfo(studentId: string): Promise<PersistedStudentUserInfo | null>;

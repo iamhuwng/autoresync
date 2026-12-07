@@ -180,3 +180,51 @@ it('omits x-goog-user-project in production service-account mode, uses redirect 
         verifiedEmail: 's1@example.com',
     });
 });
+
+it('detects Book Homework compatibility projections and resolves teacher student IDs via indexed RTDB query', async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith('/homework_assignments/hw-book')) {
+            return Response.json({
+                fields: {
+                    createdBy: { stringValue: 'teacher-1' },
+                    createdAt: { integerValue: '1700000000000' },
+                    assignmentKind: { stringValue: 'book_homework_compatibility' },
+                    materialType: { stringValue: 'book' },
+                    target: {
+                        mapValue: {
+                            fields: {
+                                type: { stringValue: 'students' },
+                                studentIds: { arrayValue: { values: [{ stringValue: 'stu-1' }] } },
+                            },
+                        },
+                    },
+                },
+            });
+        }
+        if (url.pathname === '/classes.json') {
+            expect(url.searchParams.get('orderBy')).toBe('"createdBy"');
+            expect(url.searchParams.get('equalTo')).toBe('"teacher-1"');
+            return Response.json({
+                cls1: { createdBy: 'teacher-1', status: 'active', students: { r1: { uid: 'stu-1', status: 'active' }, r2: { uid: 'stu-removed', status: 'removed' } } },
+                clsDeleted: { createdBy: 'teacher-1', status: 'deleted', students: { r3: { uid: 'stu-del', status: 'active' } } },
+            });
+        }
+        return Response.json(null);
+    });
+
+    const prodStore = createFirebaseRtdbExternalNotificationStore({
+        projectId: PRODUCTION_FIREBASE_PROJECT_ID,
+        databaseUrl: PRODUCTION_RTDB_ORIGIN,
+        runtimeMode: 'production',
+        fetchImpl,
+        getAccessToken: async () => 'sa-prod-token',
+    });
+
+    await expect(prodStore.readHomework('hw-book')).resolves.toMatchObject({
+        ownerTeacherId: 'teacher-1',
+        isBookHomework: true,
+        target: { type: 'students', studentIds: ['stu-1'] },
+    });
+    await expect(prodStore.readTeacherStudentIds?.('teacher-1')).resolves.toEqual(['stu-1']);
+});

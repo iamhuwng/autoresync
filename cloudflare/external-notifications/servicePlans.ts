@@ -4,12 +4,19 @@ import {
 import type { NotificationAudience, NotificationAudienceInput } from '../../src/services/externalNotifications/types';
 import { assertEntityAccess } from './connectionService';
 import { assertSafeId, ServiceHttpError } from './serviceErrors';
-import { getAudienceEntityRef, isSuperAdmin, isTeacherOrAdmin, validateStudentIds } from './serviceHelpers';
+import {
+    getAudienceEntityRef,
+    isSavedGroupMembershipStale,
+    isSuperAdmin,
+    isTeacherOrAdmin,
+    validateStudentIds,
+} from './serviceHelpers';
 import type { CheckReadinessServiceInput, CreateExternalNotificationServiceOptions } from './serviceTypes';
 import type { AuthenticatedCaller, ExternalNotificationStore, HomeworkAuthorityRecord } from './storeTypes';
 
 export async function assertHomeworkAudienceAuthorized(
     store: ExternalNotificationStore,
+    caller: AuthenticatedCaller,
     homework: HomeworkAuthorityRecord | null | undefined,
     audience: NotificationAudience,
     explicitStudentIds?: readonly string[],
@@ -21,17 +28,21 @@ export async function assertHomeworkAudienceAuthorized(
 
     let authorizedStudentIds: ReadonlySet<string>;
     if (target.type === 'class') {
+        const classOwner = await assertEntityAccess(store, caller, 'class', target.classId);
+        if (homework.ownerTeacherId && classOwner !== homework.ownerTeacherId && !isSuperAdmin(caller)) {
+            throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_MISMATCH', 'Homework class ownership could not be verified.');
+        }
+        const liveClassStudents = await store.readClassStudentIds(target.classId);
         if (audience.kind === 'class') {
             if (target.classId !== audience.classId) {
                 throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_MISMATCH', 'Notification audience does not match the assigned class.');
             }
-            authorizedStudentIds = new Set(audience.studentIds);
+            authorizedStudentIds = new Set(liveClassStudents ?? audience.studentIds);
         } else if (audience.kind === 'students') {
-            const classStudents = await store.readClassStudentIds(target.classId);
-            if (!classStudents) {
+            if (!liveClassStudents) {
                 throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_UNKNOWN', 'Homework class roster could not be verified.');
             }
-            authorizedStudentIds = new Set(classStudents);
+            authorizedStudentIds = new Set(liveClassStudents);
             if (audience.studentIds.some(studentId => !authorizedStudentIds.has(studentId))) {
                 throw new ServiceHttpError(403, 'UNAUTHORIZED_RECIPIENTS', 'One or more selected students are not assigned to this homework.');
             }
@@ -39,7 +50,22 @@ export async function assertHomeworkAudienceAuthorized(
             throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_MISMATCH', 'Notification audience does not match the assigned class.');
         }
     } else if (audience.kind === 'class') {
-        throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_MISMATCH', 'Notification audience does not match the assigned homework recipients.');
+        if (homework.isBookHomework !== true || target.type !== 'students') {
+            throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_MISMATCH', 'Notification audience does not match the assigned homework recipients.');
+        }
+        const classOwner = await assertEntityAccess(store, caller, 'class', audience.classId);
+        if (homework.ownerTeacherId && classOwner !== homework.ownerTeacherId && !isSuperAdmin(caller)) {
+            throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_MISMATCH', 'Homework class ownership could not be verified.');
+        }
+        const liveClassStudents = await store.readClassStudentIds(audience.classId) ?? audience.studentIds;
+        const assignedSet = new Set(target.studentIds);
+        if (
+            liveClassStudents.length === 0 ||
+            liveClassStudents.some(studentId => !assignedSet.has(studentId))
+        ) {
+            throw new ServiceHttpError(403, 'UNAUTHORIZED_RECIPIENTS', 'One or more students in this class are not assigned to this Book homework.');
+        }
+        authorizedStudentIds = new Set(liveClassStudents);
     } else if (audience.kind === 'saved_group') {
         if (target.type === 'group' && target.groupId && target.groupId !== audience.groupId) {
             throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_MISMATCH', 'Notification saved group does not match the assigned homework group.');
@@ -126,11 +152,15 @@ export async function resolvePlanServerSide(
         const studentIds = await store.readClassStudentIds(audience.classId);
         audience = { ...audience, studentIds: studentIds ?? audience.studentIds };
     } else if (audience.kind === 'saved_group') {
-        const persistedStudentIds = await store.readSavedGroupStudentIds(audience.groupId);
+        const [persistedStudentIds, groupConnection] = await Promise.all([
+            store.readSavedGroupStudentIds(audience.groupId),
+            store.getGroupConnection('saved_group', audience.groupId),
+        ]);
+        const staleConnection = persistedStudentIds !== null && isSavedGroupMembershipStale(groupConnection, persistedStudentIds);
         audience = {
             ...audience,
             persistedStudentIds: persistedStudentIds ?? [],
-            detachedFromZaloGroup: audience.detachedFromZaloGroup || persistedStudentIds === null,
+            detachedFromZaloGroup: audience.detachedFromZaloGroup || persistedStudentIds === null || staleConnection,
         };
     }
     try {

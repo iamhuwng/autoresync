@@ -145,7 +145,13 @@ export function createExternalNotificationClient(options: CreateExternalNotifica
         },
 
         async checkReadiness(input: ClientReadinessRequest) {
-            const res = await requestJson<{ plan: ResolvedNotificationPlan; readiness: ReadinessReport; zaloConfigured: boolean }>(
+            const res = await requestJson<{
+                plan: ResolvedNotificationPlan;
+                readiness: ReadinessReport;
+                zaloConfigured: boolean;
+                emailFallbackConfigured?: boolean;
+                automatedRemindersConfigured?: boolean;
+            }>(
                 'POST', '/external-notifications/readiness', input,
             );
             return res.ok ? { ok: true as const, ...res.data } : { ok: false as const, error: res.error };

@@ -40,9 +40,11 @@ interface Seed {
     entityOwners?: Record<string, string>;
     homeworkOwners?: Record<string, string>;
     homeworkTargets?: Record<string, HomeworkAuthorityTarget>;
+    homeworkBookFlags?: Record<string, boolean>;
     homeworkTimes?: Record<string, { assignedAt?: number; scheduledAvailableFrom?: number }>;
     classStudents?: Record<string, string[]>;
     savedGroupStudents?: Record<string, string[]>;
+    teacherStudents?: Record<string, string[]>;
     users?: Record<string, PersistedStudentUserInfo>;
     restoreInProgress?: boolean;
 }
@@ -146,11 +148,21 @@ export function createMemoryStore(seed?: Seed) {
         async readSavedGroupStudentIds(groupId) {
             return seed?.savedGroupStudents?.[groupId] ?? null;
         },
+        async readTeacherStudentIds(teacherId) {
+            return seed?.teacherStudents?.[teacherId] ?? null;
+        },
         async readHomework(homeworkId) {
             const ownerTeacherId = homeworkOwners.get(homeworkId);
             const target = seed?.homeworkTargets?.[homeworkId];
+            const isBookHomework = seed?.homeworkBookFlags?.[homeworkId];
             return ownerTeacherId
-                ? { ownerTeacherId, assignedAt: 1, ...seed?.homeworkTimes?.[homeworkId], ...(target ? { target } : {}) }
+                ? {
+                    ownerTeacherId,
+                    assignedAt: 1,
+                    ...seed?.homeworkTimes?.[homeworkId],
+                    ...(target ? { target } : {}),
+                    ...(isBookHomework ? { isBookHomework: true } : {}),
+                }
                 : null;
         },
         async readHomeworkOwner(homeworkId) {

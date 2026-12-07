@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createRemoteJWKSet, SignJWT } from 'jose';
 import {
     clearExternalNotificationsTokenCache,
     createExternalNotificationsWorkerHandler,
     type ExternalNotificationsWorkerEnv,
 } from '../external-notifications-worker';
+import { createFirebaseVerifier } from '../src/upload-worker/firebase-verification.js';
 import {
     PRODUCTION_APP_ORIGIN,
     PRODUCTION_FIREBASE_PROJECT_ID,
@@ -379,5 +381,115 @@ describe('Production external-notifications Cloudflare Worker', () => {
         } finally {
             errorSpy.mockRestore();
         }
+    });
+
+    it('returns 503 AUTH_JWKS_UNAVAILABLE when Google JWKS fails, scopes student readiness to teacher classes, and reports unconfigured email fallback honestly', async () => {
+        // 1. Real createFirebaseVerifier + jose JWKS 503 outage -> 503 AUTH_JWKS_UNAVAILABLE with CORS headers (not 401)
+        const keyPair = await crypto.subtle.generateKey(
+            { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+            true,
+            ['sign', 'verify'],
+        );
+        const signedJwt = await new SignJWT({})
+            .setProtectedHeader({ alg: 'RS256', kid: 'outage-kid' })
+            .setSubject('teacher-1')
+            .setIssuer('https://securetoken.google.com/temp-a1437')
+            .setAudience('temp-a1437')
+            .setIssuedAt()
+            .setExpirationTime('1h')
+            .sign(keyPair.privateKey);
+        const originalFetch = globalThis.fetch;
+        globalThis.fetch = (async () => new Response('upstream unavailable', { status: 503 })) as typeof fetch;
+        try {
+            const realVerifier = createFirebaseVerifier({
+                jwks: createRemoteJWKSet(new URL('https://jwks-outage.example.test/keys')),
+            });
+            const jwksDownHandler = createExternalNotificationsWorkerHandler({
+                fetchImpl: vi.fn() as unknown as typeof fetch,
+                getAccessToken: async () => 'sa-token',
+                verifyAuthHeader: (authHeader, env) => realVerifier.verifyAuthorizationHeader(authHeader, env),
+            });
+            const jwksRes = await jwksDownHandler(
+                new Request(
+                    'https://luyentap-external-notifications.iamhuwng.workers.dev/external-notifications/connections?entityKind=class&entityId=Z25QKA',
+                    { headers: { Authorization: `Bearer ${signedJwt}`, Origin: 'https://hocthem.net' } },
+                ),
+                PROD_ENV,
+            );
+            expect(jwksRes.status).toBe(503);
+            expect(jwksRes.headers.get('Access-Control-Allow-Origin')).toBe('https://hocthem.net');
+            expect(await jwksRes.json()).toMatchObject({ status: 'error', code: 'AUTH_JWKS_UNAVAILABLE' });
+        } finally {
+            globalThis.fetch = originalFetch;
+        }
+
+        // 2. Readiness rejects unrelated studentIds and never counts unconfigured production email fallback as reachable
+        const requestedPaths: string[] = [];
+        const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+            const url = new URL(String(input));
+            requestedPaths.push(url.pathname);
+            if (url.pathname === '/users/teacher-1.json') {
+                return Response.json({ role: 'teacher', status: 'active', email: 'teacher@hocthem.net' });
+            }
+            if (url.pathname === '/classes.json') {
+                return Response.json({
+                    cls1: { createdBy: 'teacher-1', status: 'active', students: { s1: { uid: 's1', status: 'active' } } },
+                });
+            }
+            return Response.json(null);
+        });
+        const prodHandler = createExternalNotificationsWorkerHandler({
+            fetchImpl: fetchMock as unknown as typeof fetch,
+            getAccessToken: async () => 'sa-token',
+            verifyAuthHeader: async () => ({ valid: true, uid: 'teacher-1' }),
+        });
+
+        const forbiddenReadiness = await prodHandler(
+            new Request(
+                'https://luyentap-external-notifications.iamhuwng.workers.dev/external-notifications/readiness',
+                {
+                    method: 'POST',
+                    headers: { Authorization: 'Bearer valid-jwt', 'Content-Type': 'application/json', Origin: 'https://hocthem.net' },
+                    body: JSON.stringify({
+                        eventKind: 'homework_assigned',
+                        audience: { kind: 'students', studentIds: ['unrelated-student'] },
+                        overrides: { deliveryMode: 'individual', emailFallbackEnabled: true },
+                    }),
+                },
+            ),
+            PROD_ENV,
+        );
+        expect(forbiddenReadiness.status).toBe(403);
+        expect(await forbiddenReadiness.json()).toMatchObject({ code: 'UNAUTHORIZED_RECIPIENTS' });
+        expect(requestedPaths.some(p => p.includes('unrelated-student'))).toBe(false);
+
+        const allowedReadiness = await prodHandler(
+            new Request(
+                'https://luyentap-external-notifications.iamhuwng.workers.dev/external-notifications/readiness',
+                {
+                    method: 'POST',
+                    headers: { Authorization: 'Bearer valid-jwt', 'Content-Type': 'application/json', Origin: 'https://hocthem.net' },
+                    body: JSON.stringify({
+                        eventKind: 'homework_assigned',
+                        audience: { kind: 'students', studentIds: ['s1'] },
+                        overrides: { deliveryMode: 'individual', emailFallbackEnabled: true },
+                    }),
+                },
+            ),
+            PROD_ENV,
+        );
+        expect(allowedReadiness.status).toBe(200);
+        const body = await allowedReadiness.json() as {
+            emailFallbackConfigured: boolean;
+            automatedRemindersConfigured: boolean;
+            plan: { emailFallbackEnabled: boolean };
+            readiness: { emailFallbackCount: number; unreachableCount: number };
+        };
+        expect(body.emailFallbackConfigured).toBe(false);
+        expect(body.automatedRemindersConfigured).toBe(false);
+        expect(body.plan.emailFallbackEnabled).toBe(false);
+        expect(body.readiness.emailFallbackCount).toBe(0);
+        expect(body.readiness.unreachableCount).toBe(1);
+        expect(requestedPaths.some(p => p.includes('accounts:lookup'))).toBe(false);
     });
 });

@@ -26,14 +26,16 @@ export function defaultGenerateId(prefix: string): string {
 export async function loadAuthoritativeStudentProfiles(
     store: ExternalNotificationStore,
     studentIds: readonly string[],
+    options?: { readonly includeUserInfo?: boolean },
 ): Promise<StudentRecipientProfile[]> {
     const uniqueIds = validateStudentIds(studentIds);
+    const includeUserInfo = options?.includeUserInfo !== false;
     return Promise.all(
         uniqueIds.map(async (studentId): Promise<StudentRecipientProfile> => {
             const [conn, prefs, userInfo] = await Promise.all([
                 store.getStudentConnection(studentId),
                 store.getStudentPreference(studentId),
-                store.readStudentUserInfo(studentId),
+                includeUserInfo ? store.readStudentUserInfo(studentId) : Promise.resolve(null),
             ]);
             return {
                 studentId,
@@ -44,6 +46,26 @@ export async function loadAuthoritativeStudentProfiles(
             };
         }),
     );
+}
+
+export function normalizeSortedMemberIds(studentIds: readonly string[]): string[] {
+    return Array.from(new Set(studentIds)).sort();
+}
+
+export function isSavedGroupMembershipStale(
+    connection: StoredGroupConnection | null | undefined,
+    persistedStudentIds: readonly string[],
+): boolean {
+    if (!connection || connection.entityKind !== 'saved_group' || connection.status !== 'verified') {
+        return false;
+    }
+    if (!Array.isArray(connection.verifiedMemberIds)) {
+        return false;
+    }
+    const current = normalizeSortedMemberIds(persistedStudentIds);
+    const verified = normalizeSortedMemberIds(connection.verifiedMemberIds);
+    if (current.length !== verified.length) return true;
+    return current.some((id, index) => id !== verified[index]);
 }
 
 export async function loadAuthoritativeGroupConnection(

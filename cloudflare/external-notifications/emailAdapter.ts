@@ -49,6 +49,7 @@ export type EmailFallbackSendResult =
       };
 
 export interface EmailFallbackAdapter {
+    isConfigured?(): boolean;
     sendFallbackEmail(input: EmailFallbackSendInput): Promise<EmailFallbackSendResult>;
 }
 
@@ -72,6 +73,7 @@ export function createPilotEmailAdapter(
     const generateId = options.generateId ?? defaultGenerateOutboxId;
 
     return {
+        isConfigured: () => true,
         async sendFallbackEmail(input: EmailFallbackSendInput): Promise<EmailFallbackSendResult> {
             const to = String(input.to ?? '').trim().toLowerCase();
             if (!to) {
@@ -135,6 +137,7 @@ export function createPilotEmailAdapter(
 
 export function createProductionEmailFallbackAdapter(): EmailFallbackAdapter {
     return {
+        isConfigured: () => false,
         async sendFallbackEmail(input: EmailFallbackSendInput): Promise<EmailFallbackSendResult> {
             const to = String(input.to ?? '').trim().toLowerCase();
             if (!to || isBlockedSyntheticEmail(to)) {

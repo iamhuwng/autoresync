@@ -40,7 +40,7 @@ export async function evaluateReminders(deps: ServiceDependencies, caller: Authe
     const plan = await resolvePlanServerSide(store, caller, {
         ...input, scheduledAvailableFrom: homework?.scheduledAvailableFrom,
     }, now, assignedAt);
-    await assertHomeworkAudienceAuthorized(store, homework, plan.audience, students.map(student => student.studentId));
+    await assertHomeworkAudienceAuthorized(store, caller, homework, plan.audience, students.map(student => student.studentId));
     const [connection, profiles] = await Promise.all([
         loadAuthoritativeGroupConnection(store, plan.audience),
         loadAuthoritativeStudentProfiles(store, students.map(student => student.studentId)),

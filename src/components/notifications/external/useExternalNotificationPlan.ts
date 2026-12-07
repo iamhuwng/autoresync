@@ -58,6 +58,8 @@ function useTeacherDefaultPreference(
 interface ReadinessResult {
   readonly key: string;
   readonly report?: ReadinessReport;
+  readonly emailFallbackConfigured?: boolean;
+  readonly automatedRemindersConfigured?: boolean;
   readonly error?: string;
 }
 
@@ -72,6 +74,8 @@ function useServerReadinessCheck(
   const [authority, setAuthority] = useState<{
     audienceKey: string;
     plan: ResolvedNotificationPlan;
+    emailFallbackConfigured: boolean;
+    automatedRemindersConfigured: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -89,8 +93,20 @@ function useServerReadinessCheck(
           fail(res.error || 'Could not check notification readiness.');
           return;
         }
-        setResult({ key, report: res.readiness });
-        setAuthority({ audienceKey, plan: res.plan });
+        const emailFallbackConfigured = res.emailFallbackConfigured !== false;
+        const automatedRemindersConfigured = res.automatedRemindersConfigured !== false;
+        setResult({
+          key,
+          report: res.readiness,
+          emailFallbackConfigured,
+          automatedRemindersConfigured,
+        });
+        setAuthority({
+          audienceKey,
+          plan: res.plan,
+          emailFallbackConfigured,
+          automatedRemindersConfigured,
+        });
       })
       .catch((error: unknown) => fail(
         error instanceof Error ? error.message : 'Could not reach external notification service.',
@@ -100,11 +116,14 @@ function useServerReadinessCheck(
   }, [key, requestJson, audienceKey]);
 
   const currentResult = key && result?.key === key ? result : null;
+  const currentAuthority = authority?.audienceKey === audienceKey ? authority : null;
   return {
     readiness: currentResult?.report ?? null,
     readinessLoading: Boolean(key && !currentResult),
     readinessError: currentResult?.error ?? null,
-    serverPlan: authority?.audienceKey === audienceKey ? authority.plan : null,
+    serverPlan: currentAuthority?.plan ?? null,
+    emailFallbackConfigured: currentAuthority?.emailFallbackConfigured ?? true,
+    automatedRemindersConfigured: currentAuthority?.automatedRemindersConfigured ?? true,
   };
 }
 
@@ -208,10 +227,17 @@ export function useExternalNotificationPlan(input: UseExternalNotificationPlanIn
     audienceKey,
     readinessTick,
   );
-  // Apply server-owned membership to the current inputs, including the current schedule and choices.
-  const plan = audience && readiness.serverPlan
+  // Apply server-owned membership and runtime capabilities to the current inputs.
+  const basePlan = audience && readiness.serverPlan
     ? resolveNotificationPlan({ ...planning, audience: getAuthorizedAudience(audience, readiness.serverPlan) })
     : localPlan;
+  const plan = basePlan
+    ? {
+        ...basePlan,
+        ...(readiness.emailFallbackConfigured ? {} : { emailFallbackEnabled: false }),
+        ...(readiness.automatedRemindersConfigured ? {} : { send24hReminder: false }),
+      }
+    : null;
 
   const onPlanChange = useRef(input.onPlanChange);
   useLayoutEffect(() => {
@@ -228,6 +254,8 @@ export function useExternalNotificationPlan(input: UseExternalNotificationPlanIn
     readiness: readiness.readiness,
     readinessLoading: readiness.readinessLoading,
     readinessError: readiness.readinessError,
+    emailFallbackConfigured: readiness.emailFallbackConfigured,
+    automatedRemindersConfigured: readiness.automatedRemindersConfigured,
     updateDeliveryMode: (deliveryMode: NotificationPreference['deliveryMode']) => choices.update({ deliveryMode }),
     updateEmailFallback: (emailFallbackEnabled: boolean) => choices.update({ emailFallbackEnabled }),
     updateSendOnAssignment: (sendOnAssignment: boolean) => choices.update({ sendOnAssignment }),

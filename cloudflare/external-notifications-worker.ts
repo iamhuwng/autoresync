@@ -153,7 +153,7 @@ export interface CreateExternalNotificationsWorkerOptions {
     readonly verifyAuthHeader?: (
         authHeader: string | null,
         env: ExternalNotificationsWorkerEnv,
-    ) => Promise<{ valid: boolean; uid?: string; email?: string }>;
+    ) => Promise<{ valid: boolean; uid?: string; email?: string; reason?: string }>;
     readonly now?: () => number;
 }
 
@@ -208,6 +208,7 @@ export function createExternalNotificationsWorkerHandler(
             zaloAdapter,
             emailAdapter,
             appOrigin,
+            automatedRemindersConfigured: false,
             now: options.now,
         });
 
@@ -218,7 +219,17 @@ export function createExternalNotificationsWorkerHandler(
 
         const authenticate = async (req: Request): Promise<AuthenticatedCaller | null> => {
             const verified = await verifyAuth(req.headers.get('Authorization'), env);
-            if (!verified.valid || !verified.uid) return null;
+            if (!verified.valid) {
+                if (verified.reason === 'jwks_unavailable') {
+                    throw new ServiceHttpError(
+                        503,
+                        'AUTH_JWKS_UNAVAILABLE',
+                        'Authentication verification service is temporarily unavailable.',
+                    );
+                }
+                return null;
+            }
+            if (!verified.uid) return null;
 
             let accessToken: string;
             try {

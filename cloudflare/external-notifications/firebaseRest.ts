@@ -70,6 +70,13 @@ export function createFirebaseRest(options: CreateFirebaseRtdbStoreOptions) {
             return readJson<T>(await request(rtdbUrl(path), { method: 'GET' }));
         },
 
+        async rtdbQueryByChild<T>(path: string, childKey: string, equalToValue: string): Promise<T | null> {
+            const url = new URL(rtdbUrl(path));
+            url.searchParams.set('orderBy', JSON.stringify(childKey));
+            url.searchParams.set('equalTo', JSON.stringify(equalToValue));
+            return readJson<T>(await request(url.href, { method: 'GET' }));
+        },
+
         async readWithEtag<T>(path: string) {
             const response = await request(rtdbUrl(path), { headers: { 'X-Firebase-ETag': 'true' } });
             const data = await readJson<T>(response);

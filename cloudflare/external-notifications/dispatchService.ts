@@ -91,13 +91,41 @@ async function loadOrCreateRun(
     const overrides = customTemplate === undefined
         ? deliveryOverrides
         : { ...deliveryOverrides, customTemplate: customTemplate ?? undefined };
-    const plan = await resolvePlanServerSide(store, caller, { ...input, overrides }, now);
-    await assertHomeworkAudienceAuthorized(store, homework, plan.audience);
+    const authoritativeScheduledAvailableFrom =
+        homework.scheduledAvailableFrom !== undefined && input.scheduledAvailableFrom !== undefined
+            ? Math.max(homework.scheduledAvailableFrom, input.scheduledAvailableFrom)
+            : (homework.scheduledAvailableFrom ?? input.scheduledAvailableFrom);
+    const assignedAt = homework.assignedAt ?? homework.scheduledAvailableFrom;
+    if (input.eventKind === 'homework_deadline_reminder' && assignedAt === undefined) {
+        throw new ServiceHttpError(409, 'HOMEWORK_TIMING_UNKNOWN', 'The committed homework assignment time is unavailable.');
+    }
+    const plan = await resolvePlanServerSide(
+        store,
+        caller,
+        { ...input, scheduledAvailableFrom: authoritativeScheduledAvailableFrom, overrides },
+        now,
+        assignedAt,
+    );
+    await assertHomeworkAudienceAuthorized(store, caller, homework, plan.audience);
     if (plan.eventKind === 'homework_assigned' && plan.scheduledAvailableFrom !== undefined && now < plan.scheduledAvailableFrom) {
         throw new ServiceHttpError(409, 'NOT_YET_AVAILABLE', 'Homework is not yet available; scheduled assignment notification cannot be dispatched early.');
     }
 
     const skipped = plan.effectiveDeliveryMode === 'none' || (plan.eventKind === 'homework_assigned' && !plan.sendOnAssignment);
+    if (plan.eventKind === 'homework_deadline_reminder' && !skipped) {
+        if (
+            !plan.send24hReminder ||
+            plan.effectiveDeadlineAt === null ||
+            now >= plan.effectiveDeadlineAt ||
+            now < plan.effectiveDeadlineAt - 24 * 60 * 60 * 1000
+        ) {
+            throw new ServiceHttpError(
+                409,
+                'REMINDER_NOT_DUE',
+                'Homework deadline reminder is outside the 24-hour reminder window.',
+            );
+        }
+    }
     const appOrigin = deps.appOrigin ?? APP_ORIGIN;
     const run: StoredDeliveryRun = {
         runId, eventId: runId, eventKind: plan.eventKind,
@@ -128,6 +156,10 @@ export async function dispatch(
     const now = deps.nowFn();
     const run = await loadOrCreateRun(deps, caller, input, homeworkId, runId, teacherId, homework!, now);
     const targets = assignmentTargets(run, await readRunOutcomes(deps, run));
+    if (targets.length > 0) {
+        const pendingStudentIds = targets.flatMap(target => target.studentId ? [target.studentId] : []);
+        await assertHomeworkAudienceAuthorized(deps.store, caller, homework, run.plan.audience, pendingStudentIds);
+    }
     const recordedAny = await processDeliveryTargets(deps, caller, run, targets, now);
     return completeDeliveryRun(deps, run, recordedAny, now);
 }

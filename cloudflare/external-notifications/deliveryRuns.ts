@@ -3,7 +3,11 @@ import type { DeliveryOutcomeRecord, StudentRecipientProfile } from '../../src/s
 import { executeGroupDeliveryTarget, executeStudentDeliveryTarget } from './deliveryTargets';
 import { mergeDeliveryOutcomes, summarizePilotOutcomes } from './runHistory';
 import {
-    getAudienceEntityRef, getPlannedStudentIds, loadAuthoritativeGroupConnection, loadAuthoritativeStudentProfiles,
+    getAudienceEntityRef,
+    getPlannedStudentIds,
+    isSavedGroupMembershipStale,
+    loadAuthoritativeGroupConnection,
+    loadAuthoritativeStudentProfiles,
 } from './serviceHelpers';
 import type { ServiceDependencies } from './servicePlans';
 import type { AuthenticatedCaller, StoredDeliveryRun } from './storeTypes';
@@ -69,10 +73,23 @@ export async function processDeliveryTargets(
     const { homeworkId, runId } = run;
     if (!targets.length) return false;
     const studentIds = targets.flatMap(target => target.studentId ? [target.studentId] : []);
-    const [groupConnection, profiles] = await Promise.all([
-        targets.some(target => !target.studentId) ? loadAuthoritativeGroupConnection(store, run.plan.audience) : null,
-        loadAuthoritativeStudentProfiles(store, studentIds),
+    const needsGroupTarget = targets.some(target => !target.studentId);
+    const emailFallbackConfigured = deps.emailAdapter.isConfigured ? deps.emailAdapter.isConfigured() : true;
+    const [rawGroupConnection, currentSavedGroupMembers, profiles] = await Promise.all([
+        needsGroupTarget ? loadAuthoritativeGroupConnection(store, run.plan.audience) : null,
+        needsGroupTarget && run.plan.audience.kind === 'saved_group'
+            ? store.readSavedGroupStudentIds(run.plan.audience.groupId)
+            : null,
+        loadAuthoritativeStudentProfiles(store, studentIds, {
+            includeUserInfo: emailFallbackConfigured && run.plan.emailFallbackEnabled,
+        }),
     ]);
+    const groupConnection =
+        rawGroupConnection &&
+        run.plan.audience.kind === 'saved_group' &&
+        (currentSavedGroupMembers === null || isSavedGroupMembershipStale(rawGroupConnection, currentSavedGroupMembers))
+            ? null
+            : rawGroupConnection;
     const profilesById = new Map(profiles.map(profile => [profile.studentId, profile]));
     let recordedAny = false;
     for (const target of targets) {

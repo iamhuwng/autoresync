@@ -358,4 +358,61 @@ describe('ExternalNotificationPlanPanel', () => {
       expect.stringContaining('Homework assigned, but external notification could not be sent'),
     );
   });
+
+  it('disables email fallback and 24h reminder controls when server readiness reports them unconfigured', async () => {
+    vi.spyOn(externalNotificationClient, 'isEnabled').mockReturnValue(true);
+    const planFromServer = resolveNotificationPlan({
+      eventKind: 'homework_assigned',
+      audience: { kind: 'students', studentIds: ['stu-1'] },
+      homeworkFlow: 'standard',
+      dueAt: futureDueMs,
+      now: Date.now(),
+      overrides: { deliveryMode: 'individual', emailFallbackEnabled: false, send24hReminder: false },
+    });
+    vi.spyOn(externalNotificationClient, 'checkReadiness').mockResolvedValue({
+      ok: true,
+      plan: planFromServer,
+      zaloConfigured: true,
+      emailFallbackConfigured: false,
+      automatedRemindersConfigured: false,
+      readiness: {
+        ready: false,
+        compactSummary: '1 student has no reachable Zalo destination.',
+        warnings: [],
+        groupReady: false,
+        readyPrivateCount: 0,
+        emailFallbackCount: 0,
+        optedOutCount: 0,
+        unreachableCount: 1,
+      },
+    });
+    const onPlanChange = vi.fn();
+
+    render(
+      <ExternalNotificationPlanPanel
+        teacherId="teacher-1"
+        audience={{ kind: 'students', studentIds: ['stu-1'] }}
+        homeworkFlow="standard"
+        homeworkTitle="Unit 2"
+        dueAt={futureDueMs}
+        onPlanChange={onPlanChange}
+      />,
+    );
+
+    const toggle = await screen.findByRole('button', { name: /Notifications/i });
+    if (toggle.getAttribute('aria-expanded') !== 'true') {
+      fireEvent.click(toggle);
+    }
+
+    const emailCheckbox = await screen.findByLabelText(/Email fallback unavailable/i);
+    expect(emailCheckbox).toBeDisabled();
+    expect(emailCheckbox).not.toBeChecked();
+
+    const reminderCheckbox = screen.getByLabelText(/Send 24-hour deadline reminder \(not enabled yet\)/i);
+    expect(reminderCheckbox).toBeDisabled();
+    expect(reminderCheckbox).not.toBeChecked();
+
+    const latestPlan = onPlanChange.mock.calls.at(-1)?.[0];
+    expect(latestPlan).toMatchObject({ emailFallbackEnabled: false, send24hReminder: false });
+  });
 });

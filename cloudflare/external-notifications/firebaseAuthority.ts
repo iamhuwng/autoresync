@@ -94,11 +94,15 @@ function timestamp(value: unknown): number | undefined {
 function firestoreHomework(doc: Record<string, unknown>): HomeworkAuthorityRecord {
     const schedule = asRecord(field(field(doc.scheduling, 'mapValue'), 'fields'));
     const target = firestoreTarget(doc.target);
+    const assignmentKind = text(field(doc.assignmentKind, 'stringValue'));
+    const materialType = text(field(doc.materialType, 'stringValue'));
+    const isBookHomework = assignmentKind === 'book_homework_compatibility' || materialType === 'book';
     return {
         ownerTeacherId: text(field(doc.createdBy, 'stringValue')) ?? text(field(doc.teacherId, 'stringValue')),
         assignedAt: timestamp(doc.assignedAt) ?? timestamp(doc.createdAt),
         scheduledAvailableFrom: timestamp(schedule?.availableFrom) ?? timestamp(doc.availableFrom),
         ...(target ? { target } : {}),
+        ...(isBookHomework ? { isBookHomework: true } : {}),
     };
 }
 
@@ -120,6 +124,7 @@ export function createAuthorityReaders(
         const id = assertSafeId(rawHomeworkId, 'homeworkId');
         const doc = await rest.readDocument('homework_assignments', id, [
             'teacherId', 'createdBy', 'assignedAt', 'createdAt', 'availableFrom', 'scheduling', 'target',
+            'assignmentKind', 'materialType',
         ]);
         if (doc) return firestoreHomework(doc);
 
@@ -159,6 +164,25 @@ export function createAuthorityReaders(
             if (!doc) return null;
             const values = field(field(doc.studentIds, 'arrayValue'), 'values');
             return Array.isArray(values) ? values.map(value => assertSafeId(field(value, 'stringValue'), 'studentId')) : [];
+        },
+        async readTeacherStudentIds(rawTeacherId: string) {
+            const teacherId = assertSafeId(rawTeacherId, 'teacherId');
+            const classes = await rest.rtdbQueryByChild<Record<string, unknown>>('classes', 'createdBy', teacherId);
+            const studentIds = new Set<string>();
+            for (const classRecord of Object.values(classes ?? {})) {
+                const cls = asRecord(classRecord);
+                if (!cls || cls.status === 'deleted') continue;
+                const owner = text(cls.createdBy) ?? text(cls.teacherId);
+                if (owner !== teacherId) continue;
+                const roster = asRecord(cls.students);
+                for (const [key, entry] of Object.entries(roster ?? {})) {
+                    const student = asRecord(entry);
+                    if (!student || (student.status !== undefined && student.status !== 'active')) continue;
+                    const id = safeId(text(student.uid) ?? key);
+                    if (id) studentIds.add(id);
+                }
+            }
+            return [...studentIds];
         },
         async readStudentUserInfo(rawStudentId: string) {
             const id = assertSafeId(rawStudentId, 'studentId');

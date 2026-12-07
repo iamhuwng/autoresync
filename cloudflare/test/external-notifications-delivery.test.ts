@@ -411,3 +411,126 @@ it('fails closed on unknown ownership, blocks super_admin clearing student opt-o
     expect(traversal.status).toBe(400);
     expect(await traversal.json()).toMatchObject({ code: 'INVALID_TARGET_KIND' });
 });
+
+it('enforces class ownership, Book Homework whole-class projection, saved-group member staleness, retry revalidation, and authoritative timing', async () => {
+    const homeworkTargets: Record<string, { type: 'class'; classId: string } | { type: 'students'; studentIds: string[] }> = {
+        hwOtherClass: { type: 'class', classId: 'clsOther' },
+        hwBookClass: { type: 'students', studentIds: ['stu-1', 'stu-2'] },
+        hwBookPartial: { type: 'students', studentIds: ['stu-1'] },
+        hwScheduled: { type: 'students', studentIds: ['stu-1'] },
+        hwReminder: { type: 'students', studentIds: ['stu-1'] },
+        hwRetryAuth: { type: 'students', studentIds: ['stu-1', 'stu-2'] },
+        hwSavedStale: { type: 'students', studentIds: ['stu-1'] },
+    };
+    const savedGroupStudents: Record<string, string[]> = { grp1: ['stu-1', 'stu-2'] };
+    const mem = createMemoryStore({
+        entityOwners: {
+            class_cls1: TEACHER.uid,
+            class_clsOther: OTHER_TEACHER.uid,
+            saved_group_grp1: TEACHER.uid,
+        },
+        homeworkOwners: Object.fromEntries(Object.keys(homeworkTargets).map(id => [id, TEACHER.uid])),
+        homeworkTargets,
+        homeworkBookFlags: { hwBookClass: true, hwBookPartial: true },
+        homeworkTimes: {
+            hwScheduled: { assignedAt: 1_000, scheduledAvailableFrom: 50_000 },
+            hwReminder: { assignedAt: 1_000 },
+        },
+        classStudents: { cls1: ['stu-1', 'stu-2'], clsOther: ['stu-other'] },
+        savedGroupStudents,
+        teacherStudents: { [TEACHER.uid]: ['stu-1', 'stu-2'] },
+    });
+
+    await mem.store.saveStudentConnection('stu-1', {
+        studentId: 'stu-1', destinationId: 'zalo-stu-1', status: 'verified',
+        confirmedByStudentAt: 1000, updatedAt: 1000, updatedBy: 'stu-1',
+    });
+    await mem.store.saveStudentConnection('stu-2', {
+        studentId: 'stu-2', destinationId: 'zalo-stu-2', status: 'verified',
+        confirmedByStudentAt: 1000, updatedAt: 1000, updatedBy: 'stu-2',
+    });
+    await mem.store.saveGroupConnection('class', 'cls1', {
+        entityKind: 'class', entityId: 'cls1', ownerTeacherId: TEACHER.uid,
+        destinationId: 'zgr-class-1', status: 'verified', updatedAt: 1000, updatedBy: TEACHER.uid,
+    });
+
+    let failStu2 = true;
+    const sentChats: string[] = [];
+    const mockFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        sentChats.push(body.chat_id);
+        if (body.chat_id === 'zalo-stu-2' && failStu2) {
+            return Response.json({ ok: false, error_code: 500 }, { status: 500 });
+        }
+        return Response.json({ ok: true, result: { message_id: `msg-${sentChats.length}` } });
+    });
+
+    const service = createExternalNotificationService({
+        store: mem.store,
+        zaloAdapter: createZaloDeliveryAdapter({ token: 'tok', allowlist: TEST_ALLOWLIST, fetchImpl: mockFetch as unknown as typeof fetch }),
+        emailAdapter: createPilotEmailAdapter({ allowlist: TEST_ALLOWLIST, writeOutbox: mem.store.writePilotEmailOutbox }),
+        now: () => 10_000,
+    });
+
+    // 1. Class homework pointing to another teacher's class cannot authorize private dispatch or reminder eval
+    await expect(service.dispatch(TEACHER, {
+        eventId: 'ev-other-class', eventKind: 'homework_assigned', homeworkId: 'hwOtherClass', homeworkTitle: 'Forged',
+        audience: { kind: 'students', studentIds: ['stu-other'] },
+    })).rejects.toMatchObject({ statusCode: 403, code: 'FORBIDDEN' });
+
+    // 2. Book Homework whole-class projection succeeds when every active class member is assigned, fails if partial
+    const bookRes = await service.dispatch(TEACHER, {
+        eventId: 'ev-book-class', eventKind: 'homework_assigned', homeworkId: 'hwBookClass', homeworkTitle: 'Book Ch 1',
+        homeworkFlow: 'book', audience: { kind: 'class', classId: 'cls1', studentIds: [] },
+        overrides: { deliveryMode: 'group' },
+    });
+    expect(bookRes.summary.status).toBe('completed');
+    expect(sentChats).toContain('zgr-class-1');
+
+    await expect(service.dispatch(TEACHER, {
+        eventId: 'ev-book-partial', eventKind: 'homework_assigned', homeworkId: 'hwBookPartial', homeworkTitle: 'Partial Book',
+        homeworkFlow: 'book', audience: { kind: 'class', classId: 'cls1', studentIds: [] },
+        overrides: { deliveryMode: 'group' },
+    })).rejects.toMatchObject({ statusCode: 403, code: 'UNAUTHORIZED_RECIPIENTS' });
+
+    // 3. Authoritative scheduledAvailableFrom blocks dispatch even when caller omits scheduledAvailableFrom
+    await expect(service.dispatch(TEACHER, {
+        eventId: 'ev-sched-bypass', eventKind: 'homework_assigned', homeworkId: 'hwScheduled', homeworkTitle: 'Future',
+        audience: { kind: 'students', studentIds: ['stu-1'] },
+    })).rejects.toMatchObject({ statusCode: 409, code: 'NOT_YET_AVAILABLE' });
+
+    // 4. Direct reminder dispatch outside the 24h window is rejected with 409 REMINDER_NOT_DUE
+    await expect(service.dispatch(TEACHER, {
+        eventId: 'ev-rem-early', eventKind: 'homework_deadline_reminder', homeworkId: 'hwReminder', homeworkTitle: 'Far Due',
+        audience: { kind: 'students', studentIds: ['stu-1'] },
+        dueAt: 10_000 + 72 * 60 * 60 * 1000,
+    })).rejects.toMatchObject({ statusCode: 409, code: 'REMINDER_NOT_DUE' });
+
+    // 5. Saved-group connection records verifiedMemberIds; editing saved group detaches Zalo group delivery!
+    await service.upsertConnection(TEACHER, {
+        targetKind: 'saved_group', entityId: 'grp1', destinationId: 'zgr-class-1', status: 'verified',
+    });
+    savedGroupStudents.grp1 = ['stu-1']; // stu-2 removed from Firestore saved group!
+    sentChats.length = 0;
+    const staleRes = await service.dispatch(TEACHER, {
+        eventId: 'ev-stale-group', eventKind: 'homework_assigned', homeworkId: 'hwSavedStale', homeworkTitle: 'Edited Group',
+        audience: {
+            kind: 'saved_group', groupId: 'grp1', groupName: 'G1',
+            persistedStudentIds: ['stu-1'], selectedStudentIds: ['stu-1'],
+        },
+        overrides: { deliveryMode: 'group' },
+    });
+    expect(staleRes.outcomes).toEqual([expect.objectContaining({ destinationKind: 'zalo_private', studentId: 'stu-1', status: 'accepted' })]);
+    expect(sentChats).toEqual(['zalo-stu-1']);
+
+    // 6. Retry revalidates pending recipients against current homework target
+    await service.dispatch(TEACHER, {
+        eventId: 'ev-retry-auth', eventKind: 'homework_assigned', homeworkId: 'hwRetryAuth', homeworkTitle: 'Retry Auth',
+        audience: { kind: 'students', studentIds: ['stu-1', 'stu-2'] },
+        overrides: { emailFallbackEnabled: false },
+    });
+    failStu2 = false;
+    homeworkTargets.hwRetryAuth = { type: 'students', studentIds: ['stu-1'] }; // stu-2 removed from homework!
+    await expect(service.retryRun(TEACHER, { homeworkId: 'hwRetryAuth', runId: 'ev-retry-auth' }))
+        .rejects.toMatchObject({ statusCode: 403, code: 'UNAUTHORIZED_RECIPIENTS' });
+});

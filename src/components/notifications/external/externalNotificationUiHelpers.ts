@@ -271,7 +271,7 @@ export interface SafeExternalDispatchInput {
 }
 
 const SCHEDULED_NOTIFICATION_MESSAGE =
-  'Homework scheduled — external notification will wait until the assignment becomes available.';
+  'Homework scheduled — automated release-time Zalo notifications are not enabled yet.';
 
 /**
  * Dispatches external notifications after homework creation succeeds.

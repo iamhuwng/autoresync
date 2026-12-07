@@ -1,7 +1,8 @@
 import { selectRetryTargets } from '../../src/services/externalNotifications/outcomes';
 import { completeDeliveryRun, countPriorAttempts, processDeliveryTargets, readRunOutcomes } from './deliveryRuns';
 import { assertSafeId, ServiceHttpError } from './serviceErrors';
-import { assertHomeworkAccess, type ServiceDependencies } from './servicePlans';
+import { isTeacherOrAdmin } from './serviceHelpers';
+import { assertHomeworkAudienceAuthorized, assertHomeworkOwner, type ServiceDependencies } from './servicePlans';
 import type { DispatchServiceResult } from './serviceTypes';
 import type { AuthenticatedCaller } from './storeTypes';
 
@@ -13,7 +14,9 @@ export async function retryRun(
     const { store, nowFn } = deps;
     const homeworkId = assertSafeId(input.homeworkId, 'homeworkId');
     const runId = assertSafeId(input.runId, 'runId');
-    const teacherId = await assertHomeworkAccess(store, caller, homeworkId);
+    if (!isTeacherOrAdmin(caller)) assertHomeworkOwner(caller);
+    const homework = await store.readHomework(homeworkId);
+    const teacherId = assertHomeworkOwner(caller, homework?.ownerTeacherId);
     if (await store.isRestoreInProgress()) {
         throw new ServiceHttpError(409, 'RESTORE_IN_PROGRESS', 'Retry is blocked during database restore.');
     }
@@ -26,6 +29,10 @@ export async function retryRun(
         studentId: target.studentId,
         attemptNumber: countPriorAttempts(outcomes, target.destinationKey) + 1,
     }));
+    if (targets.length > 0) {
+        const pendingStudentIds = targets.flatMap(target => target.studentId ? [target.studentId] : []);
+        await assertHomeworkAudienceAuthorized(store, caller, homework, run.plan.audience, pendingStudentIds);
+    }
     const now = nowFn();
     const recordedAny = await processDeliveryTargets(deps, caller, run, targets, now);
     return completeDeliveryRun(deps, { ...run, teacherId, outcomes }, recordedAny, now);
