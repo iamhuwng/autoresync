@@ -202,4 +202,93 @@ describe('ListeningV2StudioSidebar & MiniAudioStrip', () => {
     fireEvent.click(screen.getByTestId('lisv2-show-sidebar-btn'));
     expect(onExpandSidebar).toHaveBeenCalledTimes(1);
   });
+
+  it('opens Audio Options in a floating portal popover, preserves input focus while typing, and supports presets, Escape, outside click, and part switch', () => {
+    const player = makePlayer();
+    const onRequestChooseAudio = vi.fn();
+
+    const onTrackAction = vi.fn();
+    function ControlledSidebarHarness({ currentPart }: { currentPart: ListeningV2Part }) {
+      const [audio, setAudio] = React.useState(currentPart.audio);
+      const part = { ...currentPart, audio };
+      return (
+        <div className="lisv2-studio-root">
+          <ListeningV2StudioSidebar
+            part={part}
+            scopeMode="part"
+            ieltsPartType={4}
+            onChangeIeltsPartType={vi.fn()}
+            player={player}
+            onCollapseSidebar={vi.fn()}
+            onRequestChooseAudio={onRequestChooseAudio}
+            onUpdatePart={(updater) => setAudio((prev) => updater({ ...currentPart, audio: prev }).audio)}
+            onTrackAction={onTrackAction}
+          />
+          <button type="button" data-testid="outside-target">Outside</button>
+        </div>
+      );
+    }
+
+    const { rerender } = render(<ControlledSidebarHarness currentPart={makePart()} />);
+    const optionsBtn = screen.getByTestId('lisv2-audio-settings-btn');
+    fireEvent.click(optionsBtn);
+
+    const popover = screen.getByTestId('lisv2-audio-settings-popover');
+    const audioRibbon = screen.getByTestId('lisv2-part-audio-ribbon');
+    expect(audioRibbon.contains(popover)).toBe(false);
+    expect(popover).toHaveAttribute('role', 'dialog');
+    expect(popover).toHaveAccessibleName('Part 4 audio settings');
+
+    // Typing in Lead-in delay must NOT steal focus across controlled re-renders
+    const waitInput = within(popover).getByRole('spinbutton', { name: /Lead-in delay/i });
+    waitInput.focus();
+    expect(waitInput).toHaveFocus();
+    fireEvent.change(waitInput, { target: { value: '12' } });
+    expect(waitInput).toHaveValue(12);
+    expect(waitInput).toHaveFocus();
+
+    // Presets + Clear work cleanly
+    fireEvent.click(within(popover).getByRole('button', { name: '5s' }));
+    expect(waitInput).toHaveValue(5);
+    const clearDelay = within(popover).getByRole('button', { name: 'Clear lead-in delay' });
+    clearDelay.focus();
+    fireEvent.click(clearDelay);
+    expect(waitInput).toHaveValue(null);
+    expect(waitInput).toHaveFocus();
+
+    const limitInput = within(popover).getByRole('spinbutton', { name: /Max plays/i });
+    fireEvent.click(within(popover).getByRole('button', { name: '2×' }));
+    expect(limitInput).toHaveValue(2);
+    const clearLimit = within(popover).getByRole('button', { name: 'Clear max plays limit' });
+    clearLimit.focus();
+    fireEvent.click(clearLimit);
+    expect(limitInput).toHaveValue(null);
+    expect(limitInput).toHaveFocus();
+    expect(onTrackAction).toHaveBeenCalledWith('listeningV2StudioClearAudioSetting', { partNumber: 1, setting: 'waitTimeBefore' });
+    expect(onTrackAction).toHaveBeenCalledWith('listeningV2StudioClearAudioSetting', { partNumber: 1, setting: 'playLimit' });
+
+    // Escape closes popover and restores focus to Options button
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('lisv2-audio-settings-popover')).not.toBeInTheDocument();
+    expect(optionsBtn).toHaveFocus();
+
+    // Outside pointerdown closes popover
+    fireEvent.click(optionsBtn);
+    expect(screen.getByTestId('lisv2-audio-settings-popover')).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByTestId('outside-target'));
+    expect(screen.queryByTestId('lisv2-audio-settings-popover')).not.toBeInTheDocument();
+
+    // Change Recording closes popover and triggers chooser
+    fireEvent.click(optionsBtn);
+    fireEvent.click(within(screen.getByTestId('lisv2-audio-settings-popover')).getByRole('button', { name: 'Change Recording' }));
+    expect(screen.queryByTestId('lisv2-audio-settings-popover')).not.toBeInTheDocument();
+    expect(onRequestChooseAudio).toHaveBeenCalledTimes(1);
+
+    // Switching part.partId closes an open popover
+    fireEvent.click(optionsBtn);
+    expect(screen.getByTestId('lisv2-audio-settings-popover')).toBeInTheDocument();
+    rerender(<ControlledSidebarHarness currentPart={makePart({ partId: 'part-2', partNumber: 2 })} />);
+    expect(screen.getByTestId('lisv2-audio-settings-btn')).toBe(optionsBtn);
+    expect(screen.queryByTestId('lisv2-audio-settings-popover')).not.toBeInTheDocument();
+  });
 });

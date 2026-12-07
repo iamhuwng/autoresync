@@ -2,6 +2,7 @@ import type { ListeningV2Difficulty, ListeningV2PartNumber } from '../../../type
 import {
   LISTENING_V2_IMPORT_SCHEMA,
   LISTENING_V2_TRANSCRIPT_IMPORT_SCHEMA,
+  LISTENING_V2_TRANSCRIPT_MULTI_IMPORT_SCHEMA,
   type ListeningV2ImportAnswerEntry,
   type ListeningV2ImportGroup,
   type ListeningV2ImportIRv1,
@@ -9,7 +10,10 @@ import {
   type ListeningV2ImportParseResult,
   type ListeningV2ImportPart,
   type ListeningV2ImportPartParseResult,
+  type ListeningV2MultiPartTranscriptImportIRv1,
+  type ListeningV2MultiPartTranscriptPartEntry,
   type ListeningV2TranscriptImportIRv1,
+  type ListeningV2TranscriptImportPayload,
 } from './listeningV2Import.types';
 import { parseListeningV2ImportGroup } from './listeningV2ImportGroupParser';
 import {
@@ -330,12 +334,113 @@ export function parseListeningV2ImportJson(
   };
 }
 
+function validateMultiPartTranscriptRoot(
+  root: Record<string, unknown>,
+  errors: ListeningV2ImportIssue[],
+): readonly ListeningV2MultiPartTranscriptPartEntry[] {
+  if (!Array.isArray(root.parts) || root.parts.length === 0 || root.parts.length > 4) {
+    addImportError(errors, '$.parts', 'invalid_parts', 'parts must be an array of 1 to 4 Listening Parts.');
+    return [];
+  }
+
+  const seenPartNums = new Set<ListeningV2PartNumber>();
+  const parts: ListeningV2MultiPartTranscriptPartEntry[] = [];
+
+  root.parts.forEach((rawEntry, index) => {
+    const ep = `$.parts[${index}]`;
+    if (!isRecord(rawEntry)) {
+      addImportError(errors, ep, 'invalid_part', 'Part transcript entry must be an object.');
+      return;
+    }
+    const rawPartNumber = rawEntry.partNumber;
+    if (rawPartNumber !== 1 && rawPartNumber !== 2 && rawPartNumber !== 3 && rawPartNumber !== 4) {
+      addImportError(errors, `${ep}.partNumber`, 'invalid_part_number', 'partNumber must be 1, 2, 3, or 4.');
+      return;
+    }
+    if (seenPartNums.has(rawPartNumber)) {
+      addImportError(errors, `${ep}.partNumber`, 'duplicate_part_number', `Duplicate Part ${rawPartNumber} in transcript payload.`);
+      return;
+    }
+    seenPartNums.add(rawPartNumber);
+    const segments = parseTranscriptSegments(rawEntry.segments, `${ep}.segments`, errors, true);
+    if (segments.length > 0) {
+      parts.push({ partNumber: rawPartNumber, segments });
+    }
+  });
+
+  return parts;
+}
+
+const TRANSCRIPT_SCHEMAS = [LISTENING_V2_TRANSCRIPT_IMPORT_SCHEMA, LISTENING_V2_TRANSCRIPT_MULTI_IMPORT_SCHEMA] as const;
+
+export function parseListeningV2MultiPartTranscriptImportJson(
+  raw: string,
+): ListeningV2ImportParseResult<ListeningV2MultiPartTranscriptImportIRv1> {
+  const errors: ListeningV2ImportIssue[] = [];
+  const warnings: ListeningV2ImportIssue[] = [];
+  const root = parseTolerantJsonObject(raw, errors, TRANSCRIPT_SCHEMAS);
+  if (!root) return { ok: false, errors, warnings };
+
+  if (root.schema !== LISTENING_V2_TRANSCRIPT_MULTI_IMPORT_SCHEMA) {
+    addImportError(
+      errors,
+      '$.schema',
+      'invalid_schema',
+      `Expected schema "${LISTENING_V2_TRANSCRIPT_MULTI_IMPORT_SCHEMA}", got "${String(root.schema)}".`,
+    );
+  }
+  const parts = validateMultiPartTranscriptRoot(root, errors);
+  if (errors.length > 0) return { ok: false, errors, warnings };
+  return {
+    ok: true,
+    warnings,
+    data: { schema: LISTENING_V2_TRANSCRIPT_MULTI_IMPORT_SCHEMA, parts },
+  };
+}
+
+export function parseListeningV2TranscriptImportPayload(
+  raw: string,
+): ListeningV2ImportParseResult<ListeningV2TranscriptImportPayload> {
+  const errors: ListeningV2ImportIssue[] = [];
+  const warnings: ListeningV2ImportIssue[] = [];
+  const root = parseTolerantJsonObject(raw, errors, TRANSCRIPT_SCHEMAS);
+  if (!root) return { ok: false, errors, warnings };
+
+  if (root.schema === LISTENING_V2_TRANSCRIPT_MULTI_IMPORT_SCHEMA) {
+    const parts = validateMultiPartTranscriptRoot(root, errors);
+    if (errors.length > 0) return { ok: false, errors, warnings };
+    return {
+      ok: true,
+      warnings,
+      data: { schema: LISTENING_V2_TRANSCRIPT_MULTI_IMPORT_SCHEMA, parts },
+    };
+  }
+
+  if (root.schema === LISTENING_V2_TRANSCRIPT_IMPORT_SCHEMA) {
+    const segments = parseTranscriptSegments(root.segments, '$.segments', errors, true);
+    if (errors.length > 0) return { ok: false, errors, warnings };
+    return {
+      ok: true,
+      warnings,
+      data: { schema: LISTENING_V2_TRANSCRIPT_IMPORT_SCHEMA, segments },
+    };
+  }
+
+  addImportError(
+    errors,
+    '$.schema',
+    'invalid_schema',
+    `Expected schema "${LISTENING_V2_TRANSCRIPT_IMPORT_SCHEMA}" or "${LISTENING_V2_TRANSCRIPT_MULTI_IMPORT_SCHEMA}", got "${String(root.schema)}".`,
+  );
+  return { ok: false, errors, warnings };
+}
+
 export function parseListeningV2TranscriptImportJson(
   raw: string,
 ): ListeningV2ImportParseResult<ListeningV2TranscriptImportIRv1> {
   const errors: ListeningV2ImportIssue[] = [];
   const warnings: ListeningV2ImportIssue[] = [];
-  const root = parseTolerantJsonObject(raw, errors, LISTENING_V2_TRANSCRIPT_IMPORT_SCHEMA);
+  const root = parseTolerantJsonObject(raw, errors, TRANSCRIPT_SCHEMAS);
   if (!root) return { ok: false, errors, warnings };
 
   if (root.schema !== LISTENING_V2_TRANSCRIPT_IMPORT_SCHEMA) {

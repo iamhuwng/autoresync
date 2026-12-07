@@ -174,6 +174,7 @@
 }
 
 .lisv2-studio-root :where(button) {
+  margin: 0;
   font-family: inherit;
   transition:
     background-color 150ms ease,
@@ -181,6 +182,21 @@
     border-color 150ms ease,
     box-shadow 150ms ease,
     opacity 150ms ease;
+}
+
+.lisv2-studio-root :where(input[type='search']) {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.lisv2-studio-root :where(input[type='number']) {
+  font-variant-numeric: tabular-nums;
+}
+
+.lisv2-studio-root :where(input[type='number'])::-webkit-inner-spin-button,
+.lisv2-studio-root :where(input[type='number'])::-webkit-outer-spin-button {
+  opacity: 0.65;
+  margin: 0;
 }
 
 .lisv2-studio-root :where(button, input, select, textarea, summary):focus-visible {
@@ -297,7 +313,9 @@
   border-radius: 10px;
   background: var(--seg-track);
   gap: 2px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .lisv2-soft-seg-btn {
@@ -319,7 +337,8 @@
   color: var(--ink);
 }
 
-.lisv2-soft-seg-btn[aria-selected='true'] {
+.lisv2-soft-seg-btn[aria-selected='true'],
+.lisv2-soft-seg-btn[aria-pressed='true'] {
   background: var(--seg-thumb);
   color: var(--ink);
   font-weight: 600;
@@ -327,17 +346,28 @@
 }
 
 .lisv2-soft-select {
+  -webkit-appearance: none;
+  appearance: none;
   min-block-size: 26px;
-  padding: 2px 7px;
+  padding: 2px 24px 2px 8px;
   border-width: 1px;
   border-style: solid;
   border-color: var(--hairline-input);
   border-radius: 8px;
-  background: transparent;
+  background-color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%23626e68' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 7px center;
+  background-size: 12px 12px;
   color: var(--ink-sec);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
+}
+
+.lisv2-studio-root[data-studio-theme='dark'] .lisv2-soft-select,
+.lisv2-studio-root[data-studio-theme='dark'] .lisv2-studio-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%239da8a1' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 /* =====================================================================
@@ -625,6 +655,8 @@
 }
 
 .lisv2-sheet-nav-right {
+  flex: 1 1 12rem;
+  justify-content: flex-end;
   margin-inline-start: auto;
 }
 
@@ -664,9 +696,10 @@
 }
 
 .lisv2-part-subtitle-input {
-  inline-size: 10rem;
+  flex: 1 1 14rem;
+  inline-size: clamp(12rem, 22vw, 24rem);
   max-inline-size: 100%;
-  min-inline-size: 0;
+  min-inline-size: 9rem;
   padding: 4px 8px;
   border: none;
   border-radius: 7px;
@@ -985,10 +1018,20 @@
   border-style: solid;
   border-color: var(--hairline-input);
   border-radius: 9px;
-  background: var(--studio-surface);
+  background-color: var(--studio-surface);
   color: var(--ink);
   font: inherit;
   font-size: 13px;
+}
+
+.lisv2-studio-select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-inline-end: 28px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%23626e68' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 12px 12px;
 }
 
 .lisv2-ed-instruction-input {
@@ -1300,6 +1343,7 @@
   }
 
   .lisv2-part-subtitle-input {
+    inline-size: 100%;
     text-align: left;
   }
 
@@ -1312,7 +1356,7 @@
   }
 }
 
-@media (pointer: coarse), (max-width: 768px) {
+@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
   .lisv2-studio-root :is(
     .lisv2-soft-btn, .lisv2-soft-seg-btn, .lisv2-soft-select, .lisv2-studio-btn,
     .lisv2-studio-overflow-item, .lisv2-studio-input, .lisv2-studio-select, .lisv2-studio-textarea,

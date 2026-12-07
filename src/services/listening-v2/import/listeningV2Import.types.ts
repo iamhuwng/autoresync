@@ -6,6 +6,7 @@ import type { ListeningV2WordLimitRule } from '../../../types/listeningV2Taxonom
 
 export const LISTENING_V2_IMPORT_SCHEMA = 'lisv2-import-v1' as const;
 export const LISTENING_V2_TRANSCRIPT_IMPORT_SCHEMA = 'lisv2-transcript-v1' as const;
+export const LISTENING_V2_TRANSCRIPT_MULTI_IMPORT_SCHEMA = 'lisv2-transcript-multi-v1' as const;
 
 export interface ListeningV2ImportOptionItem {
   readonly label: string;
@@ -197,6 +198,20 @@ export interface ListeningV2TranscriptImportIRv1 {
   readonly schema: typeof LISTENING_V2_TRANSCRIPT_IMPORT_SCHEMA;
   readonly segments: readonly ListeningV2ImportTranscriptSegment[];
 }
+
+export interface ListeningV2MultiPartTranscriptPartEntry {
+  readonly partNumber: ListeningV2PartNumber;
+  readonly segments: readonly ListeningV2ImportTranscriptSegment[];
+}
+
+export interface ListeningV2MultiPartTranscriptImportIRv1 {
+  readonly schema: typeof LISTENING_V2_TRANSCRIPT_MULTI_IMPORT_SCHEMA;
+  readonly parts: readonly ListeningV2MultiPartTranscriptPartEntry[];
+}
+
+export type ListeningV2TranscriptImportPayload =
+  | ListeningV2TranscriptImportIRv1
+  | ListeningV2MultiPartTranscriptImportIRv1;
 
 export type ListeningV2ImportTargetIntent =
   | { readonly mode: 'standalone-part' }

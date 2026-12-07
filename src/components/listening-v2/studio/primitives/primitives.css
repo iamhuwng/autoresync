@@ -431,11 +431,11 @@
   border-width: 0 1.5px 1.5px 0;
   border-style: solid;
   border-color: currentColor;
-  rotate: 45deg;
+  transform: rotate(45deg);
 }
 
 .lisv2-prim-strictness[open] > .lisv2-prim-strictness-summary::after {
-  rotate: 225deg;
+  transform: rotate(225deg);
 }
 
 .lisv2-prim-strictness-badge {
@@ -744,7 +744,7 @@
 }
 
 /* Touch accessibility: >= 44px x 44px touch targets on coarse pointers and mobile widths */
-@media (pointer: coarse), (max-width: 768px) {
+@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
   .lisv2-blank-pill,
   .lisv2-prim-option-chip,
   .lisv2-prim-collapse-toggle,

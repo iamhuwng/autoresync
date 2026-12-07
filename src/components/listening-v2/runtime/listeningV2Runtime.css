@@ -169,6 +169,7 @@
 }
 
 .lisv2-btn {
+  -webkit-appearance: none;
   appearance: none;
   border-width: 1px;
   border-style: solid;
@@ -458,6 +459,7 @@
 }
 
 .lisv2-slot-clear {
+  -webkit-appearance: none;
   appearance: none;
   border-width: 1px;
   border-style: solid;
@@ -750,6 +752,7 @@
 }
 
 .lisv2-option-chip {
+  -webkit-appearance: none;
   appearance: none;
   width: 100%;
   text-align: left;
@@ -914,6 +917,7 @@
 }
 
 .lisv2-part-tab {
+  -webkit-appearance: none;
   appearance: none;
   display: inline-flex;
   align-items: center;

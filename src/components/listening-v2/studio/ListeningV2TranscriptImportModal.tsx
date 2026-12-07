@@ -1,162 +1,331 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useClipboard } from '../../../core/platform/hooks/useClipboard';
 import { toast } from '../../modern';
 import type { ListeningV2Document, ListeningV2PartNumber } from '../../../types/listeningV2.types';
-import { allocateListeningV2TranscriptSegments } from '../../../services/listening-v2/import/listeningV2ImportCompiler';
-import { parseListeningV2TranscriptImportJson } from '../../../services/listening-v2/import/listeningV2ImportParser';
+import {
+  LISTENING_V2_TRANSCRIPT_IMPORT_SCHEMA,
+  LISTENING_V2_TRANSCRIPT_MULTI_IMPORT_SCHEMA,
+  type ListeningV2MultiPartTranscriptPartEntry,
+} from '../../../services/listening-v2/import/listeningV2Import.types';
+import { allocateListeningV2MultiPartTranscripts } from '../../../services/listening-v2/import/listeningV2ImportCompiler';
 import { buildListeningV2TranscriptPrompt } from '../../../services/listening-v2/import/listeningV2ImportPrompt';
-import { parsePlainTextTranscriptToIr } from '../../../services/listening-v2/import/listeningV2TranscriptPlainText';
 import { useFocusTrap } from '../runtime/hooks/useFocusTrap';
+import {
+  inspectTranscriptImportTargets,
+  resolveTranscriptImportPlan,
+  type TranscriptInputMode,
+  type TranscriptScope,
+} from './listeningV2TranscriptImportPlan';
 
 export interface ListeningV2TranscriptImportModalProps {
   readonly open: boolean;
   readonly partNumber: ListeningV2PartNumber;
-  readonly existingSegmentCount: number;
+  readonly scopeMode?: 'full-test' | 'part';
+  readonly ieltsPartType?: ListeningV2PartNumber;
   readonly getCurrentDocument: () => ListeningV2Document;
   readonly onCommitTranscript: (nextDoc: ListeningV2Document) => Promise<boolean>;
   readonly onTrackAction?: (action: string, metadata?: Record<string, unknown>) => void;
   readonly onClose: () => void;
 }
 
-const TranscriptModeInput: React.FC<{
-  readonly inputMode: 'json' | 'plain';
-  readonly rawJson: string;
-  readonly plainScript: string;
-  readonly plainError: string | null;
-  readonly onCopyPrompt: () => void;
-  readonly onRawJsonChange: (v: string) => void;
-  readonly onPlainChange: (v: string) => void;
-}> = ({ inputMode, rawJson, plainScript, plainError, onCopyPrompt, onRawJsonChange, onPlainChange }) =>
-  inputMode === 'json' ? (
-    <>
-      <div className="lisv2-studio-row" style={{ justifyContent: 'space-between' }}>
-        <span style={{ fontSize: '0.8125rem', color: 'var(--studio-muted)' }}>
-          Copy prompt into your AI tool (best for timestamps or scans), then paste <code>lisv2-transcript-v1</code> JSON.
-        </span>
-        <button type="button" className="lisv2-studio-btn" data-testid="lisv2-transcript-copy-prompt-btn" onClick={onCopyPrompt}>
-          Copy Transcript Prompt
-        </button>
-      </div>
-      <textarea
-        data-testid="lisv2-transcript-import-input" aria-label="Paste transcript JSON" rows={7}
-        className="lisv2-studio-textarea" style={{ fontFamily: 'monospace', fontSize: '0.75rem' }}
-        placeholder='{"schema":"lisv2-transcript-v1","segments":[{"startSeconds":0,"speaker":"Host","text":"..."}]}'
-        value={rawJson} onChange={(e) => onRawJsonChange(e.target.value)}
-      />
-    </>
-  ) : (
-    <>
-      <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--studio-muted)' }}>
-        Paste plain dialogue lines (e.g. <code>Receptionist: Good morning...</code>). Converted deterministically with <code>startSeconds: 0</code> in exact spoken order.
-      </p>
-      <textarea
-        data-testid="lisv2-transcript-plain-input" aria-label="Paste plain audioscript" rows={7}
-        className="lisv2-studio-textarea" style={{ fontSize: '0.75rem' }}
-        placeholder={'Receptionist: Good morning, Westside Sports Centre.\nCaller: Hi, I would like to join the gym.'}
-        value={plainScript} onChange={(e) => onPlainChange(e.target.value)}
-      />
-      {plainError && (
-        <div role="alert" data-testid="lisv2-transcript-import-errors" className="lisv2-studio-subcard" style={{ background: 'var(--studio-danger-bg)', borderColor: 'var(--studio-danger-border)', color: 'var(--studio-danger)', fontSize: '0.75rem' }}>
-          {plainError}
-        </div>
-      )}
-    </>
-  );
+type TranscriptDialogProps = Omit<ListeningV2TranscriptImportModalProps, 'open'>;
 
-export const ListeningV2TranscriptImportModal: React.FC<ListeningV2TranscriptImportModalProps> = ({
-  open, partNumber, existingSegmentCount, getCurrentDocument, onCommitTranscript, onTrackAction, onClose,
-}) => {
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const [inputMode, setInputMode] = useState<'json' | 'plain'>('json');
-  const [rawJson, setRawJson] = useState('');
-  const [plainScript, setPlainScript] = useState('');
-  const [confirmReplace, setConfirmReplace] = useState(false);
+function formatPartConflictSummary(conflicts: readonly { partNumber: ListeningV2PartNumber; count: number }[]): string {
+  if (conflicts.length === 1) {
+    const { partNumber, count } = conflicts[0]!;
+    return `Replace existing ${count} transcript segment(s) in Part ${partNumber}`;
+  }
+
+  const labels = conflicts.map(({ partNumber, count }) => `Part ${partNumber} (${count})`);
+  const last = labels.pop();
+  return `Replace existing transcripts in ${labels.join(', ')}${labels.length > 1 ? ',' : ''} and ${last}`;
+}
+
+function useTranscriptImport({
+  partNumber,
+  scopeMode,
+  ieltsPartType,
+  getCurrentDocument,
+  onCommitTranscript,
+  onTrackAction,
+  onClose,
+}: TranscriptDialogProps) {
+  const [targetScope, setTargetScope] = useState<TranscriptScope>('single');
+  const [inputMode, setInputMode] = useState<TranscriptInputMode>('json');
+  const [sources, setSources] = useState({ json: '', plain: '' });
+  const [confirmedSignature, setConfirmedSignature] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [, refreshTargets] = useReducer((version: number) => version + 1, 0);
+  const { writeText } = useClipboard();
 
-  const handleSafeClose = () => { if (!applying) onClose(); };
-  useFocusTrap({ active: open, containerRef: panelRef, onClose: handleSafeClose });
+  const doc = getCurrentDocument();
+  const canImportAll = scopeMode !== 'part' && doc.parts.length > 1;
+  const scope = canImportAll ? targetScope : 'single';
+  const displayPartNumber = (scopeMode === 'part' ? ieltsPartType : undefined) ?? partNumber;
+  const source = sources[inputMode];
+  const plan = useMemo(
+    () => resolveTranscriptImportPlan(source, inputMode, scope, canImportAll, partNumber),
+    [source, inputMode, scope, canImportAll, partNumber],
+  );
+  const targets = plan.kind === 'ready' ? inspectTranscriptImportTargets(doc, plan.entries, scope, inputMode, source) : null;
+  const signature = targets?.signature;
+  const confirmed = signature !== undefined && confirmedSignature === signature;
+
   useEffect(() => {
-    if (open) { setInputMode('json'); setRawJson(''); setPlainScript(''); setConfirmReplace(false); }
-  }, [open]);
+    setConfirmedSignature(null);
+  }, [signature]);
 
-  const promptText = useMemo(() => buildListeningV2TranscriptPrompt({ partNumber }), [partNumber]);
-  const plainConverted = useMemo(() => (inputMode === 'plain' && plainScript.trim() ? parsePlainTextTranscriptToIr(plainScript) : null), [inputMode, plainScript]);
-  const effectiveJson = inputMode === 'plain' ? (plainConverted?.ok ? plainConverted.json : '') : rawJson;
-  const parsed = useMemo(() => (effectiveJson.trim() ? parseListeningV2TranscriptImportJson(effectiveJson) : null), [effectiveJson]);
-  if (!open) return null;
-
-  const needsReplaceConfirm = existingSegmentCount > 0;
-  const canApply = Boolean(!applying && parsed?.ok && (!needsReplaceConfirm || confirmReplace));
-
-  const handleCopyPrompt = async () => {
-    onTrackAction?.('listeningV2StudioTranscriptCopyPrompt', { partNumber });
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(promptText);
-        toast.success('Transcript prompt copied to clipboard.');
-      } else toast.error('Clipboard access is unavailable.');
-    } catch { toast.error('Could not copy transcript prompt.'); }
+  const changeScope = (nextScope: TranscriptScope) => {
+    if (nextScope === scope) return;
+    setTargetScope(nextScope);
+    setConfirmedSignature(null);
+    onTrackAction?.('listeningV2StudioTranscriptScopeChange', { partNumber, targetScope: nextScope });
   };
 
-  const handleApply = async () => {
-    if (!parsed?.ok) return;
+  const changeMode = (nextMode: TranscriptInputMode) => {
+    if (nextMode === inputMode) return;
+    setInputMode(nextMode);
+    setConfirmedSignature(null);
+    if (nextMode === 'plain') onTrackAction?.('listeningV2StudioTranscriptPlainTextConvert', { partNumber, targetScope: scope });
+  };
+
+  const copyPrompt = async () => {
+    onTrackAction?.('listeningV2StudioTranscriptCopyPrompt', { partNumber, targetScope: scope });
+    const prompt = buildListeningV2TranscriptPrompt(scope === 'all'
+      ? { mode: 'all-parts' }
+      : { mode: 'single-part', partNumber, displayPartNumber });
+    try {
+      if (await writeText(prompt)) {
+        toast.success(scope === 'all' ? 'All-parts transcript prompt copied to clipboard.' : 'Transcript prompt copied to clipboard.');
+        return;
+      }
+    } catch { /* Report clipboard failures through the shared toast. */ }
+    toast.error('Could not copy transcript prompt.');
+  };
+
+  const apply = async () => {
+    if (applying || plan.kind !== 'ready' || !targets) return;
     const liveDoc = getCurrentDocument();
-    const liveHasTranscript = (liveDoc.parts.find((p) => p.partNumber === partNumber)?.transcript?.length ?? 0) > 0;
-    if (liveHasTranscript && !confirmReplace) { toast.warning(`Confirm replacing the existing transcript in Part ${partNumber}.`); return; }
-    const allocated = allocateListeningV2TranscriptSegments(liveDoc, parsed.data.segments);
-    const nextDoc: ListeningV2Document = {
-      ...liveDoc,
-      parts: liveDoc.parts.map((p) => (p.partNumber === partNumber ? { ...p, transcript: allocated } : p)) as unknown as ListeningV2Document['parts'],
-    };
+    const liveTargets = inspectTranscriptImportTargets(liveDoc, plan.entries, scope, inputMode, source);
+    if (liveTargets?.signature !== targets.signature || (liveTargets.conflicts.length > 0 && !confirmed)) {
+      setConfirmedSignature(null);
+      refreshTargets();
+      toast.warning(liveTargets?.conflicts.length
+        ? 'The transcript targets or contents changed. Review them and confirm replacement before applying.'
+        : 'The transcript targets changed. Review the updated import before applying.');
+      return;
+    }
+
+    const { nextDoc } = allocateListeningV2MultiPartTranscripts(liveDoc, plan.entries);
     setApplying(true);
     try {
       if (!(await onCommitTranscript(nextDoc))) return;
-      onTrackAction?.('listeningV2StudioTranscriptImportApply', { partNumber, segmentCount: allocated.length, replacedExisting: liveHasTranscript, mode: inputMode });
-      toast.success(`Imported ${allocated.length} transcript segment(s) into Part ${partNumber}.`);
+      announceTranscriptImport(plan.entries, { inputMode, partNumber, displayPartNumber, scope, replacedExisting: liveTargets.conflicts.length > 0 }, onTrackAction);
       onClose();
-    } finally { setApplying(false); }
+    } finally {
+      setApplying(false);
+    }
   };
 
+  return {
+    applying, apply, canImportAll, changeMode, changeScope, confirmed, copyPrompt, displayPartNumber,
+    doc, inputMode, inputRef, plan, scope, source, targets,
+    confirm: (checked: boolean) => setConfirmedSignature(checked ? signature ?? null : null),
+    changeSource: (value: string) => {
+      setConfirmedSignature(null);
+      setSources((current) => ({ ...current, [inputMode]: value }));
+    },
+  };
+}
+
+function announceTranscriptImport(
+  entries: readonly ListeningV2MultiPartTranscriptPartEntry[],
+  options: {
+    inputMode: TranscriptInputMode;
+    partNumber: ListeningV2PartNumber;
+    displayPartNumber: ListeningV2PartNumber;
+    scope: TranscriptScope;
+    replacedExisting: boolean;
+  },
+  onTrackAction: TranscriptDialogProps['onTrackAction'],
+) {
+  const partNumbers = entries.map(({ partNumber }) => partNumber);
+  const segmentCount = entries.reduce((sum, entry) => sum + entry.segments.length, 0);
+  onTrackAction?.('listeningV2StudioTranscriptImportApply', {
+    partNumber: options.partNumber,
+    targetScope: options.scope,
+    partNumbers,
+    segmentCount,
+    replacedExisting: options.replacedExisting,
+    mode: options.inputMode,
+  });
+  const destination = entries.length > 1
+    ? `across ${entries.length} part(s): Parts ${partNumbers.join(', ')}`
+    : `into Part ${options.scope === 'all' ? partNumbers[0] : options.displayPartNumber}`;
+  toast.success(`Imported ${segmentCount} transcript segment(s) ${destination}.`);
+}
+
+type TranscriptImport = ReturnType<typeof useTranscriptImport>;
+
+function TranscriptImportControls({ state }: { state: TranscriptImport }) {
   return (
-    <div className="lisv2-studio-backdrop" role="dialog" aria-modal="true" aria-label={`Import Part ${partNumber} Transcript JSON`} onClick={handleSafeClose}>
-      <div ref={panelRef} className="lisv2-studio-modal" data-testid="lisv2-transcript-import-modal" style={{ maxWidth: '580px', width: '92vw' }} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+    <>
+      {state.canImportAll && (
         <div className="lisv2-studio-row" style={{ justifyContent: 'space-between' }}>
-          <h2 style={{ margin: 0, fontSize: '1.0625rem' }}>Import Part {partNumber} Transcript</h2>
-          <button type="button" className="lisv2-studio-btn" onClick={handleSafeClose} disabled={applying}>Close</button>
-        </div>
-        <div role="tablist" aria-label="Transcript import mode" className="lisv2-studio-row" style={{ gap: '0.4rem' }}>
-          <button type="button" role="tab" aria-selected={inputMode === 'json'} data-testid="lisv2-transcript-mode-json" className={`lisv2-studio-btn ${inputMode === 'json' ? 'lisv2-studio-btn-primary' : ''}`} onClick={() => setInputMode('json')}>
-            Copy Prompt / Paste JSON
-          </button>
-          <button type="button" role="tab" aria-selected={inputMode === 'plain'} data-testid="lisv2-transcript-mode-plain" className={`lisv2-studio-btn ${inputMode === 'plain' ? 'lisv2-studio-btn-primary' : ''}`} onClick={() => { setInputMode('plain'); onTrackAction?.('listeningV2StudioTranscriptPlainTextConvert', { partNumber }); }}>
-            Plain Script Paste (No AI)
-          </button>
-        </div>
-        <TranscriptModeInput
-          inputMode={inputMode} rawJson={rawJson} plainScript={plainScript}
-          plainError={plainConverted && !plainConverted.ok ? plainConverted.error : null}
-          onCopyPrompt={() => void handleCopyPrompt()} onRawJsonChange={setRawJson} onPlainChange={setPlainScript}
-        />
-        {parsed && !parsed.ok && (
-          <div role="alert" data-testid="lisv2-transcript-import-errors" className="lisv2-studio-subcard" style={{ background: 'var(--studio-danger-bg)', borderColor: 'var(--studio-danger-border)', color: 'var(--studio-danger)', fontSize: '0.75rem' }}>
-            <ul style={{ margin: 0, paddingLeft: '1.1rem' }}>
-              {parsed.errors.slice(0, 6).map((err, idx) => <li key={`${err.path}-${idx}`}><code>{err.path}</code>: {err.message}</li>)}
-            </ul>
+          <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--studio-muted)' }}>Target scope</span>
+          <div role="group" aria-label="Transcript target scope" className="lisv2-soft-seg">
+            <button type="button" aria-pressed={state.scope === 'single'} data-testid="lisv2-transcript-scope-single"
+              className="lisv2-soft-seg-btn" disabled={state.applying} onClick={() => state.changeScope('single')}>
+              Part {state.displayPartNumber} only
+            </button>
+            <button type="button" aria-pressed={state.scope === 'all'} data-testid="lisv2-transcript-scope-all"
+              className="lisv2-soft-seg-btn" disabled={state.applying} onClick={() => state.changeScope('all')}>
+              All 4 Parts (1–4)
+            </button>
           </div>
+        </div>
+      )}
+      <div role="group" aria-label="Transcript import mode" className="lisv2-studio-row">
+        <button type="button" aria-pressed={state.inputMode === 'json'} data-testid="lisv2-transcript-mode-json"
+          className={`lisv2-studio-btn ${state.inputMode === 'json' ? 'lisv2-studio-btn-primary' : ''}`}
+          disabled={state.applying} onClick={() => state.changeMode('json')}>
+          Copy Prompt / Paste JSON
+        </button>
+        <button type="button" aria-pressed={state.inputMode === 'plain'} data-testid="lisv2-transcript-mode-plain"
+          className={`lisv2-studio-btn ${state.inputMode === 'plain' ? 'lisv2-studio-btn-primary' : ''}`}
+          disabled={state.applying} onClick={() => state.changeMode('plain')}>
+          Plain Script Paste (No AI)
+        </button>
+      </div>
+    </>
+  );
+}
+
+function TranscriptImportInput({ state }: { state: TranscriptImport }) {
+  const isJson = state.inputMode === 'json';
+  const isAllParts = state.scope === 'all';
+  const schema = isAllParts ? LISTENING_V2_TRANSCRIPT_MULTI_IMPORT_SCHEMA : LISTENING_V2_TRANSCRIPT_IMPORT_SCHEMA;
+  return (
+    <>
+      {isJson ? (
+        <div className="lisv2-studio-row" style={{ justifyContent: 'space-between' }}>
+          <span style={{ fontSize: '0.8125rem', color: 'var(--studio-muted)' }}>
+            Copy the prompt into your AI tool, then paste <code>{schema}</code> JSON.
+          </span>
+          <button type="button" className="lisv2-studio-btn" data-testid="lisv2-transcript-copy-prompt-btn"
+            disabled={state.applying} onClick={() => void state.copyPrompt()}>
+            {isAllParts ? 'Copy All-Parts Prompt' : 'Copy Transcript Prompt'}
+          </button>
+        </div>
+      ) : (
+        <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--studio-muted)' }}>
+          {isAllParts
+            ? 'Start each part with a Part 1–4 or Section 1–4 heading. Include timestamps and speaker names where available.'
+            : 'Paste dialogue for this Part. Include timestamps and speaker names where available.'}
+        </p>
+      )}
+      <textarea
+        key={state.inputMode}
+        ref={state.inputRef}
+        data-testid={isJson ? 'lisv2-transcript-import-input' : 'lisv2-transcript-plain-input'}
+        aria-label={isJson ? 'Paste transcript JSON' : 'Paste plain audioscript'}
+        rows={7}
+        className="lisv2-studio-textarea"
+        style={{ fontFamily: isJson ? 'monospace' : undefined, fontSize: '0.75rem' }}
+        value={state.source}
+        disabled={state.applying}
+        onChange={(event) => state.changeSource(event.target.value)}
+      />
+    </>
+  );
+}
+
+function TranscriptImportFeedback({ state }: { state: TranscriptImport }) {
+  const { plan, scope, targets, doc } = state;
+  if (plan.kind === 'empty') return null;
+  if (plan.kind === 'error' || !targets) {
+    const messages = plan.kind === 'error' ? plan.messages : ['One or more target Parts are missing from this draft.'];
+    const switchTo = plan.kind === 'error' ? plan.switchTo : undefined;
+    return (
+      <div className="lisv2-studio-subcard" data-testid="lisv2-transcript-import-errors"
+        style={{ background: 'var(--studio-danger-bg)', borderColor: 'var(--studio-danger-border)', color: 'var(--studio-danger)' }}>
+        <ul role="alert" style={{ margin: 0, paddingInlineStart: '1.1rem', fontSize: '0.8125rem' }}>
+          {messages.map((message, index) => <li key={index}>{message}</li>)}
+        </ul>
+        {switchTo && (
+          <button type="button" className="lisv2-studio-btn" onClick={() => {
+            state.inputRef.current?.focus({ preventScroll: true });
+            state.changeScope(switchTo);
+          }}>
+            {switchTo === 'all' ? 'Switch to All 4 Parts' : `Switch to Part ${state.displayPartNumber} only`}
+          </button>
         )}
-        {parsed?.ok && <div style={{ fontSize: '0.8125rem', color: 'var(--accent-text)' }} data-testid="lisv2-transcript-import-preview">Ready: <strong>{parsed.data.segments.length}</strong> spoken segment(s) validated.</div>}
-        {needsReplaceConfirm && (
+      </div>
+    );
+  }
+
+  const total = plan.entries.reduce((sum, entry) => sum + entry.segments.length, 0);
+  const unchanged = doc.parts.filter((part) => !plan.entries.some((entry) => entry.partNumber === part.partNumber));
+  return (
+    <div data-testid="lisv2-transcript-import-preview" style={{ fontSize: '0.8125rem', color: 'var(--accent-text)' }}>
+      <div>
+        Ready: <strong>{total}</strong> spoken segment(s) validated
+        {scope === 'all' && <> across <strong>{plan.entries.length}</strong> part(s)</>}.
+      </div>
+      {scope === 'all' && (
+        <div className="lisv2-studio-row">
+          {plan.entries.map((entry) => <span key={entry.partNumber}>Part {entry.partNumber}: {entry.segments.length}</span>)}
+          {unchanged.length > 0 && (
+            <span style={{ color: 'var(--studio-muted)' }}>
+              Unchanged: {unchanged.map(({ partNumber }) => `Part ${partNumber}`).join(', ')}.
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TranscriptImportDialog(props: TranscriptDialogProps) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const state = useTranscriptImport(props);
+  const heading = state.scope === 'all' ? 'Import All Parts Transcript (Parts 1–4)' : `Import Part ${state.displayPartNumber} Transcript`;
+  const close = () => { if (!state.applying) props.onClose(); };
+  useFocusTrap({ active: true, containerRef: panelRef, onClose: close });
+  const conflicts = state.targets?.conflicts ?? [];
+  const canApply = state.targets && !state.applying && (!conflicts.length || state.confirmed);
+
+  return (
+    <div className="lisv2-studio-backdrop" role="dialog" aria-modal="true" aria-label={heading} onClick={close}>
+      <div ref={panelRef} className="lisv2-studio-modal" data-testid="lisv2-transcript-import-modal"
+        style={{ maxWidth: '600px', width: '92vw' }} tabIndex={-1} onClick={(event) => event.stopPropagation()}>
+        <div className="lisv2-studio-row" style={{ justifyContent: 'space-between' }}>
+          <h2 style={{ margin: 0, fontSize: '1.0625rem' }}>{heading}</h2>
+          <button type="button" className="lisv2-studio-btn" onClick={close} disabled={state.applying}>Close</button>
+        </div>
+        <TranscriptImportControls state={state} />
+        <TranscriptImportInput state={state} />
+        <TranscriptImportFeedback state={state} />
+        {conflicts.length > 0 && (
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.8125rem' }}>
-            <input type="checkbox" data-testid="lisv2-transcript-replace-confirm" checked={confirmReplace} onChange={(e) => setConfirmReplace(e.target.checked)} />
-            Replace existing {existingSegmentCount} transcript segment(s) in Part {partNumber}
+            <input type="checkbox" data-testid="lisv2-transcript-replace-confirm" checked={state.confirmed}
+              disabled={state.applying} onChange={(event) => state.confirm(event.target.checked)} />
+            {formatPartConflictSummary(state.scope === 'all' ? conflicts
+              : conflicts.map(({ count }) => ({ partNumber: state.displayPartNumber, count })))}
           </label>
         )}
         <div className="lisv2-studio-row" style={{ justifyContent: 'flex-end' }}>
-          <button type="button" className="lisv2-studio-btn" onClick={handleSafeClose} disabled={applying}>Cancel</button>
-          <button type="button" className="lisv2-studio-btn lisv2-studio-btn-primary" data-testid="lisv2-transcript-apply-btn" disabled={!canApply} onClick={() => void handleApply()}>
-            {applying ? 'Applying…' : 'Apply Transcript'}
+          <button type="button" className="lisv2-studio-btn" onClick={close} disabled={state.applying}>Cancel</button>
+          <button type="button" className="lisv2-studio-btn lisv2-studio-btn-primary" data-testid="lisv2-transcript-apply-btn"
+            disabled={!canApply} onClick={() => void state.apply()}>
+            {state.applying ? 'Applying…' : 'Apply Transcript'}
           </button>
         </div>
       </div>
     </div>
   );
-};
+}
+
+export const ListeningV2TranscriptImportModal: React.FC<ListeningV2TranscriptImportModalProps> = ({ open, ...props }) =>
+  open ? <TranscriptImportDialog {...props} /> : null;

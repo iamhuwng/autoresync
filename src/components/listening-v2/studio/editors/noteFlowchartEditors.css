@@ -240,7 +240,7 @@
   font-size: 0.8125rem;
 }
 
-@media (pointer: coarse), (max-width: 768px) {
+@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
   .lisv2-studio-note-heading-input,
   .lisv2-studio-note-kind-select,
   .lisv2-studio-flow-context-toggle {

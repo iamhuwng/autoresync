@@ -6,6 +6,7 @@ import { createEmptyListeningV2Document } from '../../../types/listeningV2.types
 import type { ListeningV2DraftRecord } from '../../../services/listening-v2/listeningV2Repository.service';
 import * as importSession from '../../../services/listening-v2/import/listeningV2ImportSession';
 import { ListeningV2StudioShell } from './ListeningV2StudioShell';
+import { ListeningV2TranscriptImportModal } from './ListeningV2TranscriptImportModal';
 
 vi.mock('../../../services/firebase', () => ({
   database: {},
@@ -32,6 +33,19 @@ function makeEmptyDraft(): ListeningV2DraftRecord {
     revision: 1,
     updatedAt: Date.now(),
   };
+}
+
+const singleTranscriptJson = JSON.stringify({ schema: 'lisv2-transcript-v1', segments: [{ startSeconds: 0, text: 'Single Part' }] });
+
+function multiTranscriptJson(...partNumbers: number[]) {
+  return JSON.stringify({
+    schema: 'lisv2-transcript-multi-v1',
+    parts: partNumbers.map((partNumber) => ({ partNumber, segments: [{ startSeconds: 0, text: `New Part ${partNumber}` }] })),
+  });
+}
+
+function pasteTranscriptJson(value: string) {
+  fireEvent.change(screen.getByTestId('lisv2-transcript-import-input'), { target: { value } });
 }
 
 const VALID_PART_1_JSON = JSON.stringify({
@@ -627,5 +641,162 @@ describe('ListeningV2 Studio Import & Transcript Import Modals', () => {
     expect(onTrackAction).toHaveBeenCalledWith('listeningV2StudioImportRouteExternal', {
       reason: 'file_extract_failed',
     });
+  });
+
+  it('supports All 4 Parts transcript import (JSON + Plain Script), targeted replace confirm, unique IDs, and standalone Part 4 label', async () => {
+    const successSpy = vi.spyOn(toast, 'success').mockImplementation(() => 't-ok');
+    const baseDraft = makeEmptyDraft();
+    const draftWithPart3Transcript: ListeningV2StudioDraftRecord = {
+      ...baseDraft,
+      document: {
+        ...baseDraft.document,
+        parts: baseDraft.document.parts.map((p) =>
+          p.partNumber === 3
+            ? { ...p, transcript: [{ segmentId: 'seg_1', startSeconds: 0, speaker: 'Tutor', text: 'Existing Part 3 line' }] }
+            : p,
+        ) as typeof baseDraft.document.parts,
+      },
+    };
+    const onSaveDraft = vi.fn(async (doc) => ({ ...draftWithPart3Transcript, document: doc, revision: 2 }));
+
+    const { unmount } = render(
+      <ListeningV2StudioShell
+        testId="draft-multi-tr-test"
+        initialDraft={draftWithPart3Transcript}
+        onBackToMaterials={vi.fn()}
+        onSaveDraft={onSaveDraft}
+        onPublish={vi.fn()}
+      />,
+    );
+
+    openTranscriptImportFromDrawer();
+    expect(screen.getByTestId('lisv2-transcript-scope-single')).toBeInTheDocument();
+    expect(screen.getByTestId('lisv2-transcript-scope-all')).toBeInTheDocument();
+
+    // Switch to All 4 Parts -> Plain Script Paste (Parts 1 & 2 only; Part 3 & 4 remain untouched!)
+    fireEvent.click(screen.getByTestId('lisv2-transcript-mode-plain'));
+    fireEvent.change(screen.getByTestId('lisv2-transcript-plain-input'), {
+      target: {
+        value: [
+          'Part 1',
+          'Host: Welcome to Part 1.',
+          'Guest: In part 2 we discuss fees.',
+          '',
+          'Section 2: Campus Tour',
+          'Guide: Welcome to the campus.',
+        ].join('\n'),
+      },
+    });
+
+    expect(screen.getByTestId('lisv2-transcript-apply-btn')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to All 4 Parts' }));
+
+    const preview = screen.getByTestId('lisv2-transcript-import-preview');
+    expect(preview).toHaveTextContent('3 spoken segment(s) validated across 2 part(s)');
+    expect(preview).toHaveTextContent('Part 1: 2');
+    expect(preview).toHaveTextContent('Part 2: 1');
+    expect(preview).toHaveTextContent('Unchanged: Part 3, Part 4');
+    // Neither Part 1 nor Part 2 had an existing transcript -> no replace confirmation needed!
+    expect(screen.queryByTestId('lisv2-transcript-replace-confirm')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('lisv2-transcript-apply-btn'));
+    await waitFor(() =>
+      expect(successSpy).toHaveBeenCalledWith('Imported 3 transcript segment(s) across 2 part(s): Parts 1, 2.'),
+    );
+    expect(onSaveDraft).toHaveBeenCalledTimes(1);
+
+    const savedDoc = onSaveDraft.mock.calls[0]![0];
+    expect(savedDoc.parts[0]!.transcript).toHaveLength(2);
+    expect(savedDoc.parts[1]!.transcript).toHaveLength(1);
+    expect(savedDoc.parts[2]!.transcript?.[0]?.text).toBe('Existing Part 3 line');
+    const allSegIds = savedDoc.parts.flatMap((p) => (p.transcript ?? []).map((s) => s.segmentId));
+    expect(new Set(allSegIds).size).toBe(allSegIds.length);
+
+    // Re-open and paste multi-part JSON targeting Parts 1 & 3 (both now have transcripts) -> requires replace confirm
+    openTranscriptImportFromDrawer();
+    pasteTranscriptJson(multiTranscriptJson(1, 3));
+    expect(screen.getByTestId('lisv2-transcript-apply-btn')).toBeDisabled();
+    expect(screen.queryByTestId('lisv2-transcript-replace-confirm')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to All 4 Parts' }));
+    const confirmCheckbox = screen.getByTestId('lisv2-transcript-replace-confirm');
+    expect(confirmCheckbox.parentElement).toHaveTextContent('Part 1 (2) and Part 3 (1)');
+    expect(screen.getByTestId('lisv2-transcript-apply-btn')).toBeDisabled();
+    fireEvent.click(confirmCheckbox);
+    expect(screen.getByTestId('lisv2-transcript-apply-btn')).not.toBeDisabled();
+    pasteTranscriptJson(singleTranscriptJson);
+    expect(screen.getByTestId('lisv2-transcript-apply-btn')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to Part 1 only' }));
+    expect(screen.getByTestId('lisv2-transcript-replace-confirm')).not.toBeChecked();
+    unmount();
+
+    // Standalone Part 4 draft displays "Import Part 4 Transcript" and hides All 4 Parts toggle
+    const partDraft: ListeningV2StudioDraftRecord = {
+      ...baseDraft,
+      document: {
+        ...baseDraft.document,
+        ieltsPartType: 4,
+        parts: [baseDraft.document.parts[0]!] as unknown as typeof baseDraft.document.parts,
+      },
+    };
+    render(
+      <ListeningV2StudioShell
+        testId="draft-part4-tr-test"
+        scopeMode="part"
+        initialDraft={partDraft}
+        onBackToMaterials={vi.fn()}
+        onSaveDraft={vi.fn(async (doc) => ({ ...partDraft, document: doc, revision: 2 }))}
+        onPublish={vi.fn()}
+      />,
+    );
+    openTranscriptImportFromDrawer();
+    expect(screen.getByRole('heading', { name: 'Import Part 4 Transcript' })).toBeInTheDocument();
+    expect(screen.queryByTestId('lisv2-transcript-scope-all')).not.toBeInTheDocument();
+    pasteTranscriptJson(multiTranscriptJson(1));
+    expect(screen.getByTestId('lisv2-transcript-import-errors')).toHaveTextContent('Standalone Part drafts require lisv2-transcript-v1 JSON.');
+    expect(screen.getByTestId('lisv2-transcript-apply-btn')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Switch to All 4 Parts' })).not.toBeInTheDocument();
+    pasteTranscriptJson(singleTranscriptJson);
+    expect(screen.getByTestId('lisv2-transcript-apply-btn')).toBeEnabled();
+  });
+
+  it.each(['changed text', 'new conflict'] as const)('requires fresh consent after a payload edit and a live %s', async (change) => {
+    const base = makeEmptyDraft().document;
+    const setTranscript = (doc: typeof base, number: number, text: string): typeof base => ({
+      ...doc,
+      parts: doc.parts.map((part) => part.partNumber === number
+        ? { ...part, transcript: [{ segmentId: `seg_existing_${number}`, startSeconds: 0, text }] }
+        : part) as typeof base.parts,
+    });
+    let liveDoc = setTranscript(base, 1, 'Original transcript');
+    const onCommitTranscript = vi.fn(async (_nextDoc: typeof base) => true);
+    const warning = vi.spyOn(toast, 'warning');
+    render(<ListeningV2TranscriptImportModal open partNumber={1} scopeMode="full-test"
+      getCurrentDocument={() => liveDoc} onCommitTranscript={onCommitTranscript} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('lisv2-transcript-scope-all'));
+    const initialPayload = multiTranscriptJson(1, 2);
+    pasteTranscriptJson(initialPayload);
+    const checkbox = () => screen.getByTestId('lisv2-transcript-replace-confirm');
+    const apply = screen.getByTestId('lisv2-transcript-apply-btn');
+    fireEvent.click(checkbox());
+    expect(apply).toBeEnabled();
+
+    pasteTranscriptJson(initialPayload.replace('New Part 1', 'Revised Part 1'));
+    expect(checkbox()).not.toBeChecked();
+    expect(apply).toBeDisabled();
+    fireEvent.click(checkbox());
+    liveDoc = change === 'changed text'
+      ? setTranscript(liveDoc, 1, 'Edited without changing the segment count')
+      : setTranscript(liveDoc, 2, 'Part 2 was populated after confirmation');
+    fireEvent.click(apply);
+
+    expect(onCommitTranscript).not.toHaveBeenCalled();
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('confirm replacement'));
+    expect(checkbox()).not.toBeChecked();
+    if (change === 'new conflict') expect(checkbox()).toHaveAccessibleName(/Part 1 \(1\) and Part 2 \(1\)/);
+    expect(apply).toBeDisabled();
+    fireEvent.click(checkbox());
+    fireEvent.click(apply);
+    await waitFor(() => expect(onCommitTranscript).toHaveBeenCalledTimes(1));
+    expect(onCommitTranscript.mock.calls[0]![0].parts[0].transcript?.[0]?.text).toBe('Revised Part 1');
   });
 });

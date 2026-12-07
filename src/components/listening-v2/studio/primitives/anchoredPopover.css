@@ -37,6 +37,7 @@
   flex-direction: column;
   inline-size: min(24rem, calc(100vw - 24px));
   max-inline-size: calc(100vw - 24px);
+  max-block-size: calc(100vh - 24px);
   max-block-size: calc(100dvh - 24px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -163,7 +164,16 @@
   text-align: start;
 }
 
-.lisv2-anchored-popover :is(button, input, summary):focus-visible {
+.lisv2-anchored-popover :where(button) {
+  margin: 0;
+  font-family: inherit;
+}
+
+.lisv2-anchored-popover :where(input[type='number']) {
+  font-variant-numeric: tabular-nums;
+}
+
+.lisv2-anchored-popover :is(button, input, select, summary):focus-visible {
   outline: 2px solid var(--studio-accent-text);
   outline-offset: 2px;
 }
@@ -183,7 +193,7 @@
   font-weight: 700;
 }
 
-@media (hover: hover) {
+@media (any-hover: hover) {
   .lisv2-anchored-popover .lisv2-prim-option-chip:hover {
     border-color: var(--studio-accent-text);
   }
@@ -193,13 +203,13 @@
   }
 }
 
-.lisv2-anchored-popover.lisv2-prim-popover[data-compact] {
+.lisv2-anchored-popover:is(.lisv2-prim-popover, .lisv2-sb-audio-popover)[data-compact] {
   overflow-y: auto;
   scroll-padding-block: 0.5rem;
 }
 
-.lisv2-prim-popover[data-compact] .lisv2-anchored-popover-content,
-.lisv2-prim-popover[data-compact] .lisv2-anchored-popover-scroll {
+:is(.lisv2-prim-popover, .lisv2-sb-audio-popover)[data-compact] .lisv2-anchored-popover-content,
+:is(.lisv2-prim-popover, .lisv2-sb-audio-popover)[data-compact] .lisv2-anchored-popover-scroll {
   flex: none;
   overflow: visible;
   scrollbar-gutter: auto;
@@ -342,7 +352,7 @@
   }
 }
 
-@media (pointer: coarse), (max-width: 768px) {
+@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
   .lisv2-anchored-popover.lisv2-prim-popover {
     --popover-header-height: 60px;
   }

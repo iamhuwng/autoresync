@@ -337,7 +337,7 @@
 }
 
 /* Touch accessibility: >= 44px hit targets on coarse pointers and mobile widths */
-@media (pointer: coarse), (max-width: 768px) {
+@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
   .lisv2-studio-key-pill,
   .lisv2-studio-matrix-radio,
   .lisv2-studio-vstage-pin,
