@@ -1,0 +1,67 @@
+.lisv2-studio-preview-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: #0f172a;
+  display: flex;
+  flex-direction: column;
+}
+
+.lisv2-studio-preview-bar {
+  height: 52px;
+  padding: 0 1rem;
+  background: #0f172a;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-bottom: 1px solid #334155;
+}
+
+.lisv2-studio-preview-bar .lisv2-studio-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.lisv2-studio-preview-bar .lisv2-studio-btn {
+  padding: 0.35rem 0.75rem;
+  border-radius: 6px;
+  border: 1px solid #475569;
+  background: #1e293b;
+  color: #f8fafc;
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.lisv2-studio-preview-bar .lisv2-studio-btn[aria-pressed='true'] {
+  background: #0f766e;
+  border-color: #14b8a6;
+  color: #ffffff;
+}
+
+.lisv2-studio-preview-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  background: #1e293b;
+}
+
+.lisv2-studio-preview-frame {
+  width: 100%;
+  min-height: 100%;
+  background: #ffffff;
+}
+
+.lisv2-studio-preview-frame[data-mobile='true'] {
+  max-width: 390px;
+  margin: 1rem auto;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+}

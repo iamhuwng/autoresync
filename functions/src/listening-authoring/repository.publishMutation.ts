@@ -89,6 +89,19 @@ const findPublishBlockers = (
     && new Set(externalIds).size === externalIds.length
     && externalIds.every((assetId, index) => validation.assetIds[index] === assetId));
   if (verified && validation) blockers.push(...validation.blockers);
+  if ((draft.document.displayMode as string) !== 'image') {
+    blockers.push({
+      field: 'displayMode',
+      severity: 'blocker',
+      guidance: 'Legacy text-mode listening tests are retired and cannot be published.',
+    });
+  } else if (!(draft.document.questionImages ?? []).some(image => hasText(image.imageUrl))) {
+    blockers.push({
+      field: 'questionImages',
+      severity: 'blocker',
+      guidance: 'Publish requires at least one question image for image-mode listening tests.',
+    });
+  }
   if (draft.document.audioSections.length === 0) {
     blockers.push({
       field: 'audioSections',

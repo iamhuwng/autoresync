@@ -108,7 +108,7 @@ describe('Listening published-test editing', () => {
   it('synchronizes a native form prompt before strict save without changing another key', async () => {
     const contextLines = ['Name: [1]', 'Address: [2]', 'Telephone: 012345'];
     const draft = mocks.records['listening_authoring/drafts/draft-1'].document;
-    draft.displayMode = 'text';
+    draft.displayMode = 'image';
     draft.questions = draft.questions.map((question: any, index: number) => ({ ...question, type: 'completion',
       question: contextLines[index], context: { sectionHeading: 'Booking', contextLines, currentLineIndex: index } }));
     const editable = await loadListeningTestForEditing(test);
@@ -121,6 +121,13 @@ describe('Listening published-test editing', () => {
     expect(savedDocument.questions[0]).toMatchObject({ question: 'Full name: [1]', answer: 'Alice' });
   });
 
+  it('rejects retired legacy text-mode drafts fail-closed when loading for editing', async () => {
+    mocks.records['listening_authoring/drafts/draft-1'].document.displayMode = 'text';
+    await expect(loadListeningTestForEditing(test)).rejects.toThrow(/Legacy text-mode Listening tests are retired/);
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.publish).not.toHaveBeenCalled();
+  });
+
   it('rejects unsupported grouped structures in the working source before editing it', async () => {
     mocks.records['listening_authoring/drafts/draft-1'].document.questions[0].items = [{ id: 'a', text: 'Grouped item' }];
     await expect(loadListeningTestForEditing(test)).rejects.toThrow(/under construction/);
@@ -128,7 +135,8 @@ describe('Listening published-test editing', () => {
     expect(mocks.publish).not.toHaveBeenCalled();
   });
 
-  it.each(['text', 'image'])('preserves %s mode and question context while saving audio metadata edits', async displayMode => {
+  it('preserves image mode and question context while saving audio metadata edits', async () => {
+    const displayMode = 'image';
     mocks.records['listening_authoring/drafts/draft-1'].document.displayMode = displayMode;
     const editable = await loadListeningTestForEditing(test);
     const input = edits(editable);
@@ -212,7 +220,7 @@ describe('Listening published-test editing', () => {
   });
 
   it.each([{ items: [{ id: 'a', text: 'Match item' }], answers: { a: 'B' } }, { answer: { a: 'B' } }])('does not freeze or rewrite a legacy interactive structure the editor cannot preserve: %j', async structure => {
-    const legacy = { ...test, versionId: undefined, displayMode: 'text', questions: [{ ...test.questions[0], ...structure }] };
+    const legacy = { ...test, versionId: undefined, displayMode: 'image', questions: [{ ...test.questions[0], ...structure }] };
     await expect(loadListeningTestForEditing(legacy)).rejects.toThrow(/under construction/);
     expect(mocks.publish).not.toHaveBeenCalled();
     expect(mocks.save).not.toHaveBeenCalled();

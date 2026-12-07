@@ -37,6 +37,7 @@ export interface R2UploadClientContract {
         file: File,
         operationKind: UploadOperationKind,
         onProgress?: UploadProgress,
+        signal?: AbortSignal,
     ): Promise<UploadResult>;
     uploadWithAssetGrant(
         file: File,
@@ -44,7 +45,7 @@ export interface R2UploadClientContract {
         onProgress?: UploadProgress,
     ): Promise<UploadResult>;
     move(key: string): Promise<MoveResult>;
-    promoteDraftImage(key: string): Promise<MoveResult>;
+    promoteDraftImage(key: string, signal?: AbortSignal): Promise<MoveResult>;
 }
 
 export interface AssetGrantUploadAuthorization {
@@ -183,8 +184,12 @@ export class R2UploadClient implements R2UploadClientContract {
         file: File,
         operationKind: UploadOperationKind,
         onProgress?: UploadProgress,
+        signal?: AbortSignal,
     ): Promise<UploadResult> {
-        const authorization = await this.authorize(file, operationKind);
+        if (signal?.aborted) {
+            throw new R2UploadClientError('upload_aborted', 'Upload was cancelled', true);
+        }
+        const authorization = await this.authorize(file, operationKind, signal);
         const isTemp = temporaryOperations.has(operationKind);
         if (isTemp && !assertString(authorization.moveGrant)) {
             throw new R2UploadClientError(
@@ -201,6 +206,7 @@ export class R2UploadClient implements R2UploadClientContract {
             token,
             uploadUrl: authorization.uploadUrl,
             onProgress,
+            signal,
         });
 
         if (
@@ -319,7 +325,10 @@ export class R2UploadClient implements R2UploadClientContract {
         return moved;
     }
 
-    async promoteDraftImage(key: string): Promise<MoveResult> {
+    async promoteDraftImage(key: string, signal?: AbortSignal): Promise<MoveResult> {
+        if (signal?.aborted) {
+            throw new R2UploadClientError('upload_aborted', 'Upload was cancelled', true);
+        }
         const token = await this.requireToken();
         let response: Response;
         try {
@@ -327,11 +336,23 @@ export class R2UploadClient implements R2UploadClientContract {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
                 body: JSON.stringify({ sourceKey: key }),
+                ...(signal ? { signal } : {}),
             });
-        } catch {
+        } catch (error) {
+            if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
+                throw new R2UploadClientError('upload_aborted', 'Upload was cancelled', true);
+            }
             throw new R2UploadClientError('network_error', 'Image promotion request failed. Try again.', true);
         }
-        this.assertHttpSuccess(response, 'draft_image_promotion_failed');
+        if (!response.ok) {
+            let workerError: string | undefined;
+            try {
+                workerError = readWorkerErrorCode(await response.text());
+            } catch {
+                workerError = undefined;
+            }
+            throw this.httpError(response.status, 'draft_image_promotion_failed', workerError);
+        }
         const image = await readJson<MoveResult>(response);
         if (!image.success || image.newKey !== key.slice('temp/'.length) || !assertString(image.newUrl)) {
             throw new R2UploadClientError('invalid_response', 'Upload service returned an invalid image response');
@@ -342,6 +363,7 @@ export class R2UploadClient implements R2UploadClientContract {
     private async authorize(
         file: File,
         operationKind: UploadOperationKind,
+        signal?: AbortSignal,
     ): Promise<AuthorizationResponse> {
         const token = await this.requireToken();
         let response: Response;
@@ -358,8 +380,12 @@ export class R2UploadClient implements R2UploadClientContract {
                     contentType: file.type || 'application/octet-stream',
                     sizeBytes: file.size,
                 }),
+                ...(signal ? { signal } : {}),
             });
-        } catch {
+        } catch (error) {
+            if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
+                throw new R2UploadClientError('upload_aborted', 'Upload was cancelled', true);
+            }
             throw new R2UploadClientError('network_error', 'Upload authorization failed; retry', true);
         }
         this.assertHttpSuccess(response, 'authorization_failed');
@@ -422,15 +448,24 @@ export class R2UploadClient implements R2UploadClientContract {
         uploadUrl,
         contentType,
         onProgress,
+        signal,
     }: {
         file: File;
         token: string;
         uploadUrl: string;
         contentType?: string;
         onProgress?: UploadProgress;
+        signal?: AbortSignal;
     }): Promise<UploadResponse> {
         return new Promise((resolve, reject) => {
+            if (signal?.aborted) {
+                reject(new R2UploadClientError('upload_aborted', 'Upload was cancelled', true));
+                return;
+            }
             const xhr = this.xhrFactory();
+            const onAbort = () => xhr.abort();
+            const cleanup = () => signal?.removeEventListener('abort', onAbort);
+            signal?.addEventListener('abort', onAbort, { once: true });
             if (onProgress) {
                 xhr.upload.addEventListener('progress', (event) => {
                     if (!event.lengthComputable) return;
@@ -442,6 +477,7 @@ export class R2UploadClient implements R2UploadClientContract {
                 });
             }
             xhr.addEventListener('load', () => {
+                cleanup();
                 if (xhr.status < 200 || xhr.status >= 300) {
                     const workerError = readWorkerErrorCode(xhr.responseText);
                     if (import.meta.env.DEV) {
@@ -450,7 +486,7 @@ export class R2UploadClient implements R2UploadClientContract {
                             workerError,
                         })}`);
                     }
-                    const error = this.httpError(xhr.status, 'upload_failed');
+                    const error = this.httpError(xhr.status, 'upload_failed', workerError);
                     reject(new R2UploadClientError(
                         error.code,
                         error.message,
@@ -471,9 +507,11 @@ export class R2UploadClient implements R2UploadClientContract {
                 }
             });
             xhr.addEventListener('error', () => {
+                cleanup();
                 reject(new R2UploadClientError('network_error', 'Upload failed; retry', true));
             });
             xhr.addEventListener('abort', () => {
+                cleanup();
                 reject(new R2UploadClientError('upload_aborted', 'Upload was cancelled', true));
             });
             xhr.open('PUT', uploadUrl);
@@ -488,11 +526,11 @@ export class R2UploadClient implements R2UploadClientContract {
         if (!response.ok) throw this.httpError(response.status, code);
     }
 
-    private httpError(status: number, code: string): R2UploadClientError {
+    private httpError(status: number, code: string, workerError?: string): R2UploadClientError {
         if (status === 401) {
-            return new R2UploadClientError('auth_expired', 'Sign-in expired; refresh and retry', true);
+            return new R2UploadClientError('auth_expired', 'Sign-in expired; refresh and retry', true, status, workerError);
         }
-        return new R2UploadClientError(code, 'Upload service request failed', status >= 500);
+        return new R2UploadClientError(code, 'Upload service request failed', status >= 500, status, workerError);
     }
 }
 

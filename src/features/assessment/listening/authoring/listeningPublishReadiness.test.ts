@@ -14,7 +14,7 @@ const createDocument = (
   questionCount: 1,
   isPublic: false,
   isComplete: true,
-  displayMode: 'text',
+  displayMode: 'image',
   metadata: {
     description: '',
     instructions: 'Listen and answer.',

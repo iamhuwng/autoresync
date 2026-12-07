@@ -119,25 +119,26 @@ export async function replaceListeningPublishedAudio(input: {
   });
   if (!replacements.length) return;
   if (!input.bucket) fail();
-  const pending: { original: Row; receipt: ListeningAudioReplacement }[] = [];
+  const isShared = (asset: Row, sectionNumber: number) =>
+    Object.keys(asset.references?.tests ?? {}).some(id => id !== current.testId) ||
+    Object.keys(asset.references?.versions ?? {}).some(id => {
+      const version = input.versions[id];
+      return !validVersion(version, current.testId, current.ownerId)
+        || version.document.audioSections.some(audio => audio.assetId === asset.assetId && audio.number !== sectionNumber);
+    }) || Object.values(input.versions).some(version => version.document.audioSections.some(audio =>
+      audio.assetId === asset.assetId && (version.testId !== current.testId || audio.number !== sectionNumber)));
+  const pending: { original: Row; receipt: ListeningAudioReplacement; etag: string }[] = [];
   for (const { old, next } of replacements) {
-    const [original, physical] = await Promise.all([
-      rtdb.readValue(`media_assets/${old.assetId}`), rtdb.readValue(`media_assets/${next.assetId}`),
+    const [{ data: original, etag }, physical] = await Promise.all([
+      rtdb.readWithEtag<unknown>(`media_assets/${old.assetId}`), rtdb.readValue(`media_assets/${next.assetId}`),
     ]);
     if ((row(original) && original.storageProvider === 'b2') || (row(physical) && physical.storageProvider === 'b2')) continue;
     assertListeningPhysicalAsset(original, old.assetId!, current.ownerId);
+    if (isShared(original, old.number)) continue;
     assertListeningPhysicalAsset(physical, next.assetId!, current.ownerId);
     if (physical.replacement || physical.references?.versions?.[current.versionId] !== true
       || original.references?.versions?.[previous.versionId] !== true
       || previous.assetIds[old.assetId!] !== true || current.assetIds[next.assetId!] !== true) fail();
-    // Cross-test/section reuse needs a distinct mapping; never delete ambiguous shared bytes.
-    if (Object.keys(original.references?.tests ?? {}).some(id => id !== current.testId)
-      || Object.keys(original.references?.versions ?? {}).some(id => {
-        const version = input.versions[id];
-        return !validVersion(version, current.testId, current.ownerId)
-          || version.document.audioSections.some(audio => audio.assetId === old.assetId && audio.number !== old.number);
-      }) || Object.values(input.versions).some(version => version.document.audioSections.some(audio =>
-        audio.assetId === old.assetId && (version.testId !== current.testId || audio.number !== old.number)))) fail();
     await input.verify(physical);
     const existing = original.replacement as ListeningAudioReplacement | undefined;
     if (existing) {
@@ -149,24 +150,36 @@ export async function replaceListeningPublishedAudio(input: {
     }
     const receipt = existing ?? { assetId: next.assetId!, testId: current.testId, sectionNumber: old.number,
       sourceVersionId: previous.versionId, targetVersionId: current.versionId, replacedAt: input.now };
-    if (!receipt.cleanupCompletedAt) pending.push({ original, receipt });
+    if (!receipt.cleanupCompletedAt) pending.push({ original, receipt, etag });
   }
   if (!pending.length) return;
   const runtime = await rtdb.readValue(`tests/${current.testId}`);
   if (!row(runtime) || runtime.versionId !== current.versionId || runtime.ownerId !== current.ownerId
     || pending.some(({ original }) => runtime.audioSections?.some((audio: Row) => audio.assetId === original.assetId))) fail();
-  await rtdb.patchAdminMultiLocation(Object.fromEntries(pending.flatMap(({ original, receipt }) => [
-    [`media_assets/${original.assetId}/replacement`, receipt], [`media_assets/${original.assetId}/updatedAt`, input.now],
-  ]).concat([[`tests/${current.testId}/audioReplacedAt`, input.now]])));
-  for (const { original } of pending) {
+  const marked: typeof pending = [];
+  for (const entry of pending) {
+    const { original, receipt, etag } = entry;
+    // A concurrent LisV2 pin changes the asset ETag. Once marked, the asset
+    // cannot be adopted by LisV2 while the replacement cleanup runs.
+    if (await rtdb.writeIfMatch(`media_assets/${original.assetId}`, {
+      ...original, replacement: receipt, updatedAt: input.now,
+    }, etag)) {
+      marked.push(entry);
+    } else {
+      const currentAsset = await rtdb.readValue(`media_assets/${original.assetId}`);
+      if (!row(currentAsset) || !isShared(currentAsset, receipt.sectionNumber)) fail();
+    }
+  }
+  if (!marked.length) return;
+  for (const { original } of marked) {
     await input.bucket!.delete(original.durableKey);
     await input.bucket!.delete(original.tempKey);
     if (await input.bucket!.get(original.durableKey) || await input.bucket!.get(original.tempKey)) {
       throw new Error('listening_audio_replacement_cleanup_pending');
     }
   }
-  await rtdb.patchAdminMultiLocation(Object.fromEntries(pending.flatMap(({ original }) => [
+  await rtdb.patchAdminMultiLocation(Object.fromEntries(marked.flatMap(({ original }) => [
     [`media_assets/${original.assetId}/replacement/cleanupCompletedAt`, input.now],
     [`media_assets/${original.assetId}/updatedAt`, input.now],
-  ])));
+  ]).concat([[`tests/${current.testId}/audioReplacedAt`, input.now]])));
 }

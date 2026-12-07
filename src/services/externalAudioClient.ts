@@ -128,6 +128,12 @@ interface AudioQaEnv {
 const PRODUCTION_APP_ORIGINS = new Set(['https://kahut1.web.app', 'https://hocthem.net', 'https://www.hocthem.net']);
 const PRODUCTION_WORKER_ORIGINS = new Set(['https://r2-upload-signer.iamhuwng.workers.dev']);
 const PRODUCTION_AUDIO_PROXY_ORIGINS = new Set(['https://audio.hocthem.net', 'https://r2-upload-signer.iamhuwng.workers.dev']);
+const SPARE_FIREBASE_PROJECT_ID = 'luyentap-pdf-qa-20261021';
+const SPARE_WORKER_ORIGINS = new Set(['https://luyentap-qualification-upload-signer.iamhuwng.workers.dev']);
+const SPARE_APP_ORIGINS = new Set([
+    'https://luyentap-pdf-qa-20261021.web.app',
+    ...Array.from({ length: 10 }, (_, idx) => `http://localhost:${5173 + idx}`),
+]);
 const LOCAL_QA_PROJECT_ID = import.meta.env.DEV || import.meta.env.MODE === 'test' ? 'demo-luyentap-local' : '';
 
 function parseUrl(value: string) {
@@ -160,10 +166,27 @@ function productionWorkerOrigin(value: string | undefined) {
     return origin && PRODUCTION_WORKER_ORIGINS.has(origin) ? origin : null;
 }
 
+function spareAppOrigin(value: string | undefined) {
+    if (!value) return null;
+    const url = parseUrl(value);
+    const normalized = url && (value === url.origin || value === `${url.origin}/`) ? url.origin : null;
+    return normalized && SPARE_APP_ORIGINS.has(normalized) ? normalized : null;
+}
+
+function spareWorkerOrigin(value: string | undefined) {
+    const origin = httpsOrigin(value);
+    return origin && SPARE_WORKER_ORIGINS.has(origin) ? origin : null;
+}
+
 function isProductionAudioEnv(env: AudioQaEnv) {
     return env.DEV !== true
         && env.VITE_FIREBASE_LOCAL_ONLY !== 'true'
         && env.VITE_FIREBASE_PROJECT_ID === 'temp-a1437';
+}
+
+function isSpareAudioEnv(env: AudioQaEnv) {
+    return env.VITE_FIREBASE_LOCAL_ONLY !== 'true'
+        && env.VITE_FIREBASE_PROJECT_ID === SPARE_FIREBASE_PROJECT_ID;
 }
 
 export function resolveExternalAudioOrigin(
@@ -178,17 +201,23 @@ export function resolveExternalAudioOrigin(
         if (!productionAppOrigin(origin)) return null;
         return productionWorkerOrigin(env.VITE_R2_UPLOAD_WORKER_URL || 'https://r2-upload-signer.iamhuwng.workers.dev');
     }
+    if (isSpareAudioEnv(env)) {
+        if (!spareAppOrigin(origin)) return null;
+        return spareWorkerOrigin(env.VITE_R2_UPLOAD_WORKER_URL || 'https://luyentap-qualification-upload-signer.iamhuwng.workers.dev');
+    }
     if (!env.DEV || env.VITE_EXTERNAL_AUDIO_LOCAL_QA !== 'enabled' || env.VITE_FIREBASE_LOCAL_ONLY !== 'true'
         || !LOCAL_QA_PROJECT_ID || env.VITE_FIREBASE_PROJECT_ID !== LOCAL_QA_PROJECT_ID || !localOrigin(origin)) return null;
     return localOrigin(env.VITE_R2_UPLOAD_WORKER_URL);
 }
 
 export function externalAudioAuthoringOptedIn(env: AudioQaEnv = import.meta.env) {
-    return isProductionAudioEnv(env) || (env.DEV === true && env.VITE_EXTERNAL_AUDIO_AUTHORING_LOCAL_QA === 'enabled');
+    return isProductionAudioEnv(env)
+        || isSpareAudioEnv(env)
+        || (env.DEV === true && env.VITE_EXTERNAL_AUDIO_AUTHORING_LOCAL_QA === 'enabled');
 }
 
 export function externalAudioChooserRolloutEnabled(env: AudioQaEnv = import.meta.env) {
-    if (isProductionAudioEnv(env)) {
+    if (isProductionAudioEnv(env) || isSpareAudioEnv(env)) {
         return env.VITE_EXTERNAL_AUDIO_UPLOAD_ROLLBACK !== 'enabled';
     }
     return externalAudioAuthoringOptedIn(env)
@@ -222,6 +251,10 @@ export function resolveAudioCourseOrigin(env: AudioQaEnv = import.meta.env, orig
         if (!productionAppOrigin(origin)) return null;
         return productionWorkerOrigin(env.VITE_R2_UPLOAD_WORKER_URL || 'https://r2-upload-signer.iamhuwng.workers.dev');
     }
+    if (isSpareAudioEnv(env)) {
+        if (!spareAppOrigin(origin)) return null;
+        return spareWorkerOrigin(env.VITE_R2_UPLOAD_WORKER_URL || 'https://luyentap-qualification-upload-signer.iamhuwng.workers.dev');
+    }
     if (!externalAudioAuthoringOptedIn(env) || env.VITE_EXTERNAL_AUDIO_LOCAL_QA !== 'enabled' ||
         env.VITE_FIREBASE_LOCAL_ONLY !== 'true' || !LOCAL_QA_PROJECT_ID ||
         env.VITE_FIREBASE_PROJECT_ID !== LOCAL_QA_PROJECT_ID || !localOrigin(origin)) return null;
@@ -236,7 +269,9 @@ function assertPreviewUrl(result: z.infer<typeof draftPreview>, versionId?: stri
         && /^[a-f0-9]{64}$/u.test(url.searchParams.get('signature') ?? '');
     const workerProxy = url?.pathname === '/external-audio/content'
         && Boolean(url.searchParams.get('token'))
-        && (PRODUCTION_AUDIO_PROXY_ORIGINS.has(url.origin) || Boolean(localOrigin(url.origin)));
+        && (PRODUCTION_AUDIO_PROXY_ORIGINS.has(url.origin)
+            || SPARE_WORKER_ORIGINS.has(url.origin)
+            || Boolean(localOrigin(url.origin)));
     const backblaze = url?.protocol === 'https:' && !url.port
         && /^s3\.[a-z]{2}(?:-[a-z0-9]+)+-\d+\.backblazeb2\.com$/u.test(url.hostname);
     if (!url || url.username || url.password || url.hash || (!backblaze && !workerProxy && !fixture) || !version
@@ -256,7 +291,7 @@ export interface ThcsAudioScope {
 }
 
 export function createExternalAudioClient(origin: string, getIdToken: () => Promise<string>, fetchImpl = fetch) {
-    const endpoint = localOrigin(origin) ?? productionWorkerOrigin(origin);
+    const endpoint = localOrigin(origin) ?? productionWorkerOrigin(origin) ?? spareWorkerOrigin(origin);
     const fixtureOrigin = import.meta.env.VITE_EXTERNAL_AUDIO_BROWSER_MEDIA === 'enabled'
         && endpoint === resolveAudioCourseOrigin() ? endpoint ?? undefined : undefined;
     async function post<Result>(

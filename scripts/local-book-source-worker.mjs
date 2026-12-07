@@ -12,6 +12,8 @@ const localViteOrigin = process.env.LOCAL_VITE_ORIGIN || 'http://localhost:5173'
 
 const localEntry = `import { createUploadWorker } from '../worker.js';
 import { identityFromFirebaseClaims } from '../src/upload-worker/firebase-verification.js';
+import { deliverHomeworkNotice } from '../homework-notification.ts';
+import { fields as decodeFirestoreFields } from '../notification-firestore-bridge.ts';
 
 const decode = (segment) => JSON.parse(atob(segment.replace(/-/gu, '+').replace(/_/gu, '/') + '==='.slice((segment.length + 3) % 4)));
 const localFirebaseVerifier = {
@@ -29,8 +31,77 @@ const localFirebaseVerifier = {
     } catch { return { valid: false }; }
   },
 };
+const LOCAL_NOTICE_ORIGINS = new Set(['http://localhost:5173', 'http://localhost:5174']);
+const localCorsHeaders = (request) => {
+  const origin = request.headers.get('Origin');
+  const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin' };
+  if (origin && LOCAL_NOTICE_ORIGINS.has(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers['Access-Control-Allow-Methods'] = 'POST, OPTIONS';
+    headers['Access-Control-Allow-Headers'] = 'Authorization, Content-Type';
+  }
+  return headers;
+};
+const handleLocalHomeworkEvents = async (request, env) => {
+  const headers = localCorsHeaders(request);
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+  if (request.method !== 'POST') return new Response(JSON.stringify({ status: 'method_denied' }), { status: 405, headers });
+  const auth = await localFirebaseVerifier.verifyAuthorizationHeader(request.headers.get('Authorization'), env);
+  if (!auth.valid || !auth.uid) return new Response(JSON.stringify({ status: 'unauthenticated' }), { status: 401, headers });
+  try {
+    const body = await request.json();
+    const fsOrigin = env.FIRESTORE_EMULATOR_URL || 'http://localhost:8080';
+    const dbBase = new URL(env.FIREBASE_DB_URL);
+    const rtdbFor = (p, shallow = false) => {
+      const u = new URL(dbBase.toString());
+      u.pathname = '/' + p.split('/').filter(Boolean).map(encodeURIComponent).join('/') + '.json';
+      if (shallow) u.searchParams.set('shallow', 'true');
+      return u.toString();
+    };
+    const status = await deliverHomeworkNotice({
+      kind: body.kind,
+      eventId: body.eventId,
+      studentId: body.studentId,
+      actorUid: auth.uid,
+      readSource: async (collection, id) => {
+        const res = await fetch(fsOrigin + '/v1/projects/' + encodeURIComponent(env.FIREBASE_PROJECT_ID) + '/databases/(default)/documents/' + collection + '/' + encodeURIComponent(id), {
+          headers: { Authorization: 'Bearer owner' },
+        });
+        if (res.status === 404) return { data: {}, exists: false };
+        if (!res.ok) throw new Error('homework_unknown');
+        const doc = await res.json();
+        return { data: decodeFirestoreFields(doc.fields), createTime: doc.createTime, exists: true };
+      },
+      database: async () => ({
+        async read(p, shallow = false) {
+          const res = await fetch(rtdbFor(p, shallow), { headers: { Authorization: 'Bearer owner' } });
+          return res.ok ? res.json() : null;
+        },
+        async create(p, value) {
+          const existing = await fetch(rtdbFor(p), { headers: { Authorization: 'Bearer owner' } });
+          if (existing.ok && (await existing.json()) !== null) return false;
+          const put = await fetch(rtdbFor(p), {
+            method: 'PUT',
+            headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+            body: JSON.stringify(value),
+          });
+          return put.ok;
+        },
+      }),
+    });
+    return new Response(JSON.stringify({ status }), { status: 200, headers });
+  } catch (err) {
+    return new Response(JSON.stringify({ status: err instanceof Error ? err.message : 'homework_unknown' }), { status: 400, headers });
+  }
+};
 const worker = createUploadWorker({ firebaseVerifier: localFirebaseVerifier });
-export default { fetch(request, env, ctx) { return worker.fetch(request, { ...env, UPLOAD_RATE_LIMITER: env.BOOK_ROUTE_RATE_LIMITER }, ctx); } };
+export default {
+  fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (url.pathname === '/events') return handleLocalHomeworkEvents(request, env);
+    return worker.fetch(request, { ...env, UPLOAD_RATE_LIMITER: env.BOOK_ROUTE_RATE_LIMITER }, ctx);
+  },
+};
 export { UploadGrantReplayLedger } from '../src/upload-worker/upload-grant-replay-ledger.js';
 `;
 
@@ -49,6 +120,7 @@ const localConfig = `{
   "vars": {
     "FIREBASE_PROJECT_ID": "demo-luyentap-local",
     "FIREBASE_DB_URL": "http://localhost:9000?ns=demo-luyentap-local",
+    "FIRESTORE_EMULATOR_URL": "http://localhost:8080",
     "LOCAL_EMULATOR_AUTH": "true",
     "STUDENT_AUTH_ROUTES_ENABLED": "enabled",
     "STUDENT_AUTH_ALLOWED_ORIGINS": ${JSON.stringify(localViteOrigin)},

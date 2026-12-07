@@ -16,6 +16,7 @@ const ALLOWED_HEADERS = [
   'Content-Type',
   'Content-Length',
   'Idempotency-Key',
+  'X-Listening-V2-Client-Version',
   'X-Upload-Size',
 ];
 

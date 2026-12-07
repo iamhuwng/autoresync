@@ -332,13 +332,18 @@ const StudentCourseDetailPage: React.FC = () => {
             let nextTestMeta: Record<string, TestMeta> = {};
             if (materialsRes.length > 0) {
                 const uniqueIds = [...new Set(materialsRes
-                    .filter(m => m.materialKind !== 'book-delivery')
+                    .filter(m => !m.materialKind)
                     .map(m => m.materialId))];
                 const entries = await Promise.all(uniqueIds.map(async (tid) => [
                     tid,
                     await readCourseMaterialMeta(tid),
                 ] as [string, TestMeta]));
                 nextTestMeta = Object.fromEntries(entries);
+                for (const material of materialsRes) {
+                    if (material.materialKind === 'listening-v2-part') {
+                        nextTestMeta[material.materialId] = { title: material.titleSnapshot || 'Listening Part', type: 'test', testType: 'IELTS' };
+                    }
+                }
             }
             setTestMeta(nextTestMeta);
 
@@ -428,6 +433,29 @@ const StudentCourseDetailPage: React.FC = () => {
                 }
             }
 
+            if (
+                (material.materialKind === 'listening-v2-part' || material.materialKind === 'listening-v2-full-test')
+                && material.snapshotVersionId
+            ) {
+                navigateTo('STUDENT_PRACTICE', { materialId: material.materialId }, {
+                    reason: material.materialKind === 'listening-v2-part'
+                        ? 'start_course_listening_part'
+                        : 'start_course_material',
+                    query: { courseId: courseId ?? undefined, moduleId, placementId: material.id },
+                    state: {
+                        courseId,
+                        moduleId,
+                        placementId: material.id,
+                        listeningPart: {
+                            versionId: material.snapshotVersionId,
+                            title: material.titleSnapshot || (material.materialKind === 'listening-v2-part' ? 'Listening Part' : 'Listening Test'),
+                            materialKind: material.materialKind,
+                        },
+                    },
+                });
+                return;
+            }
+
             // Step 3: Check resume
             const key = buildSoloProgressStorageKey({
                 materialId: material.materialId,
@@ -447,13 +475,16 @@ const StudentCourseDetailPage: React.FC = () => {
             }
 
             // Step 4: Navigate — both IELTS and THCS go through the unified practice page
-            navigate(`/student/practice/${material.materialId}`, {
+            navigateTo('STUDENT_PRACTICE', { materialId: material.materialId }, {
+                reason: 'start_course_material',
+                query: { courseId: courseId ?? undefined, moduleId, placementId: material.id },
                 state: {
                     courseId,
                     moduleId,
+                    placementId: material.id,
                     courseName: course?.originalName || course?.name || '',
                     context: { type: 'course_material', source: { type: 'course', id: courseId, name: course?.originalName || course?.name || '' } },
-                }
+                },
             });
         } catch (error) {
             console.error("Failed to start material:", error);

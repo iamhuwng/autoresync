@@ -27,6 +27,7 @@ interface ModuleItemProps {
     onSyncComplete?: () => void;         // Callback when sync apply/dismiss completes
     onMarkComplete?: () => void;
     onAddMaterial?: () => void;
+    onAddListeningPart?: () => void;
     onAddBook?: () => void;
     onSyncMaterial?: (linkId: string) => Promise<void>;
     onRemoveMaterial?: (linkId: string) => Promise<void>;
@@ -87,6 +88,7 @@ const SortableMaterialItem = ({
                             >{material.title}</Link>
                         )}
                         {material.materialKind === 'book-delivery' && <span className={`${badgeClass} text-violet-700`}>Book</span>}
+                        {material.materialKind === 'listening-v2-part' && <span className={`${badgeClass} text-teal-700`}>Listening Part</span>}
                         {material.isCopy && <span className={`${badgeClass} text-blue-700`}>Copy</span>}
                         {material.isUnavailable && <span className={`${badgeClass} text-red-700`}><IconAlertTriangle size={9} />Unavailable</span>}
                         {material.isCopy && material.syncedAt && (
@@ -132,6 +134,7 @@ export const ModuleItem = ({
     onSyncComplete,
     onMarkComplete,
     onAddMaterial,
+    onAddListeningPart,
     onAddBook,
     onSyncMaterial,
     onRemoveMaterial,
@@ -280,6 +283,16 @@ export const ModuleItem = ({
                     {onAddMaterial && (
                             <button type="button" title="Add material to this module" className={`${iconActionClass} text-blue-700`} onClick={onAddMaterial} aria-label="Add material">
                                 <IconPlus size={14} />
+                            </button>
+                    )}
+                    {onAddListeningPart && (
+                            <button
+                                type="button"
+                                title="Add a published Listening Part to this module"
+                                className="inline-flex min-h-11 items-center gap-1 rounded bg-teal-50 px-2.5 text-xs font-medium text-teal-700 hover:bg-teal-100 focus-visible:outline-2 focus-visible:outline-offset-2"
+                                onClick={onAddListeningPart}
+                            >
+                                Add Listening Part
                             </button>
                     )}
                     {onAddBook && (

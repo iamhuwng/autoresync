@@ -167,10 +167,11 @@ function validEnvelope(value: unknown): value is CredentialEnvelope {
 
 function decodeSnapshot(value: unknown): OwnerConnections {
   if (value === null) return { generation: 0 };
-  const { generation, activeConnectionId, connections } = record(value);
+  const { generation, activeConnectionId, connections: rawConnections } = record(value);
   if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 1
     || (activeConnectionId !== undefined && (typeof activeConnectionId !== 'string' || !CONNECTION_ID.test(activeConnectionId)))
-    || !connections || typeof connections !== 'object' || Array.isArray(connections)) fail('store_unavailable');
+    || (rawConnections !== undefined && (!rawConnections || typeof rawConnections !== 'object' || Array.isArray(rawConnections)))) fail('store_unavailable');
+  const connections = rawConnections ? (rawConnections as Record<string, unknown>) : {};
   const entries = Object.entries(connections);
   if (entries.length > MAX_CONNECTIONS_PER_OWNER) fail('store_unavailable');
   for (const [id, raw] of entries) {

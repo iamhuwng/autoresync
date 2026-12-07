@@ -65,8 +65,9 @@ const makeDatabase = (omitEmptyCollections = false) => {
       document: {
         title: 'IELTS Cambridge 21: Test 1 - Listening', type: 'IELTS', skill: 'Listening',
         duration: 40, difficulty: 'Intermediate', questionCount: 1, isPublic: true,
-        isComplete: true, displayMode: 'text', metadata: { description: '', instructions: '', tags: [] },
+        isComplete: true, displayMode: 'image', metadata: { description: '', instructions: '', tags: [] },
         audioSections: [{ number: 1, name: 'Part 1', assetId: 'asset-1', audioUrl: `${publicUrl}/${tempKey}`, startQuestion: 1, endQuestion: 1 }],
+        questionImages: [{ sectionNumber: 1, imageUrl: 'https://cdn.example.com/page-1.png', questionRange: { start: 1, end: 1 } }],
         questions: [{ number: 1, type: 'short-answer', question: 'Name?', answer: 'Alex', sectionNumber: 1, points: 1 }],
         settings: { allowPause: true, showTimer: true, shuffleQuestions: false, showResults: 'immediate', allowReview: true, passingScore: 60, allowReplay: true },
       },
@@ -143,7 +144,7 @@ describe('Listening published material discovery', () => {
         expect.objectContaining({ field: 'audioSections' }), expect.objectContaining({ field: 'questions' }),
       ]),
     });
-    const document = { ...db.save.document, questionImages: [], questions: db.save.document.questions.map((question: any) => ({
+    const document = { ...db.save.document, questions: db.save.document.questions.map((question: any) => ({
       ...question, options: [], acceptableAnswers: [], context: { contextLines: [] },
     })) };
     expect((await db.repository.saveDraftTransaction({ ...db.save, document, expectedConflictToken: 2,
@@ -344,6 +345,32 @@ describe('Listening published material discovery', () => {
     expect((await unconfigured.createRepository().publishDraftTransaction(unconfigured.publish)).kind).toBe('blocked');
     expect(unconfigured.read('tests/test-1')).toBeNull();
     expect(unconfigured.read('media_assets')).toBeNull();
+  });
+
+  it('keeps legacy R2 bytes when a LisV2 version also retains the recording', async () => {
+    const db = makeDatabase();
+    expect((await db.repository.publishDraftTransaction(db.publish)).kind).toBe('published');
+    const original = db.read('media_assets/asset-1');
+    original.references.versions['lisv2-test_revision_1'] = true;
+    const draft = db.read('listening_authoring/drafts/draft-1');
+    const assetId = 'replacement-1';
+    const replacementKey = durableKey.replace('asset-1', assetId);
+    db.state.media_assets[assetId] = {
+      ...structuredClone(original), assetId, canonicalAssetId: assetId, durableKey: replacementKey,
+      tempKey: tempKey.replace('asset-1', assetId), publicUrl: `${publicUrl}/${replacementKey}`, references: {},
+    };
+    db.objects.set(replacementKey, { bytes: audioBytes.slice(), contentType: 'audio/mpeg' });
+    draft.document.audioSections = [{
+      ...draft.document.audioSections[0], assetId,
+      audioUrl: `${publicUrl}/${replacementKey}`, streamUrl: `${publicUrl}/${replacementKey}`,
+    }];
+    draft.assetIds = { [assetId]: true };
+    await expect(db.createRepository().publishDraftTransaction({
+      ...db.publish, expectedConflictToken: draft.conflictToken, versionId: 'version-2',
+      operationId: 'publish-2', idempotencyKeyHash: 'publish-key-2', requestHash: 'publish-request-2',
+    })).resolves.toMatchObject({ kind: 'published' });
+    expect(db.objects.get(durableKey)?.bytes).toEqual(audioBytes);
+    expect(db.read('media_assets/asset-1').references.versions['lisv2-test_revision_1']).toBe(true);
   });
 
   it('repairs registry finalization on publish replay before exposing a launchable test', async () => {

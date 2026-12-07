@@ -1,0 +1,391 @@
+/* Listening V2 Studio — M2c Paper-First Completion Editors */
+/* Inherits --studio-* tokens (light + dark) from listeningV2Studio.css */
+
+.lisv2-comp-editor {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.lisv2-comp-paper {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.lisv2-comp-title-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-block-end: 8px;
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--hairline, var(--studio-border, #e2e8f0));
+}
+
+.lisv2-comp-title-label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted, var(--studio-muted, #76807b));
+}
+
+.lisv2-comp-title-editor .lisv2-inline-tpl-content {
+  min-block-size: 2rem;
+  padding: 4px 6px;
+  margin-inline-start: -6px;
+  color: var(--studio-fg, #1e2522);
+  font-size: 1rem;
+  font-weight: 400;
+  text-transform: none;
+  line-height: 1.35;
+}
+
+/* Form Completion: 2-column exam-faithful rows (Studio-scoped to avoid runtime collision) */
+.lisv2-studio-form-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.lisv2-studio-form-rows[data-locked="true"] {
+  gap: 0.5rem;
+}
+
+.lisv2-studio-form-row-slot {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Between-row hover/focus insertion seam */
+.lisv2-comp-row-seam {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-block: 4px;
+  z-index: 2;
+}
+
+.lisv2-comp-row-seam-line {
+  position: absolute;
+  inset-inline: 0;
+  block-size: 2px;
+  border-radius: 999px;
+  background: var(--studio-accent, #0f766e);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease-out;
+}
+
+.lisv2-comp-row-seam-actions {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.lisv2-comp-row-seam-btn {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 24px;
+  min-inline-size: 24px;
+  padding: 0.125rem 0.6rem;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--studio-accent, #0f766e);
+  border-radius: 999px;
+  background: var(--studio-surface, #ffffff);
+  color: var(--studio-accent-text, #0f766e);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.94);
+  transition:
+    opacity 150ms ease-out,
+    transform 150ms ease-out,
+    background-color 150ms ease-out,
+    color 150ms ease-out,
+    box-shadow 150ms ease-out;
+}
+
+.lisv2-comp-row-seam:hover .lisv2-comp-row-seam-line,
+.lisv2-comp-row-seam:focus-within .lisv2-comp-row-seam-line {
+  opacity: 1;
+}
+
+.lisv2-comp-row-seam:hover .lisv2-comp-row-seam-btn,
+.lisv2-comp-row-seam:focus-within .lisv2-comp-row-seam-btn {
+  opacity: 1;
+  pointer-events: auto;
+  transform: scale(1);
+}
+
+.lisv2-comp-row-seam-btn:hover {
+  background: var(--studio-accent, #0f766e);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.22);
+}
+
+.lisv2-comp-row-seam-btn:active {
+  transform: scale(0.97);
+}
+
+.lisv2-comp-row-seam-btn:focus-visible {
+  outline: 2px solid var(--studio-accent-text, #0f766e);
+  outline-offset: 2px;
+}
+
+@media (any-hover: hover) and (any-pointer: fine) and (min-width: 769px) {
+  .lisv2-comp-row-seam {
+    block-size: 12px;
+    padding-block: 0;
+  }
+
+  .lisv2-comp-row-seam-actions {
+    position: absolute;
+  }
+
+  .lisv2-studio-form-row:not(:hover, :focus-within) .lisv2-comp-row-actions {
+    opacity: 0;
+  }
+}
+
+@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+  .lisv2-comp-row-seam-line {
+    opacity: 0.35;
+  }
+
+  .lisv2-comp-row-seam-btn {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+    padding-inline: 0.85rem;
+    opacity: 1;
+    pointer-events: auto;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lisv2-comp-row-seam-line,
+  .lisv2-comp-row-seam-btn {
+    transition: none;
+  }
+}
+
+.lisv2-studio-form-row {
+  display: grid;
+  grid-template-columns: minmax(9.5rem, 13.5rem) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.65rem;
+  padding: 0.4rem 0.35rem;
+  border: none;
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--hairline-soft, var(--studio-border, #e2e8f0));
+  border-radius: 8px;
+  background: transparent;
+  transition: background-color 150ms ease;
+}
+
+.lisv2-studio-form-row:hover {
+  background: var(--sheet-subtle, rgba(28, 36, 33, 0.028));
+}
+
+.lisv2-studio-form-label-cell {
+  min-inline-size: 0;
+}
+
+.lisv2-studio-form-label-cell .lisv2-inline-tpl-content {
+  font-size: 1rem;
+  font-weight: 400;
+  text-transform: none;
+  color: var(--studio-fg, #1e2522);
+}
+
+.lisv2-studio-form-value-cell {
+  min-inline-size: 0;
+}
+
+/* Sentence Completion: airy hairline-separated rows */
+.lisv2-studio-sentence-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.lisv2-studio-sentence-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.6rem;
+  padding: 0.45rem 0.35rem;
+  border: none;
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--hairline-soft, var(--studio-border, #e2e8f0));
+  border-radius: 8px;
+  background: transparent;
+  transition: background-color 150ms ease;
+}
+
+.lisv2-studio-sentence-row:hover {
+  background: var(--sheet-subtle, rgba(28, 36, 33, 0.028));
+}
+
+.lisv2-studio-sentence-qbadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 2.25rem;
+  min-block-size: 2.125rem;
+  padding: 0 0.4rem;
+  border-radius: 7px;
+  background: var(--accent-wash, var(--studio-accent-soft, #ccfbf1));
+  color: var(--studio-accent-text, #0d6860);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lisv2-studio-sentence-editor-cell {
+  min-inline-size: 0;
+}
+
+/* Row / Sentence inline action cluster */
+.lisv2-comp-row-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.lisv2-comp-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 1.85rem;
+  min-block-size: 1.85rem;
+  padding: 0.15rem 0.45rem;
+  border-width: 1px;
+  border-style: solid;
+  border-color: transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-muted, var(--studio-muted, #76807b));
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lisv2-comp-icon-btn:hover:not(:disabled) {
+  background: var(--wash-hover, rgba(28, 36, 33, 0.045));
+  color: var(--studio-accent-text, #0d6860);
+}
+
+.lisv2-comp-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.lisv2-comp-icon-btn.is-danger {
+  color: var(--studio-danger, #b83227);
+  border-color: transparent;
+  background: transparent;
+}
+
+.lisv2-comp-icon-btn.is-danger:hover:not(:disabled) {
+  background: var(--studio-danger-bg, rgba(184, 50, 39, 0.09));
+  color: var(--studio-danger, #b83227);
+}
+
+.lisv2-comp-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-block-start: 0.25rem;
+}
+
+.lisv2-comp-hint {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--studio-muted, #475569);
+}
+
+.lisv2-comp-popover-slot {
+  display: flex;
+  justify-content: flex-start;
+}
+
+/* Container-query responsive stacking + >= 44px hit targets on narrow canvases */
+@container (max-width: 600px) {
+  .lisv2-studio-form-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lisv2-studio-sentence-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .lisv2-studio-sentence-row .lisv2-comp-row-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+
+  .lisv2-studio-form-row .lisv2-comp-row-actions {
+    justify-content: flex-end;
+  }
+
+  .lisv2-comp-icon-btn,
+  .lisv2-studio-form-label-cell .lisv2-inline-tpl-content,
+  .lisv2-comp-title-editor .lisv2-inline-tpl-content,
+  .lisv2-studio-btn,
+  .lisv2-blank-pill,
+  .lisv2-prim-collapse-toggle,
+  .lisv2-prim-q-link,
+  .lisv2-prim-checkbox {
+    min-block-size: 44px;
+  }
+
+  .lisv2-comp-icon-btn,
+  .lisv2-prim-q-link {
+    min-inline-size: 44px;
+  }
+}
+
+/* Touch accessibility: >= 44px hit targets on coarse pointers and mobile widths (<= 768px) */
+@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+  .lisv2-comp-icon-btn,
+  .lisv2-studio-form-label-cell .lisv2-inline-tpl-content,
+  .lisv2-comp-title-editor .lisv2-inline-tpl-content,
+  .lisv2-studio-btn,
+  .lisv2-blank-pill,
+  .lisv2-prim-collapse-toggle,
+  .lisv2-prim-q-link,
+  .lisv2-prim-checkbox {
+    min-block-size: 44px;
+  }
+
+  .lisv2-comp-icon-btn,
+  .lisv2-prim-q-link {
+    min-inline-size: 44px;
+  }
+}

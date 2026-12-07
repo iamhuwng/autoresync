@@ -68,6 +68,9 @@ export const ROUTES = {
   TEACHER_READING_V2_IMPORT: '/teacher/reading-v2/import',
   TEACHER_READING_V2_DRAFT: '/teacher/reading-v2/drafts/:draftId',
   TEACHER_READING_V2_REVISE: '/teacher/reading-v2/materials/:materialId/revise',
+  TEACHER_LISTENING_V2_CREATE: '/teacher/listening-v2/create',
+  TEACHER_LISTENING_V2_DRAFT: '/teacher/listening-v2/drafts/:testId',
+  TEACHER_LISTENING_V2_REVISE: '/teacher/listening-v2/materials/:testId/revise',
   TEACHER_MATERIAL_BOOK: '/teacher/materials/books/:bookId',
 
   // Teacher Routes - THCS-THPT Test Editor (PRD-0027)

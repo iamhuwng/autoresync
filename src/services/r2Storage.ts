@@ -134,8 +134,11 @@ class R2StorageService {
         file: File,
         folder = 'uploads',
         onProgress?: UploadProgress,
+        signal?: AbortSignal,
     ): Promise<UploadResult> {
-        return this.client.upload(file, tempOperationForFolder(folder), onProgress);
+        return signal
+            ? this.client.upload(file, tempOperationForFolder(folder), onProgress, signal)
+            : this.client.upload(file, tempOperationForFolder(folder), onProgress);
     }
 
     async moveToPermanent(tempKey: string): Promise<MoveResult> {
@@ -153,8 +156,10 @@ class R2StorageService {
         return Promise.all(tempKeys.map((key) => this.moveToPermanent(key)));
     }
 
-    promoteDraftImage(tempKey: string): Promise<MoveResult> {
-        return this.client.promoteDraftImage(tempKey);
+    promoteDraftImage(tempKey: string, signal?: AbortSignal): Promise<MoveResult> {
+        return signal
+            ? this.client.promoteDraftImage(tempKey, signal)
+            : this.client.promoteDraftImage(tempKey);
     }
 
     getKeyFromUrl(url: string): string | null {

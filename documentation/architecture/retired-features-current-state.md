@@ -1,12 +1,12 @@
 # Retired Features Current State
 
 Status: Active
-Last Updated: 2026-07-05
+Last Updated: 2026-12-07
 Owner: Frontend Platform
 
 ## Purpose
 
-This document is the current-state authority for retired Google Drive support, Reading V1, and Quiz. It links the purge boundary ADR and the implementation plan so active product docs can point to one compact source of truth instead of repeating historical feature behavior.
+This document is the current-state authority for retired Google Drive support, Reading V1, Quiz, and Legacy Listening Text Mode. It links the purge boundary ADR and the implementation plans so active product docs can point to one compact source of truth instead of repeating historical feature behavior.
 
 Sources:
 
@@ -22,6 +22,7 @@ Sources:
 | Google Drive upload/playback/import support | Retired. Not approved for upload, import, streaming, playback, validation, fallback, OAuth, environment, or compatibility behavior. | Cloudflare R2 through the approved upload/storage authority. |
 | Reading V1 | Retired. Not approved for new creation, launch, practice, live runtime, review, inference, or migration-by-fallback. | Reading V2 with explicit Reading V2 markers/projections/snapshots, or supported non-Reading test families. |
 | Quiz | Retired. Not approved for creation, assignment, gameplay, live session mode, active session compatibility fields, or `/quizzes` client access. | Test/Listening/Writing/THCS/Reading V2 flows, with dedicated Quiz URLs rendering a retirement notice. |
+| Legacy Listening Text Mode | Retired (removed in PR #363, 2026-12-07). Old text-mode Listening authoring, `parseListeningQuestionText` / `listening.parser.ts`, and legacy text-mode Listening runtime are retired and must not be recreated. | [IELTS Listening V2](listening-v2-architecture.md) for all interactive/text IELTS Listening authoring, delivery, grading, and saved-result review. Legacy Listening Image Mode remains supported separately. |
 
 ## Product Rules
 
@@ -46,7 +47,8 @@ Sources:
 The retirement does not weaken or remove:
 
 - Reading V2 masters, passages, snapshots, projections, trusted submit, audit events, feedback, and review adapters.
-- R2-backed Listening authoring/runtime/storage and temp cleanup.
+- IELTS Listening V2 Studio, Master/Part library, AI import, Inspera student runtime, Worker custom-claim endpoints, grader, and `ListeningV2ReviewContentAdapter` ([listening-v2-architecture.md](listening-v2-architecture.md)).
+- R2-backed Legacy Listening Image Mode authoring/runtime/storage and temp cleanup.
 - Writing authoring/runtime/grading/results.
 - THCS/THPT tests and result flows.
 - Test-only live sessions and student-safe projections.

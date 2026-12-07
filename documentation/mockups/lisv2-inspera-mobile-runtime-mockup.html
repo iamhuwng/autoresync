@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LisV2 — Mobile Phone Runtime Mockup (390px Scaffold Parity)</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Centered 390px Phone Frame inside desktop thread (fluid on actual phone) */
+  .phone-stage {
+    display: flex;
+    justify-content: center;
+    padding: 2px 0;
+  }
+  .mobile-shell {
+    --bg: #ffffff;
+    --bg-subtle: #f8fafc;
+    --bg-banner: #f1f2ec;
+    --fg: #111827;
+    --fg-sec: #4b5563;
+    --fg-muted: #6b7280;
+    --border: #d1d5db;
+    --border-strong: #6b7280;
+    --focus: #2563eb;
+    --focus-bg: #eff6ff;
+    --red: #dc2626;
+    --ok: #16a34a;
+
+    width: 100%;
+    max-width: 390px;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    overflow: hidden;
+    position: relative;
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  .mobile-shell[data-contrast="dark"] {
+    --bg: #0b0b0c;
+    --bg-subtle: #161618;
+    --bg-banner: #1e1e22;
+    --fg: #f9fafb;
+    --fg-sec: #d4d4d8;
+    --fg-muted: #a1a1aa;
+    --border: #3f3f46;
+    --border-strong: #a1a1aa;
+    --focus: #60a5fa;
+    --focus-bg: #172554;
+  }
+
+  /* 1. Compact Mobile Exam Header (56px floor, 44px touch targets per DESIGN.md) */
+  .m-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 52px;
+    padding: 0 10px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+  }
+  .m-logo { font-weight: 900; font-size: 17px; color: var(--red); }
+  .m-timer { font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .m-btn {
+    min-width: 44px;
+    height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--fg);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .m-btn-dark { background: #111827; border-color: #111827; color: #fff; }
+
+  /* 2. Mobile Audio Row (Matches MobileListeningExamScaffold audioRowContent) */
+  .m-audio-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--bg-banner);
+    border-bottom: 1px solid var(--border);
+    font-size: 12.5px;
+  }
+  .m-play {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: none;
+    background: #111827;
+    color: #fff;
+    font-size: 13px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .m-scrub { flex: 1; accent-color: var(--focus); }
+
+  /* 3. Sticky Part 1-4 Tabs (Shows Playing Part ♪ vs Viewed Part) */
+  .m-part-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+  }
+  .m-part-tab {
+    height: 44px;
+    border: none;
+    border-bottom: 3px solid transparent;
+    background: transparent;
+    color: var(--fg-sec);
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.15;
+  }
+  .m-part-tab.active {
+    color: var(--focus);
+    border-bottom-color: var(--focus);
+    background: var(--focus-bg);
+  }
+  .m-part-sub { font-size: 10.5px; font-weight: 600; color: var(--fg-muted); }
+
+  /* 4. Direct Scrollable Interactive Canvas (NO PDF/Image FAB Sheet needed in LisV2!) */
+  .m-canvas {
+    padding: 12px 12px 20px;
+    min-height: 460px;
+  }
+  .m-part-view { display: none; }
+  .m-part-view.active { display: block; }
+  .m-group-head { font-size: 15.5px; font-weight: 800; margin: 0 0 4px; }
+  .m-instr { font-size: 13px; color: var(--fg-sec); margin: 0 0 10px; }
+
+  /* Mobile Form Rows (Stacked cleanly) */
+  .m-form-card {
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+  }
+  .m-form-item {
+    padding: 7px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .m-form-item:last-child { border-bottom: none; }
+  .m-lbl { font-size: 12px; font-weight: 700; color: var(--fg-muted); margin-bottom: 4px; }
+  .m-blank {
+    width: 100%;
+    max-width: 170px;
+    height: 36px;
+    padding: 4px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    font-size: 15px;
+    font-weight: 600;
+    background: var(--bg);
+    color: var(--fg);
+  }
+  .m-blank:focus { border: 2px solid var(--focus); background: var(--focus-bg); outline: none; }
+
+  /* Mobile Table (Independent Horizontal Scroll — Zero Page Overflow!) */
+  .m-table-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    margin-bottom: 10px;
+  }
+  .m-table {
+    width: 100%;
+    min-width: 440px;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .m-table th, .m-table td {
+    border: 1px solid var(--border);
+    padding: 8px;
+    text-align: left;
+  }
+  .m-table th { background: var(--bg-subtle); font-weight: 700; }
+  .m-scroll-hint { font-size: 11px; color: var(--fg-muted); margin: 0 0 6px; }
+
+  /* 44px Touch Choice Rows */
+  .m-choice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin-bottom: 6px;
+    cursor: pointer;
+    font-size: 13.5px;
+  }
+  .m-choice.selected { border-color: var(--focus); background: var(--focus-bg); font-weight: 600; }
+
+  /* Touch-First Tap-to-Assign Slot (Replaces fragile touch drag-and-drop!) */
+  .m-tap-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 48px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin-bottom: 7px;
+  }
+  .m-slot-btn {
+    min-width: 96px;
+    height: 36px;
+    padding: 0 10px;
+    border: 1.5px dashed var(--border-strong);
+    border-radius: 5px;
+    background: var(--bg-subtle);
+    color: var(--fg);
+    font-weight: 700;
+    font-size: 13px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .m-slot-btn.filled {
+    border-style: solid;
+    border-color: var(--focus);
+    background: var(--focus-bg);
+    color: var(--focus);
+  }
+
+  /* Mobile Bottom Sheets (Tap-to-Assign Picker & Submit Sheet) */
+  .m-sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    display: none;
+    align-items: flex-end;
+    z-index: 60;
+  }
+  .m-sheet-backdrop.open { display: flex; }
+  .m-sheet {
+    width: 100%;
+    background: var(--bg);
+    color: var(--fg);
+    border-top-left-radius: 14px;
+    border-top-right-radius: 14px;
+    padding: 14px 14px 16px;
+    box-shadow: 0 -8px 24px rgba(0,0,0,0.2);
+  }
+  .m-sheet-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+    font-weight: 800;
+    font-size: 14.5px;
+  }
+  .m-pick-opt {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    margin-bottom: 6px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--fg);
+    font-size: 13.5px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .m-pick-opt:hover { background: var(--focus-bg); border-color: var(--focus); }
+</style>
+</head>
+<body>
+<div class="phone-stage">
+  <div class="mobile-shell" id="mShell" data-contrast="light">
+    <!-- 1. MOBILE HEADER -->
+    <header class="m-header">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span class="m-logo">IELTS</span>
+        <span class="m-timer">29 min left</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button type="button" class="m-btn" id="mContrastBtn" aria-label="Toggle contrast">◐</button>
+        <button type="button" class="m-btn m-btn-dark" id="mOpenSubmitBtn">Submit</button>
+      </div>
+    </header>
+
+    <!-- 2. MOBILE AUDIO ROW (Reuses AudioPlayer mobileLayout) -->
+    <div class="m-audio-row">
+      <button type="button" class="m-play" id="mPlayBtn" aria-label="Play or pause">⏸</button>
+      <input type="range" class="m-scrub" min="0" max="374" value="102" aria-label="Audio progress" />
+      <span style="font-variant-numeric:tabular-nums;font-weight:700;">1:42</span>
+      <span style="font-size:11px;font-weight:700;padding:2px 5px;border:1px solid var(--border);border-radius:4px;">1.0x</span>
+    </div>
+
+    <!-- 3. STICKY PART TABS (Part 1 playing ♪ vs Viewed Part) -->
+    <nav class="m-part-tabs" aria-label="Listening parts">
+      <button type="button" class="m-part-tab active" data-mpart="1"><span>♪ Part 1</span><span class="m-part-sub" id="mSub1">0/10</span></button>
+      <button type="button" class="m-part-tab" data-mpart="2"><span>Part 2</span><span class="m-part-sub" id="mSub2">0/10</span></button>
+      <button type="button" class="m-part-tab" data-mpart="3"><span>Part 3</span><span class="m-part-sub" id="mSub3">0/10</span></button>
+      <button type="button" class="m-part-tab" data-mpart="4"><span>Part 4</span><span class="m-part-sub" id="mSub4">0/10</span></button>
+    </nav>
+
+    <!-- 4. INTERACTIVE MOBILE CANVAS -->
+    <main class="m-canvas">
+      <!-- Part 1: Stacked Form + Horizontally Scrollable Table -->
+      <section class="m-part-view active" data-mview="1">
+        <h2 class="m-group-head">Questions 1–5 · Form Completion</h2>
+        <p class="m-instr">Write <strong>ONE WORD AND/OR A NUMBER</strong>.</p>
+        <div class="m-form-card">
+          <div class="m-form-item">
+            <div class="m-lbl">Street Address</div>
+            <div>42 <input class="m-blank" data-mq="1" placeholder="1" style="width:120px;" /> Avenue</div>
+          </div>
+          <div class="m-form-item">
+            <div class="m-lbl">Postcode</div>
+            <div><input class="m-blank" data-mq="2" placeholder="2" /></div>
+          </div>
+          <div class="m-form-item">
+            <div class="m-lbl">Monthly Fee</div>
+            <div>£ <input class="m-blank" data-mq="4" placeholder="4" style="width:100px;" /> / month</div>
+          </div>
+        </div>
+
+        <h2 class="m-group-head">Questions 6–8 · Table Completion</h2>
+        <p class="m-scroll-hint">↔ Swipe table horizontally (zero page overflow)</p>
+        <div class="m-table-scroll">
+          <table class="m-table">
+            <thead><tr><th>Class</th><th>Time</th><th>Instructor</th><th>Equipment</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Cycling</strong></td><td>Tue 6:30</td><td><input class="m-blank" data-mq="6" placeholder="6" style="width:92px;height:30px;" /></td><td>Towel</td></tr>
+              <tr><td><strong>Pilates</strong></td><td>Thu 7:00</td><td>H. Brooks</td><td>Personal <input class="m-blank" data-mq="7" placeholder="7" style="width:82px;height:30px;" /></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Part 2: Multi-Select (44px touch targets) + Stacked Map + Tap Picker -->
+      <section class="m-part-view" data-mview="2">
+        <h2 class="m-group-head">Questions 11–12 · Choose TWO</h2>
+        <p class="m-instr">Which TWO facilities are closed?</p>
+        <label class="m-choice"><input type="checkbox" value="A" data-mms="1" /><strong>A.</strong> Botanical glasshouse</label>
+        <label class="m-choice"><input type="checkbox" value="B" data-mms="1" /><strong>B.</strong> Boating lake jetty</label>
+        <label class="m-choice"><input type="checkbox" value="C" data-mms="1" /><strong>C.</strong> Adventure playground</label>
+        <label class="m-choice"><input type="checkbox" value="D" data-mms="1" /><strong>D.</strong> Riverside cafe terrace</label>
+
+        <h2 class="m-group-head" style="margin-top:14px;">Questions 15–17 · Map Labelling</h2>
+        <div style="border:1px solid var(--border-strong);border-radius:6px;overflow:hidden;margin-bottom:8px;">
+          <svg viewBox="0 0 360 150" style="width:100%;height:auto;display:block;background:#f8fafc;">
+            <path d="M 0 32 Q 150 18, 360 30 L 360 52 Q 160 40, 0 54 Z" fill="#dbeafe" />
+            <path d="M 180 144 L 180 54 M 34 100 L 326 100" stroke="#cbd5e1" stroke-width="7" fill="none" />
+            <g transform="translate(65,74)"><rect x="-13" y="-11" width="26" height="22" rx="3" fill="#fff" stroke="#334155"/><text y="4" text-anchor="middle" font-size="11" font-weight="800">A</text></g>
+            <g transform="translate(260,74)"><rect x="-13" y="-11" width="26" height="22" rx="3" fill="#fff" stroke="#334155"/><text y="4" text-anchor="middle" font-size="11" font-weight="800">C</text></g>
+            <g transform="translate(65,124)"><rect x="-13" y="-11" width="26" height="22" rx="3" fill="#fff" stroke="#334155"/><text y="4" text-anchor="middle" font-size="11" font-weight="800">E</text></g>
+          </svg>
+        </div>
+        <div class="m-tap-row"><span><strong>15.</strong> Visitor Centre</span><button type="button" class="m-slot-btn" data-tap-q="15" data-tap-kind="map">Pick A–H ▾</button></div>
+        <div class="m-tap-row"><span><strong>16.</strong> Picnic Meadow</span><button type="button" class="m-slot-btn" data-tap-q="16" data-tap-kind="map">Pick A–H ▾</button></div>
+      </section>
+
+      <!-- Part 3: Touch-First Tap-to-Assign Matching -->
+      <section class="m-part-view" data-mview="3">
+        <h2 class="m-group-head">Questions 21–24 · Matching</h2>
+        <p class="m-instr">Tap any slot to pick from the comment bank (no awkward finger-drag across scroll).</p>
+        <div class="m-tap-row"><span><strong>21.</strong> Census Archive</span><button type="button" class="m-slot-btn" data-tap-q="21" data-tap-kind="match">Tap to pick</button></div>
+        <div class="m-tap-row"><span><strong>22.</strong> Newspaper Clippings</span><button type="button" class="m-slot-btn" data-tap-q="22" data-tap-kind="match">Tap to pick</button></div>
+        <div class="m-tap-row"><span><strong>23.</strong> Oral Recordings</span><button type="button" class="m-slot-btn" data-tap-q="23" data-tap-kind="match">Tap to pick</button></div>
+        <div class="m-tap-row"><span><strong>24.</strong> Planning Maps</span><button type="button" class="m-slot-btn" data-tap-q="24" data-tap-kind="match">Tap to pick</button></div>
+      </section>
+
+      <!-- Part 4: Note Completion -->
+      <section class="m-part-view" data-mview="4">
+        <h2 class="m-group-head">Questions 31–36 · Note Completion</h2>
+        <p class="m-instr">Write <strong>ONE WORD ONLY</strong>.</p>
+        <div class="m-form-card">
+          <div style="font-weight:800;margin-bottom:6px;">The Urban Heat Island Effect</div>
+          <div style="margin-bottom:8px;">• Asphalt absorbs solar <input class="m-blank" data-mq="31" placeholder="31" style="width:120px;height:32px;" /> by day.</div>
+          <div>• High-rises block <input class="m-blank" data-mq="32" placeholder="32" style="width:120px;height:32px;" /> corridors.</div>
+        </div>
+      </section>
+    </main>
+
+    <!-- TOUCH TAP-TO-ASSIGN BOTTOM SHEET -->
+    <div class="m-sheet-backdrop" id="mPickSheet" role="dialog" aria-modal="true" aria-label="Choose option">
+      <div class="m-sheet">
+        <div class="m-sheet-head">
+          <span id="mPickTitle">Choose option for Q21</span>
+          <button type="button" class="m-btn" id="mClosePickBtn">Close</button>
+        </div>
+        <div id="mPickOptions"></div>
+      </div>
+    </div>
+
+    <!-- MOBILE SUBMIT SHEET (Matches MobileListeningSubmitSheet) -->
+    <div class="m-sheet-backdrop" id="mSubmitSheet" role="dialog" aria-modal="true" aria-label="Submit listening test">
+      <div class="m-sheet">
+        <div class="m-sheet-head">
+          <span>Review &amp; Submit</span>
+          <button type="button" class="m-btn" id="mCloseSubmitBtn">Close</button>
+        </div>
+        <div id="mSubmitSummary" style="font-size:13.5px;margin-bottom:12px;"></div>
+        <button type="button" class="m-btn m-btn-dark" style="width:100%;height:44px;" id="mConfirmSubmitBtn">Submit Listening Test</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  const mAnswers = {};
+  let activeTapBtn = null;
+
+  function updatePartCounts() {
+    const ranges = [[1,1,10],[2,11,20],[3,21,30],[4,31,40]];
+    ranges.forEach(([p, s, e]) => {
+      let c = 0;
+      for (let q = s; q <= e; q++) if (mAnswers[q]) c++;
+      document.getElementById('mSub' + p).textContent = `${c}/10`;
+    });
+  }
+
+  document.querySelectorAll('.m-part-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      const p = tab.dataset.mpart;
+      document.querySelectorAll('.m-part-tab').forEach(t => t.classList.toggle('active', t === tab));
+      document.querySelectorAll('.m-part-view').forEach(v => v.classList.toggle('active', v.dataset.mview === p));
+    });
+  });
+
+  document.querySelectorAll('[data-mq]').forEach(inp => {
+    inp.addEventListener('input', () => {
+      const q = Number(inp.dataset.mq);
+      if (inp.value.trim()) mAnswers[q] = inp.value.trim();
+      else delete mAnswers[q];
+      updatePartCounts();
+    });
+  });
+
+  document.querySelectorAll('[data-mms]').forEach(cb => {
+    cb.addEventListener('change', () => {
+      const boxes = Array.from(document.querySelectorAll('[data-mms]'));
+      const checked = boxes.filter(b => b.checked);
+      boxes.forEach(b => {
+        b.disabled = !b.checked && checked.length >= 2;
+        b.closest('.m-choice').classList.toggle('selected', b.checked);
+      });
+      if (checked[0]) mAnswers[11] = checked[0].value; else delete mAnswers[11];
+      if (checked[1]) mAnswers[12] = checked[1].value; else delete mAnswers[12];
+      updatePartCounts();
+    });
+  });
+
+  const matchOpts = [
+    ['A', 'Difficult to verify accuracy'],
+    ['B', 'Surprisingly detailed figures'],
+    ['C', 'Missing several key years'],
+    ['D', 'Requires special permission'],
+    ['E', 'Easy to compare across decades']
+  ];
+  const mapOpts = ['A','B','C','D','E','F','G','H'].map(L => [L, `Map Location ${L}`]);
+
+  const pickSheet = document.getElementById('mPickSheet');
+  document.querySelectorAll('[data-tap-q]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeTapBtn = btn;
+      const q = Number(btn.dataset.tapQ);
+      const list = btn.dataset.tapKind === 'map' ? mapOpts : matchOpts;
+      document.getElementById('mPickTitle').textContent = `Choose answer for Question ${q}`;
+      const wrap = document.getElementById('mPickOptions');
+      wrap.innerHTML = list.map(([val, txt]) =>
+        `<button type="button" class="m-pick-opt" data-pick-val="${val}"><strong>${val}</strong><span>${txt}</span></button>`
+      ).join('');
+      wrap.querySelectorAll('[data-pick-val]').forEach(opt => {
+        opt.addEventListener('click', () => {
+          const val = opt.dataset.pickVal;
+          mAnswers[q] = val;
+          activeTapBtn.textContent = `${val} ✓`;
+          activeTapBtn.classList.add('filled');
+          pickSheet.classList.remove('open');
+          updatePartCounts();
+        });
+      });
+      pickSheet.classList.add('open');
+    });
+  });
+  document.getElementById('mClosePickBtn').addEventListener('click', () => pickSheet.classList.remove('open'));
+
+  const submitSheet = document.getElementById('mSubmitSheet');
+  document.getElementById('mOpenSubmitBtn').addEventListener('click', () => {
+    const count = Object.keys(mAnswers).length;
+    document.getElementById('mSubmitSummary').innerHTML =
+      `You have answered <strong>${count} of 40</strong> questions. Unanswered questions can still be completed before submitting.`;
+    submitSheet.classList.add('open');
+  });
+  document.getElementById('mCloseSubmitBtn').addEventListener('click', () => submitSheet.classList.remove('open'));
+  document.getElementById('mConfirmSubmitBtn').addEventListener('click', () => {
+    submitSheet.classList.remove('open');
+    document.getElementById('mOpenSubmitBtn').textContent = '✓ Done';
+  });
+
+  document.getElementById('mContrastBtn').addEventListener('click', () => {
+    const s = document.getElementById('mShell');
+    s.dataset.contrast = s.dataset.contrast === 'dark' ? 'light' : 'dark';
+  });
+  let mPlay = true;
+  document.getElementById('mPlayBtn').addEventListener('click', e => {
+    mPlay = !mPlay;
+    e.target.textContent = mPlay ? '⏸' : '▶';
+  });
+})();
+</script>
+</body>
+</html>

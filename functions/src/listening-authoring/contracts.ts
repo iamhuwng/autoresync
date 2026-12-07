@@ -32,7 +32,7 @@ export interface ListeningAuthoringAuthContext {
 
 export type ListeningAuthoringDocumentType = 'IELTS' | 'TOEFL' | 'Custom';
 export type ListeningAuthoringDifficulty = 'Beginner' | 'Intermediate' | 'Advanced';
-export type ListeningAuthoringDisplayMode = 'text' | 'image';
+export type ListeningAuthoringDisplayMode = 'image';
 export type ListeningAuthoringShowResultsMode = 'immediate' | 'after-submission' | 'never';
 export type ListeningAuthoringQuestionAnswer =
   | string

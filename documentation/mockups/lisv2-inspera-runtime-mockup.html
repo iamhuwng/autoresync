@@ -1,0 +1,2165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LisV2 — Official Inspera IELTS Listening Runtime Mockup</title>
+<style>
+  /* Theme-safe outer reset (compatible with T3 html_render and standalone browser) */
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Inspera Contrast Theme Variables */
+  .inspera-shell {
+    --bg-canvas: #ffffff;
+    --bg-banner: #f1f2ec;
+    --bg-subtle: #f8fafc;
+    --bg-table-head: #f1f5f9;
+    --bg-input: #ffffff;
+    --bg-chip: #ffffff;
+    --bg-chip-used: #f1f5f9;
+    --bg-hover: #f8fafc;
+    --bg-selected: #eff6ff;
+    --bg-nav-arrow: #111827;
+    --fg-nav-arrow: #ffffff;
+    --fg-primary: #111827;
+    --fg-secondary: #4b5563;
+    --fg-muted: #6b7280;
+    --fg-placeholder: #374151;
+    --border-hair: #d1d5db;
+    --border-strong: #6b7280;
+    --border-focus: #2563eb;
+    --accent-red: #dc2626;
+    --accent-answered: #16a34a;
+    --hl-bg: #fef08a;
+    --hl-fg: #111827;
+    --font-base: 15px;
+    --font-small: 13px;
+    --font-heading: 17px;
+
+    background: var(--bg-canvas);
+    color: var(--fg-primary);
+    border: 1px solid var(--border-hair);
+    border-radius: 6px;
+    overflow: hidden;
+    font-size: var(--font-base);
+    line-height: 1.65;
+    position: relative;
+  }
+
+  .inspera-shell[data-contrast="white-on-black"] {
+    --bg-canvas: #0b0b0c;
+    --bg-banner: #18181b;
+    --bg-subtle: #141416;
+    --bg-table-head: #222226;
+    --bg-input: #111113;
+    --bg-chip: #1c1c20;
+    --bg-chip-used: #141416;
+    --bg-hover: #1f1f24;
+    --bg-selected: #172554;
+    --bg-nav-arrow: #f4f4f5;
+    --fg-nav-arrow: #09090b;
+    --fg-primary: #f9fafb;
+    --fg-secondary: #d4d4d8;
+    --fg-muted: #a1a1aa;
+    --fg-placeholder: #d4d4d8;
+    --border-hair: #3f3f46;
+    --border-strong: #a1a1aa;
+    --border-focus: #60a5fa;
+    --accent-red: #f87171;
+    --accent-answered: #4ade80;
+    --hl-bg: #854d0e;
+    --hl-fg: #ffffff;
+  }
+
+  .inspera-shell[data-contrast="yellow-on-black"] {
+    --bg-canvas: #000000;
+    --bg-banner: #171500;
+    --bg-subtle: #111000;
+    --bg-table-head: #221f00;
+    --bg-input: #0a0a00;
+    --bg-chip: #1a1800;
+    --bg-chip-used: #0f0e00;
+    --bg-hover: #242000;
+    --bg-selected: #363000;
+    --bg-nav-arrow: #fde047;
+    --fg-nav-arrow: #000000;
+    --fg-primary: #fde047;
+    --fg-secondary: #facc15;
+    --fg-muted: #eab308;
+    --fg-placeholder: #facc15;
+    --border-hair: #a16207;
+    --border-strong: #facc15;
+    --border-focus: #fef08a;
+    --accent-red: #fde047;
+    --accent-answered: #fef08a;
+    --hl-bg: #ca8a04;
+    --hl-fg: #000000;
+  }
+
+  .inspera-shell[data-text-size="large"] {
+    --font-base: 17.5px;
+    --font-small: 15px;
+    --font-heading: 20px;
+  }
+  .inspera-shell[data-text-size="xlarge"] {
+    --font-base: 20px;
+    --font-small: 16.5px;
+    --font-heading: 22.5px;
+  }
+
+  /* Mode Simulator Strip (Demonstrates Solo-Practice vs Homework Image-Mode Parity — No Live Session) */
+  .mode-sim-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px 14px;
+    background: var(--bg-subtle);
+    border-bottom: 1px solid var(--border-hair);
+    font-size: 12px;
+    color: var(--fg-secondary);
+  }
+  .mode-pills { display: inline-flex; gap: 4px; }
+  .mode-pill {
+    border: 1px solid var(--border-hair);
+    background: var(--bg-canvas);
+    color: var(--fg-primary);
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .mode-pill.active {
+    background: var(--border-focus);
+    border-color: var(--border-focus);
+    color: #fff;
+  }
+  .integrity-chip {
+    display: none;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fcd34d;
+  }
+  .inspera-shell[data-mode="homework"] .integrity-chip { display: inline-flex; align-items: center; gap: 4px; }
+  .course-chip {
+    display: none;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #eff6ff;
+    color: #1d4ed8;
+    border: 1px solid #93c5fd;
+  }
+  .inspera-shell[data-mode="course"] .course-chip { display: inline-flex; align-items: center; gap: 4px; }
+  .policy-checks {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+  }
+  .policy-checks label {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .review-window-banner {
+    display: none;
+    padding: 7px 14px;
+    background: #fef2f2;
+    border-bottom: 1px solid #fecaca;
+    color: #b91c1c;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-align: center;
+  }
+  .review-window-banner.open { display: block; }
+  .timer-readout.urgent { color: var(--accent-red); }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0,0,0,0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* Compact AudioPlayer Bar in Header (Matches ListeningHeader + AudioPlayer solo/homework parity) */
+  .audio-strip-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 3px 8px;
+    background: var(--bg-banner);
+    border: 1px solid var(--border-hair);
+    border-radius: 4px;
+    font-size: 12px;
+  }
+  .audio-play-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: none;
+    background: var(--fg-primary);
+    color: var(--bg-canvas);
+    font-size: 10px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .audio-play-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .audio-scrub {
+    width: 72px;
+    accent-color: var(--border-focus);
+    cursor: pointer;
+  }
+  .audio-scrub:disabled { opacity: 0.45; cursor: not-allowed; }
+  .speed-select {
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 1px 4px;
+    border: 1px solid var(--border-hair);
+    border-radius: 3px;
+    background: var(--bg-canvas);
+    color: var(--fg-primary);
+  }
+  .speed-select:disabled { opacity: 0.5; cursor: not-allowed; }
+  .lock-badge {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-weight: 600;
+  }
+  .lock-badge.ok { background: #dcfce7; color: #166534; }
+  .lock-badge.locked { background: #fef3c7; color: #92400e; }
+
+  /* Sticky Inspera Header */
+  .inspera-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 14px;
+    background: var(--bg-canvas);
+    border-bottom: 1px solid var(--border-hair);
+  }
+  .header-left, .header-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .ielts-logo {
+    font-weight: 900;
+    font-size: 19px;
+    letter-spacing: -0.03em;
+    color: var(--accent-red);
+    user-select: none;
+  }
+  .v-sep {
+    width: 1px;
+    height: 18px;
+    background: var(--border-hair);
+  }
+  .candidate-id {
+    font-size: 13px;
+    color: var(--fg-secondary);
+    font-weight: 500;
+  }
+  .audio-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--fg-primary);
+    background: var(--bg-banner);
+    border: 1px solid var(--border-hair);
+    padding: 3px 9px;
+    border-radius: 4px;
+  }
+  .audio-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent-answered);
+    display: inline-block;
+  }
+  .timer-readout {
+    font-size: 14px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-primary);
+  }
+  .vol-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--fg-secondary);
+  }
+  .vol-control input[type="range"] {
+    width: 68px;
+    accent-color: var(--border-focus);
+    cursor: pointer;
+  }
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 32px;
+    padding: 0 9px;
+    border: 1px solid var(--border-hair);
+    border-radius: 4px;
+    background: var(--bg-canvas);
+    color: var(--fg-primary);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .icon-btn:hover { background: var(--bg-hover); }
+  .badge-count {
+    background: var(--border-focus);
+    color: #fff;
+    font-size: 11px;
+    border-radius: 999px;
+    padding: 0 5px;
+    line-height: 16px;
+  }
+
+  /* Options Dropdown */
+  .options-panel {
+    position: absolute;
+    top: 48px;
+    right: 12px;
+    width: 260px;
+    background: var(--bg-canvas);
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.16);
+    padding: 12px;
+    z-index: 60;
+    display: none;
+  }
+  .options-panel.open { display: block; }
+  .options-group { margin-bottom: 12px; }
+  .options-group:last-child { margin-bottom: 0; }
+  .options-title {
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-weight: 700;
+    color: var(--fg-muted);
+    margin-bottom: 6px;
+  }
+  .option-choice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 6px 8px;
+    margin-bottom: 4px;
+    border: 1px solid var(--border-hair);
+    border-radius: 4px;
+    background: var(--bg-canvas);
+    color: var(--fg-primary);
+    font-size: 13px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .option-choice.active {
+    border-color: var(--border-focus);
+    background: var(--bg-selected);
+    font-weight: 700;
+  }
+
+  /* Part Banner */
+  .part-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 16px;
+    margin: 12px 16px 0;
+    background: var(--bg-banner);
+    border: 1px solid var(--border-hair);
+    border-radius: 4px;
+  }
+  .part-banner-title {
+    font-weight: 700;
+    font-size: var(--font-base);
+    margin-right: 10px;
+  }
+  .part-banner-sub {
+    color: var(--fg-secondary);
+    font-size: var(--font-small);
+  }
+  .tip-hint {
+    font-size: 11.5px;
+    color: var(--fg-muted);
+  }
+
+  /* Main Body + Optional Notes Drawer */
+  .exam-body-wrap {
+    display: flex;
+    min-height: 460px;
+    position: relative;
+  }
+  .exam-canvas {
+    flex: 1;
+    min-width: 0;
+    padding: 16px 18px 28px;
+  }
+  .notes-drawer {
+    width: 240px;
+    flex-shrink: 0;
+    border-left: 1px solid var(--border-hair);
+    background: var(--bg-subtle);
+    padding: 12px;
+    display: none;
+  }
+  .notes-drawer.open { display: block; }
+  .notes-drawer h4 {
+    margin: 0 0 8px;
+    font-size: 13.5px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .note-card {
+    background: var(--bg-canvas);
+    border: 1px solid var(--border-hair);
+    border-radius: 4px;
+    padding: 8px;
+    margin-bottom: 8px;
+    font-size: 12.5px;
+  }
+  .note-quote {
+    background: var(--hl-bg);
+    color: var(--hl-fg);
+    padding: 2px 5px;
+    border-radius: 3px;
+    font-weight: 600;
+    margin-bottom: 5px;
+    display: inline-block;
+  }
+  .note-card textarea {
+    width: 100%;
+    min-height: 46px;
+    border: 1px solid var(--border-hair);
+    border-radius: 3px;
+    padding: 4px 6px;
+    font-family: inherit;
+    font-size: 12.5px;
+    background: var(--bg-input);
+    color: var(--fg-primary);
+    resize: vertical;
+  }
+
+  /* Task Group Frame */
+  .task-group {
+    margin-bottom: 26px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--border-hair);
+  }
+  .task-group:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 4px; }
+  .group-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .group-range {
+    font-size: var(--font-heading);
+    font-weight: 700;
+    margin: 0;
+  }
+  .task-tag {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--fg-muted);
+    border: 1px solid var(--border-hair);
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--bg-subtle);
+  }
+  .instruction-copy {
+    font-size: var(--font-small);
+    color: var(--fg-secondary);
+    margin: 0 0 12px;
+  }
+  .instruction-copy strong { color: var(--fg-primary); }
+
+  /* Variant Switcher (Mockup-only helper to inspect official Inspera variants) */
+  .variant-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 12px;
+    padding: 6px 8px;
+    background: var(--bg-subtle);
+    border: 1px dashed var(--border-hair);
+    border-radius: 4px;
+    font-size: 12px;
+    color: var(--fg-muted);
+  }
+  .variant-btn {
+    border: 1px solid var(--border-hair);
+    background: var(--bg-canvas);
+    color: var(--fg-primary);
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    cursor: pointer;
+    font-weight: 500;
+  }
+  .variant-btn.active {
+    background: var(--bg-selected);
+    border-color: var(--border-focus);
+    color: var(--border-focus);
+    font-weight: 700;
+  }
+
+  /* Inspera Inline Blank Input */
+  .inspera-blank {
+    display: inline-block;
+    width: 128px;
+    min-width: 96px;
+    max-width: 190px;
+    height: 30px;
+    padding: 2px 8px;
+    margin: 0 3px;
+    border: 1px solid var(--border-strong);
+    border-radius: 3px;
+    background: var(--bg-input);
+    color: var(--fg-primary);
+    font-size: var(--font-base);
+    font-family: inherit;
+    font-weight: 600;
+    text-align: center;
+    vertical-align: baseline;
+    outline: none;
+  }
+  .inspera-blank::placeholder {
+    color: var(--fg-placeholder);
+    font-weight: 700;
+    opacity: 0.9;
+  }
+  .inspera-blank:focus, .inspera-blank.is-active {
+    border: 2px solid var(--border-focus);
+    background: var(--bg-selected);
+    text-align: left;
+  }
+  .inspera-blank.wide {
+    width: 220px;
+    max-width: 100%;
+    text-align: left;
+  }
+
+  /* 1. Form Completion Card */
+  .form-card {
+    border: 1px solid var(--border-strong);
+    border-radius: 3px;
+    background: var(--bg-canvas);
+    padding: 14px 16px;
+    max-width: 640px;
+  }
+  .form-card-title {
+    font-weight: 800;
+    font-size: var(--font-base);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    padding-bottom: 8px;
+    margin: 0 0 10px;
+    border-bottom: 1px solid var(--border-hair);
+  }
+  .form-grid {
+    display: grid;
+    grid-template-columns: 165px 1fr;
+    gap: 9px 14px;
+    align-items: center;
+  }
+  .form-label { font-weight: 600; color: var(--fg-secondary); font-size: var(--font-small); }
+  .form-example { font-style: italic; text-decoration: underline; color: var(--fg-secondary); }
+
+  /* 2. Table Completion */
+  .table-scroll {
+    width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--border-strong);
+    border-radius: 3px;
+  }
+  .inspera-table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 520px;
+    font-size: var(--font-small);
+  }
+  .inspera-table th, .inspera-table td {
+    border: 1px solid var(--border-hair);
+    padding: 9px 10px;
+    text-align: left;
+    vertical-align: top;
+  }
+  .inspera-table th {
+    background: var(--bg-table-head);
+    font-weight: 700;
+    color: var(--fg-primary);
+  }
+  .inspera-table .inspera-blank {
+    width: 112px;
+    min-width: 86px;
+    height: 28px;
+  }
+
+  /* 3. Short-Answer Multi-Slot */
+  .short-answer-block { max-width: 620px; }
+  .sa-slot-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+  }
+  .q-num-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 26px;
+    height: 26px;
+    padding: 0 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: 3px;
+    font-weight: 700;
+    font-size: 13px;
+    background: var(--bg-subtle);
+  }
+
+  /* 4. Multiple Choice & Multi-Select */
+  .mcq-item { margin-bottom: 18px; }
+  .mcq-stem { font-weight: 700; margin-bottom: 8px; display: flex; gap: 8px; align-items: baseline; }
+  .mcq-options { display: flex; flex-direction: column; gap: 5px; }
+  .mcq-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 11px;
+    border: 1px solid var(--border-hair);
+    border-radius: 4px;
+    cursor: pointer;
+    background: var(--bg-canvas);
+  }
+  .mcq-option:hover { background: var(--bg-hover); }
+  .mcq-option.selected {
+    background: var(--bg-selected);
+    border-color: var(--border-focus);
+  }
+  .mcq-option.disabled-opt { opacity: 0.5; cursor: not-allowed; }
+  .mcq-option input { margin-top: 3px; accent-color: var(--border-focus); }
+  .mcq-letter { font-weight: 700; min-width: 18px; }
+  .cap-hint {
+    font-size: 12px;
+    color: var(--fg-muted);
+    margin-top: 6px;
+  }
+
+  /* 5. Split Pane (Map / Matching / Flow-chart Bank / Summary Bank) */
+  .split-2col {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 640px) {
+    .split-2col { grid-template-columns: 1fr; }
+    .form-grid { grid-template-columns: 1fr; gap: 4px; }
+  }
+
+  /* Radio Matrix Table (Map & Matching Variant B) */
+  .matrix-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border-hair);
+    border-radius: 4px;
+  }
+  .matrix-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .matrix-table th, .matrix-table td {
+    border: 1px solid var(--border-hair);
+    padding: 6px 5px;
+    text-align: center;
+  }
+  .matrix-table th { background: var(--bg-table-head); font-weight: 700; }
+  .matrix-table td.row-label { text-align: left; padding: 6px 9px; font-weight: 500; white-space: nowrap; }
+  .matrix-cell { cursor: pointer; }
+  .matrix-cell:hover { background: var(--bg-hover); }
+  .matrix-cell.checked { background: var(--bg-selected); }
+  .matrix-cell input[type="radio"] { accent-color: var(--border-focus); cursor: pointer; }
+
+  /* Drag-and-Drop Drop Zones & Bank Chips */
+  .bank-card {
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    padding: 10px 12px;
+    background: var(--bg-subtle);
+  }
+  .bank-title {
+    font-size: 13px;
+    font-weight: 700;
+    margin: 0 0 8px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .bank-list { display: flex; flex-direction: column; gap: 6px; }
+  .drag-chip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 9px;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    background: var(--bg-chip);
+    color: var(--fg-primary);
+    font-size: 13px;
+    cursor: grab;
+    user-select: none;
+  }
+  .drag-chip:hover { border-color: var(--border-focus); background: var(--bg-selected); }
+  .drag-chip.picked { border: 2px solid var(--border-focus); background: var(--bg-selected); }
+  .drag-chip.used { opacity: 0.42; text-decoration: line-through; background: var(--bg-chip-used); }
+  .chip-letter { font-weight: 800; min-width: 18px; }
+
+  .drop-zone {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 130px;
+    min-height: 30px;
+    padding: 3px 9px;
+    border: 1.5px dashed var(--border-strong);
+    border-radius: 4px;
+    background: var(--bg-input);
+    color: var(--fg-primary);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    vertical-align: middle;
+  }
+  .drop-zone.drag-over, .drop-zone.awaiting {
+    border-color: var(--border-focus);
+    background: var(--bg-selected);
+  }
+  .drop-zone.filled {
+    border-style: solid;
+    border-color: var(--border-focus);
+    background: var(--bg-selected);
+  }
+  .drop-clear {
+    border: none;
+    background: transparent;
+    color: var(--fg-secondary);
+    cursor: pointer;
+    font-weight: 700;
+    padding: 0 2px;
+    font-size: 13px;
+  }
+
+  /* Map SVG Container & Hotspots */
+  .map-box {
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    background: #fafafa;
+    position: relative;
+    overflow: hidden;
+  }
+  .map-hotspot {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    min-width: 82px;
+    padding: 3px 6px;
+    font-size: 11.5px;
+    background: rgba(255,255,255,0.96);
+    color: #111827;
+    border: 1.5px dashed #2563eb;
+    border-radius: 4px;
+    font-weight: 700;
+    text-align: center;
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.15);
+  }
+  .map-hotspot.filled {
+    border-style: solid;
+    background: #eff6ff;
+    color: #1d4ed8;
+  }
+
+  /* Matching Row */
+  .match-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-hair);
+    border-radius: 4px;
+    margin-bottom: 7px;
+    background: var(--bg-canvas);
+  }
+
+  /* Flow-chart Boxes */
+  .flowchart-col { display: flex; flex-direction: column; align-items: stretch; }
+  .flow-box {
+    border: 1.5px solid var(--border-strong);
+    border-radius: 4px;
+    padding: 10px 14px;
+    background: var(--bg-canvas);
+    font-size: var(--font-small);
+  }
+  .flow-box.context-only { background: var(--bg-subtle); }
+  .flow-arrow {
+    text-align: center;
+    font-size: 18px;
+    line-height: 22px;
+    color: var(--fg-secondary);
+    user-select: none;
+  }
+
+  /* Note Completion */
+  .notes-doc {
+    border: 1px solid var(--border-hair);
+    border-radius: 4px;
+    padding: 14px 18px;
+    background: var(--bg-canvas);
+    max-width: 680px;
+  }
+  .notes-doc h3 { margin: 0 0 10px; font-size: var(--font-heading); }
+  .notes-doc h4 { margin: 12px 0 6px; font-size: var(--font-base); color: var(--fg-primary); }
+  .notes-doc ul { margin: 0 0 6px; padding-left: 20px; }
+  .notes-doc li { margin-bottom: 7px; line-height: 1.95; }
+
+  /* Summary Box */
+  .summary-box {
+    border: 1px solid var(--border-hair);
+    border-radius: 4px;
+    padding: 14px 16px;
+    background: var(--bg-canvas);
+    line-height: 2.05;
+  }
+
+  /* Highlight Popover */
+  .hl-popover {
+    position: absolute;
+    z-index: 80;
+    background: #111827;
+    color: #fff;
+    border-radius: 5px;
+    padding: 4px;
+    display: none;
+    gap: 4px;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.25);
+  }
+  .hl-popover.open { display: inline-flex; }
+  .hl-popover button {
+    border: none;
+    background: transparent;
+    color: #fff;
+    padding: 4px 8px;
+    border-radius: 3px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .hl-popover button:hover { background: rgba(255,255,255,0.16); }
+  mark.inspera-hl {
+    background: var(--hl-bg);
+    color: var(--hl-fg);
+    padding: 0 2px;
+    border-radius: 2px;
+  }
+
+  /* Inspera Bottom Footer Bar */
+  .inspera-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 12px;
+    border-top: 1px solid var(--border-hair);
+    background: var(--bg-canvas);
+    flex-wrap: wrap;
+  }
+  .parts-strip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .part-segment {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 6px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+  }
+  .part-segment.active {
+    background: var(--bg-subtle);
+    border-color: var(--border-hair);
+  }
+  .part-tab-btn {
+    border: none;
+    background: transparent;
+    color: var(--fg-primary);
+    font-weight: 700;
+    font-size: 13px;
+    cursor: pointer;
+    padding: 3px 5px;
+    white-space: nowrap;
+  }
+  .part-progress-txt {
+    font-size: 12px;
+    color: var(--fg-muted);
+    font-weight: 500;
+    margin-left: 3px;
+  }
+  .q-pill {
+    min-width: 24px;
+    height: 26px;
+    padding: 0 4px;
+    border: 1px solid transparent;
+    border-top: 3px solid var(--border-hair);
+    border-radius: 3px;
+    background: var(--bg-canvas);
+    color: var(--fg-secondary);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .q-pill:hover { background: var(--bg-hover); }
+  .q-pill.answered {
+    border-top-color: var(--accent-answered);
+    color: var(--fg-primary);
+    font-weight: 800;
+  }
+  .q-pill.current {
+    border: 2px solid var(--border-focus);
+    background: var(--bg-selected);
+    color: var(--border-focus);
+    font-weight: 800;
+  }
+  .footer-arrows {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .nav-sq {
+    width: 34px;
+    height: 34px;
+    border: none;
+    border-radius: 4px;
+    background: var(--bg-nav-arrow);
+    color: var(--fg-nav-arrow);
+    font-size: 16px;
+    font-weight: 800;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .nav-sq:disabled { opacity: 0.35; cursor: not-allowed; }
+  .submit-sq {
+    height: 34px;
+    padding: 0 11px;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    background: var(--bg-banner);
+    color: var(--fg-primary);
+    font-weight: 700;
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  /* Submit Review Modal */
+  .modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,0.45);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 90;
+    padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-card {
+    width: 100%;
+    max-width: 400px;
+    background: var(--bg-canvas);
+    color: var(--fg-primary);
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    padding: 16px;
+  }
+  .modal-card h3 { margin: 0 0 8px; font-size: 16px; }
+  .modal-stats { font-size: 13px; margin: 10px 0 14px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .btn-primary {
+    background: #111827;
+    color: #fff;
+    border: none;
+    padding: 7px 14px;
+    border-radius: 4px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .part-view { display: none; }
+  .part-view.active { display: block; }
+</style>
+</head>
+<body>
+
+<div class="inspera-shell" id="shell" data-contrast="black-on-white" data-text-size="regular" data-mode="solo">
+  <div class="sr-only" aria-live="polite" id="liveAnnouncer"></div>
+
+  <!-- MODE & EXISTING PRACTICE-SETTINGS SIMULATOR (Shows Solo / Homework / Course + 4 PracticeSettingsModal switches) -->
+  <div class="mode-sim-bar">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <strong>Mode:</strong>
+      <div class="mode-pills">
+        <button type="button" class="mode-pill active" data-set-mode="solo">Solo Practice</button>
+        <button type="button" class="mode-pill" data-set-mode="homework">Homework</button>
+        <button type="button" class="mode-pill" data-set-mode="course">Course Material</button>
+      </div>
+      <span class="policy-checks" title="Existing 4 switches in PracticeSettingsModal — uncheck all 4 for pure Inspera-strict mode">
+        <label><input type="checkbox" id="chkReplay" checked /> Replay/Seek</label>
+        <label><input type="checkbox" id="chkSpeed" checked /> Speed</label>
+        <label><input type="checkbox" id="chkSkip" checked /> Skip</label>
+        <label><input type="checkbox" id="chkPause" checked /> Pause</label>
+      </span>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+      <button type="button" class="mode-pill" id="openSoundCheckBtn">🎧 Sound Check</button>
+      <button type="button" class="mode-pill" id="toggleReviewWinBtn">⏱ 2-Min Review</button>
+      <span class="integrity-chip">🛡 Homework Integrity · Auto-Resume</span>
+      <span class="course-chip">📚 Course Attempt Pinned</span>
+    </div>
+  </div>
+
+  <!-- END-OF-TEST 2-MINUTE CHECK WINDOW BANNER (Computer IELTS Fidelity) -->
+  <div class="review-window-banner" id="reviewWindowBanner" role="status">
+    Audio finished — You now have 2 minutes to check your answers before automatic submission.
+  </div>
+
+  <!-- TOP HEADER BAR -->
+  <header class="inspera-header">
+    <div class="header-left">
+      <span class="ielts-logo">IELTS</span>
+      <span class="v-sep"></span>
+      <span class="candidate-id"><strong>Nguyen Minh</strong></span>
+      <span class="v-sep"></span>
+      <span class="timer-readout" id="timerDisplay" title="Exact: 29:45">29 minutes left</span>
+      <!-- Pure Inspera-Strict Status (Auto-shown when all 4 teacher audio switches are OFF) -->
+      <span class="audio-pill" id="strictAudioPill" style="display:none;"><span class="audio-dot"></span> Audio is playing</span>
+      <!-- LuyenTap Teacher-Configured Audio Extension Bar (Shown when any of the 4 switches is ON) -->
+      <div class="audio-strip-inline" id="extendedAudioStrip" title="Driven by resolvedSettings.listening (same R2/B2 AudioPlayer as Image-Mode)">
+        <button type="button" class="audio-play-btn" id="hdrPlayBtn" aria-label="Play or pause audio">⏸</button>
+        <input type="range" class="audio-scrub" id="hdrScrub" min="0" max="374" value="102" aria-label="Seek audio position" />
+        <span style="font-variant-numeric:tabular-nums;font-weight:600;" id="hdrAudioTime">01:42 / 06:14</span>
+        <select class="speed-select" id="hdrSpeed" aria-label="Playback speed">
+          <option value="0.75">0.75x</option>
+          <option value="1.0" selected>1.0x</option>
+          <option value="1.25">1.25x</option>
+          <option value="1.5">1.5x</option>
+          <option value="2.0">2.0x</option>
+        </select>
+        <span style="font-size:11px;color:var(--fg-muted);" id="hdrReplayTxt">1/2</span>
+      </div>
+    </div>
+    <div class="header-right">
+      <label class="vol-control" title="Audio Volume">
+        <span>Vol</span>
+        <input type="range" min="0" max="100" value="80" id="volumeSlider" aria-label="Audio volume" />
+      </label>
+      <button class="icon-btn" id="notesToggleBtn" type="button" aria-expanded="false">Notes <span class="badge-count" id="notesCount">0</span></button>
+      <button class="icon-btn" id="optionsToggleBtn" type="button" aria-label="Options" aria-expanded="false">☰ Options</button>
+    </div>
+  </header>
+
+  <!-- OPTIONS MENU (Inspera Contrast + Text Size + SoloSettingsModal Teacher Audio Policy Parity) -->
+  <div class="options-panel" id="optionsPanel">
+    <div class="options-group">
+      <div class="options-title">Contrast</div>
+      <button class="option-choice active" data-set-contrast="black-on-white" type="button"><span>Black on white</span><span>✓</span></button>
+      <button class="option-choice" data-set-contrast="white-on-black" type="button"><span>White on black</span><span></span></button>
+      <button class="option-choice" data-set-contrast="yellow-on-black" type="button"><span>Yellow on black</span><span></span></button>
+    </div>
+    <div class="options-group">
+      <div class="options-title">Text size</div>
+      <button class="option-choice active" data-set-size="regular" type="button"><span>Regular</span><span>✓</span></button>
+      <button class="option-choice" data-set-size="large" type="button"><span>Large</span><span></span></button>
+      <button class="option-choice" data-set-size="xlarge" type="button"><span>Extra large</span><span></span></button>
+    </div>
+    <div class="options-group" style="border-top:1px solid var(--border-hair);padding-top:8px;">
+      <div class="options-title">Audio Policy (From Teacher Settings)</div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;"><span>Pause / Seek</span><span class="lock-badge ok" id="polPause">Allowed</span></div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;"><span>Replay Limit</span><span class="lock-badge ok" id="polReplay">Up to 2x</span></div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px;"><span>Speed Control</span><span class="lock-badge ok" id="polSpeed">Allowed</span></div>
+      <button type="button" class="option-choice" id="exitContextBtn" style="justify-content:center;font-weight:700;">Exit to Practice Library</button>
+    </div>
+  </div>
+
+  <!-- FLOATING HIGHLIGHT / NOTES POPOVER -->
+  <div class="hl-popover" id="hlPopover">
+    <button type="button" id="doHighlightBtn">Highlight</button>
+    <button type="button" id="doNoteBtn">Add Note</button>
+    <button type="button" id="clearAllHlBtn">Clear all</button>
+  </div>
+
+  <!-- PART BANNER -->
+  <div class="part-banner">
+    <div>
+      <span class="part-banner-title" id="bannerTitle">Part 1</span>
+      <span class="part-banner-sub" id="bannerSub">Listen and answer questions 1–10.</span>
+    </div>
+    <span class="tip-hint">Select any text to Highlight or Add Note · Click Part 1–4 below to inspect all 13 task types</span>
+  </div>
+
+  <!-- MAIN CANVAS + NOTES DRAWER -->
+  <div class="exam-body-wrap">
+    <main class="exam-canvas" id="examCanvas">
+
+      <!-- ================= PART 1 (Q1-10): Form + Table + Multi-Slot Short Answer ================= -->
+      <section class="part-view active" data-part="1">
+        <!-- Q1-5: Form Completion -->
+        <div class="task-group">
+          <div class="group-header">
+            <h2 class="group-range">Questions 1–5</h2>
+            <span class="task-tag">form-completion</span>
+          </div>
+          <p class="instruction-copy">Complete the form below. Write <strong>ONE WORD AND/OR A NUMBER</strong> for each answer.</p>
+          <div class="form-card">
+            <div class="form-card-title">Westgate Sports Centre — Membership Registration</div>
+            <div class="form-grid">
+              <div class="form-label">Applicant Name</div>
+              <div><span class="form-example">Sarah Jenkins</span> <em>(Example)</em></div>
+
+              <div class="form-label">Street Address</div>
+              <div>42 <input class="inspera-blank" data-q="1" placeholder="1" autocomplete="off" spellcheck="false" /> Avenue</div>
+
+              <div class="form-label">Postcode</div>
+              <div><input class="inspera-blank" data-q="2" placeholder="2" autocomplete="off" spellcheck="false" /></div>
+
+              <div class="form-label">Preferred Start Date</div>
+              <div><input class="inspera-blank" data-q="3" placeholder="3" autocomplete="off" spellcheck="false" /> October</div>
+
+              <div class="form-label">Monthly Fee</div>
+              <div>£ <input class="inspera-blank" data-q="4" placeholder="4" autocomplete="off" spellcheck="false" /> (includes pool access)</div>
+
+              <div class="form-label">Medical Note</div>
+              <div>Mild <input class="inspera-blank" data-q="5" placeholder="5" autocomplete="off" spellcheck="false" /> allergy</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Q6-8: Table Completion -->
+        <div class="task-group">
+          <div class="group-header">
+            <h2 class="group-range">Questions 6–8</h2>
+            <span class="task-tag">table-completion</span>
+          </div>
+          <p class="instruction-copy">Complete the table below. Write <strong>ONE WORD ONLY</strong> for each answer.</p>
+          <div class="table-scroll">
+            <table class="inspera-table">
+              <thead>
+                <tr>
+                  <th>Class</th>
+                  <th>Day &amp; Time</th>
+                  <th>Instructor</th>
+                  <th>Equipment Needed</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Indoor Cycling</strong></td>
+                  <td>Tuesday, 6:30 pm</td>
+                  <td><input class="inspera-blank" data-q="6" placeholder="6" autocomplete="off" spellcheck="false" /></td>
+                  <td>Water bottle and towel</td>
+                </tr>
+                <tr>
+                  <td><strong>Beginner Pilates</strong></td>
+                  <td>Thursday, 7:00 pm</td>
+                  <td>Hannah Brooks</td>
+                  <td>Personal <input class="inspera-blank" data-q="7" placeholder="7" autocomplete="off" spellcheck="false" /></td>
+                </tr>
+                <tr>
+                  <td><strong>Lap Swimming</strong></td>
+                  <td>Saturday, 8:00 am</td>
+                  <td>David Cho</td>
+                  <td>Goggles and swimming <input class="inspera-blank" data-q="8" placeholder="8" autocomplete="off" spellcheck="false" /></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Q9-10: Multi-Slot Short Answer -->
+        <div class="task-group">
+          <div class="group-header">
+            <h2 class="group-range">Questions 9 and 10</h2>
+            <span class="task-tag">short-answer (multi-slot)</span>
+          </div>
+          <p class="instruction-copy">Answer the question below. Write <strong>NO MORE THAN TWO WORDS</strong> for each answer.</p>
+          <div class="short-answer-block">
+            <div><strong>What TWO items must new members bring to their induction session?</strong></div>
+            <div class="sa-slot-row">
+              <span class="q-num-pill">9</span>
+              <input class="inspera-blank wide" data-q="9" placeholder="Type answer 9" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="sa-slot-row">
+              <span class="q-num-pill">10</span>
+              <input class="inspera-blank wide" data-q="10" placeholder="Type answer 10" autocomplete="off" spellcheck="false" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= PART 2 (Q11-20): Multi-Select + MCQ + Map Labelling (3 Patterns) ================= -->
+      <section class="part-view" data-part="2">
+        <!-- Q11-12: Multiple Choice Multiple Answers -->
+        <div class="task-group">
+          <div class="group-header">
+            <h2 class="group-range">Questions 11 and 12</h2>
+            <span class="task-tag">multiple-select (capped 2)</span>
+          </div>
+          <p class="instruction-copy">Choose <strong>TWO</strong> letters, <strong>A–E</strong>.</p>
+          <div class="mcq-stem"><span>Which TWO facilities at Riverside Park are currently closed for renovation?</span></div>
+          <div class="mcq-options" id="multiSelectGroup" data-qs="11,12" data-limit="2">
+            <label class="mcq-option"><input type="checkbox" value="A" /><span class="mcq-letter">A</span><span>The botanical glasshouse</span></label>
+            <label class="mcq-option"><input type="checkbox" value="B" /><span class="mcq-letter">B</span><span>The boating lake jetty</span></label>
+            <label class="mcq-option"><input type="checkbox" value="C" /><span class="mcq-letter">C</span><span>The children's adventure playground</span></label>
+            <label class="mcq-option"><input type="checkbox" value="D" /><span class="mcq-letter">D</span><span>The riverside cafe terrace</span></label>
+            <label class="mcq-option"><input type="checkbox" value="E" /><span class="mcq-letter">E</span><span>The bicycle hire kiosk</span></label>
+          </div>
+          <div class="cap-hint" id="multiSelectHint">0 of 2 selected (linked to bottom pills 11 &amp; 12)</div>
+        </div>
+
+        <!-- Q13-14: Multiple Choice Single Answer -->
+        <div class="task-group">
+          <div class="group-header">
+            <h2 class="group-range">Questions 13 and 14</h2>
+            <span class="task-tag">multiple-choice (single)</span>
+          </div>
+          <p class="instruction-copy">Choose the correct letter, <strong>A, B or C</strong>.</p>
+          <div class="mcq-item">
+            <div class="mcq-stem"><span class="q-num-pill">13</span><span>Why did the council redesign the park's main entrance?</span></div>
+            <div class="mcq-options" data-radio-q="13">
+              <label class="mcq-option"><input type="radio" name="q13" value="A" /><span class="mcq-letter">A</span><span>To reduce traffic congestion on weekends</span></label>
+              <label class="mcq-option"><input type="radio" name="q13" value="B" /><span class="mcq-letter">B</span><span>To improve wheelchair and pram accessibility</span></label>
+              <label class="mcq-option"><input type="radio" name="q13" value="C" /><span class="mcq-letter">C</span><span>To create space for local food stalls</span></label>
+            </div>
+          </div>
+          <div class="mcq-item">
+            <div class="mcq-stem"><span class="q-num-pill">14</span><span>What is free for visitors on Sunday mornings?</span></div>
+            <div class="mcq-options" data-radio-q="14">
+              <label class="mcq-option"><input type="radio" name="q14" value="A" /><span class="mcq-letter">A</span><span>Guided bird-watching walks</span></label>
+              <label class="mcq-option"><input type="radio" name="q14" value="B" /><span class="mcq-letter">B</span><span>Rowing boat rental</span></label>
+              <label class="mcq-option"><input type="radio" name="q14" value="C" /><span class="mcq-letter">C</span><span>Car parking near the North Gate</span></label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Q15-20: Plan / Map / Diagram Labelling (All 3 Official Inspera Patterns) -->
+        <div class="task-group">
+          <div class="group-header">
+            <h2 class="group-range">Questions 15–20</h2>
+            <span class="task-tag">visual-labelling (map / plan / diagram)</span>
+          </div>
+          <p class="instruction-copy">Label the map below. Write the correct letter, <strong>A–H</strong>, next to Questions 15–20.</p>
+          <div class="variant-bar">
+            <span>Inspect Inspera Pattern:</span>
+            <button type="button" class="variant-btn active" data-map-mode="matrix">Pattern A: Split Radio Matrix (A–H)</button>
+            <button type="button" class="variant-btn" data-map-mode="hotspot">Pattern B: Graphic Gap Match (Drag onto Map)</button>
+            <button type="button" class="variant-btn" data-map-mode="text">Pattern C: Diagram Text Entry</button>
+          </div>
+
+          <div class="split-2col">
+            <!-- Left: SVG Park Map -->
+            <div class="map-box" id="mapContainer">
+              <svg viewBox="0 0 380 280" style="width:100%;height:auto;display:block;">
+                <rect width="380" height="280" fill="#f8fafc" />
+                <!-- River -->
+                <path d="M 0 52 Q 120 30, 220 55 T 380 42 L 380 76 Q 260 88, 170 68 T 0 82 Z" fill="#dbeafe" stroke="#93c5fd" stroke-width="1.5" />
+                <text x="155" y="64" font-size="11" fill="#1d4ed8" font-weight="700">RIVER AVON</text>
+                <!-- Paths -->
+                <path d="M 190 270 L 190 90 M 50 175 L 330 175" stroke="#cbd5e1" stroke-width="10" stroke-linecap="round" fill="none" />
+                <path d="M 190 270 L 190 90 M 50 175 L 330 175" stroke="#ffffff" stroke-width="6" stroke-linecap="round" fill="none" />
+                <!-- Fixed Landmarks -->
+                <rect x="148" y="236" width="84" height="24" rx="3" fill="#e2e8f0" stroke="#475569" />
+                <text x="190" y="252" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1e293b">MAIN GATE</text>
+                <!-- Compass -->
+                <circle cx="348" cy="242" r="18" fill="#fff" stroke="#64748b" />
+                <text x="348" y="235" text-anchor="middle" font-size="10" font-weight="800" fill="#111827">N</text>
+                <path d="M 348 238 L 348 254" stroke="#111827" stroke-width="1.5" />
+                <!-- Lettered Map Zones A-H (shown in Pattern A & C) -->
+                <g id="svgLetters">
+                  <g transform="translate(55,112)"><rect x="-15" y="-12" width="30" height="24" rx="3" fill="#fff" stroke="#334155"/><text y="4" text-anchor="middle" font-size="12" font-weight="800">A</text></g>
+                  <g transform="translate(132,118)"><rect x="-15" y="-12" width="30" height="24" rx="3" fill="#fff" stroke="#334155"/><text y="4" text-anchor="middle" font-size="12" font-weight="800">B</text></g>
+                  <g transform="translate(252,116)"><rect x="-15" y="-12" width="30" height="24" rx="3" fill="#fff" stroke="#334155"/><text y="4" text-anchor="middle" font-size="12" font-weight="800">C</text></g>
+                  <g transform="translate(328,118)"><rect x="-15" y="-12" width="30" height="24" rx="3" fill="#fff" stroke="#334155"/><text y="4" text-anchor="middle" font-size="12" font-weight="800">D</text></g>
+                  <g transform="translate(62,218)"><rect x="-15" y="-12" width="30" height="24" rx="3" fill="#fff" stroke="#334155"/><text y="4" text-anchor="middle" font-size="12" font-weight="800">E</text></g>
+                  <g transform="translate(132,212)"><rect x="-15" y="-12" width="30" height="24" rx="3" fill="#fff" stroke="#334155"/><text y="4" text-anchor="middle" font-size="12" font-weight="800">F</text></g>
+                  <g transform="translate(252,212)"><rect x="-15" y="-12" width="30" height="24" rx="3" fill="#fff" stroke="#334155"/><text y="4" text-anchor="middle" font-size="12" font-weight="800">G</text></g>
+                  <g transform="translate(322,202)"><rect x="-15" y="-12" width="30" height="24" rx="3" fill="#fff" stroke="#334155"/><text y="4" text-anchor="middle" font-size="12" font-weight="800">H</text></g>
+                </g>
+              </svg>
+              <!-- Graphic Gap Match Hotspot Overlays (shown in Pattern B) -->
+              <div id="mapHotspotOverlays" style="display:none;">
+                <div class="map-hotspot" style="left:17%;top:40%;" data-drop-q="15" data-bank="mapBank">15</div>
+                <div class="map-hotspot" style="left:36%;top:42%;" data-drop-q="16" data-bank="mapBank">16</div>
+                <div class="map-hotspot" style="left:66%;top:41%;" data-drop-q="17" data-bank="mapBank">17</div>
+                <div class="map-hotspot" style="left:18%;top:77%;" data-drop-q="18" data-bank="mapBank">18</div>
+                <div class="map-hotspot" style="left:66%;top:76%;" data-drop-q="19" data-bank="mapBank">19</div>
+                <div class="map-hotspot" style="left:85%;top:42%;" data-drop-q="20" data-bank="mapBank">20</div>
+              </div>
+            </div>
+
+            <!-- Right: Pattern A Matrix / Pattern B Chip Bank / Pattern C Text Entry -->
+            <div>
+              <div id="mapPatternMatrix">
+                <div class="matrix-wrap">
+                  <table class="matrix-table">
+                    <thead>
+                      <tr><th>Location</th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th><th>G</th><th>H</th></tr>
+                    </thead>
+                    <tbody id="mapMatrixBody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div id="mapPatternHotspot" style="display:none;">
+                <div class="bank-card" data-bank-id="mapBank">
+                  <div class="bank-title">Drag or Click Labels onto Map (15–20)</div>
+                  <div class="bank-list">
+                    <div class="drag-chip" draggable="true" data-bank="mapBank" data-val="Visitor Centre">Visitor Centre</div>
+                    <div class="drag-chip" draggable="true" data-bank="mapBank" data-val="Picnic Meadow">Picnic Meadow</div>
+                    <div class="drag-chip" draggable="true" data-bank="mapBank" data-val="Bird Hide">Bird Hide</div>
+                    <div class="drag-chip" draggable="true" data-bank="mapBank" data-val="Sculpture Garden">Sculpture Garden</div>
+                    <div class="drag-chip" draggable="true" data-bank="mapBank" data-val="Cycle Rack">Cycle Rack</div>
+                    <div class="drag-chip" draggable="true" data-bank="mapBank" data-val="First Aid Post">First Aid Post</div>
+                    <div class="drag-chip" draggable="true" data-bank="mapBank" data-val="Bandstand">Bandstand</div>
+                  </div>
+                </div>
+              </div>
+
+              <div id="mapPatternText" style="display:none;">
+                <div class="bank-card">
+                  <div class="bank-title">Type Label for Each Map Number (NO MORE THAN TWO WORDS)</div>
+                  <div style="display:flex;flex-direction:column;gap:8px;">
+                    <div><strong>15.</strong> <input class="inspera-blank wide" data-q="15" placeholder="15" /></div>
+                    <div><strong>16.</strong> <input class="inspera-blank wide" data-q="16" placeholder="16" /></div>
+                    <div><strong>17.</strong> <input class="inspera-blank wide" data-q="17" placeholder="17" /></div>
+                    <div><strong>18.</strong> <input class="inspera-blank wide" data-q="18" placeholder="18" /></div>
+                    <div><strong>19.</strong> <input class="inspera-blank wide" data-q="19" placeholder="19" /></div>
+                    <div><strong>20.</strong> <input class="inspera-blank wide" data-q="20" placeholder="20" /></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= PART 3 (Q21-30): Matching (2 Layouts) + Flow-Chart (2 Modes) + Sentence ================= -->
+      <section class="part-view" data-part="3">
+        <!-- Q21-24: Matching -->
+        <div class="task-group">
+          <div class="group-header">
+            <h2 class="group-range">Questions 21–24</h2>
+            <span class="task-tag">matching</span>
+          </div>
+          <p class="instruction-copy">What comment do the students make about each research source? Choose <strong>FOUR</strong> answers from the box (or use the Radio Matrix layout).</p>
+          <div class="variant-bar">
+            <span>Inspect Inspera Layout (Same Option Set A–E):</span>
+            <button type="button" class="variant-btn active" data-match-mode="dnd">Layout A: Drag-and-Drop Bank (A–E)</button>
+            <button type="button" class="variant-btn" data-match-mode="matrix">Layout B: Radio Matrix Grid (A–E)</button>
+            <label style="margin-left:auto;display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+              <input type="checkbox" id="matchReuseChk" /> Allow option reuse
+            </label>
+          </div>
+
+          <div id="matchLayoutDnd" class="split-2col">
+            <div>
+              <div class="match-row"><span><strong>21.</strong> Historical Census Archive</span><span class="drop-zone" tabindex="0" role="button" aria-label="Question 21 drop zone" data-drop-q="21" data-bank="matchBank">21</span></div>
+              <div class="match-row"><span><strong>22.</strong> Local Newspaper Clippings</span><span class="drop-zone" tabindex="0" role="button" aria-label="Question 22 drop zone" data-drop-q="22" data-bank="matchBank">22</span></div>
+              <div class="match-row"><span><strong>23.</strong> Oral History Recordings</span><span class="drop-zone" tabindex="0" role="button" aria-label="Question 23 drop zone" data-drop-q="23" data-bank="matchBank">23</span></div>
+              <div class="match-row"><span><strong>24.</strong> Council Planning Maps</span><span class="drop-zone" tabindex="0" role="button" aria-label="Question 24 drop zone" data-drop-q="24" data-bank="matchBank">24</span></div>
+            </div>
+            <div class="bank-card" data-bank-id="matchBank">
+              <div class="bank-title">Comments (Drag, Click, or Tab+Enter)</div>
+              <div class="bank-list">
+                <div class="drag-chip" tabindex="0" role="button" draggable="true" data-bank="matchBank" data-val="A"><span class="chip-letter">A</span><span>Difficult to verify accuracy</span></div>
+                <div class="drag-chip" tabindex="0" role="button" draggable="true" data-bank="matchBank" data-val="B"><span class="chip-letter">B</span><span>Surprisingly detailed figures</span></div>
+                <div class="drag-chip" tabindex="0" role="button" draggable="true" data-bank="matchBank" data-val="C"><span class="chip-letter">C</span><span>Missing several key years</span></div>
+                <div class="drag-chip" tabindex="0" role="button" draggable="true" data-bank="matchBank" data-val="D"><span class="chip-letter">D</span><span>Requires special permission</span></div>
+                <div class="drag-chip" tabindex="0" role="button" draggable="true" data-bank="matchBank" data-val="E"><span class="chip-letter">E</span><span>Easy to compare across decades</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="matchLayoutMatrix" style="display:none;">
+            <div class="bank-card" style="margin-bottom:10px;font-size:12.5px;">
+              <strong>A</strong> Difficult to verify accuracy · <strong>B</strong> Surprisingly detailed figures · <strong>C</strong> Missing several key years · <strong>D</strong> Requires special permission · <strong>E</strong> Easy to compare across decades
+            </div>
+            <div class="matrix-wrap">
+              <table class="matrix-table">
+                <thead><tr><th>Research Source</th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th></tr></thead>
+                <tbody id="matchMatrixBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Q25-28: Flow-Chart Completion -->
+        <div class="task-group">
+          <div class="group-header">
+            <h2 class="group-range">Questions 25–28</h2>
+            <span class="task-tag">flowchart-completion</span>
+          </div>
+          <p class="instruction-copy">Complete the flow-chart below. Choose <strong>FOUR</strong> answers from the box (or switch to Text Entry mode).</p>
+          <div class="variant-bar">
+            <span>Inspect Inspera Mode:</span>
+            <button type="button" class="variant-btn active" data-flow-mode="list">Option Bank (Drag &amp; Drop)</button>
+            <button type="button" class="variant-btn" data-flow-mode="text">Text Entry (Inline Blanks)</button>
+          </div>
+
+          <div class="split-2col" id="flowListWrap">
+            <div class="flowchart-col">
+              <div class="flow-box context-only"><strong>Step 1:</strong> Collect coastal sediment samples at low tide across three sites.</div>
+              <div class="flow-arrow">↓</div>
+              <div class="flow-box"><strong>Step 2:</strong> Dry samples in laboratory oven and remove <span class="drop-zone" data-drop-q="25" data-bank="flowBank">25</span></div>
+              <div class="flow-arrow">↓</div>
+              <div class="flow-box"><strong>Step 3:</strong> Pass grains through graded sieves to measure <span class="drop-zone" data-drop-q="26" data-bank="flowBank">26</span></div>
+              <div class="flow-arrow">↓</div>
+              <div class="flow-box"><strong>Step 4:</strong> Record mineral composition using <span class="drop-zone" data-drop-q="27" data-bank="flowBank">27</span></div>
+              <div class="flow-arrow">↓</div>
+              <div class="flow-box"><strong>Step 5:</strong> Cross-check results against <span class="drop-zone" data-drop-q="28" data-bank="flowBank">28</span></div>
+            </div>
+            <div class="bank-card" data-bank-id="flowBank">
+              <div class="bank-title">Options (Drag or Click)</div>
+              <div class="bank-list">
+                <div class="drag-chip" draggable="true" data-bank="flowBank" data-val="A"><span class="chip-letter">A</span><span>organic debris</span></div>
+                <div class="drag-chip" draggable="true" data-bank="flowBank" data-val="B"><span class="chip-letter">B</span><span>particle size</span></div>
+                <div class="drag-chip" draggable="true" data-bank="flowBank" data-val="C"><span class="chip-letter">C</span><span>laser scanning</span></div>
+                <div class="drag-chip" draggable="true" data-bank="flowBank" data-val="D"><span class="chip-letter">D</span><span>satellite imagery</span></div>
+                <div class="drag-chip" draggable="true" data-bank="flowBank" data-val="E"><span class="chip-letter">E</span><span>published tidal logs</span></div>
+                <div class="drag-chip" draggable="true" data-bank="flowBank" data-val="F"><span class="chip-letter">F</span><span>salt crystals</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flowchart-col" id="flowTextWrap" style="display:none;max-width:560px;">
+            <div class="flow-box context-only"><strong>Step 1:</strong> Collect coastal sediment samples at low tide across three sites.</div>
+            <div class="flow-arrow">↓</div>
+            <div class="flow-box"><strong>Step 2:</strong> Dry samples in oven and remove <input class="inspera-blank" data-q="25" placeholder="25" /></div>
+            <div class="flow-arrow">↓</div>
+            <div class="flow-box"><strong>Step 3:</strong> Pass grains through sieves to measure <input class="inspera-blank" data-q="26" placeholder="26" /></div>
+            <div class="flow-arrow">↓</div>
+            <div class="flow-box"><strong>Step 4:</strong> Record mineral composition using <input class="inspera-blank" data-q="27" placeholder="27" /></div>
+            <div class="flow-arrow">↓</div>
+            <div class="flow-box"><strong>Step 5:</strong> Cross-check results against <input class="inspera-blank" data-q="28" placeholder="28" /></div>
+          </div>
+        </div>
+
+        <!-- Q29-30: Sentence Completion -->
+        <div class="task-group">
+          <div class="group-header">
+            <h2 class="group-range">Questions 29 and 30</h2>
+            <span class="task-tag">sentence-completion</span>
+          </div>
+          <p class="instruction-copy">Complete the sentences below. Write <strong>ONE WORD ONLY</strong> for each answer.</p>
+          <p style="margin:0 0 10px;"><strong>29.</strong> Their tutor advised them to shorten the <input class="inspera-blank" data-q="29" placeholder="29" /> section before submitting the draft.</p>
+          <p style="margin:0;"><strong>30.</strong> Both students will present their findings at the department <input class="inspera-blank" data-q="30" placeholder="30" /> next month.</p>
+        </div>
+      </section>
+
+      <!-- ================= PART 4 (Q31-40): Note Completion + Summary Completion (Text & List) ================= -->
+      <section class="part-view" data-part="4">
+        <!-- Q31-36: Note Completion -->
+        <div class="task-group">
+          <div class="group-header">
+            <h2 class="group-range">Questions 31–36</h2>
+            <span class="task-tag">note-completion</span>
+          </div>
+          <p class="instruction-copy">Complete the notes below. Write <strong>ONE WORD ONLY</strong> for each answer.</p>
+          <div class="notes-doc">
+            <h3>The Urban Heat Island Effect</h3>
+            <h4>Primary Causes</h4>
+            <ul>
+              <li>Dark surfaces such as asphalt absorb solar <input class="inspera-blank" data-q="31" placeholder="31" /> during daylight hours.</li>
+              <li>Dense high-rise buildings block natural <input class="inspera-blank" data-q="32" placeholder="32" /> corridors.</li>
+              <li>Waste heat released from transport and <input class="inspera-blank" data-q="33" placeholder="33" /> systems raises night-time lows.</li>
+            </ul>
+            <h4>Mitigation Strategies</h4>
+            <ul>
+              <li><strong>Reflective Coatings:</strong> Painting roofs white reduces peak cooling demand.
+                <ul>
+                  <li>Pilot study in Athens cut indoor temperatures by <input class="inspera-blank" data-q="34" placeholder="34" /> degrees.</li>
+                </ul>
+              </li>
+              <li><strong>Urban Forestry:</strong> Street trees provide shade and cool air via <input class="inspera-blank" data-q="35" placeholder="35" />.</li>
+              <li><strong>Permeable Pavements:</strong> Retain rainwater to lower surface <input class="inspera-blank" data-q="36" placeholder="36" />.</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Q37-40: Summary Completion (Text & Option Bank) -->
+        <div class="task-group">
+          <div class="group-header">
+            <h2 class="group-range">Questions 37–40</h2>
+            <span class="task-tag">summary-completion (text &amp; list)</span>
+          </div>
+          <p class="instruction-copy">Complete the summary below. Write <strong>ONE WORD ONLY</strong> (or switch to Option Bank mode).</p>
+          <div class="variant-bar">
+            <span>Inspect Inspera Mode:</span>
+            <button type="button" class="variant-btn active" data-sum-mode="text">Summary Text Entry</button>
+            <button type="button" class="variant-btn" data-sum-mode="list">Summary Option Bank (Drag &amp; Drop)</button>
+          </div>
+
+          <div class="summary-box" id="sumTextWrap">
+            Long-term urban planning must balance housing <input class="inspera-blank" data-q="37" placeholder="37" /> with ecological resilience.
+            Cities that integrate green roofs and shaded <input class="inspera-blank" data-q="38" placeholder="38" /> report lower public health costs
+            during summer heatwaves. However, securing consistent municipal <input class="inspera-blank" data-q="39" placeholder="39" /> remains the main barrier
+            to expanding these projects beyond wealthy <input class="inspera-blank" data-q="40" placeholder="40" />.
+          </div>
+
+          <div class="split-2col" id="sumListWrap" style="display:none;">
+            <div class="summary-box">
+              Long-term urban planning must balance housing <span class="drop-zone" data-drop-q="37" data-bank="sumBank">37</span> with ecological resilience.
+              Cities that integrate green roofs and shaded <span class="drop-zone" data-drop-q="38" data-bank="sumBank">38</span> report lower public health costs
+              during summer heatwaves. However, securing consistent municipal <span class="drop-zone" data-drop-q="39" data-bank="sumBank">39</span> remains the main barrier
+              to expanding these projects beyond wealthy <span class="drop-zone" data-drop-q="40" data-bank="sumBank">40</span>.
+            </div>
+            <div class="bank-card" data-bank-id="sumBank">
+              <div class="bank-title">Word Bank (Drag or Click)</div>
+              <div class="bank-list">
+                <div class="drag-chip" draggable="true" data-bank="sumBank" data-val="A"><span class="chip-letter">A</span><span>density</span></div>
+                <div class="drag-chip" draggable="true" data-bank="sumBank" data-val="B"><span class="chip-letter">B</span><span>corridors</span></div>
+                <div class="drag-chip" draggable="true" data-bank="sumBank" data-val="C"><span class="chip-letter">C</span><span>funding</span></div>
+                <div class="drag-chip" draggable="true" data-bank="sumBank" data-val="D"><span class="chip-letter">D</span><span>districts</span></div>
+                <div class="drag-chip" draggable="true" data-bank="sumBank" data-val="E"><span class="chip-letter">E</span><span>emissions</span></div>
+                <div class="drag-chip" draggable="true" data-bank="sumBank" data-val="F"><span class="chip-letter">F</span><span>legislation</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- SLIDE-OVER NOTES DRAWER -->
+    <aside class="notes-drawer" id="notesDrawer">
+      <h4>
+        <span>My Notes</span>
+        <button type="button" class="icon-btn" style="height:24px;padding:0 6px;font-size:12px;" id="closeNotesBtn">✕</button>
+      </h4>
+      <div id="notesList">
+        <p style="font-size:12.5px;color:var(--fg-muted);margin:0;">Select any text in the test and click <strong>Add Note</strong> to save a note here.</p>
+      </div>
+    </aside>
+  </div>
+
+  <!-- INSPERA BOTTOM NAVIGATION BAR -->
+  <footer class="inspera-footer">
+    <div class="parts-strip" id="partsStrip"></div>
+    <div class="footer-arrows">
+      <button type="button" class="nav-sq" id="prevBtn" title="Previous question">←</button>
+      <button type="button" class="nav-sq" id="nextBtn" title="Next question">→</button>
+      <button type="button" class="submit-sq" id="submitBtn">✓ Submit</button>
+    </div>
+  </footer>
+
+  <!-- PRE-TEST SOUND CHECK MODAL (Official Inspera Listening Entry Screen) -->
+  <div class="modal-backdrop" id="soundCheckModal" role="dialog" aria-modal="true" aria-label="Pre-test sound check">
+    <div class="modal-card">
+      <h3>Test Sound</h3>
+      <p style="font-size:13px;color:var(--fg-secondary);margin:0 0 12px;">Put on your headphones and click <strong>Play sound</strong>. Adjust volume until you can hear clearly. You will not be able to pause or rewind audio if teacher exam restrictions are active.</p>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
+        <button type="button" class="icon-btn" id="playSampleToneBtn">🔊 Play sample sound</button>
+        <input type="range" min="0" max="100" value="80" style="flex:1;accent-color:var(--border-focus);" aria-label="Test volume" />
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-primary" id="closeSoundCheckBtn">I can hear clearly — Start Listening</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SUBMIT REVIEW MODAL -->
+  <div class="modal-backdrop" id="submitModal" role="dialog" aria-modal="true" aria-label="Review and submit listening test">
+    <div class="modal-card">
+      <h3>Review &amp; Submit Listening Test</h3>
+      <div class="modal-stats" id="submitStats"></div>
+      <div class="modal-actions">
+        <button type="button" class="icon-btn" id="cancelSubmitBtn">Back to test</button>
+        <button type="button" class="btn-primary" id="confirmSubmitBtn">Confirm Submit</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  const shell = document.getElementById('shell');
+  const partsMeta = [
+    { num: 1, start: 1, end: 10 },
+    { num: 2, start: 11, end: 20 },
+    { num: 3, start: 21, end: 30 },
+    { num: 4, start: 31, end: 40 }
+  ];
+
+  const answers = {};
+  let activePart = 1;
+  let activeQuestion = 1;
+  let pickedChip = null; // { bank, val, label }
+  const notes = [];
+
+  // Populate Map Matrix (Q15-20 x A-H)
+  const mapItems = [
+    [15, 'Visitor Centre'], [16, 'Picnic Meadow'], [17, 'Bird Hide'],
+    [18, 'Sculpture Garden'], [19, 'Cycle Rack'], [20, 'First Aid Post']
+  ];
+  const mapLetters = ['A','B','C','D','E','F','G','H'];
+  const mapMatrixBody = document.getElementById('mapMatrixBody');
+  mapItems.forEach(([q, label]) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td class="row-label"><strong>${q}.</strong> ${label}</td>` +
+      mapLetters.map(L => `<td class="matrix-cell" data-mq="${q}" data-ml="${L}"><input type="radio" name="map_q${q}" value="${L}" /></td>`).join('');
+    mapMatrixBody.appendChild(tr);
+  });
+
+  // Populate Matching Matrix (Q21-24 x A-E — EXACT SAME option set as Drag-and-Drop Bank!)
+  const matchItems = [
+    [21, 'Historical Census Archive'], [22, 'Local Newspaper Clippings'],
+    [23, 'Oral History Recordings'], [24, 'Council Planning Maps']
+  ];
+  const matchMatrixBody = document.getElementById('matchMatrixBody');
+  matchItems.forEach(([q, label]) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td class="row-label"><strong>${q}.</strong> ${label}</td>` +
+      ['A','B','C','D','E'].map(L => `<td class="matrix-cell" data-mq="${q}" data-ml="${L}"><input type="radio" name="mm_q${q}" value="${L}" aria-label="Question ${q} option ${L}" /></td>`).join('');
+    matchMatrixBody.appendChild(tr);
+  });
+
+  function setAnswer(q, val) {
+    if (val && String(val).trim()) answers[q] = String(val).trim();
+    else delete answers[q];
+    renderFooter();
+  }
+
+  function renderFooter() {
+    const strip = document.getElementById('partsStrip');
+    strip.innerHTML = '';
+    partsMeta.forEach(p => {
+      const seg = document.createElement('div');
+      seg.className = 'part-segment' + (p.num === activePart ? ' active' : '');
+      let count = 0;
+      for (let q = p.start; q <= p.end; q++) if (answers[q]) count++;
+      const total = p.end - p.start + 1;
+
+      const tabBtn = document.createElement('button');
+      tabBtn.type = 'button';
+      tabBtn.className = 'part-tab-btn';
+      tabBtn.innerHTML = p.num === activePart
+        ? `Part ${p.num}`
+        : `Part ${p.num} <span class="part-progress-txt">${count} of ${total}</span>`;
+      tabBtn.addEventListener('click', () => switchPart(p.num, p.start));
+      seg.appendChild(tabBtn);
+
+      if (p.num === activePart) {
+        for (let q = p.start; q <= p.end; q++) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'q-pill' + (answers[q] ? ' answered' : '') + (q === activeQuestion ? ' current' : '');
+          btn.textContent = q;
+          btn.addEventListener('click', () => focusQuestion(q));
+          seg.appendChild(btn);
+        }
+      }
+      strip.appendChild(seg);
+    });
+
+    document.getElementById('prevBtn').disabled = activeQuestion <= 1;
+    document.getElementById('nextBtn').disabled = activeQuestion >= 40;
+  }
+
+  function switchPart(partNum, targetQ) {
+    activePart = partNum;
+    if (targetQ) activeQuestion = targetQ;
+    document.querySelectorAll('.part-view').forEach(el => {
+      el.classList.toggle('active', Number(el.dataset.part) === partNum);
+    });
+    const meta = partsMeta.find(p => p.num === partNum);
+    document.getElementById('bannerTitle').textContent = `Part ${partNum}`;
+    document.getElementById('bannerSub').textContent = `Listen and answer questions ${meta.start}–${meta.end}.`;
+    renderFooter();
+  }
+
+  function focusQuestion(q) {
+    activeQuestion = q;
+    const targetPart = partsMeta.find(p => q >= p.start && q <= p.end).num;
+    if (targetPart !== activePart) switchPart(targetPart, q);
+    else renderFooter();
+    const visibleInput = document.querySelector(`.part-view.active [data-q="${q}"]`);
+    if (visibleInput && visibleInput.offsetParent !== null) {
+      visibleInput.focus();
+    }
+  }
+
+  // Inline text inputs
+  document.querySelectorAll('.inspera-blank[data-q]').forEach(inp => {
+    inp.addEventListener('focus', () => { activeQuestion = Number(inp.dataset.q); renderFooter(); });
+    inp.addEventListener('input', () => setAnswer(Number(inp.dataset.q), inp.value));
+  });
+
+  // Single-choice MCQ
+  document.querySelectorAll('[data-radio-q]').forEach(group => {
+    const q = Number(group.dataset.radioQ);
+    group.querySelectorAll('input[type="radio"]').forEach(r => {
+      r.addEventListener('change', () => {
+        group.querySelectorAll('.mcq-option').forEach(l => l.classList.remove('selected'));
+        r.closest('.mcq-option').classList.add('selected');
+        activeQuestion = q;
+        setAnswer(q, r.value);
+      });
+    });
+  });
+
+  // Multi-select capped checkboxes (Q11-12)
+  const msGroup = document.getElementById('multiSelectGroup');
+  const msLimit = Number(msGroup.dataset.limit);
+  const msQs = msGroup.dataset.qs.split(',').map(Number);
+  msGroup.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+    cb.addEventListener('change', () => {
+      const checked = Array.from(msGroup.querySelectorAll('input:checked')).map(c => c.value);
+      msGroup.querySelectorAll('.mcq-option').forEach(opt => {
+        const input = opt.querySelector('input');
+        opt.classList.toggle('selected', input.checked);
+        const disable = !input.checked && checked.length >= msLimit;
+        input.disabled = disable;
+        opt.classList.toggle('disabled-opt', disable);
+      });
+      msQs.forEach((q, idx) => setAnswer(q, checked[idx] || ''));
+      document.getElementById('multiSelectHint').textContent =
+        `${checked.length} of ${msLimit} selected` + (checked.length >= msLimit ? ' — uncheck one to change' : ' (linked to bottom pills 11 & 12)');
+    });
+  });
+
+  // Matrix cell clicks
+  document.addEventListener('click', e => {
+    const cell = e.target.closest('.matrix-cell');
+    if (!cell) return;
+    const radio = cell.querySelector('input[type="radio"]');
+    radio.checked = true;
+    const tr = cell.closest('tr');
+    tr.querySelectorAll('.matrix-cell').forEach(c => c.classList.remove('checked'));
+    cell.classList.add('checked');
+    const q = Number(cell.dataset.mq);
+    activeQuestion = q;
+    setAnswer(q, cell.dataset.ml);
+  });
+
+  // Drag & Drop + Click-to-Place + Keyboard-Operable Banks (with per-group allowReuse!)
+  function isBankReusable(bankName) {
+    if (bankName === 'matchBank') return Boolean(document.getElementById('matchReuseChk')?.checked);
+    return false;
+  }
+
+  function refreshBankUsage(bankName) {
+    const reusable = isBankReusable(bankName);
+    const usedVals = new Set();
+    document.querySelectorAll(`[data-drop-q][data-bank="${bankName}"]`).forEach(z => {
+      if (z.dataset.assigned) usedVals.add(z.dataset.assigned);
+    });
+    document.querySelectorAll(`.drag-chip[data-bank="${bankName}"]`).forEach(chip => {
+      chip.classList.toggle('used', !reusable && usedVals.has(chip.dataset.val));
+      chip.classList.toggle('picked', pickedChip && pickedChip.bank === bankName && pickedChip.val === chip.dataset.val);
+    });
+  }
+
+  function announce(msg) {
+    const el = document.getElementById('liveAnnouncer');
+    if (el) el.textContent = msg;
+  }
+
+  function assignDropZone(zone, bank, val, label) {
+    if (!isBankReusable(bank)) {
+      document.querySelectorAll(`[data-drop-q][data-bank="${bank}"]`).forEach(other => {
+        if (other !== zone && other.dataset.assigned === val) clearDropZone(other);
+      });
+    }
+    const q = Number(zone.dataset.dropQ);
+    zone.dataset.assigned = val;
+    zone.classList.add('filled');
+    zone.innerHTML = `<span>${label}</span><button type="button" class="drop-clear" aria-label="Clear Question ${q}" title="Clear">×</button>`;
+    zone.querySelector('.drop-clear').addEventListener('click', ev => {
+      ev.stopPropagation();
+      clearDropZone(zone);
+    });
+    pickedChip = null;
+    activeQuestion = q;
+    setAnswer(q, val);
+    refreshBankUsage(bank);
+    announce(`Placed ${label} into Question ${q}. ${Object.keys(answers).length} of 40 answered.`);
+  }
+
+  function clearDropZone(zone) {
+    const q = Number(zone.dataset.dropQ);
+    const bank = zone.dataset.bank;
+    delete zone.dataset.assigned;
+    zone.classList.remove('filled');
+    zone.textContent = String(q);
+    setAnswer(q, '');
+    refreshBankUsage(bank);
+    announce(`Cleared Question ${q}.`);
+  }
+
+  const matchReuseChk = document.getElementById('matchReuseChk');
+  if (matchReuseChk) matchReuseChk.addEventListener('change', () => refreshBankUsage('matchBank'));
+
+  function togglePickChip(chip) {
+    if (pickedChip && pickedChip.bank === chip.dataset.bank && pickedChip.val === chip.dataset.val) {
+      pickedChip = null;
+      announce('Cancelled selection.');
+    } else {
+      pickedChip = { bank: chip.dataset.bank, val: chip.dataset.val, label: chip.textContent.trim() };
+      announce(`Picked option ${pickedChip.label}. Focus a drop zone and press Enter or click to place.`);
+    }
+    refreshBankUsage(chip.dataset.bank);
+  }
+
+  document.querySelectorAll('.drag-chip').forEach(chip => {
+    chip.addEventListener('dragstart', e => {
+      e.dataTransfer.setData('text/plain', JSON.stringify({
+        bank: chip.dataset.bank,
+        val: chip.dataset.val,
+        label: chip.textContent.trim()
+      }));
+    });
+    chip.addEventListener('click', () => togglePickChip(chip));
+    chip.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); togglePickChip(chip); }
+      if (e.key === 'Escape') { pickedChip = null; refreshBankUsage(chip.dataset.bank); }
+    });
+  });
+
+  document.querySelectorAll('[data-drop-q]').forEach(zone => {
+    zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag-over'); });
+    zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+    zone.addEventListener('drop', e => {
+      e.preventDefault();
+      zone.classList.remove('drag-over');
+      try {
+        const data = JSON.parse(e.dataTransfer.getData('text/plain'));
+        if (data.bank === zone.dataset.bank) assignDropZone(zone, data.bank, data.val, data.label);
+      } catch {}
+    });
+    zone.addEventListener('click', () => {
+      if (pickedChip && pickedChip.bank === zone.dataset.bank) {
+        assignDropZone(zone, pickedChip.bank, pickedChip.val, pickedChip.label);
+      }
+    });
+    zone.addEventListener('keydown', e => {
+      if ((e.key === 'Enter' || e.key === ' ') && pickedChip && pickedChip.bank === zone.dataset.bank) {
+        e.preventDefault();
+        assignDropZone(zone, pickedChip.bank, pickedChip.val, pickedChip.label);
+      } else if ((e.key === 'Backspace' || e.key === 'Delete') && zone.dataset.assigned) {
+        e.preventDefault();
+        clearDropZone(zone);
+      }
+    });
+  });
+
+  // Variant Switchers (Map / Matching / Flow-chart / Summary)
+  document.querySelectorAll('[data-map-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-map-mode]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const m = btn.dataset.mapMode;
+      document.getElementById('mapPatternMatrix').style.display = m === 'matrix' ? 'block' : 'none';
+      document.getElementById('mapPatternHotspot').style.display = m === 'hotspot' ? 'block' : 'none';
+      document.getElementById('mapPatternText').style.display = m === 'text' ? 'block' : 'none';
+      document.getElementById('mapHotspotOverlays').style.display = m === 'hotspot' ? 'block' : 'none';
+      document.getElementById('svgLetters').style.display = m === 'hotspot' ? 'none' : 'inline';
+    });
+  });
+
+  document.querySelectorAll('[data-match-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-match-mode]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const m = btn.dataset.matchMode;
+      document.getElementById('matchLayoutDnd').style.display = m === 'dnd' ? 'grid' : 'none';
+      document.getElementById('matchLayoutMatrix').style.display = m === 'matrix' ? 'block' : 'none';
+    });
+  });
+
+  document.querySelectorAll('[data-flow-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-flow-mode]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const m = btn.dataset.flowMode;
+      document.getElementById('flowListWrap').style.display = m === 'list' ? 'grid' : 'none';
+      document.getElementById('flowTextWrap').style.display = m === 'text' ? 'flex' : 'none';
+    });
+  });
+
+  document.querySelectorAll('[data-sum-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-sum-mode]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const m = btn.dataset.sumMode;
+      document.getElementById('sumTextWrap').style.display = m === 'text' ? 'block' : 'none';
+      document.getElementById('sumListWrap').style.display = m === 'list' ? 'grid' : 'none';
+    });
+  });
+
+  // Options Drawer (Contrast & Text Size)
+  const optionsPanel = document.getElementById('optionsPanel');
+  document.getElementById('optionsToggleBtn').addEventListener('click', () => optionsPanel.classList.toggle('open'));
+  document.querySelectorAll('[data-set-contrast]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      shell.dataset.contrast = btn.dataset.setContrast;
+      document.querySelectorAll('[data-set-contrast]').forEach(b => {
+        const on = b === btn;
+        b.classList.toggle('active', on);
+        b.lastElementChild.textContent = on ? '✓' : '';
+      });
+    });
+  });
+  document.querySelectorAll('[data-set-size]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      shell.dataset.textSize = btn.dataset.setSize;
+      document.querySelectorAll('[data-set-size]').forEach(b => {
+        const on = b === btn;
+        b.classList.toggle('active', on);
+        b.lastElementChild.textContent = on ? '✓' : '';
+      });
+    });
+  });
+
+  // Highlight & Notes
+  const hlPopover = document.getElementById('hlPopover');
+  let savedRange = null;
+  document.getElementById('examCanvas').addEventListener('mouseup', () => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.toString().trim()) {
+      hlPopover.classList.remove('open');
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    if (range.commonAncestorContainer.nodeType === 1 && range.commonAncestorContainer.closest('input, textarea, button')) return;
+    savedRange = range.cloneRange();
+    const rect = range.getBoundingClientRect();
+    const shellRect = shell.getBoundingClientRect();
+    hlPopover.style.left = Math.max(8, rect.left - shellRect.left) + 'px';
+    hlPopover.style.top = Math.max(8, rect.top - shellRect.top - 36) + 'px';
+    hlPopover.classList.add('open');
+  });
+
+  function applyHighlight(withNote) {
+    if (!savedRange) return;
+    const text = savedRange.toString().trim();
+    try {
+      const mark = document.createElement('mark');
+      mark.className = 'inspera-hl';
+      savedRange.surroundContents(mark);
+    } catch {}
+    window.getSelection().removeAllRanges();
+    hlPopover.classList.remove('open');
+    if (withNote && text) {
+      notes.push({ quote: text.slice(0, 80), body: '' });
+      renderNotes();
+      document.getElementById('notesDrawer').classList.add('open');
+    }
+    savedRange = null;
+  }
+
+  function renderNotes() {
+    document.getElementById('notesCount').textContent = notes.length;
+    const list = document.getElementById('notesList');
+    if (!notes.length) {
+      list.innerHTML = '<p style="font-size:12.5px;color:var(--fg-muted);margin:0;">Select any text in the test and click <strong>Add Note</strong>.</p>';
+      return;
+    }
+    list.innerHTML = notes.map((n, i) => `
+      <div class="note-card">
+        <div class="note-quote">"${n.quote}"</div>
+        <textarea placeholder="Write your note..." data-note-idx="${i}">${n.body}</textarea>
+      </div>
+    `).join('');
+  }
+
+  document.getElementById('doHighlightBtn').addEventListener('click', () => applyHighlight(false));
+  document.getElementById('doNoteBtn').addEventListener('click', () => applyHighlight(true));
+  document.getElementById('clearAllHlBtn').addEventListener('click', () => {
+    document.querySelectorAll('mark.inspera-hl').forEach(m => m.replaceWith(document.createTextNode(m.textContent)));
+    hlPopover.classList.remove('open');
+  });
+  document.getElementById('notesToggleBtn').addEventListener('click', () => document.getElementById('notesDrawer').classList.toggle('open'));
+  document.getElementById('closeNotesBtn').addEventListener('click', () => document.getElementById('notesDrawer').classList.remove('open'));
+
+  // Prev / Next / Submit
+  document.getElementById('prevBtn').addEventListener('click', () => { if (activeQuestion > 1) focusQuestion(activeQuestion - 1); });
+  document.getElementById('nextBtn').addEventListener('click', () => { if (activeQuestion < 40) focusQuestion(activeQuestion + 1); });
+  document.getElementById('submitBtn').addEventListener('click', () => {
+    const totalAnswered = Object.keys(answers).length;
+    const rows = partsMeta.map(p => {
+      let c = 0; for (let q = p.start; q <= p.end; q++) if (answers[q]) c++;
+      return `<div>Part ${p.num} (Q${p.start}–${p.end}): <strong>${c} / 10</strong> answered</div>`;
+    }).join('');
+    document.getElementById('submitStats').innerHTML = `<div style="margin-bottom:8px;">Total answered: <strong>${totalAnswered} / 40</strong></div>${rows}`;
+    document.getElementById('submitModal').classList.add('open');
+  });
+  document.getElementById('cancelSubmitBtn').addEventListener('click', () => document.getElementById('submitModal').classList.remove('open'));
+  document.getElementById('confirmSubmitBtn').addEventListener('click', () => {
+    document.getElementById('submitModal').classList.remove('open');
+    document.getElementById('submitBtn').textContent = '✓ Submitted';
+    document.getElementById('submitBtn').disabled = true;
+  });
+
+  // Mode & Real 4-Switch PracticeSettingsModal Policy Wiring (Solo / Homework / Course Material)
+  let isAudioPlaying = true;
+  let inReviewWindow = false;
+  let secLeft = 29 * 60 + 45;
+
+  const hdrPlayBtn = document.getElementById('hdrPlayBtn');
+  const hdrScrub = document.getElementById('hdrScrub');
+  const hdrSpeed = document.getElementById('hdrSpeed');
+  const hdrReplayTxt = document.getElementById('hdrReplayTxt');
+  const strictAudioPill = document.getElementById('strictAudioPill');
+  const extendedAudioStrip = document.getElementById('extendedAudioStrip');
+  const chkReplay = document.getElementById('chkReplay');
+  const chkSpeed = document.getElementById('chkSpeed');
+  const chkSkip = document.getElementById('chkSkip');
+  const chkPause = document.getElementById('chkPause');
+
+  function syncAudioPolicyUI() {
+    const allowReplay = chkReplay.checked;
+    const allowSpeed = chkSpeed.checked;
+    const allowSkip = chkSkip.checked;
+    const allowPause = chkPause.checked;
+    const isInsperaStrict = !allowReplay && !allowSpeed && !allowSkip && !allowPause;
+
+    strictAudioPill.style.display = isInsperaStrict ? 'inline-flex' : 'none';
+    extendedAudioStrip.style.display = isInsperaStrict ? 'none' : 'inline-flex';
+    hdrPlayBtn.style.display = allowPause ? 'inline-flex' : 'none';
+    hdrScrub.disabled = !allowReplay;
+    hdrSpeed.style.display = allowSpeed ? 'inline-block' : 'none';
+    hdrReplayTxt.textContent = allowReplay ? '1/2' : '1x';
+
+    document.getElementById('polPause').textContent = allowPause ? 'Allowed' : 'Disabled by teacher';
+    document.getElementById('polPause').className = 'lock-badge ' + (allowPause ? 'ok' : 'locked');
+    document.getElementById('polReplay').textContent = allowReplay ? 'Up to 2x' : '1 play only';
+    document.getElementById('polReplay').className = 'lock-badge ' + (allowReplay ? 'ok' : 'locked');
+    document.getElementById('polSpeed').textContent = allowSpeed ? 'Allowed' : 'Locked (1.0x)';
+    document.getElementById('polSpeed').className = 'lock-badge ' + (allowSpeed ? 'ok' : 'locked');
+  }
+
+  [chkReplay, chkSpeed, chkSkip, chkPause].forEach(c => c.addEventListener('change', syncAudioPolicyUI));
+
+  hdrPlayBtn.addEventListener('click', () => {
+    if (!chkPause.checked) return;
+    isAudioPlaying = !isAudioPlaying;
+    hdrPlayBtn.textContent = isAudioPlaying ? '⏸' : '▶';
+  });
+  hdrScrub.addEventListener('input', () => {
+    const v = Number(hdrScrub.value);
+    const m = String(Math.floor(v / 60)).padStart(2, '0');
+    const s = String(v % 60).padStart(2, '0');
+    document.getElementById('hdrAudioTime').textContent = `${m}:${s} / 06:14`;
+  });
+
+  document.querySelectorAll('[data-set-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const m = btn.dataset.setMode;
+      shell.dataset.mode = m;
+      document.querySelectorAll('[data-set-mode]').forEach(b => b.classList.toggle('active', b === btn));
+      const exitLbl = m === 'homework' ? 'Exit to Homework' : m === 'course' ? 'Exit to Course' : 'Exit to Practice Library';
+      document.getElementById('exitContextBtn').textContent = exitLbl;
+      syncAudioPolicyUI();
+      announce(`Switched to ${m} mode.`);
+    });
+  });
+
+  // Pre-test Sound Check modal
+  const soundCheckModal = document.getElementById('soundCheckModal');
+  document.getElementById('openSoundCheckBtn').addEventListener('click', () => soundCheckModal.classList.add('open'));
+  document.getElementById('closeSoundCheckBtn').addEventListener('click', () => soundCheckModal.classList.remove('open'));
+  document.getElementById('playSampleToneBtn').addEventListener('click', e => {
+    e.target.textContent = '🔊 Playing sample tone...';
+    setTimeout(() => { e.target.textContent = '🔊 Play sample sound'; }, 1200);
+  });
+
+  // End-of-test 2-minute check period toggle + Official Inspera Timer Format ("N minutes left" -> red MM:SS <= 2:00)
+  function renderTimer() {
+    const el = document.getElementById('timerDisplay');
+    const m = String(Math.floor(secLeft / 60)).padStart(2, '0');
+    const s = String(secLeft % 60).padStart(2, '0');
+    el.title = `Exact: ${m}:${s}`;
+    if (secLeft <= 120 || inReviewWindow) {
+      el.classList.add('urgent');
+      el.textContent = `${m}:${s} remaining`;
+    } else {
+      el.classList.remove('urgent');
+      const mins = Math.ceil(secLeft / 60);
+      el.textContent = `${mins} minutes left`;
+    }
+  }
+  document.getElementById('toggleReviewWinBtn').addEventListener('click', () => {
+    inReviewWindow = !inReviewWindow;
+    secLeft = inReviewWindow ? 118 : 29 * 60 + 45;
+    document.getElementById('reviewWindowBanner').classList.toggle('open', inReviewWindow);
+    renderTimer();
+  });
+
+  syncAudioPolicyUI();
+  renderTimer();
+  setInterval(() => {
+    if (secLeft > 0) secLeft--;
+    renderTimer();
+  }, 1000);
+
+  renderFooter();
+})();
+</script>
+</body>
+</html>

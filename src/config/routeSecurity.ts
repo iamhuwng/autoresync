@@ -301,6 +301,28 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
     },
 
     // =========================================================================
+    // TEACHER LISTENING V2 STUDIO ROUTES
+    // =========================================================================
+    '/teacher/listening-v2/create': {
+        path: '/teacher/listening-v2/create',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['teacher', 'super_admin'],
+        description: 'Listening V2 Studio — create new draft'
+    },
+    '/teacher/listening-v2/drafts/:testId': {
+        path: '/teacher/listening-v2/drafts/:testId',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['teacher', 'super_admin'],
+        description: 'Listening V2 Studio — edit draft'
+    },
+    '/teacher/listening-v2/materials/:testId/revise': {
+        path: '/teacher/listening-v2/materials/:testId/revise',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['teacher', 'super_admin'],
+        description: 'Listening V2 Studio — revise published material'
+    },
+
+    // =========================================================================
     // STUDENT ROUTES - student role only
     // =========================================================================
     '/student': {

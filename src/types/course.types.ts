@@ -100,8 +100,12 @@ export interface CourseMaterial {
     originalMaterialId?: string; // if copy, points to source
     syncedAt?: number; // last sync timestamp
 
-    // Canonical #102 direct-Course Book placement. Class copies remain #103-owned.
-    materialKind?: 'book-delivery';
+    // Canonical #102 direct-Course Book placement & M5 Listening V2 validated pins.
+    materialKind?: 'book-delivery' | 'listening-v2-part' | 'listening-v2-full-test';
+    snapshotVersionId?: string;
+    titleSnapshot?: string;
+    placementPinRuleVersion?: number;
+    publicAudioEligible?: boolean;
     bookDeliveryPlacement?: import('../services/book-delivery/courseBookPlacement.service').CourseBookPlacement;
 }
 

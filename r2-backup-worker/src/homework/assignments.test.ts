@@ -1130,4 +1130,133 @@ describe('homework assignment Worker route', () => {
         expect(response.status).toBe(400);
         expect(body.reasonCode).toBe('CONTENT_NOT_ASSIGNABLE');
     });
+
+    it('rejects foreign Homework assignment of a historical Listening Part version after a newer version becomes public', async () => {
+        const partId = 'other-full_part_part-1';
+        const records = new Map<string, unknown>([
+            ['users/teacher-1', { role: 'teacher' }],
+            ['classes/class-1', classRecord],
+            [`listening_v2/material_metadata/${partId}`, {
+                engine: 'listening-v2',
+                materialKind: 'listening-v2-part',
+                testId: partId,
+                ownerId: 'teacher-2',
+                title: 'Foreign Public Part',
+                state: 'published',
+                visibility: 'public',
+                latestVersionId: `${partId}_v2`,
+                latestVersionNumber: 2,
+            }],
+            [`listening_v2/versions/${partId}_v1`, {
+                versionId: `${partId}_v1`,
+                versionNumber: 1,
+                testId: partId,
+                ownerId: 'teacher-2',
+                materialKind: 'listening-v2-part',
+                document: { engine: 'listening-v2', parts: [] },
+            }],
+            [`listening_v2/projections/student_safe/${partId}_v1`, {
+                engine: 'listening-v2',
+                testId: partId,
+                versionId: `${partId}_v1`,
+            }],
+            [`listening_v2/versions/${partId}_v2`, {
+                versionId: `${partId}_v2`,
+                versionNumber: 2,
+                testId: partId,
+                ownerId: 'teacher-2',
+                materialKind: 'listening-v2-part',
+                document: { engine: 'listening-v2', parts: [] },
+            }],
+            [`listening_v2/projections/student_safe/${partId}_v2`, {
+                engine: 'listening-v2',
+                testId: partId,
+                versionId: `${partId}_v2`,
+            }],
+        ]);
+        makeFetchMock(records);
+
+        const historicalResponse = await handleCreateHomeworkAssignment(requestFor(assignmentBody({
+            contentRef: {
+                contentKind: 'ielts_listening',
+                contentId: partId,
+                version: `${partId}_v1`,
+                source: 'listening-v2',
+            },
+        })), env);
+        const historicalBody = await historicalResponse.json() as Record<string, unknown>;
+        expect(historicalResponse.status).toBe(400);
+        expect(historicalBody.reasonCode).toBe('CONTENT_NOT_ASSIGNABLE');
+
+        const latestResponse = await handleCreateHomeworkAssignment(requestFor(assignmentBody({
+            contentRef: {
+                contentKind: 'ielts_listening',
+                contentId: partId,
+                version: `${partId}_v2`,
+                source: 'listening-v2',
+            },
+        })), env);
+        expect(latestResponse.status).toBe(201);
+    });
+
+    it('collects both R2 assetId and B2 externalAudio.assetId into Listening V2 Homework grants', async () => {
+        const masterId = 'lisv2-mixed-assets';
+        const versionId = `${masterId}_revision_1`;
+        const records = new Map<string, unknown>([
+            ['users/teacher-1', { role: 'teacher' }],
+            ['classes/class-1', classRecord],
+            [`listening_v2/material_metadata/${masterId}`, {
+                engine: 'listening-v2',
+                materialKind: 'listening-v2-full-test',
+                testId: masterId,
+                ownerId: 'teacher-1',
+                title: 'Mixed Audio Master',
+                state: 'published',
+                visibility: 'private',
+                latestVersionId: versionId,
+                latestVersionNumber: 1,
+            }],
+            [`listening_v2/versions/${versionId}`, {
+                versionId,
+                versionNumber: 1,
+                testId: masterId,
+                ownerId: 'teacher-1',
+                materialKind: 'listening-v2-full-test',
+                document: {
+                    engine: 'listening-v2',
+                    parts: [
+                        { partId: 'p1', audio: { assetId: 'r2-asset-1' } },
+                        { partId: 'p2', audio: { externalAudio: { assetId: 'b2-asset-2' } } },
+                    ],
+                },
+            }],
+            [`listening_v2/projections/student_safe/${versionId}`, {
+                engine: 'listening-v2',
+                testId: masterId,
+                versionId,
+            }],
+        ]);
+        const { rtdbWrites } = makeFetchMock(records);
+
+        const response = await handleCreateHomeworkAssignment(requestFor(assignmentBody({
+            contentRef: {
+                contentKind: 'ielts_listening',
+                contentId: masterId,
+                version: versionId,
+                source: 'listening-v2',
+            },
+        })), env);
+        expect(response.status).toBe(201);
+        const body = await response.json() as { assignmentId: string };
+        const patchBody = rtdbWrites.find((w) => w.path === '')?.body as Record<string, any>;
+        expect(patchBody).toBeTruthy();
+        expect(patchBody[`media_assets/r2-asset-1/references/assignments/${body.assignmentId}`]).toBe(true);
+        expect(patchBody[`media_assets/b2-asset-2/references/assignments/${body.assignmentId}`]).toBe(true);
+        const grantKey = Object.keys(patchBody).find((k) => k.startsWith(`homework_test_access/${masterId}/`));
+        expect(grantKey).toBeTruthy();
+        expect(patchBody[grantKey!]).toMatchObject({
+            versionId,
+            assetIds: ['r2-asset-1', 'b2-asset-2'],
+        });
+    });
 });

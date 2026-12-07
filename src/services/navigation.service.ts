@@ -110,17 +110,26 @@ class NavigationService {
     const normalizedSearch = options?.search
       ? (options.search.startsWith('?') ? options.search : `?${options.search}`)
       : '';
-    const from = normalizedSearch
-      ? `${window.location.pathname}${window.location.search}`
-      : window.location.pathname;
-    const basePath = buildRoute(destination, params);
-    const to = typeof basePath === 'string' && basePath.length > 0
-      ? `${basePath}${normalizedSearch}`
-      : basePath;
+    const from = `${window.location.pathname}${window.location.search}`;
+    const baseTo = buildRoute(destination, params);
 
-    if (typeof to !== 'string' || to.length === 0) {
+    if (typeof baseTo !== 'string' || baseTo.length === 0) {
       this.log('❌ Invalid destination route', { destination, params });
       return { success: false, reason: 'invalid_route' };
+    }
+
+    let to = normalizedSearch ? `${baseTo}${normalizedSearch}` : baseTo;
+    if (options?.query) {
+      const searchParams = new URLSearchParams();
+      for (const [key, val] of Object.entries(options.query)) {
+        if (typeof val === 'string' && val.length > 0) {
+          searchParams.set(key, val);
+        }
+      }
+      const queryString = searchParams.toString();
+      if (queryString) {
+        to = `${to}${to.includes('?') ? '&' : '?'}${queryString}`;
+      }
     }
 
     // Guard: Check if already at destination

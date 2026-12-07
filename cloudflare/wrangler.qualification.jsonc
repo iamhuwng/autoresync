@@ -16,6 +16,11 @@
       "name": "UPLOAD_RATE_LIMITER",
       "namespace_id": "205514",
       "simple": { "limit": 30, "period": 60 }
+    },
+    {
+      "name": "LISTENING_V2_IMPORT_RATE_LIMITER",
+      "namespace_id": "205515",
+      "simple": { "limit": 10, "period": 60 }
     }
   ],
   "durable_objects": {
@@ -28,7 +33,12 @@
   "vars": {
     "FIREBASE_PROJECT_ID": "luyentap-pdf-qa-20261021",
     "FIREBASE_DB_URL": "https://luyentap-pdf-qa-20261021-default-rtdb.asia-southeast1.firebasedatabase.app",
-    "PUBLIC_URL": "https://luyentap-qualification-media.r2.dev",
+    "PUBLIC_URL": "https://pub-5cdccfd403e74446a08888b417cac680.r2.dev",
+    "EXTERNAL_AUDIO_ROUTES_ENABLED": "enabled",
+    "EXTERNAL_AUDIO_ENVIRONMENT": "qualification",
+    "EXTERNAL_AUDIO_DRAFTS_ENABLED": "enabled",
+    "EXTERNAL_AUDIO_STORE_PROJECT_ID": "luyentap-audio-qa",
+    "EXTERNAL_AUDIO_STORE_DATABASE_URL": "https://luyentap-audio-qa-default-rtdb.asia-southeast1.firebasedatabase.app",
     "STUDENT_AUTH_ROUTES_ENABLED": "enabled",
     "SPARE_ALLOWED_LOCALHOST_PORTS": "5173-5182",
     "STUDENT_AUTH_ALLOWED_ORIGINS": "https://luyentap-pdf-qa-20261021.web.app,https://luyentap-pdf-qa-20261021--qualification.web.app,http://localhost:5173,http://localhost:5174,http://localhost:5175,http://localhost:5176,http://localhost:5177,http://localhost:5178,http://localhost:5179,http://localhost:5180,http://localhost:5181,http://localhost:5182",
@@ -72,7 +82,12 @@
   "secrets": {
     "required": [
       "FIREBASE_WEB_API_KEY",
+      "GOOGLE_SA_KEY",
+      "LISTENING_DELIVERY_SECRET",
+      "LISTENING_AUTHORING_IDEMPOTENCY_SECRET",
       "UPLOAD_GRANT_SECRET",
+      "EXTERNAL_AUDIO_STORE_SERVICE_ACCOUNT",
+      "EXTERNAL_AUDIO_ENCRYPTION_KEYRING",
       "BOOK_SOURCE_UPLOAD_GOOGLE_SA_KEY",
       "BOOK_ASSEMBLY_GOOGLE_SA_KEY",
       "BOOK_ACTIVITY_AUTHORING_GOOGLE_SA_KEY",

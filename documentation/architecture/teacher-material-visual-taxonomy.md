@@ -32,6 +32,7 @@ Do not use the left icon for operations. Do not use row order to choose accent c
 | --- | --- | --- | --- |
 | `thcs` | `testType === "THCS-THPT"` | `school` | `sky` |
 | `readingV2` | `deliveryEngine === "reading-v2"` | `reading` | `rose` |
+| `listeningV2` | `engine === "listening-v2"`, `deliveryEngine === "listening-v2"`, `producerId === "listening-v2"`, or `materialKind === "listening-v2-part"` / `"listening-v2-full-test"` | `listening` | `mint` |
 | `ieltsReading` | IELTS material with `skill === "Reading"` | `reading` | `rose` |
 | `ieltsWriting` | IELTS material with `skill === "Writing"` | `writing` | `lavender` |
 | `genericTest` | fallback tests and unclassified material | `test` | `indigo` |

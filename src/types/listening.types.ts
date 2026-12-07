@@ -15,7 +15,7 @@ export interface AudioSection {
   duration?: number;
 }
 
-export type ListeningDisplayMode = 'text' | 'image';
+export type ListeningDisplayMode = 'image';
 
 export interface QuestionImage {
   sectionNumber: number;

@@ -1,5 +1,9 @@
 # PRD-0040 Preflight Ledger
 
+## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor change record
+
+The Listening V2 Master Collection Editor changes teacher authoring. It stores collection intent and pending visibility in the owner draft and publishes through the Listening V2 Worker. Coverage includes draft reopen and Worker retries in `listeningV2MasterComposition.service.test.ts` and `useListeningV2MasterModal.test.ts`, pin reuse and provenance in `listeningV2Repository.service.test.ts`, both direct routes in `ListeningV2StudioPage.test.tsx`, and current RTDB draft write rules in `listeningV2M4Rules.emulator.test.ts`. Saved-result shells, routes, and storage paths are outside this change.
+
 ## 2026-11-27 Teacher Lobby Students Post-Merge Audit Hardening change record
 
 Follow-up audit fixes to PR #344 touch `src/config/featureRegistry.ts` only to add `clearStudentSearch` and `clearStudentFilters` to `FEATURE_IDS.teacherStudents` (`/teacher/students`), and tighten RTDB teacher-isolation rules on `student_teacher_assignments`, `student_requests`, and `classes`. Canonical saved-result shells (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), `TeacherStudentHistoryPage`, `ResultDetailPage` dispatch, `AcademicRecordPage`, RTDB `test_results/{resultId}` rules, and teacher/student result visibility boundaries remain unchanged. Verified by `TeacherStudentsPage.test.tsx`, `useTeacherStudentRoster.test.ts`, `assignmentManager.test.ts`, `assignmentManager.release.test.ts`, `ReleaseStudentModal.test.tsx`, `TeacherRequestModal.test.tsx`, `NativeDialog.test.tsx`, `AdminUserManagementPage.test.tsx`, `AdminUserManagementPage.decisions.test.tsx`, `teacherRosterIsolation.emulator.test.ts`, and `npm run build:spare`.
@@ -996,3 +1000,11 @@ The Google-student password setup correction preserves the assigned ID and adds 
 ## 2026-12-05 Notification content overhaul (StudentDashboardPage feed filters)
 
 `StudentDashboardPage` classifies metadata-free Worker notifications via registered `link` destinations and canonical titles (preserving legacy `metadata` fallback), and `notificationDestinationResolver` supports up to 280-byte Listening solo `resultId` values for `RESULT_DETAIL` -> `ResultSlidePanel`. Result shells, ownership rules, data paths, and PRD-0040 closure status remain unchanged. Regression coverage: `src/pages/StudentDashboardPage.feedFilters.test.jsx`, `src/services/notificationDestinationResolver.test.ts`, `cloudflare/test/ordinary-rtdb-notifications.test.ts`.
+
+## 2026-12-07 IELTS Listening V2 saved-result review adapter & Studio routes
+
+PR #363 adds `ListeningV2ReviewContentAdapter` inside `SharedSavedResultCore` for `deliveryEngine === 'listening-v2'` results, registers Listening V2 Studio routes and actions in `src/config/featureRegistry.ts` and `src/config/routeSecurity.ts`, and adds Worker-claim-scoped `listening-v2` clauses to `database.rules.json` while preserving existing `test_results` / `test_results_by_student` rules and shared result shells. Regression coverage: `src/components/results/ListeningV2ReviewContentAdapter.test.tsx`, `src/services/listening-v2/listeningV2M6.test.tsx`, `src/__tests__/security/listeningV2M5BRules.emulator.test.ts`, `src/__tests__/security/student-private-thcs-homework-current-rules.emulator.test.ts`.
+
+## 2026-12-07 IELTS Listening V2 Studio action registration (audio clear & transcript scope)
+
+PR #365 registers two additive Listening V2 Studio authoring actions (`listeningV2StudioClearAudioSetting`, `listeningV2StudioTranscriptScopeChange`) in `src/config/featureRegistry.ts` with zero changes to result views, visibility policies, ownership rules, or stored result schemas. Regression coverage: `src/components/listening-v2/studio/ListeningV2StudioSidebar.test.tsx`, `src/components/listening-v2/studio/ListeningV2ImportModals.test.tsx`.

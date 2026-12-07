@@ -117,6 +117,7 @@ this pause is an instruction lookup, not a request for user confirmation.
 | Adding or modifying Firebase RTDB rules, nested write restrictions, or protected descendants under an allowed ancestor path | [`rules/infrastructure.md`](documentation/rules/infrastructure.md) |
 | Adding or modifying Reading V2 audit events, audit service, audit path, or audit rules | [`architecture/reading-v2-audit-trail.md`](documentation/architecture/reading-v2-audit-trail.md) |
 | Changing Reading V2 runtime host integration with anti-cheat, trusted submit, AI feedback payloads, or admin monitoring | [`architecture/reading-v2-runtime-integrations.md`](documentation/architecture/reading-v2-runtime-integrations.md) |
+| Changing IELTS Listening V2 Studio, Student Runtime, AI/Transcript Import, Master/Part library, Worker endpoints, or Listening V2 RTDB rules | [`architecture/listening-v2-architecture.md`](documentation/architecture/listening-v2-architecture.md) |
 | Writing a service that writes to DB on data events | [`rules/infrastructure.md`](documentation/rules/infrastructure.md) |
 | Building, testing, deploying, dry-running, or debugging Cloudflare Workers, Wrangler, workerd, R2 uploads, signed URLs, Worker bindings, or backup Workers | [`rules/infrastructure.md`](documentation/rules/infrastructure.md) |
 | PRD says "replace ALL", "every", or "replaces existing" | [`rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md) |

@@ -208,7 +208,7 @@ const parseDraftDocument = (value: unknown): DraftDocumentParseResult => {
   );
   missingDefault(normalized, 'isPublic', false, warnings, 'document.isPublic is missing.');
   missingDefault(normalized, 'isComplete', false, warnings, 'document.isComplete is missing.');
-  missingDefault(normalized, 'displayMode', 'text', warnings, 'document.displayMode is missing.');
+  missingDefault(normalized, 'displayMode', 'image', warnings, 'document.displayMode is missing.');
   normalized.metadata = metadata;
   normalized.audioSections = audioSections;
   normalized.questions = questions;

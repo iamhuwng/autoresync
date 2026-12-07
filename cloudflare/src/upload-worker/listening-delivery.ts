@@ -58,8 +58,8 @@ export type ListeningDeliveryWorkerEnv = RepositoryEnv & DraftAudioEnv & Record<
 type WorkerEnv = ListeningDeliveryWorkerEnv;
 
 export class ListeningDeliveryWorkerError extends Error {
-  constructor(public readonly code: string, public readonly statusCode = 400) {
-    super(code);
+  constructor(public readonly code: string, public readonly statusCode = 400, message?: string) {
+    super(message ?? code);
     this.name = 'ListeningDeliveryWorkerError';
   }
 }
@@ -650,7 +650,7 @@ export const readListeningHomeworkDocument = async (
   const origin = emulator ? env.FIRESTORE_EMULATOR_URL : 'https://firestore.googleapis.com';
   const response = await fetch(
     `${origin}/v1/projects/${encodeURIComponent(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/${path}`,
-    { headers: { Authorization: authorization }, redirect: 'error' },
+    { headers: { Authorization: authorization }, redirect: 'manual' },
   );
   if (response.status === 404) return null;
   if (!response.ok) throw new ListeningDeliveryWorkerError('delivery_homework_read_failed', 403);
@@ -694,12 +694,22 @@ export const authorizeListeningHomework = async (input: {
   const { env, scope, authorization, now, graph } = input;
   const homeworkId = assertHomeworkId(scope.homeworkId);
   const submissionId = assertHomeworkId(scope.submissionId);
-  const [grant, homework, submission] = await Promise.all([
+  const [rawGrant, homework, submission] = await Promise.all([
     readWorkerDatabaseValue(env, `homework_test_access/${scope.testId}/${scope.studentId}/${homeworkId}`),
     readHomeworkDocument(env, `homework_assignments/${homeworkId}`, authorization),
     input.startingSubmission ?? readHomeworkDocument(env, `homework_submissions/${submissionId}`, authorization),
   ]);
   const content = isRecord(homework) && isRecord(homework.contentRef) ? homework.contentRef : {};
+  const isListeningV2 = content.source === 'listening-v2';
+  const contentVersion = typeof content.version === 'string' ? content.version : undefined;
+  const versionedGrants = isRecord(rawGrant) && isRecord(rawGrant.versions) ? rawGrant.versions : undefined;
+  const grant = (contentVersion && versionedGrants && isRecord(versionedGrants[contentVersion]))
+    ? versionedGrants[contentVersion]
+    : (isRecord(rawGrant) && rawGrant.versionId === content.version ? rawGrant : undefined);
+  const grantAssetIds = isRecord(grant) ? grant.assetIds : undefined;
+  const assetIds = Array.isArray(grantAssetIds) ? grantAssetIds : undefined;
+  // RTDB omits empty lists. A V2 attempt with direct audio has no asset graph.
+  const allowsEmptyAssetGrant = isListeningV2 && !graph && grantAssetIds === undefined;
   const attemptVersion = isRecord(submission) ? submission.listeningVersionId ?? content.version : content.version;
   const scheduling = isRecord(homework) && isRecord(homework.scheduling) ? homework.scheduling : {};
   const config = isRecord(homework) && isRecord(homework.config) ? homework.config : {};
@@ -712,9 +722,9 @@ export const authorizeListeningHomework = async (input: {
   const submittedOnTime = input.existingResultId && Number.isSafeInteger(input.existingSubmittedAt)
     && Number(input.existingSubmittedAt) <= dueDate;
   if (!isRecord(grant) || grant.contentKind !== 'ielts_listening'
-    || grant.versionId !== content.version || !Array.isArray(grant.assetIds)
+    || grant.versionId !== content.version || (!assetIds && !allowsEmptyAssetGrant)
     || (graph && !(isRecord(submission) && submission.listeningVersionId)
-      && (!grant.assetIds.includes(graph.assetId) || graph.references.assignments?.[homeworkId] !== true))
+      && (!assetIds?.includes(graph.assetId) || graph.references.assignments?.[homeworkId] !== true))
     || !isRecord(homework) || homework.id !== homeworkId || homework.createdBy !== grant.teacherId
     || homework.materialId !== scope.testId || homework.materialType !== 'test' || homework.materialSkill !== 'listening'
     || !Number.isSafeInteger(grant.createdAt) || homework.createdAt !== grant.createdAt
@@ -725,6 +735,7 @@ export const authorizeListeningHomework = async (input: {
     || override.exempted === true || scope.courseId || scope.moduleId
     || !isRecord(submission) || submission.id !== submissionId || submission.studentId !== scope.studentId
     || submission.homeworkId !== homeworkId || submission.teacherId !== grant.teacherId
+    || (isListeningV2 && submission.listeningVersionId !== scope.versionId)
     || (submission.status !== 'in_progress' && !acceptedRetry)) {
     throw new ListeningDeliveryWorkerError('delivery_not_authorized', 403);
   }

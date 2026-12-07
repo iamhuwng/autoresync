@@ -1,5 +1,9 @@
 # Result View FR Closure Matrix
 
+## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
+
+The Listening V2 Master Collection Editor changes teacher authoring. Existing PRD-0040/PRD-0041 result rows retain their recorded status. Coverage includes `ListeningV2MasterEditModal.test.tsx` for validation, repair, refresh, discard, and numbering, `useListeningV2MasterModal.test.ts` for editor sessions and retries, `ListeningV2StudioPage.test.tsx` for Master handoffs, and `ListeningPartsPanel.m5a.test.tsx` for creation from selected Parts.
+
 ## 2026-11-27 Teacher Lobby Students Post-Merge Audit Hardening
 
 Follow-up audit fixes to PR #344 add `clearStudentSearch` and `clearStudentFilters` to `FEATURE_IDS.teacherStudents` (`/teacher/students`) in `src/config/featureRegistry.ts` and harden RTDB teacher isolation rules on `student_teacher_assignments`, `student_requests`, and `classes`. No PRD-0040/PRD-0041 FR closure status changes; all verified rows below remain verified. Coverage anchors include `TeacherStudentsPage.test.tsx`, `useTeacherStudentRoster.test.ts`, `assignmentManager.test.ts`, `assignmentManager.release.test.ts`, `ReleaseStudentModal.test.tsx`, `TeacherRequestModal.test.tsx`, `NativeDialog.test.tsx`, and `teacherRosterIsolation.emulator.test.ts`; result-view surface tests are N/A because no result surface or visibility policy changes.
@@ -176,3 +180,11 @@ See [the dated remaining-work record](../../release-audits/2026-10-18-remaining-
 ## 2026-12-05 Notification content overhaul (StudentDashboardPage feed filters)
 
 `StudentDashboardPage` feed filter classification and `RESULT_DETAIL` multi-segment Listening solo `resultId` resolution preserve the existing `ResultSlidePanel` entry owner and access gates (`src/pages/StudentDashboardPage.feedFilters.test.jsx`, `src/services/notificationDestinationResolver.test.ts`). No PRD-0040 FR closure status changed.
+
+## 2026-12-07 IELTS Listening V2 saved-result review adapter
+
+`ListeningV2ReviewContentAdapter` integrates Listening V2 saved-result review into `SharedSavedResultCore` while preserving shared shells, release-gate answer withholding, and teacher/student ownership boundaries (`src/components/results/ListeningV2ReviewContentAdapter.test.tsx`, `src/services/listening-v2/listeningV2M6.test.tsx`, `src/__tests__/security/listeningV2M5BRules.emulator.test.ts`, `src/__tests__/security/student-private-thcs-homework-current-rules.emulator.test.ts`). No PRD-0040 FR closure status changed.
+
+## 2026-12-07 IELTS Listening V2 Studio action registration
+
+`src/config/featureRegistry.ts` adds `listeningV2StudioClearAudioSetting` and `listeningV2StudioTranscriptScopeChange` under Teacher Listening V2 Studio observability. No result shell or PRD-0040 FR closure status changed.

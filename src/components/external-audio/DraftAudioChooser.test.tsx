@@ -231,4 +231,124 @@ describe('DraftAudioChooser', () => {
         );
         expect(container).toBeEmptyDOMElement();
     });
+
+    it('preserves default inline preview fetches when hideInlinePlayer is omitted or false (THCS & classic parity)', async () => {
+        const attached = { assetId: '44444444-4444-4444-8444-444444444444', scope: 'section' as const };
+        const previewUrl = 'https://s3.us-east-005.backblazeb2.com/bucket-a/thcs-sec1.mp3?versionId=ver-1&X-Amz-Signature=ok';
+        const fetchMock = vi.fn(async (url: string) => {
+            if (url.endsWith('/external-audio/draft-recording')) {
+                return Response.json({ filename: 'thcs-sec1.mp3', lastModifiedAt: 1000 });
+            }
+            if (url.endsWith('/external-audio/preview-draft')) {
+                return Response.json({ url: previewUrl, expiresAt: Date.now() + 120_000 });
+            }
+            return Response.json({ error: 'unexpected' }, { status: 400 });
+        });
+        vi.stubGlobal('fetch', fetchMock);
+
+        render(
+            <DraftAudioChooser
+                testType="thcs-thpt"
+                draftId="draft-thcs-2"
+                sectionId="sec-1"
+                value={attached}
+                hideInlinePlayer={false}
+                onChange={vi.fn()}
+                track={vi.fn()}
+            />,
+        );
+
+        const player = await screen.findByLabelText('Draft audio preview');
+        expect(player).toHaveAttribute('src', previewUrl);
+        expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/external-audio/draft-recording'), expect.anything());
+        expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/external-audio/preview-draft'), expect.anything());
+    });
+
+    it('skips draft-recording and preview-draft fetches when hideInlinePlayer is true while opening via openTriggerToken and calling onChange', async () => {
+        const track = vi.fn();
+        const connA = { id: '11111111-1111-4111-8111-111111111111', label: 'Account A', state: 'active', bucketName: 'bucket-a', prefix: '', health: 'healthy', checkedAt: 1000 };
+        const file = { objectKey: 'part2.mp3', providerVersionId: 'ver-2', contentType: 'audio/mpeg', sizeBytes: 51200 };
+        const previewUrl = 'https://s3.us-east-005.backblazeb2.com/bucket-a/part2.mp3?versionId=ver-2&X-Amz-Signature=ok';
+        const existing = { assetId: '55555555-5555-4555-8555-555555555555', scope: 'section' as const };
+        const attached = { assetId: '66666666-6666-4666-8666-666666666666', scope: 'section' as const };
+        const calledUrls: string[] = [];
+
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            calledUrls.push(url);
+            if (url.endsWith('/external-audio/connections')) {
+                return Response.json({ generation: 1, activeConnectionId: connA.id, connections: [connA] });
+            }
+            if (url.endsWith('/external-audio/list')) {
+                return Response.json({ files: [file], nextCursor: null });
+            }
+            if (url.endsWith('/external-audio/inspect')) {
+                return Response.json(file);
+            }
+            if (url.endsWith('/external-audio/preview')) {
+                return Response.json({ file, url: previewUrl, expiresAt: Date.now() + 120_000 });
+            }
+            if (url.endsWith('/external-audio/attach-draft')) {
+                return Response.json(attached);
+            }
+            return Response.json({ error: 'unexpected' }, { status: 400 });
+        }));
+
+        const onChange = vi.fn();
+        const { rerender } = render(
+            <DraftAudioChooser
+                testType="ielts-listening"
+                draftId="draft-1"
+                sectionId="part-2"
+                value={existing}
+                hideInlinePlayer
+                openTriggerToken={0}
+                onChange={onChange}
+                track={track}
+            />,
+        );
+
+        expect(screen.queryByLabelText('Draft audio preview')).not.toBeInTheDocument();
+        expect(screen.queryByText(/Choose external audio|Replace audio/i)).not.toBeInTheDocument();
+        expect(calledUrls).not.toContainEqual(expect.stringContaining('/external-audio/draft-recording'));
+        expect(calledUrls).not.toContainEqual(expect.stringContaining('/external-audio/preview-draft'));
+
+        rerender(
+            <DraftAudioChooser
+                testType="ielts-listening"
+                draftId="draft-1"
+                sectionId="part-2"
+                value={existing}
+                hideInlinePlayer
+                openTriggerToken={1}
+                onChange={onChange}
+                track={track}
+            />,
+        );
+
+        const card = await screen.findByRole('button', { name: /part2\.mp3/i });
+        const replaceBtn = screen.getByRole('button', { name: 'Replace audio' });
+        fireEvent.click(card);
+        await waitFor(() => expect(replaceBtn).toBeEnabled());
+        fireEvent.click(replaceBtn);
+
+        await waitFor(() => expect(onChange).toHaveBeenCalledWith(attached));
+        expect(calledUrls).not.toContainEqual(expect.stringContaining('/external-audio/draft-recording'));
+        expect(calledUrls).not.toContainEqual(expect.stringContaining('/external-audio/preview-draft'));
+
+        // Switching Parts (sectionId changes) with retained openTriggerToken=1 must NOT reopen the dialog
+        (HTMLDialogElement.prototype.showModal as ReturnType<typeof vi.fn>).mockClear();
+        rerender(
+            <DraftAudioChooser
+                testType="ielts-listening"
+                draftId="draft-1"
+                sectionId="part-3"
+                value={undefined}
+                hideInlinePlayer
+                openTriggerToken={1}
+                onChange={onChange}
+                track={track}
+            />,
+        );
+        expect(HTMLDialogElement.prototype.showModal).not.toHaveBeenCalled();
+    });
 });

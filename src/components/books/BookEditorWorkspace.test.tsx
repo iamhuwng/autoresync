@@ -3,6 +3,12 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BookEditorWorkspace from './BookEditorWorkspace';
+import { createMaterialBooksRepository } from '../../services/materialCatalog/materialBooks.service';
+import {
+  getMaterialSummaryPagePath,
+  normalizeMaterialSummary,
+} from '../../services/materialCatalog/materialSummaryPort.service';
+import { createLegacyTestMaterialSummary } from '../../services/materialCatalog/legacyTestMaterialSummary.service';
 import {
   materialCatalogIds,
   type MaterialBookMetadata,
@@ -15,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   uploadFilePermanent: vi.fn(),
   uploadFileAtKey: vi.fn(),
   getKeyFromUrl: vi.fn(),
+  readDatabase: vi.fn<(path: string) => unknown>(),
+  assignViaWorker: vi.fn(),
 }));
 
 const NOW = '2026-06-01T00:00:00.000Z';
@@ -33,7 +41,10 @@ vi.mock('../../hooks/useFeatureTracking', () => ({
 }));
 
 vi.mock('firebase/database', () => ({
-  get: vi.fn(async () => ({ val: () => null })),
+  get: vi.fn(async ({ path }: { path: string }) => ({ val: () => mocks.readDatabase(path) })),
+  limitToLast: vi.fn((limit: number) => ({ limit })),
+  orderByChild: vi.fn((field: string) => ({ field })),
+  query: vi.fn((target: { path: string }) => target),
   ref: vi.fn((_database, path: string) => ({ path })),
   remove: vi.fn(),
   set: vi.fn(),
@@ -41,6 +52,10 @@ vi.mock('firebase/database', () => ({
 
 vi.mock('../../services/firebase', () => ({
   database: {},
+}));
+
+vi.mock('../../services/homeworkAssignmentClient', () => ({
+  createHomeworkAssignmentViaWorker: mocks.assignViaWorker,
 }));
 
 vi.mock('../../services/r2Storage', () => ({
@@ -62,7 +77,7 @@ vi.mock('../homework/HomeworkCreateModal', () => ({
 
     return props.isOpen ? (
       <div role="dialog" aria-label="Create Homework Assignment">
-        {props.preselectedReadingPassage?.title || props.preselectedMaterialId}
+        {props.preselectedReadingPassage?.title || props.preselectedMaterial?.title || props.preselectedMaterialId}
       </div>
     ) : null;
   },
@@ -129,6 +144,8 @@ describe('BookEditorWorkspace', () => {
   beforeEach(() => {
     mocks.trackAction.mockClear();
     mocks.homeworkProps.length = 0;
+    mocks.readDatabase.mockReset();
+    mocks.assignViaWorker.mockReset();
     mocks.uploadFilePermanent.mockReset();
     mocks.uploadFileAtKey.mockReset();
     mocks.getKeyFromUrl.mockReset();
@@ -264,6 +281,106 @@ describe('BookEditorWorkspace', () => {
     await user.click(within(detailPanel).getByRole('button', { name: 'Assign selected' }));
 
     expect(screen.getByRole('dialog', { name: 'Create Homework Assignment' })).toHaveTextContent('Passage One');
+  });
+
+  it.each([
+    ['listening-v2-full-test', 'listening-v2', 'Listening Full Test'],
+    ['listening-v2-part', 'listening-v2-part', 'Listening Part'],
+  ] as const)('discovers published %s, saves its snapshot in the Book, and assigns that snapshot', async (materialKind, producerId, label) => {
+    const user = userEvent.setup();
+    const ownerId = 'teacher-1';
+    const source = {
+      ownerId,
+      skill: 'Listening',
+      testType: 'IELTS',
+      publishedSnapshotVersionId: 'listening-v1',
+      listeningV2VersionId: 'listening-v1',
+      updatedAt: NOW,
+    };
+    const listening = normalizeMaterialSummary({ ...createLegacyTestMaterialSummary('listening-test', {
+      ...source,
+      engine: 'listening-v2',
+      materialKind: 'listening-v2-full-test',
+      title: 'Listening V2 test',
+    }), materialKind, producerId, surfaceFamily: materialKind === 'listening-v2-part' ? 'listening-part' : 'assessment' });
+    const imageMode = normalizeMaterialSummary(createLegacyTestMaterialSummary('image-test', {
+      ...source,
+      title: 'Image Mode test',
+    }));
+    const assessmentSummaryPath = getMaterialSummaryPagePath({
+      scope: 'owned',
+      ownerId,
+      surfaceFamily: 'assessment',
+    });
+    const partSummaryPath = getMaterialSummaryPagePath({
+      scope: 'owned',
+      ownerId,
+      surfaceFamily: 'listening-part',
+    });
+    mocks.readDatabase.mockImplementation((path) => {
+      if (path === assessmentSummaryPath) {
+        return listening.surfaceFamily === 'assessment'
+          ? { 'listening-test': listening, 'image-test': imageMode }
+          : { 'image-test': imageMode };
+      }
+      if (path === partSummaryPath && listening.surfaceFamily === 'listening-part') {
+        return { 'listening-test': listening };
+      }
+      if (path === `material_catalog/material_indexes/by_owner/${ownerId}`) {
+        return { 'passage-1': { materialId: 'passage-1', materialKind: 'reading-passage', title: 'Existing passage' } };
+      }
+      return null;
+    });
+    const book = makeBook({ bookMode: 'materials' });
+    const update = vi.fn();
+    const repository = createMaterialBooksRepository({
+      read: async (path) => path === 'material_catalog/books/book-123' ? book : null,
+      write: vi.fn(),
+      update,
+    });
+    render(
+      <BookEditorWorkspace
+        bookId={book.bookId}
+        initialBook={book}
+        initialNodes={[makeNode()]}
+        repository={repository}
+        presentation="page-compat"
+      />,
+    );
+
+    expect(await screen.findByText(label)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Attach Listening V2 test' }));
+    expect(screen.getByRole('button', { name: 'Attach Existing passage' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Attach Image Mode test' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save', exact: true }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith(expect.objectContaining({
+      'material_catalog/book_nodes/book-123/node-1': expect.objectContaining({
+        materialRefs: [expect.objectContaining({
+          materialId: 'listening-test',
+          materialKind,
+          snapshotVersionId: 'listening-v1',
+        })],
+      }),
+    })));
+    await user.click(screen.getByRole('button', { name: 'Assign selected' }));
+    expect(screen.getByRole('dialog', { name: 'Create Homework Assignment' })).toHaveTextContent('Listening V2 test');
+    const assignment = mocks.homeworkProps.at(-1);
+    expect(assignment).toMatchObject({
+      preselectedMaterial: { id: 'listening-test', skill: 'listening', type: 'test' },
+      preselectedContentRef: {
+        contentKind: 'ielts_listening',
+        contentId: 'listening-test',
+        source: 'listening-v2',
+        version: 'listening-v1',
+      },
+    });
+    const target = { type: 'class', classId: 'class-1' };
+    mocks.assignViaWorker.mockResolvedValue('homework-1');
+    await expect(assignment.createHomeworkAssignment({ target })).resolves.toBe('homework-1');
+    expect(mocks.assignViaWorker).toHaveBeenCalledWith({
+      target,
+      contentRef: assignment.preselectedContentRef,
+    });
   });
 
   it('lists and repairs broken Reading Passage refs inside the existing Content tab', async () => {

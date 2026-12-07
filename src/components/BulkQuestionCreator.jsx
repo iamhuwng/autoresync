@@ -1,9 +1,38 @@
-import React, { useState } from 'react';
-import { Modal, Text, Textarea, Select, FileButton } from '@mantine/core';
+import React, { useRef, useState } from 'react';
 import { Button } from './modern';
-import { parseListeningQuestionText } from '../features/assessment/listening/authoring/parseListeningQuestionText';
+
+function parseBulkQuestionText(text) {
+  if (!text.trim()) {
+    return { success: false, confidence: 0, questions: [], error: 'No text provided' };
+  }
+
+  const questions = [];
+  const questionPattern = /(\d+)\.\s*(.+?)(?=\n\d+\.|$)/gs;
+  let match;
+
+  while ((match = questionPattern.exec(text)) !== null) {
+    const number = Number.parseInt(match[1], 10);
+    const question = match[2].trim();
+    questions.push({
+      id: `bulk-question-${number}`,
+      number,
+      questionNumber: number,
+      question,
+      questionText: question,
+      type: 'short-answer',
+      answer: '',
+      options: [],
+      confidence: 0.5,
+    });
+  }
+
+  return questions.length > 0
+    ? { success: true, confidence: 50, questions }
+    : { success: false, confidence: 0, questions, error: 'No questions detected. Please check the format.' };
+}
 
 const BulkQuestionCreator = ({ show, onClose, onSave, passages, inline = false }) => {
+  const fileInputRef = useRef(null);
   const [inputText, setInputText] = useState('');
   const [selectedPassage, setSelectedPassage] = useState(null);
   const [file, setFile] = useState(null);
@@ -40,7 +69,7 @@ const BulkQuestionCreator = ({ show, onClose, onSave, passages, inline = false }
 
     try {
       // Use the text parser to parse questions
-      const result = parseListeningQuestionText(inputText);
+      const result = parseBulkQuestionText(inputText);
       
       if (!result.success || result.questions.length === 0) {
         setParseError(result.error || 'No questions were found in the text. Please check the format and try again.');
@@ -77,12 +106,12 @@ const BulkQuestionCreator = ({ show, onClose, onSave, passages, inline = false }
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <Text size="xl" fw={700} style={{ color: '#1e293b' }}>
+            <p style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700, color: '#1e293b' }}>
               Add Bulk Questions
-            </Text>
-            <Text size="sm" style={{ color: '#64748b', marginTop: '0.25rem' }}>
-              Paste text or upload a file for AI parsing
-            </Text>
+            </p>
+            <p style={{ margin: '0.25rem 0 0', fontSize: '0.875rem', color: '#64748b' }}>
+              Paste text or upload a file for parsing
+            </p>
           </div>
           <button
             onClick={onClose}
@@ -117,37 +146,37 @@ const BulkQuestionCreator = ({ show, onClose, onSave, passages, inline = false }
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
           {/* File Upload */}
           <div>
-            <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
+            <p style={{ margin: '0 0 0.5rem', fontSize: '0.875rem', fontWeight: 600, color: '#1e293b' }}>
               Upload File (Optional)
-            </Text>
-            <FileButton
-              onChange={handleFileUpload}
+            </p>
+            <input
+              ref={fileInputRef}
+              type="file"
               accept=".txt,.md,.doc,.docx"
-            >
-              {(props) => (
-                <Button {...props} variant="glass" style={{ width: '100%' }}>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: '0.5rem' }}>
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                    <polyline points="17 8 12 3 7 8"/>
-                    <line x1="12" y1="3" x2="12" y2="15"/>
-                  </svg>
-                  {file ? file.name : 'Choose File (.txt, .md, .doc, .docx)'}
-                </Button>
-              )}
-            </FileButton>
+              style={{ display: 'none' }}
+              onChange={(e) => handleFileUpload(e.target.files?.[0] ?? null)}
+            />
+            <Button variant="glass" style={{ width: '100%' }} onClick={() => fileInputRef.current?.click()}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: '0.5rem' }}>
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+              {file ? file.name : 'Choose File (.txt, .md, .doc, .docx)'}
+            </Button>
             {file && (
-              <Text size="xs" style={{ color: '#10b981', marginTop: '0.5rem' }}>
+              <p style={{ margin: '0.5rem 0 0', fontSize: '0.75rem', color: '#10b981' }}>
                 ✓ File loaded: {file.name}
-              </Text>
+              </p>
             )}
           </div>
 
           {/* Text Input */}
           <div>
-            <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
+            <p style={{ margin: '0 0 0.5rem', fontSize: '0.875rem', fontWeight: 600, color: '#1e293b' }}>
               Questions Text *
-            </Text>
-            <Textarea
+            </p>
+            <textarea
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               placeholder={`Paste your questions here...
@@ -166,52 +195,53 @@ B. HTML
 C. JavaScript
 D. CSS
 Answer: A, C`}
-              minRows={12}
-              styles={{
-                input: {
-                  borderRadius: '0.5rem',
-                  border: '2px solid #cbd5e1',
-                  fontSize: '0.875rem',
-                  color: '#1e293b',
-                  fontFamily: 'monospace',
-                  lineHeight: 1.6
-                }
+              rows={12}
+              style={{
+                width: '100%',
+                padding: '0.75rem',
+                borderRadius: '0.5rem',
+                border: '2px solid #cbd5e1',
+                fontSize: '0.875rem',
+                color: '#1e293b',
+                fontFamily: 'monospace',
+                lineHeight: 1.6,
+                boxSizing: 'border-box',
               }}
             />
-            <Text size="xs" style={{ color: '#64748b', marginTop: '0.5rem' }}>
-              AI will automatically detect question types and parse the content
-            </Text>
+            <p style={{ margin: '0.5rem 0 0', fontSize: '0.75rem', color: '#64748b' }}>
+              Numbered lines will be parsed into individual questions
+            </p>
           </div>
 
           {/* Passage Selection */}
           {passages && passages.length > 0 && (
             <div>
-              <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
+              <p style={{ margin: '0 0 0.5rem', fontSize: '0.875rem', fontWeight: 600, color: '#1e293b' }}>
                 Link All Questions to Passage (Optional)
-              </Text>
-              <Select
-                value={selectedPassage !== null ? selectedPassage.toString() : null}
-                onChange={(value) => setSelectedPassage(value !== null ? parseInt(value) : null)}
-                placeholder="No passage"
-                clearable
-                data={[
-                  ...passages.map((passage, index) => ({
-                    value: index.toString(),
-                    label: passage.title || `Passage ${index + 1}`
-                  }))
-                ]}
-                styles={{
-                  input: {
-                    borderRadius: '0.5rem',
-                    border: '2px solid #cbd5e1',
-                    fontSize: '0.9375rem',
-                    color: '#1e293b'
-                  }
+              </p>
+              <select
+                value={selectedPassage !== null ? selectedPassage.toString() : ''}
+                onChange={(e) => setSelectedPassage(e.target.value !== '' ? parseInt(e.target.value, 10) : null)}
+                style={{
+                  width: '100%',
+                  padding: '0.5rem 0.75rem',
+                  borderRadius: '0.5rem',
+                  border: '2px solid #cbd5e1',
+                  fontSize: '0.9375rem',
+                  color: '#1e293b',
+                  background: '#ffffff',
                 }}
-              />
-              <Text size="xs" style={{ color: '#64748b', marginTop: '0.5rem' }}>
+              >
+                <option value="">No passage</option>
+                {passages.map((passage, index) => (
+                  <option key={index} value={index.toString()}>
+                    {passage.title || `Passage ${index + 1}`}
+                  </option>
+                ))}
+              </select>
+              <p style={{ margin: '0.5rem 0 0', fontSize: '0.75rem', color: '#64748b' }}>
                 All parsed questions will be associated with this passage
-              </Text>
+              </p>
             </div>
           )}
 
@@ -222,9 +252,9 @@ Answer: A, C`}
             borderRadius: '0.5rem',
             border: '1px solid rgba(59, 130, 246, 0.1)'
           }}>
-            <Text size="sm" fw={600} style={{ color: '#3b82f6', marginBottom: '0.5rem' }}>
+            <p style={{ margin: '0 0 0.5rem', fontSize: '0.875rem', fontWeight: 600, color: '#3b82f6' }}>
               💡 Tips for best results:
-            </Text>
+            </p>
             <ul style={{ margin: 0, paddingLeft: '1.25rem', fontSize: '0.875rem', color: '#64748b', lineHeight: 1.8 }}>
               <li>Number your questions (1., 2., 3., etc.)</li>
               <li>Label options with letters (A., B., C., D.)</li>
@@ -250,9 +280,9 @@ Answer: A, C`}
                 <line x1="12" y1="8" x2="12" y2="12" stroke="white" strokeWidth="2"/>
                 <line x1="12" y1="16" x2="12.01" y2="16" stroke="white" strokeWidth="2"/>
               </svg>
-              <Text size="sm" style={{ color: '#ef4444', flex: 1 }}>
+              <p style={{ margin: 0, fontSize: '0.875rem', color: '#ef4444', flex: 1 }}>
                 {parseError}
-              </Text>
+              </p>
             </div>
           )}
         </div>
@@ -303,30 +333,45 @@ Answer: A, C`}
     return content;
   }
 
+  if (!show) {
+    return null;
+  }
+
   return (
-    <Modal
-      opened={show}
-      onClose={onClose}
-      size="lg"
-      withCloseButton={false}
-      padding={0}
-      styles={{
-        body: { padding: 0 },
-        content: {
-          background: 'linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(240, 249, 255, 0.98) 100%)',
-          backdropFilter: 'blur(20px)',
-          WebkitBackdropFilter: 'blur(20px)',
-          border: '1px solid rgba(59, 130, 246, 0.2)',
-          boxShadow: '0 8px 32px rgba(59, 130, 246, 0.15)',
-          borderRadius: '1rem',
-          maxHeight: '85vh',
-          display: 'flex',
-          flexDirection: 'column'
-        }
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Add Bulk Questions"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 1100,
+        display: 'grid',
+        placeItems: 'center',
+        padding: '1rem',
+        background: 'rgba(15, 23, 42, 0.48)',
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
       }}
     >
-      {content}
-    </Modal>
+      <div
+        style={{
+          width: '100%',
+          maxWidth: '48rem',
+          maxHeight: '85vh',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          borderRadius: '1rem',
+          border: '1px solid rgba(59, 130, 246, 0.2)',
+          background: 'linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(240, 249, 255, 0.98) 100%)',
+          boxShadow: '0 8px 32px rgba(59, 130, 246, 0.15)',
+        }}
+      >
+        {content}
+      </div>
+    </div>
   );
 };
 

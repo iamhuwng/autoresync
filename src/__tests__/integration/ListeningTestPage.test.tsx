@@ -136,17 +136,6 @@ vi.mock('../../skills/listening/components/ListeningQuestionNav', () => ({
   ),
 }));
 
-vi.mock('../../skills/listening/components/ListeningQuestionDisplay', () => ({
-  ListeningQuestionDisplay: ({ group, disabled }: any) => (
-    <div
-      data-testid="listening-question-display"
-      data-start={group?.startNumber}
-      data-end={group?.endNumber}
-      data-disabled={String(Boolean(disabled))}
-    />
-  ),
-}));
-
 vi.mock('../../skills/listening/components/ListeningImageModeDisplay', () => ({
   ListeningImageModeDisplay: () => <div data-testid="listening-image-mode" />,
 }));
@@ -173,7 +162,9 @@ vi.mock('../../components/test/mobile/MobileListeningImageCanvas', () => ({
 }));
 
 vi.mock('../../components/test/mobile/MobileListeningAnswerSheet', () => ({
-  MobileListeningAnswerSheet: () => <div data-testid="mobile-answer-sheet" />,
+  MobileListeningAnswerSheet: ({ isLocked }: any) => (
+    <div data-testid="mobile-answer-sheet" data-disabled={String(Boolean(isLocked))} />
+  ),
 }));
 
 vi.mock('../../skills/listening/components/ListeningHeader', () => ({
@@ -186,12 +177,6 @@ vi.mock('../../skills/listening/components/ListeningHeader', () => ({
     >
       Listening Header
     </div>
-  ),
-}));
-
-vi.mock('../../skills/listening/components/SectionRubricBlock', () => ({
-  SectionRubricBlock: ({ partNumber }: any) => (
-    <div data-testid="section-rubric" data-part={partNumber} />
   ),
 }));
 
@@ -340,7 +325,7 @@ const liveDeliveryResponse = {
   },
 };
 
-/** Standard Listening test with 4 audio sections, showPlayPause=false */
+/** Standard Image-mode Listening test with 4 audio sections, showPlayPause=false */
 const makeMockTestData = (showPlayPause = false) => ({
   id: 'listening-test',
   title: 'Listening Test',
@@ -348,7 +333,13 @@ const makeMockTestData = (showPlayPause = false) => ({
   skill: 'Listening',
   duration: 30,
   questionCount: 8,
-  displayMode: 'text',
+  displayMode: 'image',
+  questionImages: [
+    { sectionNumber: 1, imageUrl: 'https://example.com/img1.jpg', startQuestion: 1, endQuestion: 2 },
+    { sectionNumber: 2, imageUrl: 'https://example.com/img2.jpg', startQuestion: 3, endQuestion: 4 },
+    { sectionNumber: 3, imageUrl: 'https://example.com/img3.jpg', startQuestion: 5, endQuestion: 6 },
+    { sectionNumber: 4, imageUrl: 'https://example.com/img4.jpg', startQuestion: 7, endQuestion: 8 },
+  ],
   audioSections: [
     { number: 1, name: 'Section 1', audioUrl: 'https://example.com/audio1.mp3', startQuestion: 1, endQuestion: 2 },
     { number: 2, name: 'Section 2', audioUrl: 'https://example.com/audio2.mp3', startQuestion: 3, endQuestion: 4 },
@@ -657,9 +648,9 @@ describe('ListeningTestPage mobile direct-question (Phase 3)', () => {
       expect(screen.getByTestId('mock-mobile-listening-state').getAttribute('data-active-part')).toBe('3');
     });
 
-    // The section rubric should show part 3 (the viewed part)
-    const rubric = screen.getByTestId('section-rubric');
-    expect(rubric.getAttribute('data-part')).toBe('3');
+    // The mobile image canvas should show part 3 (the viewed part)
+    const canvas = screen.getByTestId('mobile-image-canvas');
+    expect(canvas.getAttribute('data-viewed-part')).toBe('3');
 
     // The audio player should follow the selected section.
     const audioPlayer = screen.getByTestId('mobile-audio-player');
@@ -686,19 +677,61 @@ describe('ListeningTestPage mobile direct-question (Phase 3)', () => {
       // The scaffold receives playingPartNumber from currentSection state
     });
 
-    // Rubric should match viewed part
-    const rubric = screen.getByTestId('section-rubric');
-    expect(rubric.getAttribute('data-part')).toBe('2');
+    // Image canvas should match viewed part
+    const canvas = screen.getByTestId('mobile-image-canvas');
+    expect(canvas.getAttribute('data-viewed-part')).toBe('2');
   });
 
-  // Task 3.5: Direct-question mode has no Questions FAB
-  it('direct-question mode does not render a Questions FAB button', async () => {
-    renderPage();
-    await screen.findByTestId('mock-mobile-listening-scaffold');
+  // Retired legacy text-mode fails closed cleanly on mobile and desktop
+  it('fails closed with a retired-material notice for legacy text-mode records on mobile and desktop', async () => {
+    const retiredTextTest = {
+      ...makeMockTestData(),
+      displayMode: 'text',
+      questionImages: [],
+    };
+    vi.mocked(useTestData).mockReturnValue({
+      testData: retiredTextTest,
+      loading: false,
+      error: null,
+      questionsWithAnswersRef: { current: retiredTextTest.questions },
+    } as any);
 
-    // No Questions button / FAB in direct-question mode
-    expect(screen.queryByText('Questions')).not.toBeInTheDocument();
+    const view = renderPage();
+    const mobileNotice = await screen.findByTestId('listening-retired-text-notice');
+    expect(mobileNotice).toHaveTextContent(/Legacy text-mode listening test retired/i);
     expect(screen.queryByTestId('mobile-questions-fab')).not.toBeInTheDocument();
+
+    mockUseMobileExamMode.mockReturnValue({ isMobileExamMode: false });
+    view.rerender(
+      <MemoryRouter initialEntries={['/student-test/ABC123']}>
+        <Routes>
+          <Route path="/student-test/:sessionCode" element={<ListeningTestPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const desktopNotice = await screen.findByTestId('listening-retired-text-notice');
+    expect(desktopNotice).toHaveTextContent(/Legacy text-mode listening test retired/i);
+    expect(screen.queryByTestId('listening-image-mode')).not.toBeInTheDocument();
+  });
+
+  it('shows a missing-images notice rather than retired-text notice when an image-mode test has no images', async () => {
+    const missingImagesTest = {
+      ...makeMockTestData(),
+      displayMode: 'image',
+      questionImages: [],
+    };
+    vi.mocked(useTestData).mockReturnValue({
+      testData: missingImagesTest,
+      loading: false,
+      error: null,
+      questionsWithAnswersRef: { current: missingImagesTest.questions },
+    } as any);
+
+    renderPage();
+    const notice = await screen.findByTestId('listening-missing-images-notice');
+    expect(notice).toHaveTextContent(/Question images unavailable for this listening test/i);
+    expect(screen.queryByTestId('listening-retired-text-notice')).not.toBeInTheDocument();
   });
 
   // Task 3.7: Desktop still renders the legacy bottom navigator and arrows
@@ -732,19 +765,19 @@ describe('ListeningTestPage mobile direct-question (Phase 3)', () => {
     expect(audioPlayer.getAttribute('data-mobile-layout')).toBe('true');
   });
 
-  // Task 3.8: Section rubric shows viewed part number, not audio part
-  it('section rubric block displays the currently viewed part number', async () => {
+  // Task 3.8: Image canvas shows viewed part number, not audio part
+  it('mobile image canvas displays the currently viewed part number', async () => {
     renderPage();
     await screen.findByTestId('mock-mobile-listening-scaffold');
 
     // Initially viewed part = 1
-    expect(screen.getByTestId('section-rubric').getAttribute('data-part')).toBe('1');
+    expect(screen.getByTestId('mobile-image-canvas').getAttribute('data-viewed-part')).toBe('1');
 
     // Switch to Part 4
     fireEvent.click(screen.getByTestId('tap-part-4'));
 
     await waitFor(() => {
-      expect(screen.getByTestId('section-rubric').getAttribute('data-part')).toBe('4');
+      expect(screen.getByTestId('mobile-image-canvas').getAttribute('data-viewed-part')).toBe('4');
     });
   });
 
@@ -897,14 +930,14 @@ describe('ListeningTestPage mobile direct-question (Phase 3)', () => {
       expect(s.getAttribute('data-playing-part')).toBe('4');
     });
 
-    // Section rubric shows the viewed part (4)
-    expect(screen.getByTestId('section-rubric').getAttribute('data-part')).toBe('4');
+    // Mobile image canvas shows the viewed part (4)
+    expect(screen.getByTestId('mobile-image-canvas').getAttribute('data-viewed-part')).toBe('4');
     // Audio player follows section 4
     expect(screen.getByTestId('mobile-audio-player').getAttribute('data-section')).toBe('4');
     expect(screen.getByTestId('mobile-audio-player').getAttribute('data-is-playing')).toBe('true');
   });
 
-  it('passes locked state through to mobile question groups', async () => {
+  it('passes locked state through to mobile answer sheet', async () => {
     vi.mocked(useTestSubmission).mockReturnValue({
       testSubmitted: false,
       testResults: null,
@@ -915,8 +948,8 @@ describe('ListeningTestPage mobile direct-question (Phase 3)', () => {
 
     renderPage();
 
-    const questionDisplay = await screen.findByTestId('listening-question-display');
-    expect(questionDisplay.getAttribute('data-disabled')).toBe('true');
+    const answerSheet = await screen.findByTestId('mobile-answer-sheet');
+    expect(answerSheet.getAttribute('data-disabled')).toBe('true');
   });
 
   it('keeps player-root question state authoritative over conflicting mobile shell restore', async () => {
@@ -1006,15 +1039,23 @@ describe('ListeningTestPage mobile image-mode (Phase 7.2)', () => {
     expect(fab).toBeTruthy();
   });
 
-  it('Questions FAB is NOT rendered in direct-question (text) mode', async () => {
-    // Reset to text mode
+  it('Questions FAB is NOT rendered for retired legacy text-mode records', async () => {
+    // Reset to retired text mode
     setupDefaults();
     mockUseMobileExamMode.mockReturnValue({ isMobileExamMode: true });
+    const retiredTextTest = { ...makeMockTestData(), displayMode: 'text', questionImages: [] };
+    vi.mocked(useTestData).mockReturnValue({
+      testData: retiredTextTest,
+      loading: false,
+      error: null,
+      questionsWithAnswersRef: { current: retiredTextTest.questions },
+    } as any);
 
     renderPage();
     await screen.findByTestId('mock-mobile-listening-scaffold');
 
     expect(screen.queryByTestId('mobile-listening-questions-fab')).not.toBeInTheDocument();
+    expect(screen.getByTestId('listening-retired-text-notice')).toBeInTheDocument();
   });
 
   it('part tabs remain accessible in image mode', async () => {

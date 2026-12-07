@@ -43,8 +43,6 @@ import { MobileStartScreen } from '../test/mobile/MobileStartScreen';
 // Listening-specific components
 import { AudioPlayer } from '../../skills/listening/components/AudioPlayer';
 import type { AuthorizedDeliveryConfig } from '../../skills/listening/components/AudioPlayer';
-import { ListeningQuestionDisplay } from '../../skills/listening/components/ListeningQuestionDisplay';
-import { SectionRubricBlock } from '../../skills/listening/components/SectionRubricBlock';
 
 // Desktop listening layout components (used when !isMobileExamMode)
 import { ListeningHeader } from '../../skills/listening/components/ListeningHeader';
@@ -52,7 +50,7 @@ import { ListeningNavArrows } from '../../skills/listening/components/ListeningN
 import { ListeningQuestionNav } from '../../skills/listening/components/ListeningQuestionNav';
 import { ListeningImageModeDisplay } from '../../skills/listening/components/ListeningImageModeDisplay';
 
-import type { ListeningDisplayMode, QuestionImage } from '../../types/listening.types';
+import type { QuestionImage } from '../../types/listening.types';
 import type { TestData } from '../../services/testStorage';
 
 // Solo hooks
@@ -286,11 +284,11 @@ const ListeningPracticeView: React.FC<ListeningPracticeViewProps> = ({
     // DISPLAY MODE & QUESTION IMAGES
     // ═══════════════════════════════════════════════════════════════
 
-    const displayMode: ListeningDisplayMode = useMemo(() => {
+    const displayMode: string | undefined = useMemo(() => {
         if (testData && 'displayMode' in testData) {
-            return (testData as any).displayMode || 'text';
+            return (testData as { displayMode?: string }).displayMode;
         }
-        return 'text';
+        return undefined;
     }, [testData]);
 
     const questionImages: QuestionImage[] | undefined = useMemo(() => {
@@ -1071,65 +1069,6 @@ const ListeningPracticeView: React.FC<ListeningPracticeViewProps> = ({
         );
     }, [testData?.questions, viewedPartSection]);
 
-    // Group questions by type for direct-question rendering
-    const viewedPartQuestionGroups = useMemo(() => {
-        if (viewedPartQuestions.length === 0) return [];
-
-        const firstQuestion = viewedPartQuestions[0];
-        if (!firstQuestion) return [];
-
-        const groups: Array<{
-            type: string;
-            startNumber: number;
-            endNumber: number;
-            questions: Question[];
-            instructions: string;
-        }> = [];
-
-        let currentGroup: Question[] = [firstQuestion];
-        let currentType = firstQuestion.type;
-
-        for (let i = 1; i < viewedPartQuestions.length; i++) {
-            const q = viewedPartQuestions[i];
-            if (!q) continue;
-
-            if (q.type === currentType) {
-                currentGroup.push(q);
-            } else {
-                const first = currentGroup[0];
-                const last = currentGroup[currentGroup.length - 1];
-                if (first && last) {
-                    groups.push({
-                        type: currentType,
-                        startNumber: first.number,
-                        endNumber: last.number,
-                        questions: currentGroup,
-                        instructions: getTaskInstructions(currentType, first.number, last.number),
-                    });
-                }
-                currentGroup = [q];
-                currentType = q.type;
-            }
-        }
-
-        // Add last group
-        if (currentGroup.length > 0) {
-            const first = currentGroup[0];
-            const last = currentGroup[currentGroup.length - 1];
-            if (first && last) {
-                groups.push({
-                    type: currentType,
-                    startNumber: first.number,
-                    endNumber: last.number,
-                    questions: currentGroup,
-                    instructions: getTaskInstructions(currentType, first.number, last.number),
-                });
-            }
-        }
-
-        return groups;
-    }, [viewedPartQuestions]);
-
     // Part infos for submit sheet counts
     const mobilePartInfos: ListeningPartInfo[] = useMemo(() => {
         return audioSections.map(s => ({
@@ -1651,9 +1590,10 @@ const ListeningPracticeView: React.FC<ListeningPracticeViewProps> = ({
                                 }}
                             >
                                 <section
-                                    data-testid="listening-practice-question-card"
-                                    data-surface="question-card"
-                                    aria-label={`Listening Part ${viewedPartNumber} questions`}
+                                    data-testid={displayMode !== 'image' ? 'listening-retired-text-notice' : 'listening-missing-images-notice'}
+                                    aria-label={displayMode !== 'image'
+                                        ? `Listening Part ${viewedPartNumber} retired notice`
+                                        : `Listening Part ${viewedPartNumber} missing images notice`}
                                     style={{
                                         maxWidth: '52rem',
                                         margin: '0 auto',
@@ -1664,36 +1604,21 @@ const ListeningPracticeView: React.FC<ListeningPracticeViewProps> = ({
                                         boxSizing: 'border-box',
                                     }}
                                 >
-                                    {/* Section Rubric */}
-                                    <SectionRubricBlock
-                                        partNumber={viewedPartNumber}
-                                        startQuestion={viewedPartSection?.startQuestion || 1}
-                                        endQuestion={viewedPartSection?.endQuestion || 10}
-                                        sectionName={viewedPartSection?.name}
-                                        questionType={viewedPartQuestionGroups[0]?.type || 'completion'}
+                                    <AssessmentStatusState
+                                        variant="error"
+                                        title={displayMode !== 'image'
+                                            ? 'Legacy text-mode listening test retired'
+                                            : 'Question images unavailable for this listening test'}
+                                        titleLevel={3}
+                                        align="center"
+                                        message={
+                                            <p>
+                                                {displayMode !== 'image'
+                                                    ? 'This listening test uses the retired text-mode format and is no longer available. Please contact your teacher for an updated version.'
+                                                    : 'No question images are available for this image-mode listening test. Please contact your teacher to restore the question images.'}
+                                            </p>
+                                        }
                                     />
-
-                                    {/* Question groups */}
-                                    {viewedPartQuestionGroups.length === 0 ? (
-                                        <AssessmentStatusState
-                                            variant="empty"
-                                            title="No questions for this section"
-                                            titleLevel={3}
-                                            align="center"
-                                        />
-                                    ) : (
-                                        viewedPartQuestionGroups.map((group, groupIndex) => (
-                                            <ListeningQuestionDisplay
-                                                key={`practice-group-${groupIndex}`}
-                                                group={group}
-                                                answers={answers}
-                                                onAnswerChange={(testSubmitted || isLocked || submissionLocked) ? () => {} : handleAnswerChange}
-                                                currentQuestionNumber={currentQuestionNumber}
-                                                testSubmitted={testSubmitted}
-                                                disabled={Boolean(testSubmitted || isLocked || submissionLocked)}
-                                            />
-                                        ))
-                                    )}
                                 </section>
                             </div>
                         )
@@ -1837,44 +1762,35 @@ const ListeningPracticeView: React.FC<ListeningPracticeViewProps> = ({
                     />
                 </div>
             ) : (
-                /* TEXT MODE: Full-width IELTS-like format */
-                <div style={{
-                    flex: 1,
-                    overflowY: 'auto',
-                    overflowX: 'hidden',
-                    padding: '1.5rem',
-                    backgroundColor: '#ffffff',
-                }}>
-                    {/* IELTS-Style Section Rubric */}
-                    <SectionRubricBlock
-                        partNumber={viewedPartNumber}
-                        startQuestion={viewedPartSection?.startQuestion || 1}
-                        endQuestion={viewedPartSection?.endQuestion || 10}
-                        sectionName={viewedPartSection?.name}
-                        questionType={viewedPartQuestionGroups[0]?.type || 'completion'}
+                /* Fail-closed boundary for retired legacy text-mode or missing question images */
+                <div
+                    data-testid={displayMode !== 'image' ? 'listening-retired-text-notice' : 'listening-missing-images-notice'}
+                    style={{
+                        flex: 1,
+                        overflowY: 'auto',
+                        overflowX: 'hidden',
+                        padding: '1.5rem',
+                        backgroundColor: '#ffffff',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                    }}
+                >
+                    <AssessmentStatusState
+                        variant="error"
+                        title={displayMode !== 'image'
+                            ? 'Legacy text-mode listening test retired'
+                            : 'Question images unavailable for this listening test'}
+                        titleLevel={3}
+                        align="center"
+                        message={
+                            <p>
+                                {displayMode !== 'image'
+                                    ? 'This listening test uses the retired text-mode format and is no longer available. Please contact your teacher for an updated version.'
+                                    : 'No question images are available for this image-mode listening test. Please contact your teacher to restore the question images.'}
+                            </p>
+                        }
                     />
-                    {viewedPartQuestionGroups.length === 0 ? (
-                        <div style={{
-                            textAlign: 'center',
-                            padding: '3rem',
-                            color: '#64748b',
-                        }}>
-                            <div style={{ fontSize: '2rem', marginBottom: '1rem' }}>📝</div>
-                            <div>No questions for this section</div>
-                        </div>
-                    ) : (
-                        viewedPartQuestionGroups.map((group, groupIndex) => (
-                            <ListeningQuestionDisplay
-                                key={`desktop-group-${groupIndex}`}
-                                group={group}
-                                answers={answers}
-                                onAnswerChange={inputsDisabled ? () => {} : handleAnswerChange}
-                                currentQuestionNumber={currentQuestionNumber}
-                                testSubmitted={testSubmitted}
-                                disabled={inputsDisabled}
-                            />
-                        ))
-                    )}
                 </div>
             )}
 

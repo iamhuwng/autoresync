@@ -17,7 +17,7 @@ const document = {
   type: 'IELTS',
   skill: 'Listening',
   duration: 1200,
-  displayMode: 'text',
+  displayMode: 'image',
   metadata: {},
   audioSections: [],
   questions: [],

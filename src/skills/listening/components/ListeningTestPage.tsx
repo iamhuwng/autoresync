@@ -48,13 +48,12 @@ import type { AuthorizedDeliveryConfig } from './AudioPlayer';
 // Listening-specific components
 import { WaitTimePopup } from './WaitTimePopup';
 import { ListeningQuestionNav } from './ListeningQuestionNav';
-import { ListeningQuestionDisplay } from './ListeningQuestionDisplay';
 import { ListeningImageModeDisplay } from './ListeningImageModeDisplay';
 import { ListeningHeader } from './ListeningHeader';
-import { SectionRubricBlock } from './SectionRubricBlock';
 import { ListeningNavArrows } from './ListeningNavArrows';
+import { AssessmentStatusState } from '../../../features/assessment/shared/components/AssessmentStatusState';
 
-import type { ListeningDisplayMode, QuestionImage } from '../../../types/listening.types';
+import type { QuestionImage } from '../../../types/listening.types';
 
 // Generic test components
 import { TestWaitingOverlay } from '../../../components/test/TestWaitingOverlay';
@@ -1073,65 +1072,6 @@ const ListeningTestPageContent: React.FC = () => {
     );
   }, [testData?.questions, viewedPartSection]);
 
-  // Group questions by type for the viewed part (mobile direct-question mode)
-  const viewedPartQuestionGroups = useMemo(() => {
-    if (viewedPartQuestions.length === 0) return [];
-
-    const firstQuestion = viewedPartQuestions[0];
-    if (!firstQuestion) return [];
-
-    const groups: Array<{
-      type: string;
-      startNumber: number;
-      endNumber: number;
-      questions: Question[];
-      instructions: string;
-    }> = [];
-
-    let currentGroup: Question[] = [firstQuestion];
-    let currentType = firstQuestion.type;
-
-    for (let i = 1; i < viewedPartQuestions.length; i++) {
-      const q = viewedPartQuestions[i];
-      if (!q) continue;
-
-      if (q.type === currentType) {
-        currentGroup.push(q);
-      } else {
-        const first = currentGroup[0];
-        const last = currentGroup[currentGroup.length - 1];
-        if (first && last) {
-          groups.push({
-            type: currentType,
-            startNumber: first.number,
-            endNumber: last.number,
-            questions: currentGroup,
-            instructions: getTaskInstructions(currentType, first.number, last.number),
-          });
-        }
-        currentGroup = [q];
-        currentType = q.type;
-      }
-    }
-
-    // Add last group
-    if (currentGroup.length > 0) {
-      const first = currentGroup[0];
-      const last = currentGroup[currentGroup.length - 1];
-      if (first && last) {
-        groups.push({
-          type: currentType,
-          startNumber: first.number,
-          endNumber: last.number,
-          questions: currentGroup,
-          instructions: getTaskInstructions(currentType, first.number, last.number),
-        });
-      }
-    }
-
-    return groups;
-  }, [viewedPartQuestions]);
-
   // Part infos for submit sheet counts
   const mobilePartInfos: ListeningPartInfo[] = useMemo(() => {
     return audioSections.map(s => ({
@@ -1476,12 +1416,12 @@ const ListeningTestPageContent: React.FC = () => {
   // DISPLAY MODE & QUESTION IMAGES
   // ═══════════════════════════════════════════════════════════════
 
-  // Get display mode from test data (default to 'text' for backward compatibility)
-  const displayMode: ListeningDisplayMode = useMemo(() => {
+  // Get display mode from test data (legacy text-mode is retired and fails closed)
+  const displayMode: string | undefined = useMemo(() => {
     if (testData && 'displayMode' in testData) {
-      return (testData as any).displayMode || 'text';
+      return (testData as { displayMode?: string }).displayMode;
     }
-    return 'text';
+    return undefined;
   }, [testData]);
 
   // Get question images for image mode
@@ -1504,65 +1444,6 @@ const ListeningTestPageContent: React.FC = () => {
       q.number <= currentAudioSection.endQuestion
     );
   }, [testData?.questions, currentAudioSection]);
-
-  // Group questions by type for display
-  const questionGroups = useMemo(() => {
-    if (currentSectionQuestions.length === 0) return [];
-
-    const firstQuestion = currentSectionQuestions[0];
-    if (!firstQuestion) return [];
-
-    const groups: Array<{
-      type: string;
-      startNumber: number;
-      endNumber: number;
-      questions: Question[];
-      instructions: string;
-    }> = [];
-
-    let currentGroup: Question[] = [firstQuestion];
-    let currentType = firstQuestion.type;
-
-    for (let i = 1; i < currentSectionQuestions.length; i++) {
-      const q = currentSectionQuestions[i];
-      if (!q) continue;
-
-      if (q.type === currentType) {
-        currentGroup.push(q);
-      } else {
-        const first = currentGroup[0];
-        const last = currentGroup[currentGroup.length - 1];
-        if (first && last) {
-          groups.push({
-            type: currentType,
-            startNumber: first.number,
-            endNumber: last.number,
-            questions: currentGroup,
-            instructions: getTaskInstructions(currentType, first.number, last.number),
-          });
-        }
-        currentGroup = [q];
-        currentType = q.type;
-      }
-    }
-
-    // Add last group
-    if (currentGroup.length > 0) {
-      const first = currentGroup[0];
-      const last = currentGroup[currentGroup.length - 1];
-      if (first && last) {
-        groups.push({
-          type: currentType,
-          startNumber: first.number,
-          endNumber: last.number,
-          questions: currentGroup,
-          instructions: getTaskInstructions(currentType, first.number, last.number),
-        });
-      }
-    }
-
-    return groups;
-  }, [currentSectionQuestions]);
 
   // ═══════════════════════════════════════════════════════════════
   // EVENT HANDLERS
@@ -2015,9 +1896,10 @@ const ListeningTestPageContent: React.FC = () => {
                 />
               </div>
             ) : (
-              /* ── Direct-question mainContent (Phase 3 — standard text mode) ── */
+              /* Fail-closed boundary for retired legacy text-mode or missing question images */
               <div
                 ref={mobileMainContentRef}
+                data-testid={displayMode !== 'image' ? 'listening-retired-text-notice' : 'listening-missing-images-notice'}
                 style={{
                   flex: 1,
                   overflowY: 'auto',
@@ -2026,39 +1908,21 @@ const ListeningTestPageContent: React.FC = () => {
                   fontSize: `${fontSize}px`,
                 }}
               >
-                {/* Section Rubric (structural cue for current viewed part) */}
-                <SectionRubricBlock
-                  partNumber={viewedPartNumber}
-                  startQuestion={viewedPartSection?.startQuestion || 1}
-                  endQuestion={viewedPartSection?.endQuestion || 10}
-                  sectionName={viewedPartSection?.name}
-                  questionType={viewedPartQuestionGroups[0]?.type || 'completion'}
+                <AssessmentStatusState
+                  variant="error"
+                  title={displayMode !== 'image'
+                    ? 'Legacy text-mode listening test retired'
+                    : 'Question images unavailable for this listening test'}
+                  titleLevel={3}
+                  align="center"
+                  message={
+                    <p>
+                      {displayMode !== 'image'
+                        ? 'This listening test uses the retired text-mode format and is no longer available. Please contact your teacher for an updated version.'
+                        : 'No question images are available for this image-mode listening test. Please contact your teacher to restore the question images.'}
+                    </p>
+                  }
                 />
-
-                {/* Direct-question groups for the viewed part */}
-                {viewedPartQuestionGroups.length === 0 ? (
-                  <div style={{
-                    textAlign: 'center',
-                    padding: '3rem',
-                    color: '#64748b',
-                  }}>
-                    <div style={{ fontSize: '2rem', marginBottom: '1rem' }}>📝</div>
-                    <div>No questions for this section</div>
-                  </div>
-                ) : (
-                  viewedPartQuestionGroups.map((group, groupIndex) => (
-                    <ListeningQuestionDisplay
-                      key={`mobile-group-${groupIndex}`}
-                      group={group}
-                      answers={answers}
-                      onAnswerChange={(testSubmitted || isLocked) ? () => {} : handleAnswerChange}
-                      currentQuestionNumber={currentQuestionNumber}
-                      testSubmitted={testSubmitted}
-                      questionResults={mergedQuestionResults}
-                      disabled={Boolean(testSubmitted || isLocked)}
-                    />
-                  ))
-                )}
               </div>
             )
           }
@@ -2279,45 +2143,35 @@ const ListeningTestPageContent: React.FC = () => {
           />
         </div>
       ) : (
-        /* TEXT MODE: Full-width IELTS-like format */
-        <div style={{
-          flex: 1,
-          overflowY: 'auto',
-          overflowX: 'hidden',
-          padding: '1.5rem',
-          backgroundColor: '#ffffff',
-        }}>
-          {/* IELTS-Style Section Rubric */}
-          <SectionRubricBlock
-            partNumber={currentSection}
-            startQuestion={currentAudioSection?.startQuestion || 1}
-            endQuestion={currentAudioSection?.endQuestion || 10}
-            sectionName={currentAudioSection?.name}
-            questionType={questionGroups[0]?.type || 'completion'}
+        /* Fail-closed boundary for retired legacy text-mode or missing question images */
+        <div
+          data-testid={displayMode !== 'image' ? 'listening-retired-text-notice' : 'listening-missing-images-notice'}
+          style={{
+            flex: 1,
+            overflowY: 'auto',
+            overflowX: 'hidden',
+            padding: '1.5rem',
+            backgroundColor: '#ffffff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <AssessmentStatusState
+            variant="error"
+            title={displayMode !== 'image'
+              ? 'Legacy text-mode listening test retired'
+              : 'Question images unavailable for this listening test'}
+            titleLevel={3}
+            align="center"
+            message={
+              <p>
+                {displayMode !== 'image'
+                  ? 'This listening test uses the retired text-mode format and is no longer available. Please contact your teacher for an updated version.'
+                  : 'No question images are available for this image-mode listening test. Please contact your teacher to restore the question images.'}
+              </p>
+            }
           />
-          {questionGroups.length === 0 ? (
-            <div style={{
-              textAlign: 'center',
-              padding: '3rem',
-              color: '#64748b',
-            }}>
-              <div style={{ fontSize: '2rem', marginBottom: '1rem' }}>📝</div>
-              <div>No questions for this section</div>
-            </div>
-          ) : (
-            questionGroups.map((group, groupIndex) => (
-              <ListeningQuestionDisplay
-                key={`group-${groupIndex}`}
-                group={group}
-                answers={answers}
-                onAnswerChange={handleAnswerChange}
-                currentQuestionNumber={currentQuestionNumber}
-                testSubmitted={testSubmitted}
-                questionResults={mergedQuestionResults}
-                disabled={isLocked} // PRD-0019: Lock inputs during grace period
-              />
-            ))
-          )}
         </div>
       )}
 

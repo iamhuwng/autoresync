@@ -25,6 +25,7 @@ import { BackupR2Client } from './utils/r2-client';
 import { clearStaleRestoreFlag } from './backup/auto-backup';
 import { handleReadingV2Submit } from './reading-v2/submit';
 import { handleCreateHomeworkAssignment } from './homework/assignments';
+import { handleRefreshListeningV2HomeworkVersion } from './homework/refresh-listening-v2';
 import {
     corsPreflightResponse,
     rejectDisallowedBackupOrigin,
@@ -410,6 +411,10 @@ async function handleRequest(
 
     if (method === 'POST' && path === '/api/homework/assignments') {
         return handleCreateHomeworkAssignment(request, env);
+    }
+
+    if (method === 'POST' && path === '/api/homework/refresh-listening-v2-version') {
+        return handleRefreshListeningV2HomeworkVersion(request, env);
     }
 
     const r2 = createR2Client(env);

@@ -67,8 +67,45 @@ describe('listening authoring validation', () => {
     expect(validateListeningPublish(createDocument())).toEqual([]);
   });
 
+  it('blocks retired legacy text-mode listening documents fail-closed', () => {
+    const issues = validateListeningPublish(createDocument({
+      displayMode: 'text' as any,
+    }));
+    expect(issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        field: 'displayMode',
+        severity: 'blocker',
+      }),
+    ]));
+  });
+
+  it('blocks image-mode publish when questionImages is empty even if questions have text', () => {
+    const issues = validateListeningPublish(createDocument({
+      questionImages: [],
+      questions: [{
+        number: 1,
+        type: 'short-answer',
+        question: 'Typed prompt without any image',
+        answer: 'fish',
+        sectionNumber: 1,
+        points: 1,
+      }],
+    }));
+    expect(issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        field: 'questionImages',
+        severity: 'blocker',
+      }),
+    ]));
+  });
+
   it('blocks image-mode questions without text or image coverage', () => {
     expect(validateListeningPublish(createDocument({ questionImages: [] }))).toEqual([
+      {
+        field: 'questionImages',
+        severity: 'blocker',
+        guidance: 'Publish requires at least one question image for image-mode listening tests.',
+      },
       {
         questionNumber: 1,
         field: 'questionImage',

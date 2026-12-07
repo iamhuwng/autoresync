@@ -1,6 +1,8 @@
-# Listening authoring and editing
+# Listening authoring and editing (Legacy Image Mode)
 
-Listening keeps its existing teacher editor and its own publication contract.
+> **Scope update (2026-12-07, PR #363):** **Legacy Listening Text Mode is Retired** (see [Retired Features Current State](retired-features-current-state.md)). All interactive/text IELTS Listening authoring, Master/Part reuse, AI import, student runtime, and grading now live in **[IELTS Listening V2 Architecture](listening-v2-architecture.md)**. This document remains active strictly for preserved **Legacy Listening Image Mode** (`ListeningTestBuilder` / image-mode publication and R2 audio replacement).
+
+Listening Image Mode keeps its existing teacher editor and its own publication contract.
 Reading V2 is a capability reference; its passage and task-group storage are
 not Listening's document model. The shared boundary is defined in
 [Reading V2 and Listening unification](ielts-reading-v2-listening-unification.md).
@@ -9,13 +11,11 @@ not Listening's document model. The shared boundary is defined in
 
 - Image mode presents question images and answer fields to students. Teachers
   replace image files, adjust question ranges, and edit answer keys.
-- Text mode presents numbered questions with interactive answer controls.
-  Teachers edit prompts, choices, and answer keys in the existing question
-  editor. The same native context editor in the maker and Materials Edit edits
-  form headings, subheadings and context lines. Prompt edits synchronize their
-  numbered context line across the shared form. Student delivery renders that
-  form once, with each numbered blank bound to its own answer.
-- The generic `+ Text` resource is a Reading passage, not the Listening text
+- **Text mode (Retired 2026-12-07):** Legacy text-mode Listening authoring and
+  `parseListeningQuestionText` were retired and removed in PR #363. Use
+  [IELTS Listening V2](listening-v2-architecture.md) for all text/interactive
+  IELTS Listening tests.
+- The generic `+ Text` resource is a Reading passage, not a Listening
   publication mode. Listening does not publish that passage resource.
 
 ## Question contract

@@ -1,9 +1,11 @@
 import React from 'react';
 import { Card, CardBody, CardFooter, Button } from './index';
 import { EditIcon, DeleteIcon, PlayIcon, ViewIcon } from './icons.jsx';
+import { isListeningV2Item } from './materialListAdapter';
 import './TestCard.css';
 
 const TestCard = ({ test, index, canEdit, isOwner, onEdit, onDelete, onStartTest, onTogglePublic }) => {
+  const listeningV2 = isListeningV2Item(test);
   const isWritingTest = test?.testType === 'IELTS' && String(test?.skill || '').toLowerCase() === 'writing';
   const itemCount = isWritingTest
     ? (Array.isArray(test?.tasks) ? test.tasks.length : (test?.metadata?.format === 'full-test' ? 2 : 1))
@@ -119,25 +121,27 @@ const TestCard = ({ test, index, canEdit, isOwner, onEdit, onDelete, onStartTest
           style={{ flex: '1 1 auto', opacity: canEdit ? 1 : 0.5, cursor: canEdit ? 'pointer' : 'not-allowed' }}
         >
           <DeleteIcon size={14} style={{ marginRight: '0.25rem' }} />
-          Delete
+          {listeningV2 ? 'Archive' : 'Delete'}
         </Button>
-        <Button
-          variant={isIncomplete ? 'glass' : 'primary'}
-          size="sm"
-          onClick={() => !isIncomplete && onStartTest(test.id)}
-          disabled={isIncomplete}
-          style={{
-            flex: '1 1 100%',
-            ...(isIncomplete && {
-              opacity: 0.5,
-              cursor: 'not-allowed',
-            })
-          }}
-          title={isIncomplete ? 'Complete the test first by adding missing answer keys' : 'Start test session'}
-        >
-          <PlayIcon size={14} style={{ marginRight: '0.25rem' }} />
-          {isIncomplete ? 'Cannot Start (Incomplete)' : 'Start Test'}
-        </Button>
+        {!listeningV2 && (
+          <Button
+            variant={isIncomplete ? 'glass' : 'primary'}
+            size="sm"
+            onClick={() => !isIncomplete && onStartTest(test.id)}
+            disabled={isIncomplete}
+            style={{
+              flex: '1 1 100%',
+              ...(isIncomplete && {
+                opacity: 0.5,
+                cursor: 'not-allowed',
+              })
+            }}
+            title={isIncomplete ? 'Complete the test first by adding missing answer keys' : 'Start test session'}
+          >
+            <PlayIcon size={14} style={{ marginRight: '0.25rem' }} />
+            {isIncomplete ? 'Cannot Start (Incomplete)' : 'Start Test'}
+          </Button>
+        )}
       </CardFooter>
     </Card>
   );

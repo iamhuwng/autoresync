@@ -91,9 +91,12 @@ const classify = (test: LegacyTestRecord): {
     };
   }
   if (skill === 'listening') {
+    const isListeningV2 = nonEmpty(test.engine) === 'listening-v2';
     return {
-      producerId: 'listening',
-      materialKind: 'listening-part',
+      producerId: isListeningV2 ? 'listening-v2' : 'listening',
+      materialKind: isListeningV2 && test.materialKind === 'listening-v2-full-test'
+        ? 'listening-v2-full-test'
+        : 'listening-part',
       skillId: 'listening',
     };
   }
@@ -185,7 +188,27 @@ export const createLegacyTestMaterialSummary = (
     durationMinutes: optionalNumber(test.duration),
     gradeLevel: optionalNumber(metadata.gradeLevel),
     examType: nonEmpty(metadata.examType),
-    sourceSnapshotVersionId: nonEmpty(test.publishedSnapshotVersionId),
+    sourceSnapshotVersionId:
+      nonEmpty(test.publishedSnapshotVersionId) ??
+      (classification.producerId === 'listening-v2' ? nonEmpty(test.listeningV2VersionId) : undefined),
+    hasStudentSafeProjection:
+      classification.producerId === 'listening-v2'
+        ? Boolean(nonEmpty(test.listeningV2VersionId))
+        : typeof test.hasStudentSafeProjection === 'boolean'
+          ? test.hasStudentSafeProjection
+          : undefined,
+    deliveryProjectionReady:
+      classification.producerId === 'listening-v2'
+        ? Boolean(nonEmpty(test.listeningV2VersionId))
+        : typeof test.deliveryProjectionReady === 'boolean'
+          ? test.deliveryProjectionReady
+          : undefined,
+    studentSafeProjectionReady:
+      classification.producerId === 'listening-v2'
+        ? Boolean(nonEmpty(test.listeningV2VersionId))
+        : typeof test.studentSafeProjectionReady === 'boolean'
+          ? test.studentSafeProjectionReady
+          : undefined,
     hasBrokenRefs: typeof test.hasBrokenRefs === 'boolean'
       ? test.hasBrokenRefs
       : undefined,

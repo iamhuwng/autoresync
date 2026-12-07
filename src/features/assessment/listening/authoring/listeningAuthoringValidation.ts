@@ -54,19 +54,28 @@ const questionIssues = (
   severity: ListeningAuthoringIssue['severity'],
 ): ListeningAuthoringIssue[] => {
   const issues: ListeningAuthoringIssue[] = [];
+  if ((document.displayMode as string) !== 'image') {
+    issues.push({
+      field: 'displayMode',
+      severity: 'blocker',
+      guidance: 'Legacy text-mode listening tests are retired. Only image-mode listening tests are supported.',
+    });
+  } else if (severity === 'blocker' && !(document.questionImages ?? []).some(image => image.imageUrl.trim().length > 0)) {
+    issues.push({
+      field: 'questionImages',
+      severity: 'blocker',
+      guidance: 'Publish requires at least one question image for image-mode listening tests.',
+    });
+  }
   document.questions.forEach((question) => {
     if (!question.question.trim() && !imageCoversQuestion(document, question)) {
       issues.push({
         questionNumber: question.number,
-        field: document.displayMode === 'image' ? 'questionImage' : 'question',
+        field: 'questionImage',
         severity,
-        guidance: document.displayMode === 'image'
-          ? (severity === 'warning'
-              ? 'Draft saved with missing question image coverage.'
-              : 'Publish requires question image coverage or a typed prompt for every question.')
-          : (severity === 'warning'
-              ? 'Draft saved with an incomplete question.'
-              : 'Publish requires every question prompt.'),
+        guidance: severity === 'warning'
+          ? 'Draft saved with missing question image coverage.'
+          : 'Publish requires question image coverage or a typed prompt for every question.',
       });
     }
     if (emptyAnswer(question.answer)) {

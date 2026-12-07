@@ -19,6 +19,9 @@ function timeAgo(updatedAt) {
 }
 
 function resolveDraftKind(draft) {
+  if (draft?.draftKind === 'listening-v2' || draft?.engine === 'listening-v2') {
+    return 'listening-v2';
+  }
   if (draft?.draftKind === 'listening' || (draft?.testType === 'IELTS' && String(draft?.skill || '').toLowerCase() === 'listening')) {
     return 'listening';
   }
@@ -30,6 +33,7 @@ function resolveDraftKind(draft) {
 
 const KIND_LABELS = {
   listening: 'IELTS Listening',
+  'listening-v2': 'IELTS Listening',
   writing: 'IELTS Writing',
   thcs: 'THCS-THPT',
 };
@@ -37,6 +41,7 @@ const KIND_LABELS = {
 const DraftCard = ({ draft, onResume, onDelete, selection }) => {
   const meta = draft.metadata || {};
   const draftKind = resolveDraftKind(draft);
+  const styleKind = draftKind === 'listening-v2' ? 'listening' : draftKind;
   const title = meta.title || draft?.title || 'Untitled Draft';
 
   const taskCount = Array.isArray(draft?.tasks)
@@ -53,9 +58,10 @@ const DraftCard = ({ draft, onResume, onDelete, selection }) => {
     && answeredCount === questionCount
     && sectionCount > 0
     && audioReadyCount === sectionCount;
+  const isListeningV2Ready = draftKind === 'listening-v2' && questionCount > 0;
   const isWritingReady = draftKind === 'writing' && taskCount > 0;
   const isThcsReady = draftKind === 'thcs' && questionCount > 0;
-  const isReadyToPublish = isListeningReady || isWritingReady || isThcsReady;
+  const isReadyToPublish = isListeningReady || isListeningV2Ready || isWritingReady || isThcsReady;
 
   const readinessLabel = draft.status === 'published'
     ? 'Published'
@@ -73,7 +79,7 @@ const DraftCard = ({ draft, onResume, onDelete, selection }) => {
     <Card
       variant="default"
       hover={false}
-      className={`draft-card draft-card--${draftKind}${selection?.checked ? ' draft-card--selected' : ''}`}
+      className={`draft-card draft-card--${styleKind}${selection?.checked ? ' draft-card--selected' : ''}`}
     >
       <CardBody className="draft-card__body">
         <div className="draft-card__header">
@@ -89,7 +95,7 @@ const DraftCard = ({ draft, onResume, onDelete, selection }) => {
                 />
               </label>
             )}
-            <span className={`draft-card__kind draft-card__kind--${draftKind}`}>
+            <span className={`draft-card__kind draft-card__kind--${styleKind}`}>
               {KIND_LABELS[draftKind]}
             </span>
           </div>
@@ -122,6 +128,22 @@ const DraftCard = ({ draft, onResume, onDelete, selection }) => {
               {draft.displayMode && (
                 <span className="draft-card__chip draft-card__chip--neutral">
                   {draft.displayMode === 'image' ? 'Image mode' : 'Text mode'}
+                </span>
+              )}
+            </>
+          )}
+
+          {draftKind === 'listening-v2' && (
+            <>
+              <span className={`draft-card__chip ${questionCount > 0 ? 'draft-card__chip--ok' : 'draft-card__chip--warn'}`}>
+                {questionCount} question{questionCount === 1 ? '' : 's'}
+              </span>
+              <span className="draft-card__chip draft-card__chip--neutral">
+                {meta.duration || 30} min
+              </span>
+              {(draft.draftClassificationLabel || meta.draftClassificationLabel) && (
+                <span className="draft-card__chip draft-card__chip--neutral">
+                  {draft.draftClassificationLabel || meta.draftClassificationLabel}
                 </span>
               )}
             </>

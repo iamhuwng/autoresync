@@ -12,7 +12,7 @@ const APPROVED_ORIGINS = [
 ];
 const UNAPPROVED_ORIGIN = 'https://attacker.example';
 const ALLOWED_CORS_METHODS = 'OPTIONS, POST, PUT';
-const ALLOWED_CORS_HEADERS = 'Authorization, Content-Type, Content-Length, Idempotency-Key, X-Upload-Size';
+const ALLOWED_CORS_HEADERS = 'Authorization, Content-Type, Content-Length, Idempotency-Key, X-Listening-V2-Client-Version, X-Upload-Size';
 const tokenUidMap = {
   'valid-owner-a-token': 'owner-a',
   'valid-owner-b-token': 'owner-b',

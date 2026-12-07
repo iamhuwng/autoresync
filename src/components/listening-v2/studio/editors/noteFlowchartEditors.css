@@ -1,0 +1,249 @@
+/* Listening V2 Studio — M2c-2 Note & Flowchart Completion Editors */
+/* Studio-scoped classes only (zero collisions with student runtime CSS) */
+
+/* Note Completion: indented outliner blocks */
+.lisv2-studio-note-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.lisv2-studio-note-blocks[data-locked="true"] {
+  gap: 0.45rem;
+}
+
+.lisv2-studio-note-block-slot {
+  display: flex;
+  flex-direction: column;
+}
+
+.lisv2-studio-note-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.5rem;
+  padding: 0.3rem 0.4rem;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  transition: background-color 150ms ease;
+}
+
+.lisv2-studio-note-block:hover {
+  background: var(--sheet-subtle, rgba(28, 36, 33, 0.028));
+}
+
+.lisv2-studio-note-block[data-indent="1"] {
+  margin-inline-start: 1.25rem;
+}
+
+.lisv2-studio-note-block[data-indent="2"] {
+  margin-inline-start: 2.5rem;
+}
+
+.lisv2-studio-note-block[data-block-kind="heading"] {
+  background: transparent;
+  padding-block-start: 0.55rem;
+}
+
+.lisv2-studio-note-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  min-inline-size: 0;
+}
+
+.lisv2-studio-note-bullet-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 2.375rem;
+  min-inline-size: 0.9rem;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--studio-muted, #475569);
+  user-select: none;
+}
+
+.lisv2-studio-note-editor-cell {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.lisv2-studio-note-heading-input {
+  inline-size: 100%;
+  min-block-size: 2.125rem;
+  padding: 0.3rem 0.5rem;
+  border-width: 1px;
+  border-style: solid;
+  border-color: transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--studio-fg, #1e2522);
+  font-size: 0.875rem;
+}
+
+.lisv2-studio-note-heading-input:hover {
+  background: var(--sheet-subtle, rgba(28, 36, 33, 0.028));
+  border-color: var(--hairline, rgba(28, 36, 33, 0.075));
+}
+
+.lisv2-studio-note-heading-input.is-heading,
+.lisv2-studio-note-heading-editor.is-heading .lisv2-inline-tpl-content {
+  font-size: 1rem;
+  font-weight: 400;
+  text-transform: none;
+}
+
+.lisv2-studio-note-heading-input.is-subheading,
+.lisv2-studio-note-heading-editor.is-subheading .lisv2-inline-tpl-content {
+  font-size: 1rem;
+  font-weight: 400;
+  text-transform: none;
+  color: var(--studio-fg, #1e2522);
+}
+
+.lisv2-studio-note-heading-input:focus,
+.lisv2-studio-note-kind-select:focus {
+  outline: none;
+  background: var(--studio-surface, #ffffff);
+  border-color: var(--studio-accent, #0f766e);
+  box-shadow: 0 0 0 3px var(--studio-accent-soft, rgba(15, 118, 110, 0.085));
+}
+
+.lisv2-studio-note-kind-select {
+  min-block-size: 1.85rem;
+  padding: 0.15rem 0.45rem;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline, rgba(28, 36, 33, 0.08));
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-sec, var(--studio-fg, #48524d));
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+/* Flowchart Completion: exam-faithful step cards + connectors */
+.lisv2-studio-flow-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
+}
+
+.lisv2-studio-flow-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--studio-muted, #475569);
+  user-select: none;
+}
+
+.lisv2-studio-flow-step {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.75rem 0.85rem;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline, rgba(28, 36, 33, 0.08));
+  border-radius: 12px;
+  background: var(--sheet-subtle, rgba(28, 36, 33, 0.028));
+}
+
+.lisv2-studio-flow-step[data-context-only="true"] {
+  border-style: dashed;
+  background: transparent;
+}
+
+.lisv2-studio-flow-step-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.lisv2-studio-flow-step-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+.lisv2-studio-flow-step-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: var(--studio-accent-soft, #ccfbf1);
+  color: var(--studio-accent-text, #0f766e);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.lisv2-studio-flow-context-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8125rem;
+  color: var(--studio-muted, #475569);
+  cursor: pointer;
+}
+
+.lisv2-studio-flow-step-body {
+  min-inline-size: 0;
+}
+
+@container (max-width: 600px) {
+  .lisv2-studio-note-block {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lisv2-studio-note-block[data-indent="1"] {
+    margin-inline-start: 0.75rem;
+  }
+
+  .lisv2-studio-note-block[data-indent="2"] {
+    margin-inline-start: 1.5rem;
+  }
+
+  .lisv2-studio-note-block .lisv2-comp-row-actions {
+    justify-content: flex-end;
+  }
+
+  .lisv2-studio-note-heading-input,
+  .lisv2-studio-note-kind-select,
+  .lisv2-studio-flow-context-toggle {
+    min-block-size: 44px;
+  }
+}
+
+.lisv2-studio-embedded-blank-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-block-start: 0.35rem;
+  padding: 0.45rem 0.6rem;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--studio-warn-border, #fcd34d);
+  border-radius: 0.375rem;
+  background: var(--studio-warn-bg, #fffbeb);
+  color: var(--studio-warn, #b45309);
+  font-size: 0.8125rem;
+}
+
+@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+  .lisv2-studio-note-heading-input,
+  .lisv2-studio-note-kind-select,
+  .lisv2-studio-flow-context-toggle {
+    min-block-size: 44px;
+  }
+}

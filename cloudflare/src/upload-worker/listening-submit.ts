@@ -411,15 +411,43 @@ async function startHomework(input: Input, repository: ListeningSubmitRepository
       if (completed.length >= maximum) fail('listening_max_attempts_reached', 409);
     }
     const current = existing ? null : await repository.read(`tests/${testId}`);
-    let versionId = key(existing?.listeningVersionId ?? (existing || assignment.privateListeningPlayback === true ? assignment.contentRef?.version
-      : record(current) ? readListeningAuthoritativeVersionId(current) : undefined), 'versionId');
-    let version = await versionFor(repository, testId, versionId);
-    if (!existing && assignment.privateListeningPlayback !== true && version.document.audioSections.some((section) => section.externalAudio)) {
-      versionId = key(assignment.contentRef?.version, 'versionId');
-      version = await versionFor(repository, testId, versionId);
-    }
-    if (!existing && (version.archive.state !== 'active' || !record(current) || version.ownerId !== current.ownerId)) {
-      fail('listening_version_not_authorized');
+    const isListeningV2 = assignment.contentRef?.source === 'listening-v2' || current?.engine === 'listening-v2';
+    let versionId: string;
+    if (isListeningV2) {
+      versionId = key(
+        existing?.listeningVersionId
+          ?? assignment.contentRef?.version
+          ?? (record(current) && typeof current.listeningV2VersionId === 'string' ? current.listeningV2VersionId : undefined),
+        'versionId',
+      );
+      const lisv2Version = await repository.read(`listening_v2/versions/${versionId}`);
+      if (!record(lisv2Version) || lisv2Version.versionId !== versionId || lisv2Version.testId !== testId || !record(lisv2Version.document)) {
+        fail('listening_version_not_authorized');
+      }
+      if (!existing) {
+        const meta = await repository.read(`listening_v2/material_metadata/${testId}`);
+        const pinnedListeningV2 = record(meta)
+          && typeof assignment.contentRef?.version === 'string'
+          && assignment.contentRef.version === versionId;
+        const allowedState = record(meta) && (meta.state === 'published' || (pinnedListeningV2 && meta.state === 'archived'));
+        if (!record(meta) || !allowedState ||
+          (meta.materialKind === 'listening-v2-part'
+            ? lisv2Version.materialKind !== 'listening-v2-part' || lisv2Version.ownerId !== meta.ownerId
+            : !record(current) || lisv2Version.ownerId !== current.ownerId)) {
+          fail('listening_version_not_authorized');
+        }
+      }
+    } else {
+      versionId = key(existing?.listeningVersionId ?? (existing || assignment.privateListeningPlayback === true ? assignment.contentRef?.version
+        : record(current) ? readListeningAuthoritativeVersionId(current) : undefined), 'versionId');
+      let version = await versionFor(repository, testId, versionId);
+      if (!existing && assignment.privateListeningPlayback !== true && version.document.audioSections.some((section) => section.externalAudio)) {
+        versionId = key(assignment.contentRef?.version, 'versionId');
+        version = await versionFor(repository, testId, versionId);
+      }
+      if (!existing && (version.archive.state !== 'active' || !record(current) || version.ownerId !== current.ownerId)) {
+        fail('listening_version_not_authorized');
+      }
     }
     const now = input.now();
     const dueDate = assignment.studentOverrides?.[input.uid]?.dueDate ?? assignment.scheduling?.dueDate;
@@ -501,8 +529,13 @@ const encodeFields = (data: Data): Data => Object.fromEntries(Object.entries(dat
 function defaultRepository(env: ListeningDeliveryWorkerEnv): ListeningSubmitRepository {
   const client = new FirebaseRtdbRestClient({ env, fetchImpl: globalThis.fetch });
   const documentName = (path: string) => `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${path}`;
-  const firestore = async (path: string, init: RequestInit = {}) => fetch(`https://firestore.googleapis.com/v1/${path}`, {
-    ...init, headers: { Authorization: `Bearer ${await getFirebaseServiceAccountAccessToken(env)}`, 'Content-Type': 'application/json' },
+  const isLocalEmulator = env.LOCAL_EMULATOR_AUTH === 'true'
+    && env.FIREBASE_PROJECT_ID === 'demo-luyentap-local'
+    && typeof env.FIRESTORE_EMULATOR_URL === 'string'
+    && /^http:\/\/localhost:[1-9][0-9]{1,4}$/u.test(env.FIRESTORE_EMULATOR_URL);
+  const firestoreOrigin = isLocalEmulator ? env.FIRESTORE_EMULATOR_URL : 'https://firestore.googleapis.com';
+  const firestore = async (path: string, init: RequestInit = {}) => fetch(`${firestoreOrigin}/v1/${path}`, {
+    ...init, headers: { Authorization: `Bearer ${isLocalEmulator ? 'owner' : await getFirebaseServiceAccountAccessToken(env)}`, 'Content-Type': 'application/json' },
   });
   const readDocument = async (path: string): Promise<FirestoreDocument> => {
     const response = await firestore(documentName(path));

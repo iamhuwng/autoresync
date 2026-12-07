@@ -1,5 +1,9 @@
 # Result View Surface Map
 
+## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
+
+Teacher Lobby hosts `ListeningV2MasterEditModal` for published Listening V2 Masters and collection drafts. Studio's /revise and /drafts routes hand off editing to Lobby. `ListeningV2StudioPage.test.tsx`, `TeacherLobbyPage.test.jsx`, and `ListeningV2CrossBrowserCss.test.ts` cover the authoring routes, Lobby integration baseline, and modal stylesheet. The saved-result surface inventory below describes the result routes.
+
 ## 2026-11-27 Teacher Lobby Students Post-Merge Audit Hardening
 
 Follow-up audit fixes to PR #344 add `clearStudentSearch` and `clearStudentFilters` to `FEATURE_IDS.teacherStudents` (`/teacher/students`) in `src/config/featureRegistry.ts`. No saved-result shell (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), `TeacherStudentHistoryPage`, `ResultDetailPage` dispatch, `AcademicRecordPage`, result route, or `test_results/{resultId}` data path changes.
@@ -157,3 +161,11 @@ Reading V2 saved-result review displays one prompt spanning multiple answer slot
 ## 2026-12-05 Notification content overhaul (StudentDashboardPage feed filters)
 
 `StudentDashboardPage` now classifies metadata-free Worker notifications (homework, tests/results, classes/courses, teacher assignment) using registered destination links and canonical titles (preserving legacy `metadata` fallback), and `notificationDestinationResolver` accepts multi-segment Listening solo `resultId` values up to 280 bytes when opening `ResultSlidePanel`. No result shell, route owner, or result data path changed.
+
+## 2026-12-07 IELTS Listening V2 saved-result review adapter and Studio route registration
+
+`SharedSavedResultCore` now dispatches `deliveryEngine === 'listening-v2'` saved results to the additive `ListeningV2ReviewContentAdapter` (`src/components/results/ListeningV2ReviewContentAdapter.tsx`) inside the existing shared result shells (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`, `TeacherStudentHistoryPage`, `TeacherHomeworkDetailPage`). `src/config/featureRegistry.ts` and `src/config/routeSecurity.ts` register the teacher Listening V2 Studio routes (`/teacher/listening-v2/create`, `/teacher/listening-v2/:testId/edit`) without changing result shell entry owners or stored-result paths.
+
+## 2026-12-07 IELTS Listening V2 Studio action registration
+
+`src/config/featureRegistry.ts` registers `listeningV2StudioClearAudioSetting` and `listeningV2StudioTranscriptScopeChange` for Teacher Listening V2 Studio audio settings and multi-part transcript import. No result surface, shell owner, or result data path changed.

@@ -124,4 +124,25 @@ describe('external audio client boundary', () => {
         const previewRes = await proxyApi.preview(target);
         expect(previewRes.url).toContain('https://audio.hocthem.net/external-audio/content?');
     });
+
+    it('enables spare qualification origins and Worker endpoint for luyentap-pdf-qa-20261021 while rejecting untrusted origins', async () => {
+        const spareWorker = 'https://luyentap-qualification-upload-signer.iamhuwng.workers.dev';
+        const spareEnv = {
+            DEV: true,
+            VITE_FIREBASE_PROJECT_ID: 'luyentap-pdf-qa-20261021',
+            VITE_R2_UPLOAD_WORKER_URL: spareWorker,
+        };
+        const teacher = { role: 'teacher' };
+        expect(resolveExternalAudioOrigin(teacher, spareEnv, 'http://localhost:5173')).toBe(spareWorker);
+        expect(resolveExternalAudioOrigin(teacher, spareEnv, 'https://luyentap-pdf-qa-20261021.web.app')).toBe(spareWorker);
+        expect(resolveExternalAudioOrigin(teacher, spareEnv, 'https://evil.example')).toBeNull();
+        expect(resolveExternalAudioOrigin(teacher, { ...spareEnv, VITE_R2_UPLOAD_WORKER_URL: 'https://r2-upload-signer.iamhuwng.workers.dev' }, 'http://localhost:5173')).toBeNull();
+        expect(externalAudioChooserRolloutEnabled(spareEnv)).toBe(true);
+
+        const fetchImpl = vi.fn<typeof fetch>()
+            .mockResolvedValueOnce(Response.json({ generation: 0, activeConnectionId: null, connections: [] }));
+        const api = createExternalAudioClient(spareWorker, async () => 'spare-token', fetchImpl);
+        expect(await api.connections()).toEqual({ generation: 0, activeConnectionId: null, connections: [] });
+        expect(fetchImpl).toHaveBeenCalledWith(`${spareWorker}/external-audio/connections`, expect.any(Object));
+    });
 });

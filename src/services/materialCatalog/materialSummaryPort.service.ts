@@ -17,6 +17,7 @@ export type MaterialSummaryLifecycleState = 'active' | 'archived' | 'removed';
 export type MaterialSummarySurfaceFamily =
   | 'assessment'
   | 'passage'
+  | 'listening-part'
   | 'book'
   | 'activity'
   | 'draft'
@@ -177,6 +178,7 @@ const isOptionalNonNegativeNumber = (value: unknown): boolean =>
   (typeof value === 'number' && Number.isFinite(value) && value >= 0);
 
 const MATERIAL_SUMMARY_SURFACE_FAMILIES = new Set<MaterialSummarySurfaceFamily>([
+  'listening-part',
   'assessment',
   'passage',
   'book',

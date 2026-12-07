@@ -26,6 +26,20 @@ import { createListeningAuthoringWorkerHandlers } from './src/upload-worker/list
 import { createListeningUploadSessionHandlers } from './src/upload-worker/listening-upload-session.ts';
 import { createListeningDeliveryWorkerHandlers, readListeningDatabaseValue } from './src/upload-worker/listening-delivery.ts';
 import { createListeningSubmitWorkerHandlers } from './src/upload-worker/listening-submit.ts';
+import { createListeningV2SubmitWorkerHandlers } from './src/upload-worker/listening-v2-submit.ts';
+import { createListeningV2PublishWorkerHandler } from './src/upload-worker/listening-v2-publish.ts';
+import {
+  createListeningV2ArchiveWorkerHandler,
+  createListeningV2RestoreWorkerHandler,
+} from './src/upload-worker/listening-v2-archive.ts';
+import { createListeningV2UpgradePartRefWorkerHandler } from './src/upload-worker/listening-v2-upgrade-ref.ts';
+import { createListeningV2ClonePartWorkerHandler } from './src/upload-worker/listening-v2-clone.ts';
+import {
+  createListeningV2ImportWorkerHandler,
+  LISTENING_V2_IMPORT_RATE_LIMIT_GROUP,
+} from './src/upload-worker/listening-v2-import.ts';
+import { deliverListeningV2 } from './src/upload-worker/listening-v2-delivery.ts';
+import { startListeningV2CourseAttempt } from './src/upload-worker/listening-v2-course-start.ts';
 import { createBookRouter } from './src/upload-worker/book-router.ts';
 import { createProductionBookAssemblyRouteOptions } from './src/upload-worker/book-assembly/production-composition.ts';
 import { createStudentAuthWorkerHandlers } from './src/upload-worker/student-auth/worker.ts';
@@ -132,6 +146,13 @@ export function createUploadWorker({
   listeningUploadSessionHandlers = createListeningUploadSessionHandlers(),
   listeningDeliveryHandlers = createListeningDeliveryWorkerHandlers(),
   listeningSubmitHandlers = createListeningSubmitWorkerHandlers(),
+  listeningV2SubmitHandlers = createListeningV2SubmitWorkerHandlers(),
+  publishListeningV2 = createListeningV2PublishWorkerHandler(),
+  archiveListeningV2 = createListeningV2ArchiveWorkerHandler(),
+  restoreListeningV2 = createListeningV2RestoreWorkerHandler(),
+  upgradeListeningV2PartRef = createListeningV2UpgradePartRefWorkerHandler(),
+  cloneListeningV2Part = createListeningV2ClonePartWorkerHandler(),
+  importListeningV2 = createListeningV2ImportWorkerHandler(),
   bookRouter,
   bookRouteHandlers,
   studentAuthHandlers,
@@ -171,7 +192,9 @@ export function createUploadWorker({
         const origin = request.headers.get('Origin');
         const originAllowed = env.EXTERNAL_AUDIO_ENVIRONMENT === 'production' && env.FIREBASE_PROJECT_ID === 'temp-a1437'
           ? isApprovedProductionAppOrigin(origin)
-          : isApprovedLocalAppOrigin(origin, env);
+          : env.EXTERNAL_AUDIO_ENVIRONMENT === 'qualification' && env.FIREBASE_PROJECT_ID === 'luyentap-pdf-qa-20261021'
+            ? (origin === 'https://luyentap-pdf-qa-20261021.web.app' || isApprovedLocalAppOrigin(origin, env))
+            : isApprovedLocalAppOrigin(origin, env);
         if (origin && !originAllowed) {
           return new Response(null, { status: 403, headers: { Vary: 'Origin' } });
         }
@@ -205,7 +228,9 @@ export function createUploadWorker({
         const origin = request.headers.get('Origin');
         const originAllowed = env.EXTERNAL_AUDIO_ENVIRONMENT === 'production' && env.FIREBASE_PROJECT_ID === 'temp-a1437'
           ? isApprovedProductionAppOrigin(origin)
-          : isApprovedLocalAppOrigin(origin, env);
+          : env.EXTERNAL_AUDIO_ENVIRONMENT === 'qualification' && env.FIREBASE_PROJECT_ID === 'luyentap-pdf-qa-20261021'
+            ? (origin === 'https://luyentap-pdf-qa-20261021.web.app' || isApprovedLocalAppOrigin(origin, env))
+            : isApprovedLocalAppOrigin(origin, env);
         if (origin && !originAllowed) {
           return new Response(null, { status: 403, headers: { Vary: 'Origin' } });
         }
@@ -264,10 +289,13 @@ export function createUploadWorker({
         const auth = await authenticate(request, env, firebaseVerifier, corsHeaders);
         if (auth.response) return auth.response;
         const { uid } = auth;
+        const listeningImportGroup = url.pathname === '/api/listening-v2/import-extract'
+          ? LISTENING_V2_IMPORT_RATE_LIMIT_GROUP
+          : undefined;
         const playbackGroup = ['/listening-delivery/solo', '/listening-delivery/result-review', '/listening-delivery/course-open'].includes(url.pathname)
           && externalAudioDraftsEnabled(env, request)
           ? 'external-audio:playback' : undefined;
-        await enforceRateLimit({ env, uid, request, group: externalAudio?.limiterGroup ?? playbackGroup });
+        await enforceRateLimit({ env, uid, request, group: externalAudio?.limiterGroup ?? listeningImportGroup ?? playbackGroup });
 
         if (externalAudio) {
           return respond(await handleExternalAudioRoute({
@@ -378,6 +406,39 @@ export function createUploadWorker({
         }
         if (request.method === 'POST' && url.pathname === '/listening-delivery/submit') {
           return respond(await listeningSubmitHandlers.submit({ request, env, uid, now }));
+        }
+        if (request.method === 'POST' && url.pathname === '/api/listening-v2/submit') {
+          return respond(await listeningV2SubmitHandlers.submit({ request, env, uid, now }));
+        }
+        if (request.method === 'POST' && url.pathname === '/api/listening-v2/publish') {
+          const { payload, status } = await publishListeningV2({ request, env, uid, now });
+          return json(payload, { status, headers: { 'Cache-Control': 'private, no-store' } });
+        }
+        if (request.method === 'POST' && url.pathname === '/api/listening-v2/archive') {
+          const { payload, status } = await archiveListeningV2({ request, env, uid, now });
+          return json(payload, { status, headers: { 'Cache-Control': 'private, no-store' } });
+        }
+        if (request.method === 'POST' && url.pathname === '/api/listening-v2/restore') {
+          const { payload, status } = await restoreListeningV2({ request, env, uid, now });
+          return json(payload, { status, headers: { 'Cache-Control': 'private, no-store' } });
+        }
+        if (request.method === 'POST' && url.pathname === '/api/listening-v2/upgrade-part-reference') {
+          const { payload, status } = await upgradeListeningV2PartRef({ request, env, uid, now });
+          return json(payload, { status, headers: { 'Cache-Control': 'private, no-store' } });
+        }
+        if (request.method === 'POST' && url.pathname === '/api/listening-v2/clone-part') {
+          const { payload, status } = await cloneListeningV2Part({ request, env, uid, now });
+          return json(payload, { status, headers: { 'Cache-Control': 'private, no-store' } });
+        }
+        if (request.method === 'POST' && url.pathname === '/api/listening-v2/import-extract') {
+          const { payload, status } = await importListeningV2({ request, env, uid });
+          return json(payload, { status, headers: { 'Cache-Control': 'private, no-store' } });
+        }
+        if (request.method === 'POST' && url.pathname === '/api/listening-v2/course-start') {
+          return respond(await startListeningV2CourseAttempt({ request, env, uid, now }));
+        }
+        if (request.method === 'POST' && url.pathname === '/api/listening-v2/delivery') {
+          return respond(await deliverListeningV2({ request, env, uid, now }));
         }
         if (request.method === 'POST' && url.pathname === '/listening-delivery/homework-start') {
           return respond(await listeningSubmitHandlers.homeworkStart({ request, env, uid, now }));
