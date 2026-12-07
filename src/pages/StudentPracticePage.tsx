@@ -678,33 +678,40 @@ const StudentPracticePageContent: React.FC = () => {
                         };
                     } else {
                         try {
-                            const bridgeSnap = await get(ref(database, `tests/${materialId}`));
-                            if (bridgeSnap.exists() && (bridgeSnap.val() as Record<string, unknown>)?.engine === 'listening-v2') {
-                                lisv2BridgeData = bridgeSnap.val() as Record<string, unknown>;
+                            const metaSnap = await get(ref(database, `listening_v2/material_metadata/${materialId}`));
+                            if (metaSnap.exists() && (metaSnap.val() as Record<string, unknown>)?.engine === 'listening-v2') {
+                                const metaVal = metaSnap.val() as Record<string, unknown>;
+                                lisv2BridgeData = {
+                                    ...metaVal,
+                                    skill: 'Listening',
+                                    testType: 'IELTS',
+                                    listeningV2VersionId: metaVal.latestVersionId,
+                                };
                             }
                         } catch {
-                            // Private test bridge may be unreadable to student; fallback below.
-                        }
-                        if (!lisv2BridgeData) {
-                            try {
-                                const metaSnap = await get(ref(database, `listening_v2/material_metadata/${materialId}`));
-                                if (metaSnap.exists() && (metaSnap.val() as Record<string, unknown>)?.engine === 'listening-v2') {
-                                    const metaVal = metaSnap.val() as Record<string, unknown>;
-                                    lisv2BridgeData = {
-                                        ...metaVal,
-                                        skill: 'Listening',
-                                        testType: 'IELTS',
-                                        listeningV2VersionId: metaVal.latestVersionId,
-                                    };
-                                }
-                            } catch {
-                                // Fallback to legacy pinned listening loader if not LisV2.
-                            }
+                            // Fallback to legacy pinned listening loader if not LisV2.
                         }
                     }
                 }
                 let resolvedPlacementId: string | undefined = locationState.placementId;
-                if (!locationState.isHomework && locationState.courseId && locationState.moduleId) {
+                let courseLisv2Meta: Record<string, unknown> | null = null;
+                if (!locationState.isHomework && locationState.courseId) {
+                    try {
+                        const metaSnap = await get(ref(database, `listening_v2/material_metadata/${materialId}`));
+                        if (metaSnap.exists() && (metaSnap.val() as Record<string, unknown>)?.engine === 'listening-v2') {
+                            courseLisv2Meta = metaSnap.val() as Record<string, unknown>;
+                        }
+                    } catch {
+                        // Non-Listening V2 or private material metadata unreadable; rely on placement or legacy loader.
+                    }
+                }
+                const shouldResolveLisv2Placement = Boolean(
+                    !locationState.isHomework
+                    && locationState.courseId
+                    && locationState.moduleId
+                    && (locationState.listeningPart || locationState.placementId || courseLisv2Meta),
+                );
+                if (shouldResolveLisv2Placement && locationState.courseId && locationState.moduleId) {
                     const placementResolution = await resolveCoursePlacementForPractice({
                         materialId,
                         courseId: locationState.courseId,
@@ -721,13 +728,19 @@ const StudentPracticePageContent: React.FC = () => {
                     if (
                         placementResolution.materialKind === 'listening-v2-part'
                         || placementResolution.materialKind === 'listening-v2-full-test'
-                        || placementResolution.entry.snapshotVersionId
+                        || Boolean(locationState.listeningPart)
+                        || Boolean(courseLisv2Meta)
                     ) {
                         lisv2BridgeData = pinnedListeningV2Launch(
                             materialId,
-                            placementResolution.entry.snapshotVersionId || '',
-                            placementResolution.entry.titleSnapshot || locationState.listeningPart?.title || 'Listening Material',
-                            placementResolution.materialKind ?? locationState.listeningPart?.materialKind,
+                            placementResolution.entry.snapshotVersionId
+                                || (typeof courseLisv2Meta?.latestVersionId === 'string' ? courseLisv2Meta.latestVersionId : ''),
+                            placementResolution.entry.titleSnapshot
+                                || locationState.listeningPart?.title
+                                || (typeof courseLisv2Meta?.title === 'string' ? courseLisv2Meta.title : 'Listening Material'),
+                            placementResolution.materialKind
+                                ?? locationState.listeningPart?.materialKind
+                                ?? (courseLisv2Meta?.materialKind === 'listening-v2-part' ? 'listening-v2-part' : 'listening-v2-full-test'),
                         );
                     }
                 } else {
@@ -739,21 +752,13 @@ const StudentPracticePageContent: React.FC = () => {
                         lisv2BridgeData = publicPartLaunch;
                     }
                 }
-                if (!locationState.isHomework && !lisv2BridgeData && locationState.courseId) {
-                    try {
-                        const metaSnap = await get(ref(database, `listening_v2/material_metadata/${materialId}`));
-                        if (metaSnap.exists() && (metaSnap.val() as Record<string, unknown>)?.engine === 'listening-v2') {
-                            const metaVal = metaSnap.val() as Record<string, unknown>;
-                            lisv2BridgeData = {
-                                ...metaVal,
-                                skill: 'Listening',
-                                testType: 'IELTS',
-                                listeningV2VersionId: metaVal.latestVersionId,
-                            };
-                        }
-                    } catch {
-                        // Fall through to legacy `tests/{materialId}` lookup below.
-                    }
+                if (!locationState.isHomework && !lisv2BridgeData && locationState.courseId && courseLisv2Meta) {
+                    lisv2BridgeData = {
+                        ...courseLisv2Meta,
+                        skill: 'Listening',
+                        testType: 'IELTS',
+                        listeningV2VersionId: courseLisv2Meta.latestVersionId,
+                    };
                 }
                 const pinnedListening = normalizedHomeworkKind === 'ielts_listening' && !lisv2BridgeData
                     ? await readListeningHomeworkDocument({
