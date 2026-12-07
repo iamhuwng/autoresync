@@ -116,7 +116,7 @@
   inline-size: 100%;
 }
 
-@container (inline-size < 36rem) {
+@container (max-width: 36rem) {
   .lisv2-table.lisv2-matrix-table .lisv2-matrix-corner-header,
   .lisv2-table.lisv2-matrix-table .lisv2-matrix-row-header {
     position: sticky;
@@ -137,7 +137,7 @@
   --lisv2-matrix-target: 44px;
 }
 
-@media (any-pointer: coarse) {
+@media (any-hover: none) and (any-pointer: coarse) {
   .lisv2-matrix-wrap {
     --lisv2-matrix-target: 44px;
   }
@@ -411,6 +411,7 @@
 }
 
 .lisv2-note-quote-btn {
+  -webkit-appearance: none;
   appearance: none;
   display: block;
   inline-size: 100%;
@@ -442,6 +443,7 @@
 }
 
 .lisv2-note-empty-body-btn {
+  -webkit-appearance: none;
   appearance: none;
   border-width: 1px;
   border-style: dashed;

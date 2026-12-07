@@ -22,6 +22,8 @@ export interface AnchoredPopoverProps {
   readonly restoreFocusTo?: HTMLElement | null;
   readonly ariaLabel: string;
   readonly className?: string;
+  readonly dataTestId?: string;
+  readonly focusResetKey?: unknown;
   readonly onClose: () => void;
   /**
    * Optional predicate returning `true` when an outside `pointerdown` target
@@ -296,6 +298,8 @@ export const AnchoredPopover: React.FC<AnchoredPopoverProps> = ({
   restoreFocusTo,
   ariaLabel,
   className,
+  dataTestId,
+  focusResetKey,
   onClose,
   shouldIgnoreOutsideClick,
   header,
@@ -332,7 +336,7 @@ export const AnchoredPopover: React.FC<AnchoredPopoverProps> = ({
     fallbackFocusTo: editorFocusTarget ?? auditFocusTarget,
     // Tiptap can detach a removed pill after the React cleanup runs.
     deferRestoreFocus: Boolean(editorFocusTarget),
-    focusResetKey: children,
+    focusResetKey: focusResetKey !== undefined ? focusResetKey : children,
   });
 
   useEffect(() => {
@@ -386,6 +390,7 @@ export const AnchoredPopover: React.FC<AnchoredPopoverProps> = ({
       role="dialog"
       aria-label={ariaLabel}
       className={className ? `lisv2-anchored-popover ${className}` : 'lisv2-anchored-popover'}
+      data-testid={dataTestId}
       data-positioned={layout.mode}
       data-placement={layout.placement}
       data-compact={layout.mode === 'anchored' && layout.maxHeight < MIN_HEIGHT_FOR_FIXED_HEADER_AND_FOOTER ? '' : undefined}

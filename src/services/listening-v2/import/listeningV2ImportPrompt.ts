@@ -6,6 +6,7 @@ import {
 import {
   LISTENING_V2_IMPORT_SCHEMA,
   LISTENING_V2_TRANSCRIPT_IMPORT_SCHEMA,
+  LISTENING_V2_TRANSCRIPT_MULTI_IMPORT_SCHEMA,
 } from './listeningV2Import.types';
 import {
   LISTENING_V2_IMPORT_PROMPT_VERSION,
@@ -35,7 +36,9 @@ export interface ListeningV2ImportPromptOptions {
 }
 
 export interface ListeningV2TranscriptPromptOptions {
+  readonly mode?: 'single-part' | 'all-parts';
   readonly partNumber?: ListeningV2PartNumber;
+  readonly displayPartNumber?: ListeningV2PartNumber;
   readonly extraNotes?: string;
 }
 
@@ -140,12 +143,56 @@ export function buildListeningV2ImportPrompt(options: ListeningV2ImportPromptOpt
 }
 
 /**
- * Browser-independent prompt generator for standalone Part transcript paste (Audio & Script Desk).
+ * Browser-independent prompt generator for standalone Part or Full-Test (Parts 1–4) transcript paste.
  */
 export function buildListeningV2TranscriptPrompt(
   options: ListeningV2TranscriptPromptOptions = {},
 ): string {
-  const partLabel = options.partNumber ? `Listening Part ${options.partNumber}` : 'this Listening Part';
+  const mode = options.mode ?? 'single-part';
+
+  if (mode === 'all-parts') {
+    const lines: string[] = [
+      'You are an exact audioscript transcriber for LuyenTap Listening V2 Studio (Full IELTS Listening Test — Parts 1 to 4).',
+      'Convert the provided full-test audioscript/transcript into clean structured JSON segments grouped by Part (1, 2, 3, 4) without inventing or rewriting dialogue.',
+      '',
+      'RETURN ONLY VALID JSON (no commentary before or after). Use this exact schema:',
+      '{',
+      `  "schema": "${LISTENING_V2_TRANSCRIPT_MULTI_IMPORT_SCHEMA}",`,
+      '  "parts": [',
+      '    {',
+      '      "partNumber": 1,',
+      '      "segments": [',
+      '        { "startSeconds": 0, "endSeconds": 14, "speaker": "Receptionist", "text": "Good morning, Westside Sports Centre. How can I help you?" }',
+      '      ]',
+      '    },',
+      '    {',
+      '      "partNumber": 2,',
+      '      "segments": [',
+      '        { "startSeconds": 0, "speaker": "Guide", "text": "Welcome everyone to the city museum tour." }',
+      '      ]',
+      '    }',
+      '  ]',
+      '}',
+      '',
+      'RULES:',
+      '- Include an entry in "parts" for each Listening Part (partNumber 1, 2, 3, or 4) that is actually present in the pasted source. Omit any Part not present — NEVER invent dialogue.',
+      '- Each "partNumber" must appear at most once (1, 2, 3, or 4) and contain a non-empty "segments" array.',
+      '- "startSeconds" must be a finite number >= 0 (relative to that Part\'s recording). If timestamps are not in the source, set "startSeconds": 0 for every line and preserve the exact spoken order.',
+      '- Include "endSeconds" only when known (must be a finite number >= startSeconds).',
+      '- Include "speaker" when identifiable; omit or leave empty if unknown.',
+      '- Omit blank lines and stage headers that have no spoken text.',
+    ];
+
+    if (options.extraNotes?.trim()) {
+      lines.push('', `TEACHER NOTES: ${options.extraNotes.trim()}`);
+    }
+
+    lines.push('', '--- PASTE OR ATTACH YOUR FULL-TEST AUDIOSCRIPT BELOW THIS LINE ---');
+    return lines.join('\n');
+  }
+
+  const effectivePartNumber = options.displayPartNumber ?? options.partNumber;
+  const partLabel = effectivePartNumber ? `Listening Part ${effectivePartNumber}` : 'this Listening Part';
   const lines: string[] = [
     `You are an exact audioscript transcriber for LuyenTap Listening V2 Studio (${partLabel}).`,
     'Convert the provided audioscript/transcript into clean structured JSON segments without inventing or rewriting dialogue.',

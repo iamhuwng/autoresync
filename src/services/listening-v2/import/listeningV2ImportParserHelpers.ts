@@ -8,7 +8,7 @@ import type {
 
 const ANY_BRACE_TOKEN = /\{\{([^}]*)\}\}/g;
 const UNAMBIGUOUS_Q_TOKEN = /^\s*(?:[Qq]\s*)?([1-9]\d*)\s*$/;
-const FENCED_BLOCK_GLOBAL_RE = /```(?:json)?\s*\r?\n?([\s\S]*?)\r?\n?```/gi;
+const FENCED_BLOCK_GLOBAL_RE = /^[\t ]*```(?:json)?[\t ]*\r?\n([\s\S]*?)^[\t ]*```[\t ]*(?=\r?$)/gim;
 
 export function isRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -157,7 +157,7 @@ function tryParseCandidateObject(raw: string): Record<string, unknown> | null {
 export function parseTolerantJsonObject(
   raw: string,
   errors: ListeningV2ImportIssue[],
-  expectedSchema?: string,
+  expectedSchema?: string | readonly string[],
 ): Record<string, unknown> | null {
   const trimmed = raw.trim();
   if (!trimmed) {
@@ -173,41 +173,35 @@ export function parseTolerantJsonObject(
     return null;
   } catch { /* fall through to tolerant envelope extraction */ }
 
-  // Step 2: Gather candidate texts from fenced blocks + full text
+  // Scan each span once so identical payloads pasted twice are still ambiguous.
   const sources: string[] = [];
+  let end = 0;
   for (const m of trimmed.matchAll(FENCED_BLOCK_GLOBAL_RE)) {
-    if (m[1]?.trim()) sources.push(m[1].trim());
+    sources.push(trimmed.slice(end, m.index), m[1] ?? '');
+    end = m.index + m[0].length;
   }
-  sources.push(trimmed);
+  sources.push(trimmed.slice(end));
 
   const parsedCandidates: Record<string, unknown>[] = [];
-  const seenSerialized = new Set<string>();
   let truncatedDetected = false;
 
   for (const src of sources) {
-    const directCandidate = tryParseCandidateObject(src);
-    if (directCandidate) {
-      const sig = JSON.stringify(directCandidate);
-      if (!seenSerialized.has(sig)) { seenSerialized.add(sig); parsedCandidates.push(directCandidate); }
-    }
     const normalizedSrc = normalizeSmartQuoteDelimitersAware(src);
     const { objects, hasTruncated } = extractBalancedObjects(normalizedSrc);
     if (hasTruncated) truncatedDetected = true;
     for (const objStr of objects) {
       const parsed = tryParseCandidateObject(objStr);
-      if (parsed) {
-        const sig = JSON.stringify(parsed);
-        if (!seenSerialized.has(sig)) { seenSerialized.add(sig); parsedCandidates.push(parsed); }
-      }
+      if (parsed) parsedCandidates.push(parsed);
     }
   }
 
   if (parsedCandidates.length > 0) {
     if (expectedSchema) {
-      const matching = parsedCandidates.filter((c) => c.schema === expectedSchema);
+      const schemas = typeof expectedSchema === 'string' ? [expectedSchema] : expectedSchema;
+      const matching = parsedCandidates.filter((c) => typeof c.schema === 'string' && schemas.includes(c.schema));
       if (matching.length === 1) return matching[0]!;
       if (matching.length > 1) {
-        addImportError(errors, '$', 'ambiguous_json_payload', `Found ${matching.length} "${expectedSchema}" JSON objects; paste only one payload.`);
+        addImportError(errors, '$', 'ambiguous_json_payload', `Found ${matching.length} matching JSON objects. Paste only one payload.`);
         return null;
       }
     }

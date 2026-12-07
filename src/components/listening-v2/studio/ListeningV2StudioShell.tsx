@@ -845,7 +845,8 @@ export const ListeningV2StudioShell: React.FC<ListeningV2StudioShellProps> = ({
       <ListeningV2TranscriptImportModal
         open={showTranscriptImport}
         partNumber={activePart.partNumber}
-        existingSegmentCount={activePart.transcript?.length ?? 0}
+        scopeMode={scopeMode}
+        ieltsPartType={doc.ieltsPartType}
         getCurrentDocument={() => latestDocRef.current}
         onCommitTranscript={handleCommitImport}
         onTrackAction={onTrackAction}

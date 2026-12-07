@@ -47,7 +47,9 @@
 }
 
 .lisv2-float-toolbar-btn {
+  -webkit-appearance: none;
   appearance: none;
+  margin: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -126,7 +128,7 @@
   text-decoration: line-through;
 }
 
-@media (hover: hover) {
+@media (any-hover: hover) {
   .lisv2-float-toolbar-btn:hover:not([aria-disabled='true']):not([aria-pressed='true']):not(.lisv2-float-toolbar-accent) {
     background: var(--sheet-subtle, rgba(28, 36, 33, 0.06));
   }
@@ -142,10 +144,10 @@
   }
 }
 
-@media (pointer: coarse) {
+@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
   .lisv2-float-toolbar-btn {
-    min-inline-size: 36px;
-    min-block-size: 36px;
+    min-inline-size: 44px;
+    min-block-size: 44px;
   }
 }
 

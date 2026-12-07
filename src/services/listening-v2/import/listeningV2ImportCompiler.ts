@@ -115,6 +115,53 @@ export function allocateListeningV2TranscriptSegments(
   }));
 }
 
+/**
+ * Atomically allocates globally unique `seg_*` IDs across multiple targeted Parts in one pass,
+ * returning a single updated `ListeningV2Document` for a single Undo step.
+ */
+export function allocateListeningV2MultiPartTranscripts(
+  doc: ListeningV2Document,
+  entries: readonly {
+    readonly partNumber: ListeningV2PartNumber;
+    readonly segments: readonly ListeningV2ImportTranscriptSegment[];
+  }[],
+): {
+  readonly nextDoc: ListeningV2Document;
+  readonly appliedParts: readonly {
+    readonly partNumber: ListeningV2PartNumber;
+    readonly segments: readonly ListeningV2TranscriptSegment[];
+  }[];
+} {
+  const nextId = createIdAllocator(collectUsedIds(doc));
+  const allocatedByPart = new Map<ListeningV2PartNumber, readonly ListeningV2TranscriptSegment[]>();
+  const appliedParts: {
+    readonly partNumber: ListeningV2PartNumber;
+    readonly segments: readonly ListeningV2TranscriptSegment[];
+  }[] = [];
+
+  for (const entry of entries) {
+    const allocated: ListeningV2TranscriptSegment[] = entry.segments.map((seg) => ({
+      segmentId: nextId('seg'),
+      startSeconds: seg.startSeconds,
+      ...(seg.endSeconds !== undefined ? { endSeconds: seg.endSeconds } : {}),
+      ...(seg.speaker ? { speaker: seg.speaker } : {}),
+      text: seg.text,
+    }));
+    allocatedByPart.set(entry.partNumber, allocated);
+    appliedParts.push({ partNumber: entry.partNumber, segments: allocated });
+  }
+
+  const nextDoc: ListeningV2Document = {
+    ...doc,
+    parts: doc.parts.map((part) => {
+      const replacement = allocatedByPart.get(part.partNumber);
+      return replacement ? { ...part, transcript: replacement } : part;
+    }) as unknown as ListeningV2Document['parts'],
+  };
+
+  return { nextDoc, appliedParts };
+}
+
 function buildSessionReportIssues(input: {
   readonly answerReviews: readonly ListeningV2ImportAnswerReviewItem[];
   readonly hygieneWarnings: readonly ListeningV2ImportIssue[];
