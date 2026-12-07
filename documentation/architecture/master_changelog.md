@@ -19,6 +19,12 @@ Order: newest first. Architecture docs stay focused on current contracts, author
 | 2026-07-08 | [`CL-20260708-ARCHITECTURE-FOLDER-REVIEW`](changelog/architecture-folder-review-2026-07-08.md) | Documentation | Audit | Reviewed remaining architecture docs, moved clear non-architecture files, and recorded split backlog for mixed files. |
 | 2026-07-08 | [`CL-20260708-CHANGELOG-SYSTEM-RESEARCH`](changelog/changelog-system-research.md) | Documentation | Research | Researched professional changelog and documentation maintenance patterns and adapted them to this repo. |
 
+## 2026-12-07 — Released
+
+| Date | ID | Area | Type | Summary |
+| --- | --- | --- | --- | --- |
+| 2026-12-07 | [`CL-20261207-LISTENING-V2-PRODUCTION-RELEASE`](changelog/listening-v2-production-release-2026-12-07.md) | IELTS Listening V2 / Studio / Runtime / Worker / Rules | Added / Changed / Removed | Shipped IELTS Listening V2 (Studio, 13 task-type editors, Master & Listening Parts library, External & In-App Workers AI import, Inspera Student Runtime, Worker custom-claim endpoints, RTDB rules, `r2-backup-worker` coverage, and `ListeningV2ReviewContentAdapter`) to production via PRs #363, #365, #366, and #367 (live Hosting `main` `9c4aec1e`), retired legacy Listening text-mode authoring/parser while preserving image-mode, and published canonical `listening-v2-architecture.md`. |
+
 ## 2026-11-19 — Released
 
 | Date | ID | Area | Type | Summary |

@@ -10,6 +10,8 @@ tags:
 ---
 # Listening Test Builder - Comprehensive Improvements
 
+> **Retired Feature Notice (2026-12-07, PR #363):** Legacy Listening text-mode authoring and Google Drive upload flows described below are retired. Active interactive IELTS Listening authoring lives in `documentation/architecture/listening-v2-architecture.md`; preserved image-mode Listening lives in `documentation/architecture/listening-authoring-editor.md`. Historical text below is preserved as archive only.
+
 > Google Drive portions obsolete as of 2026-07-05: Google Drive upload/playback/import/streaming is retired. Current storage authority is R2 and @doc/architecture/retired-features-current-state. Historical Google Drive-specific content below is retained as implementation history only.
 
 ## 📋 Summary

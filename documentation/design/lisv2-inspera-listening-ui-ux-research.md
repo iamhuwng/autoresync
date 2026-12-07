@@ -1,8 +1,9 @@
 # LisV2 Research Report: Official Inspera IELTS Listening UI/UX, Reading V2 Studio Evolution & Image-Mode Runtime Parity
 
+> **Superseded — Implemented & Live in Production (2026-12-07, PR #363):** Preserved as Phase-0 research history. For the active current-state system reference, see **[IELTS Listening V2 Architecture](../architecture/listening-v2-architecture.md)**.
 > **Date:** 2026-12-03  
 > **Worktree:** `C:\repos\hocthem-wt-lisv2-research` (`feat/lisv2-research`, branched from `origin/main` @ `4d33a154`)  
-> **Status:** Phase-0 Research & Design Foundation (Incorporating Opus 5.5 High Independent Review + Locked Owner Decisions)
+> **Historical Status:** Phase-0 Research & Design Foundation (Incorporating Opus 5.5 High Independent Review + Locked Owner Decisions)
 
 ---
 

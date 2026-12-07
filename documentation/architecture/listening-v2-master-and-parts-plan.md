@@ -1,6 +1,7 @@
 # Listening V2 (LisV2) Master Tests & Listening Parts — Complete Micro-to-Macro Plan (Final Council-Agreed v20)
 
-> **Status:** Approved by Architecture & Product Design Council (Round 20 — GPT 6.2 Sol High `10/10 AGREE`, Gemini 4 Neon High `10/10 AGREE`). Worktree `C:\repos\hocthem-wt-lisv2-research` (`feat/lisv2-research`, base `20c1d623`). Milestones 1–3 are complete locally.
+> **Superseded — Implemented & Live in Production (2026-12-07, PR #363):** This document is preserved as the historical Council-agreed implementation blueprint. For the active current-state architecture, routes, RTDB rules, and source map, see **[IELTS Listening V2 Architecture](listening-v2-architecture.md)** and **[CL-20261207-LISTENING-V2-PRODUCTION-RELEASE](changelog/listening-v2-production-release-2026-12-07.md)**.
+> **Historical Status:** Approved by Architecture & Product Design Council (Round 20 — GPT 6.2 Sol High `10/10 AGREE`, Gemini 4 Neon High `10/10 AGREE`). Worktree `C:\repos\hocthem-wt-lisv2-research` (`feat/lisv2-research`, base `20c1d623`). Milestones 1–3 are complete locally.
 
 ---
 

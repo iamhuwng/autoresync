@@ -1,6 +1,8 @@
 # Listening V2 Studio Redesign — Canonical Full-Stack Architecture & Implementation Plan
 
-- **Status:** Approved & Opus-reviewed canonical blueprint for implementor execution
+> **Superseded — Implemented & Live in Production (2026-12-07, PRs #363, #365–#367):** Preserved as the historical Studio redesign blueprint. For current-state Studio architecture (including the 2-column Ambient Editorial shell, floating Audio Options popover, cross-browser/Safari CSS contract, parallel entry + macOS loading indicator), see **[IELTS Listening V2 Architecture](listening-v2-architecture.md)**.
+
+- **Historical Status:** Approved & Opus-reviewed canonical blueprint for implementor execution
 - **Worktree & Branch:** `C:\repos\hocthem-wt-lisv2-research` (`feat/lisv2-research`)
 - **Zero Persisted Schema Drift:** All 13 task editors bind directly to existing `src/types/listeningV2.types.ts` (no new persisted fields on `ListeningV2FormRow`, `ListeningV2TableCell`, `ListeningV2Interaction`, or `ListeningV2Part`).
 - **Pre-launch Evolution:** Replace the rigid `340px` sidebar + raw `{{interactionId}}` `<input>` forms (`CompletionEditors.tsx`) directly; do not leave dead legacy editor paths behind once parity is proven.
