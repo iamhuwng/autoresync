@@ -179,6 +179,24 @@ export function refreshRunForCommittedDeadline(
     if (skipped) {
         return updatedPlan === run.plan ? run : { ...run, plan: updatedPlan };
     }
+    const effectiveTemplate = updatedPlan.customTemplate ?? '';
+    const needsClassName = /\{\{\s*className\s*\}\}/u.test(effectiveTemplate);
+    const needsGroupName = /\{\{\s*groupName\s*\}\}/u.test(effectiveTemplate);
+    const hasClassName = Boolean(
+        run.templateValues?.className ||
+        (updatedPlan.audience.kind === 'class' && updatedPlan.audience.className),
+    );
+    const hasGroupName = Boolean(
+        run.templateValues?.groupName ||
+        (updatedPlan.audience.kind === 'saved_group' && updatedPlan.audience.groupName),
+    );
+    if ((needsClassName && !hasClassName) || (needsGroupName && !hasGroupName)) {
+        throw new ServiceHttpError(
+            409,
+            'RUN_TEMPLATE_VALUES_UNAVAILABLE',
+            'Stored notification template values are unavailable for re-rendering this delivery run.',
+        );
+    }
     const rendered = renderMessages(
         updatedPlan,
         {

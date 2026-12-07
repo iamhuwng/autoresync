@@ -624,18 +624,46 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
     expect(deliveredTexts[0]).toContain(new Date(initialDueAt).toISOString());
     expect(deliveredTexts[0]).not.toContain('FAKE-YEAR-2099');
 
-    // Simulate pre-fix stale stored text even with matching timestamp -> retry refreshes and persists updated snapshot
+    // Simulate pre-fix stale stored text WITH UNCHANGED deadline -> retry still refreshes and persists updated snapshot
     const storedBeforeRetry = await dlMem.store.getDeliveryRun('hwDeadlineMsg', 'ev-dl-1');
     await dlMem.store.saveDeliveryRun({ ...storedBeforeRetry!, renderedIndividualMessage: 'Stale FAKE-YEAR-2099' });
+    failCount = 1;
+    dlNow = baseNow + 500;
+    await dlService.retryRun(TEACHER, { homeworkId: 'hwDeadlineMsg', runId: 'ev-dl-1' });
+    expect(deliveredTexts[1]).toContain('Math 101');
+    expect(deliveredTexts[1]).toContain(new Date(initialDueAt).toISOString());
+    expect(deliveredTexts[1]).not.toContain('FAKE-YEAR-2099');
+
+    // Editing committed deadline before next retry -> refreshes text + persists updated snapshot
     deadlineTimes.hwDeadlineMsg = { assignedAt, dueAt: updatedDueAt };
     dlNow = baseNow + 1000;
     await dlService.retryRun(TEACHER, { homeworkId: 'hwDeadlineMsg', runId: 'ev-dl-1' });
-    expect(deliveredTexts[1]).toContain('Math 101');
-    expect(deliveredTexts[1]).toContain(new Date(updatedDueAt).toISOString());
-    expect(deliveredTexts[1]).not.toContain('FAKE-YEAR-2099');
+    expect(deliveredTexts[2]).toContain('Math 101');
+    expect(deliveredTexts[2]).toContain(new Date(updatedDueAt).toISOString());
+    expect(deliveredTexts[2]).not.toContain(new Date(initialDueAt).toISOString());
     const savedAfterRetry = await dlMem.store.getDeliveryRun('hwDeadlineMsg', 'ev-dl-1');
     expect(savedAfterRetry?.plan.effectiveDeadlineAt).toBe(updatedDueAt);
     expect(savedAfterRetry?.renderedIndividualMessage).toContain(new Date(updatedDueAt).toISOString());
+
+    // Pre-fix stored run missing templateValues required by customTemplate fails explicitly (never drops {{className}} silently)
+    const legacyBase = await dlMem.store.getDeliveryRun('hwDeadlineMsg', 'ev-dl-1');
+    const { templateValues: _dropped, ...withoutTemplateValues } = legacyBase!;
+    await dlMem.store.createDeliveryRun({
+        ...withoutTemplateValues,
+        runId: 'ev-dl-legacy-nosnap',
+        eventId: 'ev-dl-legacy-nosnap',
+        outcomes: [{
+            destinationKey: 'student:stu-1',
+            destinationKind: 'zalo_private',
+            studentId: 'stu-1',
+            status: 'failed',
+            reason: 'Simulated legacy failure',
+            attemptedAt: baseNow,
+            attemptNumber: 1,
+        }],
+    });
+    await expect(dlService.retryRun(TEACHER, { homeworkId: 'hwDeadlineMsg', runId: 'ev-dl-legacy-nosnap' }))
+        .rejects.toMatchObject({ statusCode: 409, code: 'RUN_TEMPLATE_VALUES_UNAVAILABLE' });
 
     // Assignment retry after committed deadline is removed (dueAt: null) -> refreshes to "No deadline"
     failCount = 1;
@@ -647,8 +675,8 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
     deadlineTimes.hwRemovedDue = { assignedAt, dueAt: null };
     dlNow = baseNow + 2000;
     await dlService.retryRun(TEACHER, { homeworkId: 'hwRemovedDue', runId: 'ev-dl-removed' });
-    expect(deliveredTexts[3]).toContain('No deadline');
-    expect(deliveredTexts[3]).not.toContain(new Date(initialDueAt).toISOString());
+    expect(deliveredTexts[deliveredTexts.length - 1]).toContain('No deadline');
+    expect(deliveredTexts[deliveredTexts.length - 1]).not.toContain(new Date(initialDueAt).toISOString());
     const savedRemoved = await dlMem.store.getDeliveryRun('hwRemovedDue', 'ev-dl-removed');
     expect(savedRemoved?.plan.effectiveDeadlineAt).toBeNull();
     expect(savedRemoved?.renderedIndividualMessage).toContain('No deadline');
