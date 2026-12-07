@@ -36,7 +36,7 @@ export interface ExternalNotificationsWorkerEnv {
 }
 
 export const PRODUCTION_ALLOWED_ORIGIN_PATTERN =
-    /^https:\/\/(?:kahut1\.web\.app|kahut1\.firebaseapp\.com)$/u;
+    /^https:\/\/(?:hocthem\.net|(?:www|app|kahoot|portal)\.hocthem\.net|mstu\.work|(?:app|kahoot|portal)\.mstu\.work|kahut1\.(?:web\.app|firebaseapp\.com)|temp-a1437\.(?:web\.app|firebaseapp\.com))$/u;
 
 const OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const OAUTH_SCOPES = [
@@ -140,8 +140,8 @@ function normalizeCallerRole(value: unknown): CallerRole | null {
 function resolveAppOrigin(raw: string | undefined): string {
     const candidate = String(raw ?? PRODUCTION_APP_ORIGIN).trim().replace(/\/+$/, '');
     const parsed = new URL(candidate);
-    if (parsed.origin !== PRODUCTION_APP_ORIGIN) {
-        throw new Error(`Refusing APP_BASE_URL "${candidate}". Production requires ${PRODUCTION_APP_ORIGIN}.`);
+    if (!PRODUCTION_ALLOWED_ORIGIN_PATTERN.test(parsed.origin)) {
+        throw new Error(`Refusing APP_BASE_URL "${candidate}". Production requires an approved production origin.`);
     }
     return parsed.origin;
 }
@@ -159,7 +159,8 @@ export interface CreateExternalNotificationsWorkerOptions {
 export function createExternalNotificationsWorkerHandler(
     options: CreateExternalNotificationsWorkerOptions = {},
 ) {
-    const fetchImpl = options.fetchImpl ?? fetch;
+    const fetchImpl: typeof fetch =
+        options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     const defaultVerifier = createFirebaseVerifier();
 
     return async function handleWorkerRequest(

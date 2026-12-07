@@ -142,7 +142,8 @@ export function createZaloDeliveryAdapter(
         ? null
         : validatePilotAllowlist(options.allowlist as PilotDestinationAllowlist);
     const token = String(options.token ?? '').trim();
-    const fetchImpl = options.fetchImpl ?? fetch;
+    const fetchImpl: typeof fetch =
+        options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     const apiBase = (options.apiBase ?? ZALO_BOT_API_BASE).replace(/\/+$/, '');
     const isDestinationAllowed = (kind: ZaloSendKind, chatId: string) =>
         allowlist ? isPilotDestinationAllowed(kind, chatId, allowlist) : isValidProductionZaloChatId(chatId);

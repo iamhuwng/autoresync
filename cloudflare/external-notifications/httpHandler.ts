@@ -264,7 +264,11 @@ export function createExternalNotificationHttpHandler(options: HttpHandlerOption
         let caller: AuthenticatedCaller | null;
         try {
             caller = await authenticate(request);
-        } catch {
+        } catch (error) {
+            console.error(
+                'external_notifications_auth_error',
+                error instanceof Error ? error.message : String(error),
+            );
             return jsonResponse(
                 401,
                 {
