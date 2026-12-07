@@ -30,6 +30,7 @@ runSetup('local-firebase.mjs', ['start']);
 const localWorkerOrigin = 'http://localhost:8787';
 const localHomeworkWorkerOrigin = 'http://localhost:8788';
 const localAiWorkerOrigin = 'http://localhost:8789';
+const localNotificationWorkerOrigin = 'http://localhost:8790';
 const rawViteArgs = process.argv.slice(2);
 const vitePort = rawViteArgs.length === 1 && /^\d+$/u.test(rawViteArgs[0])
   ? rawViteArgs[0]
@@ -81,6 +82,10 @@ const localEnv = {
   ...Object.fromEntries(localWorkerKeys.map((key) => [key, localWorkerOrigin])),
   VITE_BACKUP_WORKER_URL: localHomeworkWorkerOrigin,
   VITE_THCS_GEMMA_WORKER_URL: localAiWorkerOrigin,
+  VITE_HOMEWORK_NOTIFICATION_URL: localNotificationWorkerOrigin,
+  VITE_WRITING_NOTIFICATION_URL: localNotificationWorkerOrigin,
+  LOCAL_EMULATOR_AUTH: 'true',
+  FIREBASE_PROJECT_ID: 'demo-luyentap-local',
   VITE_BOOK_SOURCE_B2_UPLOAD_ORIGIN: 'https://s3.us-west-004.backblazeb2.com',
   VITE_READING_V2_SUBMISSION_ENDPOINT: '',
   VITE_READING_V2_SUBMISSION_EMULATOR_ORIGIN: 'http://localhost:5001',
@@ -121,12 +126,19 @@ const aiGateway = spawn(process.execPath, [path.join(scriptDir, 'local-ai-gatewa
   stdio: 'inherit',
   windowsHide: true,
 });
+const notificationWorker = spawn(process.execPath, [path.join(scriptDir, 'local-notification-worker.mjs')], {
+  cwd: repoRoot,
+  env: localEnv,
+  stdio: 'inherit',
+  windowsHide: true,
+});
 
 const forwardSignal = (signal) => {
   vite.kill(signal);
   bookSourceWorker.kill(signal);
   homeworkWorker.kill(signal);
   aiGateway.kill(signal);
+  notificationWorker.kill(signal);
 };
 process.on('SIGINT', () => forwardSignal('SIGINT'));
 process.on('SIGTERM', () => forwardSignal('SIGTERM'));

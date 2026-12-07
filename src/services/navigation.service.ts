@@ -107,6 +107,9 @@ class NavigationService {
       return { success: false, blocked: true, reason: 'already_navigating' };
     }
 
+    const normalizedSearch = options?.search
+      ? (options.search.startsWith('?') ? options.search : `?${options.search}`)
+      : '';
     const from = `${window.location.pathname}${window.location.search}`;
     const baseTo = buildRoute(destination, params);
 
@@ -115,7 +118,7 @@ class NavigationService {
       return { success: false, reason: 'invalid_route' };
     }
 
-    let to = baseTo;
+    let to = normalizedSearch ? `${baseTo}${normalizedSearch}` : baseTo;
     if (options?.query) {
       const searchParams = new URLSearchParams();
       for (const [key, val] of Object.entries(options.query)) {
@@ -125,7 +128,7 @@ class NavigationService {
       }
       const queryString = searchParams.toString();
       if (queryString) {
-        to = `${baseTo}${baseTo.includes('?') ? '&' : '?'}${queryString}`;
+        to = `${to}${to.includes('?') ? '&' : '?'}${queryString}`;
       }
     }
 

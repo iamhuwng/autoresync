@@ -4,16 +4,14 @@ import { classifyThcsImportAttention, resolveThcsImportAttention } from './thcs-
 
 const parsed = (): ParsedTest => ({
     metadata: {}, answerKey: {}, overallConfidence: 0,
-    warnings: [{ type: 'missing-answer', message: 'No answers.' },
-        { type: 'confidence-mismatch', message: 'Low confidence.' },
-        { type: 'skipped-content', message: 'Using fallback regex parser. Results may be less accurate.' }],
+    warnings: [{ type: 'missing-answer', message: 'No answers.' }],
     sections: [{ name: 'Grammar', instructionText: '', startLine: 0, endLine: 2,
         detectedType: 'mcq-grammar', typeConfidence: 0,
         questions: [{ questionNumber: 1, text: 'Choose an answer.', type: 'mcq-grammar', options: ['A', 'B', 'C', 'D'] }] }],
 });
 
 describe('THCS mechanical import attention', () => {
-    it('does not gate confidence, missing answers, or regex fallback information', () => {
+    it('does not gate confidence or missing answers on a structurally sound parse', () => {
         expect(classifyThcsImportAttention(parsed(), 'Question 1. Choose an answer.')).toEqual([]);
     });
 
@@ -39,6 +37,22 @@ describe('THCS mechanical import attention', () => {
         expect(classifyThcsImportAttention(test, '').some(issue => issue.sectionIndex === 0)).toBe(true);
         test.sections = [];
         expect(classifyThcsImportAttention(test, '').some(issue => issue.kind === 'unusable-structure')).toBe(true);
+    });
+
+    it('gates MCQ questions missing options, explicit type mismatch, and leaked passages', () => {
+        const missingOpts = parsed();
+        missingOpts.sections[0]!.questions[0]!.options = [];
+        expect(classifyThcsImportAttention(missingOpts, '').some(i => i.kind === 'unusable-structure')).toBe(true);
+
+        const typeMismatch = parsed();
+        typeMismatch.sections[0]!.explicitType = 'reading-comprehension';
+        expect(classifyThcsImportAttention(typeMismatch, '').some(i => i.kind === 'unusable-structure')).toBe(true);
+
+        const leakedPassage = parsed();
+        leakedPassage.sections[0]!.detectedType = 'reading-comprehension';
+        leakedPassage.sections[0]!.passageText = '';
+        leakedPassage.sections[0]!.instructionText = 'Read the passage. '.repeat(30);
+        expect(classifyThcsImportAttention(leakedPassage, '').some(i => i.kind === 'unusable-structure')).toBe(true);
     });
 
     it('gates raw fallback even with questions so its original source is retained', () => {

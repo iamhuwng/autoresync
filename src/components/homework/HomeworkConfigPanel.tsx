@@ -20,6 +20,7 @@ interface HomeworkConfigPanelProps {
   onApplyTemplate?: (template: HomeworkTemplateOption) => void;
   onSaveAsTemplate?: () => void;
   onValidityChange?: (valid: boolean, blockingReason?: string | null) => void;
+  frameless?: boolean;
 }
 
 /**
@@ -36,6 +37,7 @@ export function HomeworkConfigPanel({
   onApplyTemplate,
   onSaveAsTemplate,
   onValidityChange,
+  frameless = false,
 }: HomeworkConfigPanelProps) {
   const [localConfig, setLocalConfig] = useState<HomeworkConfig>(config);
   const [timerText, setTimerText] = useState(config.timerMinutes == null ? '' : String(config.timerMinutes));
@@ -79,8 +81,11 @@ export function HomeworkConfigPanel({
     if (!parsed.error) handleChange({ maxAttempts: parsed.value });
   };
 
+  const inputClass = frameless ? 'hw-sd-line-input' : 'hw-input';
+  const selectClass = frameless ? 'hw-sd-line-select' : 'hw-select';
+
   return (
-    <div className="homework-config-panel">
+    <div className={`homework-config-panel${frameless ? ' homework-config-panel--frameless' : ''}`}>
       <div className="hw-field-grid--3">
         <div className="hw-field">
           <div className="hw-label-row">
@@ -102,7 +107,7 @@ export function HomeworkConfigPanel({
             id={timerId}
             type="number"
             step="1"
-            className="hw-input"
+            className={inputClass}
             value={timerText}
             onChange={(e) => handleTimerChange(e.target.value)}
             placeholder="No limit"
@@ -133,7 +138,7 @@ export function HomeworkConfigPanel({
             id={attemptsId}
             type="number"
             step="1"
-            className="hw-input"
+            className={inputClass}
             value={attemptsText}
             onChange={(e) => handleMaxAttemptsChange(e.target.value)}
             placeholder="Unlimited"
@@ -150,7 +155,7 @@ export function HomeworkConfigPanel({
           </label>
           <select
             id={feedbackId}
-            className="hw-select"
+            className={selectClass}
             value={localConfig.feedbackTiming}
             onChange={(e) =>
               handleChange({
@@ -167,7 +172,14 @@ export function HomeworkConfigPanel({
       </div>
 
       <div className="homework-config-panel__inline-row">
-        <label htmlFor={lateId} className="hw-checkbox-row homework-config-panel__late">
+        <label
+          htmlFor={lateId}
+          className={
+            frameless
+              ? 'hw-sd-row homework-config-panel__late homework-config-panel__late--frameless'
+              : 'hw-checkbox-row homework-config-panel__late'
+          }
+        >
           <input
             id={lateId}
             type="checkbox"
@@ -189,7 +201,7 @@ export function HomeworkConfigPanel({
             <select
               id={templateId}
               aria-label="Apply saved template"
-              className="hw-select homework-config-panel__template-select"
+              className={`${selectClass} homework-config-panel__template-select`}
               value={selectedTemplateId}
               onChange={(event) => {
                 const nextId = event.target.value;
@@ -212,7 +224,7 @@ export function HomeworkConfigPanel({
           {onSaveAsTemplate ? (
             <button
               type="button"
-              className="hw-btn hw-btn--secondary hw-btn--sm"
+              className={frameless ? 'hw-sd-text-link' : 'hw-btn hw-btn--secondary hw-btn--sm'}
               onClick={onSaveAsTemplate}
             >
               Save as Template

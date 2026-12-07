@@ -1,19 +1,12 @@
 /**
- * THCSBulkPasteModal — Phase 3, Task 8.2
- *
- * Modal for pasting multiple questions from text.
- * Parses MCQ or Fill-in format text and adds questions to a section.
- * ⚠️ Rule 8: Must be integrated into THCSSectionBlock.tsx via [📋 Paste Questions] button.
+ * THCSBulkPasteModal — Soft Iris bulk question paste dialog (Phase 3, Task 8.2)
  */
-
 import { useState, useMemo, useEffect, useRef } from 'react';
-import { IconClipboard, IconAlertCircle } from '@tabler/icons-react';
-import { Button } from '../modern';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../../config/featureRegistry';
 import { parseQuestionText } from '../../utils/thcsQuestionParser';
 import type { ParsedQuestion } from '../../utils/thcsQuestionParser';
-import './THCSNestedDialog.css';
+import './THCSStudio.css';
 
 interface THCSBulkPasteModalProps {
     opened: boolean;
@@ -58,28 +51,39 @@ export function THCSBulkPasteModal({ opened, onClose, onImport, sectionName }: T
             ref={dialogRef}
             onClose={handleClose}
             onCancel={(event) => { event.preventDefault(); handleClose(); }}
+            onKeyDown={(event) => { if (event.key === 'Escape') event.stopPropagation(); }}
             aria-label={`Paste Questions — ${sectionName}`}
-            className="thcs-nested-dialog thcs-nested-dialog--large"
+            className="thcs-sd-dialog thcs-sd-dialog--lg"
         >
-            <h2 className="thcs-nested-dialog__title">
-                <IconClipboard size={20} aria-hidden="true" /> Paste Questions — {sectionName}
-            </h2>
-            <div style={{ display: 'grid', gap: '1rem' }}>
-                <label style={{ display: 'grid', gap: '0.25rem', fontSize: '0.875rem', fontWeight: 600 }}>
-                    Format
-                    <span style={{ fontSize: '0.75rem', fontWeight: 400, color: '#64748b' }}>Choose the format that matches your pasted text</span>
+            <div className="thcs-sd-dialog__header">
+                <div>
+                    <h2 className="thcs-sd-dialog__title">Paste Questions — {sectionName}</h2>
+                    <p className="thcs-sd-dialog__subtitle">
+                        Choose the format matching your pasted questions to import directly into this group.
+                    </p>
+                </div>
+                <button type="button" className="thcs-icon-btn" onClick={handleClose} aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                        <path d="M18 6 6 18M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+
+            <div className="thcs-sd-dialog__body">
+                <label className="thcs-field">
+                    <span className="thcs-field__label">Format</span>
                     <select
+                        className="thcs-line-select"
                         value={format}
                         onChange={(event) => setFormat(event.currentTarget.value as 'mcq' | 'fill-in')}
-                        style={{ padding: '0.5rem', border: '1px solid #cbd5e1', borderRadius: '0.375rem' }}
                     >
                         <option value="mcq">MCQ (1 per line, with A/B/C/D options)</option>
                         <option value="fill-in">Fill-in-the-blank (with ___ markers)</option>
                     </select>
                 </label>
 
-                <label style={{ display: 'grid', gap: '0.25rem', fontSize: '0.875rem', fontWeight: 600 }}>
-                    Paste your questions here
+                <label className="thcs-field">
+                    <span className="thcs-field__label">Paste your questions here</span>
                     <textarea
                         placeholder={
                             format === 'mcq'
@@ -89,59 +93,76 @@ export function THCSBulkPasteModal({ opened, onClose, onImport, sectionName }: T
                         value={text}
                         onChange={(e) => setText(e.currentTarget.value)}
                         rows={10}
-                        style={{ minHeight: '8rem', maxHeight: '18rem', padding: '0.5rem', border: '1px solid #cbd5e1', borderRadius: '0.375rem', fontFamily: 'monospace', fontSize: '0.8125rem', resize: 'vertical' }}
+                        style={{
+                            width: '100%',
+                            minHeight: '9rem',
+                            padding: '0.75rem',
+                            boxSizing: 'border-box',
+                            border: '1px solid var(--thcs-control-border)',
+                            borderRadius: '6px',
+                            background: 'var(--thcs-iris)',
+                            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                            fontSize: '0.8125rem',
+                            lineHeight: 1.5,
+                            color: 'var(--thcs-ink)',
+                            resize: 'vertical',
+                        }}
                     />
                 </label>
 
-                {/* Live preview */}
                 {text.trim() && (
-                    <div style={{
-                        padding: '0.625rem 0.75rem',
-                        background: parseResult.questions.length > 0 ? 'rgba(16, 185, 129, 0.06)' : 'rgba(239, 68, 68, 0.06)',
-                        borderRadius: '0.5rem',
-                        border: `1px solid ${parseResult.questions.length > 0 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)'}`,
-                    }}>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', fontSize: '0.75rem', fontWeight: 600 }}>
-                            <span>
-                                {parseResult.questions.length} question{parseResult.questions.length !== 1 ? 's' : ''} detected
-                            </span>
-                            {parseResult.errors.length > 0 && (
-                                <span style={{ color: '#92400e' }}>
-                                    {parseResult.errors.length} warning{parseResult.errors.length !== 1 ? 's' : ''}
-                                </span>
-                            )}
-                        </div>
+                    <div
+                        style={{
+                            padding: '0.5rem 0.75rem',
+                            borderLeft: `3px solid ${parseResult.questions.length > 0 ? 'var(--thcs-ok)' : 'var(--thcs-danger)'}`,
+                            background: parseResult.questions.length > 0 ? 'var(--thcs-ok-bg)' : 'var(--thcs-danger-bg)',
+                            color: parseResult.questions.length > 0 ? 'var(--thcs-ok)' : 'var(--thcs-danger)',
+                            fontSize: '0.78rem',
+                            fontWeight: 600,
+                            fontVariantNumeric: 'tabular-nums',
+                        }}
+                    >
+                        {parseResult.questions.length} question{parseResult.questions.length !== 1 ? 's' : ''} detected
+                        {parseResult.errors.length > 0 && ` · ${parseResult.errors.length} warning${parseResult.errors.length !== 1 ? 's' : ''}`}
                     </div>
                 )}
 
-                {/* Parse errors */}
                 {parseResult.errors.length > 0 && (
-                    <div role="status" style={{ padding: '0.75rem', border: '1px solid #fcd34d', borderRadius: '0.5rem', background: '#fffbeb', color: '#92400e' }}>
-                        <strong style={{ display: 'flex', gap: '0.375rem', alignItems: 'center', fontSize: '0.875rem' }}><IconAlertCircle size={16} /> Parse Warnings</strong>
-                        <div style={{ display: 'grid', gap: '0.125rem', marginTop: '0.375rem' }}>
+                    <div
+                        role="status"
+                        style={{
+                            padding: '0.65rem 0.85rem',
+                            borderLeft: '3px solid #c27803',
+                            background: 'var(--thcs-warn-bg)',
+                            color: 'var(--thcs-warn)',
+                            fontSize: '0.78rem',
+                        }}
+                    >
+                        <strong>Parse Warnings</strong>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem', marginTop: '0.3rem' }}>
                             {parseResult.errors.slice(0, 5).map((err, i) => (
-                                <span key={i} style={{ fontSize: '0.75rem' }}>
-                                    Line {err.line}: {err.message}
-                                </span>
+                                <span key={i}>Line {err.line}: {err.message}</span>
                             ))}
                             {parseResult.errors.length > 5 && (
-                                <span style={{ fontSize: '0.75rem' }}>...and {parseResult.errors.length - 5} more</span>
+                                <span>…and {parseResult.errors.length - 5} more</span>
                             )}
                         </div>
                     </div>
                 )}
+            </div>
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
-                    <Button variant="glass" onClick={handleClose}>Cancel</Button>
-                    <Button
-                        variant="primary"
-                        disabled={parseResult.questions.length === 0}
-                        onClick={handleImport}
-                        leftSection={<IconClipboard size={16} />}
-                    >
-                        Import {parseResult.questions.length} Question{parseResult.questions.length !== 1 ? 's' : ''} →
-                    </Button>
-                </div>
+            <div className="thcs-sd-dialog__footer thcs-sd-dialog__footer--end">
+                <button type="button" className="thcs-btn thcs-btn--ghost" onClick={handleClose}>
+                    Cancel
+                </button>
+                <button
+                    type="button"
+                    className="thcs-btn thcs-btn--primary"
+                    disabled={parseResult.questions.length === 0}
+                    onClick={handleImport}
+                >
+                    Import {parseResult.questions.length} Question{parseResult.questions.length !== 1 ? 's' : ''} →
+                </button>
             </div>
         </dialog>
     );

@@ -172,3 +172,7 @@ Later-phase policy-surface changes must update this matrix in the same change se
 The Reading backend source reconciliation preserves already-deployed assignment ownership and teacher discovery. No FR status, parent checkbox, result shell, or visibility rollout is closed or expanded by this correction. Production service deployment and authenticated workflow acceptance remain unverified for the candidate.
 
 See [the dated remaining-work record](../../release-audits/2026-10-18-remaining-nonbook-work.md).
+
+## 2026-12-05 Notification content overhaul (StudentDashboardPage feed filters)
+
+`StudentDashboardPage` feed filter classification and `RESULT_DETAIL` multi-segment Listening solo `resultId` resolution preserve the existing `ResultSlidePanel` entry owner and access gates (`src/pages/StudentDashboardPage.feedFilters.test.jsx`, `src/services/notificationDestinationResolver.test.ts`). No PRD-0040 FR closure status changed.

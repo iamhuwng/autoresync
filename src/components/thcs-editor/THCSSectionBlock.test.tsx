@@ -95,10 +95,10 @@ describe('THCSSectionBlock delete confirmation', () => {
     });
 });
 
-describe('THCSSectionBlock question batching', () => {
+describe('THCSSectionBlock group pills and focused question editor', () => {
     const manyQuestions = (): THCSSection => ({
         ...section,
-        id: 'question-batching',
+        id: 'question-pills',
         questions: Array.from({ length: 45 }, (_, index) => ({
             id: `question-${index + 1}`,
             questionNumber: index + 1,
@@ -106,39 +106,96 @@ describe('THCSSectionBlock question batching', () => {
             intent: 'mcq-grammar',
             questionText: `Question ${index + 1}`,
             options: ['', '', '', ''],
-            correctAnswer: '' as any,
+            correctAnswer: index % 2 === 0 ? 'A' : ('' as any),
         })),
     });
 
-    it('reveals batches near the list end and restores the per-section count and scroll position', () => {
-        const view = render(<THCSSectionBlock section={manyQuestions()} sectionIndex={0} totalSections={1}
-            globalQuestionOffset={0} draftId={null} onUpdate={vi.fn()} onDelete={vi.fn()}
-            onMoveUp={vi.fn()} onMoveDown={vi.fn()} />);
-        const list = screen.getByRole('region', { name: 'Dialogue Response questions' });
-        Object.defineProperties(list, {
-            scrollHeight: { configurable: true, value: 1000 },
-            clientHeight: { configurable: true, value: 500 },
-        });
-        list.scrollTop = 400;
-        fireEvent.scroll(list);
+    it('renders all questions as lightweight pills and opens a focused single-question editor on click', () => {
+        render(
+            <THCSSectionBlock
+                section={manyQuestions()}
+                sectionIndex={0}
+                totalSections={1}
+                globalQuestionOffset={0}
+                draftId={null}
+                onUpdate={vi.fn()}
+                onDelete={vi.fn()}
+                onMoveUp={vi.fn()}
+                onMoveDown={vi.fn()}
+            />,
+        );
 
-        expect(screen.getAllByTestId('question')).toHaveLength(40);
-        expect(screen.getByText('Showing 40 of 45 questions. Scroll down to load more.')).toBeInTheDocument();
-        view.unmount();
+        // Overview shows pills without mounting heavy question editors
+        expect(screen.queryByTestId('question')).not.toBeInTheDocument();
+        expect(screen.getByText('Q1')).toBeInTheDocument();
+        expect(screen.getByText('Q45')).toBeInTheDocument();
 
-        render(<THCSSectionBlock section={manyQuestions()} sectionIndex={0} totalSections={1}
-            globalQuestionOffset={0} draftId={null} onUpdate={vi.fn()} onDelete={vi.fn()}
-            onMoveUp={vi.fn()} onMoveDown={vi.fn()} />);
-        expect(screen.getAllByTestId('question')).toHaveLength(40);
-        expect(screen.getByRole('region', { name: 'Dialogue Response questions' })).toHaveProperty('scrollTop', 400);
+        // Click Q20 pill to enter focused single-question editor
+        fireEvent.click(screen.getByRole('button', { name: /Edit question 20:/i }));
+        expect(screen.getAllByTestId('question')).toHaveLength(1);
+        expect(screen.getByTestId('question')).toHaveTextContent('Question 20');
+
+        // Compact floating arrows step between adjacent questions
+        fireEvent.click(screen.getByRole('button', { name: 'Next question' }));
+        expect(screen.getByTestId('question')).toHaveTextContent('Question 21');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Previous question' }));
+        expect(screen.getByTestId('question')).toHaveTextContent('Question 20');
+
+        // Alt+Arrow keyboard navigation works
+        fireEvent.keyDown(window, { key: 'ArrowRight', altKey: true });
+        expect(screen.getByTestId('question')).toHaveTextContent('Question 21');
+
+        fireEvent.keyDown(window, { key: 'ArrowLeft', altKey: true });
+        expect(screen.getByTestId('question')).toHaveTextContent('Question 20');
+
+        // Return to group overview
+        fireEvent.click(screen.getByRole('button', { name: /Dialogue Response \(45\)/i }));
+        expect(screen.queryByTestId('question')).not.toBeInTheDocument();
+        expect(screen.getByText('Q20')).toBeInTheDocument();
     });
 
-    it('allows moving the last visible question down across the loaded boundary', () => {
-        const onUpdate = vi.fn();
-        render(<THCSSectionBlock section={manyQuestions()} sectionIndex={0} totalSections={1}
-            globalQuestionOffset={0} draftId={null} onUpdate={onUpdate} onDelete={vi.fn()}
-            onMoveUp={vi.fn()} onMoveDown={vi.fn()} />);
+    it('disables floating arrows at first and last question boundaries', () => {
+        render(
+            <THCSSectionBlock
+                section={manyQuestions()}
+                sectionIndex={0}
+                totalSections={1}
+                globalQuestionOffset={0}
+                draftId={null}
+                onUpdate={vi.fn()}
+                onDelete={vi.fn()}
+                onMoveUp={vi.fn()}
+                onMoveDown={vi.fn()}
+            />,
+        );
 
+        fireEvent.click(screen.getByRole('button', { name: /Edit question 1:/i }));
+        expect(screen.getByRole('button', { name: 'Previous question' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Next question' })).toBeEnabled();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Q45' }));
+        expect(screen.getByRole('button', { name: 'Next question' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Previous question' })).toBeEnabled();
+    });
+
+    it('allows moving a question down inside the focused editor', () => {
+        const onUpdate = vi.fn();
+        render(
+            <THCSSectionBlock
+                section={manyQuestions()}
+                sectionIndex={0}
+                totalSections={1}
+                globalQuestionOffset={0}
+                draftId={null}
+                onUpdate={onUpdate}
+                onDelete={vi.fn()}
+                onMoveUp={vi.fn()}
+                onMoveDown={vi.fn()}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: /Edit question 20:/i }));
         fireEvent.click(screen.getByRole('button', { name: 'Move down question 20' }));
         const moved = onUpdate.mock.lastCall?.[0] as THCSSection;
         expect(moved.questions[19]?.id).toBe('question-21');
@@ -146,50 +203,100 @@ describe('THCSSectionBlock question batching', () => {
         expect(moved.questions).toHaveLength(45);
     });
 
-    it('restores the revealed list and scroll position when the same editor switches sections', () => {
+    it('resets back to Group Overview when switching sections', () => {
         const first = { ...manyQuestions(), id: 'switch-first', name: 'First' };
         const second = { ...manyQuestions(), id: 'switch-second', name: 'Second' };
-        const props = { sectionIndex: 0, totalSections: 2, globalQuestionOffset: 0,
-            draftId: null, onUpdate: vi.fn(), onDelete: vi.fn(), onMoveUp: vi.fn(), onMoveDown: vi.fn() };
+        const props = {
+            sectionIndex: 0,
+            totalSections: 2,
+            globalQuestionOffset: 0,
+            draftId: null,
+            onUpdate: vi.fn(),
+            onDelete: vi.fn(),
+            onMoveUp: vi.fn(),
+            onMoveDown: vi.fn(),
+        };
+
         const view = render(<THCSSectionBlock {...props} section={first} />);
-        const list = screen.getByRole('region', { name: 'First questions' });
-        Object.defineProperties(list, {
-            scrollHeight: { configurable: true, value: 1000 },
-            clientHeight: { configurable: true, value: 500 },
-        });
-        list.scrollTop = 400;
-        fireEvent.scroll(list);
-        expect(screen.getAllByTestId('question')).toHaveLength(40);
+        fireEvent.click(screen.getByRole('button', { name: /Edit question 5:/i }));
+        expect(screen.getByTestId('question')).toHaveTextContent('Question 5');
 
         view.rerender(<THCSSectionBlock {...props} section={second} />);
-        expect(screen.getAllByTestId('question')).toHaveLength(20);
-        view.rerender(<THCSSectionBlock {...props} section={first} />);
-        expect(screen.getAllByTestId('question')).toHaveLength(40);
-        expect(screen.getByRole('region', { name: 'First questions' })).toHaveProperty('scrollTop', 400);
+        expect(screen.queryByTestId('question')).not.toBeInTheDocument();
+        expect(screen.getByRole('region', { name: 'Second questions' })).toBeInTheDocument();
     });
 
-    it('shows a newly appended question even when earlier questions were batched', () => {
+    it('appends and opens a new question when clicking + Add Question', () => {
         const onUpdate = vi.fn();
-        const props = { sectionIndex: 0, totalSections: 1, globalQuestionOffset: 0,
-            draftId: null, onUpdate, onDelete: vi.fn(), onMoveUp: vi.fn(), onMoveDown: vi.fn() };
+        const props = {
+            sectionIndex: 0,
+            totalSections: 1,
+            globalQuestionOffset: 0,
+            draftId: null,
+            onUpdate,
+            onDelete: vi.fn(),
+            onMoveUp: vi.fn(),
+            onMoveDown: vi.fn(),
+        };
         const view = render(<THCSSectionBlock {...props} section={manyQuestions()} />);
         fireEvent.click(screen.getByRole('button', { name: '+ Add Question' }));
-        view.rerender(<THCSSectionBlock {...props} section={onUpdate.mock.lastCall?.[0] as THCSSection} />);
-        expect(screen.getAllByTestId('question')).toHaveLength(46);
+        const updated = onUpdate.mock.lastCall?.[0] as THCSSection;
+        expect(updated.questions).toHaveLength(46);
+
+        view.rerender(<THCSSectionBlock {...props} section={updated} />);
+        expect(screen.getByTestId('question')).toHaveTextContent('Question 46');
+    });
+
+    it('hides destructive and authoring controls in readOnly mode', () => {
+        render(
+            <THCSSectionBlock
+                section={manyQuestions()}
+                sectionIndex={0}
+                totalSections={2}
+                globalQuestionOffset={0}
+                draftId={null}
+                readOnly={true}
+                onUpdate={vi.fn()}
+                onDelete={vi.fn()}
+                onMoveUp={vi.fn()}
+                onMoveDown={vi.fn()}
+            />,
+        );
+
+        expect(screen.getByRole('textbox', { name: 'Section name' })).toBeDisabled();
+        expect(screen.queryByRole('button', { name: '+ Add Question' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Delete/i })).not.toBeInTheDocument();
     });
 });
-
 
 it('requires deliberate source review and synchronizes the student text carrier', () => {
     const onUpdate = vi.fn();
     const onTrackAction = vi.fn();
-    const sourceSection = { ...section, importSourceNeedsReview: true, isRawTextFallback: true,
+    const sourceSection = {
+        ...section,
+        importSourceNeedsReview: true,
+        isRawTextFallback: true,
         rawText: 'Question\nAnswer key: A',
-        questions: [{ id: 'raw', questionNumber: 1, type: 'raw-text-fallback',
-            questionText: 'Question\nAnswer key: A', options: ['', '', '', ''], correctAnswer: '' }],
+        questions: [{
+            id: 'raw',
+            questionNumber: 1,
+            type: 'raw-text-fallback',
+            questionText: 'Question\nAnswer key: A',
+            options: ['', '', '', ''],
+            correctAnswer: '',
+        }],
     } as THCSSection;
-    const props = { sectionIndex: 0, totalSections: 1, globalQuestionOffset: 0,
-        draftId: null, onUpdate, onTrackAction, onDelete: vi.fn(), onMoveUp: vi.fn(), onMoveDown: vi.fn() };
+    const props = {
+        sectionIndex: 0,
+        totalSections: 1,
+        globalQuestionOffset: 0,
+        draftId: null,
+        onUpdate,
+        onTrackAction,
+        onDelete: vi.fn(),
+        onMoveUp: vi.fn(),
+        onMoveDown: vi.fn(),
+    };
     const view = render(<THCSSectionBlock {...props} section={sourceSection} />);
     expect(screen.queryByTestId('question')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '+ Add Question' })).not.toBeInTheDocument();

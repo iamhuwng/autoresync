@@ -1,204 +1,22 @@
 /* ═══════════════════════════════════════════════════════════════
- * WritingTestPage — Student CSS
- * PRD-0030: IELTS Writing Test System
- * Matches PRD §4.3.2 Student Writing Layout mockup
- * NO MANTINE
+ * WritingTestPage / WritingPromptPanel / WritingEditor / WritingSubmitModal
+ * Official IELTS on Computer (Inspera) styling using --wxs-* tokens.
+ * NO MANTINE.
  * ═══════════════════════════════════════════════════════════════ */
 
-/* ── Page Layout ─────────────────────────────────────────────── */
-
-.wtp-page {
-    display: flex;
-    flex-direction: column;
-    height: 100vh;
-    height: 100dvh;
-    background: #f8fafc;
-    overflow: hidden;
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
-}
-
-/* ── Header Bar ──────────────────────────────────────────────── */
-/* PRD: "IELTS Writing Test  ⏱️ 45:00  [Submit Test]" top bar */
-
-.wtp-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 0 24px;
-    height: 56px;
-    background: #fff;
-    border-bottom: 1px solid #e2e8f0;
-    flex-shrink: 0;
-}
-
-.wtp-header-left {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
-    flex: 1 1 auto;
-}
-
-.wtp-header-title {
-    font-size: 16px;
-    font-weight: 700;
-    color: #0f172a;
-    letter-spacing: -0.01em;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.wtp-header-badge {
-    font-size: 11px;
-    font-weight: 600;
-    color: #3b82f6;
-    background: #eff6ff;
-    padding: 3px 10px;
-    border-radius: 999px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-}
-
-.wtp-header-center {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.wtp-timer {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 22px;
-    font-weight: 700;
-    color: #0f172a;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: 0.02em;
-}
-
-.wtp-timer-icon {
-    font-size: 18px;
-}
-
-.wtp-timer--warning {
-    color: #f59e0b;
-}
-
-.wtp-timer--danger {
-    color: #ef4444;
-    animation: wtp-pulse 1s ease-in-out infinite;
-}
-
-.wtp-timer--paused {
-    color: #94a3b8;
-}
-
-@keyframes wtp-pulse {
-
-    0%,
-    100% {
-        opacity: 1;
-    }
-
-    50% {
-        opacity: 0.5;
-    }
-}
-
-.wtp-header-right {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-
-.wtp-submit-btn-header {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 20px;
-    border: none;
-    border-radius: 8px;
-    background: #3b82f6;
-    color: #fff;
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.15s ease;
-}
-
-.wtp-submit-btn-header:hover {
-    background: #2563eb;
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
-}
-
-.wtp-submit-btn-header:active {
-    transform: translateY(0);
-}
-
-.wtp-submit-btn-header:disabled {
-    background: #94a3b8;
-    cursor: not-allowed;
-    transform: none;
-    box-shadow: none;
-}
-
-/* ── Tab Bar ─────────────────────────────────────────────────── */
-/* PRD: "[Task 1] [Task 2]" second row */
-
-.wtp-tab-bar {
-    display: flex;
-    gap: 0;
-    background: #fff;
-    border-bottom: 1px solid #e2e8f0;
-    padding: 0 24px;
-    flex-shrink: 0;
-}
-
-.wtp-tab {
-    padding: 10px 24px;
-    border: none;
-    background: transparent;
-    font-size: 14px;
-    font-weight: 500;
-    color: #64748b;
-    cursor: pointer;
-    border-bottom: 2px solid transparent;
-    transition: all 0.15s ease;
-    position: relative;
-}
-
-.wtp-tab:hover {
-    color: #334155;
-    background: #f8fafc;
-}
-
-.wtp-tab--active {
-    color: #3b82f6;
-    font-weight: 600;
-    border-bottom-color: #3b82f6;
-}
-
-/* ── Main Content Area ───────────────────────────────────────── */
-/* PRD: LEFT PANEL (40%) | RIGHT PANEL (60%) */
-
-.wtp-main {
-    flex: 1;
-    display: flex;
-    overflow: hidden;
-}
-
-/* ── Prompt Panel (Left 40%) ─────────────────────────────────── */
+/* ── Prompt Panel (Left Pane inside Split Workspace) ─────────── */
 
 .wtp-prompt-panel {
-    width: 40%;
-    flex-shrink: 0;
+    position: relative;
+    flex: 1;
+    width: 100%;
+    height: 100%;
     overflow-y: auto;
-    padding: 28px 24px;
-    background: #fff;
-    border-right: 1px solid #e2e8f0;
+    padding: 20px 24px 32px;
+    background: var(--wxs-bg, #ffffff);
+    color: var(--wxs-text, #111827);
+    font-size: var(--wxs-font-size, 15px);
+    box-sizing: border-box;
 }
 
 .wtp-prompt-panel--desktop {
@@ -206,75 +24,264 @@
 }
 
 .wtp-prompt-header {
-    margin-bottom: 20px;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--wxs-border, #cfd6de);
 }
 
 .wtp-task-label {
     font-size: 13px;
-    font-weight: 700;
-    color: #3b82f6;
+    font-weight: 800;
+    color: var(--wxs-text, #111827);
     text-transform: uppercase;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
     display: block;
-    margin-bottom: 12px;
+    margin-bottom: 6px;
 }
 
 .wtp-rec-time {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
+    display: block;
     font-size: 13px;
-    color: #64748b;
-    padding: 6px 12px;
-    background: #f1f5f9;
-    border-radius: 6px;
-    font-style: italic;
+    color: var(--wxs-text-muted, #4b5563);
+    line-height: 1.5;
 }
 
+.wtp-prompt-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--wxs-border, #cfd6de);
+}
+
+.wtp-prompt-tools-hint {
+    font-size: 12px;
+    color: var(--wxs-text-faint, #6b7280);
+}
+
+.wtp-prompt-clear-all {
+    padding: 3px 9px;
+    border: 1px solid var(--wxs-border, #cfd6de);
+    border-radius: 4px;
+    background: var(--wxs-btn-bg, #ffffff);
+    color: var(--wxs-text-muted, #4b5563);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.wtp-prompt-clear-all:hover {
+    background: var(--wxs-btn-hover, #f3f4f6);
+    color: var(--wxs-text, #111827);
+}
+
+.wtp-prompt-text {
+    font-size: var(--wxs-font-size, 15px);
+    line-height: 1.72;
+    color: var(--wxs-text, #111827);
+    white-space: pre-wrap;
+    margin-bottom: 20px;
+    user-select: text;
+}
+
+/* Highlight & Inline Note Marks */
+
+.wtp-prompt-highlight {
+    background: var(--wxs-highlight-bg, #fef08a);
+    color: var(--wxs-highlight-text, #111827);
+    padding: 0 2px;
+    border-radius: 2px;
+    cursor: pointer;
+}
+
+.wtp-prompt-highlight[data-has-note="true"] {
+    background: var(--wxs-note-bg, #fde68a);
+    border-bottom: 2px solid var(--wxs-accent, #1d4ed8);
+}
+
+.wtp-prompt-highlight[data-has-note="true"]::after {
+    content: "N";
+    display: inline-block;
+    margin-left: 3px;
+    padding: 0 4px;
+    border-radius: 2px;
+    background: var(--wxs-accent, #1d4ed8);
+    color: var(--wxs-primary-text, #ffffff);
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 1.45;
+    vertical-align: top;
+}
+
+/* Floating Selection / Highlight Toolbar */
+
+.wtp-hl-popover {
+    position: absolute;
+    z-index: 35;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    background: #111827;
+    color: #ffffff;
+    border-radius: 5px;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+}
+
+.wtp-hl-popover button {
+    border: none;
+    background: transparent;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 9px;
+    border-radius: 3px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.wtp-hl-popover button:hover {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+/* Inline Yellow Sticky-Note Editor */
+
+.wtp-inline-note-popover {
+    position: absolute;
+    z-index: 40;
+    width: min(290px, calc(100% - 24px));
+    padding: 10px 12px;
+    border: 1px solid var(--wxs-border-strong, #9ca3af);
+    border-radius: 5px;
+    background: var(--wxs-note-panel-bg, #fefce8);
+    color: var(--wxs-text, #111827);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.2);
+}
+
+.wtp-inline-note-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+}
+
+.wtp-inline-note-title {
+    font-size: 12px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.wtp-inline-note-close {
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--wxs-border, #cfd6de);
+    border-radius: 3px;
+    background: var(--wxs-btn-bg, #ffffff);
+    color: var(--wxs-text, #111827);
+    cursor: pointer;
+    font-size: 12px;
+}
+
+.wtp-inline-note-quote {
+    margin: 0 0 8px;
+    font-size: 12px;
+    font-style: italic;
+    color: var(--wxs-text-faint, #6b7280);
+}
+
+.wtp-inline-note-input {
+    width: 100%;
+    padding: 7px 9px;
+    border: 1px solid var(--wxs-border-strong, #9ca3af);
+    border-radius: 4px;
+    background: var(--wxs-bg-textarea, #ffffff);
+    color: var(--wxs-text, #111827);
+    font: inherit;
+    font-size: 13px;
+    resize: vertical;
+    box-sizing: border-box;
+}
+
+.wtp-inline-note-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.wtp-inline-note-btn {
+    padding: 5px 11px;
+    border: 1px solid var(--wxs-border-strong, #9ca3af);
+    border-radius: 4px;
+    background: var(--wxs-btn-bg, #ffffff);
+    color: var(--wxs-text, #111827);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.wtp-inline-note-btn--primary {
+    border-color: var(--wxs-primary-bg, #111827);
+    background: var(--wxs-primary-bg, #111827);
+    color: var(--wxs-primary-text, #ffffff);
+}
+
+.wtp-inline-note-btn--danger {
+    color: var(--wxs-timer-danger, #b91c1c);
+}
+
+/* Task 1 Visual / Image Zoom */
+
 .wtp-prompt-image-wrapper {
-    margin: 20px 0;
+    margin: 16px 0;
 }
 
 .wtp-prompt-image-btn {
     display: block;
     width: 100%;
     padding: 0;
-    border: none;
-    background: transparent;
+    border: 1px solid var(--wxs-border, #cfd6de);
+    border-radius: 4px;
+    background: #ffffff;
     cursor: zoom-in;
-    position: relative;
+    overflow: hidden;
     text-align: left;
 }
 
-.wtp-prompt-image-zoom-hint {
-    position: absolute;
-    right: 10px;
-    bottom: 10px;
-    font-size: 11px;
-    font-weight: 600;
-    color: #fff;
-    background: rgba(15, 23, 42, 0.72);
-    padding: 4px 8px;
-    border-radius: 6px;
-    pointer-events: none;
+.wtp-prompt-image-btn:hover {
+    border-color: var(--wxs-border-strong, #9ca3af);
 }
 
 .wtp-prompt-image {
     display: block;
     width: 100%;
     max-width: 100%;
-    border-radius: 10px;
-    border: 1px solid #e2e8f0;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+    background: #ffffff;
+}
+
+.wtp-prompt-image-bar {
+    display: flex;
+    justify-content: flex-end;
+    padding: 6px 10px;
+    background: #f8fafc;
+    border-top: 1px solid #e5e7eb;
+    color: #374151;
+    font-size: 11.5px;
+    font-weight: 600;
 }
 
 .wtp-image-caption {
     font-size: 12px;
-    color: #64748b;
+    color: var(--wxs-text-faint, #6b7280);
     margin-top: 8px;
     font-style: italic;
     text-align: center;
 }
+
+/* Lightbox Dialog */
 
 .wtp-lightbox-dialog {
     padding: 0;
@@ -298,8 +305,8 @@
 
 .wtp-lightbox-content {
     position: relative;
-    background: #fff;
-    border-radius: 12px;
+    background: #ffffff;
+    border-radius: 6px;
     padding: 16px;
     max-width: 92vw;
     max-height: 90vh;
@@ -313,13 +320,14 @@
     position: absolute;
     top: 10px;
     right: 10px;
-    width: 36px;
-    height: 36px;
-    border-radius: 999px;
-    border: 1px solid #e2e8f0;
-    background: #fff;
-    color: #334155;
-    font-size: 16px;
+    width: 34px;
+    height: 34px;
+    border-radius: 4px;
+    border: 1px solid #cfd6de;
+    background: #ffffff;
+    color: #111827;
+    font-size: 15px;
+    font-weight: 700;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -330,51 +338,32 @@
     max-width: 100%;
     max-height: 80vh;
     object-fit: contain;
-    border-radius: 8px;
 }
 
 .wtp-lightbox-caption {
     font-size: 13px;
-    color: #475569;
+    color: #4b5563;
     margin: 0;
     text-align: center;
 }
 
-.wtp-prompt-text {
-    font-size: 15px;
-    line-height: 1.75;
-    color: #1e293b;
-    white-space: pre-wrap;
-    margin-bottom: 24px;
-}
-
-.wtp-word-min {
-    font-size: 14px;
-    font-weight: 500;
-    color: #1e40af;
-    padding: 12px 16px;
-    background: #eff6ff;
-    border-radius: 8px;
-    border-left: 3px solid #3b82f6;
-}
-
-/* ── Mobile Prompt ──────────────────────────────────────────── */
+/* ── Mobile Prompt Sheet ─────────────────────────────────────── */
 
 .wtp-prompt-mobile-btn {
     display: none;
     position: fixed;
-    bottom: 20px;
-    left: 16px;
+    bottom: 64px;
+    left: 14px;
     min-height: 44px;
-    padding: 10px 18px;
-    border-radius: 24px;
-    border: none;
-    background: #3b82f6;
-    color: #fff;
-    font-size: 14px;
-    font-weight: 600;
+    padding: 10px 16px;
+    border-radius: 4px;
+    border: 1px solid var(--wxs-primary-bg, #111827);
+    background: var(--wxs-primary-bg, #111827);
+    color: var(--wxs-primary-text, #ffffff);
+    font-size: 13.5px;
+    font-weight: 700;
     cursor: pointer;
-    box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
     z-index: 20;
 }
 
@@ -392,18 +381,19 @@
 }
 
 .wtp-prompt-mobile-dialog::backdrop {
-    background: rgba(0, 0, 0, 0.5);
+    background: rgba(0, 0, 0, 0.55);
     overflow: hidden;
     overscroll-behavior: contain;
 }
 
 .wtp-prompt-mobile-content {
-    background: #fff;
+    background: var(--wxs-bg, #ffffff);
+    color: var(--wxs-text, #111827);
     width: 100%;
-    max-height: 75vh;
+    max-height: 78vh;
     overflow-y: auto;
-    border-radius: 16px 16px 0 0;
-    padding: 24px;
+    border-radius: 10px 10px 0 0;
+    padding: 20px;
     position: relative;
     box-sizing: border-box;
 }
@@ -411,100 +401,92 @@
 .wtp-prompt-mobile-close {
     position: absolute;
     top: 12px;
-    right: 16px;
+    right: 14px;
     width: 36px;
     height: 36px;
-    background: transparent;
-    border: none;
-    font-size: 20px;
+    background: var(--wxs-btn-bg, #ffffff);
+    border: 1px solid var(--wxs-border, #cfd6de);
+    border-radius: 4px;
+    font-size: 16px;
     cursor: pointer;
-    color: #64748b;
+    color: var(--wxs-text, #111827);
     display: flex;
     align-items: center;
     justify-content: center;
 }
 
-/* ── Editor (Right 60%) ──────────────────────────────────────── */
+/* ── Editor (Right Pane: Inspera Plain-Text Writing Canvas) ─── */
 
 .wtp-editor-wrapper {
     flex: 1;
+    height: 100%;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    padding: 24px;
+    padding: 18px 20px 12px;
     overflow: hidden;
-    background: #f8fafc;
+    background: var(--wxs-bg-canvas, #f8f9fb);
+    box-sizing: border-box;
 }
 
 .wtp-editor-textarea {
     flex: 1;
-    min-height: 220px;
-    padding: 24px;
-    border: 1px solid #e2e8f0;
-    border-radius: 10px;
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    font-size: 16px;
-    line-height: 1.8;
-    color: #1e293b;
+    min-height: 200px;
+    padding: 18px 20px;
+    border: 1px solid var(--wxs-border-strong, #9ca3af);
+    border-radius: 2px;
+    font-family: inherit;
+    font-size: var(--wxs-editor-size, 16px);
+    line-height: 1.75;
+    color: var(--wxs-text, #111827);
     resize: none;
-    background: #fff;
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    background: var(--wxs-bg-textarea, #ffffff);
+    box-sizing: border-box;
 }
 
 .wtp-editor-textarea:focus {
     outline: none;
-    border-color: #3b82f6;
-    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+    border-color: var(--wxs-accent, #1d4ed8);
+    box-shadow: 0 0 0 1px var(--wxs-accent, #1d4ed8);
 }
 
 .wtp-editor-textarea::placeholder {
-    color: #94a3b8;
-    font-style: italic;
+    color: var(--wxs-text-faint, #6b7280);
 }
 
 .wtp-editor-textarea:disabled {
-    background: #f1f5f9;
-    color: #64748b;
+    background: var(--wxs-bg-subtle, #f3f4f6);
+    color: var(--wxs-text-faint, #6b7280);
     cursor: not-allowed;
 }
 
 .wtp-word-counter {
     display: flex;
-    justify-content: flex-end;
-    padding: 10px 4px 0;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 9px 2px 0;
     flex-shrink: 0;
 }
 
 .wtp-word-count {
-    font-size: 14px;
-    font-weight: 500;
-    color: #475569;
-    padding: 4px 0;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--wxs-text, #111827);
     font-variant-numeric: tabular-nums;
 }
 
-.wtp-word-count--low {
-    color: #b45309;
-}
-
-.wtp-word-count--met {
-    color: #047857;
-}
-
-.wtp-word-count-target {
-    color: #64748b;
-    font-weight: 400;
-}
-
-/* ── Submit Modal (native <dialog>) ─────────────────────────── */
+/* ── Submit Modal (native <dialog>, Inspera Theme-Aware) ────── */
 
 .wtp-submit-dialog {
     padding: 0;
-    border: none;
-    background: transparent;
-    max-width: 90vw;
+    border: 1px solid var(--wxs-border-strong, #9ca3af);
+    border-radius: 6px;
+    background: var(--wxs-bg, #ffffff);
+    color: var(--wxs-text, #111827);
+    max-width: min(440px, 92vw);
+    width: 100%;
     margin: auto;
-    overflow: visible;
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.28);
 }
 
 .wtp-submit-dialog:modal {
@@ -512,202 +494,146 @@
 }
 
 .wtp-submit-dialog::backdrop {
-    background: rgba(0, 0, 0, 0.5);
-    backdrop-filter: blur(2px);
+    background: rgba(15, 23, 42, 0.55);
     overflow: hidden;
     overscroll-behavior: contain;
 }
 
 .wtp-submit-modal {
-    background: #fff;
-    border-radius: 16px;
-    padding: 32px;
-    max-width: 420px;
-    width: 90vw;
+    background: var(--wxs-bg, #ffffff);
+    color: var(--wxs-text, #111827);
+    padding: 0;
     box-sizing: border-box;
-    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+}
+
+.wtp-submit-modal-head {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--wxs-border, #cfd6de);
 }
 
 .wtp-submit-modal h1,
 .wtp-submit-modal h2 {
-    font-size: 20px;
-    font-weight: 600;
-    color: #0f172a;
-    margin: 0 0 8px;
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--wxs-text, #111827);
+    margin: 0;
+}
+
+.wtp-submit-modal-body {
+    padding: 16px 18px;
 }
 
 .wtp-submit-modal-desc {
-    color: #64748b;
-    font-size: 14px;
-    margin: 0 0 20px;
-    line-height: 1.5;
+    color: var(--wxs-text-muted, #4b5563);
+    font-size: 13.5px;
+    margin: 0 0 14px;
+    line-height: 1.55;
 }
 
 .wtp-submit-tasks {
-    margin-bottom: 16px;
+    border: 1px solid var(--wxs-border, #cfd6de);
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: 14px;
 }
 
 .wtp-submit-task-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 12px 16px;
-    border-radius: 8px;
-    background: #f8fafc;
-    margin-bottom: 8px;
-    font-size: 14px;
+    padding: 10px 14px;
+    background: var(--wxs-bg-subtle, #f3f4f6);
+    border-bottom: 1px solid var(--wxs-border, #cfd6de);
+    font-size: 13.5px;
+}
+
+.wtp-submit-task-row:last-child {
+    border-bottom: none;
 }
 
 .wtp-submit-task-label {
-    color: #334155;
-    font-weight: 500;
+    color: var(--wxs-text, #111827);
+    font-weight: 700;
 }
 
 .wtp-submit-task-words {
-    font-weight: 600;
-    color: #334155;
+    font-weight: 700;
+    color: var(--wxs-text, #111827);
     font-variant-numeric: tabular-nums;
 }
 
 .wtp-submit-task-words--low {
-    color: #d97706;
+    color: var(--wxs-timer-warn, #b45309);
 }
 
 .wtp-submit-task-words--ok {
-    color: #059669;
+    color: var(--wxs-text, #111827);
 }
 
 .wtp-submit-warning {
-    margin: 0 0 20px;
+    margin: 0;
     padding: 10px 12px;
-    border-radius: 8px;
-    background: #fffbeb;
-    border: 1px solid #fde68a;
-    color: #92400e;
+    border-radius: 4px;
+    background: var(--wxs-banner-warn-bg, #fffbeb);
+    border: 1px solid var(--wxs-banner-warn-border, #fcd34d);
+    border-left: 3px solid var(--wxs-timer-warn, #b45309);
+    color: var(--wxs-banner-warn-text, #92400e);
     font-size: 13px;
     line-height: 1.5;
 }
 
 .wtp-submit-actions {
     display: flex;
-    gap: 12px;
+    gap: 8px;
     justify-content: flex-end;
+    padding: 12px 18px;
+    border-top: 1px solid var(--wxs-border, #cfd6de);
+    background: var(--wxs-bg-subtle, #f3f4f6);
 }
 
 .wtp-submit-btn {
-    padding: 10px 24px;
-    border-radius: 8px;
-    font-size: 14px;
-    font-weight: 500;
+    height: 34px;
+    padding: 0 16px;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: 700;
     cursor: pointer;
-    border: none;
-    transition: all 0.15s ease;
+    border: 1px solid var(--wxs-border-strong, #9ca3af);
 }
 
 .wtp-submit-btn--cancel {
-    background: #f1f5f9;
-    color: #475569;
+    background: var(--wxs-btn-bg, #ffffff);
+    color: var(--wxs-text, #111827);
 }
 
 .wtp-submit-btn--cancel:hover {
-    background: #e2e8f0;
+    background: var(--wxs-btn-hover, #f3f4f6);
 }
 
 .wtp-submit-btn--confirm {
-    background: #3b82f6;
-    color: #fff;
+    border-color: var(--wxs-primary-bg, #111827);
+    background: var(--wxs-primary-bg, #111827);
+    color: var(--wxs-primary-text, #ffffff);
 }
 
 .wtp-submit-btn--confirm:hover {
-    background: #2563eb;
+    background: var(--wxs-primary-hover, #1f2937);
 }
 
-/* ── Submitted Overlay ──────────────────────────────────────── */
-
-.wtp-submitted-overlay {
-    position: fixed;
-    inset: 0;
-    background: #fff;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 200;
-    flex-direction: column;
-    gap: 16px;
+.wtp-submit-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
 }
 
-.wtp-submitted-overlay h1 {
-    font-size: 28px;
-    font-weight: 700;
-    color: #0f172a;
-    margin: 0;
-}
-
-.wtp-submitted-overlay p {
-    font-size: 16px;
-    color: #64748b;
-    margin: 0;
-}
-
-/* ── Status Indicator ────────────────────────────────────────── */
-
-.wtp-status-pill {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    font-weight: 500;
-    padding: 4px 10px;
-    border-radius: 999px;
-}
-
-.wtp-status-pill--waiting {
-    color: #f59e0b;
-    background: #fffbeb;
-}
-
-.wtp-status-pill--paused {
-    color: #8b5cf6;
-    background: #f5f3ff;
-}
-
-.wtp-autosave-indicator {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    font-weight: 500;
-    color: #64748b;
-    white-space: nowrap;
-}
-
-.wtp-autosave-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #10b981;
-}
-
-.wtp-autosave-indicator--saving .wtp-autosave-dot {
-    background: #f59e0b;
-    animation: wtp-pulse 1s ease-in-out infinite;
-}
-
-.wtp-autosave-indicator--error {
-    color: #dc2626;
-}
-
-.wtp-autosave-indicator--error .wtp-autosave-dot {
-    background: #ef4444;
-}
+/* ── Live Session Status Banners ────────────────────────────── */
 
 .wtp-paused-banner {
-    background: #f5f3ff;
-    color: #5b21b6;
-    border-bottom: 1px solid #ddd6fe;
-    padding: 8px 24px;
+    background: var(--wxs-banner-info-bg, #eff6ff);
+    color: var(--wxs-banner-info-text, #1e40af);
+    border-bottom: 1px solid var(--wxs-banner-info-border, #bfdbfe);
+    padding: 8px 20px;
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 600;
     text-align: center;
     flex-shrink: 0;
 }
@@ -718,23 +644,23 @@
     justify-content: center;
     gap: 12px;
     flex-wrap: wrap;
-    background: #fef2f2;
-    color: #991b1b;
-    border-bottom: 1px solid #fecaca;
-    padding: 8px 24px;
+    background: var(--wxs-banner-danger-bg, #fef2f2);
+    color: var(--wxs-banner-danger-text, #991b1b);
+    border-bottom: 1px solid var(--wxs-banner-danger-border, #fecaca);
+    padding: 8px 20px;
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 600;
     flex-shrink: 0;
 }
 
 .wtp-retry-banner-btn {
     padding: 5px 12px;
-    border-radius: 6px;
+    border-radius: 4px;
     border: 1px solid #dc2626;
     background: #dc2626;
-    color: #fff;
+    color: #ffffff;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 700;
     cursor: pointer;
 }
 
@@ -745,33 +671,7 @@
 
 /* ── Responsive ─────────────────────────────────────────────── */
 
-@media (max-width: 768px) {
-    .wtp-header {
-        padding: 0 12px;
-        height: 52px;
-        gap: 8px;
-    }
-
-    .wtp-header-title {
-        font-size: 14px;
-    }
-
-    .wtp-header-badge {
-        display: none;
-    }
-
-    .wtp-autosave-indicator {
-        display: none;
-    }
-
-    .wtp-timer {
-        font-size: 16px;
-    }
-
-    .wtp-timer-icon {
-        display: none;
-    }
-
+@media (max-width: 767px) {
     .wtp-prompt-panel--desktop {
         display: none;
     }
@@ -782,83 +682,13 @@
         justify-content: center;
     }
 
-    .wtp-main {
-        flex-direction: column;
-    }
-
     .wtp-editor-wrapper {
-        padding: 12px 12px 76px;
+        padding: 12px 12px 68px;
     }
 
     .wtp-editor-textarea {
-        min-height: 200px;
+        min-height: 180px;
         font-size: 15px;
-        padding: 16px;
-    }
-
-    .wtp-tab-bar {
-        padding: 0 12px;
-    }
-
-    .wtp-tab {
-        padding: 12px 16px;
-        font-size: 13px;
-        min-height: 44px;
-        display: flex;
-        align-items: center;
-    }
-
-    .wtp-submit-btn-header {
-        gap: 4px;
-        padding: 8px 12px;
-        font-size: 13px;
-        white-space: nowrap;
-        flex-shrink: 0;
-    }
-}
-
-/* ── Landscape (short viewports) ───────────────────────────── */
-/* Prevents textarea + header from overflowing on landscape phones */
-
-@media (max-width: 900px) and (max-height: 500px) and (orientation: landscape) {
-    .wtp-header {
-        height: 40px;
-        padding: 0 10px;
-    }
-
-    .wtp-header-title {
-        font-size: 13px;
-    }
-
-    .wtp-timer {
-        font-size: 16px;
-    }
-
-    .wtp-tab-bar {
-        padding: 0 10px;
-    }
-
-    .wtp-tab {
-        padding: 6px 12px;
-        font-size: 12px;
-        min-height: 32px;
-    }
-
-    .wtp-editor-wrapper {
-        padding: 8px;
-    }
-
-    .wtp-editor-textarea {
-        min-height: 120px;
-        font-size: 14px;
-        padding: 10px;
-    }
-
-    .wtp-prompt-mobile-content {
-        max-height: 50vh;
-    }
-
-    .wtp-word-counter {
-        padding: 4px 4px 0;
+        padding: 14px;
     }
 }

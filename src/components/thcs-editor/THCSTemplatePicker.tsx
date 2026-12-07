@@ -1,19 +1,13 @@
 /**
- * THCSTemplatePicker — Phase 3, Task 7.4
- *
- * Modal for browsing and selecting a test template.
- * Shows "My Templates" and "Public Templates" tabs.
+ * THCSTemplatePicker — Soft Iris template picker dialog (Phase 3, Task 7.4)
  */
-
 import { useState, useEffect, useRef } from 'react';
-import { IconBook, IconWorld } from '@tabler/icons-react';
-import { Button } from '../modern';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../../config/featureRegistry';
 import { useAuth } from '../../hooks/useAuth';
 import { getMyTemplates, getPublicTemplates } from '../../services/thcsTemplateService';
 import type { THCSTestTemplate } from '../../services/thcsTemplateService';
-import './THCSNestedDialog.css';
+import './THCSStudio.css';
 
 interface THCSTemplatePickerProps {
     opened: boolean;
@@ -40,6 +34,7 @@ export function THCSTemplatePicker({ opened, onClose, onSelect }: THCSTemplatePi
 
     useEffect(() => {
         if (!opened || !user?.uid) return;
+        let cancelled = false;
 
         const load = async () => {
             setLoading(true);
@@ -48,22 +43,24 @@ export function THCSTemplatePicker({ opened, onClose, onSelect }: THCSTemplatePi
                     getMyTemplates(user.uid),
                     getPublicTemplates(),
                 ]);
-                setMyTemplates(mine);
-                // Exclude own templates from public list
-                setPublicTemplates(pub.filter(t => t.ownerId !== user.uid));
+                if (!cancelled) {
+                    setMyTemplates(mine);
+                    setPublicTemplates(pub.filter((t) => t.ownerId !== user.uid));
+                }
             } catch (err) {
                 console.error('[THCSTemplatePicker] Load error:', err);
             } finally {
-                setLoading(false);
+                if (!cancelled) setLoading(false);
             }
         };
 
-        load();
+        void load();
         setSelectedId(null);
+        return () => { cancelled = true; };
     }, [opened, user?.uid]);
 
     const currentList = activeTab === 'mine' ? myTemplates : publicTemplates;
-    const selectedTemplate = [...myTemplates, ...publicTemplates].find(t => t.id === selectedId);
+    const selectedTemplate = [...myTemplates, ...publicTemplates].find((t) => t.id === selectedId);
 
     const handleCreate = () => {
         if (selectedTemplate) {
@@ -78,77 +75,113 @@ export function THCSTemplatePicker({ opened, onClose, onSelect }: THCSTemplatePi
             ref={dialogRef}
             onClose={onClose}
             onCancel={(event) => { event.preventDefault(); onClose(); }}
+            onKeyDown={(event) => { if (event.key === 'Escape') event.stopPropagation(); }}
             aria-label="Create from Template"
-            className="thcs-nested-dialog thcs-nested-dialog--large"
+            className="thcs-sd-dialog thcs-sd-dialog--lg"
         >
-            <h2 className="thcs-nested-dialog__title">Create from Template</h2>
-            <div style={{ display: 'grid', gap: '1rem' }}>
-                <p style={{ margin: 0, color: '#64748b', fontSize: '0.75rem' }}>
-                    Templates provide pre-built structures — section names, question counts, and point distribution.
-                    You'll fill in the question content after creation.
-                </p>
-
-                <div role="tablist" aria-label="Template source" style={{ display: 'flex', gap: '0.5rem', borderBottom: '1px solid #e2e8f0' }}>
-                    <button type="button" role="tab" aria-selected={activeTab === 'mine'} onClick={() => { setActiveTab('mine'); trackAction('viewTemplateSource', { source: 'mine' }); }} style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', padding: '0.5rem', border: 0, borderBottom: activeTab === 'mine' ? '2px solid #7c3aed' : '2px solid transparent', background: 'transparent', color: activeTab === 'mine' ? '#6d28d9' : '#64748b', cursor: 'pointer' }}>
-                        <IconBook size={14} /> My Templates ({myTemplates.length})
-                    </button>
-                    <button type="button" role="tab" aria-selected={activeTab === 'public'} onClick={() => { setActiveTab('public'); trackAction('viewTemplateSource', { source: 'public' }); }} style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', padding: '0.5rem', border: 0, borderBottom: activeTab === 'public' ? '2px solid #7c3aed' : '2px solid transparent', background: 'transparent', color: activeTab === 'public' ? '#6d28d9' : '#64748b', cursor: 'pointer' }}>
-                        <IconWorld size={14} /> Public ({publicTemplates.length})
-                    </button>
+            <div className="thcs-sd-dialog__header">
+                <div>
+                    <h2 className="thcs-sd-dialog__title">Create from Template</h2>
+                    <p className="thcs-sd-dialog__subtitle">
+                        Templates provide section names, question counts, and point distribution.
+                    </p>
                 </div>
+                <button type="button" className="thcs-icon-btn" onClick={onClose} aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                        <path d="M18 6 6 18M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
 
+            <div className="thcs-tabs" role="tablist" aria-label="Template source">
+                <button
+                    type="button"
+                    role="tab"
+                    className="thcs-tab"
+                    aria-selected={activeTab === 'mine'}
+                    onClick={() => { setActiveTab('mine'); trackAction('viewTemplateSource', { source: 'mine' }); }}
+                >
+                    My Templates <span className="thcs-tab__count">{myTemplates.length}</span>
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    className="thcs-tab"
+                    aria-selected={activeTab === 'public'}
+                    onClick={() => { setActiveTab('public'); trackAction('viewTemplateSource', { source: 'public' }); }}
+                >
+                    Public <span className="thcs-tab__count">{publicTemplates.length}</span>
+                </button>
+            </div>
+
+            <div className="thcs-sd-dialog__body">
                 {loading ? (
-                    <p role="status" style={{ textAlign: 'center', padding: '1rem', color: '#64748b' }}>Loading templates...</p>
+                    <p style={{ margin: '1rem 0', textAlign: 'center', fontSize: '0.84rem', color: 'var(--thcs-ink-muted)' }}>
+                        Loading templates…
+                    </p>
                 ) : currentList.length === 0 ? (
-                    <p style={{ textAlign: 'center', color: '#64748b', padding: '1rem' }}>
+                    <p style={{ margin: '1rem 0', textAlign: 'center', fontSize: '0.84rem', color: 'var(--thcs-ink-muted)' }}>
                         {activeTab === 'mine'
-                            ? 'No templates yet. Save a test as template from the editor.'
-                            : 'No public templates available.'}
+                            ? 'No personal templates yet. Save a test structure from the Review step.'
+                            : 'No public templates available yet.'}
                     </p>
                 ) : (
-                    <div role="group" aria-label="Templates" style={{ display: 'grid', gap: '0.5rem' }}>
-                            {currentList.map(template => (
-                                <label
-                                    key={template.id}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                        {currentList.map((tpl) => {
+                            const isSelected = tpl.id === selectedId;
+                            const totalQ = (tpl.sections || []).reduce((s, sec) => s + (sec.questionCount || 0), 0);
+                            const totalPts = (tpl.sections || []).reduce((s, sec) => s + (sec.points || 0), 0);
+                            return (
+                                <button
+                                    key={tpl.id}
+                                    type="button"
+                                    onClick={() => setSelectedId(tpl.id)}
                                     style={{
                                         display: 'flex',
-                                        gap: '0.75rem',
-                                        padding: '0.75rem',
-                                        border: '1px solid',
-                                        borderRadius: '0.5rem',
+                                        flexDirection: 'column',
+                                        gap: '0.2rem',
+                                        width: '100%',
+                                        textAlign: 'left',
+                                        padding: '0.7rem 0.85rem',
+                                        borderRadius: '6px',
+                                        border: isSelected ? '1px solid var(--thcs-indigo)' : '1px solid var(--thcs-hairline)',
+                                        background: isSelected ? 'var(--thcs-wash-active)' : 'var(--thcs-canvas)',
                                         cursor: 'pointer',
-                                        borderColor: selectedId === template.id ? '#7c3aed' : '#e2e8f0',
-                                        background: selectedId === template.id ? 'rgba(139, 92, 246, 0.04)' : '#fff',
+                                        font: 'inherit',
                                     }}
                                 >
-                                    <input type="radio" name="thcs-template" value={template.id} checked={selectedId === template.id} onChange={() => setSelectedId(template.id)} />
-                                        <span style={{ display: 'grid', gap: '0.125rem', flex: 1 }}>
-                                            <strong style={{ fontSize: '0.875rem' }}>{template.name}</strong>
-                                            {template.description && (
-                                                <span style={{ fontSize: '0.75rem', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{template.description}</span>
-                                            )}
-                                            <span style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.25rem', color: '#64748b', fontSize: '0.75rem' }}>
-                                                <span>Grade {template.gradeLevel}</span>
-                                                <span>{template.sections.length} sections</span>
-                                                <span>{template.sections.reduce((s, sec) => s + sec.questionCount, 0)} Qs</span>
-                                                <span>{template.totalDuration} min</span>
-                                            </span>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+                                        <strong style={{ fontSize: '0.875rem', color: isSelected ? 'var(--thcs-indigo-slate)' : 'var(--thcs-ink)' }}>
+                                            {tpl.name}
+                                        </strong>
+                                        <span style={{ fontSize: '0.75rem', color: 'var(--thcs-ink-muted)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                                            {(tpl.sections || []).length} sections · {totalQ} Q · {totalPts} pts
                                         </span>
-                                </label>
-                            ))}
+                                    </div>
+                                    {tpl.description && (
+                                        <span style={{ fontSize: '0.76rem', color: 'var(--thcs-ink-sec)' }}>
+                                            {tpl.description}
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        })}
                     </div>
                 )}
+            </div>
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
-                    <Button variant="glass" onClick={onClose}>Cancel</Button>
-                    <Button
-                        variant="primary"
-                        disabled={!selectedTemplate}
-                        onClick={handleCreate}
-                    >
-                        Create Test →
-                    </Button>
-                </div>
+            <div className="thcs-sd-dialog__footer thcs-sd-dialog__footer--end">
+                <button type="button" className="thcs-btn thcs-btn--ghost" onClick={onClose}>
+                    Cancel
+                </button>
+                <button
+                    type="button"
+                    className="thcs-btn thcs-btn--primary"
+                    disabled={!selectedTemplate}
+                    onClick={handleCreate}
+                >
+                    Use Template →
+                </button>
             </div>
         </dialog>
     );

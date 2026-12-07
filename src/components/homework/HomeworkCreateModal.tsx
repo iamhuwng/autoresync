@@ -18,8 +18,11 @@ import { HomeworkConfigPanel, type HomeworkTemplateOption } from './HomeworkConf
 import { HomeworkTagChips } from './HomeworkTagChips';
 import { StudentGroupSelector } from './StudentGroupSelector';
 import { AntiCheatConfigSection, summarizeAntiCheatConfig } from './AntiCheatConfigSection';
-import { ScheduleQuickPresets } from './ScheduleQuickPresets';
-import { DateTimeCalendar } from '../common/DateTimeCalendar';
+import {
+  ScheduleRangeCalendar,
+  createDefaultStartDate,
+  formatScheduleDuration,
+} from '../common/ScheduleRangeCalendar';
 import { useHomeworkTags } from '../../hooks/useHomeworkTags';
 import { createHomework, type CreateHomeworkInput } from '../../services/homeworkManager';
 import { notifyCommittedEvent } from '../../services/notificationProducerClient';
@@ -67,7 +70,6 @@ import TemplateSaveModal from './TemplateSaveModal';
 import { toast } from '../modern/ToastNotification';
 import { hasGoogleDriveAudio } from '../../services/retirement/retiredMaterialClassifier';
 import './HomeworkCreateModal.css';
-import { resolveTagChipStyle } from './homeworkTagColors';
 import { parsePositiveIntegerDraft, validateCreateHomeworkInput, validateHomeworkSchedule } from './homeworkValidation';
 import {
   createBookRecoveryStore,
@@ -126,7 +128,7 @@ export interface HomeworkCreateModalProps {
   bookRecoveryStore?: BookRecoveryStore;
 }
 
-type Step = 'material' | 'target' | 'config' | 'review';
+type Step = 'material' | 'assign' | 'review';
 
 interface Material {
   id: string;
@@ -334,7 +336,9 @@ export function HomeworkCreateModal({
   const writingTimerId = useId();
   const instructionsId = useId();
   const materialSearchId = useId();
+  const classSearchId = useId();
   const bookStudentSearchId = useId();
+  const materialSearchRef = useRef<HTMLInputElement>(null);
 
   // Step management
   const [currentStep, setCurrentStep] = useState<Step>('material');
@@ -357,6 +361,7 @@ export function HomeworkCreateModal({
   // Target selection
   const [targetType, setTargetType] = useState<'class' | 'students'>('class');
   const [selectedClass, setSelectedClass] = useState<ClassItem | null>(null);
+  const [classSearch, setClassSearch] = useState('');
   const [selectedStudents, setSelectedStudents] = useState<string[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [classesLoading, setClassesLoading] = useState(false);
@@ -364,7 +369,6 @@ export function HomeworkCreateModal({
   const [students, setStudents] = useState<Student[]>([]);
   const [studentsLoading, setStudentsLoading] = useState(false);
   const [studentsLoaded, setStudentsLoaded] = useState(false);
-  const [showStudentSelector, setShowStudentSelector] = useState(false);
   const [bookStudentSearch, setBookStudentSearch] = useState('');
   const [bookHomeworkSource, setBookHomeworkSource] = useState<BookHomeworkAssignmentPreviewSource | null>(null);
   const [bookStudentsLoading, setBookStudentsLoading] = useState(false);
@@ -392,9 +396,16 @@ export function HomeworkCreateModal({
       : createDefaultHomeworkAntiCheatConfig(),
   );
   const [availableFrom, setAvailableFrom] = useState<Date | null>(
-    () => initialDraft?.availableFrom ?? null,
+    () => initialDraft?.availableFrom ?? createDefaultStartDate(),
   );
   const [dueDate, setDueDate] = useState<Date | null>(() => initialDraft?.dueDate ?? null);
+  const [thcsScheduleSummary, setThcsScheduleSummary] = useState<{
+    availableFrom: Date | null;
+    dueDate: Date | null;
+  }>(() => ({
+    availableFrom: initialDraft?.availableFrom ?? createDefaultStartDate(),
+    dueDate: initialDraft?.dueDate ?? null,
+  }));
   const [instructions, setInstructions] = useState(() => initialDraft?.instructions ?? '');
   const [selectedTags, setSelectedTags] = useState<string[]>(() => initialDraft?.tags ?? []);
   const [writingTimerText, setWritingTimerText] = useState(() =>
@@ -428,7 +439,34 @@ export function HomeworkCreateModal({
   const [isAdvancing, setIsAdvancing] = useState(false);
   const [standardConfigValid, setStandardConfigValid] = useState(true);
   const [configBlockingReason, setConfigBlockingReason] = useState<string | null>(null);
+  const [optionalOpen, setOptionalOpen] = useState(false);
   const advancingRef = useRef(false);
+  const optionalScrollTimerRef = useRef<number | null>(null);
+  const assignStepRef = useRef<HTMLDivElement>(null);
+  const prevStepRef = useRef<Step>(currentStep);
+
+  useEffect(() => {
+    return () => {
+      if (optionalScrollTimerRef.current !== null) {
+        window.clearTimeout(optionalScrollTimerRef.current);
+        optionalScrollTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (prevStepRef.current === 'material' && currentStep === 'assign' && isOpen) {
+      requestAnimationFrame(() => {
+        const container = assignStepRef.current;
+        if (!container) return;
+        const firstInteractive = container.querySelector<HTMLElement>(
+          'input:not([disabled]):not([type="hidden"]), button:not([disabled]), select:not([disabled])',
+        );
+        (firstInteractive ?? container).focus({ preventScroll: true });
+      });
+    }
+    prevStepRef.current = currentStep;
+  }, [currentStep, isOpen]);
 
   useEffect(() => {
     advancingRef.current = false;
@@ -577,9 +615,9 @@ export function HomeworkCreateModal({
     };
   }, [classes, effectiveBookHomeworkHandoff, isOpen, preselectedBookHomework, studentsLoaded, targetType, user?.uid]);
 
-  // Load saved templates for round-trip apply/save in standard Configure step
+  // Load saved templates for round-trip apply/save in Split Desk Optional settings
   useEffect(() => {
-    if (!isOpen || !user?.uid || (currentStep !== 'config' && !showTemplateSaveModal)) {
+    if (!isOpen || !user?.uid || (currentStep !== 'assign' && !showTemplateSaveModal)) {
       return;
     }
 
@@ -652,11 +690,16 @@ export function HomeworkCreateModal({
     const material = materials.find((m) => m.id === effectivePreselectedMaterialId);
     if (material) {
       setSelectedMaterial(material);
-      setCurrentStep((prev) =>
-        prev === 'material' ? (skipTargetSelection ? 'config' : 'target') : prev,
-      );
+      setCurrentStep((prev) => (prev === 'material' ? 'assign' : prev));
     }
-  }, [effectivePreselectedMaterialId, isOpen, materials, skipTargetSelection]);
+  }, [effectivePreselectedMaterialId, isOpen, materials]);
+
+  // Auto-focus material search when browsing materials
+  useEffect(() => {
+    if (isOpen && currentStep === 'material' && !hasPreselectedMaterial) {
+      materialSearchRef.current?.focus({ preventScroll: true });
+    }
+  }, [currentStep, hasPreselectedMaterial, isOpen]);
 
   useEffect(() => {
     if (!isOpen || !preselectedTarget) return;
@@ -828,6 +871,12 @@ export function HomeworkCreateModal({
   const numericConfigError = isWritingMaterial
     ? writingTimerResult.error ?? writingAttemptsResult.error
     : configBlockingReason;
+
+  useEffect(() => {
+    if (numericConfigError) {
+      setOptionalOpen(true);
+    }
+  }, [numericConfigError]);
   const isConfigValid = () => scheduleValidation.errors.length === 0 &&
     (isEmbeddedThcsFlow || (isWritingMaterial
       ? !numericConfigError
@@ -904,7 +953,6 @@ export function HomeworkCreateModal({
           unitCount: unitKeys.length,
         });
         invalidateBookHomeworkPreview();
-        setSelectedClass(null);
         setSelectedStudents([]);
         setStudents([]);
         setBookStudentSearch('');
@@ -914,6 +962,18 @@ export function HomeworkCreateModal({
           unitKey: unitKeys[0]!,
           availableUnitKeys: unitKeys,
         });
+        if (preselectedTarget?.type === 'class' && preselectedTarget.classId) {
+          const lockedEntry: ClassOption = {
+            id: preselectedTarget.classId,
+            name: preselectedTarget.className || 'Selected class',
+          };
+          setClasses((prev) =>
+            prev.some((entry) => entry.id === lockedEntry.id) ? prev : [lockedEntry, ...prev],
+          );
+          void handleBookClassChange(lockedEntry.id, lockedEntry);
+        } else {
+          setSelectedClass(null);
+        }
       } catch (err) {
         const message =
           err instanceof Error && err.message
@@ -927,93 +987,24 @@ export function HomeworkCreateModal({
       return;
     }
 
-    setCurrentStep(skipTargetSelection ? 'config' : 'target');
+    setCurrentStep('assign');
   };
 
-  const advanceFromTarget = (explicitClass?: ClassItem) => {
-    const target: HomeworkTarget | null = explicitClass
-      ? { type: 'class', classId: explicitClass.id, className: explicitClass.name }
-      : getSelectedTarget();
-    if (!target) return;
-    trackAction('confirmHomeworkTarget', { targetType: target.type });
-    onTargetConfirmed?.(target);
-    setCurrentStep('config');
-  };
+  const isBatchMode = Boolean(
+    batchProgress || onConfigureNext || (configuredBatchItems && configuredBatchItems.length > 0),
+  );
 
-  const handleNext = async () => {
-    if (advancingRef.current) return;
-    advancingRef.current = true;
-    setIsAdvancing(true);
-    setError(null);
-    try {
-      if (currentStep === 'material' && selectedMaterial) {
-        await advanceFromMaterial(selectedMaterial);
-      } else if (currentStep === 'target' && isTargetValid()) {
-        advanceFromTarget();
-      } else if (currentStep === 'config' && isConfigValid()) {
-        try {
-          trackAction('configureHomework', { materialType: selectedMaterial?.type });
-          const assignmentInput = buildAssignmentInput();
-          if (onConfigureNext && assignmentInput) {
-            const handled = await onConfigureNext(assignmentInput);
-            if (handled) {
-              return;
-            }
-          }
-          setCurrentStep('review');
-        } catch (err) {
-          setError(
-            err instanceof Error && err.message
-              ? err.message
-              : 'Could not save these homework settings. Please try again.',
-          );
-        }
-      }
-    } finally {
-      advancingRef.current = false;
-      setIsAdvancing(false);
-    }
-  };
-
-  const handleBack = () => {
-    setError(null);
-    if (currentStep === 'review') setCurrentStep('config');
-    else if (currentStep === 'config') setCurrentStep('target');
-    else if (currentStep === 'target') setCurrentStep('material');
-  };
-
-  const handleThcsConfigure = async (
-    input: CreateHomeworkInput & { contentRef?: HomeworkContentRef },
+  const commitAssignmentInput = async (
+    assignmentInput: CreateHomeworkInput & { contentRef?: HomeworkContentRef },
   ) => {
-    trackAction('configureHomework', { materialType: 'thcs-test' });
-    if (await onConfigureNext?.(input)) return true;
-    setConfiguredThcsInput(input);
-    setAvailableFrom(input.availableFrom ?? null);
-    setDueDate(input.dueDate);
-    setConfig(input.config);
-    setInstructions(input.instructions || '');
-    setCurrentStep('review');
-    return true;
-  };
-
-  const handleSubmit = async () => {
-    if (!selectedMaterial || !isTargetValid() || !isConfigValid()) {
-      setError('Please complete all required fields.');
-      return;
-    }
-
+    if (!selectedMaterial) return;
     setSubmitting(true);
     setError(null);
 
     try {
-      const homeworkInput = buildHomeworkInput();
-      const assignmentInput = buildAssignmentInput();
-      if (!homeworkInput || !assignmentInput) {
-        setError('Please select a class or at least one student.');
-        setSubmitting(false);
-        return;
-      }
-      const finalValidationErrors = validateCreateHomeworkInput(homeworkInput, { requireFutureDueDate: true });
+      const finalValidationErrors = validateCreateHomeworkInput(assignmentInput, {
+        requireFutureDueDate: true,
+      });
       if (finalValidationErrors.length > 0) {
         setError(finalValidationErrors[0]);
         setSubmitting(false);
@@ -1042,7 +1033,7 @@ export function HomeworkCreateModal({
             },
           });
         } else {
-          homeworkId = await createHomework(homeworkInput);
+          homeworkId = await createHomework(assignmentInput);
         }
         committedAssignmentId = homeworkId;
 
@@ -1064,14 +1055,101 @@ export function HomeworkCreateModal({
       }
     } catch (err) {
       console.error('Error creating homework:', err);
-      setError(
+      const message =
         err instanceof Error && err.message
           ? err.message
-          : 'Failed to create homework. Please try again.',
-      );
+          : 'Failed to create homework. Please try again.';
+      setError(message);
+      toast.error(message);
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleNext = async () => {
+    if (advancingRef.current) return;
+    advancingRef.current = true;
+    setIsAdvancing(true);
+    setError(null);
+    try {
+      if (currentStep === 'material' && selectedMaterial) {
+        await advanceFromMaterial(selectedMaterial);
+      } else if (currentStep === 'assign' && isTargetValid() && isConfigValid()) {
+        try {
+          const target = getSelectedTarget();
+          if (target && !skipTargetSelection) {
+            trackAction('confirmHomeworkTarget', { targetType: target.type });
+            onTargetConfirmed?.(target);
+          }
+          trackAction('configureHomework', { materialType: selectedMaterial?.type });
+          const assignmentInput = buildAssignmentInput();
+          if (!assignmentInput) return;
+
+          if (isBatchMode) {
+            if (onConfigureNext) {
+              const handled = await onConfigureNext(assignmentInput);
+              if (handled) {
+                return;
+              }
+            }
+            setCurrentStep('review');
+          } else {
+            await commitAssignmentInput(assignmentInput);
+          }
+        } catch (err) {
+          setError(
+            err instanceof Error && err.message
+              ? err.message
+              : 'Could not save these homework settings. Please try again.',
+          );
+        }
+      }
+    } finally {
+      advancingRef.current = false;
+      setIsAdvancing(false);
+    }
+  };
+
+  const handleBack = () => {
+    setError(null);
+    if (currentStep === 'review') setCurrentStep('assign');
+    else if (currentStep === 'assign' && !hasPreselectedMaterial) setCurrentStep('material');
+  };
+
+  const handleThcsConfigure = async (
+    input: CreateHomeworkInput & { contentRef?: HomeworkContentRef },
+  ) => {
+    if (!skipTargetSelection && input.target) {
+      trackAction('confirmHomeworkTarget', { targetType: input.target.type });
+      onTargetConfirmed?.(input.target);
+    }
+    trackAction('configureHomework', { materialType: 'thcs-test' });
+    if (isBatchMode) {
+      if (await onConfigureNext?.(input)) return true;
+      setConfiguredThcsInput(input);
+      setAvailableFrom(input.availableFrom ?? null);
+      setDueDate(input.dueDate);
+      setConfig(input.config);
+      setInstructions(input.instructions || '');
+      setCurrentStep('review');
+      return true;
+    }
+    await commitAssignmentInput(input);
+    return true;
+  };
+
+  const handleSubmit = async () => {
+    if (!selectedMaterial || !isTargetValid() || !isConfigValid()) {
+      setError('Please complete all required fields.');
+      return;
+    }
+
+    const assignmentInput = buildAssignmentInput();
+    if (!assignmentInput) {
+      setError('Please select a class or at least one student.');
+      return;
+    }
+    await commitAssignmentInput(assignmentInput);
   };
 
   const renderBookScheduleEditor: BookHomeworkScheduleEditor = (props) => (
@@ -1084,10 +1162,13 @@ export function HomeworkCreateModal({
     setBookPreviewLoading(false);
   };
 
-  const handleBookClassChange = async (classId: string): Promise<void> => {
+  const handleBookClassChange = async (
+    classId: string,
+    fallbackClass?: ClassOption,
+  ): Promise<void> => {
     invalidateBookHomeworkPreview();
     const requestId = ++bookStudentsRequestId.current;
-    const nextClass = classes.find((entry) => entry.id === classId) || null;
+    const nextClass = classes.find((entry) => entry.id === classId) || fallbackClass || null;
     setSelectedClass(nextClass);
     setSelectedStudents([]);
     setStudents([]);
@@ -1350,9 +1431,9 @@ export function HomeworkCreateModal({
     setMaterialSearch('');
     setTargetType('class');
     setSelectedClass(null);
+    setClassSearch('');
     setSelectedStudents([]);
     setStudentsLoaded(false);
-    setShowStudentSelector(false);
     setConfig({
       timerMinutes: null,
       maxAttempts: null,
@@ -1364,8 +1445,10 @@ export function HomeworkCreateModal({
     setStandardConfigValid(true);
     setConfigBlockingReason(null);
     setAntiCheatConfig(createDefaultHomeworkAntiCheatConfig());
-    setAvailableFrom(null);
+    const freshStart = createDefaultStartDate();
+    setAvailableFrom(freshStart);
     setDueDate(null);
+    setThcsScheduleSummary({ availableFrom: freshStart, dueDate: null });
     setInstructions('');
     setSelectedTags([]);
     setConfiguredThcsInput(null);
@@ -1376,6 +1459,11 @@ export function HomeworkCreateModal({
     setShowTemplateSaveModal(false);
     setTemplateSubmitting(false);
     setTemplateSaveError(null);
+    setOptionalOpen(false);
+    if (optionalScrollTimerRef.current !== null) {
+      window.clearTimeout(optionalScrollTimerRef.current);
+      optionalScrollTimerRef.current = null;
+    }
     setError(null);
   };
 
@@ -1404,10 +1492,14 @@ export function HomeworkCreateModal({
       )
     : students;
 
+  const filteredClasses = classSearch.trim()
+    ? classes.filter((cls) => cls.name.toLowerCase().includes(classSearch.trim().toLowerCase()))
+    : classes;
+
   const activeBookHomeworkSource = preselectedBookHomework || bookHomeworkSource;
   const isBookHomeworkFlow = Boolean(activeBookHomeworkSource || effectiveBookHomeworkHandoff);
 
-  // Adaptive stepper
+  // Adaptive stepper — hidden on single-screen preselected Split Desk; shown for Browse / Batch / Book flows
   const adaptiveSteps: HomeworkModalStep[] = (() => {
     if (isBookHomeworkFlow) {
       if (preselectedBookHomework) return [];
@@ -1432,11 +1524,12 @@ export function HomeworkCreateModal({
     if (!hasPreselectedMaterial) {
       stepDefs.push({ id: 'material', label: 'Material' });
     }
-    if (!skipTargetSelection) {
-      stepDefs.push({ id: 'target', label: 'Target' });
+    stepDefs.push({ id: 'assign', label: isBatchMode ? 'Configure' : 'Assign' });
+    if (isBatchMode) {
+      stepDefs.push({ id: 'review', label: 'Review' });
     }
-    stepDefs.push({ id: 'config', label: 'Configure' });
-    stepDefs.push({ id: 'review', label: 'Review' });
+
+    if (stepDefs.length <= 1) return [];
 
     const activeIndex = stepDefs.findIndex((s) => s.id === currentStep);
     return stepDefs.map((step, index) => ({
@@ -1461,50 +1554,11 @@ export function HomeworkCreateModal({
       }
       return;
     }
-    if (stepId === 'material' || stepId === 'target' || stepId === 'config' || stepId === 'review') {
+    if (stepId === 'material' || stepId === 'assign' || stepId === 'review') {
       setError(null);
       setCurrentStep(stepId);
     }
   };
-
-  const modalTitle = isBookHomeworkFlow
-    ? 'Assign Book Homework'
-    : hasPreselectedMaterial
-      ? 'Assign Homework'
-      : 'Create Homework Assignment';
-
-  // Header badges stay minimal; material-type badge lives cleanly in Context Summary Strip
-  const headerBadges = (
-    <>
-      {isBookHomeworkFlow && preselectedBookHomework ? (
-        <span className="hw-badge hw-badge--accent">PDF Book</span>
-      ) : null}
-      {batchProgress ? (
-        <span className="hw-badge hw-badge--accent">
-          Material {batchProgress.current} of {batchProgress.total}
-        </span>
-      ) : null}
-    </>
-  );
-
-  const canGoBack =
-    currentStep === 'review' ||
-    (currentStep === 'config' && !skipTargetSelection) ||
-    (currentStep === 'target' && !hasPreselectedMaterial);
-
-  const footerSummary = (() => {
-    if (currentStep === 'material' || currentStep === 'target') return null;
-    const targetText =
-      targetType === 'class' && selectedClass
-        ? `Class: ${selectedClass.name}`
-        : selectedStudents.length > 0
-          ? `${selectedStudents.length} student${selectedStudents.length === 1 ? '' : 's'}`
-          : null;
-    const dueText = dueDate
-      ? `Due: ${dueDate.toLocaleDateString(undefined, { day: '2-digit', month: 'short' })}`
-      : null;
-    return [targetText, dueText].filter(Boolean).join(' · ') || null;
-  })();
 
   const allBatchAssignmentsForReview = (() => {
     if (!configuredBatchItems || configuredBatchItems.length === 0) return null;
@@ -1515,17 +1569,117 @@ export function HomeworkCreateModal({
     return [...before, currentInput, ...after];
   })();
 
+  const targetSummaryText =
+    targetType === 'class' && selectedClass
+      ? selectedClass.name
+      : selectedStudents.length > 0
+        ? `${selectedStudents.length} student${selectedStudents.length === 1 ? '' : 's'}`
+        : null;
+
+  const activeStartForSummary = isEmbeddedThcsFlow
+    ? thcsScheduleSummary.availableFrom
+    : availableFrom;
+  const activeDueForSummary = isEmbeddedThcsFlow ? thcsScheduleSummary.dueDate : dueDate;
+
+  const modalTitle = isBookHomeworkFlow
+    ? 'Assign Book Homework'
+    : currentStep === 'assign' && selectedMaterial
+      ? selectedMaterial.title
+      : currentStep === 'review'
+        ? allBatchAssignmentsForReview && allBatchAssignmentsForReview.length > 1
+          ? `Review ${allBatchAssignmentsForReview.length} Assignments`
+          : 'Review Assignment'
+        : 'Create Homework Assignment';
+
+  const modalSubtitle = (() => {
+    if (isBookHomeworkFlow) return undefined;
+    if (currentStep === 'material') {
+      return 'Choose a test, reading passage, or published PDF book.';
+    }
+    if (currentStep === 'assign' && selectedMaterial) {
+      const typeLabel = getMaterialTypeBadge(selectedMaterial);
+      const trailingParts = [
+        selectedMaterial.isPublicLibrary ? 'Public Library' : null,
+        selectedMaterial.gradeLevel ? `Grade ${selectedMaterial.gradeLevel}` : null,
+        selectedMaterial.readingPassageSet
+          ? `${selectedMaterial.readingPassageSet.items.length} ${
+              selectedMaterial.readingPassageSet.items.length === 1 ? 'passage' : 'passages'
+            }`
+          : null,
+        formatMaterialItemCount(selectedMaterial),
+        batchProgress
+          ? `Material ${batchProgress.current} of ${batchProgress.total}`
+          : 'Assign homework',
+        skipTargetSelection && targetSummaryText ? `For ${targetSummaryText}` : null,
+      ].filter(Boolean);
+      return (
+        <>
+          <span className="hw-sd-meta-dot" aria-hidden="true" />
+          <span className="hw-sd-meta-type">{typeLabel}</span>
+          {trailingParts.map((part, index) => (
+            <span key={`${part}-${index}`}>· {part}</span>
+          ))}
+        </>
+      );
+    }
+    if (currentStep === 'review' && targetSummaryText) {
+      return `For ${targetSummaryText}`;
+    }
+    return undefined;
+  })();
+
+  const headerBadges =
+    isBookHomeworkFlow && preselectedBookHomework ? (
+      <span className="hw-badge hw-badge--accent">PDF Book</span>
+    ) : null;
+
+  const canGoBack =
+    currentStep === 'review' || (currentStep === 'assign' && !hasPreselectedMaterial);
+
+  const footerSummary = (() => {
+    if (currentStep === 'material') return null;
+    if (currentStep === 'review' && allBatchAssignmentsForReview && allBatchAssignmentsForReview.length > 1) {
+      return [
+        `${allBatchAssignmentsForReview.length} assignments`,
+        targetSummaryText,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    }
+    const dueText = activeDueForSummary
+      ? activeDueForSummary.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+      : null;
+    const durationText =
+      activeStartForSummary && activeDueForSummary
+        ? formatScheduleDuration(activeStartForSummary, activeDueForSummary)
+        : null;
+    const windowText = dueText
+      ? `Due ${dueText}${durationText ? ` (${durationText})` : ''}`
+      : null;
+    return [targetSummaryText, windowText].filter(Boolean).join(' · ') || null;
+  })();
+
   const submitLabel =
     allBatchAssignmentsForReview && allBatchAssignmentsForReview.length > 1
       ? `Create ${allBatchAssignmentsForReview.length} Assignments`
       : 'Create Homework';
 
+  const assignStepPrimaryLabel = isBatchMode ? nextButtonLabel : 'Assign Homework';
+
   const readinessHint = (() => {
     if (currentStep === 'material' && !selectedMaterial) return 'Select a material to continue.';
-    if (currentStep === 'target' && !isTargetValid()) return 'Select a class or at least one student to continue.';
-    if (currentStep === 'config') {
-      if (isEmbeddedThcsFlow) return thcsConfigValid ? null : thcsBlockingReason || 'Complete the THCS schedule and policy settings.';
-      return isConfigValid() ? null : scheduleBlockingError || numericConfigError || 'Complete the required schedule and policy settings.';
+    if (currentStep === 'assign') {
+      if (!skipTargetSelection && !isTargetValid()) {
+        return 'Select a class or at least one student.';
+      }
+      if (isEmbeddedThcsFlow) {
+        return thcsConfigValid
+          ? null
+          : thcsBlockingReason || 'Choose a due date to assign.';
+      }
+      return isConfigValid()
+        ? null
+        : scheduleBlockingError || numericConfigError || 'Choose a due date to assign.';
     }
     if (currentStep === 'review' && submitting) return 'Creating homework assignments...';
     return null;
@@ -1648,14 +1802,6 @@ export function HomeworkCreateModal({
   ) : (
     <>
       <div className="hw-modal-footer-meta">
-        <button
-          type="button"
-          className="hw-btn hw-btn--secondary"
-          onClick={() => handleClose()}
-          disabled={submitting}
-        >
-          Cancel
-        </button>
         {readinessHint ? (
           <span role="status" className="hw-footer-summary hw-footer-summary--hint">
             {readinessHint}
@@ -1666,10 +1812,10 @@ export function HomeworkCreateModal({
       </div>
 
       <div className="hw-modal-footer-actions">
-        {currentStep === 'config' && skipTargetSelection && onPreviousMaterial ? (
+        {currentStep === 'assign' && skipTargetSelection && onPreviousMaterial ? (
           <button
             type="button"
-            className="hw-btn hw-btn--secondary"
+            className="hw-btn hw-btn--ghost"
             onClick={onPreviousMaterial}
             disabled={submitting}
           >
@@ -1678,7 +1824,7 @@ export function HomeworkCreateModal({
         ) : canGoBack ? (
           <button
             type="button"
-            className="hw-btn hw-btn--secondary"
+            className="hw-btn hw-btn--ghost"
             onClick={handleBack}
             disabled={submitting}
           >
@@ -1686,26 +1832,40 @@ export function HomeworkCreateModal({
           </button>
         ) : null}
 
+        <button
+          type="button"
+          className="hw-btn hw-btn--ghost"
+          onClick={() => handleClose()}
+          disabled={submitting}
+        >
+          Cancel
+        </button>
+
         {currentStep !== 'review' ? (
           <button
             className="hw-btn hw-btn--primary"
-            type={currentStep === 'config' && isEmbeddedThcsFlow ? 'submit' : 'button'}
-            form={currentStep === 'config' && isEmbeddedThcsFlow ? 'thcs-homework-config' : undefined}
-            onClick={currentStep === 'config' && isEmbeddedThcsFlow ? undefined : () => void handleNext()}
+            type={currentStep === 'assign' && isEmbeddedThcsFlow ? 'submit' : 'button'}
+            form={currentStep === 'assign' && isEmbeddedThcsFlow ? 'thcs-homework-config' : undefined}
+            onClick={
+              currentStep === 'assign' && isEmbeddedThcsFlow ? undefined : () => void handleNext()
+            }
             disabled={
               loadingBookPublication ||
-              (currentStep === 'material' && !selectedMaterial) ||
-              (currentStep === 'target' && (classesLoading || !isTargetValid())) ||
+              submitting ||
               isAdvancing ||
-              (currentStep === 'config' &&
-                (isEmbeddedThcsFlow ? !thcsConfigValid : !isConfigValid()))
+              (currentStep === 'material' && !selectedMaterial) ||
+              (currentStep === 'assign' &&
+                ((!skipTargetSelection && (classesLoading || !isTargetValid())) ||
+                  (isEmbeddedThcsFlow ? !thcsConfigValid : !isConfigValid())))
             }
           >
             {loadingBookPublication
               ? 'Checking book...'
-              : currentStep === 'config'
-                ? nextButtonLabel
-                : 'Next →'}
+              : submitting
+                ? 'Assigning...'
+                : currentStep === 'assign'
+                  ? assignStepPrimaryLabel
+                  : 'Next →'}
           </button>
         ) : (
           <button
@@ -1763,6 +1923,146 @@ export function HomeworkCreateModal({
     return config.timerMinutes ? `${config.timerMinutes} minutes` : 'No limit';
   })();
 
+  const optionalSettingsSummary = (() => {
+    const parts = [
+      config.timerMinutes ? `${config.timerMinutes}m limit` : 'No timer',
+      config.maxAttempts ? `${config.maxAttempts} att.` : 'Unlimited attempts',
+      config.lateSubmissionAllowed ? 'Late allowed' : 'Hard deadline',
+      `Anti-cheat: ${summarizeAntiCheatConfig(antiCheatConfig).toLowerCase()}`,
+      instructions.trim() ? 'Note added' : null,
+      selectedTags.length > 0
+        ? `${selectedTags.length} tag${selectedTags.length === 1 ? '' : 's'}`
+        : null,
+    ].filter(Boolean);
+    return parts.join(' · ');
+  })();
+
+  const audienceRosterContent = (
+    <div className="hw-sd-roster-col">
+      <div className="hw-sd-radio-row" role="radiogroup" aria-label="Assignment target type">
+        <label className={`hw-sd-radio${targetType === 'class' ? ' is-on' : ''}`}>
+          <input
+            type="radio"
+            name="hw-target-type"
+            checked={targetType === 'class'}
+            onChange={() => setTargetType('class')}
+          />
+          <span>Class</span>
+        </label>
+        <label className={`hw-sd-radio${targetType === 'students' ? ' is-on' : ''}`}>
+          <input
+            type="radio"
+            name="hw-target-type"
+            checked={targetType === 'students'}
+            onChange={() => setTargetType('students')}
+          />
+          <span>
+            Students
+            {selectedStudents.length > 0 ? (
+              <>
+                {' '}
+                <span className="hw-sd-tab-count">{selectedStudents.length}</span>
+              </>
+            ) : null}
+          </span>
+        </label>
+      </div>
+
+      {targetType === 'class' ? (
+        classesLoading ? (
+          <p className="hw-sd-roster-empty">Loading classes...</p>
+        ) : classesError ? (
+          <div role="alert" className="hw-banner hw-banner--error">
+            <span>{classesError}</span>
+            <button
+              type="button"
+              className="hw-btn hw-btn--secondary hw-btn--sm"
+              onClick={() => void loadClasses()}
+            >
+              Retry
+            </button>
+          </div>
+        ) : classes.length === 0 ? (
+          <p className="hw-sd-roster-empty">
+            No classes found. Create a class or switch to Students.
+          </p>
+        ) : (
+          <>
+            {classes.length > 6 ? (
+              <div className="hw-sd-search-line">
+                <svg
+                  className="hw-sd-search-icon"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+                <label htmlFor={classSearchId} className="hw-sr-only">
+                  Filter classes
+                </label>
+                <input
+                  id={classSearchId}
+                  type="search"
+                  className="hw-sd-search-input"
+                  placeholder="Filter classes..."
+                  value={classSearch}
+                  onChange={(e) => setClassSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                    }
+                  }}
+                />
+              </div>
+            ) : null}
+            <div className="hw-sd-roster" role="radiogroup" aria-label="Classes">
+              {filteredClasses.length === 0 ? (
+                <p className="hw-sd-roster-empty">No classes matching &ldquo;{classSearch.trim()}&rdquo;.</p>
+              ) : (
+                filteredClasses.map((cls) => {
+                  const isSelected = selectedClass?.id === cls.id;
+                  return (
+                    <label
+                      key={cls.id}
+                      className={`hw-sd-row${isSelected ? ' is-checked' : ''}`}
+                    >
+                      <input
+                        type="radio"
+                        name="hw-selected-class"
+                        checked={isSelected}
+                        onChange={() => setSelectedClass(cls)}
+                      />
+                      <span className="hw-sd-row__name">{cls.name}</span>
+                      <span className="hw-sd-row__meta">
+                        {cls.studentCount ?? 0}
+                      </span>
+                    </label>
+                  );
+                })
+              )}
+            </div>
+          </>
+        )
+      ) : (
+        <StudentGroupSelector
+          inline
+          autoFocusSearch
+          teacherId={user?.uid || ''}
+          availableStudents={students}
+          selectedStudentIds={selectedStudents}
+          onSelectionChange={setSelectedStudents}
+          studentsLoading={studentsLoading}
+        />
+      )}
+    </div>
+  );
+
   return (
     <>
       <HomeworkModalShell
@@ -1771,8 +2071,10 @@ export function HomeworkCreateModal({
         disabledClose={submitting || bookHomeworkSubmitInFlight.current}
         closeOnBackdropClick={currentStep === 'material' && !isBookHomeworkFlow && !batchProgress}
         title={modalTitle}
+        subtitle={modalSubtitle}
         headerBadges={headerBadges}
         size="lg"
+        flushBody={!isBookHomeworkFlow && currentStep === 'assign'}
         overlayClassName="homework-create-modal-overlay"
         modalClassName="homework-create-modal"
         steps={adaptiveSteps}
@@ -1942,49 +2244,34 @@ export function HomeworkCreateModal({
           </div>
         ) : (
           <>
-            {/* Persistent Context Summary Strip for all steps after Material selection */}
-            {selectedMaterial && currentStep !== 'material' ? (
-              <div className="hw-context-strip">
-                <div className="hw-context-strip-main">
-                  <h3 className="hw-context-strip-title">{selectedMaterial.title}</h3>
-                  <div className="hw-context-strip-meta">
-                    <span className="hw-badge hw-badge--accent">
-                      {getMaterialTypeBadge(selectedMaterial)}
-                    </span>
-                    {selectedMaterial.isPublicLibrary ? (
-                      <span className="hw-badge">Public Library</span>
-                    ) : null}
-                    {selectedMaterial.gradeLevel ? (
-                      <span className="hw-badge">Grade {selectedMaterial.gradeLevel}</span>
-                    ) : null}
-                    {selectedMaterial.readingPassageSet ? (
-                      <span>
-                        {selectedMaterial.readingPassageSet.items.length}{' '}
-                        {selectedMaterial.readingPassageSet.items.length === 1 ? 'passage' : 'passages'}
-                      </span>
-                    ) : null}
-                    {formatMaterialItemCount(selectedMaterial) ? (
-                      <span>{formatMaterialItemCount(selectedMaterial)}</span>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            ) : null}
-
-            {/* Step 1: Material Selection */}
+            {/* Step 1: Material Selection (Browse mode only) */}
             {currentStep === 'material' ? (
               <div className="hw-step-content">
-                <h3 className="hw-step-heading">Select Material</h3>
+                <h3 className="hw-sr-only">Select Material</h3>
 
                 <div className="hw-material-toolbar">
-                  <div className="hw-material-search">
+                  <div className="hw-material-search hw-sd-search-line">
+                    <svg
+                      className="hw-sd-search-icon"
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      aria-hidden="true"
+                    >
+                      <circle cx="11" cy="11" r="7" />
+                      <path d="m21 21-4.3-4.3" />
+                    </svg>
                     <label htmlFor={materialSearchId} className="hw-sr-only">
                       Search materials
                     </label>
                     <input
+                      ref={materialSearchRef}
                       id={materialSearchId}
                       type="search"
-                      className="hw-input"
+                      className="hw-sd-search-input"
                       placeholder="Search materials by title..."
                       value={materialSearch}
                       onChange={(e) => setMaterialSearch(e.target.value)}
@@ -1994,7 +2281,7 @@ export function HomeworkCreateModal({
                     <button
                       type="button"
                       aria-pressed={materialFilter === 'all'}
-                      className={`hw-filter-pill${materialFilter === 'all' ? ' is-active' : ''}`}
+                      className={`hw-filter-link${materialFilter === 'all' ? ' is-active' : ''}`}
                       onClick={() => setMaterialFilter('all')}
                     >
                       All
@@ -2002,7 +2289,7 @@ export function HomeworkCreateModal({
                     <button
                       type="button"
                       aria-pressed={materialFilter === 'test'}
-                      className={`hw-filter-pill${materialFilter === 'test' ? ' is-active' : ''}`}
+                      className={`hw-filter-link${materialFilter === 'test' ? ' is-active' : ''}`}
                       onClick={() => setMaterialFilter('test')}
                     >
                       Tests
@@ -2010,7 +2297,7 @@ export function HomeworkCreateModal({
                     <button
                       type="button"
                       aria-pressed={materialFilter === 'thcs-test'}
-                      className={`hw-filter-pill${materialFilter === 'thcs-test' ? ' is-active' : ''}`}
+                      className={`hw-filter-link${materialFilter === 'thcs-test' ? ' is-active' : ''}`}
                       onClick={() => setMaterialFilter('thcs-test')}
                     >
                       THCS-THPT
@@ -2019,7 +2306,7 @@ export function HomeworkCreateModal({
                       <button
                         type="button"
                         aria-pressed={materialFilter === 'book'}
-                        className={`hw-filter-pill${materialFilter === 'book' ? ' is-active' : ''}`}
+                        className={`hw-filter-link${materialFilter === 'book' ? ' is-active' : ''}`}
                         onClick={() => setMaterialFilter('book')}
                       >
                         Books
@@ -2036,12 +2323,22 @@ export function HomeworkCreateModal({
                   ) : (
                     filteredMaterials.map((material) => {
                       const isSelected = selectedMaterial?.id === material.id;
+                      const metaParts = [
+                        getMaterialTypeBadge(material),
+                        material.isPublicLibrary ? 'Public Library' : null,
+                        material.type === 'thcs-test' && material.gradeLevel
+                          ? `Grade ${material.gradeLevel}`
+                          : null,
+                        formatMaterialItemCount(material),
+                      ].filter(Boolean);
+
                       return (
                         <button
                           key={material.id}
                           type="button"
                           className={`hw-selectable-row${isSelected ? ' is-selected' : ''}`}
                           aria-pressed={isSelected}
+                          title={material.title}
                           onClick={() => setSelectedMaterial(material)}
                           onDoubleClick={() => {
                             setSelectedMaterial(material);
@@ -2050,18 +2347,7 @@ export function HomeworkCreateModal({
                         >
                           <span className="hw-selectable-info">
                             <span className="hw-selectable-title">{material.title}</span>
-                            <span className="hw-selectable-meta">
-                              <span className="hw-badge">{getMaterialTypeBadge(material)}</span>
-                              {material.isPublicLibrary ? (
-                                <span className="hw-badge hw-badge--accent">Public Library</span>
-                              ) : null}
-                              {material.type === 'thcs-test' && material.gradeLevel ? (
-                                <span className="hw-badge">Grade {material.gradeLevel}</span>
-                              ) : null}
-                              {formatMaterialItemCount(material) ? (
-                                <span>{formatMaterialItemCount(material)}</span>
-                              ) : null}
-                            </span>
+                            <span className="hw-selectable-meta">{metaParts.join(' · ')}</span>
                           </span>
                           {isSelected ? (
                             <span className="hw-selected-check" aria-hidden="true">
@@ -2076,114 +2362,18 @@ export function HomeworkCreateModal({
               </div>
             ) : null}
 
-            {/* Step 2: Target Selection */}
-            {currentStep === 'target' ? (
-              <div className="hw-step-content">
-                <h3 className="hw-step-heading">Select Target</h3>
-
-                <div className="hw-segmented" role="group" aria-label="Assignment target type">
-                  <button
-                    type="button"
-                    className={`hw-segmented-btn${targetType === 'class' ? ' is-active' : ''}`}
-                    aria-pressed={targetType === 'class'}
-                    onClick={() => setTargetType('class')}
-                  >
-                    Assign to Class
-                  </button>
-                  <button
-                    type="button"
-                    className={`hw-segmented-btn${targetType === 'students' ? ' is-active' : ''}`}
-                    aria-pressed={targetType === 'students'}
-                    onClick={() => setTargetType('students')}
-                  >
-                    Assign to Students
-                  </button>
-                </div>
-
-                {targetType === 'class' ? (
-                  classesLoading ? (
-                    <div className="hw-empty-state">Loading classes...</div>
-                  ) : classesError ? (
-                    <div role="alert" className="hw-banner hw-banner--error">
-                      <span>{classesError}</span>
-                      <button
-                        type="button"
-                        className="hw-btn hw-btn--secondary hw-btn--sm"
-                        onClick={() => void loadClasses()}
-                      >
-                        Retry
-                      </button>
-                    </div>
-                  ) : classes.length === 0 ? (
-                    <div className="hw-empty-state">No classes found. Create a class or assign to individual students.</div>
-                  ) : (
-                    <div className="hw-selectable-grid">
-                      {classes.map((cls) => {
-                        const isSelected = selectedClass?.id === cls.id;
-                        return (
-                          <button
-                            key={cls.id}
-                            type="button"
-                            className={`hw-selectable-row${isSelected ? ' is-selected' : ''}`}
-                            aria-pressed={isSelected}
-                            onClick={() => setSelectedClass(cls)}
-                            onDoubleClick={() => {
-                              setSelectedClass(cls);
-                              advanceFromTarget(cls);
-                            }}
-                          >
-                            <span className="hw-selectable-info">
-                              <span className="hw-selectable-title">{cls.name}</span>
-                              <span className="hw-selectable-meta">
-                                {cls.studentCount ?? 0} students
-                              </span>
-                            </span>
-                            {isSelected ? (
-                              <span className="hw-selected-check" aria-hidden="true">
-                                ✓
-                              </span>
-                            ) : null}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )
-                ) : null}
-
-                {targetType === 'students' ? (
-                  <div className="hw-student-picker-box">
-                    <div className="hw-student-picker-copy">
-                      <span className="hw-student-picker-title">Individual students or saved group</span>
-                      <span className="hw-hint">
-                        {studentsLoading
-                          ? 'Loading class rosters...'
-                          : selectedStudents.length > 0
-                            ? `${selectedStudents.length} student${selectedStudents.length !== 1 ? 's' : ''} selected.`
-                            : 'No students selected yet.'}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      className="hw-btn hw-btn--primary"
-                      disabled={studentsLoading}
-                      onClick={() => setShowStudentSelector(true)}
-                    >
-                      {studentsLoading
-                        ? 'Loading...'
-                        : `Select Students (${selectedStudents.length})`}
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {/* Step 3: Configuration (In-shell THCS — stays mounted across target/config/review to preserve state) */}
+            {/* Split Desk Assign Step — In-shell THCS (stays mounted across assign/review to preserve state) */}
             {isEmbeddedThcsFlow && selectedMaterial && currentStep !== 'material' ? (
-              <div className="hw-step-content" hidden={currentStep !== 'config'}>
-                <h3 className="hw-step-heading">Configure Settings</h3>
+              <div
+                ref={assignStepRef}
+                tabIndex={-1}
+                className="hw-step-content"
+                hidden={currentStep !== 'assign'}
+              >
                 <THCSHomeworkAssignDialog
                   isOpen
                   embedded
+                  audienceSlot={!skipTargetSelection ? audienceRosterContent : undefined}
                   onClose={() => handleClose()}
                   testId={selectedMaterial.id}
                   testTitle={selectedMaterial.title}
@@ -2216,280 +2406,400 @@ export function HomeworkCreateModal({
                     setThcsConfigValid(valid);
                     setThcsBlockingReason(reason ?? null);
                   }}
+                  onScheduleSummaryChange={setThcsScheduleSummary}
                   onConfigureNext={handleThcsConfigure}
                 />
               </div>
             ) : null}
 
-            {/* Step 3: Configuration (Standard, Reading Passage, Passage Set, Writing) */}
-            {currentStep === 'config' && !isEmbeddedThcsFlow ? (
-              <div className="hw-step-content">
-                <h3 className="hw-step-heading">Configure Settings</h3>
-
-                {/* Shared Schedule section with 1-click quick presets */}
-                <section className="hw-section">
-                  <div className="hw-section-header">
-                    <h4 className="hw-section-eyebrow">Schedule</h4>
-                    <ScheduleQuickPresets
-                      baseDate={availableFrom}
-                      value={dueDate}
-                      onSelect={setDueDate}
-                      disabled={submitting}
-                    />
+            {/* Split Desk Assign Step — Standard, Reading Passage, Passage Set, Writing */}
+            {currentStep === 'assign' && !isEmbeddedThcsFlow ? (
+              <div ref={assignStepRef} tabIndex={-1}>
+                {!skipTargetSelection ? (
+                  <div className="hw-split-desk">
+                    <section className="hw-split-desk__left" aria-label="Assign to">
+                      {audienceRosterContent}
+                    </section>
+                    <section className="hw-split-desk__right" aria-label="Schedule">
+                      <ScheduleRangeCalendar
+                        startDate={availableFrom}
+                        dueDate={dueDate}
+                        onStartDateChange={setAvailableFrom}
+                        onDueDateChange={setDueDate}
+                        minDate={scheduleValidation.minDate}
+                        disabled={submitting}
+                        error={scheduleActiveError}
+                        layout="stacked"
+                      />
+                    </section>
                   </div>
-                  <div className="hw-field-grid">
-                    <DateTimeCalendar
-                      label="Available From"
-                      value={availableFrom}
-                      onChange={setAvailableFrom}
-                      defaultTime={{ hours: 0, minutes: 0 }}
-                    />
-                    <DateTimeCalendar
-                      label="Due Date"
-                      value={dueDate}
-                      onChange={setDueDate}
-                      required
-                      defaultTime={{ hours: 23, minutes: 59 }}
+                ) : (
+                  <div className="hw-split-desk-locked">
+                    <ScheduleRangeCalendar
+                      startDate={availableFrom}
+                      dueDate={dueDate}
+                      onStartDateChange={setAvailableFrom}
+                      onDueDateChange={setDueDate}
                       minDate={scheduleValidation.minDate}
+                      disabled={submitting}
+                      error={scheduleActiveError}
+                      layout="side-by-side"
                     />
                   </div>
-                  {scheduleActiveError ? (
-                    <div role="alert" className="hw-banner hw-banner--error">
-                      {scheduleActiveError}
+                )}
+
+                {/* Single Full-Width Optional Settings Disclosure */}
+                <details
+                  className="hw-sd-opt"
+                  open={optionalOpen}
+                  onToggle={(event) => {
+                    const detailsEl = event.currentTarget;
+                    const nextOpen = detailsEl.open;
+                    setOptionalOpen(nextOpen);
+                    if (optionalScrollTimerRef.current !== null) {
+                      window.clearTimeout(optionalScrollTimerRef.current);
+                      optionalScrollTimerRef.current = null;
+                    }
+                    if (nextOpen) {
+                      const prefersReducedMotion =
+                        typeof window.matchMedia === 'function' &&
+                        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                      const scrollSummary = () => {
+                        optionalScrollTimerRef.current = null;
+                        if (detailsEl.isConnected && detailsEl.open) {
+                          detailsEl.querySelector('summary')?.scrollIntoView({
+                            behavior: prefersReducedMotion ? 'auto' : 'smooth',
+                            block: 'start',
+                          });
+                        }
+                      };
+                      if (prefersReducedMotion) {
+                        scrollSummary();
+                      } else {
+                        optionalScrollTimerRef.current = window.setTimeout(scrollSummary, 230);
+                      }
+                    }
+                  }}
+                >
+                  <summary>
+                    <span className="hw-sd-opt__title">Optional settings</span>
+                    <span className="hw-sd-opt__preview">{optionalSettingsSummary}</span>
+                  </summary>
+                  <div className="hw-sd-opt__body">
+                    <div className="hw-sd-opt__group">
+                      <h4 className="hw-sd-opt__group-title">
+                        {isWritingMaterial ? 'Writing Policy' : 'Assessment Policy'}
+                      </h4>
+
+                      {isWritingMaterial ? (
+                        <>
+                          <div className="hw-field-grid">
+                            <div className="hw-field">
+                              <label htmlFor={writingAttemptsId} className="hw-label">
+                                Re-attempts
+                              </label>
+                              <select
+                                id={writingAttemptsId}
+                                className="hw-sd-line-select"
+                                value={writingAttemptsText}
+                                onChange={(e) => {
+                                  const v = e.target.value;
+                                  setWritingAttemptsText(v);
+                                  const parsed = parsePositiveIntegerDraft(v, {
+                                    label: 'Re-attempts',
+                                    min: 1,
+                                    max: 3,
+                                  });
+                                  if (!parsed.error) setConfig({ ...config, maxAttempts: parsed.value });
+                                }}
+                                aria-invalid={Boolean(writingAttemptsResult.error)}
+                                aria-describedby={
+                                  writingAttemptsResult.error
+                                    ? `${writingAttemptsId}-error`
+                                    : undefined
+                                }
+                              >
+                                <option value="1">1 attempt only</option>
+                                <option value="2">2 attempts</option>
+                                <option value="3">3 attempts</option>
+                                <option value="">Unlimited</option>
+                              </select>
+                              {writingAttemptsResult.error ? (
+                                <p
+                                  id={`${writingAttemptsId}-error`}
+                                  role="alert"
+                                  className="hw-field-error"
+                                >
+                                  {writingAttemptsResult.error}
+                                </p>
+                              ) : null}
+                            </div>
+
+                            <div className="hw-field">
+                              <label htmlFor={writingTimerId} className="hw-label">
+                                Time Limit (minutes)
+                              </label>
+                              <input
+                                id={writingTimerId}
+                                type="number"
+                                step="1"
+                                className="hw-sd-line-input"
+                                value={writingTimerText}
+                                onChange={(e) => {
+                                  const v = e.target.value.trim();
+                                  setWritingTimerText(v);
+                                  const parsed = parsePositiveIntegerDraft(v, {
+                                    label: 'Time limit',
+                                  });
+                                  if (!parsed.error)
+                                    setConfig({ ...config, timerMinutes: parsed.value });
+                                }}
+                                placeholder="No limit (rec. 60)"
+                                min="1"
+                                aria-invalid={Boolean(writingTimerResult.error)}
+                                aria-describedby={
+                                  writingTimerResult.error ? `${writingTimerId}-error` : undefined
+                                }
+                              />
+                              {writingTimerResult.error ? (
+                                <p
+                                  id={`${writingTimerId}-error`}
+                                  role="alert"
+                                  className="hw-field-error"
+                                >
+                                  {writingTimerResult.error}
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <fieldset className="hw-fieldset">
+                            <legend>Late Submission Policy</legend>
+                            <div className="hw-sd-radio-grid">
+                              <label
+                                className={`hw-sd-row${config.lateSubmissionAllowed ? ' is-checked' : ''}`}
+                              >
+                                <input
+                                  type="radio"
+                                  name="latePolicy"
+                                  checked={config.lateSubmissionAllowed}
+                                  onChange={() =>
+                                    setConfig({ ...config, lateSubmissionAllowed: true })
+                                  }
+                                />
+                                <span className="hw-sd-row__name">Allow late — mark as late</span>
+                              </label>
+                              <label
+                                className={`hw-sd-row${!config.lateSubmissionAllowed ? ' is-checked' : ''}`}
+                              >
+                                <input
+                                  type="radio"
+                                  name="latePolicy"
+                                  checked={!config.lateSubmissionAllowed}
+                                  onChange={() =>
+                                    setConfig({ ...config, lateSubmissionAllowed: false })
+                                  }
+                                />
+                                <span className="hw-sd-row__name">Hard deadline — block after due</span>
+                              </label>
+                            </div>
+                          </fieldset>
+                        </>
+                      ) : (
+                        <HomeworkConfigPanel
+                          frameless
+                          config={config}
+                          onChange={setConfig}
+                          materialDefaults={selectedMaterial?.soloConfig}
+                          templates={savedTemplates}
+                          onApplyTemplate={handleApplyTemplate}
+                          onSaveAsTemplate={handleSaveAsTemplate}
+                          onValidityChange={(valid, reason) => {
+                            setStandardConfigValid(valid);
+                            setConfigBlockingReason(reason ?? null);
+                          }}
+                        />
+                      )}
                     </div>
-                  ) : null}
-                </section>
 
-                {/* Assessment Policy section (Writing vs Standard) */}
-                <section className="hw-section">
-                  <h4 className="hw-section-eyebrow">
-                    {isWritingMaterial ? 'Writing Assessment Policy' : 'Assessment Policy'}
-                  </h4>
+                    <div className="hw-sd-opt__group">
+                      <h4 className="hw-sd-opt__group-title">Integrity &amp; Anti-Cheat</h4>
+                      <AntiCheatConfigSection
+                        embedded
+                        config={antiCheatConfig}
+                        onChange={setAntiCheatConfig}
+                      />
+                    </div>
 
-                  {isWritingMaterial ? (
-                    <>
-                      <fieldset className="hw-fieldset">
-                        <legend>Late Submission Policy</legend>
-                        <div className="hw-radio-grid--2">
-                          <label
-                            className={`hw-radio-option${config.lateSubmissionAllowed ? ' hw-radio-option--selected' : ''}`}
-                          >
-                            <input
-                              type="radio"
-                              name="latePolicy"
-                              checked={config.lateSubmissionAllowed}
-                              onChange={() => setConfig({ ...config, lateSubmissionAllowed: true })}
-                            />
-                            <span className="hw-radio-copy">
-                              <span className="hw-radio-title">Allow late — mark as late</span>
-                              <span className="hw-radio-hint">
-                                Submissions accepted after due date and flagged for review.
-                              </span>
-                            </span>
-                          </label>
-                          <label
-                            className={`hw-radio-option${!config.lateSubmissionAllowed ? ' hw-radio-option--selected' : ''}`}
-                          >
-                            <input
-                              type="radio"
-                              name="latePolicy"
-                              checked={!config.lateSubmissionAllowed}
-                              onChange={() => setConfig({ ...config, lateSubmissionAllowed: false })}
-                            />
-                            <span className="hw-radio-copy">
-                              <span className="hw-radio-title">Hard deadline — block submissions</span>
-                              <span className="hw-radio-hint">
-                                Submissions lock automatically after the due date.
-                              </span>
-                            </span>
-                          </label>
-                        </div>
-                      </fieldset>
-
-                      <div className="hw-field-grid">
-                        <div className="hw-field">
-                          <label htmlFor={writingAttemptsId} className="hw-label">
-                            Re-attempts
-                          </label>
-                          <select
-                            id={writingAttemptsId}
-                            className="hw-select"
-                            value={writingAttemptsText}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              setWritingAttemptsText(v);
-                              const parsed = parsePositiveIntegerDraft(v, { label: 'Re-attempts', min: 1, max: 3 });
-                              if (!parsed.error) setConfig({ ...config, maxAttempts: parsed.value });
-                            }}
-                            aria-invalid={Boolean(writingAttemptsResult.error)}
-                            aria-describedby={writingAttemptsResult.error ? `${writingAttemptsId}-error` : undefined}
-                          >
-                            <option value="1">1 attempt only</option>
-                            <option value="2">2 attempts</option>
-                            <option value="3">3 attempts</option>
-                            <option value="">Unlimited</option>
-                          </select>
-                          {writingAttemptsResult.error ? <p id={`${writingAttemptsId}-error`} role="alert" className="hw-field-error">{writingAttemptsResult.error}</p> : null}
-                          <p className="hw-hint">
-                            Re-attempts pre-load the student&apos;s previous essay for revision.
-                          </p>
-                        </div>
-
-                        <div className="hw-field">
-                          <label htmlFor={writingTimerId} className="hw-label">
-                            Time Limit (minutes)
-                          </label>
-                          <input
-                            id={writingTimerId}
-                            type="number"
-                            step="1"
-                            className="hw-input"
-                            value={writingTimerText}
-                            onChange={(e) => {
-                              const v = e.target.value.trim();
-                              setWritingTimerText(v);
-                              const parsed = parsePositiveIntegerDraft(v, { label: 'Time limit' });
-                              if (!parsed.error) setConfig({ ...config, timerMinutes: parsed.value });
-                            }}
-                            placeholder="No time limit (recommended: 60)"
-                            min="1"
-                            aria-invalid={Boolean(writingTimerResult.error)}
-                            aria-describedby={writingTimerResult.error ? `${writingTimerId}-error` : undefined}
-                          />
-                          {writingTimerResult.error ? <p id={`${writingTimerId}-error`} role="alert" className="hw-field-error">{writingTimerResult.error}</p> : null}
-                          <p className="hw-hint">
-                            Recommended: 60 minutes for full-test, 20–40 for a single task.
-                          </p>
-                        </div>
+                    <div className="hw-sd-opt__group">
+                      <h4 className="hw-sd-opt__group-title">
+                        {availableTags.length > 0 ? 'Instructions & Tags' : 'Instructions'}
+                      </h4>
+                      <div className="hw-field">
+                        <label htmlFor={instructionsId} className="hw-label">
+                          Instructions (optional)
+                        </label>
+                        <textarea
+                          id={instructionsId}
+                          className="hw-sd-line-textarea"
+                          placeholder="Add instructions for students..."
+                          value={instructions}
+                          onChange={(e) => setInstructions(e.target.value)}
+                          rows={2}
+                        />
                       </div>
-                    </>
-                  ) : (
-                    <HomeworkConfigPanel
-                      config={config}
-                      onChange={setConfig}
-                      materialDefaults={selectedMaterial?.soloConfig}
-                      templates={savedTemplates}
-                      onApplyTemplate={handleApplyTemplate}
-                      onSaveAsTemplate={handleSaveAsTemplate}
-                      onValidityChange={(valid, reason) => {
-                        setStandardConfigValid(valid);
-                        setConfigBlockingReason(reason ?? null);
-                      }}
-                    />
-                  )}
-                </section>
 
-                {/* Integrity / Anti-Cheat accordion (no redundant eyebrow) */}
-                <section className="hw-section">
-                  <AntiCheatConfigSection
-                    config={antiCheatConfig}
-                    onChange={setAntiCheatConfig}
-                  />
-                </section>
-
-                {/* Instructions & Tags section */}
-                <section className="hw-section">
-                  <h4 className="hw-section-eyebrow">Instructions &amp; Organization</h4>
-
-                  <div className="hw-field">
-                    <label htmlFor={instructionsId} className="hw-label">
-                      Instructions (optional)
-                    </label>
-                    <textarea
-                      id={instructionsId}
-                      className="hw-textarea"
-                      placeholder="Add instructions for students..."
-                      value={instructions}
-                      onChange={(e) => setInstructions(e.target.value)}
-                      rows={2}
-                    />
+                      {availableTags.length > 0 ? (
+                        <div className="hw-field">
+                          <span className="hw-label">Tags (optional)</span>
+                          <div className="hw-sd-tags" role="group" aria-label="Homework tags">
+                            {availableTags.map((tag) => {
+                              const isSelected = selectedTags.includes(tag.id);
+                              return (
+                                <label key={tag.id} className="hw-sd-tag-item">
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Toggle tag ${tag.label}`}
+                                    checked={isSelected}
+                                    onChange={() => toggleTagSelection(tag.id)}
+                                  />
+                                  <span
+                                    className="hw-sd-tag-dot"
+                                    style={{ background: tag.color || '#4d44e3' }}
+                                    aria-hidden="true"
+                                  />
+                                  <span>{tag.label}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
                   </div>
-
-                  {availableTags.length > 0 ? (
-                    <div className="hw-field">
-                      <span className="hw-label">Tags (optional)</span>
-                      <div className="hw-tag-picker">
-                        {availableTags.map((tag) => {
-                          const isSelected = selectedTags.includes(tag.id);
-                          const colors = resolveTagChipStyle(tag.color, isSelected);
-                          return (
-                            <button
-                              key={tag.id}
-                              type="button"
-                              aria-label={`Toggle tag ${tag.label}`}
-                              aria-pressed={isSelected}
-                              className="hw-tag-chip"
-                              onClick={() => toggleTagSelection(tag.id)}
-                              style={{
-                                border: `1px solid ${colors.border}`,
-                                background: colors.background,
-                                color: colors.text,
-                              }}
-                            >
-                              {tag.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ) : null}
-                </section>
+                </details>
               </div>
             ) : null}
 
-            {/* Step 4: Review (supports both single and full N-item Bulk Review) */}
+            {/* Batch Review Step (multi-material bulk assignment) */}
             {currentStep === 'review' ? (
               <div className="hw-step-content">
-                <h3 className="hw-step-heading">
-                  {allBatchAssignmentsForReview && allBatchAssignmentsForReview.length > 1
-                    ? `Review ${allBatchAssignmentsForReview.length} Assignments`
-                    : 'Review Assignment'}
-                </h3>
-
                 {allBatchAssignmentsForReview && allBatchAssignmentsForReview.length > 1 ? (
                   <ol className="hw-batch-review-list" aria-label="Configured assignments">
-                    {allBatchAssignmentsForReview.map((item, idx) => (
-                      <li key={`${item.materialId}-${idx}`} className="hw-batch-review-row">
-                        <div className="hw-batch-review-main">
-                          <span className="hw-badge">{idx + 1}</span>
-                          <span className="hw-batch-review-title">{item.materialTitle}</span>
-                          <span className="hw-badge hw-badge--accent">
-                            {getMaterialTypeBadge({
-                              type: item.materialType || 'test',
-                              skill: item.materialSkill || 'reading',
-                            })}
-                          </span>
-                        </div>
-                        <div className="hw-batch-review-meta">
-                          <span>
-                            Due: {item.dueDate.toLocaleDateString(undefined, { day: '2-digit', month: 'short' })}
-                            {' · '}
-                            {item.config.timerMinutes ? `${item.config.timerMinutes}m` : 'No timer'}
-                            {' · '}
-                            {item.config.maxAttempts ? `${item.config.maxAttempts} att.` : 'Unlimited'}
-                          </span>
-                          {idx === batchCurrentIndex || onEditBatchItem ? (
-                            <button
-                              type="button"
-                              className="hw-btn hw-btn--ghost hw-btn--sm"
-                              aria-label={`Edit ${item.materialTitle}`}
-                              onClick={() => {
-                                if (idx === batchCurrentIndex) {
-                                  setCurrentStep('config');
-                                  return;
-                                }
-                                onEditBatchItem?.(idx, buildAssignmentInput() ?? undefined);
-                              }}
-                            >
-                              Edit
-                            </button>
-                          ) : null}
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
-                ) : null}
+                    {allBatchAssignmentsForReview.map((item, idx) => {
+                      const startLabel = item.availableFrom
+                        ? item.availableFrom.toLocaleString(undefined, {
+                            month: 'short',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : 'Now';
+                      const dueLabel = item.dueDate.toLocaleString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      });
+                      const lateLabel = item.thcsConfig
+                        ? formatThcsLatePolicy(
+                            item.thcsConfig.lateSubmissionPolicy,
+                            item.thcsConfig.penaltyPercent,
+                          )
+                        : item.config.lateSubmissionAllowed
+                          ? 'Late allowed'
+                          : 'Hard deadline';
+                      const feedbackLabel =
+                        item.materialSkill === 'writing'
+                          ? null
+                          : item.config.feedbackTiming === 'immediate'
+                            ? 'Immediate feedback'
+                            : item.config.feedbackTiming === 'after_due_date'
+                              ? 'Feedback after due date'
+                              : item.config.feedbackTiming === 'manual'
+                                ? 'Manual feedback release'
+                                : 'Feedback after completion';
+                      const itemTagLabels = (item.tags || [])
+                        .map((tagId) => availableTags.find((t) => t.id === tagId)?.label || tagId)
+                        .filter(Boolean);
 
+                      return (
+                        <li key={`${item.materialId}-${idx}`} className="hw-batch-review-row">
+                          <div className="hw-batch-review-top">
+                            <div className="hw-batch-review-main">
+                              <span className="hw-batch-review-idx">{idx + 1}.</span>
+                              <span className="hw-batch-review-title">{item.materialTitle}</span>
+                              <span className="hw-batch-review-type">
+                                {getMaterialTypeBadge({
+                                  type: item.materialType || 'test',
+                                  skill: item.materialSkill || 'reading',
+                                })}
+                              </span>
+                            </div>
+                            <div className="hw-batch-review-meta">
+                              <span className="hw-batch-review-schedule">
+                                {startLabel} → {dueLabel}
+                              </span>
+                              {idx === batchCurrentIndex || onEditBatchItem ? (
+                                <button
+                                  type="button"
+                                  className="hw-sd-text-link"
+                                  aria-label={`Edit ${item.materialTitle}`}
+                                  onClick={() => {
+                                    trackAction('configureHomework', {
+                                      action: 'editBatchItem',
+                                      index: idx,
+                                      materialId: item.materialId,
+                                    });
+                                    if (idx === batchCurrentIndex) {
+                                      setCurrentStep('assign');
+                                      return;
+                                    }
+                                    onEditBatchItem?.(idx, buildAssignmentInput() ?? undefined);
+                                  }}
+                                >
+                                  Edit
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                          <div className="hw-batch-review-sub">
+                            <span>
+                              {[
+                                item.config.timerMinutes
+                                  ? `${item.config.timerMinutes}m timer`
+                                  : 'No timer',
+                                item.config.maxAttempts
+                                  ? `${item.config.maxAttempts} att.`
+                                  : 'Unlimited',
+                                lateLabel,
+                                feedbackLabel,
+                                item.antiCheatConfig?.preset
+                                  ? `Anti-cheat: ${item.antiCheatConfig.preset}`
+                                  : null,
+                                item.thcsConfig
+                                  ? item.thcsConfig.pinToVersion
+                                    ? 'Pinned version'
+                                    : 'Latest version'
+                                  : null,
+                                itemTagLabels.length > 0
+                                  ? `Tags: ${itemTagLabels.join(', ')}`
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </span>
+                            {item.instructions ? (
+                              <span className="hw-batch-review-note">
+                                Note: {item.instructions}
+                              </span>
+                            ) : null}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                ) : (
                 <dl className="hw-review-grid">
                   <div className="hw-review-item">
                     <dt>Material</dt>
@@ -2506,13 +2816,16 @@ export function HomeworkCreateModal({
                   </div>
 
                   <div className="hw-review-item">
-                    <dt>Available From</dt>
-                    <dd>{availableFrom ? availableFrom.toLocaleString() : 'Immediately'}</dd>
-                  </div>
-
-                  <div className="hw-review-item">
-                    <dt>Due Date</dt>
-                    <dd>{dueDate ? dueDate.toLocaleString() : 'Not set'}</dd>
+                    <dt>Schedule</dt>
+                    <dd>
+                      {availableFrom
+                        ? availableFrom.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+                        : 'Now'}{' '}
+                      →{' '}
+                      {dueDate
+                        ? dueDate.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+                        : 'Not set'}
+                    </dd>
                   </div>
 
                   <div className="hw-review-item">
@@ -2584,21 +2897,12 @@ export function HomeworkCreateModal({
                     </div>
                   ) : null}
                 </dl>
+                )}
               </div>
             ) : null}
           </>
         )}
       </HomeworkModalShell>
-
-      {showStudentSelector ? (
-        <StudentGroupSelector
-          teacherId={user!.uid}
-          availableStudents={students}
-          selectedStudentIds={selectedStudents}
-          onSelectionChange={setSelectedStudents}
-          onClose={() => setShowStudentSelector(false)}
-        />
-      ) : null}
 
       <TemplateSaveModal
         isOpen={showTemplateSaveModal}

@@ -8,16 +8,32 @@ import {
   listTeacherListeningV2Metadata,
 } from '../../services/listening-v2/listeningV2Repository.service';
 import { countPopulatedListeningV2Parts } from '../../services/listening-v2/listeningV2PublishHelpers';
+import {
+  listTeacherListeningDrafts,
+  discardTeacherListeningDraft,
+  type TeacherListeningDraftSummary,
+} from '../../services/listeningDraftService';
 
 interface UseTeacherDraftsParams {
   userId: string;
   enabled: boolean;
 }
 
+export type DraftKind = 'thcs' | 'writing' | 'listening' | 'listening-v2';
 type FirestoreDraftKind = 'thcs' | 'writing';
-type DraftKind = FirestoreDraftKind | 'listening-v2';
 type Cursor = { updatedAt: Timestamp; id: string };
-type LobbyDraft = { id: string; updatedAt: Date; cursorUpdatedAt?: Timestamp; status?: string; publishedTestId?: string; draftKind: DraftKind } & Record<string, any>;
+export type LobbyDraft = {
+  id: string;
+  updatedAt: Date;
+  cursorUpdatedAt?: Timestamp;
+  status?: string;
+  publishedTestId?: string;
+  conflictToken?: number;
+  draftKind: DraftKind;
+} & Record<string, any>;
+
+type DeleteDraftTarget = string | { id: string; draftKind?: DraftKind; conflictToken?: number };
+
 const PAGE_SIZE = 25;
 
 const isUnpublishedDraft = (draft: LobbyDraft) => draft.status !== 'published' && !draft.publishedTestId;
@@ -36,8 +52,11 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [partialError, setPartialError] = useState<string | null>(null);
   const cursors = useRef<Partial<Record<FirestoreDraftKind, Cursor>>>({});
-  const remainingListeningDrafts = useRef<LobbyDraft[]>([]);
+  const listeningBuffer = useRef<TeacherListeningDraftSummary[]>([]);
+  const listeningOffset = useRef(0);
+  const remainingListeningV2Drafts = useRef<LobbyDraft[]>([]);
   const generation = useRef(0);
   const loadingMoreNow = useRef(false);
   const loadingNow = useRef(false);
@@ -48,13 +67,16 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
     const request = reset ? ++generation.current : generation.current;
     if (reset) {
       cursors.current = {};
-      remainingListeningDrafts.current = [];
+      listeningBuffer.current = [];
+      listeningOffset.current = 0;
+      remainingListeningV2Drafts.current = [];
       loadingMoreNow.current = false;
       loadingNow.current = true;
       setDrafts([]);
       setHasMore(false);
       setLoading(true);
       setLoadingMore(false);
+      setPartialError(null);
     } else {
       loadingMoreNow.current = true;
       setLoadingMore(true);
@@ -62,93 +84,130 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
     setError(null);
 
     try {
-      const [thcs, writing, listeningV2Meta] = await Promise.all([
+      const [thcs, writing, listening, listeningV2Result] = await Promise.all([
         listTeacherThcsDraftPage(userId, cursors.current.thcs),
         listTeacherWritingDraftPage(userId, cursors.current.writing),
         reset
+          ? listTeacherListeningDrafts(userId)
+          : Promise.resolve({ success: true as const, data: listeningBuffer.current.slice(listeningOffset.current) }),
+        reset
           ? listTeacherListeningV2Metadata(userId)
-          : Promise.resolve([]),
+            .then((data) => ({ success: true as const, data }))
+            .catch((err) => ({ success: false as const, error: err instanceof Error ? err.message : 'Listening V2 drafts unavailable', data: [] }))
+          : Promise.resolve({ success: true as const, data: [] }),
       ]);
       if (request !== generation.current) return;
-      if (!thcs.success || !writing.success) {
+
+      if (!reset && (!thcs.success || !writing.success)) {
         throw new Error(thcs.error || writing.error || 'Failed to load drafts');
       }
 
+      const failures: string[] = [];
+      if (!thcs.success) failures.push(thcs.error || 'THCS drafts unavailable');
+      if (!writing.success) failures.push(writing.error || 'Writing drafts unavailable');
+      if (!listening.success) failures.push(listening.error || 'Listening drafts unavailable');
+      if (!listeningV2Result.success) failures.push(listeningV2Result.error || 'Listening V2 drafts unavailable');
+
       if (reset) {
-        const unpublishedEntries = listeningV2Meta.filter(
-          (entry) => entry.state === 'draft' && !entry.latestVersionId,
-        );
-        const draftRecords = await Promise.all(
-          unpublishedEntries.map((entry) => getListeningV2Draft(entry.testId).catch(() => null)),
-        );
-        if (request !== generation.current) return;
-        remainingListeningDrafts.current = unpublishedEntries
-          .map((entry, idx) => {
-            const draftRecord = draftRecords[idx];
-            const populatedPartCount = draftRecord
-              ? countPopulatedListeningV2Parts(draftRecord.document)
-              : 0;
-            const draftClassificationLabel =
-              populatedPartCount === 1
-                ? '1 Part · Listening Part'
-                : populatedPartCount >= 2
-                  ? `${populatedPartCount} Parts · Full Test`
-                  : 'Empty Draft';
-            return {
-              id: entry.testId,
-              testType: 'IELTS',
-              skill: 'Listening',
-              engine: 'listening-v2',
-              status: 'editing',
-              questionCount: entry.totalQuestions ?? 0,
-              populatedPartCount,
-              draftClassificationLabel,
-              metadata: {
-                title: entry.title || 'Untitled Listening Test',
-                description: entry.description || '',
-                duration: entry.durationMinutes ?? 30,
+        listeningBuffer.current = listening.success ? (listening.data || []) : [];
+        listeningOffset.current = 0;
+        if (listeningV2Result.success) {
+          const unpublishedEntries = listeningV2Result.data.filter(
+            (entry) => entry.state === 'draft' && !entry.latestVersionId,
+          );
+          const draftRecords = await Promise.all(
+            unpublishedEntries.map((entry) => getListeningV2Draft(entry.testId).catch(() => null)),
+          );
+          if (request !== generation.current) return;
+          remainingListeningV2Drafts.current = unpublishedEntries
+            .map((entry, idx) => {
+              const draftRecord = draftRecords[idx];
+              const populatedPartCount = draftRecord
+                ? countPopulatedListeningV2Parts(draftRecord.document)
+                : 0;
+              const draftClassificationLabel =
+                populatedPartCount === 1
+                  ? '1 Part · Listening Part'
+                  : populatedPartCount >= 2
+                    ? `${populatedPartCount} Parts · Full Test`
+                    : 'Empty Draft';
+              return {
+                id: entry.testId,
+                testType: 'IELTS',
+                skill: 'Listening',
+                engine: 'listening-v2',
+                status: 'editing',
+                questionCount: entry.totalQuestions ?? 0,
                 populatedPartCount,
                 draftClassificationLabel,
-              },
-              updatedAt: new Date(entry.updatedAt),
-              draftKind: 'listening-v2' as const,
-            };
-          })
-          .sort(sortRecent);
+                metadata: {
+                  title: entry.title || 'Untitled Listening Test',
+                  description: entry.description || '',
+                  duration: entry.durationMinutes ?? 30,
+                  populatedPartCount,
+                  draftClassificationLabel,
+                },
+                updatedAt: new Date(entry.updatedAt),
+                draftKind: 'listening-v2' as const,
+              };
+            })
+            .sort(sortRecent);
+        } else {
+          remainingListeningV2Drafts.current = [];
+        }
       }
 
+      if (!thcs.success && !writing.success && !listening.success
+        && (!listeningV2Result.success || remainingListeningV2Drafts.current.length === 0)) {
+        throw new Error(failures[0] || 'Failed to load drafts');
+      }
+
+      const listeningSlice = reset
+        ? listeningBuffer.current
+        : listeningBuffer.current.slice(listeningOffset.current);
+
       const rows: LobbyDraft[] = [
-        ...(thcs.data || []).map((draft) => ({ ...draft, draftKind: 'thcs' as const })),
-        ...(writing.data || []).map((draft) => ({ ...draft, draftKind: 'writing' as const })),
-        ...remainingListeningDrafts.current.slice(0, PAGE_SIZE + 1),
+        ...(thcs.success ? (thcs.data || []).map((draft) => ({ ...draft, draftKind: 'thcs' as const })) : []),
+        ...(writing.success ? (writing.data || []).map((draft) => ({ ...draft, draftKind: 'writing' as const })) : []),
+        ...listeningSlice.map((draft) => ({ ...draft, draftKind: 'listening' as const })),
+        ...remainingListeningV2Drafts.current.slice(0, PAGE_SIZE + 1),
       ].sort(sortRecent);
+
       const consumed = rows.slice(0, PAGE_SIZE);
       const nextCursors = { ...cursors.current };
-      let consumedListeningDrafts = 0;
+      let consumedListening = 0;
+      let consumedListeningV2 = 0;
       for (const draft of consumed) {
-        if (draft.draftKind === 'listening-v2') {
-          consumedListeningDrafts++;
-          continue;
+        if (draft.draftKind === 'listening') {
+          consumedListening += 1;
+        } else if (draft.draftKind === 'listening-v2') {
+          consumedListeningV2 += 1;
+        } else {
+          nextCursors[draft.draftKind] = {
+            updatedAt: draft.cursorUpdatedAt || Timestamp.fromDate(draft.updatedAt),
+            id: draft.id,
+          };
         }
-        nextCursors[draft.draftKind] = {
-          updatedAt: draft.cursorUpdatedAt || Timestamp.fromDate(draft.updatedAt),
-          id: draft.id,
-        };
       }
       cursors.current = nextCursors;
-      remainingListeningDrafts.current = remainingListeningDrafts.current.slice(consumedListeningDrafts);
+      listeningOffset.current += consumedListening;
+      remainingListeningV2Drafts.current = remainingListeningV2Drafts.current.slice(consumedListeningV2);
       const visible = consumed.filter(isUnpublishedDraft);
       setDrafts((previous) => {
         const seen = new Set(previous.map((draft) => draft.draftKind + ':' + draft.id));
         return (reset ? visible : [...previous, ...visible.filter((draft) => !seen.has(draft.draftKind + ':' + draft.id))]).sort(sortRecent);
       });
       setHasMore(rows.length > PAGE_SIZE);
+      setPartialError(failures.length > 0 ? failures.join(' · ') : null);
     } catch (err) {
       if (request === generation.current) {
         cursors.current = {};
-        remainingListeningDrafts.current = [];
+        listeningBuffer.current = [];
+        listeningOffset.current = 0;
+        remainingListeningV2Drafts.current = [];
         setDrafts([]);
         setHasMore(false);
+        setPartialError(null);
         setError(err instanceof Error ? err.message : 'Failed to load drafts');
       }
     } finally {
@@ -169,12 +228,15 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
     else {
       generation.current++;
       cursors.current = {};
-      remainingListeningDrafts.current = [];
+      listeningBuffer.current = [];
+      listeningOffset.current = 0;
+      remainingListeningV2Drafts.current = [];
       loadingNow.current = false;
       loadingMoreNow.current = false;
       setDrafts([]);
       setHasMore(false);
       setError(null);
+      setPartialError(null);
       setLoading(false);
       setLoadingMore(false);
     }
@@ -184,17 +246,36 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
   const refreshDrafts = () => fetchPage(true);
   const loadMore = () => hasMore ? fetchPage(false) : Promise.resolve();
 
-  const deleteDraft = async (draftId: string): Promise<boolean> => {
+  const deleteDraft = async (target: DeleteDraftTarget): Promise<boolean> => {
     try {
-      const draft = drafts.find((row) => row.id === draftId);
+      const targetId = typeof target === 'string' ? target : target.id;
+      const targetKind = typeof target === 'string' ? undefined : target.draftKind;
+      const draft = drafts.find((row) => (
+        row.id === targetId && (!targetKind || row.draftKind === targetKind)
+      ));
       if (!draft || !isUnpublishedDraft(draft)) return false;
-      const result = draft.draftKind === 'writing'
-        ? await deleteWritingDraft(draftId)
-        : draft.draftKind === 'listening-v2'
-          ? await deleteListeningV2Draft(draftId)
-          : await deleteThcsDraft(draftId);
+      let result: { success: boolean; error?: string };
+      if (draft.draftKind === 'listening') {
+        const conflictToken = typeof target !== 'string' && typeof target.conflictToken === 'number'
+          ? target.conflictToken
+          : (typeof draft.conflictToken === 'number' ? draft.conflictToken : 1);
+        result = await discardTeacherListeningDraft(draft.id, conflictToken);
+      } else if (draft.draftKind === 'listening-v2') {
+        result = await deleteListeningV2Draft(draft.id);
+      } else if (draft.draftKind === 'writing') {
+        result = await deleteWritingDraft(draft.id);
+      } else {
+        result = await deleteThcsDraft(draft.id);
+      }
+
       if (!result.success) return false;
-      setDrafts((previous) => previous.filter((row) => !(row.id === draftId && row.draftKind === draft.draftKind)));
+      if (draft.draftKind === 'listening') {
+        listeningBuffer.current = listeningBuffer.current.filter((item) => item.id !== draft.id);
+        listeningOffset.current = Math.max(0, listeningOffset.current - 1);
+      } else if (draft.draftKind === 'listening-v2') {
+        remainingListeningV2Drafts.current = remainingListeningV2Drafts.current.filter((item) => item.id !== draft.id);
+      }
+      setDrafts((previous) => previous.filter((row) => !(row.id === draft.id && row.draftKind === draft.draftKind)));
       return true;
     } catch (err) {
       console.error('Failed to delete draft:', err);
@@ -202,5 +283,15 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
     }
   };
 
-  return { drafts, loading, loadingMore, hasMore, error, deleteDraft, refreshDrafts, loadMore };
+  return {
+    drafts,
+    loading,
+    loadingMore,
+    hasMore,
+    error,
+    partialError,
+    deleteDraft,
+    refreshDrafts,
+    loadMore,
+  };
 }

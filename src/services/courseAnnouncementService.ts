@@ -4,7 +4,7 @@
  * Phase 7: Course Announcements & Notifications
  */
 
-import { ref, push, set, get, query, orderByChild, equalTo } from 'firebase/database';
+import { ref, push, set, get, query, orderByChild, equalTo, serverTimestamp } from 'firebase/database';
 import { database } from './firebase';
 import { notifyCommittedEvent } from './notificationProducerClient';
 import type { NotificationDeliveryResult } from './notificationProducerClient';
@@ -49,13 +49,13 @@ export async function createCourseAnnouncement(
         const announcementRef = push(ref(database, ANNOUNCEMENTS_REF));
         const announcementId = announcementRef.key!;
         const { targetClassIds, ...fields } = announcement;
-        const announcementData: CourseAnnouncement = {
+        const announcementData = {
             ...fields,
             ...(targetClassIds.length ? {
                 targetClassIds: Object.fromEntries(targetClassIds.map(id => [id, true])),
             } : {}),
             id: announcementId,
-            createdAt: Date.now(),
+            createdAt: serverTimestamp(),
             notificationPreview: stripHtml(announcement.content).slice(0, 200),
         };
         await set(announcementRef, announcementData);

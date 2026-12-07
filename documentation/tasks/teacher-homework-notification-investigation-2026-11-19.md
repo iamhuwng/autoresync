@@ -2,6 +2,8 @@
 
 Date: 2026-11-19
 
+> **Update Note (2026-12-05):** Phase 4 ("Consolidate route drift") is completed/superseded by [`notification-content-overhaul-design-2026-12-05.md`](notification-content-overhaul-design-2026-12-05.md) (`CL-20261205-NOTIFICATION-CONTENT-OVERHAUL`). All 20 active ordinary notifications now render personalized server-owned copy via `src/services/notificationTemplates.ts` inside `NotificationBridgeObject` (`POST /events`), unused `cloudflare/src/upload-worker/notifications/homework-submission-worker.ts` and duplicate generic strings in `notification-command-active.mjs` have been removed, and browser RTDB inbox content writes are locked down. Historical 2026-11-19 investigation text below is preserved unchanged.
+
 ## Decision in one paragraph
 
 The teacher notification is ambiguous because the browser still uses the legacy `/events` homework path. That path intentionally emits one fixed message, `A student submitted homework for review.` The newer command-worker source already has a personalized template, but the homework committed-event port does not call that route. Fix the existing `/events` content contract in place, using canonical verified result fields for the student display name and homework title. Keep the current notification panel, link, recipient model, idempotency, and bounded loading behavior. Do not migrate endpoints as part of this copy fix.

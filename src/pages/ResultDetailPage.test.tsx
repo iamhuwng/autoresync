@@ -302,4 +302,17 @@ describe('ResultDetailPage', () => {
             expect(screen.queryByTestId('academic-record-redirect')).not.toBeInTheDocument();
         });
     });
+
+    describe('Encoded Listening Solo Result IDs', () => {
+        it('preserves literal %2E in resultId across /result/:resultId redirect into academic-record query param', () => {
+            mockProfile = { role: 'student' };
+            const persistedId = 'listening_solo_student-1_cambridge18%2Ejson_1765000000000';
+            renderPage(encodeURIComponent(persistedId));
+
+            expect(screen.getByTestId('academic-record-redirect')).toBeInTheDocument();
+            const search = screen.getByTestId('redirect-search').textContent || '';
+            const params = new URLSearchParams(search);
+            expect(params.get('result')).toBe(persistedId);
+        });
+    });
 });

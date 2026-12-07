@@ -8,7 +8,6 @@ vi.mock('../../services/homeworkManager', () => ({ createHomework: f.create }));
 vi.mock('../../services/notificationProducerClient', () => ({ notifyCommittedEvent: f.notice }));
 vi.mock('../../services/classManager', () => ({ getClasses: async () => [{ id: 'class', name: 'Class', studentCount: 1 }], getClass: async () => ({ students: {} }) }));
 vi.mock('../modern/ToastNotification', () => ({ toast: { success: f.success, error: vi.fn() } }));
-vi.mock('../common/DateTimeCalendar', () => ({ DateTimeCalendar: ({ label, onChange }: any) => <button onClick={() => onChange(new Date(Date.now() + 86400000))}>{label}</button> }));
 
 it('closes after the committed assignment even when its notice never resolves', async () => {
   f.create.mockResolvedValue('homework');
@@ -17,7 +16,7 @@ it('closes after the committed assignment even when its notice never resolves', 
   render(<THCSHomeworkAssignDialog isOpen onClose={close} testId="test" testTitle="THCS Test" />);
   await screen.findByRole('option', { name: 'Class (1 students)' });
   fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'class' } });
-  fireEvent.click(screen.getByRole('button', { name: /Due Date/ }));
+  fireEvent.click(screen.getByRole('button', { name: '+1 week' }));
   fireEvent.click(screen.getByRole('button', { name: 'Assign Homework', exact: true }));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   expect(f.notice).toHaveBeenCalledWith({ eventKind: 'thcs-homework-assigned', homeworkId: 'homework' });
@@ -45,8 +44,8 @@ it('collects THCS settings for the next material without creating homework', asy
     />,
   );
 
-  expect(screen.getByText('Target Students (shared)')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Due Date' }));
+  expect(screen.getByText(/Target Students \(shared\)/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '+1 week' }));
   fireEvent.click(screen.getByRole('button', { name: 'Next material →' }));
 
   await waitFor(() => expect(configureNext).toHaveBeenCalledWith(expect.objectContaining({
@@ -57,4 +56,48 @@ it('collects THCS settings for the next material without creating homework', asy
   expect(submitHomework).not.toHaveBeenCalled();
   expect(f.create).not.toHaveBeenCalledWith(expect.objectContaining({ materialId: 'thcs-batch' }));
   expect(close).not.toHaveBeenCalled();
+});
+
+it('does not implicitly submit embedded THCS form on Enter in audience search and keeps Optional settings open after correcting an error', async () => {
+  const submitHomework = vi.fn(async () => undefined);
+  const onValidityChange = vi.fn();
+
+  render(
+    <THCSHomeworkAssignDialog
+      isOpen
+      embedded
+      onClose={vi.fn()}
+      testId="thcs-enter"
+      testTitle="THCS Enter Guard"
+      preselectedTarget={{ type: 'class', classId: 'class', className: 'Class' }}
+      skipTargetSelection
+      audienceSlot={<input type="search" aria-label="Audience search" />}
+      onSubmitHomework={submitHomework}
+      onValidityChange={onValidityChange}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '+1 week' }));
+
+  const searchInput = screen.getByLabelText('Audience search');
+  const enterEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  searchInput.dispatchEvent(enterEvent);
+  expect(enterEvent.defaultPrevented).toBe(true);
+  expect(submitHomework).not.toHaveBeenCalled();
+
+  const details = screen.getByText('Optional settings').closest('details')!;
+  const maxAttemptsInput = screen.getByLabelText('Max Attempts (1–5)');
+
+  // Blank Max Attempts must block validity and open Optional settings
+  fireEvent.change(maxAttemptsInput, { target: { value: '' } });
+  expect(screen.getByText(/Max attempts is required/i)).toBeInTheDocument();
+  expect(details).toHaveAttribute('open');
+  expect(onValidityChange).toHaveBeenLastCalledWith(false, expect.stringMatching(/Max attempts/i));
+
+  // Correcting invalid Max Attempts (6 -> 2) must keep Optional settings open
+  fireEvent.change(maxAttemptsInput, { target: { value: '6' } });
+  expect(details).toHaveAttribute('open');
+  fireEvent.change(maxAttemptsInput, { target: { value: '2' } });
+  expect(details).toHaveAttribute('open');
+  expect(onValidityChange).toHaveBeenLastCalledWith(true, null);
 });

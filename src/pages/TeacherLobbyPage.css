@@ -324,3 +324,101 @@
     min-width: 145px;
   }
 }
+
+/* Drafts tab polish */
+.teacher-drafts-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0 0 0.875rem;
+  padding: 0 0.125rem;
+  font-size: 0.8125rem;
+  color: #475569;
+}
+
+.teacher-drafts-summary-bar__count {
+  font-weight: 600;
+}
+
+.teacher-drafts-summary-bar__clear {
+  border: none;
+  background: transparent;
+  color: #4f46e5;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
+}
+
+.teacher-drafts-summary-bar__clear:hover {
+  background: #eef2ff;
+}
+
+.teacher-drafts-partial-warning {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-bottom: 1rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.teacher-drafts-partial-warning > span {
+  flex: 1 1 auto;
+}
+
+.teacher-drafts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 1.25rem;
+}
+
+.teacher-drafts-state-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 2.75rem 1.5rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.teacher-drafts-state-card__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  color: #475569;
+  margin-bottom: 0.875rem;
+}
+
+.teacher-drafts-state-card__icon--error {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.teacher-drafts-state-card__title {
+  margin: 0 0 0.375rem;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.teacher-drafts-state-card__message {
+  margin: 0 0 1.25rem;
+  max-width: 440px;
+  color: #64748b;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}

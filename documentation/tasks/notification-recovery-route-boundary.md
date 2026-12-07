@@ -1,5 +1,7 @@
 # Notification route boundary audit
 
+> **Update Note (2026-12-05):** Notification delivery ownership for all 20 active ordinary variants is consolidated on `NotificationBridgeObject` (`POST /events`) with browser inbox content writes removed from `database.rules.json`; see [`notification-content-overhaul-design-2026-12-05.md`](notification-content-overhaul-design-2026-12-05.md). Historical 2026-09-26 audit below is preserved unchanged.
+
 Source inspected on 2026-09-26. No additional families were activated. The agreed common trusted notification writer is separate from product mutation ownership. The recorded narrow product-action exception is class membership, whose rejection deletes prior proof. Existing inbox rule denial does not authorize moving other product actions. The [rotation handoff](notification-recovery-rotation-handoff-2026-09-26.md) is the current execution checkpoint; this audit remains the action-owner decision input.
 
 ## Ordinary actions

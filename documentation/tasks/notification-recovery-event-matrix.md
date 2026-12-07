@@ -1,5 +1,7 @@
 # Persistent notification event matrix
 
+> **Update Note (2026-12-05):** Active event routing and copy contracts are superseded by the re-verified inventory in [`notification-content-overhaul-design-2026-12-05.md`](notification-content-overhaul-design-2026-12-05.md) (`CL-20261205-NOTIFICATION-CONTENT-OVERHAUL`). Historical matrix below is preserved unchanged.
+
 Source review: 2026-09-24, isolated `codex/notification-recovery` worktree; committed-event routing updated 2026-09-25 on `codex/notification-combined-release`. These 35 rows cover the ordinary variants in the recovery plan. All delivered items use the existing RTDB `notifications/{recipientId}/{notificationId}` inbox and read flag. This is source status, not deployment proof. Book update notifications use the same inbox but are outside these 35 variants.
 
 **Routing decision update (2026-09-26):** the [plan](notification-system-recovery-plan.md#routing-decision-from-the-actual-discussion) requires shared trusted notification delivery while preserving ordinary product-action owners. Only Book's existing authority and the reviewed class-membership exception are established Worker action boundaries. Announcement, feedback, result-review, and manual THCS-grade mutations below describe current source, not approved migrations; hold their activation until their necessity review is resolved.

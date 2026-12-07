@@ -16,7 +16,8 @@ const localDatabaseUrl = 'http://localhost:9000?ns=demo-luyentap-local';
 const localWorkerOrigin = 'http://localhost:8787';
 const localHomeworkWorkerOrigin = 'http://localhost:8788';
 const localAiWorkerOrigin = 'http://localhost:8789';
-const localEndpointValues = new Set([localWorkerOrigin, localHomeworkWorkerOrigin, localAiWorkerOrigin, 'http://localhost:5001']);
+const localNotificationWorkerOrigin = 'http://localhost:8790';
+const localEndpointValues = new Set([localWorkerOrigin, localHomeworkWorkerOrigin, localAiWorkerOrigin, localNotificationWorkerOrigin, 'http://localhost:5001']);
 const localWorkerKeys = [
   'VITE_BACKUP_WORKER_URL', 'VITE_BOOK_ACTIVITY_AUTHORING_WORKER_URL',
   'VITE_BOOK_ASSEMBLY_WORKER_URL', 'VITE_BOOK_DELIVERY_WORKER_URL',

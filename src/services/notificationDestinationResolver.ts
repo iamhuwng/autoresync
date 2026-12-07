@@ -9,6 +9,7 @@ import type {
 } from '../types/notification.types';
 import { reportingService } from './reportingService';
 import { parseNotificationMetadata } from './notificationMetadata';
+import { RESULT_ID_PATTERN, SAFE_ID_PATTERN as SAFE_ID } from './notificationTemplates';
 
 export type NotificationResolverRole = 'student' | 'teacher' | 'admin';
 
@@ -55,8 +56,6 @@ export interface NotificationResolverContext {
         request: NotificationDestinationStateRequest
     ) => Promise<NotificationDestinationState>;
 }
-
-const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/u;
 
 const INTERNAL_NOTIFICATION_ROUTES: readonly RouteName[] = [
     'STUDENT_DASHBOARD',
@@ -151,8 +150,14 @@ const roleCanOpen = (destination: RouteName, role: NotificationResolverRole): bo
     return true;
 };
 
-const safeParams = (params: RouteParams): boolean =>
-    Object.values(params).every((value) => value === undefined || (typeof value === 'string' && SAFE_ID.test(value)));
+const safeParams = (destination: RouteName, params: RouteParams): boolean =>
+    Object.entries(params).every(([key, value]) => value === undefined || (
+        typeof value === 'string' && (
+            destination === 'RESULT_DETAIL' && key === 'resultId'
+                ? RESULT_ID_PATTERN.test(value)
+                : SAFE_ID.test(value)
+        )
+    ));
 
 const parseLegacyDestination = (
     link: string,
@@ -184,7 +189,7 @@ const parseLegacyDestination = (
 
     for (const destination of INTERNAL_NOTIFICATION_ROUTES) {
         const params = extractParams(destination, url.pathname);
-        if (params && safeParams(params)) {
+        if (params && safeParams(destination, params)) {
             return { destination, params };
         }
     }

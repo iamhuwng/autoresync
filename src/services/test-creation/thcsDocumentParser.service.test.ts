@@ -1,421 +1,425 @@
 /**
- * Unit tests for preCleanText marker preservation (AC-2).
- *
- * Verifies that **bold**, __underline__, and {{}} markers
- * pass through preCleanText() unchanged, while other cleaning
- * rules (cite markers, markdown headers, whitespace) still work.
+ * Unit tests for the real THCS Block Parser, Type Classifier, and Structural Audit.
+ * Imports directly from production modules — no copied regexes.
  */
 import { describe, it, expect } from 'vitest';
-import { repairParsedSectionStructure } from './thcsDocumentParser.service';
+import {
+    preCleanText,
+    isStep0Output,
+    parseThcsStructure,
+    extractExplicitTypeTag,
+    splitInlineOptions,
+} from './thcs-block-parser';
+import { classifyQuestionTypes, reclassifyByContent } from './thcs-type-classifier';
+import { auditParsedTest, isRepairAcceptable } from './thcs-structural-audit';
+import { convertParsedToThcsDraft } from './thcs-draft-converter';
 
-// preCleanText is not exported, so we replicate its logic for testing.
-// This ensures the test stays in sync with the actual implementation.
-// If the function is later exported, replace this with a direct import.
-function preCleanText(rawText: string): string {
-    return rawText
-        .replace(/\[cite_start\]/gi, '')
-        .replace(/\[cite:\s*[\d,\s]*\]/gi, '')
-        // NOTE: **bold** and *italic* markers are intentionally preserved (AC-2)
-        // They carry semantic meaning for the pipeline (passage formatting, phonemes)
-        .replace(/^#+\s*/gm, '')              // strip markdown headers
-        .replace(/\r\n/g, '\n')
-        .replace(/\n{3,}/g, '\n\n');
-}
-
-describe('preCleanText — Marker Preservation (AC-2)', () => {
-    // ── Markers that MUST be preserved ──
-
-    it('preserves **bold** markers', () => {
-        const input = 'The word **important** is key.';
-        expect(preCleanText(input)).toBe('The word **important** is key.');
+describe('preCleanText — Marker Preservation & Markdown Normalization', () => {
+    it('preserves **bold**, __underline__, *italic*, and {{}} markers inside prose', () => {
+        expect(preCleanText('The word **important** is key.')).toBe('The word **important** is key.');
+        expect(preCleanText('The __underlined__ word in the passage.')).toBe('The __underlined__ word in the passage.');
+        expect(preCleanText('The *emphasized* word.')).toBe('The *emphasized* word.');
+        expect(preCleanText('A. {{pro.nun.ci.a.tion}}  B. {{com.mu.ni.ca.tion}}'))
+            .toBe('A. {{pro.nun.ci.a.tion}}  B. {{com.mu.ni.ca.tion}}');
+        expect(preCleanText('The word {{essential}} in the passage is closest in meaning to:'))
+            .toBe('The word {{essential}} in the passage is closest in meaning to:');
     });
 
-    it('preserves multiple **bold** markers in same text', () => {
-        const input = '**A.** option and **B.** option';
-        expect(preCleanText(input)).toBe('**A.** option and **B.** option');
+    it('strips [cite_start], [cite: N], code fences, leading #, and normalizes line endings', () => {
+        expect(preCleanText('Question 1. [cite_start] What is the answer?')).toBe('Question 1.  What is the answer?');
+        expect(preCleanText('Some text [cite: 1, 2, 3] here.')).toBe('Some text  here.');
+        expect(preCleanText('## Section A\n### Part 1\nContent here.')).toBe('Section A\nPart 1\nContent here.');
+        expect(preCleanText('Line 1\r\nLine 2\r\nLine 3')).toBe('Line 1\nLine 2\nLine 3');
+        expect(preCleanText('Para 1\n\n\n\nPara 2')).toBe('Para 1\n\nPara 2');
+        expect(preCleanText('```text\nTITLE: Sample\n```')).toBe('TITLE: Sample');
     });
 
-    it('preserves __underline__ markers', () => {
-        const input = 'The __underlined__ word in the passage.';
-        expect(preCleanText(input)).toBe('The __underlined__ word in the passage.');
-    });
+    it('normalizes markdown-bolded structural tokens at column 0 without touching passage bolding', () => {
+        const input = [
+            '**TITLE:** Unit 4 Test',
+            '**GRADE:** 10',
+            '**PART 1 [TYPE: reading-comprehension]**',
+            '**PASSAGE:**',
+            'A **bold** word in prose.',
+            '**Question 1.** What does it mean?',
+            '**A.** First option',
+        ].join('\n');
 
-    it('preserves {{}} markers (phoneme/error/target_word)', () => {
-        const input = 'A. {{pro.nun.ci.a.tion}}  B. {{com.mu.ni.ca.tion}}';
-        expect(preCleanText(input)).toBe('A. {{pro.nun.ci.a.tion}}  B. {{com.mu.ni.ca.tion}}');
-    });
-
-    it('preserves {{target_word}} in question text', () => {
-        const input = 'The word {{essential}} in the passage is closest in meaning to:';
-        expect(preCleanText(input)).toBe('The word {{essential}} in the passage is closest in meaning to:');
-    });
-
-    it('preserves all 3 marker types together', () => {
-        const input = '**Section A** has __underlined__ text and {{phoneme}} markers.';
-        expect(preCleanText(input)).toBe('**Section A** has __underlined__ text and {{phoneme}} markers.');
-    });
-
-    // ── Cleaning rules that MUST still work ──
-
-    it('strips [cite_start] markers', () => {
-        const input = 'Question 1. [cite_start] What is the answer?';
-        expect(preCleanText(input)).toBe('Question 1.  What is the answer?');
-    });
-
-    it('strips [cite: N] markers', () => {
-        const input = 'Some text [cite: 1, 2, 3] here.';
-        expect(preCleanText(input)).toBe('Some text  here.');
-    });
-
-    it('strips markdown headers (# ## ###)', () => {
-        const input = '## Section A\n### Part 1\nContent here.';
-        expect(preCleanText(input)).toBe('Section A\nPart 1\nContent here.');
-    });
-
-    it('normalizes Windows line endings', () => {
-        const input = 'Line 1\r\nLine 2\r\nLine 3';
-        expect(preCleanText(input)).toBe('Line 1\nLine 2\nLine 3');
-    });
-
-    it('collapses triple+ newlines to double', () => {
-        const input = 'Para 1\n\n\n\nPara 2';
-        expect(preCleanText(input)).toBe('Para 1\n\nPara 2');
-    });
-
-    // ── Edge cases ──
-
-    it('handles text with no markers (no-op for markers)', () => {
-        const input = 'Plain text without any markers.';
-        expect(preCleanText(input)).toBe('Plain text without any markers.');
-    });
-
-    it('preserves *italic* markers (single asterisk)', () => {
-        const input = 'The *emphasized* word.';
-        expect(preCleanText(input)).toBe('The *emphasized* word.');
+        const cleaned = preCleanText(input);
+        expect(cleaned).toContain('TITLE: Unit 4 Test');
+        expect(cleaned).toContain('GRADE: 10');
+        expect(cleaned).toContain('PART 1 [TYPE: reading-comprehension]');
+        expect(cleaned).toContain('PASSAGE:');
+        expect(cleaned).toContain('A **bold** word in prose.');
+        expect(cleaned).toContain('Question 1. What does it mean?');
+        expect(cleaned).toContain('A. First option');
     });
 });
 
-// ═══════════════════════════════════════════════════════════════
-// Task 8.1: isStep0Output gate check tests
-// ═══════════════════════════════════════════════════════════════
-
-// Replicated from thcsDocumentParser.service.ts (not exported)
-function isStep0Output(text: string): boolean {
-    const hasGroupA =
-        /^TITLE:/m.test(text) ||
-        /^GRADE:/m.test(text) ||
-        /^EXAM\s+TYPE:/m.test(text);
-
-    const hasGroupB =
-        /^(?:I{1,3}|IV|V|VI{0,3}|IX|X{0,3})\.\s+/im.test(text) ||
-        /^(?:Part|Section|Exercise)\s+/im.test(text) ||
-        /\[TYPE:\s*[a-z][a-z0-9-]*\s*\]/i.test(text);
-
-    return hasGroupA && hasGroupB;
-}
-
 describe('isStep0Output — Gate Check (FR-1)', () => {
-    it('accepts well-structured Step 0 output with TITLE + TYPE tag', () => {
-        const input = `TITLE: English Test Grade 8
-GRADE: 8
-EXAM TYPE: Mid-term
-
-I. PRONUNCIATION [TYPE: pronunciation]
-Mark the letter A, B, C, or D.
-
-Question 1. A. {{head}} B. {{bread}} C. {{great}} D. {{dead}}`;
-        expect(isStep0Output(input)).toBe(true);
+    it('accepts canonical and markdown-bolded Step 0 output', () => {
+        expect(isStep0Output('TITLE: Test\nGRADE: 8\nI. PRONUNCIATION [TYPE: pronunciation]\nQuestion 1. Hi')).toBe(true);
+        expect(isStep0Output('TITLE: Test\nPart A – Grammar [TYPE: mcq-grammar]\nQuestion 1. She ______ school.')).toBe(true);
+        expect(isStep0Output('EXAM TYPE: Final\nSection I – Reading\nRead the passage.')).toBe(true);
+        expect(isStep0Output('**TITLE:** Bold Test\n**PART 1 [TYPE: mcq-grammar]**\n**Question 1.** Hi')).toBe(true);
     });
 
-    it('accepts Step 0 output with Part headers', () => {
-        const input = `TITLE: Test
-Part A – Grammar [TYPE: mcq-grammar]
-Question 1. She ______ school.`;
-        expect(isStep0Output(input)).toBe(true);
-    });
-
-    it('accepts Step 0 with EXAM TYPE + Section header', () => {
-        const input = `EXAM TYPE: Final
-Section I – Reading
-Read the passage.`;
-        expect(isStep0Output(input)).toBe(true);
-    });
-
-    it('rejects random text without Step 0 markers', () => {
-        const input = `Hello world, this is just random text.
-Nothing about tests here.
-No TITLE, no GRADE, no sections.`;
-        expect(isStep0Output(input)).toBe(false);
-    });
-
-    it('rejects text with only Group A (metadata but no structure)', () => {
-        const input = `TITLE: Some Test
-GRADE: 7
-But no section headers or type tags at all.`;
-        expect(isStep0Output(input)).toBe(false);
-    });
-
-    it('rejects text with only Group B (structure but no metadata)', () => {
-        const input = `I. PRONUNCIATION [TYPE: pronunciation]
-Question 1. A. head B. bread`;
-        expect(isStep0Output(input)).toBe(false);
-    });
-
-    it('rejects empty string', () => {
+    it('rejects non-Step-0 text and does not let empty Roman numerals pass', () => {
+        expect(isStep0Output('Hello world, this is just random text.')).toBe(false);
+        expect(isStep0Output('TITLE: Some Test\nGRADE: 7\n. Leading dot should not pass as Roman numeral')).toBe(false);
+        expect(isStep0Output('I. PRONUNCIATION [TYPE: pronunciation]\nQuestion 1. A. head B. bread')).toBe(false);
         expect(isStep0Output('')).toBe(false);
     });
 });
 
-// ── PASSAGE: extraction tests (PRD-0032 §FR1) ──────────────────────
-// parseQuestions is internal, so we replicate its passage extraction logic here.
+describe('thcs-block-parser — Strict Grammar & Edge Cases', () => {
+    it('extracts GRADE: 10, DURATION: 50 minutes, EXAM TYPE, and TITLE accurately', () => {
+        const text = [
+            'TITLE: UNIT 4 TEST',
+            'GRADE: 10',
+            'DURATION: 50 minutes',
+            'EXAM TYPE: unit 4',
+            'PART 1 [TYPE: mcq-grammar]',
+            'Question 1. Test',
+            'A. a',
+            'B. b',
+            'C. c',
+            'D. d',
+        ].join('\n');
 
-interface TestSection {
-    startLine: number;
-    endLine: number;
-    questions: { questionNumber: number; text: string; options: string[] }[];
-    instructionText?: string;
-    passageText?: string;
-}
-
-const PASSAGE_MARKER = /^PASSAGE:\s*(.*)$/i;
-const QUESTION_RE = /^(?:(?:C[aâ]u\s*|Question\s*|Q\.?\s*)(?:s?\s*)?(\d+)[.):\s]*(.*)|([0-9]+)[.):\s]+(.{3,}))/i;
-const OPTION_RE = /^([A-H])[.):\s]+(.+)/i;
-
-function extractPassageFromLines(lines: string[]): TestSection {
-    const section: TestSection = { startLine: -1, endLine: lines.length - 1, questions: [] };
-    let passageLines: string[] = [];
-    let inPassage = false;
-    let passageStarted = false;
-    let instructionLines: string[] = [];
-    let foundFirstQuestion = false;
-
-    for (let i = 0; i < lines.length; i++) {
-        const line = (lines[i] || '').trim();
-        if (!line) {
-            if (inPassage) passageLines.push('');
-            continue;
-        }
-        if (!foundFirstQuestion) {
-            const pm = line.match(PASSAGE_MARKER);
-            if (pm) {
-                inPassage = true;
-                passageStarted = true;
-                const inline = (pm[1] || '').trim();
-                if (inline) passageLines.push(inline);
-                continue;
-            }
-        }
-        if (inPassage) {
-            if (QUESTION_RE.test(line) || OPTION_RE.test(line)) {
-                inPassage = false;
-            } else {
-                passageLines.push(line);
-                continue;
-            }
-        }
-        if (QUESTION_RE.test(line) && !foundFirstQuestion) {
-            foundFirstQuestion = true;
-            section.instructionText = instructionLines.join(' ').trim();
-        }
-        if (!foundFirstQuestion) { instructionLines.push(line); continue; }
-    }
-    if (!section.instructionText && instructionLines.length > 0)
-        section.instructionText = instructionLines.join(' ').trim();
-    if (passageStarted && passageLines.length > 0) {
-        while (passageLines.length > 0 && passageLines[0] === '') passageLines.shift();
-        while (passageLines.length > 0 && passageLines[passageLines.length - 1] === '') passageLines.pop();
-        section.passageText = passageLines.join('\n');
-    }
-    return section;
-}
-
-describe('PASSAGE: Block Extraction (PRD-0032)', () => {
-    it('extracts passage text from standalone PASSAGE: marker', () => {
-        const lines = [
-            'Read the passage and answer questions.',
-            'PASSAGE:',
-            'Son Doong Cave is located in Quang Binh Province.',
-            'It is the largest known cave in the world.',
-            'Question 1. What is Son Doong Cave?',
-            'A. A mountain',
-            'B. A cave',
-        ];
-        const result = extractPassageFromLines(lines);
-        expect(result.passageText).toBe(
-            'Son Doong Cave is located in Quang Binh Province.\n' +
-            'It is the largest known cave in the world.'
-        );
-        expect(result.instructionText).toBe('Read the passage and answer questions.');
+        const parsed = parseThcsStructure(text);
+        expect(parsed.metadata).toEqual({
+            title: 'UNIT 4 TEST',
+            gradeLevel: 10,
+            duration: 50,
+            examType: 'unit 4',
+        });
     });
 
-    it('extracts inline text after PASSAGE: marker', () => {
-        const lines = [
-            'PASSAGE: Solar energy can be used in many ways.',
-            'It is a renewable source of power.',
-            'Question 1. What is solar energy?',
-            'A. Fossil fuel',
-            'B. Renewable energy',
-        ];
-        const result = extractPassageFromLines(lines);
-        expect(result.passageText).toBe(
-            'Solar energy can be used in many ways.\n' +
-            'It is a renewable source of power.'
-        );
-    });
-
-    it('preserves blank lines in multi-paragraph passages', () => {
-        const lines = [
-            'PASSAGE:',
-            'First paragraph line one.',
-            'First paragraph line two.',
+    it('keeps passage prose starting with "A ", "I ", numbers, "Partly", and "Key" intact', () => {
+        const text = [
+            'TITLE: Tricky Prose Test',
+            'GRADE: 10',
+            'PART 1 [TYPE: reading-comprehension]',
+            'Read the passage and answer the questions.',
             '',
-            'Second paragraph line one.',
+            'PASSAGE:',
+            'A Training Course for Volunteers',
             '',
-            'Third paragraph.',
-            'Question 1. What is discussed?',
-            'A. Nothing',
-        ];
-        const result = extractPassageFromLines(lines);
-        expect(result.passageText).toBe(
-            'First paragraph line one.\n' +
-            'First paragraph line two.\n' +
-            '\n' +
-            'Second paragraph line one.\n' +
-            '\n' +
-            'Third paragraph.'
-        );
+            'A post appears after dinner.',
+            'I hope you are well and enjoying a calm week.',
+            'Did you know 100 students joined?',
+            'Partly because of the rain, classes moved inside.',
+            'Key benefits include teamwork and keyboard skills.',
+            'Civil rights and mill workers were discussed.',
+            '',
+            'Question 1. What is the passage about?',
+            'A. Volunteering',
+            'B. Sports',
+            'C. Cooking',
+            'D. Music',
+            '',
+            'ANSWER KEY',
+            '1. A',
+        ].join('\n');
+
+        const parsed = parseThcsStructure(text);
+        classifyQuestionTypes(parsed.sections);
+        reclassifyByContent(parsed.sections);
+
+        expect(parsed.sections).toHaveLength(1);
+        const sec = parsed.sections[0]!;
+        expect(sec.detectedType).toBe('reading-comprehension');
+        expect(sec.typeConfidence).toBe(99);
+        expect(sec.instructionText).toBe('Read the passage and answer the questions.');
+        expect(sec.passageText).toContain('A Training Course for Volunteers');
+        expect(sec.passageText).toContain('A post appears after dinner.');
+        expect(sec.passageText).toContain('I hope you are well');
+        expect(sec.passageText).toContain('100 students joined?');
+        expect(sec.passageText).toContain('Partly because of the rain');
+        expect(sec.passageText).toContain('Key benefits include teamwork');
+        expect(sec.questions).toHaveLength(1);
+        expect(sec.questions[0]!.options).toEqual(['Volunteering', 'Sports', 'Cooking', 'Music']);
+        expect(sec.questions[0]!.correctAnswer).toBe('A');
     });
 
-    it('returns undefined passageText when no PASSAGE: marker is present', () => {
-        const lines = [
+    it('keeps dialogue speaker lines A:/B: in question text instead of turning them into options', () => {
+        const text = [
+            'TITLE: Dialogue Test',
+            'GRADE: 9',
+            'PART 1 [TYPE: dialogue-response]',
+            'Choose the best response.',
+            'Question 1.',
+            'A: Would you like some tea?',
+            'B: ______',
+            'A. Yes, please.',
+            'B. No, I am.',
+            'C. Thank you much.',
+            'D. Here you go.',
+            'ANSWER KEY',
+            '1. A',
+        ].join('\n');
+
+        const parsed = parseThcsStructure(text);
+        expect(parsed.sections[0]!.questions[0]!.options).toEqual([
+            'Yes, please.',
+            'No, I am.',
+            'Thank you much.',
+            'Here you go.',
+        ]);
+        expect(parsed.sections[0]!.questions[0]!.text).toContain('A: Would you like some tea?');
+        expect(parsed.sections[0]!.questions[0]!.text).toContain('B: ______');
+    });
+
+    it('parses inline options on a single question line (pronunciation example)', () => {
+        const split = splitInlineOptions('A. {{a}}ccept  B. {{e}}ducate  C. {{a}}chieve  D. {{a}}pply');
+        expect(split).toEqual({
+            stem: '',
+            options: ['{{a}}ccept', '{{e}}ducate', '{{a}}chieve', '{{a}}pply'],
+            labels: ['A', 'B', 'C', 'D'],
+        });
+
+        const text = [
+            'TITLE: Pronunciation',
+            'GRADE: 9',
+            'I. PHONETICS [TYPE: pronunciation]',
+            'Question 1. A. {{a}}ccept  B. {{e}}ducate  C. {{a}}chieve  D. {{a}}pply',
+            'ANSWER KEY',
+            '1. B',
+        ].join('\n');
+
+        const parsed = parseThcsStructure(text);
+        expect(parsed.sections[0]!.questions[0]!.options).toEqual([
+            '{{a}}ccept',
+            '{{e}}ducate',
+            '{{a}}chieve',
+            '{{a}}pply',
+        ]);
+    });
+
+    it('preserves [Figure: ...] lines, wrapped option continuations, and multiple PASSAGE blocks', () => {
+        const text = [
+            'TITLE: Signs Test',
+            'GRADE: 9',
+            'PART 1 [TYPE: mcq-sign-notice]',
+            'Look at each sign.',
+            'PASSAGE:',
+            'NO SMOKING',
+            '[Figure: A crossed-out cigarette icon]',
+            'Question 1. What does this sign mean?',
+            'A. You must not smoke',
+            'anywhere inside this building.',
+            'B. Smoking is free.',
+            'C. Buy cigarettes here.',
+            'D. Smoking area ahead.',
+            'PASSAGE:',
+            'KEEP OFF THE GRASS',
+            'Question 2. What does the second sign mean?',
+            'A. Do not walk on the grass.',
+            'B. Water the grass.',
+            'C. Cut the grass.',
+            'D. Sit on the grass.',
+            'ANSWER KEY',
+            '1. A',
+            '2. A',
+        ].join('\n');
+
+        const parsed = parseThcsStructure(text);
+        const sec = parsed.sections[0]!;
+        expect(sec.passageText).toContain('NO SMOKING');
+        expect(sec.passageText).toContain('KEEP OFF THE GRASS');
+        expect(sec.questions[0]!.text).toContain('[Figure: A crossed-out cigarette icon]');
+        expect(sec.questions[0]!.options![0]).toBe('You must not smoke anywhere inside this building.');
+        expect(sec.questions).toHaveLength(2);
+    });
+
+    it('does not merge sub-parts (a)/(b) when their explicit [TYPE] tags differ', () => {
+        const text = [
+            'TITLE: Subparts Test',
+            'GRADE: 9',
+            'Choose the best answer (a) [TYPE: mcq-grammar]',
+            'Question 1. She ______ home.',
+            'A. go',
+            'B. goes',
+            'C. going',
+            'D. gone',
+            'Choose the best answer (b) [TYPE: verb-form]',
+            'Question 2. He ______ (play) tennis yesterday.',
+            'ANSWER KEY',
+            '1. B',
+            '2. played',
+        ].join('\n');
+
+        const parsed = parseThcsStructure(text);
+        classifyQuestionTypes(parsed.sections);
+        expect(parsed.sections).toHaveLength(2);
+        expect(parsed.sections[0]!.detectedType).toBe('mcq-grammar');
+        expect(parsed.sections[0]!.instructionText).toBe('Choose the best answer (a)');
+        expect(parsed.sections[1]!.detectedType).toBe('verb-form');
+        expect(parsed.sections[1]!.instructionText).toBe('Choose the best answer (b)');
+    });
+
+    it('recognizes bare PART 1 and PART 10 headers without dropping pre-section content', () => {
+        const text = [
+            'TITLE: Parts Test',
+            'GRADE: 9',
+            'PART 1',
             'Choose the best answer.',
-            'Question 1. What color is the sky?',
-            'A. Red',
-            'B. Blue',
-        ];
-        const result = extractPassageFromLines(lines);
-        expect(result.passageText).toBeUndefined();
-        expect(result.instructionText).toBe('Choose the best answer.');
+            'Question 1. First question.',
+            'A. one',
+            'B. two',
+            'C. three',
+            'D. four',
+            'PART 10',
+            'Choose the best answer.',
+            'Question 2. Second question.',
+            'A. a',
+            'B. b',
+            'C. c',
+            'D. d',
+            'ANSWER KEY',
+            '1. A',
+            '2. B',
+        ].join('\n');
+
+        const parsed = parseThcsStructure(text);
+        expect(parsed.sections).toHaveLength(2);
+        expect(parsed.sections[0]!.name).toBe('PART 1');
+        expect(parsed.sections[1]!.name).toBe('PART 10');
+        expect(parsed.sections.flatMap(s => s.questions).map(q => q.questionNumber)).toEqual([1, 2]);
+    });
+
+    it('parses [TYPE: ...] tags anywhere on header line and normalizes underscores', () => {
+        expect(extractExplicitTypeTag('II. GRAMMAR [TYPE: verb-form] (2 điểm)')).toBe('verb-form');
+        expect(extractExplicitTypeTag('PART 1 [TYPE: reading_comprehension]')).toBe('reading-comprehension');
+    });
+
+    it('parses compact, spaced, annotated, and free-text answer keys cleanly', () => {
+        const text = [
+            'TITLE: Answer Key Variants',
+            'GRADE: 9',
+            'PART 1 [TYPE: mcq-grammar]',
+            'Question 1. Q1',
+            'A. a', 'B. b', 'C. c', 'D. d',
+            'Question 2. Q2',
+            'A. a', 'B. b', 'C. c', 'D. d',
+            'Question 3. Q3',
+            'A. a', 'B. b', 'C. c', 'D. d',
+            'Question 4. Q4',
+            'A. a', 'B. b', 'C. c', 'D. d',
+            'PART 2 [TYPE: verb-form]',
+            'Question 5. She ______ (go).',
+            'ANSWER KEY',
+            '1. B  2. C',
+            '3 - D',
+            '4. A (because of tense)',
+            '5. went',
+        ].join('\n');
+
+        const parsed = parseThcsStructure(text);
+        expect(parsed.answerKey).toEqual({
+            1: 'B',
+            2: 'C',
+            3: 'D',
+            4: 'A',
+            5: 'went',
+        });
+    });
+
+    it('never lets [WORD BANK: stress / relax] hijack classification to word-stress', () => {
+        const text = [
+            'TITLE: Word Bank Test',
+            'GRADE: 9',
+            'PART 1',
+            'Fill in each blank with one word from the box.',
+            '[WORD BANK: stress / relax / healthy / sign]',
+            'PASSAGE:',
+            'Too much (1)______ is bad.',
+            'Question 1.',
+            'ANSWER KEY',
+            '1. stress',
+        ].join('\n');
+
+        const parsed = parseThcsStructure(text);
+        classifyQuestionTypes(parsed.sections);
+        expect(parsed.sections[0]!.detectedType).toBe('reading-cloze-wordbank');
+        expect(parsed.sections[0]!.wordBank).toBe('stress / relax / healthy / sign');
+    });
+
+    it('never turns reading-comprehension stems into a fake passage in convertParsedToThcsDraft', () => {
+        const draft = convertParsedToThcsDraft({
+            metadata: { title: 'Test', gradeLevel: 10, duration: 45 },
+            answerKey: { 1: 'A' },
+            warnings: [],
+            overallConfidence: 99,
+            sections: [{
+                name: '[TYPE: reading-comprehension]',
+                instructionText: 'Read the passage and answer the questions.',
+                startLine: 0,
+                endLine: 5,
+                detectedType: 'reading-comprehension',
+                explicitType: 'reading-comprehension',
+                typeConfidence: 99,
+                passageText: '',
+                questions: [{
+                    questionNumber: 1,
+                    text: 'Where in the passage does the following sentence best fit? Instead, it often depends on calm decisions.',
+                    type: 'reading-comprehension',
+                    options: ['[I]', '[II]', '[III]', '[IV]'],
+                    correctAnswer: 'D',
+                }],
+            }],
+        });
+
+        expect(draft.sections[0]!.passageContent).toBe('');
+        expect(draft.sections[0]!.passageTitle).toBe('Reading Comprehension');
     });
 });
 
-describe('repairParsedSectionStructure', () => {
-    it('merges a passage-only reading section with its orphaned question carrier', () => {
-        const sourceText = `V. READING COMPREHENSION [TYPE: reading-comprehension]
-Read the following passage and mark the best answer to each question from 23 to 24.
+describe('thcs-structural-audit & isRepairAcceptable', () => {
+    it('rejects AI repair outputs that drop questions or mutate explicit [TYPE] tags', () => {
+        const source = [
+            'TITLE: Fidelity Guard Test',
+            'GRADE: 9',
+            'PART 1 [TYPE: reading-comprehension]',
+            'Read the passage.',
+            'Question 1. Missing passage and options.',
+            'ANSWER KEY',
+            '1. A',
+        ].join('\n');
 
-PASSAGE:
-Traveling responsibly means exploring new destinations while contributing positively to local environments.
+        const beforeParsed = parseThcsStructure(source);
+        classifyQuestionTypes(beforeParsed.sections);
+        const beforeAudit = auditParsedTest(beforeParsed, source);
+        expect(beforeAudit.defects.length).toBeGreaterThan(0);
 
-Question 23. Which of the following is NOT mentioned as a way to support conservation projects while traveling?
-A. Volunteering for beach cleanup activities
-B. Attending educational workshops with indigenous communities
-C. Using smartphone applications to document wildlife
-D. Shopping for locally made sustainable products
+        // Truncated AI reply (only answer key)
+        const truncatedParsed = parseThcsStructure('ANSWER KEY\n1. A');
+        const truncatedAudit = auditParsedTest(truncatedParsed, source);
+        expect(isRepairAcceptable(
+            { parsed: beforeParsed, audit: beforeAudit },
+            { parsed: truncatedParsed, audit: truncatedAudit },
+        ).accepted).toBe(false);
 
-Question 24. The word {{their}} in paragraph 1 refers to _______.
-A. tourists
-B. local environments
-C. new destinations
-D. conservation projects`;
-
-        const sections: any[] = [
-            {
-                name: 'V. READING COMPREHENSION [TYPE: reading-comprehension]',
-                instructionText: 'Read the following passage and mark the best answer to each question from 23 to 24.',
-                startLine: 0,
-                endLine: 8,
-                questions: [],
-                detectedType: 'mcq-grammar',
-                typeConfidence: 60,
-                passageText: 'Traveling responsibly means exploring new destinations while contributing positively to local environments.',
-            },
-            {
-                name: 'MCQ Grammar',
-                instructionText: '',
-                startLine: 9,
-                endLine: 20,
-                detectedType: 'mcq-grammar',
-                typeConfidence: 60,
-                questions: [
-                    { questionNumber: 23, text: '', type: 'mcq-grammar', options: ['A', 'B', 'C', 'D'] },
-                    { questionNumber: 24, text: '', type: 'mcq-grammar', options: ['A', 'B', 'C', 'D'] },
-                ],
-            },
-        ];
-
-        const stats = repairParsedSectionStructure(sections, sourceText);
-
-        expect(stats).toEqual({ mergedOrphanReadingSections: 1, backfilledQuestionTexts: 2 });
-        expect(sections).toHaveLength(1);
-        expect(sections[0].detectedType).toBe('reading-comprehension');
-        expect(sections[0].questions).toHaveLength(2);
-        expect(sections[0].questions[0].type).toBe('reading-comprehension');
-        expect(sections[0].questions[0].text).toContain('NOT mentioned');
-        expect(sections[0].questions[1].text).toContain('The word {{their}}');
-    });
-
-    it('does not merge a reading section when the next section has a different question range', () => {
-        const sections: any[] = [
-            {
-                name: 'V. READING COMPREHENSION [TYPE: reading-comprehension]',
-                instructionText: 'Read the passage and answer questions from 23 to 30.',
-                startLine: 0,
-                endLine: 8,
-                questions: [],
-                detectedType: 'reading-comprehension',
-                typeConfidence: 90,
-                passageText: 'A real passage.',
-            },
-            {
-                name: 'VI. READING COMPREHENSION [TYPE: reading-comprehension]',
-                instructionText: '',
-                startLine: 9,
-                endLine: 20,
-                detectedType: 'reading-comprehension',
-                typeConfidence: 90,
-                questions: [
-                    { questionNumber: 31, text: 'What is the main idea?', type: 'reading-comprehension', options: ['A', 'B', 'C', 'D'] },
-                ],
-            },
-        ];
-
-        const stats = repairParsedSectionStructure(sections);
-
-        expect(stats).toEqual({ mergedOrphanReadingSections: 0, backfilledQuestionTexts: 0 });
-        expect(sections).toHaveLength(2);
-    });
-
-    it('does not merge a reading section when the next question block has a numbering gap', () => {
-        const sections: any[] = [
-            {
-                name: 'V. READING COMPREHENSION [TYPE: reading-comprehension]',
-                instructionText: 'Read the passage and answer questions from 23 to 26.',
-                startLine: 0,
-                endLine: 8,
-                questions: [],
-                detectedType: 'reading-comprehension',
-                typeConfidence: 90,
-                passageText: 'A real passage.',
-            },
-            {
-                name: 'MCQ Grammar',
-                instructionText: '',
-                startLine: 9,
-                endLine: 20,
-                detectedType: 'mcq-grammar',
-                typeConfidence: 60,
-                questions: [
-                    { questionNumber: 23, text: 'First question?', type: 'mcq-grammar', options: ['A', 'B', 'C', 'D'] },
-                    { questionNumber: 24, text: 'Second question?', type: 'mcq-grammar', options: ['A', 'B', 'C', 'D'] },
-                    { questionNumber: 26, text: 'Fourth question?', type: 'mcq-grammar', options: ['A', 'B', 'C', 'D'] },
-                ],
-            },
-        ];
-
-        const stats = repairParsedSectionStructure(sections);
-
-        expect(stats).toEqual({ mergedOrphanReadingSections: 0, backfilledQuestionTexts: 0 });
-        expect(sections).toHaveLength(2);
+        // AI reply that mutated [TYPE: reading-comprehension] -> [TYPE: mcq-sign-notice]
+        const mutatedText = [
+            'TITLE: Fidelity Guard Test',
+            'GRADE: 9',
+            'PART 1 [TYPE: mcq-sign-notice]',
+            'Read the passage.',
+            'PASSAGE:',
+            'Some text.',
+            'Question 1. Fixed options.',
+            'A. one', 'B. two', 'C. three', 'D. four',
+            'ANSWER KEY',
+            '1. A',
+        ].join('\n');
+        const mutatedParsed = parseThcsStructure(mutatedText);
+        classifyQuestionTypes(mutatedParsed.sections);
+        const mutatedAudit = auditParsedTest(mutatedParsed, source);
+        expect(isRepairAcceptable(
+            { parsed: beforeParsed, audit: beforeAudit },
+            { parsed: mutatedParsed, audit: mutatedAudit },
+        ).accepted).toBe(false);
     });
 });

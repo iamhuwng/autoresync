@@ -1,36 +1,40 @@
 /**
- * THCSClozeWordBankBlock — Cloze word bank editor block (PRD-0028 Task 2.3)
- * Section-level component managing a SINGLE question with multiple blanks.
- * Each blank is a sub-item, NOT a separate question.
+ * THCSClozeWordBankBlock — Native Soft Iris cloze word bank editor.
+ * Zero @mantine/core imports; supports readOnly mode.
  */
 import React, { useState, useMemo } from 'react';
-import { Textarea, TextInput, Select, Switch } from '@mantine/core';
 import type { THCSQuestion } from '../../types/thcs-test.types';
+import { pruneClozeBlankMapping } from '../../utils/thcsQuestionReadiness';
+import './THCSStudio.css';
 
 interface THCSClozeWordBankBlockProps {
     question: THCSQuestion;
+    readOnly?: boolean;
     onUpdate: (q: THCSQuestion) => void;
 }
 
-const THCSClozeWordBankBlock: React.FC<THCSClozeWordBankBlockProps> = ({ question, onUpdate }) => {
+const THCSClozeWordBankBlock: React.FC<THCSClozeWordBankBlockProps> = ({
+    question,
+    readOnly = false,
+    onUpdate,
+}) => {
     const [wordInput, setWordInput] = useState('');
 
     const passageTemplate = question.passageTemplate || '';
     const wordBank = question.wordBank || [];
     const blankMapping = question.blankMapping || {};
 
-    // Detect blanks from `___(N)___` pattern
     const detectedBlanks = useMemo(() => {
         const regex = /___\((\d+)\)___/g;
         const blanks: number[] = [];
         let match;
         while ((match = regex.exec(passageTemplate)) !== null) {
-            blanks.push(parseInt(match[1]!, 10));
+            const num = parseInt(match[1]!, 10);
+            if (!blanks.includes(num)) blanks.push(num);
         }
         return blanks.sort((a, b) => a - b);
     }, [passageTemplate]);
 
-    // Compute word usage counts across blankMapping (render-only, do NOT mutate wordBank)
     const wordUsageCounts = useMemo(() => {
         const counts: Record<string, number> = {};
         for (const word of Object.values(blankMapping)) {
@@ -39,27 +43,25 @@ const THCSClozeWordBankBlock: React.FC<THCSClozeWordBankBlockProps> = ({ questio
         return counts;
     }, [blankMapping]);
 
-    // Distractors: words in wordBank that are NOT mapped to any blank
     const distractors = useMemo(() => {
         const mappedWords = new Set(Object.values(blankMapping));
-        return wordBank.filter(w => !mappedWords.has(w));
+        return wordBank.filter((w) => !mappedWords.has(w));
     }, [wordBank, blankMapping]);
 
-    // Validation
-    const hasUnmappedBlanks = detectedBlanks.some(n => !blankMapping[n]);
+    const hasUnmappedBlanks = detectedBlanks.some((n) => !blankMapping[n]);
     const hasNoDistractors = distractors.length === 0 && wordBank.length > 0;
 
     const handleAddWord = (word: string) => {
-        if (!word.trim()) return;
-        if (wordBank.includes(word.trim())) return;
-        onUpdate({ ...question, wordBank: [...wordBank, word.trim()] });
+        if (readOnly) return;
+        const trimmed = word.trim();
+        if (!trimmed || wordBank.includes(trimmed)) return;
+        onUpdate({ ...question, wordBank: [...wordBank, trimmed] });
         setWordInput('');
     };
 
     const handleRemoveWord = (word: string) => {
-        // Remove from wordBank
-        const newWordBank = wordBank.filter(w => w !== word);
-        // Also remove from blankMapping if it was assigned
+        if (readOnly) return;
+        const newWordBank = wordBank.filter((w) => w !== word);
         const newMapping = { ...blankMapping };
         for (const [key, val] of Object.entries(newMapping)) {
             if (val === word) delete newMapping[Number(key)];
@@ -68,6 +70,7 @@ const THCSClozeWordBankBlock: React.FC<THCSClozeWordBankBlockProps> = ({ questio
     };
 
     const handleBlankMapping = (blankNum: number, word: string) => {
+        if (readOnly) return;
         const newMapping = { ...blankMapping };
         if (word) {
             newMapping[blankNum] = word;
@@ -78,148 +81,131 @@ const THCSClozeWordBankBlock: React.FC<THCSClozeWordBankBlockProps> = ({ questio
     };
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {/* Passage Template */}
-            <Textarea
-                label="Passage Template"
-                description="Use ___(N)___ for numbered blanks. Example: The ___(1)___ ran across ___(2)___ road."
-                placeholder="Enter passage with numbered blank markers..."
-                value={passageTemplate}
-                onChange={(e) => onUpdate({ ...question, passageTemplate: e.target.value })}
-                minRows={5}
-                autosize
-                size="sm"
-            />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <label className="thcs-field">
+                <span className="thcs-field__label">Passage Template</span>
+                <span className="thcs-field__hint">
+                    Use ___(N)___ for numbered blanks. Example: The ___(1)___ ran across ___(2)___ road.
+                </span>
+                <textarea
+                    className="thcs-line-textarea"
+                    placeholder="Enter passage with numbered blank markers..."
+                    disabled={readOnly}
+                    value={passageTemplate}
+                    onChange={(e) => {
+                        const nextTemplate = e.target.value;
+                        onUpdate({
+                            ...question,
+                            passageTemplate: nextTemplate,
+                            blankMapping: pruneClozeBlankMapping(nextTemplate, blankMapping),
+                        });
+                    }}
+                    rows={5}
+                />
+            </label>
 
-            {/* Blank count */}
-            <div style={{
-                padding: '0.375rem 0.75rem',
-                background: detectedBlanks.length > 0 ? 'rgba(16,185,129,0.08)' : 'rgba(239,68,68,0.08)',
-                borderRadius: '0.5rem',
-                fontSize: '0.8125rem', fontWeight: 600,
-                color: detectedBlanks.length > 0 ? '#059669' : '#dc2626',
-            }}>
-                {detectedBlanks.length > 0
-                    ? `✅ Blanks detected: ${detectedBlanks.length} (${detectedBlanks.join(', ')})`
-                    : '⚠️ No blanks detected — use ___(1)___, ___(2)___, etc.'}
+            <div
+                style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    fontSize: '0.78rem',
+                    fontWeight: 600,
+                    color: detectedBlanks.length > 0 ? 'var(--thcs-ok)' : 'var(--thcs-warn)',
+                }}
+            >
+                <span className={`thcs-dot ${detectedBlanks.length > 0 ? 'thcs-dot--ok' : 'thcs-dot--warn'}`} aria-hidden="true" />
+                <span>
+                    {detectedBlanks.length > 0
+                        ? `Blanks detected: ${detectedBlanks.length} (${detectedBlanks.join(', ')})`
+                        : 'No blanks detected — use ___(1)___, ___(2)___, etc.'}
+                </span>
             </div>
 
-            {/* Word Bank Editor */}
-            <div style={{
-                padding: '0.75rem',
-                background: 'rgba(59,130,246,0.04)',
-                borderRadius: '0.5rem',
-                border: '1px solid rgba(59,130,246,0.1)',
-            }}>
-                <label style={{ fontSize: '0.8125rem', fontWeight: 700, color: '#2563eb', marginBottom: '0.375rem', display: 'block' }}>
-                    Word Bank
-                </label>
-
-                {/* Word chips */}
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.375rem', marginBottom: '0.5rem' }}>
+            <div className="thcs-q-subpanel">
+                <span className="thcs-micro">Word Bank</span>
+                <div className="thcs-q-token-list">
                     {wordBank.map((word, i) => {
                         const count = wordUsageCounts[word] || 0;
                         const isDistractor = distractors.includes(word);
                         return (
-                            <span key={i} style={{
-                                display: 'inline-flex', alignItems: 'center', gap: '0.25rem',
-                                padding: '0.25rem 0.625rem', borderRadius: '1rem',
-                                background: isDistractor
-                                    ? 'rgba(251,191,36,0.15)'
-                                    : 'rgba(59,130,246,0.12)',
-                                color: isDistractor ? '#92400e' : '#2563eb',
-                                fontSize: '0.75rem', fontWeight: 600,
-                            }}>
+                            <span key={i} className={`thcs-q-token${isDistractor ? ' thcs-q-token--warn' : ''}`}>
                                 {word}
-                                {/* Render-only usage count decoration — wordBank is NOT mutated */}
-                                {count > 1 && <span style={{ fontSize: '0.625rem', color: '#6b7280' }}>×{count}</span>}
-                                <button
-                                    onClick={() => handleRemoveWord(word)}
-                                    style={{
-                                        border: 'none', background: 'transparent', cursor: 'pointer',
-                                        color: '#ef4444', fontWeight: 700, fontSize: '0.75rem', padding: 0,
-                                        lineHeight: 1,
-                                    }}
-                                >
-                                    ×
-                                </button>
+                                {count > 1 && <span style={{ fontSize: '0.7rem', color: 'var(--thcs-ink-muted)' }}>×{count}</span>}
+                                {!readOnly && (
+                                    <button
+                                        type="button"
+                                        aria-label={`Remove word ${word}`}
+                                        onClick={() => handleRemoveWord(word)}
+                                    >
+                                        ×
+                                    </button>
+                                )}
                             </span>
                         );
                     })}
                     {wordBank.length === 0 && (
-                        <span style={{ fontSize: '0.75rem', color: '#9ca3af', fontStyle: 'italic' }}>
+                        <span style={{ fontSize: '0.76rem', color: 'var(--thcs-ink-muted)' }}>
                             No words added yet
                         </span>
                     )}
                 </div>
 
-                {/* Add word input */}
-                <div style={{ display: 'flex', gap: '0.375rem' }}>
-                    <TextInput
-                        placeholder="Type word, press Enter"
-                        value={wordInput}
-                        onChange={(e) => setWordInput(e.target.value)}
-                        onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleAddWord(wordInput);
-                            }
-                        }}
-                        size="xs"
-                        style={{ flex: 1 }}
-                    />
-                    <button
-                        onClick={() => handleAddWord(wordInput)}
-                        style={{
-                            padding: '0 0.5rem', border: '1px solid rgba(59,130,246,0.3)',
-                            borderRadius: '0.375rem', background: 'rgba(59,130,246,0.08)',
-                            color: '#2563eb', fontWeight: 700, cursor: 'pointer', fontSize: '0.875rem',
-                        }}
-                    >
-                        +
-                    </button>
-                </div>
+                {!readOnly && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <input
+                            className="thcs-line-input"
+                            type="text"
+                            aria-label="Add word to word bank"
+                            placeholder="Type word and press Enter"
+                            value={wordInput}
+                            onChange={(e) => setWordInput(e.target.value)}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleAddWord(wordInput);
+                                }
+                            }}
+                            style={{ flex: 1 }}
+                        />
+                        <button type="button" className="thcs-btn thcs-btn--sm" onClick={() => handleAddWord(wordInput)}>
+                            Add
+                        </button>
+                    </div>
+                )}
 
-                {/* Distractors display */}
                 {distractors.length > 0 && (
-                    <div style={{ marginTop: '0.375rem', fontSize: '0.6875rem', color: '#92400e' }}>
-                        Distractors: {distractors.map(d => `[${d}]`).join(' ')}
+                    <div style={{ fontSize: '0.74rem', color: 'var(--thcs-warn)' }}>
+                        Distractors: {distractors.join(' · ')}
                     </div>
                 )}
             </div>
 
-            {/* Blank Mapping Table */}
             {detectedBlanks.length > 0 && wordBank.length > 0 && (
-                <div style={{
-                    padding: '0.75rem',
-                    background: 'rgba(139,92,246,0.04)',
-                    borderRadius: '0.5rem',
-                    border: '1px solid rgba(139,92,246,0.1)',
-                }}>
-                    <label style={{ fontSize: '0.8125rem', fontWeight: 700, color: '#7c3aed', marginBottom: '0.375rem', display: 'block' }}>
-                        Blank → Correct Word Mapping
-                    </label>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
+                <div className="thcs-q-subpanel">
+                    <span className="thcs-micro">Blank Mapping</span>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
                         {detectedBlanks.map((blankNum) => (
-                            <div key={blankNum} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <span style={{
-                                    fontWeight: 700, fontSize: '0.8125rem', color: '#6366f1',
-                                    minWidth: 70,
-                                }}>
-                                    Blank {blankNum}:
+                            <div key={blankNum} style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                                <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--thcs-indigo-slate)', minWidth: 68, fontVariantNumeric: 'tabular-nums' }}>
+                                    Blank {blankNum}
                                 </span>
-                                <Select
-                                    data={wordBank.map(w => ({ value: w, label: w }))}
-                                    value={blankMapping[blankNum] || null}
-                                    onChange={(val) => handleBlankMapping(blankNum, val || '')}
-                                    placeholder="Select correct word"
-                                    size="xs"
-                                    style={{ flex: 1, maxWidth: 200 }}
-                                    clearable
-                                />
+                                <select
+                                    className="thcs-line-select"
+                                    aria-label={`Correct word for blank ${blankNum}`}
+                                    disabled={readOnly}
+                                    value={blankMapping[blankNum] || ''}
+                                    onChange={(e) => handleBlankMapping(blankNum, e.target.value)}
+                                    style={{ flex: 1, maxWidth: 220 }}
+                                >
+                                    <option value="">Select correct word</option>
+                                    {wordBank.map((w) => (
+                                        <option key={w} value={w}>{w}</option>
+                                    ))}
+                                </select>
                                 {!blankMapping[blankNum] && (
-                                    <span style={{ color: '#dc2626', fontSize: '0.6875rem', fontWeight: 600 }}>
-                                        ❌ Not mapped
+                                    <span style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--thcs-warn)' }}>
+                                        Not mapped
                                     </span>
                                 )}
                             </div>
@@ -228,40 +214,31 @@ const THCSClozeWordBankBlock: React.FC<THCSClozeWordBankBlockProps> = ({ questio
                 </div>
             )}
 
-            {/* Settings */}
-            <div style={{
-                padding: '0.5rem 0.75rem',
-                background: 'rgba(139,92,246,0.04)',
-                borderRadius: '0.5rem',
-                border: '1px solid rgba(139,92,246,0.1)',
-            }}>
-                <Switch
-                    label="Allow word reuse"
-                    description="If enabled, students can select the same word for multiple blanks"
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.55rem', fontSize: '0.8125rem', cursor: readOnly ? 'default' : 'pointer' }}>
+                <input
+                    className="thcs-check"
+                    type="checkbox"
                     checked={question.allowWordReuse || false}
-                    onChange={(e) => onUpdate({ ...question, allowWordReuse: e.currentTarget.checked })}
-                    size="sm"
-                    color="violet"
+                    disabled={readOnly}
+                    onChange={(e) => onUpdate({ ...question, allowWordReuse: e.target.checked })}
+                    style={{ marginTop: 2 }}
                 />
-            </div>
+                <span>
+                    <strong style={{ display: 'block', fontWeight: 600, color: 'var(--thcs-ink)' }}>Allow word reuse</strong>
+                    <span style={{ fontSize: '0.74rem', color: 'var(--thcs-ink-muted)' }}>
+                        Students can select the same word for multiple blanks
+                    </span>
+                </span>
+            </label>
 
-            {/* Validation warnings */}
             {hasUnmappedBlanks && (
-                <div style={{
-                    padding: '0.375rem 0.75rem', borderRadius: '0.375rem',
-                    background: 'rgba(239,68,68,0.08)', color: '#dc2626',
-                    fontSize: '0.75rem', fontWeight: 600,
-                }}>
-                    ❌ Some blanks have no correct word assigned — cannot publish
+                <div style={{ padding: '0.45rem 0.7rem', borderLeft: '3px solid var(--thcs-danger)', background: 'var(--thcs-danger-bg)', color: 'var(--thcs-danger)', fontSize: '0.78rem' }}>
+                    Some blanks have no correct word assigned.
                 </div>
             )}
             {hasNoDistractors && detectedBlanks.length > 0 && (
-                <div style={{
-                    padding: '0.375rem 0.75rem', borderRadius: '0.375rem',
-                    background: 'rgba(251,191,36,0.08)', color: '#92400e',
-                    fontSize: '0.75rem', fontWeight: 600,
-                }}>
-                    ⚠️ No distractors in word bank — consider adding extra words to increase difficulty
+                <div style={{ padding: '0.45rem 0.7rem', borderLeft: '3px solid #c27803', background: 'var(--thcs-warn-bg)', color: 'var(--thcs-warn)', fontSize: '0.78rem' }}>
+                    No distractors in word bank — consider adding extra words.
                 </div>
             )}
         </div>

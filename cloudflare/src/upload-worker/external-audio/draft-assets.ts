@@ -4,7 +4,7 @@ import { DRAFT_AUDIO_ASSET_ID, type AudioAssetRecord } from '../../../../src/typ
 // @ts-ignore JavaScript module has no declaration file.
 import { isApprovedLocalAppOrigin, isApprovedOrigin } from '../cors-policy.js';
 import type { createAudioCredentialStore, CredentialStoreEnv } from './credential-store.ts';
-import { fail, readJson, record } from './protocol.ts';
+import { ExternalAudioError, fail, mapWithConcurrency, readJson, record } from './protocol.ts';
 
 type Store = ReturnType<typeof createAudioCredentialStore>;
 type Asset = Extract<AudioAssetRecord, { storageProvider: 'b2' }>;
@@ -293,6 +293,17 @@ async function readForeignPublicPartB2Asset(
   return foreignAsset as unknown as Asset;
 }
 
+function parseStoredDraftAudioAsset(raw: unknown, ownerId: string, target: DraftAudioTarget, assetId: string): Asset {
+  if (!DRAFT_AUDIO_ASSET_ID.test(assetId)) fail('invalid_request');
+  const stored = record(raw);
+  const asset = record(stored.asset);
+  if (stored.testType !== target.testType || stored.draftId !== target.draftId || stored.sectionId !== target.sectionId
+    || asset.ownerId !== ownerId || asset.assetId !== assetId || asset.storageProvider !== 'b2') {
+    fail('draft_audio_not_found');
+  }
+  return asset as unknown as Asset;
+}
+
 export async function readDraftAudioAsset(
   store: Store,
   ownerId: string,
@@ -321,4 +332,47 @@ export async function readDraftAudioAsset(
     }
   }
   fail('draft_audio_not_found');
+}
+
+export type DraftAudioAssetReadResult =
+  | { readonly ok: true; readonly asset: Asset }
+  | { readonly ok: false; readonly error: unknown };
+
+export async function readDraftAudioAssets(
+  store: Store,
+  ownerId: string,
+  items: readonly { readonly target: DraftAudioTarget; readonly assetId: string }[],
+  concurrency = 4,
+): Promise<readonly DraftAudioAssetReadResult[]> {
+  if (items.length === 0) return [];
+  if (items.length === 1) {
+    const [{ target, assetId }] = items;
+    try {
+      return [{ ok: true, asset: await readDraftAudioAsset(store, ownerId, target, assetId) }];
+    } catch (error) {
+      return [{ ok: false, error }];
+    }
+  }
+  try {
+    const all = record(await store.readDraftAssets(ownerId));
+    return items.map(({ target, assetId }) => {
+      try {
+        const entry = Object.hasOwn(all, assetId) ? all[assetId] : undefined;
+        return { ok: true as const, asset: parseStoredDraftAudioAsset(entry, ownerId, target, assetId) };
+      } catch (error) {
+        return { ok: false as const, error };
+      }
+    });
+  } catch (error) {
+    if (!(error instanceof ExternalAudioError) || error.code !== 'store_unavailable') {
+      return items.map(() => ({ ok: false as const, error }));
+    }
+    return mapWithConcurrency(items, concurrency, async ({ target, assetId }) => {
+      try {
+        return { ok: true as const, asset: await readDraftAudioAsset(store, ownerId, target, assetId) };
+      } catch (itemError) {
+        return { ok: false as const, error: itemError };
+      }
+    });
+  }
 }

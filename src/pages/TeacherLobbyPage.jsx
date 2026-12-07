@@ -21,7 +21,8 @@ import {
   getTeacherMaterialsElapsedMs,
   logTeacherMaterialsDiagnostic,
 } from '../utils/teacherMaterialsDiagnostics';
-import { Card, CardBody, toast } from '../components/modern';
+import { Button, Card, CardBody, toast } from '../components/modern';
+import { AlertTriangleIcon, FileIcon } from '../components/modern/icons.jsx';
 import { TeacherHeader } from '../components/navigation';
 import {
   createMaterialTestTypeConfigRepository,
@@ -185,7 +186,7 @@ const toTeacherLobbyHomeworkMaterial = (item, contentRef) => ({
 });
 
 const getTestSelectionId = (item) => String(item?.id || item?.materialId || '');
-const getDraftSelectionId = (draft) => String(draft?.id || '');
+const getDraftSelectionId = (draft) => (draft?.id ? `${draft?.draftKind || 'thcs'}:${draft.id}` : '');
 const getBookSelectionId = (book) => String(book?.bookId || book?.id || '');
 const getReadingPassageSelectionId = (passage) => String(passage?.materialId || passage?.id || '');
 
@@ -465,6 +466,9 @@ const draftMatchesSearchTerm = (draft, searchTerm) => {
     draft?.skill,
     draft?.status,
     draft?.draftKind,
+    draft?.draftKind === 'listening' || draft?.draftKind === 'listening-v2' ? 'ielts listening audio' : '',
+    draft?.draftKind === 'listening' ? (draft?.isPublic ? 'public' : 'private') : '',
+    draft?.displayMode,
   ]
     .filter(Boolean)
     .map(normalizeSearchValue)
@@ -548,6 +552,7 @@ const TeacherLobbyPage = () => {
   const [, setBookEditorDirty] = useState(false);
   const [thcsGradeFilter, setThcsGradeFilter] = useState('all');
   const [thcsExamTypeFilter, setThcsExamTypeFilter] = useState('all');
+  const [draftKindFilter, setDraftKindFilter] = useState('all');
   const [editingWritingDraft, setEditingWritingDraft] = useState(null);
   const testTypeConfigsRef = useRef(DEFAULT_MATERIAL_TEST_TYPES);
   const bookEditorLauncherRef = useRef(null);
@@ -576,8 +581,17 @@ const TeacherLobbyPage = () => {
     contentFilter,
     testTypeId: activeTestTypeId,
   });
-  const { drafts, loading: draftsLoading, error: draftsError, deleteDraft, refreshDrafts,
-    hasMore: draftsHasMore, loadingMore: draftsLoadingMore, loadMore: loadMoreDrafts } = useTeacherDrafts({
+  const {
+    drafts,
+    loading: draftsLoading,
+    error: draftsError,
+    partialError: draftsPartialError,
+    deleteDraft,
+    refreshDrafts,
+    hasMore: draftsHasMore,
+    loadingMore: draftsLoadingMore,
+    loadMore: loadMoreDrafts,
+  } = useTeacherDrafts({
     userId: user?.uid || '',
     enabled: contentFilter === 'drafts',
   });
@@ -615,8 +629,13 @@ const TeacherLobbyPage = () => {
   const visibleDrafts = useMemo(() => (
     drafts
       .filter((draft) => !isReadingV2Payload(draft))
+      .filter((draft) => (
+        draftKindFilter === 'all'
+        || draft?.draftKind === draftKindFilter
+        || (draftKindFilter === 'listening' && draft?.draftKind === 'listening-v2')
+      ))
       .filter((draft) => draftMatchesSearchTerm(draft, searchTerm))
-  ), [drafts, searchTerm]);
+  ), [draftKindFilter, drafts, searchTerm]);
   const visibleReadingV2Count = useMemo(() => (
     visibleTests.filter((test) => test?.deliveryEngine === 'reading-v2').length
   ), [visibleTests]);
@@ -1674,13 +1693,29 @@ const TeacherLobbyPage = () => {
   ]);
 
   const handleDeleteDraft = useCallback(async (draft) => {
-    const draftTitle = draft.metadata?.title || 'Untitled Draft';
-    if (!window.confirm(`Delete draft "${draftTitle}"? This cannot be undone.`)) return;
-    trackAction('deleteDraft', { draftId: draft.id, draftKind: draft.draftKind });
-    if (await deleteDraft(draft.id)) {
-      toast.success(`Deleted draft "${draftTitle}".`);
+    const draftTitle = draft.metadata?.title || draft?.title || 'Untitled Draft';
+    const isListeningDraft = draft?.draftKind === 'listening';
+    const confirmMessage = isListeningDraft
+      ? `Discard Listening draft "${draftTitle}"?`
+      : `Delete draft "${draftTitle}"? This cannot be undone.`;
+    if (!window.confirm(confirmMessage)) return;
+    trackAction(isListeningDraft ? 'discardListeningDraft' : 'deleteDraft', {
+      draftId: draft.id,
+      draftKind: draft.draftKind,
+      source: 'teacher_lobby_draft_card',
+    });
+    if (await deleteDraft(draft)) {
+      toast.success(
+        isListeningDraft
+          ? `Discarded Listening draft "${draftTitle}".`
+          : `Deleted draft "${draftTitle}".`,
+      );
     } else {
-      toast.error('Could not delete draft. Refresh Drafts and try again.');
+      toast.error(
+        isListeningDraft
+          ? 'Could not discard Listening draft. Refresh Drafts and try again.'
+          : 'Could not delete draft. Refresh Drafts and try again.',
+      );
     }
   }, [deleteDraft, trackAction]);
 
@@ -2626,7 +2661,15 @@ const TeacherLobbyPage = () => {
       return;
     }
 
-    if (!window.confirm(`Delete ${selectedDrafts.length} selected drafts? This cannot be undone.`)) {
+    const listeningSelectedCount = selectedDrafts.filter((draft) => draft?.draftKind === 'listening').length;
+    const otherSelectedCount = selectedDrafts.length - listeningSelectedCount;
+    const confirmPrompt = listeningSelectedCount === selectedDrafts.length
+      ? `Discard ${selectedDrafts.length} selected Listening draft${selectedDrafts.length === 1 ? '' : 's'}?`
+      : listeningSelectedCount > 0
+        ? `Discard ${listeningSelectedCount} Listening draft${listeningSelectedCount === 1 ? '' : 's'} and delete ${otherSelectedCount} other draft${otherSelectedCount === 1 ? '' : 's'}?`
+        : `Delete ${selectedDrafts.length} selected draft${selectedDrafts.length === 1 ? '' : 's'}? This cannot be undone.`;
+
+    if (!window.confirm(confirmPrompt)) {
       return;
     }
 
@@ -2637,20 +2680,36 @@ const TeacherLobbyPage = () => {
     });
 
     try {
-      const results = await Promise.all(selectedDrafts.map((draft) => deleteDraft(draft.id)));
-      const deletedCount = results.filter(Boolean).length;
+      const outcomes = await Promise.all(selectedDrafts.map(async (draft) => ({
+        kind: draft?.draftKind,
+        ok: await deleteDraft(draft),
+      })));
+      const succeeded = outcomes.filter((item) => item.ok);
+      const discardedCount = succeeded.filter((item) => item.kind === 'listening').length;
+      const deletedCount = succeeded.length - discardedCount;
       setSelectedMaterialIds([]);
       await refreshDrafts();
-      if (deletedCount === selectedDrafts.length) {
-        toast.success(`Deleted ${deletedCount} draft${deletedCount === 1 ? '' : 's'}.`);
-      } else if (deletedCount === 0) {
-        toast.error('Could not delete selected drafts. Refresh Drafts and try again.');
+      if (succeeded.length === selectedDrafts.length) {
+        if (discardedCount > 0 && deletedCount > 0) {
+          toast.success(`Discarded ${discardedCount} Listening draft${discardedCount === 1 ? '' : 's'} and deleted ${deletedCount} draft${deletedCount === 1 ? '' : 's'}.`);
+        } else if (discardedCount > 0) {
+          toast.success(`Discarded ${discardedCount} Listening draft${discardedCount === 1 ? '' : 's'}.`);
+        } else {
+          toast.success(`Deleted ${deletedCount} draft${deletedCount === 1 ? '' : 's'}.`);
+        }
+      } else if (succeeded.length === 0) {
+        const failVerb = listeningSelectedCount === selectedDrafts.length
+          ? 'discard selected Listening drafts'
+          : listeningSelectedCount > 0
+            ? 'remove selected drafts'
+            : 'delete selected drafts';
+        toast.error(`Could not ${failVerb}. Refresh Drafts and try again.`);
       } else {
-        toast.warning(`Deleted ${deletedCount} of ${selectedDrafts.length} selected drafts. Refresh Drafts before retrying.`);
+        toast.warning(`Removed ${succeeded.length} of ${selectedDrafts.length} selected drafts. Refresh Drafts before retrying.`);
       }
     } catch (error) {
-      console.error('Failed to delete selected drafts:', error);
-      toast.error('Failed to delete selected drafts.');
+      console.error('Failed to remove selected drafts:', error);
+      toast.error('Failed to remove selected drafts.');
     }
   }, [deleteDraft, refreshDrafts, selectedDrafts, trackAction]);
 
@@ -2897,10 +2956,12 @@ const TeacherLobbyPage = () => {
     }
 
     if (contentFilter === 'drafts') {
+      const allListening = selectedDrafts.length > 0 && selectedDrafts.every((draft) => draft?.draftKind === 'listening');
+      const hasListening = selectedDrafts.some((draft) => draft?.draftKind === 'listening');
       return [
         {
           key: 'delete-selected-drafts',
-          label: 'Delete selected',
+          label: allListening ? 'Discard selected' : hasListening ? 'Remove selected' : 'Delete selected',
           variant: 'danger',
           iconKind: 'delete',
           onClick: handleDeleteSelectedDrafts,
@@ -3283,7 +3344,7 @@ const TeacherLobbyPage = () => {
     : contentFilter === 'reading-passage' ? readingPassageLoading || readingPassageError
       : contentFilter === 'book' ? bookLoading || bookError : contentLoading || contentError;
   const paginationScopeKey = JSON.stringify([contentFilter, readingQueryKey, bookQueryKey,
-    activeTestTypeId, searchTerm, skillFilter, visibilityFilter, thcsGradeFilter, thcsExamTypeFilter]);
+    activeTestTypeId, searchTerm, skillFilter, visibilityFilter, thcsGradeFilter, thcsExamTypeFilter, draftKindFilter]);
   const handleLoadMore = (source) => {
     trackAction('teacher_materials_load_more', { tab: contentFilter, testTypeId: activeTestTypeId, source });
     if (contentFilter === 'drafts') void loadMoreDrafts();
@@ -3401,7 +3462,6 @@ const TeacherLobbyPage = () => {
                     variant="glass"
                     hover={false}
                     className="teacher-materials-search-card"
-                    style={{ animation: 'slideUp 0.5s ease-out 0.1s backwards' }}
                   >
                     <CardBody className="teacher-materials-search-card__body">
                       <SearchFilterBar
@@ -3409,6 +3469,11 @@ const TeacherLobbyPage = () => {
                         onSearchChange={setSearchTerm}
                         contentFilter={contentFilter}
                         testTypeFilter={testTypeFilter}
+                        draftKindFilter={draftKindFilter}
+                        onDraftKindFilterChange={(value) => {
+                          setDraftKindFilter(value);
+                          trackAction('teacher_materials_context_filter_changed', { filter: 'draftKind', value });
+                        }}
                         thcsGradeFilter={thcsGradeFilter}
                         onThcsGradeFilterChange={(value) => {
                           setThcsGradeFilter(value);
@@ -3420,10 +3485,43 @@ const TeacherLobbyPage = () => {
                           trackAction('teacher_materials_context_filter_changed', { filter: 'exam', value });
                         }}
                         onCreateNew={handleOpenCreateAction}
-                        showCreateButton={false}
+                        showCreateButton
                       />
                     </CardBody>
                   </Card>
+
+                  {!draftsLoading && !draftsError && (drafts.length > 0 || draftKindFilter !== 'all' || searchTerm.trim()) && (
+                    <div className="teacher-drafts-summary-bar">
+                      <span className="teacher-drafts-summary-bar__count">
+                        {draftKindFilter !== 'all' || searchTerm.trim()
+                          ? `Showing ${visibleDrafts.length} of ${drafts.length} loaded draft${drafts.length === 1 ? '' : 's'}`
+                          : `${visibleDrafts.length} draft${visibleDrafts.length === 1 ? '' : 's'} loaded`}
+                      </span>
+                      {(draftKindFilter !== 'all' || searchTerm.trim()) && (
+                        <button
+                          type="button"
+                          className="teacher-drafts-summary-bar__clear"
+                          onClick={() => {
+                            setDraftKindFilter('all');
+                            setSearchTerm('');
+                            trackAction('teacher_materials_context_filter_changed', { filter: 'draftKind', value: 'all' });
+                          }}
+                        >
+                          Clear filters
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {draftsPartialError && !draftsLoading && !draftsError && (
+                    <div className="teacher-drafts-partial-warning" role="status">
+                      <AlertTriangleIcon size={16} aria-hidden="true" />
+                      <span>Some draft sources could not load: {draftsPartialError}</span>
+                      <Button variant="secondary" size="sm" onClick={() => void refreshDrafts()}>
+                        Retry
+                      </Button>
+                    </div>
+                  )}
 
                   <MaterialSelectionToolbar
                     selectedCount={selectedActiveMaterials.length}
@@ -3435,44 +3533,80 @@ const TeacherLobbyPage = () => {
                     <div style={{ display: 'flex', justifyContent: 'center', padding: '3rem' }}>
                       <div style={{
                         width: '40px', height: '40px',
-                        border: '4px solid rgba(139, 92, 246, 0.2)',
-                        borderTop: '4px solid #8b5cf6',
+                        border: '4px solid rgba(79, 70, 229, 0.16)',
+                        borderTop: '4px solid #4f46e5',
                         borderRadius: '50%',
                         animation: 'spin 1s linear infinite',
                       }} />
                     </div>
                   ) : draftsError ? (
-                    <Card variant="glass" style={{ padding: '2rem', textAlign: 'center' }}>
-                      <div style={{ fontSize: '2rem', marginBottom: '1rem' }}>⚠️</div>
-                      <p style={{ color: '#ef4444', fontWeight: 600 }}>{draftsError}</p>
+                    <Card variant="default" hover={false} className="teacher-drafts-state-card">
+                      <div className="teacher-drafts-state-card__icon teacher-drafts-state-card__icon--error">
+                        <AlertTriangleIcon size={24} aria-hidden="true" />
+                      </div>
+                      <h3 className="teacher-drafts-state-card__title">Could not load drafts</h3>
+                      <p className="teacher-drafts-state-card__message">{draftsError}</p>
+                      <Button variant="primary" size="sm" onClick={() => void refreshDrafts()}>
+                        Retry
+                      </Button>
                     </Card>
                   ) : visibleDrafts.length === 0 ? (
-                    <Card variant="glass" style={{ padding: '3rem', textAlign: 'center' }}>
-                      <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>📝</div>
-                      <h3 style={{ fontSize: '1.25rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.5rem' }}>
-                        No Drafts Yet
+                    <Card variant="default" hover={false} className="teacher-drafts-state-card">
+                      <div className="teacher-drafts-state-card__icon">
+                        <FileIcon size={24} aria-hidden="true" />
+                      </div>
+                      <h3 className="teacher-drafts-state-card__title">
+                        {draftKindFilter !== 'all' || searchTerm.trim() ? 'No matching drafts' : 'No drafts yet'}
                       </h3>
-                      <p style={{ color: '#64748b' }}>
-                        Create a new THCS or IELTS writing test to start saving drafts
+                      <p className="teacher-drafts-state-card__message">
+                        {draftKindFilter !== 'all' || searchTerm.trim()
+                          ? 'Try adjusting your search or draft type filter.'
+                          : 'Drafts you save while creating IELTS Listening, IELTS Writing, or THCS-THPT tests will appear here.'}
                       </p>
+                      {draftKindFilter !== 'all' || searchTerm.trim() ? (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => {
+                            setDraftKindFilter('all');
+                            setSearchTerm('');
+                            trackAction('teacher_materials_context_filter_changed', { filter: 'draftKind', value: 'all' });
+                          }}
+                        >
+                          Clear filters
+                        </Button>
+                      ) : (
+                        <Button variant="primary" size="sm" onClick={handleOpenCreateAction}>
+                          Create New Test
+                        </Button>
+                      )}
                     </Card>
                   ) : (
-                    <div style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-                      gap: '1.5rem',
-                    }}>
+                    <div className="teacher-drafts-grid">
                       {visibleDrafts.map((draft, index) => (
                         <DraftCard
-                          key={draft.id}
+                          key={`${draft.draftKind || 'thcs'}:${draft.id}`}
                           draft={draft}
                           index={index}
                           selection={{
                             checked: selectedMaterialIdSet.has(getDraftSelectionId(draft)),
-                            label: `Select ${draft.metadata?.title || 'Untitled Draft'}`,
+                            label: `Select ${draft.metadata?.title || draft?.title || 'Untitled Draft'}`,
                             onChange: () => handleToggleDraftSelection(draft),
                           }}
                           onResume={(draftToResume) => {
+                            if (draftToResume?.draftKind === 'listening') {
+                              trackAction('editTest', {
+                                source: 'teacher_lobby_draft_card',
+                                draftId: draftToResume.id,
+                                draftKind: 'listening',
+                                skill: 'Listening',
+                              });
+                              navigateTo('CREATE_TEST', {}, {
+                                search: new URLSearchParams({ skill: 'Listening', draft: draftToResume.id }).toString(),
+                                reason: 'teacher_lobby_resume_listening_draft',
+                              });
+                              return;
+                            }
                             if (draftToResume?.draftKind === 'writing') {
                               openWritingDraftEditor(draftToResume, 'teacher_lobby_draft_card');
                               return;

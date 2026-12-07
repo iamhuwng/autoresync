@@ -1,10 +1,10 @@
 ---
 title: Notification System
 createdAt: '2026-02-27T17:02:37.381Z'
-updatedAt: '2026-02-27T17:03:01.845Z'
+updatedAt: '2026-12-05T16:20:00.000Z'
 description: >-
-  In-app and email notifications: types, real-time listeners, preferences, RTDB
-  paths.
+  In-app and email notifications: server-owned /events delivery, shared
+  templates, real-time inbox listeners, and RTDB security boundaries.
 tags:
   - architecture
   - notifications
@@ -16,78 +16,64 @@ tags:
 
 ## Overview
 
-In-app notification system for students and teachers. Covers test results, homework assignments, class announcements, and system events. Uses Firebase RTDB for storage with real-time listeners.
+In-app notifications for students and teachers cover Homework, solo Writing submissions, class membership, teacher-student assignments, course type/enrollment decisions, course announcements, and test result completion/review/feedback. Notifications are stored in Firebase RTDB at `/notifications/{userId}/{notificationId}` and read in real time by the bell/panel and Student Dashboard.
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────────────┐
-│                    Components                            │
-│  ├── NotificationBell.tsx    — Header bell icon + count  │
-│  ├── NotificationPanel.tsx   — Dropdown notification list│
-│  ├── NotificationSettingsModal.tsx — Preferences UI      │
-│  └── NotificationPreferences.tsx  — Settings form        │
-├─────────────────────────────────────────────────────────┤
-│                    Services                              │
-│  ├── notificationService.ts      — CRUD, mark read      │
-│  ├── emailNotification.service.ts — Email notifications  │
-│  └── deadlineReminderService.ts  — Homework reminders    │
-├─────────────────────────────────────────────────────────┤
-│                    Types                                  │
-│  └── notification.types.ts       — Type definitions      │
-├─────────────────────────────────────────────────────────┤
-│                    RTDB                                   │
-│  /notifications/{userId}/{notificationId}                │
-│  /notification_preferences/{userId}                      │
-└─────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────┐
+│                    UI Consumers (Zero Extra Reads)                 │
+│  ├── NotificationBell.tsx    — Header bell icon + unread badge     │
+│  ├── NotificationPanel.tsx   — Dropdown notification list          │
+│  └── StudentDashboardPage.jsx — Categorized student activity feed  │
+├────────────────────────────────────────────────────────────────────┤
+│                    Client Ports                                    │
+│  ├── notificationProducerClient.ts — Sole ordinary event port      │
+│  ├── ordinaryNotificationEventsClient.ts — POST /events transport  │
+│  ├── homeworkNotificationClient.ts / writingNotificationClient.ts  │
+│  ├── courseAnnouncementActionClient.ts — Paged /events fanout      │
+│  ├── notificationService.ts — Inbox reads & recipient read: true   │
+│  ├── notificationDestinationResolver.ts — Role/state link gate     │
+│  └── notificationTemplates.ts — Shared pure copy & sanitization    │
+├────────────────────────────────────────────────────────────────────┤
+│                    Server Delivery (Cloudflare Worker)             │
+│  ├── NotificationBridgeObject (luyentap-notification-command)      │
+│  │   ├── homework-notification.ts                                  │
+│  │   ├── ordinary-rtdb-notifications.ts                            │
+│  │   └── notification-firestore-bridge.ts                          │
+│  └── Book Worker (separate route: book-homework / book-updates)    │
+├────────────────────────────────────────────────────────────────────┤
+│                    RTDB Storage & Security                         │
+│  /notifications/{userId}/{notificationId}                          │
+│    • Writes: Worker service account only (browser writes denied)   │
+│    • Reads: recipient auth.uid === $userId                         │
+│    • Mutations: recipient read: true leaf only (+ admin deletion)  │
+└────────────────────────────────────────────────────────────────────┘
 ```
 
-## Notification Types
+## Canonical Delivery Contract
 
-| Type | Trigger | Recipient |
-|------|---------|-----------|
-| `test_result` | Test graded/auto-graded | Student |
-| `homework_assigned` | Teacher creates homework | Students |
-| `homework_due_soon` | 24h and 1h before deadline | Students |
-| `homework_submitted` | Student submits homework | Student |
-| `homework_graded` | Teacher grades manually | Student |
-| `class_announcement` | Teacher posts announcement | Class students |
-| `enrollment_approved` | Teacher approves request | Student |
-| `enrollment_request` | Student requests to join | Teacher |
-| `session_started` | Teacher starts live session | Class students |
+1. **Identity-only client calls:** Product services call `notifyCommittedEvent({ eventKind, ... })` in `src/services/notificationProducerClient.ts` AFTER the primary domain action commits. Callers never supply inbox copy or recipient lists.
+2. **Server-owned verification & copy:** `NotificationBridgeObject` verifies Firebase ID token, rate limit, restore guard, actor role, authoritative RTDB/Firestore source state, and recipient role before rendering personalized copy via `src/services/notificationTemplates.ts` (control/quote/bidi stripping including `U+061C`, email-as-name rejection, `80 B` name / `120 B` label UTF-8 caps, `<= 1024 B` total JSON).
+3. **Conditional `PUT` idempotency:** Every inbox write uses `If-Match: null_etag`. On `412`, occurrence-invariant replay preserves `read: true` without rewriting even if display names changed between retries.
 
-## Real-Time Updates
-
-- `NotificationBell` subscribes to Firebase RTDB listener on mount
-- Unread count badge updates in real-time
-- Uses `onValue()` listener on `/notifications/{userId}`
-- Cleanup on unmount
-
-## Email Notifications
-
-- `emailNotification.service.ts` handles email delivery
-- Triggered server-side (or via RTDB triggers)
-- Users can configure preferences in `NotificationSettingsModal`
-
-## RTDB Paths
+## RTDB Schema
 
 ```
 /notifications/{userId}/{notificationId}/
-  ├── type: string          — Notification type
-  ├── title: string         — Display title
-  ├── message: string       — Body text
-  ├── read: boolean         — Read status
-  ├── createdAt: number     — Timestamp
-  ├── data: {}              — Extra payload (resultId, classId, etc.)
-  └── actionUrl?: string    — Link to navigate to
-
-/notification_preferences/{userId}/
-  ├── email: boolean        — Receive email notifications
-  ├── inApp: boolean        — Receive in-app notifications
-  └── types: {}             — Per-type preferences
+  ├── id: string            — Deterministic event notification ID
+  ├── type: string          — 'info' | 'success' | 'warning' | 'error' | 'feedback' | 'homework_reminder'
+  ├── title: string         — Canonical server-owned title
+  ├── message: string       — Sanitized personalized sentence (<= 1024 B record)
+  ├── link: string          — Registered internal route path
+  ├── createdAt: number     — Authoritative event timestamp (ms)
+  └── read: boolean         — Initial false; recipient may set true
 ```
 
+*(Book notifications emitted by the separate Book Worker may also include structured `metadata: { schemaVersion: 1, kind: 'book', ... }`.)*
+
 ## Related Docs
-- @doc/architecture/homework-solo-practice-architecture — Homework notifications
-- @doc/architecture/student-experience-architecture — Student UX
-- @doc/sop/student-ux-improvements — UX improvements to notifications
+
+- `documentation/rules/shared-feature-integration.md` — Shared feature integration contract
+- `documentation/tasks/notification-content-overhaul-design-2026-12-05.md` — Complete producer/consumer inventory and design
+- @doc/patterns/pattern-fire-and-forget-notification-wiring — Non-blocking call-site wiring

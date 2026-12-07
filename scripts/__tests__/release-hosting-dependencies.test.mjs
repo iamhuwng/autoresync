@@ -60,6 +60,21 @@ test('Hosting dependency scope selects only affected backend probes', () => {
     rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
     privateAudio: false, workers: ['luyentap-notification-command'], cloudflareCommon: true,
   });
+  for (const notificationCommandFile of [
+    'cloudflare/ordinary-rtdb-notifications.ts',
+    'cloudflare/notification-firestore-bridge.ts',
+    'cloudflare/notification-firestore-auth.ts',
+    'src/services/notificationTemplates.ts',
+  ]) {
+    assert.deepEqual(selectHostingDependencyScope([notificationCommandFile]), {
+      rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
+      privateAudio: false, workers: ['luyentap-notification-command'], cloudflareCommon: true,
+    });
+  }
+  assert.deepEqual(selectHostingDependencyScope(['cloudflare/wrangler.notification-firestore-bridge.jsonc']), {
+    rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
+    privateAudio: false, workers: ['luyentap-notification-firestore-qa'], cloudflareCommon: true,
+  });
   assert.deepEqual(selectHostingDependencyScope(['cloudflare/r2-lifecycle.listening-private.json']), {
     rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
     privateAudio: true, workers: [], cloudflareCommon: false,

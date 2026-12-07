@@ -6,8 +6,6 @@ const probe = vi.hoisted(() => ({
     cloudflareFetch: vi.fn(),
     bench: vi.fn(),
     keys: [] as string[],
-    response: null as string | null,
-    aiText: null as string | null,
 }));
 
 vi.mock('../ai/browser-provider-clients', () => ({
@@ -25,14 +23,29 @@ vi.mock('../key-cooldown.service', () => ({
 }));
 vi.mock('../ai/gemini-key-rotation.service', () => ({ executeGeminiWithKeyRotation: probe.gemini }));
 vi.mock('firebase/auth', () => ({ getAuth: () => ({ currentUser: { getIdToken: async () => 'firebase-token' } }) }));
-vi.mock('./thcs-pass1-restructure', () => ({
-    executePass1: async (text: string, _session: unknown, callAI: (system: string, prompt: string) => Promise<string | null>) => {
-        probe.response = await callAI('system', 'prompt');
-        return { confidence: 80, restructuredText: probe.aiText ?? text, stats: null, hasInferredAnswers: false };
-    },
-}));
 
 import { parseThcsText } from './thcsDocumentParser.service';
+
+// Defective Step 0 input (MCQ question missing options) that triggers targeted AI repair
+const DEFECTIVE_MCQ_SOURCE = [
+    'TITLE: English Test',
+    'GRADE: 8',
+    'Part A [TYPE: mcq-grammar]',
+    'Choose the best answer.',
+    'Question 1. She ______ to school every day.',
+    'ANSWER KEY',
+    '1. B',
+].join('\n');
+
+const REPAIRED_SECTION = [
+    'Part A [TYPE: mcq-grammar]',
+    'Choose the best answer.',
+    'Question 1. She ______ to school every day.',
+    'A. go',
+    'B. goes',
+    'C. going',
+    'D. gone',
+].join('\n');
 
 beforeEach(() => {
     vi.stubEnv('VITE_THCS_GEMMA_WORKER_URL', 'https://ai-worker.example');
@@ -43,58 +56,87 @@ beforeEach(() => {
     vi.stubGlobal('fetch', probe.cloudflareFetch);
     probe.bench.mockReset();
     probe.keys.length = 0;
-    probe.response = null;
-    probe.aiText = null;
-    probe.gemini.mockResolvedValue({ success: true, value: 'Gemini fallback text' });
+    probe.gemini.mockResolvedValue({ success: true, value: REPAIRED_SECTION });
 });
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
-it('does not try every Groq key when the model is unavailable', async () => {
+it('makes zero AI calls on clean canonical Step 0 input with an answer key', async () => {
+    const clean = [
+        'TITLE: English Test',
+        'GRADE: 8',
+        'I. MULTIPLE CHOICE QUESTIONS',
+        '',
+        'Choose the correct answer. [TYPE: mcq-grammar]',
+        'Question 1. She ______ to school every day.',
+        'A. go',
+        'B. goes',
+        'C. going',
+        'D. gone',
+        'II. ANSWER KEY',
+        '1. B',
+    ].join('\n');
+
+    const result = await parseThcsText(clean);
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(probe.create).not.toHaveBeenCalled();
+    expect(probe.cloudflareFetch).not.toHaveBeenCalled();
+    expect(probe.gemini).not.toHaveBeenCalled();
+    expect(result.data.sections).toHaveLength(1);
+    expect(result.data.sections[0]?.name).toBe('MULTIPLE CHOICE QUESTIONS');
+    expect(result.data.sections[0]?.detectedType).toBe('mcq-grammar');
+    expect(result.data.sections[0]?.questions[0]?.correctAnswer).toBe('B');
+});
+
+it('does not try every Groq key when the model is unavailable and falls back Groq -> Cloudflare -> Gemini', async () => {
     probe.create.mockRejectedValue(new Error('404 {"error":{"message":"The model does not exist or you do not have access to it.","code":"model_not_found"}}'));
 
-    await parseThcsText('TITLE: English Test\nGRADE: 8\nPart A [TYPE: mcq-grammar]\nQuestion 1. Choose the best answer.');
+    const result = await parseThcsText(DEFECTIVE_MCQ_SOURCE);
 
+    expect(result.success).toBe(true);
     expect(probe.create).toHaveBeenCalledOnce();
     expect(probe.create.mock.calls[0]?.[0].model).toBe('qwen/qwen3.8-27b');
     expect(probe.create.mock.calls[0]?.[0].reasoning_effort).toBe('none');
-    expect(probe.gemini).toHaveBeenCalledOnce();
     expect(probe.cloudflareFetch).toHaveBeenCalledOnce();
+    expect(probe.gemini).toHaveBeenCalledOnce();
     expect(probe.bench).not.toHaveBeenCalled();
-    expect(probe.response).toBe('Gemini fallback text');
+    expect(result.success && result.data.sections[0]?.questions[0]?.options).toEqual(['go', 'goes', 'going', 'gone']);
 });
 
 it('uses Cloudflare Gemma after Groq fails, before Gemini', async () => {
     probe.create.mockRejectedValue(new Error('413 Request too large on input tokens per minute (ITPM): Limit 7000, Requested 8940'));
-    probe.cloudflareFetch.mockResolvedValue({ ok: true, json: async () => ({ text: 'Cloudflare restructured THCS text.' }) });
+    probe.cloudflareFetch.mockResolvedValue({ ok: true, json: async () => ({ text: REPAIRED_SECTION }) });
 
-    await parseThcsText('TITLE: English Test\nGRADE: 8\nPart A [TYPE: mcq-grammar]\nQuestion 1. Choose the best answer.');
+    const result = await parseThcsText(DEFECTIVE_MCQ_SOURCE);
 
+    expect(result.success).toBe(true);
     expect(probe.create).toHaveBeenCalledOnce();
     expect(probe.cloudflareFetch).toHaveBeenCalledOnce();
     expect(probe.cloudflareFetch.mock.calls[0]?.[0]).toContain('/thcs/gemma');
     expect(probe.gemini).not.toHaveBeenCalled();
-    expect(probe.response).toBe('Cloudflare restructured THCS text.');
+    expect(result.success && result.data._pipelineDebug?.wasRepaired).toBe(true);
 });
 
 it('continues to the next key when only one Groq key is invalid', async () => {
     probe.create
         .mockRejectedValueOnce(new Error('401 {"error":{"code":"invalid_api_key"}}'))
-        .mockResolvedValueOnce({ choices: [{ message: { content: 'Restructured THCS text is available.' } }] });
+        .mockResolvedValueOnce({ choices: [{ message: { content: REPAIRED_SECTION } }] });
 
-    await parseThcsText('TITLE: English Test\nGRADE: 8\nPart A [TYPE: mcq-grammar]\nQuestion 1. Choose the best answer.');
+    const result = await parseThcsText(DEFECTIVE_MCQ_SOURCE);
 
+    expect(result.success).toBe(true);
     expect(probe.create).toHaveBeenCalledTimes(2);
     expect(probe.gemini).not.toHaveBeenCalled();
-    expect(probe.response).toBe('Restructured THCS text is available.');
 });
 
 it('reduces an oversized Groq request on the same key before rotating', async () => {
     probe.create
         .mockRejectedValueOnce(new Error('429 tokens per minute (TPM): Limit 8000, Used 0, Requested 9000'))
-        .mockResolvedValueOnce({ choices: [{ message: { content: 'Restructured THCS text is available.' } }] });
+        .mockResolvedValueOnce({ choices: [{ message: { content: REPAIRED_SECTION } }] });
 
-    await parseThcsText('TITLE: English Test\nGRADE: 8\nPart A [TYPE: mcq-grammar]\nQuestion 1. Choose the best answer.');
+    await parseThcsText(DEFECTIVE_MCQ_SOURCE);
 
     expect(probe.create).toHaveBeenCalledTimes(2);
     expect(probe.keys).toEqual(['groq-one']);
@@ -106,7 +148,7 @@ it('reduces an oversized Groq request on the same key before rotating', async ()
 it('falls back after one input-token 413 instead of retrying output budgets', async () => {
     probe.create.mockRejectedValue(new Error('413 Request too large on input tokens per minute (ITPM): Limit 7000, Requested 8940'));
 
-    await parseThcsText('TITLE: English Test\nGRADE: 8\nPart A [TYPE: mcq-grammar]\nQuestion 1. Choose the best answer.');
+    await parseThcsText(DEFECTIVE_MCQ_SOURCE);
 
     expect(probe.create).toHaveBeenCalledOnce();
     expect(probe.keys).toEqual(['groq-one']);
@@ -114,24 +156,12 @@ it('falls back after one input-token 413 instead of retrying output budgets', as
     expect(probe.bench).not.toHaveBeenCalled();
 });
 
-it('restores answer rows that AI omitted from the original key', async () => {
-    const source = 'TITLE: English Test\nGRADE: 8\nI. GRAMMAR [TYPE: mcq-grammar]\nQuestion 1. Choose A.\nA. yes\nB. no\nQuestion 2. Choose B.\nA. no\nB. yes\nANSWER KEY\n1. A\n2. B';
-    probe.aiText = source.replace('1. A\n2. B', '1. A');
-    probe.create.mockResolvedValue({ choices: [{ message: { content: 'Restructured THCS text is available.' } }] });
-
-    const result = await parseThcsText(source);
-
-    expect(result.success).toBe(true);
-    expect(result.data?.answerKey).toMatchObject({ 1: 'A', 2: 'B' });
-    expect(result.data?.sections.flatMap(section => section.questions).find(question => question.questionNumber === 2)?.correctAnswer).toBe('B');
-});
-
 it('rotates keys when a Groq rate limit is temporary', async () => {
     probe.create
         .mockRejectedValueOnce(new Error('429 tokens per minute (TPM): Limit 8000, Used 7900, Requested 1000'))
-        .mockResolvedValueOnce({ choices: [{ message: { content: 'Restructured THCS text is available.' } }] });
+        .mockResolvedValueOnce({ choices: [{ message: { content: REPAIRED_SECTION } }] });
 
-    await parseThcsText('TITLE: English Test\nGRADE: 8\nPart A [TYPE: mcq-grammar]\nQuestion 1. Choose the best answer.');
+    await parseThcsText(DEFECTIVE_MCQ_SOURCE);
 
     expect(probe.create).toHaveBeenCalledTimes(2);
     expect(probe.keys).toEqual(['groq-one', 'groq-two']);
@@ -139,26 +169,50 @@ it('rotates keys when a Groq rate limit is temporary', async () => {
     expect(probe.gemini).not.toHaveBeenCalled();
 });
 
-it('falls back instead of accepting a truncated Groq restructure', async () => {
+it('falls back instead of accepting a truncated Groq repair', async () => {
     probe.create.mockResolvedValue({
         choices: [{ finish_reason: 'length', message: { content: 'Question 1. Partial output...' } }],
     });
 
-    await parseThcsText('TITLE: English Test\nGRADE: 8\nPart A [TYPE: mcq-grammar]\nQuestion 1. Choose the best answer.');
+    const result = await parseThcsText(DEFECTIVE_MCQ_SOURCE);
 
+    expect(result.success).toBe(true);
     expect(probe.create).toHaveBeenCalledOnce();
     expect(probe.gemini).toHaveBeenCalledOnce();
-    expect(probe.response).toBe('Gemini fallback text');
+    expect(result.success && result.data._pipelineDebug?.wasRepaired).toBe(true);
 });
 
-it('keeps a heading and its following inline type instruction in one editable section', async () => {
-    const source = 'TITLE: English Test\nGRADE: 8\nI. MULTIPLE CHOICE QUESTIONS\n\nChoose the correct answer. [TYPE: mcq-grammar]\nQuestion 1. She ___ to school every day.\nA. go\nB. goes\nC. going\nD. gone\nII. ANSWER KEY\n1. B';
-    probe.create.mockResolvedValue({ choices: [{ message: { content: source } }] });
-    const result = await parseThcsText(source);
+it('restores original answers even when AI repair rewrites the section', async () => {
+    probe.create.mockResolvedValue({ choices: [{ message: { content: REPAIRED_SECTION } }] });
+
+    const result = await parseThcsText(DEFECTIVE_MCQ_SOURCE);
+
     expect(result.success).toBe(true);
     if (!result.success) return;
-    expect(result.data.sections).toHaveLength(1);
-    expect(result.data.sections[0]?.name).toBe('MULTIPLE CHOICE QUESTIONS');
-    expect(result.data.sections[0]?.questions).toHaveLength(1);
+    expect(result.data.answerKey).toEqual({ 1: 'B' });
     expect(result.data.sections[0]?.questions[0]?.correctAnswer).toBe('B');
+});
+
+it('runs AI answer inference only when no answer key is present', async () => {
+    const noKeySource = [
+        'TITLE: English Test',
+        'GRADE: 8',
+        'PART 1 [TYPE: mcq-grammar]',
+        'Choose the best answer.',
+        'Question 1. She ______ to school every day.',
+        'A. go',
+        'B. goes',
+        'C. going',
+        'D. gone',
+    ].join('\n');
+    probe.gemini.mockResolvedValue({ success: true, value: '1. B [HIGH]\n99. A [HIGH]' });
+
+    const result = await parseThcsText(noKeySource);
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(probe.gemini).toHaveBeenCalledOnce();
+    expect(result.data.answerKey).toEqual({ 1: 'B' });
+    expect(result.data.answerKey[99]).toBeUndefined();
+    expect(result.data._pipelineDebug?.inferredAnswerCount).toBe(1);
 });
