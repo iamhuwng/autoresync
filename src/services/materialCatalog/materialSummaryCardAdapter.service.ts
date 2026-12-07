@@ -15,6 +15,7 @@ export const adaptMaterialSummaryToTeacherCard = (
 ): Record<string, unknown> => {
   const testType = displayTestType(summary);
   const readingV2 = summary.producerId.startsWith('reading-v2-');
+  const listeningV2 = summary.producerId === 'listening-v2';
 
   return {
     id: summary.materialId,
@@ -58,7 +59,14 @@ export const adaptMaterialSummaryToTeacherCard = (
           deliveryEngine: READING_V2_ENGINE,
           productLabel: 'Reading V2',
         }
-      : {}),
+      : listeningV2
+        ? {
+            engine: 'listening-v2',
+            deliveryEngine: 'listening-v2',
+            listeningV2VersionId: summary.sourceSnapshotVersionId,
+            productLabel: 'Listening V2',
+          }
+        : {}),
     metadata: {
       title: summary.title,
       gradeLevel: summary.gradeLevel,

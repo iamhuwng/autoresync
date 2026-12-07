@@ -36,11 +36,11 @@ const parseDifficulty = (
 };
 
 const parseDisplayMode = (value: unknown): ListeningAuthoringDocumentV1['displayMode'] => {
-  if (value === 'text' || value === 'image') {
+  if (value === 'image') {
     return value;
   }
 
-  throw new Error('document.displayMode must be text or image.');
+  throw new Error('document.displayMode must be image (legacy text-mode is retired).');
 };
 
 const parseMetadata = (value: unknown): ListeningAuthoringDocumentV1['metadata'] => {

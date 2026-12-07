@@ -218,9 +218,9 @@ describe('generated Book RTDB rule manifest and composer', () => {
     expect(sourceSha256(fragment37BRaw))
       .toBe('a2152e623f058de22c107ba1b629c48397e84f46cd5664e6faf56f3e255b456e');
     expect(sourceSha256(fragment49DRaw))
-      .toBe('e6532d1d98b1642a529547cf5ec015e61de8e5c0bafae94ede4ef3eac4cf1aa5');
+      .toBe('87c435b36f32f40913d14f99c39774d0c6f33a2997fdc96f2ead6211b4894751');
     expect(sourceSha256(fragment44Raw))
-      .toBe('acfcde65b8637dea4059a4f7c17e7af8757f3aa4943d87b508824e526b3f8f44');
+      .toBe('3b4772d67c0f535846143dd5fec6c6c7bf24d7a3912dcdca056e59c88364acff');
     expect(sourceSha256(fragment20ARaw))
       .toBe('d288db0c09572b43f212c94a3082fe9519b6eeccff73ad7f24172c3a612db160');
     expect(trustedPreviewSource).toContain('Object.keys(events).length <= 64');
@@ -443,6 +443,7 @@ describe('generated Book RTDB rule manifest and composer', () => {
       expect(String(readRule(once.rules, location))).toContain(String(readRule(generatedRules.rules, location)).slice(0, -1));
     }
     expect(String(readRule(once.rules, '/.validate'))).toContain('auth.token.classBookOperation');
+    expect(String(readRule(once.rules, '/.validate'))).toContain("data.child('listening_v2/drafts').child(auth.token.lp_id).child('revision').val() === auth.token.lp_rev");
     expect(String(readRule(once.rules, 'class_book_authority/operations/$operationId/.write'))).toContain('!data.exists()');
     expect(String(readRule(once.rules, 'book_replacement_plans/tokens/$ownerId/$planId/$reviewId/.write'))).toContain('selectionFingerprint');
     expect(String(readRule(once.rules, 'book_replacement_sagas/records/$ownerId/$sagaId/.write'))).toContain("newData.child('reason').val() === data.child('reason').val()");

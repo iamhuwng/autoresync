@@ -64,9 +64,9 @@ describe('student-private THCS homework result against the exact current RTDB ru
             .find(key => key.startsWith('$'))!;
         const sha256 = (source: string) => createHash('sha256').update(source).digest('hex');
         expect(sha256(ruleTree.test_results[resultRuleKey]['.write']))
-            .toBe('57b6ac6925ef5d905d787c59910c6cda1790f289773d826d4cf77f5259fbd5e8');
+            .toBe('6ea2c5a7efdd5cdd4df9fd99a4263e036da1a4325b00824961efddd4fdf321fd');
         expect(sha256(ruleTree.test_results_by_student[studentRuleKey][resultIndexRuleKey]['.write']))
-            .toBe('d2f7137d03f68e12c0904c8f298e37f2ced12ac874063343e65910b68f9cfca2');
+            .toBe('c3959a8b4840a361d40c2a8223c82721aa0aeeab845ab8e61a0e3e462ae25a15');
         environment = await initializeTestEnvironment({
             projectId: 'demo-private-thcs-homework-current-rules',
             database: { host, port: Number(portText), rules: readFileSync(rulesPath, 'utf8') },

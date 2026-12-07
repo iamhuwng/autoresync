@@ -101,4 +101,12 @@ export default defineConfig([
     },
   },
 
+  {
+    files: ['src/**/listening-v2/**/*.{ts,tsx}', 'cloudflare/src/upload-worker/listening-v2-*.ts'],
+    ignores: ['**/*.test.*', '**/*.spec.*', '**/__tests__/**'],
+    rules: {
+      'max-lines': ['warn', { max: 550, skipBlankLines: true, skipComments: true }],
+      'max-lines-per-function': ['warn', { max: 120, skipBlankLines: true, skipComments: true }],
+    },
+  },
 ])

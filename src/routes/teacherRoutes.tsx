@@ -30,6 +30,7 @@ const TeacherHomeworkDetailPage = lazyWithRetry(() => import('../pages/TeacherHo
 const TeacherHomeworkListPage = lazyWithRetry(() => import('../pages/TeacherHomeworkListPage.tsx'));
 const TestCreationRedirectPage = lazyWithRetry(() => import('../pages/TestCreationRedirectPage.tsx'));
 const ReadingV2StudioPage = lazyWithRetry(() => import('../pages/ReadingV2StudioPage.tsx'));
+const ListeningV2StudioPage = lazyWithRetry(() => import('../pages/ListeningV2StudioPage.tsx'));
 const THCSTestEditorPage = lazyWithRetry(() => import('../pages/THCSTestEditorPage.tsx'));
 const TeacherGradingPage = lazyWithRetry(() => import('../pages/TeacherGradingPage.tsx'));
 const WritingTestBuilder = lazyWithRetry(() => import('../pages/WritingTestBuilder.tsx'));
@@ -229,6 +230,30 @@ export const createTeacherRoutes = (
   // Reading V2 route URLs remain registered for feature ownership, but the
   // route table mounts them only after the rollout mode allows teacher entry.
   ...(exposeReadingV2StudioRoutes ? readingV2StudioRoutes() : []),
+  {
+    path: ROUTES.TEACHER_LISTENING_V2_CREATE,
+    element: asTeacherErrorBoundaryPage(
+      <ListeningV2StudioPage />,
+      FEATURE_IDS.listeningV2Studio,
+      ['teacher', 'super_admin'],
+    ),
+  },
+  {
+    path: ROUTES.TEACHER_LISTENING_V2_DRAFT,
+    element: asTeacherErrorBoundaryPage(
+      <ListeningV2StudioPage />,
+      FEATURE_IDS.listeningV2Studio,
+      ['teacher', 'super_admin'],
+    ),
+  },
+  {
+    path: ROUTES.TEACHER_LISTENING_V2_REVISE,
+    element: asTeacherErrorBoundaryPage(
+      <ListeningV2StudioPage />,
+      FEATURE_IDS.listeningV2Studio,
+      ['teacher', 'super_admin'],
+    ),
+  },
   {
     path: '/teacher/thcs-test/create',
     element: asTeacherErrorBoundaryPage(<THCSTestEditorPage />, 'testCreation'),

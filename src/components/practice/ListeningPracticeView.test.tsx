@@ -234,23 +234,6 @@ vi.mock('../../skills/listening/components/AudioPlayer', () => ({
   ),
 }));
 
-vi.mock('../../skills/listening/components/ListeningQuestionDisplay', () => ({
-  ListeningQuestionDisplay: (props: any) => (
-    <div
-      data-testid="mock-question-display"
-      data-disabled={String(Boolean(props.disabled))}
-    >
-      <button type="button" onClick={() => props.onAnswerChange?.(1, 'student answer')}>
-        Answer Question 1
-      </button>
-    </div>
-  ),
-}));
-
-vi.mock('../../skills/listening/components/SectionRubricBlock', () => ({
-  SectionRubricBlock: () => <div data-testid="mock-rubric-block" />,
-}));
-
 vi.mock('../../skills/listening/components/ListeningHeader', () => ({
   ListeningHeader: (props: any) => (
     <div
@@ -305,7 +288,16 @@ vi.mock('../test/mobile/MobileListeningImageCanvas', () => ({
 }));
 
 vi.mock('../test/mobile/MobileListeningAnswerSheet', () => ({
-  MobileListeningAnswerSheet: () => <div data-testid="mock-answer-sheet" />,
+  MobileListeningAnswerSheet: (props: any) => (
+    <div
+      data-testid="mock-answer-sheet"
+      data-disabled={String(Boolean(props.isLocked))}
+    >
+      <button type="button" onClick={() => props.onAnswerChange?.(1, 'student answer')}>
+        Answer Question 1
+      </button>
+    </div>
+  ),
 }));
 
 // ── Test data ──
@@ -315,8 +307,15 @@ const mockTestData = {
   title: 'Listening Practice',
   type: 'IELTS',
   skill: 'Listening',
+  displayMode: 'image' as const,
   questionCount: 40,
   passages: [],
+  questionImages: [
+    { sectionNumber: 1, imageUrl: 'part-1.png', questionRange: { start: 1, end: 10 } },
+    { sectionNumber: 2, imageUrl: 'part-2.png', questionRange: { start: 11, end: 20 } },
+    { sectionNumber: 3, imageUrl: 'part-3.png', questionRange: { start: 21, end: 30 } },
+    { sectionNumber: 4, imageUrl: 'part-4.png', questionRange: { start: 31, end: 40 } },
+  ],
   questions: Array.from({ length: 40 }, (_, i) => ({
     number: i + 1,
     type: 'completion',
@@ -955,8 +954,8 @@ describe('ListeningPracticeView mobile host (PRD-0045 Task 5.10)', () => {
       />,
     );
 
-    const questionDisplay = await screen.findByTestId('mock-question-display');
-    expect(questionDisplay.getAttribute('data-disabled')).toBe('true');
+    const answerSheet = await screen.findByTestId('mock-answer-sheet');
+    expect(answerSheet.getAttribute('data-disabled')).toBe('true');
   });
 
   it('keeps answers and playback state owned by the host autosave payload', async () => {
@@ -1070,7 +1069,58 @@ describe('ListeningPracticeView mobile host (PRD-0045 Task 5.10)', () => {
     });
   });
 
-  it('renders direct-question mobile content in a keyboard-safe question card', async () => {
+  it('fails closed with a retired-material notice for legacy text-mode records on mobile and desktop', async () => {
+    const retiredTextTest = {
+      ...mockTestData,
+      displayMode: 'text',
+      questionImages: [],
+    };
+    vi.mocked(useSoloTestData).mockReturnValue({
+      testData: retiredTextTest,
+      loading: false,
+      error: null,
+      questionsWithAnswersRef: { current: retiredTextTest.questions },
+    } as any);
+
+    const view = render(
+      <ListeningPracticeView
+        materialId="listening-material"
+        resolvedSettings={{ timerMinutes: 30, allowPause: true } as any}
+        practiceContext={{ type: 'self_study' }}
+      />,
+    );
+
+    const mobileNotice = await screen.findByTestId('listening-retired-text-notice');
+    expect(mobileNotice).toHaveTextContent(/Legacy text-mode listening test retired/i);
+    expect(screen.queryByTestId('mock-image-canvas')).not.toBeInTheDocument();
+
+    vi.mocked(useMobileExamMode).mockReturnValue({ isMobileExamMode: false } as any);
+    view.rerender(
+      <ListeningPracticeView
+        materialId="listening-material"
+        resolvedSettings={{ timerMinutes: 30, allowPause: true } as any}
+        practiceContext={{ type: 'self_study' }}
+      />,
+    );
+
+    const desktopNotice = await screen.findByTestId('listening-retired-text-notice');
+    expect(desktopNotice).toHaveTextContent(/Legacy text-mode listening test retired/i);
+    expect(screen.queryByTestId('mock-listening-image-mode-display')).not.toBeInTheDocument();
+  });
+
+  it('shows a missing-images notice rather than retired-text notice when an image-mode test has no images', async () => {
+    const missingImagesTest = {
+      ...mockTestData,
+      displayMode: 'image' as const,
+      questionImages: [],
+    };
+    vi.mocked(useSoloTestData).mockReturnValue({
+      testData: missingImagesTest,
+      loading: false,
+      error: null,
+      questionsWithAnswersRef: { current: missingImagesTest.questions },
+    } as any);
+
     render(
       <ListeningPracticeView
         materialId="listening-material"
@@ -1079,13 +1129,9 @@ describe('ListeningPracticeView mobile host (PRD-0045 Task 5.10)', () => {
       />,
     );
 
-    const questionCard = await screen.findByTestId('listening-practice-question-card');
-    const answerScroll = screen.getByTestId('mobile-listening-answer-scroll');
-
-    expect(questionCard.getAttribute('data-surface')).toBe('question-card');
-    expect(answerScroll.getAttribute('data-keyboard-safe-bottom')).toBe('calc(16rem + env(safe-area-inset-bottom, 0px))');
-    expect(answerScroll.getAttribute('data-scroll-safe-bottom')).toBe('calc(17rem + env(safe-area-inset-bottom, 0px))');
-    expect(answerScroll.getAttribute('style')).toContain('safe-area-inset-bottom');
+    const notice = await screen.findByTestId('listening-missing-images-notice');
+    expect(notice).toHaveTextContent(/Question images unavailable for this listening test/i);
+    expect(screen.queryByTestId('listening-retired-text-notice')).not.toBeInTheDocument();
   });
 
   it('pushes updated mobile state to autosave when audio auto-advances', async () => {

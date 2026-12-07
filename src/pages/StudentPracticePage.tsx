@@ -29,6 +29,9 @@ import type { ResolvedPracticeSettings } from '../types/practice.types';
 import { useAuth } from '../hooks/useAuth';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useNavigation } from '../hooks/useNavigation';
+import { pinnedListeningV2Launch, readPublicListeningV2PartLaunch } from '../services/listening-v2/listeningV2PartLaunch';
+import { resolveCoursePlacementForPractice } from '../services/listening-v2/listeningV2CoursePlacement.service';
+import type { ListeningV2PublishedMaterialKind } from '../types/listeningV2.types';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { READING_V2_ENGINE } from '../config/readingV2FeatureFlags';
 import { BOOK_ACTIVITY_ROLLOUT_GATES, isBookActivityRolloutGateEnabled } from '../config/bookActivityRolloutGates';
@@ -86,6 +89,7 @@ import { buildReadingV2RuntimeDraftKey } from '../services/reading-v2/readingV2R
 // Lazy import for Writing practice (code-split)
 const WritingPracticeView = lazy(() => import('../components/writing-practice/WritingPracticeView'));
 const ListeningPracticeView = lazy(() => import('../components/practice/ListeningPracticeView'));
+const ListeningV2PracticeHost = lazy(() => import('../components/listening-v2/runtime/ListeningV2PracticeHost'));
 const MATERIAL_UNAVAILABLE_MESSAGE = 'Material no longer available';
 
 // ── Location State Shape ───────────────────────────────────────────────────────
@@ -96,6 +100,7 @@ interface PracticeLocationState {
     // Course context
     courseId?: string;
     moduleId?: string;
+    placementId?: string;
     courseName?: string;
     // Homework context
     homeworkId?: string;
@@ -111,6 +116,7 @@ interface PracticeLocationState {
     autoResume?: boolean;
     supportsAutoResume?: boolean;
     readingV2ProjectionId?: string;
+    listeningPart?: { versionId: string; title: string; materialKind?: ListeningV2PublishedMaterialKind };
     // Generic context (from library/course entry points)
     context?: {
         type: string;
@@ -517,7 +523,29 @@ const StudentPracticePageContent: React.FC = () => {
     const { user } = useAuth();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.testTaking);
 
-    const locationState = (location.state || {}) as PracticeLocationState;
+    const locationState = useMemo<PracticeLocationState>(() => {
+        const raw = (location.state || {}) as PracticeLocationState;
+        const params = new URLSearchParams(location.search);
+        const queryCourseId = params.get('courseId') || undefined;
+        const queryModuleId = params.get('moduleId') || undefined;
+        const queryPlacementId = params.get('placementId') || undefined;
+        const mergedCourseId = raw.courseId || queryCourseId;
+        const mergedModuleId = raw.moduleId || queryModuleId;
+        const mergedPlacementId = raw.placementId || queryPlacementId;
+        if (
+            mergedCourseId === raw.courseId &&
+            mergedModuleId === raw.moduleId &&
+            mergedPlacementId === raw.placementId
+        ) {
+            return raw;
+        }
+        return {
+            ...raw,
+            courseId: mergedCourseId,
+            moduleId: mergedModuleId,
+            placementId: mergedPlacementId,
+        };
+    }, [location.state, location.search]);
 
     // ── State ──────────────────────────────────────────────────────────────────
     const [resolvedSettings, setResolvedSettings] = useState<ResolvedPracticeSettings | null>(null);
@@ -530,6 +558,10 @@ const StudentPracticePageContent: React.FC = () => {
     const [readingPassageHomeworkKind, setReadingPassageHomeworkKind] = useState<'reading-passage' | 'reading-passage-set' | null>(null);
     const [readingV2Answers, setReadingV2Answers] = useState<Readonly<Record<string, ReadingV2AnswerValue>>>({});
     const [readingV2AntiCheatConfig, setReadingV2AntiCheatConfig] = useState<AntiCheatConfig | null>(null);
+    const [homeworkAntiCheatConfigState, setHomeworkAntiCheatConfigState] = useState<AntiCheatConfig | null>(null);
+    const [lisv2PinnedVersionId, setLisv2PinnedVersionId] = useState<string | null>(null);
+    const [lisv2MaterialKind, setLisv2MaterialKind] = useState<ListeningV2PublishedMaterialKind | undefined>(undefined);
+    const [lisv2PlacementId, setLisv2PlacementId] = useState<string | undefined>(undefined);
     const [readingV2IntegrityAutoSubmitToken, setReadingV2IntegrityAutoSubmitToken] = useState<string | null>(null);
     const [readingV2StartedAt] = useState(() => (
         typeof locationState.startedAt === 'number' ? locationState.startedAt : Date.now()
@@ -554,6 +586,8 @@ const StudentPracticePageContent: React.FC = () => {
             setReadingV2Projection(null);
             setReadingPassageHomeworkKind(null);
             setReadingV2AntiCheatConfig(null);
+            setHomeworkAntiCheatConfigState(null);
+            setLisv2PinnedVersionId(null);
             setReadingV2IntegrityAutoSubmitToken(null);
 
             try {
@@ -565,6 +599,7 @@ const StudentPracticePageContent: React.FC = () => {
                     ? (homeworkForLaunch as { antiCheatConfig?: AntiCheatConfig | null }).antiCheatConfig ?? null
                     : null;
                 setReadingV2AntiCheatConfig(homeworkAntiCheatConfig);
+                setHomeworkAntiCheatConfigState(homeworkAntiCheatConfig);
                 const readingPassageHomeworkProjection = homeworkForLaunch
                     ? await resolveReadingPassageHomeworkProjection({
                         homework: homeworkForLaunch,
@@ -626,14 +661,126 @@ const StudentPracticePageContent: React.FC = () => {
                 const launchTestPath = studentSafeTestPayloadPath || (usesStudentSafeHomeworkProjection
                     ? `student_safe_tests/${materialId}`
                     : `tests/${materialId}`);
-                const pinnedListening = normalizedHomeworkKind === 'ielts_listening'
+                let lisv2BridgeData: Record<string, unknown> | null = null;
+                if (normalizedHomeworkKind === 'ielts_listening') {
+                    if (
+                        homeworkForLaunch?.contentRef?.source === 'listening-v2' &&
+                        typeof homeworkForLaunch.contentRef.version === 'string' &&
+                        homeworkForLaunch.contentRef.version
+                    ) {
+                        lisv2BridgeData = {
+                            id: materialId,
+                            engine: 'listening-v2',
+                            skill: 'Listening',
+                            testType: 'IELTS',
+                            title: homeworkForLaunch.materialTitle || homeworkForLaunch.title || 'Listening Test',
+                            listeningV2VersionId: homeworkForLaunch.contentRef.version,
+                        };
+                    } else {
+                        try {
+                            const metaSnap = await get(ref(database, `listening_v2/material_metadata/${materialId}`));
+                            if (metaSnap.exists() && (metaSnap.val() as Record<string, unknown>)?.engine === 'listening-v2') {
+                                const metaVal = metaSnap.val() as Record<string, unknown>;
+                                lisv2BridgeData = {
+                                    ...metaVal,
+                                    skill: 'Listening',
+                                    testType: 'IELTS',
+                                    listeningV2VersionId: metaVal.latestVersionId,
+                                };
+                            }
+                        } catch {
+                            // Fallback to legacy pinned listening loader if not LisV2.
+                        }
+                    }
+                }
+                let resolvedPlacementId: string | undefined = locationState.placementId;
+                let courseLisv2Meta: Record<string, unknown> | null = null;
+                if (!locationState.isHomework && locationState.courseId) {
+                    try {
+                        const metaSnap = await get(ref(database, `listening_v2/material_metadata/${materialId}`));
+                        if (metaSnap.exists() && (metaSnap.val() as Record<string, unknown>)?.engine === 'listening-v2') {
+                            courseLisv2Meta = metaSnap.val() as Record<string, unknown>;
+                        }
+                    } catch {
+                        // Non-Listening V2 or private material metadata unreadable; rely on placement or legacy loader.
+                    }
+                }
+                const shouldResolveLisv2Placement = Boolean(
+                    !locationState.isHomework
+                    && locationState.courseId
+                    && locationState.moduleId
+                    && (locationState.listeningPart || locationState.placementId || courseLisv2Meta),
+                );
+                if (shouldResolveLisv2Placement && locationState.courseId && locationState.moduleId) {
+                    const placementResolution = await resolveCoursePlacementForPractice({
+                        materialId,
+                        courseId: locationState.courseId,
+                        moduleId: locationState.moduleId,
+                        placementId: locationState.placementId,
+                    });
+                    if (placementResolution.status !== 'resolved') {
+                        setError(placementResolution.message);
+                        setLoading(false);
+                        return;
+                    }
+                    resolvedPlacementId = placementResolution.placementId;
+                    setLisv2PlacementId(resolvedPlacementId);
+                    if (
+                        placementResolution.materialKind === 'listening-v2-part'
+                        || placementResolution.materialKind === 'listening-v2-full-test'
+                        || Boolean(locationState.listeningPart)
+                        || Boolean(courseLisv2Meta)
+                    ) {
+                        lisv2BridgeData = pinnedListeningV2Launch(
+                            materialId,
+                            placementResolution.entry.snapshotVersionId
+                                || (typeof courseLisv2Meta?.latestVersionId === 'string' ? courseLisv2Meta.latestVersionId : ''),
+                            placementResolution.entry.titleSnapshot
+                                || locationState.listeningPart?.title
+                                || (typeof courseLisv2Meta?.title === 'string' ? courseLisv2Meta.title : 'Listening Material'),
+                            placementResolution.materialKind
+                                ?? locationState.listeningPart?.materialKind
+                                ?? (courseLisv2Meta?.materialKind === 'listening-v2-part' ? 'listening-v2-part' : 'listening-v2-full-test'),
+                        );
+                    }
+                } else {
+                    setLisv2PlacementId(undefined);
+                }
+                if (!locationState.isHomework && !lisv2BridgeData && !locationState.courseId) {
+                    const publicPartLaunch = await readPublicListeningV2PartLaunch(materialId);
+                    if (publicPartLaunch) {
+                        lisv2BridgeData = publicPartLaunch;
+                    }
+                }
+                if (!locationState.isHomework && !lisv2BridgeData && locationState.courseId && courseLisv2Meta) {
+                    lisv2BridgeData = {
+                        ...courseLisv2Meta,
+                        skill: 'Listening',
+                        testType: 'IELTS',
+                        listeningV2VersionId: courseLisv2Meta.latestVersionId,
+                    };
+                }
+                const pinnedListening = normalizedHomeworkKind === 'ielts_listening' && !lisv2BridgeData
                     ? await readListeningHomeworkDocument({
                         testId: materialId,
                         homeworkId: locationState.homeworkId || '', submissionId: locationState.submissionId || '',
                     })
                     : null;
-                const launchTestSnap = pinnedListening ? null : await get(ref(database, launchTestPath));
-                const launchTestData = pinnedListening ?? (launchTestSnap?.exists() ? launchTestSnap.val() : null);
+                if (lisv2BridgeData) {
+                    const pinnedVer =
+                        (typeof homeworkForLaunch?.contentRef?.version === 'string' && homeworkForLaunch.contentRef.version)
+                        || (typeof lisv2BridgeData.listeningV2VersionId === 'string' ? lisv2BridgeData.listeningV2VersionId : null);
+                    setLisv2PinnedVersionId(pinnedVer);
+                    setLisv2MaterialKind(
+                        lisv2BridgeData.materialKind === 'listening-v2-part'
+                            ? 'listening-v2-part'
+                            : 'listening-v2-full-test',
+                    );
+                } else {
+                    setLisv2MaterialKind(undefined);
+                }
+                const launchTestSnap = (pinnedListening || lisv2BridgeData) ? null : await get(ref(database, launchTestPath));
+                const launchTestData = lisv2BridgeData ?? pinnedListening ?? (launchTestSnap?.exists() ? launchTestSnap.val() : null);
                 if (launchTestData?.skill === 'Listening') setListeningTestData(launchTestData);
 
                 if (usesStudentSafeHomeworkProjection && !launchTestData) {
@@ -855,7 +1002,7 @@ const StudentPracticePageContent: React.FC = () => {
 
         initialize();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [locationState.homeworkId, locationState.isHomework, locationState.resumeFrom?.essays, locationState.submissionId, materialId, trackAction, user?.uid]);
+    }, [locationState.courseId, locationState.homeworkId, locationState.isHomework, locationState.listeningPart, locationState.resumeFrom?.essays, locationState.submissionId, materialId, trackAction, user?.uid]);
 
     useEffect(() => {
         if (!materialId || !user?.uid || loading || error) {
@@ -1225,6 +1372,95 @@ const StudentPracticePageContent: React.FC = () => {
                         submissionId: locationState.submissionId,
                     }}
                     homeworkContext={locationState.isHomework ? writingHomeworkContext : undefined}
+                />
+            </Suspense>
+        );
+    }
+
+    // Listening V2 branch: engine === 'listening-v2' → ListeningV2PracticeHost (preserves Image-Mode below)
+    const listeningRecord = listeningTestData as unknown as Record<string, unknown> | null;
+    const resolvedLisv2VersionId =
+        lisv2PinnedVersionId ||
+        (typeof listeningRecord?.listeningV2VersionId === 'string'
+            ? listeningRecord.listeningV2VersionId
+            : null);
+    const lisv2Mode = locationState.isHomework
+        ? 'homework'
+        : locationState.courseId
+            ? 'course_material'
+            : 'self_study';
+    if (
+        testType === 'IELTS' &&
+        testSkill === 'Listening' &&
+        listeningRecord?.engine === 'listening-v2' &&
+        (resolvedLisv2VersionId || lisv2Mode === 'course_material')
+    ) {
+        if (!user?.uid) {
+            return (
+                <div
+                    role="alert"
+                    style={{
+                        maxWidth: '32rem',
+                        margin: '4rem auto',
+                        padding: '1.5rem',
+                        border: '1px solid #fecaca',
+                        borderRadius: '0.5rem',
+                        background: '#fef2f2',
+                        color: '#991b1b',
+                    }}
+                >
+                    <h2 style={{ marginTop: 0 }}>Sign In Required</h2>
+                    <p style={{ marginBottom: 0 }}>
+                        Please sign in to take this Listening test.
+                    </p>
+                </div>
+            );
+        }
+        return (
+            <Suspense fallback={
+                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', background: '#f8fafc' }}>
+                    <div style={{ textAlign: 'center', fontSize: '1rem', color: '#64748b' }}>
+                        Loading Listening V2 test...
+                    </div>
+                </div>
+            }>
+                <ListeningV2PracticeHost
+                    testId={materialId}
+                    versionId={resolvedLisv2VersionId || undefined}
+                    studentId={user.uid}
+                    materialKind={lisv2MaterialKind}
+                    candidateLabel={user.displayName || user.email || undefined}
+                    practiceContext={{
+                        mode: lisv2Mode,
+                        homeworkId: locationState.homeworkId,
+                        submissionId: locationState.submissionId,
+                        courseId: locationState.courseId,
+                        moduleId: locationState.moduleId,
+                        placementId: lisv2Mode === 'course_material' ? lisv2PlacementId : undefined,
+                    }}
+                    resolvedSettings={{
+                        allowReplay: resolvedSettings.listening.allowReplay,
+                        allowSpeedControl: resolvedSettings.listening.allowSpeedControl,
+                        allowSkipSection: resolvedSettings.listening.allowSkipSection,
+                        allowPauseAudio: resolvedSettings.listening.allowPauseAudio,
+                        antiCheat: homeworkAntiCheatConfigState,
+                    }}
+                    audioReplaced={typeof listeningRecord.audioReplacedAt === 'number'}
+                    onExit={lisv2Mode === 'homework' ? undefined : () => {
+                        if (locationState.courseId) {
+                            navigateTo('STUDENT_COURSE_DETAIL', { courseId: locationState.courseId }, {
+                                reason: 'listening_v2_exit_course_material',
+                                force: true,
+                                replace: true,
+                            });
+                            return;
+                        }
+                        navigateTo('STUDENT_LIBRARY', undefined, {
+                            reason: 'listening_v2_exit_library',
+                            force: true,
+                            replace: true,
+                        });
+                    }}
                 />
             </Suspense>
         );

@@ -175,6 +175,17 @@ describe('data backup RTDB step', () => {
         });
       }
 
+      if (path === 'listening_v2') {
+        return json({
+          material_metadata: {
+            'lisv2-test-1': {
+              testId: 'lisv2-test-1',
+              ownerId: 'teacher-1',
+            },
+          },
+        });
+      }
+
       if (path === 'book_activity') {
         return json({
           materials: {
@@ -282,6 +293,13 @@ describe('data backup RTDB step', () => {
           }),
         },
       },
+      listening_v2: {
+        material_metadata: {
+          'lisv2-test-1': expect.objectContaining({
+            ownerId: 'teacher-1',
+          }),
+        },
+      },
       book_activity: {
         materials: {
           'activity-1': expect.objectContaining({
@@ -339,6 +357,17 @@ describe('data backup RTDB step', () => {
 
       if (path === 'listening_authoring') {
         return json({});
+      }
+
+      if (path === 'listening_v2') {
+        return json({
+          material_metadata: {
+            'lisv2-test-1': {
+              testId: 'lisv2-test-1',
+              ownerId: 'teacher-1',
+            },
+          },
+        });
       }
 
       if (path === 'book_activity') {

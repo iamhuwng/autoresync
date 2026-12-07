@@ -21,6 +21,7 @@ import {
     type ReadingV2RolloutMode,
 } from '../config/readingV2FeatureFlags';
 import { listActiveMaterialSummaries } from './materialCatalog/materialSummaryPort.service';
+import { listPublicListeningParts } from './listening-v2/listeningV2PublicLibrary';
 
 function librarySkill(test: TestData): LibraryMaterial['skill'] {
     const skill = test.skillType ?? test.skill?.toLowerCase();
@@ -303,8 +304,10 @@ export async function getLibraryMaterials(
             studentHistory: undefined
         }));
 
-        const readingV2LibraryMaterials = await getReadingV2PublicLibraryMaterials(filters, options);
-        const allLibraryMaterials = [...libraryMaterials, ...readingV2LibraryMaterials];
+        const [readingV2LibraryMaterials, listeningParts] = await Promise.all([
+            getReadingV2PublicLibraryMaterials(filters, options), listPublicListeningParts(filters).catch(() => []),
+        ]);
+        const allLibraryMaterials = [...libraryMaterials, ...readingV2LibraryMaterials, ...listeningParts];
 
         logMaterialLibraryDiagnostic('getLibraryMaterials_resolved', {
             materialCount: allLibraryMaterials.length,

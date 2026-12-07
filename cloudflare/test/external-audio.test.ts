@@ -244,6 +244,44 @@ async function expectError(response: Response, status: number, error: string) {
 }
 
 describe('external audio through the upload Worker entry', () => {
+  it('signs immutable B2 audio for both an extracted Listening Part and its published full test', async () => {
+    const f = fixture(true);
+    const connectionId = await f.connect();
+    const draftId = 'lisv2-draft';
+    const partId = 'part-3';
+    f.appValues.set(`listening_v2/drafts/${draftId}`, {
+      testId: draftId, ownerId: 'owner-1', document: { engine: 'listening-v2', parts: [{ partId }] },
+    });
+    const attached = await f.call('attach-draft', {
+      testType: 'ielts-listening', draftId, sectionId: partId, connectionId, generation: 1, ...selection,
+    });
+    expect(attached.status).toBe(200);
+    const externalAudio = await attached.json() as { assetId: string };
+    const { assetId } = externalAudio;
+    const partTestId = `${draftId}_part_${partId}`;
+    const requests = [draftId, partTestId].map((testId) => ({ testId, versionId: `${testId}_v1` }));
+    f.appValues.set(`media_assets/${assetId}`, {
+      assetId, canonicalAssetId: assetId, ownerId: 'owner-1', state: 'committed', storageProvider: 'b2',
+      sourceDraftId: draftId, sectionId: partId, contentType: file.contentType, sizeBytes: file.contentLength,
+      references: { versions: Object.fromEntries(requests.map(({ versionId }) => [versionId, true])) },
+    });
+    for (const { testId, versionId } of requests) {
+      f.appValues.set(`listening_v2/material_metadata/${testId}`, {
+        ownerId: 'owner-1', state: 'published', visibility: 'public', latestVersionId: versionId,
+      });
+      f.appValues.set(`listening_v2/versions/${versionId}`, {
+        testId, versionId, ownerId: 'owner-1', document: { engine: 'listening-v2', parts: [{ partId, audio: { externalAudio } }] },
+      });
+      const res = await f.worker.fetch(new Request('http://localhost:5173/api/listening-v2/delivery', {
+        method: 'POST', headers: { Authorization: 'Bearer student-1', 'Content-Type': 'application/json', Origin: 'http://localhost:5173' },
+        body: JSON.stringify({ mode: 'self_study', testId, versionId, partId }),
+      }), { ...f.env, EXTERNAL_AUDIO_PUBLIC_LISTENING_ENABLED: 'enabled' });
+      expect(res.status).toBe(200);
+      const { url } = await res.json() as { url: string };
+      expect(new URL(url).searchParams.get('versionId')).toBe(file.fileId);
+    }
+  });
+
   it('gates THCS issuance and rechecks public access when renewing the exact publisher pin', async () => {
     const f = fixture(true);
     const connectionId = await f.connect();
@@ -1017,5 +1055,63 @@ describe('external audio lifecycle and trusted playback', () => {
       method: 'POST',
     }), proxyEnv as never, {} as never);
     expect(blockedPath.status).toBe(404);
+  });
+
+  it('marks corrupted envelopes unhealthy on recheck, removes unused unhealthy active or revoked connections, and allows reconnecting after empty RTDB cleanup', async () => {
+    const f = fixture();
+    const id = await f.connect();
+
+    // Corrupt the stored ciphertext so store.open() fails decryption.
+    const recordPath = '/external_audio_connections/owner-1.json';
+    const currentSnap = f.snapshots.get(recordPath)!;
+    const stored = JSON.parse(currentSnap.body) as {
+      generation: number;
+      activeConnectionId?: string;
+      connections?: Record<string, { envelope?: { ciphertext: string }; health: string; state: string }>;
+    };
+    stored.connections![id].envelope!.ciphertext = 'AAAA'.repeat(8);
+    f.snapshots.set(recordPath, { etag: currentSnap.etag, body: JSON.stringify(stored) });
+
+    // Recheck marks the connection unhealthy instead of throwing 503.
+    const rechecked = await f.call('recheck', { connectionId: id, generation: 1 });
+    expect(rechecked.status).toBe(200);
+    const recheckedBody = await rechecked.json() as { generation: number; connections: Array<{ id: string; health: string; state: string }> };
+    expect(recheckedBody.generation).toBe(2);
+    expect(recheckedBody.connections[0]).toMatchObject({ id, state: 'active', health: 'store_unavailable' });
+
+    // Cleanup is still blocked if a recording is linked.
+    const asset = { connectionId: id, ownerId: 'owner-1', objectKey: file.fileName, providerVersionId: file.fileId, assetId: 'asset-linked' };
+    f.appValues.set('media_assets', { 'asset-linked': asset });
+    f.appValues.set('tests', { t1: { audio: { assetId: 'asset-linked' } } });
+    const blocked = await f.call('cleanup', { connectionId: id, generation: 2 });
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toEqual({ error: 'connection_in_use' });
+
+    // Once unused, teacher can remove the unhealthy active connection directly.
+    f.appValues.delete('media_assets');
+    f.appValues.delete('tests');
+    const removed = await f.call('cleanup', { connectionId: id, generation: 2 });
+    expect(removed.status).toBe(200);
+    const removedBody = await removed.json() as { generation: number; activeConnectionId: string | null; connections: unknown[] };
+    expect(removedBody).toEqual({ generation: 3, activeConnectionId: null, connections: [] });
+
+    // Simulate Firebase RTDB stripping empty `connections: {}` on persistence.
+    f.snapshots.set(recordPath, { etag: '3', body: JSON.stringify({ generation: 3 }) });
+    const afterRtdbStrip = await f.call('connections', {});
+    expect(afterRtdbStrip.status).toBe(200);
+    expect(await afterRtdbStrip.json()).toEqual({ generation: 3, activeConnectionId: null, connections: [] });
+
+    // Teacher can immediately connect a brand-new B2 account at generation 3.
+    const reconnected = await f.call('connect', { ...credentials, generation: 3 });
+    expect(reconnected.status).toBe(200);
+    const reconnectedBody = await reconnected.json() as { generation: number; activeConnectionId: string };
+    expect(reconnectedBody.generation).toBe(4);
+
+    // Revoking and then cleaning up an unused revoked connection also succeeds.
+    const revoked = await f.call('revoke', { connectionId: reconnectedBody.activeConnectionId, generation: 4 });
+    expect(revoked.status).toBe(200);
+    const cleanedRevoked = await f.call('cleanup', { connectionId: reconnectedBody.activeConnectionId, generation: 5 });
+    expect(cleanedRevoked.status).toBe(200);
+    expect(await cleanedRevoked.json()).toEqual({ generation: 6, activeConnectionId: null, connections: [] });
   });
 });

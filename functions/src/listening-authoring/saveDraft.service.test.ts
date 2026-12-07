@@ -15,7 +15,7 @@ const baseDocument: ListeningAuthoringDocumentV1 = {
   questionCount: 1,
   isPublic: false,
   isComplete: true,
-  displayMode: 'text',
+  displayMode: 'image',
   metadata: {
     description: 'Draft description',
     instructions: 'Answer every question.',
@@ -127,7 +127,7 @@ describe('saveListeningDraftCore', () => {
           questionCount: 1,
           isPublic: false,
           isComplete: false,
-          displayMode: 'text',
+          displayMode: 'image',
           metadata: {
             tags: [],
           },

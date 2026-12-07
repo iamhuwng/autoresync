@@ -916,6 +916,10 @@ const mergeExistingRule = (
     if (existing === expression || String(existing).endsWith(`) && (${expression})`)) return existing;
     return `(${String(existing)}) && (${expression})`;
   }
+  if (operation.merge === 'root-post-write-coupling') {
+    if (existing === expression || String(existing).includes(`(${expression})`)) return existing;
+    return `(${String(existing)}) && (${expression})`;
+  }
   return expression;
 };
 

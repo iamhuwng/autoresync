@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { config as loadEnv } from 'dotenv';
 import type { MaterialBookMetadata } from '../src/types/materialCatalog.types';
 import type { ReadingV2MaterialMetadata } from '../src/services/reading-v2/readingV2MaterialMetadata.service';
+import type { ListeningV2MaterialMetadata } from '../src/services/listening-v2/listeningV2Repository.service';
 import {
   buildExpectedMaterialSummaries,
   buildMaterialSummaryParityReport,
@@ -280,10 +281,12 @@ export const runMaterialSummaryReconciliationCli = async (
       return null;
     }
   };
-  const [tests, readingMetadata, readingProjections, books, currentIndex] = await Promise.all([
+  const [tests, readingMetadata, readingProjections, listeningMetadata, listeningProjections, books, currentIndex] = await Promise.all([
     read('tests'),
     read('reading_v2/material_metadata'),
     read('reading_v2/projections/student_safe_tests'),
+    read('listening_v2/material_metadata'),
+    read('listening_v2/projections/student_safe'),
     read('material_catalog/books'),
     read('material_catalog/material_summary_indexes/v1'),
   ]);
@@ -295,6 +298,8 @@ export const runMaterialSummaryReconciliationCli = async (
         .map(([id, value]) => [id, normalizeReadingMetadata(value)]),
     ),
     readingV2StudentSafeProjections: recordMap(readingProjections),
+    listeningV2Metadata: recordMap(listeningMetadata) as Record<string, ListeningV2MaterialMetadata>,
+    listeningV2StudentSafeProjections: recordMap(listeningProjections),
     books: Object.fromEntries(
       Object.entries(recordMap(books))
         .map(([id, value]) => [id, normalizeBook(value)]),

@@ -1,0 +1,1587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LisV2 — Build Test Studio (Evolved from Reading V2 Studio)</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #1f2a24;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Inherits Reading V2 Studio "Academic Precision" tokens (DESIGN.md & ReadingV2StudioShell.css) */
+  .lis-studio {
+    --teal: #0f766e;
+    --teal-dark: #0d5c56;
+    --teal-soft: #e6f4f1;
+    --teal-border: #99d6cb;
+    --bg-page: #f7f8f5;
+    --bg-surface: #ffffff;
+    --bg-subtle: #fbfcfa;
+    --border: #d8ded2;
+    --border-strong: #b8c4b0;
+    --fg: #1f2a24;
+    --fg-sec: #4b5563;
+    --fg-muted: #657066;
+    --red: #b42318;
+    --red-soft: #fef2f2;
+    --red-border: #fecaca;
+    --amber: #9a6700;
+    --amber-soft: #fffbeb;
+    --amber-border: #fde68a;
+    --serif: Georgia, "Times New Roman", serif;
+
+    background: var(--bg-page);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    font-size: 13.5px;
+    line-height: 1.5;
+    position: relative;
+  }
+
+  /* 1. TOP WORKSPACE BAR (Matches ReadingV2BuildWorkspace: No TeacherHeader, Review N issues -> Publish) */
+  .studio-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 9px 14px;
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .tb-identity {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .tb-brand {
+    font-family: var(--serif);
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--teal);
+    white-space: nowrap;
+  }
+  .tb-sep { width: 1px; height: 18px; background: var(--border); }
+  .tb-title {
+    font-family: var(--serif);
+    font-weight: 700;
+    font-size: 14.5px;
+    color: var(--fg);
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 2px 6px;
+    background: transparent;
+    min-width: 195px;
+  }
+  .tb-title:hover, .tb-title:focus { border-color: var(--border); background: var(--bg-subtle); outline: none; }
+  .save-pill {
+    font-size: 11.5px;
+    color: var(--fg-muted);
+    font-weight: 600;
+  }
+  .lifecycle-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px 14px;
+    background: var(--bg-subtle);
+    border-bottom: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--fg-sec);
+  }
+  .lifecycle-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .ver-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-weight: 700;
+    background: var(--teal-soft);
+    color: var(--teal-dark);
+    border: 1px solid var(--teal-border);
+  }
+  .inuse-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-weight: 600;
+    background: #f1f5f9;
+    color: #334155;
+    border: 1px solid #cbd5e1;
+  }
+  .conflict-banner {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 14px;
+    background: var(--red-soft);
+    border-bottom: 1px solid var(--red-border);
+    color: var(--red);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .conflict-banner.open { display: flex; }
+  .issue-row.is-suggestion {
+    border-color: var(--amber-border);
+    background: var(--amber-soft);
+  }
+  .issue-row.is-suggestion strong { color: var(--amber); }
+  .severity-pill {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 1px 5px;
+    border-radius: 3px;
+    margin-bottom: 3px;
+  }
+  .severity-pill.blocker { background: var(--red); color: #fff; }
+  .severity-pill.suggestion { background: #d97706; color: #fff; }
+  .history-popover {
+    position: absolute;
+    top: 84px;
+    left: 14px;
+    width: 290px;
+    background: #fff;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    box-shadow: 0 12px 28px rgba(0,0,0,0.16);
+    padding: 10px 12px;
+    z-index: 75;
+    display: none;
+    font-size: 12px;
+  }
+  .history-popover.open { display: block; }
+  .ver-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 5px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .ver-row:last-child { border-bottom: none; }
+  .tb-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 31px;
+    padding: 0 10px;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface);
+    color: var(--fg);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--bg-page); }
+  .btn-primary {
+    background: var(--teal);
+    border-color: var(--teal);
+    color: #fff;
+  }
+  .btn-primary:hover { background: var(--teal-dark); }
+  .btn-warning {
+    background: var(--amber-soft);
+    border-color: #f59e0b;
+    color: var(--amber);
+  }
+  .btn-quiet { border-color: transparent; background: transparent; color: var(--fg-sec); }
+  .btn-quiet:hover { background: var(--bg-page); border-color: var(--border); }
+  .btn-xs { height: 25px; padding: 0 8px; font-size: 11.5px; }
+
+  /* 2. PART SELECTOR BAR (Matches Reading V2 Passage Tabs — Underline Active, Global Numbering, Audio Dot) */
+  .part-tabs-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 14px;
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .part-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+  }
+  .part-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 10px 8px;
+    border: none;
+    border-bottom: 2.5px solid transparent;
+    background: transparent;
+    color: var(--fg-muted);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .part-tab:hover { color: var(--fg); }
+  .part-tab.active {
+    color: var(--teal);
+    border-bottom-color: var(--teal);
+    font-weight: 700;
+  }
+  .part-q-badge {
+    font-size: 11px;
+    color: var(--fg-muted);
+    font-weight: 600;
+  }
+  .part-audio-ok {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #16a34a;
+    display: inline-block;
+  }
+  .part-audio-miss {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #d97706;
+    display: inline-block;
+  }
+  .part-bar-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 0;
+  }
+
+  /* 3. SPLIT WORKSPACE (Left: Audio & Optional Transcript Desk [Collapsible!] | Right: Stacked Question Group Cards) */
+  .workspace-split {
+    display: grid;
+    grid-template-columns: 270px minmax(0, 1fr);
+    min-height: 560px;
+  }
+  .workspace-split.left-collapsed {
+    grid-template-columns: 1fr;
+  }
+  @media (max-width: 640px) {
+    .workspace-split { grid-template-columns: 1fr; }
+  }
+
+  /* Left Panel: Part Audio & Script Desk (LisV2 evolution of Reading V2's Left Passage Panel) */
+  .left-desk {
+    background: var(--bg-surface);
+    border-right: 1px solid var(--border);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .workspace-split.left-collapsed .left-desk { display: none; }
+  .compact-audio-banner {
+    display: none;
+    padding: 7px 14px;
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border);
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+  }
+  .workspace-split.left-collapsed + .dummy,
+  .lis-studio.left-collapsed .compact-audio-banner { display: flex; }
+
+  .desk-section-title {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--teal);
+    margin: 0 0 6px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .audio-card {
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 10px;
+    background: var(--bg-subtle);
+  }
+  .audio-file-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .audio-filename {
+    font-weight: 700;
+    font-size: 12.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .source-tag {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background: var(--teal-soft);
+    color: var(--teal-dark);
+    white-space: nowrap;
+  }
+  .mini-player {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 7px 0;
+  }
+  .play-circle {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: none;
+    background: var(--teal);
+    color: #fff;
+    font-size: 11px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .scrub-bar { flex: 1; accent-color: var(--teal); cursor: pointer; }
+  .time-txt { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--fg-muted); }
+  .audio-actions {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+  }
+  .audio-settings-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .mini-field label {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--fg-muted);
+    margin-bottom: 2px;
+  }
+  .mini-field input, .mini-field select {
+    width: 100%;
+    padding: 4px 6px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: 12px;
+    background: #fff;
+    color: var(--fg);
+  }
+
+  /* Optional Audio Script Reference Panel (LisV2 Improvement over Reading Passage Panel) */
+  .script-card {
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--bg-surface);
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+  }
+  .script-head {
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-subtle);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .script-body {
+    padding: 9px 10px;
+    font-family: var(--serif);
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: var(--fg);
+  }
+  .script-pin {
+    display: inline-block;
+    background: #dbeafe;
+    color: #1e40af;
+    font-family: "Inter", sans-serif;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 0 5px;
+    border-radius: 3px;
+    margin-right: 3px;
+    cursor: pointer;
+  }
+
+  /* Right Panel: Stacked Question Group Cards (Matches Reading V2 Build Workspace!) */
+  .right-questions {
+    padding: 14px 16px 22px;
+    min-width: 0;
+  }
+  .questions-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .questions-panel-header h2 {
+    font-family: var(--serif);
+    font-size: 17px;
+    margin: 0;
+    color: var(--fg);
+  }
+  .questions-sub { font-size: 12px; color: var(--fg-muted); margin: 2px 0 0; }
+
+  /* Question Group Card (Direct Paper-like Editing — Zero Schema Jargon!) */
+  .qg-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin-bottom: 14px;
+    overflow: hidden;
+  }
+  .qg-card.has-issue { border-left: 3.5px solid var(--red); }
+  .qg-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-subtle);
+  }
+  .qg-head-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .range-chip {
+    background: #eef2f6;
+    border: 1px solid #cbd5e1;
+    color: #334155;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+  .qg-type-title {
+    font-family: var(--serif);
+    font-weight: 700;
+    font-size: 14.5px;
+    color: var(--fg);
+  }
+  .qg-head-actions { display: flex; align-items: center; gap: 4px; }
+  .qg-body { padding: 12px; }
+
+  /* Instruction line inside card */
+  .instr-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px dashed var(--border);
+  }
+  .instr-text {
+    font-style: italic;
+    font-size: 12.5px;
+    color: var(--fg-sec);
+    flex: 1;
+    min-width: 180px;
+  }
+  .word-limit-select {
+    padding: 4px 7px;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: #fff;
+    color: var(--fg);
+  }
+
+  /* Inline Issue Callout inside Card (Learned directly from Reading V2 Stitch!) */
+  .card-issue-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    margin: 10px 0;
+    background: var(--red-soft);
+    border: 1px solid var(--red-border);
+    border-radius: 4px;
+    color: var(--red);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  /* Inline Blank Chip (Reading V2 Stitch style [21] directly inside paper surface!) */
+  .blank-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 7px;
+    border-radius: 3px;
+    background: #eff6ff;
+    border: 1px solid #93c5fd;
+    color: #1d4ed8;
+    font-weight: 700;
+    font-size: 12px;
+    margin: 0 2px;
+    cursor: pointer;
+  }
+  .blank-chip.missing {
+    background: var(--red-soft);
+    border-color: #f87171;
+    color: var(--red);
+  }
+
+  /* Paper Form Surface inside Card */
+  .paper-form {
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    padding: 10px 12px;
+    background: #fff;
+  }
+  .paper-form-row {
+    display: grid;
+    grid-template-columns: 125px 1fr auto;
+    gap: 8px;
+    align-items: center;
+    padding: 5px 0;
+    border-bottom: 1px solid #f1f5f9;
+  }
+  .paper-form-row:last-child { border-bottom: none; }
+  .inline-edit {
+    border: 1px solid transparent;
+    border-radius: 3px;
+    padding: 3px 5px;
+    font-size: 12.5px;
+    font-family: inherit;
+    color: var(--fg);
+    width: 100%;
+    background: transparent;
+  }
+  .inline-edit:hover, .inline-edit:focus { border-color: var(--border-strong); background: #fff; outline: none; }
+
+  /* Real Table Completion Toolbar (Inheriting ReadingV2TableCompletionBuilder: Merge, Split, Header, Paste Table, Mark as Blank) */
+  .tbl-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 6px 8px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    border-bottom: none;
+    border-radius: 4px 4px 0 0;
+  }
+  .tbl-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border-strong);
+    border-radius: 0 0 4px 4px;
+  }
+  .studio-table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 390px;
+    font-size: 12.5px;
+  }
+  .studio-table th, .studio-table td {
+    border: 1px solid var(--border);
+    padding: 7px 8px;
+    text-align: left;
+  }
+  .studio-table th { background: #eef4fb; font-weight: 700; }
+  .studio-table td.selected-cell { outline: 2px solid var(--teal); outline-offset: -2px; background: var(--teal-soft); }
+
+  /* Compact 2-Col Answer Key + Listening Tolerance Strip inside Card */
+  .ak-strip {
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid var(--border);
+  }
+  .ak-strip-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 7px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--fg);
+  }
+  .ak-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
+    gap: 6px;
+  }
+  .ak-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 7px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg-subtle);
+  }
+  .ak-cell.error-cell { border-color: #f87171; background: var(--red-soft); }
+  .ak-top { display: flex; align-items: center; gap: 5px; }
+  .ak-num {
+    font-size: 11px;
+    font-weight: 800;
+    min-width: 24px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 3px;
+    background: #e2e8f0;
+    color: #1e293b;
+  }
+  .ak-input {
+    flex: 1;
+    min-width: 0;
+    padding: 3px 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: 3px;
+    font-size: 12px;
+    background: #fff;
+  }
+  .ak-tol {
+    font-size: 11px;
+    color: var(--fg-muted);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .ak-tol input {
+    flex: 1;
+    min-width: 0;
+    border: 1px dashed var(--border);
+    border-radius: 3px;
+    padding: 2px 5px;
+    font-size: 11px;
+    background: #fff;
+  }
+
+  /* Segmented Control (Inspera Presentation Variant Selector) */
+  .seg-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .seg-ctrl {
+    display: inline-flex;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--bg-subtle);
+  }
+  .seg-ctrl button {
+    border: none;
+    border-right: 1px solid var(--border);
+    background: transparent;
+    padding: 4px 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--fg-sec);
+    cursor: pointer;
+  }
+  .seg-ctrl button:last-child { border-right: none; }
+  .seg-ctrl button.active { background: var(--teal); color: #fff; }
+
+  /* Visual Flow-chart Editor (Reading V2 Stitch evolved for Listening Text/Bank) */
+  .flow-editor-box {
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px;
+    background: var(--bg-subtle);
+  }
+  .flow-step {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    background: #fff;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    font-size: 12.5px;
+  }
+  .flow-step.active-step { border: 2px solid var(--teal); }
+  .flow-step-arrow { text-align: center; color: var(--fg-muted); font-size: 15px; line-height: 18px; }
+
+  /* Map Hotspot Studio Canvas */
+  .map-editor-split {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 10px;
+    align-items: start;
+  }
+  @media (max-width: 560px) { .map-editor-split { grid-template-columns: 1fr; } }
+  .map-canvas {
+    position: relative;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    overflow: hidden;
+    cursor: crosshair;
+    background: #f8fafc;
+  }
+  .pin-dot {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--teal);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #fff;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.25);
+    pointer-events: none;
+  }
+
+  /* Modals: Add Question Group Modal & Review Issues Drawer (Exact Reading V2 Patterns!) */
+  .modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.42);
+    display: none;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 28px 16px;
+    z-index: 80;
+  }
+  .modal-backdrop.open { display: flex; }
+  .add-modal {
+    width: 100%;
+    max-width: 560px;
+    background: #fff;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    box-shadow: 0 18px 40px rgba(0,0,0,0.2);
+    overflow: hidden;
+  }
+  .add-modal-head {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .add-modal-head h3 { font-family: var(--serif); margin: 0; font-size: 16px; }
+  .add-modal-body { padding: 12px 16px; }
+  .modal-search {
+    width: 100%;
+    padding: 7px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 5px;
+    margin-bottom: 12px;
+    font-size: 13px;
+  }
+  .cat-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px 18px;
+  }
+  @media (max-width: 500px) { .cat-grid { grid-template-columns: 1fr; } }
+  .cat-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--teal);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 4px;
+    margin: 0 0 6px;
+  }
+  .type-choice {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--fg);
+    font-size: 12.5px;
+    cursor: pointer;
+    margin-bottom: 2px;
+  }
+  .type-choice:hover { background: var(--bg-page); }
+  .type-choice.selected {
+    background: var(--teal-soft);
+    border-color: var(--teal-border);
+    color: var(--teal-dark);
+    font-weight: 700;
+  }
+  .add-modal-foot {
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    background: var(--bg-subtle);
+  }
+
+  /* Review Issues Popover (Matches ReadingV2ReviewIssuesPanel!) */
+  .issues-drawer {
+    position: absolute;
+    top: 48px;
+    right: 14px;
+    width: 315px;
+    max-width: calc(100% - 28px);
+    background: #fff;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.18);
+    padding: 12px;
+    z-index: 70;
+    display: none;
+  }
+  .issues-drawer.open { display: block; }
+  .issue-row {
+    width: 100%;
+    text-align: left;
+    padding: 8px 9px;
+    border: 1px solid var(--red-border);
+    background: var(--red-soft);
+    border-radius: 4px;
+    margin-bottom: 6px;
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--fg);
+  }
+  .issue-row strong { color: var(--red); display: block; margin-bottom: 2px; }
+  .part-pane { display: none; }
+  .part-pane.active { display: block; }
+</style>
+</head>
+<body>
+
+<div class="lis-studio" id="studioRoot">
+  <!-- TOP ACTION BAR (Reading V2 Pattern: No TeacherHeader, Review N issues -> Publish) -->
+  <header class="studio-topbar">
+    <div class="tb-identity">
+      <span class="tb-brand">IELTS Listening V2: Build Test</span>
+      <span class="tb-sep"></span>
+      <input class="tb-title" value="Cambridge 19 · Listening Test 1" aria-label="Test title" />
+      <span class="save-pill" id="saveStateLabel">Saved · Ctrl+S</span>
+    </div>
+    <div class="tb-actions">
+      <button type="button" class="btn" id="saveDraftBtn">Save Draft</button>
+      <button type="button" class="btn" id="previewBtn" title="Opens real LisV2 Runtime (Solo, Homework & Course Material)">Preview</button>
+      <button type="button" class="btn btn-quiet" id="suggestionsBtn" style="display:none;">1 suggestion</button>
+      <button type="button" class="btn btn-warning" id="reviewIssuesBtn" aria-expanded="false">Review 1 issue</button>
+      <button type="button" class="btn btn-quiet">Exit</button>
+    </div>
+  </header>
+
+  <!-- VERSION & IN-USE LIFECYCLE BAR (Learned directly from ReadingV2StudioShell.tsx) -->
+  <div class="lifecycle-strip">
+    <div class="lifecycle-chips">
+      <span class="ver-chip">Published v3 · Editing draft</span>
+      <span class="inuse-chip">In use: 2 homework · 1 course · 1 book</span>
+      <button type="button" class="btn btn-xs btn-quiet" id="historyBtn">Version history ▾</button>
+    </div>
+    <button type="button" class="btn btn-xs btn-quiet" id="simConflictBtn">Simulate save conflict</button>
+  </div>
+
+  <!-- VERSION HISTORY POPOVER -->
+  <section class="history-popover" id="historyPopover" role="dialog" aria-label="Published version history">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+      <strong>Published Versions</strong>
+      <button type="button" class="btn btn-xs" id="closeHistoryBtn">Close</button>
+    </div>
+    <div class="ver-row"><span><strong>v3</strong> (Current live)</span><span style="color:var(--fg-muted);">Today · 40 Qs</span></div>
+    <div class="ver-row"><span><strong>v2</strong> (Pinned by 2 HW)</span><span style="color:var(--fg-muted);">Nov 28 · 40 Qs</span></div>
+    <div class="ver-row"><span><strong>v1</strong> (Initial)</span><span style="color:var(--fg-muted);">Nov 20 · 40 Qs</span></div>
+    <p style="margin:6px 0 0;font-size:11px;color:var(--fg-muted);">In-progress student attempts stay pinned to their started version; audio replacements apply safely across versions.</p>
+  </section>
+
+  <!-- REVISION CONFLICT RECOVERY BANNER (Matches ReadingV2BuildWorkspace.tsx:5327-5335) -->
+  <section class="conflict-banner" id="conflictBanner" role="alert">
+    <span>Another save exists (rev 14). Keep your edits as a copy, or reload the latest saved draft.</span>
+    <div style="display:flex;gap:6px;">
+      <button type="button" class="btn btn-xs" id="keepCopyBtn">Keep as a copy</button>
+      <button type="button" class="btn btn-xs" id="reloadLatestBtn">Reload latest</button>
+    </div>
+  </section>
+
+  <!-- REVIEW ISSUES POPOVER (Two Severities + Focus Trap & Restore per ReadingV2ReviewIssuesPanel.tsx) -->
+  <section class="issues-drawer" id="issuesDrawer" role="dialog" aria-modal="true" aria-label="Review issues">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <strong style="font-size:13.5px;" id="issuesHeading">Review issues (1 blocker · 1 suggestion)</strong>
+      <button type="button" class="btn btn-xs" id="closeIssuesBtn">Close</button>
+    </div>
+    <button type="button" class="issue-row" id="jumpIssueBtn">
+      <span class="severity-pill blocker">Publish Blocker</span>
+      <strong>Part 1 · Question 7 (Table Completion)</strong>
+      Missing answer key for Q7. Required before publishing.
+      <div style="margin-top:4px;color:#0f766e;font-weight:700;">→ Jump to Question 7</div>
+    </button>
+    <button type="button" class="issue-row is-suggestion" id="jumpSuggestionBtn">
+      <span class="severity-pill suggestion">Suggestion</span>
+      <strong>Part 4 · Question count (9 of 10)</strong>
+      Standard IELTS Parts have 10 questions. Suggestion; publishing is still available.
+      <div style="margin-top:4px;color:#0f766e;font-weight:700;">→ Inspect Part 4</div>
+    </button>
+    <p style="margin:6px 0 0;font-size:11.5px;color:var(--fg-muted);" id="issuesFooterNote">Type an answer for Q7 below to resolve the blocker and unlock <strong>Publish</strong> (Esc closes &amp; restores focus).</p>
+  </section>
+
+  <!-- PART SELECTOR BAR (Fixed IELTS Parts 1–4 — No + Part per Opus review) -->
+  <div class="part-tabs-bar">
+    <nav class="part-tabs" aria-label="Part selector">
+      <button type="button" class="part-tab active" data-part="1"><span class="part-audio-ok" title="Audio attached"></span> Part 1 <span class="part-q-badge">Q1–10</span></button>
+      <button type="button" class="part-tab" data-part="2"><span class="part-audio-ok" title="Audio attached"></span> Part 2 <span class="part-q-badge">Q11–20</span></button>
+      <button type="button" class="part-tab" data-part="3"><span class="part-audio-ok" title="Audio attached"></span> Part 3 <span class="part-q-badge">Q21–30</span></button>
+      <button type="button" class="part-tab" data-part="4"><span class="part-audio-ok" title="Audio attached"></span> Part 4 <span class="part-q-badge">Q31–39</span></button>
+    </nav>
+    <div class="part-bar-right">
+      <button type="button" class="btn btn-xs" id="toggleDeskBtn">◧ Hide Audio/Script Desk (Full-Width Editor)</button>
+    </div>
+  </div>
+
+  <!-- COMPACT AUDIO BAR (Shown when Left Desk is collapsed for wide Tables/Maps!) -->
+  <div class="compact-audio-banner" id="compactAudioBanner">
+    <div><strong id="compactPartLbl">Part 1 Audio:</strong> <span id="compactFileLbl">part1_westgate_sports.mp3</span> (06:14)</div>
+    <div style="display:flex;gap:6px;">
+      <button type="button" class="btn btn-xs">▶ Play</button>
+      <button type="button" class="btn btn-xs" id="expandDeskBtn">Show Audio/Script Desk</button>
+    </div>
+  </div>
+
+  <!-- SPLIT WORKSPACE -->
+  <div class="workspace-split" id="workspaceSplit">
+    <!-- LEFT PANEL: Part Audio (Exact Image-Mode Parity) + Optional Audio Script Reference -->
+    <aside class="left-desk">
+      <div>
+        <div class="desk-section-title">
+          <span id="deskPartLabel">Part 1 Audio</span>
+          <span style="font-weight:600;color:#047857;text-transform:none;">Same as Image-Mode</span>
+        </div>
+        <div class="audio-card">
+          <div class="audio-file-row">
+            <span class="audio-filename" id="deskAudioFile">part1_westgate_sports.mp3</span>
+            <span class="source-tag" id="deskAudioSource">R2</span>
+          </div>
+          <div class="mini-player">
+            <button type="button" class="play-circle" id="deskPlayBtn">▶</button>
+            <input type="range" class="scrub-bar" min="0" max="374" value="92" />
+            <span class="time-txt">01:32 / 06:14</span>
+          </div>
+          <div class="audio-actions">
+            <button type="button" class="btn btn-xs">Upload R2</button>
+            <button type="button" class="btn btn-xs">External B2 Audio</button>
+          </div>
+          <div class="audio-settings-grid">
+            <div class="mini-field">
+              <label>Wait before (sec)</label>
+              <input type="number" value="0" min="0" />
+            </div>
+            <div class="mini-field">
+              <label>Default play limit</label>
+              <select><option selected>1 (Exam)</option><option>2</option><option>Unlimited</option></select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Optional Audio Script / Tapescript Reference (LisV2 Improvement over Reading Passage Panel) -->
+      <div class="script-card">
+        <div class="script-head">
+          <span>Audio Script (Optional)</span>
+          <button type="button" class="btn btn-xs btn-quiet">Paste script</button>
+        </div>
+        <div class="script-body" id="deskScriptBody">
+          <p style="margin:0 0 8px;"><strong>Receptionist:</strong> And what's your street address?</p>
+          <p style="margin:0 0 8px;"><strong>Sarah:</strong> It's 42 <span class="script-pin">Q1 · 0:48</span>Oakwood Avenue — that's O-A-K-W-O-O-D.</p>
+          <p style="margin:0 0 8px;"><strong>Receptionist:</strong> Great, and for Beginner Pilates on Thursday, remember to bring your own <span class="script-pin">Q7 · 3:14</span>mat.</p>
+          <p style="margin:0;font-family:'Inter',sans-serif;font-size:11px;color:var(--fg-muted);">Tip: Highlight any script line to verify spelling, distractors, and timestamps while editing questions on the right.</p>
+        </div>
+      </div>
+    </aside>
+
+    <!-- RIGHT PANEL: Stacked Question Group Cards for Selected Part (Matches Reading V2 Build Workspace!) -->
+    <main class="right-questions">
+      <div class="questions-panel-header">
+        <div>
+          <h2 id="rightPanelHeading">Questions for Part 1</h2>
+          <p class="questions-sub" id="rightPanelSub">3 question groups in Part 1 · 40 questions total across Parts 1–4</p>
+        </div>
+        <button type="button" class="btn btn-primary" id="openAddGroupBtn">+ Add Question Group</button>
+      </div>
+
+      <!-- ================= PART 1 GROUPS: Form Completion + Table Completion + Multi-Slot Short Answer ================= -->
+      <div class="part-pane active" data-part-pane="1">
+        <!-- Card 1: Form Completion -->
+        <article class="qg-card">
+          <header class="qg-head">
+            <div class="qg-head-left">
+              <span class="range-chip">Questions 1–5</span>
+              <span class="qg-type-title">Form Completion</span>
+            </div>
+            <div class="qg-head-actions">
+              <button type="button" class="btn btn-xs btn-quiet">Duplicate</button>
+              <button type="button" class="btn btn-xs btn-quiet">Delete</button>
+            </div>
+          </header>
+          <div class="qg-body">
+            <div class="instr-bar">
+              <span class="instr-text">Complete the form below. Write <strong>ONE WORD AND/OR A NUMBER</strong> for each answer.</span>
+              <select class="word-limit-select"><option selected>ONE WORD AND/OR A NUMBER</option><option>ONE WORD ONLY</option><option>NO MORE THAN TWO WORDS</option></select>
+            </div>
+            <div class="paper-form">
+              <div style="font-weight:700;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid #e2e8f0;">
+                <input class="inline-edit" style="font-weight:700;" value="WESTGATE SPORTS CENTRE — MEMBERSHIP REGISTRATION" />
+              </div>
+              <div class="paper-form-row" style="background:#fffbeb;padding:5px 6px;border-radius:3px;">
+                <span style="font-size:11.5px;font-weight:700;color:#92400e;">Example Row</span>
+                <span><em>Sarah Jenkins</em></span>
+                <button type="button" class="btn btn-xs btn-quiet">Remove</button>
+              </div>
+              <div class="paper-form-row">
+                <input class="inline-edit" style="font-weight:600;" value="Street Address" />
+                <div>42 <span class="blank-chip">[ 1 ]</span> Avenue</div>
+                <button type="button" class="btn btn-xs">+ Blank</button>
+              </div>
+              <div class="paper-form-row">
+                <input class="inline-edit" style="font-weight:600;" value="Monthly Fee" />
+                <div>£ <span class="blank-chip">[ 4 ]</span> (includes pool access)</div>
+                <button type="button" class="btn btn-xs">+ Blank</button>
+              </div>
+            </div>
+            <div class="ak-strip">
+              <div class="ak-strip-head">
+                <span>Answer Key &amp; Listening Tolerances</span>
+                <button type="button" class="btn btn-xs btn-quiet">+ Add Form Row</button>
+              </div>
+              <div class="ak-grid">
+                <div class="ak-cell">
+                  <div class="ak-top"><span class="ak-num">1</span><input class="ak-input" value="Oakwood" /></div>
+                  <div class="ak-tol"><span>Alt:</span><input value="Oak wood" /></div>
+                </div>
+                <div class="ak-cell">
+                  <div class="ak-top"><span class="ak-num">4</span><input class="ak-input" value="45" /></div>
+                  <div class="ak-tol"><span>Alt:</span><input value="45.00 | forty-five" /></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Card 2: Table Completion (Inherits Reading V2 Table Builder: Merge, Split, Header Row, Paste Table, Inline Blanks + Live Blocker Resolution!) -->
+        <article class="qg-card has-issue" id="tableCard">
+          <header class="qg-head">
+            <div class="qg-head-left">
+              <span class="range-chip">Questions 6–8</span>
+              <span class="qg-type-title">Table Completion</span>
+            </div>
+            <div class="qg-head-actions">
+              <button type="button" class="btn btn-xs btn-quiet">Duplicate</button>
+              <button type="button" class="btn btn-xs btn-quiet">Delete</button>
+            </div>
+          </header>
+          <div class="qg-body">
+            <div class="instr-bar">
+              <span class="instr-text">Complete the table below. Write <strong>ONE WORD ONLY</strong> for each answer.</span>
+              <select class="word-limit-select"><option selected>ONE WORD ONLY</option><option>ONE WORD AND/OR A NUMBER</option><option>NO MORE THAN TWO WORDS</option></select>
+            </div>
+            <div class="tbl-toolbar">
+              <button type="button" class="btn btn-xs">+ Row</button>
+              <button type="button" class="btn btn-xs">+ Col</button>
+              <button type="button" class="btn btn-xs">Merge</button>
+              <button type="button" class="btn btn-xs">Split</button>
+              <button type="button" class="btn btn-xs">Header Row</button>
+              <button type="button" class="btn btn-xs">Paste Table</button>
+              <button type="button" class="btn btn-xs btn-primary">Mark as Blank</button>
+            </div>
+            <div class="tbl-wrap">
+              <table class="studio-table">
+                <thead><tr><th>Class</th><th>Day &amp; Time</th><th>Instructor</th><th>Equipment Needed</th></tr></thead>
+                <tbody>
+                  <tr><td>Indoor Cycling</td><td>Tue 6:30 pm</td><td><span class="blank-chip">[ 6 ]</span></td><td>Water bottle &amp; towel</td></tr>
+                  <tr><td>Beginner Pilates</td><td>Thu 7:00 pm</td><td>Hannah Brooks</td><td class="selected-cell">Personal <span class="blank-chip missing" id="q7BlankChip">[ 7 ]</span></td></tr>
+                  <tr><td>Lap Swimming</td><td>Sat 8:00 am</td><td>David Cho</td><td>Goggles &amp; swimming <span class="blank-chip">[ 8 ]</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="card-issue-banner" id="q7IssueBanner">
+              <span>⚠ Missing answer key for Q7 (type "mat" below to unlock Publish)</span>
+            </div>
+            <div class="ak-strip">
+              <div class="ak-strip-head"><span>Answer Key</span><span style="font-size:11px;font-weight:500;color:var(--fg-muted);">Auto-checked against ONE WORD ONLY</span></div>
+              <div class="ak-grid">
+                <div class="ak-cell">
+                  <div class="ak-top"><span class="ak-num">6</span><input class="ak-input" value="Kowalski" /></div>
+                  <div class="ak-tol"><span>Alt:</span><input placeholder="Optional variants..." /></div>
+                </div>
+                <div class="ak-cell error-cell" id="q7AnswerCell">
+                  <div class="ak-top"><span class="ak-num">7</span><input class="ak-input" id="q7AnswerInput" placeholder="Enter answer (e.g. mat)..." /></div>
+                  <div class="ak-tol"><span>Alt:</span><input value="mats" /></div>
+                </div>
+                <div class="ak-cell">
+                  <div class="ak-top"><span class="ak-num">8</span><input class="ak-input" value="cap" /></div>
+                  <div class="ak-tol"><span>Alt:</span><input value="hat" /></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Card 3: Short Answer (Single or Multi-Slot) -->
+        <article class="qg-card">
+          <header class="qg-head">
+            <div class="qg-head-left">
+              <span class="range-chip">Questions 9–10</span>
+              <span class="qg-type-title">Short-Answer Questions</span>
+            </div>
+            <div class="qg-head-actions">
+              <div class="seg-ctrl"><button type="button">Single</button><button type="button" class="active">Multi-Slot (List TWO)</button></div>
+            </div>
+          </header>
+          <div class="qg-body">
+            <input class="inline-edit" style="font-weight:600;border-color:var(--border);margin-bottom:8px;" value="What TWO items must new members bring to their induction session?" />
+            <div class="ak-grid">
+              <div class="ak-cell"><div class="ak-top"><span class="ak-num">Pool</span><input class="ak-input" value="photo ID" /></div><div class="ak-tol"><span>Alt:</span><input value="(a) photo ID | passport" /></div></div>
+              <div class="ak-cell"><div class="ak-top"><span class="ak-num">Pool</span><input class="ak-input" value="clean trainers" /></div><div class="ak-tol"><span>Alt:</span><input value="trainers | sports shoes" /></div></div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- ================= PART 2 GROUPS: Multi-Select + Single MCQ + Map Labelling ================= -->
+      <div class="part-pane" data-part-pane="2">
+        <article class="qg-card">
+          <header class="qg-head">
+            <div class="qg-head-left">
+              <span class="range-chip">Questions 11–12</span>
+              <span class="qg-type-title">Multiple Selection (Choose TWO)</span>
+            </div>
+            <div class="seg-ctrl"><button type="button" class="active">Choose TWO (2 slots)</button><button type="button">Choose THREE (3 slots)</button></div>
+          </header>
+          <div class="qg-body">
+            <input class="inline-edit" style="font-weight:600;border-color:var(--border);margin-bottom:8px;" value="Which TWO facilities at Riverside Park are currently closed for renovation?" />
+            <div style="display:flex;flex-direction:column;gap:5px;">
+              <label style="display:flex;align-items:center;gap:7px;padding:4px 6px;"><input type="checkbox" /><strong>A.</strong> The botanical glasshouse</label>
+              <label style="display:flex;align-items:center;gap:7px;padding:4px 6px;background:var(--teal-soft);border-radius:4px;"><input type="checkbox" checked /><strong>B.</strong> The boating lake jetty <span style="margin-left:auto;color:var(--teal);font-size:11px;font-weight:700;">✓ Correct (1 of 2)</span></label>
+              <label style="display:flex;align-items:center;gap:7px;padding:4px 6px;"><input type="checkbox" /><strong>C.</strong> The children's adventure playground</label>
+              <label style="display:flex;align-items:center;gap:7px;padding:4px 6px;background:var(--teal-soft);border-radius:4px;"><input type="checkbox" checked /><strong>D.</strong> The riverside cafe terrace <span style="margin-left:auto;color:var(--teal);font-size:11px;font-weight:700;">✓ Correct (2 of 2)</span></label>
+              <label style="display:flex;align-items:center;gap:7px;padding:4px 6px;"><input type="checkbox" /><strong>E.</strong> The bicycle hire kiosk</label>
+            </div>
+          </div>
+        </article>
+
+        <article class="qg-card">
+          <header class="qg-head">
+            <div class="qg-head-left">
+              <span class="range-chip">Questions 15–20</span>
+              <span class="qg-type-title">Plan / Map / Diagram Labelling</span>
+            </div>
+            <button type="button" class="btn btn-xs">Replace Map Image</button>
+          </header>
+          <div class="qg-body">
+            <div class="seg-bar">
+              <span style="font-size:12px;font-weight:700;color:var(--fg-sec);">Student Inspera Layout:</span>
+              <div class="seg-ctrl">
+                <button type="button" class="active">Split Radio Matrix (A–H)</button>
+                <button type="button">Drag onto Hotspots</button>
+                <button type="button">Diagram Text Entry</button>
+              </div>
+            </div>
+            <div class="map-editor-split">
+              <div>
+                <div style="font-size:11px;color:var(--fg-muted);margin-bottom:4px;">Click map to place/move numbered pins (normalized % coordinates)</div>
+                <div class="map-canvas" id="studioMapCanvas">
+                  <svg viewBox="0 0 360 220" style="width:100%;height:auto;display:block;">
+                    <rect width="360" height="220" fill="#f8fafc" />
+                    <path d="M 0 40 Q 140 22, 240 46 T 360 36 L 360 64 Q 240 74, 140 56 T 0 68 Z" fill="#dbeafe" />
+                    <path d="M 180 212 L 180 72 M 36 140 L 324 140" stroke="#cbd5e1" stroke-width="8" fill="none" />
+                    <rect x="142" y="186" width="76" height="20" rx="3" fill="#e2e8f0" stroke="#475569" />
+                    <text x="180" y="200" text-anchor="middle" font-size="9.5" font-weight="700">MAIN GATE</text>
+                  </svg>
+                  <div id="pinsLayer"></div>
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:5px;">
+                <div style="font-size:11.5px;font-weight:700;color:var(--fg-sec);">Locations &amp; Correct Letter (A–H)</div>
+                <div style="display:flex;gap:5px;align-items:center;"><span class="ak-num">15</span><input class="ak-input" value="Visitor Centre" /><select class="word-limit-select"><option selected>E</option><option>A</option><option>B</option></select></div>
+                <div style="display:flex;gap:5px;align-items:center;"><span class="ak-num">16</span><input class="ak-input" value="Picnic Meadow" /><select class="word-limit-select"><option selected>A</option><option>B</option><option>C</option></select></div>
+                <div style="display:flex;gap:5px;align-items:center;"><span class="ak-num">17</span><input class="ak-input" value="Bird Hide" /><select class="word-limit-select"><option selected>C</option><option>D</option></select></div>
+                <div style="display:flex;gap:5px;align-items:center;"><span class="ak-num">18</span><input class="ak-input" value="Sculpture Garden" /><select class="word-limit-select"><option selected>F</option><option>G</option></select></div>
+                <div style="display:flex;gap:5px;align-items:center;"><span class="ak-num">19</span><input class="ak-input" value="Cycle Rack" /><select class="word-limit-select"><option selected>G</option><option>H</option></select></div>
+                <div style="display:flex;gap:5px;align-items:center;"><span class="ak-num">20</span><input class="ak-input" value="First Aid Post" /><select class="word-limit-select"><option selected>D</option><option>H</option></select></div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- ================= PART 3 GROUPS: Matching + Flow-chart + Sentence ================= -->
+      <div class="part-pane" data-part-pane="3">
+        <article class="qg-card">
+          <header class="qg-head">
+            <div class="qg-head-left">
+              <span class="range-chip">Questions 21–24</span>
+              <span class="qg-type-title">Matching</span>
+            </div>
+            <div class="seg-ctrl"><button type="button" class="active">Drag-and-Drop Bank</button><button type="button">Radio Matrix Grid</button></div>
+          </header>
+          <div class="qg-body">
+            <div class="map-editor-split">
+              <div style="display:flex;flex-direction:column;gap:5px;">
+                <div style="font-size:11.5px;font-weight:700;color:var(--fg-sec);">Prompt Rows &amp; Answer</div>
+                <div style="display:flex;gap:5px;"><span class="ak-num">21</span><input class="ak-input" value="Historical Census Archive" /><select class="word-limit-select"><option selected>B</option><option>A</option></select></div>
+                <div style="display:flex;gap:5px;"><span class="ak-num">22</span><input class="ak-input" value="Local Newspaper Clippings" /><select class="word-limit-select"><option selected>C</option><option>A</option></select></div>
+                <div style="display:flex;gap:5px;"><span class="ak-num">23</span><input class="ak-input" value="Oral History Recordings" /><select class="word-limit-select"><option selected>A</option><option>D</option></select></div>
+                <div style="display:flex;gap:5px;"><span class="ak-num">24</span><input class="ak-input" value="Council Planning Maps" /><select class="word-limit-select"><option selected>F</option><option>E</option></select></div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:5px;">
+                <div style="font-size:11.5px;font-weight:700;color:var(--fg-sec);display:flex;justify-content:space-between;"><span>Shared Option Box</span><label style="font-weight:500;"><input type="checkbox" /> Reusable</label></div>
+                <div style="display:flex;gap:5px;"><span class="ak-num">A</span><input class="ak-input" value="Difficult to verify accuracy" /></div>
+                <div style="display:flex;gap:5px;"><span class="ak-num">B</span><input class="ak-input" value="Surprisingly detailed figures" /></div>
+                <div style="display:flex;gap:5px;"><span class="ak-num">C</span><input class="ak-input" value="Missing several key years" /></div>
+                <div style="display:flex;gap:5px;"><span class="ak-num">F</span><input class="ak-input" value="Easy to compare across decades" /></div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="qg-card">
+          <header class="qg-head">
+            <div class="qg-head-left">
+              <span class="range-chip">Questions 25–28</span>
+              <span class="qg-type-title">Flow-chart Completion</span>
+            </div>
+            <div class="seg-ctrl"><button type="button" class="active">Option Bank (Drag &amp; Drop)</button><button type="button">Text Entry</button></div>
+          </header>
+          <div class="qg-body">
+            <div class="flow-editor-box">
+              <div class="flow-step"><span>⋮⋮ <strong>Context Step:</strong> Collect coastal sediment samples at low tide.</span><span style="font-size:11px;color:var(--fg-muted);">Unnumbered</span></div>
+              <div class="flow-step-arrow">↓</div>
+              <div class="flow-step active-step"><span>⋮⋮ Dry samples in oven and remove <span class="blank-chip">[ 25 ]</span></span><select class="word-limit-select"><option selected>A · organic debris</option><option>B · particle size</option></select></div>
+              <div class="flow-step-arrow">↓</div>
+              <div class="flow-step"><span>⋮⋮ Pass grains through sieves to measure <span class="blank-chip">[ 26 ]</span></span><select class="word-limit-select"><option selected>B · particle size</option></select></div>
+              <div style="display:flex;gap:6px;margin-top:8px;">
+                <button type="button" class="btn btn-xs">+ Context Step</button>
+                <button type="button" class="btn btn-xs btn-primary">+ Question Step</button>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- ================= PART 4 GROUPS: Note Completion + Summary Completion ================= -->
+      <div class="part-pane" data-part-pane="4">
+        <article class="qg-card">
+          <header class="qg-head">
+            <div class="qg-head-left">
+              <span class="range-chip">Questions 31–36</span>
+              <span class="qg-type-title">Note Completion</span>
+            </div>
+            <div style="display:flex;gap:5px;"><button type="button" class="btn btn-xs">+ Subheading</button><button type="button" class="btn btn-xs">+ Bullet</button></div>
+          </header>
+          <div class="qg-body">
+            <div class="paper-form">
+              <div style="font-weight:700;font-size:14px;margin-bottom:6px;">The Urban Heat Island Effect</div>
+              <div style="font-weight:700;font-size:12.5px;color:var(--teal);margin:6px 0 4px;">Primary Causes</div>
+              <div style="padding:3px 0;">• Dark surfaces such as asphalt absorb solar <span class="blank-chip">[ 31 ]</span> during daylight hours.</div>
+              <div style="padding:3px 0;">• Dense high-rise buildings block natural <span class="blank-chip">[ 32 ]</span> corridors.</div>
+              <div style="padding:3px 0 3px 18px;">◦ Pilot study in Athens cut indoor temperatures by <span class="blank-chip">[ 34 ]</span> degrees.</div>
+            </div>
+            <div class="ak-strip">
+              <div class="ak-grid">
+                <div class="ak-cell"><div class="ak-top"><span class="ak-num">31</span><input class="ak-input" value="radiation" /></div></div>
+                <div class="ak-cell"><div class="ak-top"><span class="ak-num">32</span><input class="ak-input" value="ventilation" /></div><div class="ak-tol"><span>Alt:</span><input value="wind | airflow" /></div></div>
+                <div class="ak-cell"><div class="ak-top"><span class="ak-num">34</span><input class="ak-input" value="four" /></div><div class="ak-tol"><span>Alt:</span><input value="4" /></div></div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </main>
+  </div>
+
+  <!-- ADD QUESTION GROUP MODAL (Directly evolved from Reading V2 Stitch Modal!) -->
+  <div class="modal-backdrop" id="addGroupModal">
+    <section class="add-modal" role="dialog" aria-modal="true" aria-label="Add Question Group">
+      <header class="add-modal-head">
+        <h3>Add Question Group to <span id="modalPartName">Part 1</span></h3>
+        <button type="button" class="btn btn-xs btn-quiet" id="closeAddModalBtn">✕</button>
+      </header>
+      <div class="add-modal-body">
+        <input class="modal-search" id="modalSearch" placeholder="Search IELTS Listening question types..." />
+        <div class="cat-grid">
+          <div>
+            <div class="cat-title">Completion</div>
+            <button type="button" class="type-choice selected" data-pick-type="Form Completion">Form Completion</button>
+            <button type="button" class="type-choice" data-pick-type="Note Completion">Note Completion</button>
+            <button type="button" class="type-choice" data-pick-type="Table Completion">Table Completion</button>
+            <button type="button" class="type-choice" data-pick-type="Sentence Completion">Sentence Completion</button>
+            <button type="button" class="type-choice" data-pick-type="Summary Completion (Text)">Summary Completion: Text</button>
+            <button type="button" class="type-choice" data-pick-type="Summary Completion (List)">Summary Completion: List</button>
+            <button type="button" class="type-choice" data-pick-type="Flow-chart Completion">Flow-chart Completion</button>
+          </div>
+          <div>
+            <div class="cat-title">Choice</div>
+            <button type="button" class="type-choice" data-pick-type="Multiple Choice">Multiple Choice (A / B / C)</button>
+            <button type="button" class="type-choice" data-pick-type="Multiple Selection">Multiple Selection (TWO / THREE)</button>
+            <div class="cat-title" style="margin-top:10px;">Matching &amp; Visual</div>
+            <button type="button" class="type-choice" data-pick-type="Matching">Matching (Bank or Radio Matrix)</button>
+            <button type="button" class="type-choice" data-pick-type="Plan / Map / Diagram Labelling">Plan / Map / Diagram Labelling</button>
+            <div class="cat-title" style="margin-top:10px;">Short Answer</div>
+            <button type="button" class="type-choice" data-pick-type="Short-Answer Questions">Short-Answer (Single / List TWO)</button>
+          </div>
+        </div>
+      </div>
+      <footer class="add-modal-foot">
+        <button type="button" class="btn" id="cancelAddModalBtn">Cancel</button>
+        <button type="button" class="btn btn-primary" id="confirmAddModalBtn">Continue →</button>
+      </footer>
+    </section>
+  </div>
+</div>
+
+<script>
+(function() {
+  const studioRoot = document.getElementById('studioRoot');
+  const workspaceSplit = document.getElementById('workspaceSplit');
+  const partData = {
+    1: { file: 'part1_westgate_sports.mp3', src: 'R2', groups: 3, script: '<p style="margin:0 0 8px;"><strong>Receptionist:</strong> And what\'s your street address?</p><p style="margin:0 0 8px;"><strong>Sarah:</strong> 42 <span class="script-pin">Q1 · 0:48</span>Oakwood Avenue.</p><p style="margin:0;"><strong>Receptionist:</strong> For Pilates, bring your own <span class="script-pin">Q7 · 3:14</span>mat.</p>' },
+    2: { file: 'part2_riverside_park.mp3', src: 'B2 External', groups: 3, script: '<p style="margin:0 0 8px;"><strong>Guide:</strong> Entering via the Main Gate, turn left toward <span class="script-pin">Q15 · 2:10</span>zone E for the Visitor Centre.</p><p style="margin:0;"><strong>Note:</strong> Both the jetty and cafe terrace are closed this month.</p>' },
+    3: { file: 'part3_research_tutorial.mp3', src: 'R2', groups: 3, script: '<p style="margin:0;"><strong>Mia:</strong> First we oven-dry the sediment and remove any <span class="script-pin">Q25 · 4:02</span>organic debris before sieving.</p>' },
+    4: { file: 'part4_urban_heat_lecture.mp3', src: 'R2', groups: 2, script: '<p style="margin:0;"><strong>Lecturer:</strong> Dark asphalt absorbs solar <span class="script-pin">Q31 · 1:25</span>radiation while high-rises restrict <span class="script-pin">Q32 · 2:08</span>ventilation corridors.</p>' }
+  };
+
+  let activePart = 1;
+  let pins = [
+    { q: 15, x: 18, y: 74 }, { q: 16, x: 20, y: 38 }, { q: 17, x: 66, y: 40 },
+    { q: 18, x: 38, y: 74 }, { q: 19, x: 66, y: 74 }, { q: 20, x: 85, y: 40 }
+  ];
+  let pinIdx = 0;
+
+  function renderPins() {
+    const layer = document.getElementById('pinsLayer');
+    if (!layer) return;
+    layer.innerHTML = pins.map(p => `<div class="pin-dot" style="left:${p.x}%;top:${p.y}%;">${p.q}</div>`).join('');
+  }
+
+  function switchPart(num) {
+    activePart = num;
+    const d = partData[num];
+    document.querySelectorAll('.part-tab').forEach(t => t.classList.toggle('active', Number(t.dataset.part) === num));
+    document.querySelectorAll('.part-pane').forEach(p => p.classList.toggle('active', Number(p.dataset.partPane) === num));
+    document.getElementById('deskPartLabel').textContent = `Part ${num} Audio`;
+    document.getElementById('deskAudioFile').textContent = d.file;
+    document.getElementById('deskAudioSource').textContent = d.src;
+    document.getElementById('compactPartLbl').textContent = `Part ${num} Audio:`;
+    document.getElementById('compactFileLbl').textContent = d.file;
+    document.getElementById('deskScriptBody').innerHTML = d.script;
+    document.getElementById('rightPanelHeading').textContent = `Questions for Part ${num}`;
+    document.getElementById('rightPanelSub').textContent = `${d.groups} question groups in Part ${num} · 40 questions total across Parts 1–4`;
+    document.getElementById('modalPartName').textContent = `Part ${num}`;
+    if (num === 2) renderPins();
+  }
+
+  document.querySelectorAll('.part-tab').forEach(t => t.addEventListener('click', () => switchPart(Number(t.dataset.part))));
+
+  // Collapsible Left Desk for wide Tables & Maps (Key improvement over Reading V2!)
+  function setDeskCollapsed(collapsed) {
+    studioRoot.classList.toggle('left-collapsed', collapsed);
+    workspaceSplit.classList.toggle('left-collapsed', collapsed);
+    document.getElementById('toggleDeskBtn').textContent = collapsed ? '◧ Show Audio/Script Desk' : '◧ Hide Audio/Script Desk (Full-Width Editor)';
+  }
+  document.getElementById('toggleDeskBtn').addEventListener('click', () => setDeskCollapsed(!workspaceSplit.classList.contains('left-collapsed')));
+  document.getElementById('expandDeskBtn').addEventListener('click', () => setDeskCollapsed(false));
+
+  // Interactive Review Issues (2 Severities + Focus Trap & Focus Restore per ReadingV2ReviewIssuesPanel)
+  const issuesDrawer = document.getElementById('issuesDrawer');
+  const reviewBtn = document.getElementById('reviewIssuesBtn');
+  const suggestionsBtn = document.getElementById('suggestionsBtn');
+  const q7Input = document.getElementById('q7AnswerInput');
+  let resolved = false;
+  let lastTriggerEl = null;
+
+  function openIssuesDrawer(triggerEl) {
+    lastTriggerEl = triggerEl;
+    issuesDrawer.classList.add('open');
+    reviewBtn.setAttribute('aria-expanded', 'true');
+    const firstBtn = issuesDrawer.querySelector('button');
+    if (firstBtn) firstBtn.focus();
+  }
+  function closeIssuesDrawer() {
+    issuesDrawer.classList.remove('open');
+    reviewBtn.setAttribute('aria-expanded', 'false');
+    if (lastTriggerEl && lastTriggerEl.isConnected) lastTriggerEl.focus();
+  }
+
+  issuesDrawer.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); closeIssuesDrawer(); }
+    if (e.key === 'Tab') {
+      const focusables = Array.from(issuesDrawer.querySelectorAll('button')).filter(b => b.offsetParent !== null);
+      if (!focusables.length) return;
+      if (e.shiftKey && document.activeElement === focusables[0]) { e.preventDefault(); focusables[focusables.length - 1].focus(); }
+      else if (!e.shiftKey && document.activeElement === focusables[focusables.length - 1]) { e.preventDefault(); focusables[0].focus(); }
+    }
+  });
+
+  reviewBtn.addEventListener('click', () => {
+    if (!resolved) {
+      if (issuesDrawer.classList.contains('open')) closeIssuesDrawer();
+      else openIssuesDrawer(reviewBtn);
+    }
+  });
+  suggestionsBtn.addEventListener('click', () => {
+    if (issuesDrawer.classList.contains('open')) closeIssuesDrawer();
+    else openIssuesDrawer(suggestionsBtn);
+  });
+  document.getElementById('closeIssuesBtn').addEventListener('click', closeIssuesDrawer);
+  document.getElementById('jumpIssueBtn').addEventListener('click', () => {
+    closeIssuesDrawer();
+    switchPart(1);
+    q7Input.focus();
+  });
+  document.getElementById('jumpSuggestionBtn').addEventListener('click', () => {
+    closeIssuesDrawer();
+    switchPart(4);
+  });
+
+  // Version History & Revision Conflict Simulation
+  const historyPopover = document.getElementById('historyPopover');
+  document.getElementById('historyBtn').addEventListener('click', () => historyPopover.classList.toggle('open'));
+  document.getElementById('closeHistoryBtn').addEventListener('click', () => historyPopover.classList.remove('open'));
+
+  const conflictBanner = document.getElementById('conflictBanner');
+  document.getElementById('simConflictBtn').addEventListener('click', () => {
+    const open = conflictBanner.classList.toggle('open');
+    document.getElementById('saveStateLabel').textContent = open ? 'Save conflict' : 'Saved · Ctrl+S';
+    reviewBtn.disabled = open;
+  });
+  document.getElementById('keepCopyBtn').addEventListener('click', () => {
+    conflictBanner.classList.remove('open');
+    document.getElementById('saveStateLabel').textContent = 'Saved as draft copy';
+    reviewBtn.disabled = false;
+  });
+  document.getElementById('reloadLatestBtn').addEventListener('click', () => {
+    conflictBanner.classList.remove('open');
+    document.getElementById('saveStateLabel').textContent = 'Reloaded rev 14';
+    reviewBtn.disabled = false;
+  });
+
+  q7Input.addEventListener('input', () => {
+    resolved = q7Input.value.trim().length > 0;
+    document.getElementById('q7IssueBanner').style.display = resolved ? 'none' : 'flex';
+    document.getElementById('q7AnswerCell').classList.toggle('error-cell', !resolved);
+    document.getElementById('q7BlankChip').classList.toggle('missing', !resolved);
+    document.getElementById('tableCard').classList.toggle('has-issue', !resolved);
+    document.getElementById('jumpIssueBtn').style.display = resolved ? 'none' : 'block';
+    document.getElementById('issuesHeading').textContent = resolved
+      ? 'Review issues (0 blockers · 1 suggestion)'
+      : 'Review issues (1 blocker · 1 suggestion)';
+    suggestionsBtn.style.display = resolved ? 'inline-flex' : 'none';
+    if (resolved) {
+      reviewBtn.textContent = 'Publish';
+      reviewBtn.className = 'btn btn-primary';
+      issuesDrawer.classList.remove('open');
+    } else {
+      reviewBtn.textContent = 'Review 1 issue';
+      reviewBtn.className = 'btn btn-warning';
+    }
+  });
+
+  // Add Question Group Modal
+  const addModal = document.getElementById('addGroupModal');
+  document.getElementById('openAddGroupBtn').addEventListener('click', () => addModal.classList.add('open'));
+  document.getElementById('closeAddModalBtn').addEventListener('click', () => addModal.classList.remove('open'));
+  document.getElementById('cancelAddModalBtn').addEventListener('click', () => addModal.classList.remove('open'));
+  document.getElementById('confirmAddModalBtn').addEventListener('click', () => addModal.classList.remove('open'));
+  document.querySelectorAll('.type-choice').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.type-choice').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+    });
+  });
+  document.getElementById('modalSearch').addEventListener('input', e => {
+    const q = e.target.value.toLowerCase();
+    document.querySelectorAll('.type-choice').forEach(btn => {
+      btn.style.display = btn.textContent.toLowerCase().includes(q) ? 'block' : 'none';
+    });
+  });
+
+  // Map Hotspot Placer
+  const mapCanvas = document.getElementById('studioMapCanvas');
+  if (mapCanvas) {
+    mapCanvas.addEventListener('click', e => {
+      const r = mapCanvas.getBoundingClientRect();
+      pins[pinIdx].x = Math.round(((e.clientX - r.left) / r.width) * 100);
+      pins[pinIdx].y = Math.round(((e.clientY - r.top) / r.height) * 100);
+      pinIdx = (pinIdx + 1) % pins.length;
+      renderPins();
+    });
+  }
+
+  // Segmented controls
+  document.querySelectorAll('.seg-ctrl').forEach(seg => {
+    seg.querySelectorAll('button').forEach(b => {
+      b.addEventListener('click', () => {
+        seg.querySelectorAll('button').forEach(x => x.classList.remove('active'));
+        b.classList.add('active');
+      });
+    });
+  });
+
+  // Audio play toggle
+  let playing = false;
+  document.getElementById('deskPlayBtn').addEventListener('click', e => {
+    playing = !playing;
+    e.target.textContent = playing ? '⏸' : '▶';
+  });
+
+  renderPins();
+})();
+</script>
+</body>
+</html>

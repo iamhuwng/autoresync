@@ -34,6 +34,7 @@ import queryOptimizer, { CacheTypes } from '../../services/firebaseQueryOptimize
 import { getMaterialsByCourse, syncMaterialContentWithOriginal, unmountMaterialFromModule, reorderMaterials } from '../../services/materialLinkManager';
 import { createCourseBookPlacementBrowserClient, isCourseBookPlacementPresentationEnabled } from '../../services/book-delivery/courseBookPlacement.browser';
 import { CourseBookPlacementModal } from './CourseBookPlacementModal';
+import { ListeningPartCoursePicker } from '../listening-v2/materials/ListeningPartCoursePicker';
 import { toast } from '../modern';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../../config/featureRegistry';
@@ -60,6 +61,7 @@ export const ModuleList = ({ courseId, classId, onStartSession }: ModuleListProp
     // Material selector state
     const [isMaterialSelectorOpen, setIsMaterialSelectorOpen] = useState(false);
     const [targetModuleId, setTargetModuleId] = useState<string | null>(null);
+    const [partModuleId, setPartModuleId] = useState<string | null>(null);
     const [targetBookModuleId, setTargetBookModuleId] = useState<string | null>(null);
 
     // Practice Settings state
@@ -85,7 +87,7 @@ export const ModuleList = ({ courseId, classId, onStartSession }: ModuleListProp
 
             // Prefetch all test data efficiently
             const allMaterialIds = grouped.flatMap(g => g.materials
-                .filter(m => m.materialKind !== 'book-delivery')
+                .filter(m => !m.materialKind)
                 .map(m => m.materialId));
             if (allMaterialIds.length > 0) {
                 await queryOptimizer.prefetch(CacheTypes.TEST, allMaterialIds);
@@ -100,6 +102,9 @@ export const ModuleList = ({ courseId, classId, onStartSession }: ModuleListProp
                             testType: 'Book',
                             isUnavailable: m.bookDeliveryPlacement?.status !== 'active',
                         };
+                    }
+                    if (m.materialKind === 'listening-v2-part') {
+                        return { ...m, title: m.titleSnapshot || 'Listening Part', testType: 'Listening Part' };
                     }
                     const test = await queryOptimizer.getTest(m.materialId);
 
@@ -321,6 +326,7 @@ export const ModuleList = ({ courseId, classId, onStartSession }: ModuleListProp
                                         setTargetModuleId(module.id);
                                         setIsMaterialSelectorOpen(true);
                                     }}
+                                    onAddListeningPart={!classId && user ? () => setPartModuleId(module.id) : undefined}
                                     onAddBook={!classId && courseBookClient ? () => {
                                         trackAction('openCourseBookPlacement', { courseId, moduleId: module.id });
                                         setTargetBookModuleId(module.id);
@@ -364,6 +370,9 @@ export const ModuleList = ({ courseId, classId, onStartSession }: ModuleListProp
                 onClose={() => setIsMaterialSelectorOpen(false)}
                 onSelect={handleAddMaterial}
             />
+
+            {partModuleId && user && <ListeningPartCoursePicker ownerId={user.uid} courseId={courseId}
+                moduleId={partModuleId} close={() => setPartModuleId(null)} onLinked={loadModules} />}
 
             {targetBookModuleId && courseBookClient && user && (
                 <CourseBookPlacementModal

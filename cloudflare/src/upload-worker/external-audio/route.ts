@@ -224,7 +224,7 @@ export async function handleExternalAudioRoute(input: {
         exactFields(body, [...draftFields, 'assetId']);
         const target = parseDraftAudioTarget(body);
         await assertDraftAudioTarget(target, uid, env, request, readAppValue, fetchImpl);
-        const asset = await readDraftAudioAsset(store, uid, target, stringField(body, 'assetId'));
+        const asset = await readDraftAudioAsset(store, uid, target, stringField(body, 'assetId'), readAppValue);
         result = action === 'draft-recording'
           ? { filename: asset.objectKey.split('/').at(-1), lastModifiedAt: asset.lastModifiedAt }
           : await service.signPlayback(asset);

@@ -89,6 +89,9 @@ export async function loadListeningTestForEditing(test: TestData): Promise<TestD
   if (source.document?.skill !== 'Listening' || !Array.isArray(source.document.questions) || !Array.isArray(source.document.audioSections)
     || source.document.questions.some(question => !question || typeof question.question !== 'string')
     || source.document.audioSections.some(section => !section || typeof section.audioUrl !== 'string')) throw changed();
+  if ((source.document.displayMode as string) !== 'image') {
+    throw new Error('Legacy text-mode Listening tests are retired and can no longer be edited.');
+  }
   if (source.document.questions.some(question => hasUnsupportedListeningStructure(question))) {
     throw new Error('Editing this Listening form structure is under construction. Its published content has been kept.');
   }

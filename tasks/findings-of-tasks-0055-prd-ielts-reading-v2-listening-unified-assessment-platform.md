@@ -8435,7 +8435,7 @@ status: superseded
 
 PR #326 integrates the shared `DraftAudioChooser` and `PublicListeningAudioWarning` into `src/skills/listening/builders/ListeningTestBuilder.tsx` (replacing new direct R2 audio uploads with BYO Backblaze B2 external-audio selection while preserving legacy R2 asset visibility and playback). The builder grew from 4,651 to 4,779 lines; extracting the surrounding wizard during this production rollout would risk regressing draft save, publish readiness, and conflict-token handling.
 
-<!-- assessment-line-budget-exception
+<!-- historical-assessment-line-budget-exception
 path: src/skills/listening/builders/ListeningTestBuilder.tsx
 line-count: 4779
 responsibilities: Listening wizard composition and section question editing; parser adaptation and strict native question serialization preserving context image explanation acceptable answers timer and option labels; shared BYO Backblaze B2 DraftAudioChooser and legacy R2 audio preview coordination; trusted draft publish conflict-token discard restore archive and recovery orchestration
@@ -8443,7 +8443,7 @@ split-alternatives: extract native question serialization and parser adaptation 
 rejection-reason: extract native question serialization and parser adaptation into a bounded Listening question adapter => this is a valid future seam but relocates parser fallbacks section assignment defaults and the preservation contract across another interface without bringing the inherited wizard near the soft budget; extract audio chooser and preview state into a bounded Listening audio controller => DraftAudioChooser is already extracted as a reusable component and moving the remaining section-level attachment and publish-readiness glue out of the wizard during production rollout risks regressing draft save and publish readiness; extract draft publish and recovery lifecycle into a Listening authoring controller => this would relocate fingerprints conflict tokens idempotency announcements and recovery across callbacks and broaden the bounded external-audio rollout into a lifecycle refactor
 approver: iamhuwng
 approver-role: Human Architecture Reviewer
-status: approved
+status: superseded
 -->
 
 The uploader dependency correction removes the feature's cycle-prone `services/r2Storage` import. `TestEditor` injects its existing uploader into the feature helper, which retains ownership and edit-source checks, draft-scoped idempotency, asset probing and canonical-reference/preview separation. Existing helper tests now inject the uploader directly. The existing overlapping-upload editor regression also checks delegation to the root uploader. No guardrail implementation, runtime route, upload authorization or persisted schema is changed.
@@ -8467,3 +8467,29 @@ small shared `listeningQuestionContext.ts` helper; field controls are in
 helper. A general wizard split remains separate because moving audio/session
 lifecycle and parser state is unnecessary for this bounded native-form repair.
 This approval does not approve broader growth or establish live acceptance.
+
+## Listening V2 Release Line-Budget Exceptions - 2026-12-07
+
+PR #363 retires legacy text-mode from `src/skills/listening/builders/ListeningTestBuilder.tsx` (reducing it from 4,779 to 4,421 logical lines while preserving Image-Mode Listening intact) and extracts pure table grid geometry and paste parsing from `src/components/reading-v2/studio/ReadingV2TableCompletionBuilder.tsx` into `src/components/shared/tableGridOps.ts` (reducing it to 1,462 logical lines). Both inherited authoring files shrank during this release; further decomposition of legacy Image-Mode wizard steps or Reading V2 Studio table state during the Listening V2 release would widen blast radius outside Listening V2 scope.
+
+<!-- assessment-line-budget-exception
+path: src/skills/listening/builders/ListeningTestBuilder.tsx
+line-count: 4421
+responsibilities: legacy Image-Mode Listening wizard step composition and question image editing; strict native question serialization preserving context image explanation acceptable answers timer and option labels; shared BYO Backblaze B2 DraftAudioChooser and legacy R2 audio preview coordination; trusted draft publish conflict-token discard restore archive and recovery orchestration
+split-alternatives: extract remaining Image-Mode wizard steps into separate route-local builder components during Listening V2 release; rewrite legacy Image-Mode builder onto the Listening V2 Studio shell
+rejection-reason: extract remaining Image-Mode wizard steps into separate route-local builder components during Listening V2 release => this change only retired legacy text-mode and shrank the file by 358 lines while preserving Image-Mode Listening untouched to avoid regressing existing Image-Mode authoring; rewrite legacy Image-Mode builder onto the Listening V2 Studio shell => Image-Mode Listening is an explicitly preserved legacy boundary outside Listening V2 Studio scope
+approver: iamhuwng
+approver-role: Human Architecture Reviewer
+status: approved
+-->
+
+<!-- assessment-line-budget-exception
+path: src/components/reading-v2/studio/ReadingV2TableCompletionBuilder.tsx
+line-count: 1462
+responsibilities: Reading V2 table-completion grid authoring UI and anchor binding; merged-cell toolbar selection and keyboard actions delegating pure geometry to shared tableGridOps; Reading V2 draft mutation emission and stimulus normalization
+split-alternatives: extract Reading V2 table toolbar and anchor-binding panels into separate Reading V2 Studio modules during Listening V2 release; duplicate table grid geometry inside Listening V2 without updating Reading V2
+rejection-reason: extract Reading V2 table toolbar and anchor-binding panels into separate Reading V2 Studio modules during Listening V2 release => Reading V2 Studio UI refactoring is outside Listening V2 scope and risks regressing Reading V2 authoring beyond the pure geometry delegation; duplicate table grid geometry inside Listening V2 without updating Reading V2 => duplicating merge split row and column math across Reading V2 and Listening V2 would diverge grid invariants instead of sharing pure tableGridOps
+approver: iamhuwng
+approver-role: Human Architecture Reviewer
+status: approved
+-->

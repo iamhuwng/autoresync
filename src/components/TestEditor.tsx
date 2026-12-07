@@ -23,7 +23,6 @@ import { adaptTestToResources, linkQuestionsToResources } from './test/editor/re
 import { useAuth } from '../hooks/useAuth';
 import { PracticeSettingsModal } from './PracticeSettingsModal';
 import { createListeningTestEditSession, getListeningEditDraftId, uploadListeningEditorAudio, hasUnsupportedListeningStructure } from '../features/assessment/listening/authoring/listeningTestEditing';
-import { ListeningQuestionContextEditor } from '../features/assessment/listening/authoring/ListeningQuestionContextEditor';
 import { renumberListeningContextQuestions, syncListeningQuestionUpdate } from '../skills/listening/utils/listeningQuestionContext';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
@@ -842,16 +841,7 @@ const LegacyTestEditor: React.FC<TestEditorProps> = ({ test, show, handleClose }
         readOnly={isReadOnly}
       />
     );
-    return test.skill === 'Listening' && q.context && !isImagePassage ? (
-      <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-        <ListeningQuestionContextEditor context={q.context} disabled={isReadOnly || isSaving}
-          onChange={context => {
-            trackAction('editListeningContext', { testId: test.id, questionNumber: q.number });
-            handleQuestionUpdate(selectedQuestionIndex, { ...q, context });
-          }} />
-        {panel}
-      </div>
-    ) : panel;
+    return panel;
   })() : null;
 
   const answerKeySelector = (

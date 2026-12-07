@@ -28,7 +28,7 @@ const completeDocument: ListeningAuthoringDocumentV1 = {
   questionCount: 1,
   isPublic: false,
   isComplete: true,
-  displayMode: 'text',
+  displayMode: 'image',
   metadata: {
     description: 'Ready to publish',
     instructions: 'Answer every question.',
@@ -41,6 +41,11 @@ const completeDocument: ListeningAuthoringDocumentV1 = {
     audioUrl: 'r2://asset-1',
     startQuestion: 1,
     endQuestion: 1,
+  }],
+  questionImages: [{
+    sectionNumber: 1,
+    imageUrl: 'https://cdn.example.com/page-1.png',
+    questionRange: { start: 1, end: 1 },
   }],
   questions: [{
     number: 1,
@@ -745,6 +750,11 @@ describe('publishListeningDraftCore', () => {
     const repo = createRepository();
     const saved = await saveDraft(repo, {
       ...completeDocument,
+      questionImages: [{
+        sectionNumber: 1,
+        imageUrl: 'https://cdn.example.com/page-1.png',
+        questionRange: { start: 2, end: 2 },
+      }],
       questions: [{
         ...completeDocument.questions[0]!,
         question: '   ',
@@ -767,9 +777,41 @@ describe('publishListeningDraftCore', () => {
       draftId: expectedDraftId,
       conflictToken: 1,
       blockers: [{
-        field: 'questions[0].question',
+        field: 'questions[0].questionImage',
         severity: 'blocker',
-        guidance: 'Publish requires question text for every question.',
+        guidance: 'Publish requires question image coverage or question text for every question.',
+      }],
+      warnings: [],
+    });
+    expect(repo.listVersions()).toEqual([]);
+  });
+
+  it('blocks publish when an image-mode draft has zero questionImages even if questions have text', async () => {
+    const repo = createRepository();
+    const saved = await saveDraft(repo, {
+      ...completeDocument,
+      questionImages: [],
+    });
+
+    const result = await publishListeningDraftCore({
+      auth,
+      body: {
+        draftId: saved.draftId,
+        expectedConflictToken: saved.conflictToken,
+        idempotencyKey: 'publish-no-images',
+      },
+      repo,
+      idempotencySecret: 'secret',
+    });
+
+    expect(result).toEqual({
+      status: 'blocked',
+      draftId: expectedDraftId,
+      conflictToken: 1,
+      blockers: [{
+        field: 'questionImages',
+        severity: 'blocker',
+        guidance: 'Publish requires at least one question image for image-mode listening tests.',
       }],
       warnings: [],
     });

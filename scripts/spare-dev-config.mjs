@@ -3,7 +3,7 @@ import { requiredProductionModes } from './deploy-live.mjs';
 export const spareFirebaseProject = 'luyentap-pdf-qa-20261021';
 export const spareHostingOrigin = `https://${spareFirebaseProject}.web.app`;
 export const spareUploadWorker = 'https://luyentap-qualification-upload-signer.iamhuwng.workers.dev';
-export const spareMediaOrigin = 'https://luyentap-qualification-media.r2.dev';
+export const spareMediaOrigin = 'https://pub-5cdccfd403e74446a08888b417cac680.r2.dev';
 export const spareBookSourceB2UploadOrigin = 'https://axgsodluzsdz.compat.objectstorage.ap-singapore-1.oraclecloud.com';
 export const spareFeatureFlags = Object.freeze({
   ...requiredProductionModes,

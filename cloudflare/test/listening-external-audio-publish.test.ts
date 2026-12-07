@@ -62,7 +62,13 @@ function makeDraftDocument(assetIds: readonly string[], isPublic = true) {
     questionCount: 40,
     isPublic,
     isComplete: true,
-    displayMode: 'text' as const,
+    displayMode: 'image' as const,
+    questionImages: [
+      {
+        sectionNumber: 1,
+        imageUrl: 'https://pub-9785039d4a7e4f76b2446f9fae6b2ca1.r2.dev/test-page-1.png',
+      },
+    ],
     metadata: {
       description: 'Four-section IELTS Listening test',
       instructions: 'Answer all 40 questions.',

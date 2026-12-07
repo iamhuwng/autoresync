@@ -16,7 +16,7 @@ const document: ListeningAuthoringDocumentV1 = {
   questionCount: 0,
   isPublic: false,
   isComplete: false,
-  displayMode: 'text',
+  displayMode: 'image',
   metadata: {
     description: '',
     instructions: 'Listen and answer.',

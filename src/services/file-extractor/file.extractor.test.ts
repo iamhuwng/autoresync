@@ -9,12 +9,17 @@ import {
 
 vi.mock('mammoth', () => ({
   extractRawText: vi.fn(),
+  convertToHtml: vi.fn(),
 }));
 
 vi.mock('pdfjs-dist', () => ({
   getDocument: vi.fn(),
   GlobalWorkerOptions: { workerSrc: '' },
   version: '5.4.296',
+}));
+
+vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({
+  default: '/assets/pdf.worker.min.mjs',
 }));
 
 function createTextFile(content: string, name = 'test.txt', type = 'text/plain') {
@@ -141,6 +146,57 @@ describe('File Extractor Service', () => {
       });
     });
 
+    it('preserves DOCX tables as Markdown pipe tables ONLY when preserveTables is enabled', async () => {
+      const mammoth = await import('mammoth');
+      vi.mocked(mammoth.convertToHtml).mockResolvedValue({
+        value:
+          '<p>Part 1: Schedule</p><table><tr><th>Day</th><th>Activity</th></tr><tr><td>Monday</td><td>Rowing 1 ____</td></tr></table>',
+        messages: [],
+      });
+
+      const file = createTextFile(
+        'mock docx table data',
+        'schedule.docx',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      );
+
+      const result = await extractTextFromFile(file, { preserveTables: true });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data).toContain('Part 1: Schedule');
+        expect(result.data).toContain('| Day | Activity |');
+        expect(result.data).toContain('| --- | --- |');
+        expect(result.data).toContain('| Monday | Rowing 1 ____ |');
+      }
+      expect(mammoth.convertToHtml).toHaveBeenCalledTimes(1);
+      expect(mammoth.extractRawText).not.toHaveBeenCalled();
+    });
+
+    it('preserves column alignment for DOCX rowspan and colspan cells when preserveTables is enabled (P2-4)', async () => {
+      const mammoth = await import('mammoth');
+      vi.mocked(mammoth.convertToHtml).mockResolvedValue({
+        value:
+          '<table><tr><th>Day</th><th>Morning</th><th>Afternoon</th></tr><tr><td rowspan="2">Monday</td><td>Rowing {{1}}</td><td>Sailing</td></tr><tr><td colspan="2">Archery {{2}}</td></tr></table>',
+        messages: [],
+      });
+
+      const file = createTextFile(
+        'mock docx merged table',
+        'merged.docx',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      );
+
+      const result = await extractTextFromFile(file, { preserveTables: true });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        const lines = result.data.split('\n');
+        expect(lines).toContain('| Day | Morning | Afternoon |');
+        expect(lines).toContain('| Monday | Rowing {{1}} | Sailing |');
+        // Second row under rowspan="2" keeps column 0 occupied so Archery {{2}} stays aligned under Morning
+        expect(lines).toContain('|  | Archery {{2}} |  |');
+      }
+    });
+
     it('fails gracefully when DOCX parsing throws', async () => {
       const mammoth = await import('mammoth');
       vi.mocked(mammoth.extractRawText).mockRejectedValue(new Error('DOCX parsing failed'));
@@ -187,6 +243,8 @@ describe('File Extractor Service', () => {
         success: true,
         data: 'Page 1 content',
       });
+      expect(pdfjsLib.GlobalWorkerOptions.workerSrc).toBe('/assets/pdf.worker.min.mjs');
+      expect(pdfjsLib.GlobalWorkerOptions.workerSrc).not.toContain('cdnjs.cloudflare.com');
     });
 
     it('extracts text from multi-page PDFs with page breaks', async () => {

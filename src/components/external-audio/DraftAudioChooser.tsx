@@ -20,6 +20,8 @@ interface Props {
     value?: DraftSectionAudio;
     hasUpload?: boolean;
     layout?: 'default' | 'inline';
+    hideInlinePlayer?: boolean;
+    openTriggerToken?: number;
     saveLabel?: string;
     onEnsureDraft?: () => Promise<string | null>;
     onChange: (reference: DraftSectionAudio | undefined) => void;
@@ -31,16 +33,40 @@ export function DraftAudioChooser(props: Props) {
     return <AuthorizedDraftAudioChooser {...props} />;
 }
 
-function AuthorizedDraftAudioChooser({ testType, draftId, sectionId, onEnsureDraft, ...props }: Props) {
+function AuthorizedDraftAudioChooser({ testType, draftId, sectionId, onEnsureDraft, openTriggerToken, ...props }: Props) {
     const { user, profile } = useAuth();
     const origin = user && resolveExternalAudioOrigin(profile);
+    const consumedTokenRef = useRef<number>(0);
+    const [sectionOpenRequest, setSectionOpenRequest] = useState<{ sectionId: string; token: number } | null>(null);
+
+    useEffect(() => {
+        if (!sectionId) {
+            setSectionOpenRequest(null);
+            return;
+        }
+        if (openTriggerToken === undefined || openTriggerToken <= 0) return;
+        if (openTriggerToken === consumedTokenRef.current) {
+            setSectionOpenRequest((prev) => (prev && prev.sectionId !== sectionId ? null : prev));
+            return;
+        }
+        consumedTokenRef.current = openTriggerToken;
+        setSectionOpenRequest({ sectionId, token: openTriggerToken });
+    }, [openTriggerToken, sectionId]);
+
     if (!origin || !sectionId || (!draftId && !onEnsureDraft)) return null;
+    const activeOpenToken =
+        openTriggerToken === undefined
+            ? undefined
+            : sectionOpenRequest?.sectionId === sectionId
+                ? sectionOpenRequest.token
+                : 0;
+
     return <DraftAudioControls key={JSON.stringify([user.uid, sectionId])}
-        {...props} origin={origin} target={{ testType, draftId: draftId ?? '', sectionId }}
+        {...props} openTriggerToken={activeOpenToken} origin={origin} target={{ testType, draftId: draftId ?? '', sectionId }}
         onEnsureDraft={onEnsureDraft} getIdToken={() => user.getIdToken()} />;
 }
 
-function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, hasUpload, layout = 'default', saveLabel = 'Save draft', onChange, track }: Omit<Props, 'testType' | 'draftId' | 'sectionId'> & {
+function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, hasUpload, layout = 'default', hideInlinePlayer = false, openTriggerToken, saveLabel = 'Save draft', onChange, track }: Omit<Props, 'testType' | 'draftId' | 'sectionId'> & {
     origin: string;
     target: DraftAudioTarget;
     getIdToken: () => Promise<string>;
@@ -69,7 +95,7 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
     const { testType, draftId, sectionId } = target;
 
     useEffect(() => {
-        if (!assetId || !draftId) {
+        if (hideInlinePlayer || !assetId || !draftId) {
             setPreview(null);
             setPreviewError(null);
             setPreviewLoading(false);
@@ -100,7 +126,7 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
         });
 
         return () => controller.abort();
-    }, [assetId, client, draftId, sectionId, testType]);
+    }, [assetId, client, draftId, hideInlinePlayer, sectionId, testType]);
 
     const [error, setError] = useState<string | null>(null);
     useEffect(() => () => operation.current?.abort(), []);
@@ -153,10 +179,26 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
     function open(trigger: HTMLElement | null) {
         triggerRef.current = trigger;
         track('externalAudioOpenPicker');
-        dialog.current?.showModal();
+        if (!dialog.current?.open) {
+            dialog.current?.showModal();
+        }
         setChooserOpen(true);
         void run(loadConnections);
     }
+
+    const openRef = useRef(open);
+    openRef.current = open;
+    const lastOpenTokenRef = useRef<number>(0);
+
+    useEffect(() => {
+        if (openTriggerToken === undefined || openTriggerToken <= 0) return;
+        if (openTriggerToken === lastOpenTokenRef.current) return;
+        lastOpenTokenRef.current = openTriggerToken;
+        const activeEl = typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        openRef.current(activeEl);
+    }, [openTriggerToken]);
 
     function openProfileStorage() {
         track('externalAudioOpenProfileFromAuthoring');
@@ -228,17 +270,18 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
     const isNoActiveAccount = Boolean(summary && !connection);
 
     const filename = recording?.assetId === assetId && recording ? recording.filename : null;
+    const isDialogOnly = hideInlinePlayer && openTriggerToken !== undefined;
 
     return <div className={layout === 'inline' ? 'external-audio-inline' : 'external-audio-stack'}>
-        {layout === 'inline' ? (
+        {isDialogOnly ? null : layout === 'inline' ? (
             <>
-                {value && filename && (
+                {!hideInlinePlayer && value && filename && (
                     <span className="external-audio-inline-name" title={filename}>{filename}</span>
                 )}
-                {value && previewLoading && (
+                {!hideInlinePlayer && value && previewLoading && (
                     <span className="external-audio-hint" role="status">Loading…</span>
                 )}
-                {value && preview && (
+                {!hideInlinePlayer && value && preview && (
                     <audio
                         className="external-audio-inline-player"
                         controls
@@ -251,7 +294,7 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
                         }}
                     />
                 )}
-                {value && previewError && !preview && (
+                {!hideInlinePlayer && value && previewError && !preview && (
                     <button
                         type="button"
                         className="external-audio-inline-btn external-audio-inline-btn--secondary"
@@ -289,18 +332,18 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
             </>
         ) : (
             <>
-                {value && <p>
+                {!hideInlinePlayer && value && <p>
                     <strong>{filename ?? 'External recording linked'}</strong>
                     {recording?.assetId === assetId && recording?.lastModifiedAt !== undefined &&
                         <span className="external-audio-hint"> · {fileDate(recording.lastModifiedAt)}</span>}
                 </p>}
-                {value && previewLoading && <p className="external-audio-hint" role="status">Loading audio preview…</p>}
-                {value && preview && <audio controls preload="metadata" aria-label="Draft audio preview" src={preview.url}
+                {!hideInlinePlayer && value && previewLoading && <p className="external-audio-hint" role="status">Loading audio preview…</p>}
+                {!hideInlinePlayer && value && preview && <audio controls preload="metadata" aria-label="Draft audio preview" src={preview.url}
                     onError={() => {
                         setPreview(null);
                         setPreviewError('Could not play this audio preview.');
                     }} />}
-                {value && previewError && !preview && (
+                {!hideInlinePlayer && value && previewError && !preview && (
                     <div className="external-audio-row">
                         <p className="external-audio-error" role="alert">{previewError}</p>
                         <Button type="button" size="sm" variant="outline" disabled={busy || previewLoading} onClick={reloadPreview}>

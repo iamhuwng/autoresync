@@ -22,7 +22,7 @@ const document: ListeningAuthoringDocumentV1 = {
   questionCount: 1,
   isPublic: false,
   isComplete: true,
-  displayMode: 'text',
+  displayMode: 'image',
   metadata: {
     description: 'Emulator transaction proof',
     instructions: 'Answer every question.',

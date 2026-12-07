@@ -59,6 +59,8 @@ export interface NavigationOptions {
   force?: boolean;
   /** Delay navigation by X milliseconds */
   delay?: number;
+  /** Optional query string parameters appended to the built route */
+  query?: Record<string, string | undefined>;
   /** Explicit router state to forward to the destination (e.g. { resultId, showResult }) */
   state?: unknown;
   /** Optional query string to append to the registered route (e.g. '?skill=Listening&draft=...') */

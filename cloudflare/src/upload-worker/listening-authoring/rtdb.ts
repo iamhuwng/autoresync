@@ -1,4 +1,5 @@
-import { SignJWT, importPKCS8 } from 'jose';
+import { SignJWT, UnsecuredJWT, importPKCS8 } from 'jose';
+import { readJson, record } from '../external-audio/protocol.ts';
 
 export interface RepositoryEnv {
   readonly FIREBASE_DB_URL?: string;
@@ -7,6 +8,7 @@ export interface RepositoryEnv {
   readonly GOOGLE_SA_KEY?: string;
   readonly LISTENING_AUTHORING_IDEMPOTENCY_SECRET?: string;
   readonly LISTENING_AUTHORING_DEV_WRITES_ENABLED?: string;
+  readonly LOCAL_EMULATOR_AUTH?: string;
   readonly readDatabaseValue?: (path: string, query?: FirebaseRtdbQuery) => Promise<unknown>;
 }
 
@@ -429,11 +431,27 @@ const encodeRtdbPath = (path: string): string =>
     .map((part) => encodeURIComponent(part))
     .join('/');
 
+const isLocalEmulatorRtdb = (env: RepositoryEnv): boolean => {
+  const e = env as RepositoryEnv & { LOCAL_EMULATOR_AUTH?: string };
+  if (e.LOCAL_EMULATOR_AUTH !== 'true' || env.FIREBASE_PROJECT_ID !== 'demo-luyentap-local') {
+    return false;
+  }
+  try {
+    const parsed = new URL(env.FIREBASE_DB_URL ?? '');
+    return parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+  } catch {
+    return false;
+  }
+};
+
 const rtdbUrl = (env: RepositoryEnv, path: string): string => {
-  const baseUrl = env.FIREBASE_DB_URL?.trim().replace(/\/$/u, '');
+  const baseUrl = env.FIREBASE_DB_URL?.trim();
   if (!baseUrl) throw new Error('missing_firebase_db_url');
+  const parsed = new URL(baseUrl);
   const encodedPath = encodeRtdbPath(path);
-  return encodedPath ? `${baseUrl}/${encodedPath}.json` : `${baseUrl}/.json`;
+  const basePath = parsed.pathname.replace(/\/$/u, '');
+  parsed.pathname = encodedPath ? `${basePath}/${encodedPath}.json` : `${basePath}/.json`;
+  return parsed.toString();
 };
 
 const withQuery = (
@@ -441,19 +459,139 @@ const withQuery = (
   query?: FirebaseRtdbQuery,
   authToken?: string,
 ): string => {
-  const parameters = new URLSearchParams();
+  const parsed = new URL(url);
   if (query) {
-    parameters.set('orderBy', JSON.stringify(query.orderBy));
-    if (query.equalTo !== undefined) parameters.set('equalTo', JSON.stringify(query.equalTo));
-    if (query.limitToFirst !== undefined) parameters.set('limitToFirst', String(query.limitToFirst));
-    if (query.limitToLast !== undefined) parameters.set('limitToLast', String(query.limitToLast));
+    parsed.searchParams.set('orderBy', JSON.stringify(query.orderBy));
+    if (query.equalTo !== undefined) parsed.searchParams.set('equalTo', JSON.stringify(query.equalTo));
+    if (query.limitToFirst !== undefined) parsed.searchParams.set('limitToFirst', String(query.limitToFirst));
+    if (query.limitToLast !== undefined) parsed.searchParams.set('limitToLast', String(query.limitToLast));
   }
-  if (authToken !== undefined) parameters.set('auth', authToken);
-  const encoded = parameters.toString();
-  return encoded ? `${url}?${encoded}` : url;
+  if (authToken !== undefined) parsed.searchParams.set('auth', authToken);
+  return parsed.toString();
 };
 
-const PATCH_PATH = /^[A-Za-z0-9_:-]{1,256}(?:\/[A-Za-z0-9_:-]{1,256})*$/u;
+const PATCH_PATH = /^(?:[A-Za-z0-9_:-]|%[0-9A-F]{2}){1,256}(?:\/(?:[A-Za-z0-9_:-]|%[0-9A-F]{2}){1,256})*$/u;
+
+export type ListeningV2TeacherClaim =
+  | { readonly op: 'publish'; readonly id: string; readonly rev: number; readonly until: number }
+  | { readonly op: 'archive' | 'restore'; readonly id: string; readonly ver: string; readonly until: number }
+  | {
+    readonly op: 'upgrade_ref';
+    readonly id: string;
+    readonly fromVer: string;
+    readonly toVer: string;
+    readonly draftRev?: number;
+    readonly until: number;
+  }
+  | { readonly op: 'clone'; readonly id: string; readonly toVer: string; readonly opId: string; readonly until: number };
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+export type ListeningV2CourseStudentClaim =
+  | {
+    readonly op: 'm4_submit';
+    readonly pid: string;
+    readonly sid: string;
+    readonly subId: string;
+    readonly resId: string;
+    readonly until: number;
+  }
+  | {
+    readonly op: 'm5_start';
+    readonly pid: string;
+    readonly sid: string;
+    readonly attId: string;
+    readonly ver: string;
+    readonly enrId: string;
+    readonly subId?: string;
+    readonly until: number;
+  }
+  | {
+    readonly op: 'm5_submit';
+    readonly pid: string;
+    readonly sid: string;
+    readonly attId: string;
+    readonly resId: string;
+    readonly enrId: string;
+    readonly until: number;
+  };
+
+async function mintCustomClaimIdToken(
+  env: RepositoryEnv,
+  actor: string,
+  claims: Record<string, unknown>,
+  issuedAt: number,
+  ttlSeconds: number,
+  fetchImpl = globalThis.fetch,
+): Promise<string> {
+  if (isLocalEmulatorRtdb(env) && new URL(env.FIREBASE_DB_URL!).searchParams.get('ns') === 'demo-luyentap-local') {
+    // RTDB's local Auth verifier accepts unsigned emulator ID tokens. This
+    // branch requires the exact demo namespace and a loopback RTDB URL.
+    return new UnsecuredJWT({ ...claims, user_id: actor, auth_time: issuedAt })
+      .setIssuer('https://securetoken.google.com/demo-luyentap-local')
+      .setAudience('demo-luyentap-local').setSubject(actor)
+      .setIssuedAt(issuedAt).setExpirationTime(issuedAt + ttlSeconds).encode();
+  }
+  const saKey = env.GOOGLE_SA_KEY?.trim();
+  const apiKey = env.FIREBASE_WEB_API_KEY?.trim();
+  if (!saKey || !apiKey) throw new Error('listening_v2_publish_credentials_missing');
+  const account = JSON.parse(saKey) as ServiceAccountKey;
+  const key = await importPKCS8(account.private_key, 'RS256');
+  const token = await new SignJWT({
+    uid: actor, claims, iss: account.client_email, sub: account.client_email,
+    aud: FIREBASE_CUSTOM_TOKEN_AUDIENCE, iat: issuedAt, exp: issuedAt + ttlSeconds,
+  }).setProtectedHeader({ alg: 'RS256', typ: 'JWT' }).sign(key);
+  const response = await fetchImpl.call(globalThis, `${IDENTITY_TOOLKIT_CUSTOM_TOKEN_URL}?key=${encodeURIComponent(apiKey)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, returnSecureToken: true }), signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`listening_v2_publish_token_exchange_failed:${response.status}`);
+  }
+  const exchanged = record(await readJson(response, 16000, 'store_unavailable'));
+  if (typeof exchanged.idToken !== 'string' || !exchanged.idToken) throw new Error('listening_v2_publish_token_missing');
+  return exchanged.idToken;
+}
+
+function flattenClaimPrefix(
+  prefix: 'lp_' | 'lcs_',
+  claim: Record<string, unknown>,
+): Record<string, unknown> {
+  const flattened: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(claim)) {
+    if (value !== undefined) flattened[`${prefix}${key}`] = value;
+  }
+  return flattened;
+}
+
+export async function mintListeningV2TeacherClaimToken(
+  env: RepositoryEnv,
+  actor: string,
+  claim: Omit<ListeningV2TeacherClaim, 'until'>,
+  fetchImpl = globalThis.fetch,
+): Promise<string> {
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const lp: ListeningV2TeacherClaim = { ...claim, until: (issuedAt + 120) * 1000 } as ListeningV2TeacherClaim;
+  return mintCustomClaimIdToken(env, actor, flattenClaimPrefix('lp_', lp), issuedAt, 120, fetchImpl);
+}
+
+export async function mintListeningV2PublishToken(
+  env: RepositoryEnv, actor: string, testId: string, revision: number, fetchImpl = globalThis.fetch,
+): Promise<string> {
+  return mintListeningV2TeacherClaimToken(env, actor, { op: 'publish', id: testId, rev: revision }, fetchImpl);
+}
+
+export async function mintListeningV2CourseStudentToken(
+  env: RepositoryEnv,
+  actor: string,
+  claim: DistributiveOmit<ListeningV2CourseStudentClaim, 'until'>,
+  fetchImpl = globalThis.fetch,
+): Promise<string> {
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const lcs: ListeningV2CourseStudentClaim = { ...claim, until: (issuedAt + 60) * 1000 } as ListeningV2CourseStudentClaim;
+  return mintCustomClaimIdToken(env, actor, flattenClaimPrefix('lcs_', lcs), issuedAt, 60, fetchImpl);
+}
 
 export class FirebaseRtdbRestClient {
   constructor(
@@ -502,8 +640,11 @@ export class FirebaseRtdbRestClient {
         'X-Firebase-ETag': 'true',
       },
     });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`firebase_rtdb_get_failed:${response.status}`);
+    }
     const body = parseJsonBody(await response.text());
-    if (!response.ok) throw new Error(`firebase_rtdb_get_failed:${response.status}`);
     const etag = response.headers.get('etag');
     if (!etag) throw new Error(`missing_firebase_etag:${path || '/'}`);
     return { data: body as T, etag };
@@ -591,10 +732,32 @@ export class FirebaseRtdbRestClient {
         headers: { ...auth.headers, 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-    } catch {
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/too many subrequests/iu.test(message)) {
+        throw new Error('firebase_rtdb_multi_location_patch_too_many_subrequests');
+      }
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new Error('firebase_rtdb_multi_location_patch_timeout');
+      }
+      if (error instanceof TypeError) {
+        throw new Error('firebase_rtdb_multi_location_patch_type_error');
+      }
       throw new Error('firebase_rtdb_multi_location_patch_transport_failed');
     }
-    if (!response.ok) throw new Error(`firebase_rtdb_multi_location_patch_failed:${response.status}`);
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '');
+      const reason = /permission denied/iu.test(errText)
+        ? ':permission_denied'
+        : /expired/iu.test(errText)
+          ? ':token_expired'
+          : /aud|audience|project/iu.test(errText)
+            ? ':token_aud_mismatch'
+            : /parse|invalid.*token|auth/iu.test(errText)
+              ? ':token_invalid'
+              : '';
+      throw new Error(`firebase_rtdb_multi_location_patch_failed:${response.status}${reason}`);
+    }
   }
 
   async writeIfMatch(path: string, value: unknown, etag: string): Promise<boolean> {
@@ -618,6 +781,7 @@ export class FirebaseRtdbRestClient {
 
   private async accessToken(request: FirebaseRtdbAuthRequest): Promise<string> {
     if (this.options.getAccessToken) return this.options.getAccessToken(request);
+    if (isLocalEmulatorRtdb(this.options.env)) return 'owner';
     const saKey = this.options.env.GOOGLE_SA_KEY?.trim();
     if (!saKey) throw new Error('missing_google_sa_key');
     return getTokenCache(saKey, this.options.fetchImpl).getToken();

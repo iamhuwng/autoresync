@@ -23,7 +23,7 @@ const completeDocument: ListeningAuthoringDocumentV1 = {
   questionCount: 1,
   isPublic: false,
   isComplete: true,
-  displayMode: 'text',
+  displayMode: 'image',
   metadata: {
     description: 'Lifecycle proof',
     instructions: 'Answer every question.',
@@ -36,6 +36,11 @@ const completeDocument: ListeningAuthoringDocumentV1 = {
     audioUrl: 'r2://asset-1',
     startQuestion: 1,
     endQuestion: 1,
+  }],
+  questionImages: [{
+    sectionNumber: 1,
+    imageUrl: 'https://cdn.example.com/page-1.png',
+    questionRange: { start: 1, end: 1 },
   }],
   questions: [{
     number: 1,

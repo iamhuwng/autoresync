@@ -176,3 +176,7 @@ See [the dated remaining-work record](../../release-audits/2026-10-18-remaining-
 ## 2026-12-05 Notification content overhaul (StudentDashboardPage feed filters)
 
 `StudentDashboardPage` feed filter classification and `RESULT_DETAIL` multi-segment Listening solo `resultId` resolution preserve the existing `ResultSlidePanel` entry owner and access gates (`src/pages/StudentDashboardPage.feedFilters.test.jsx`, `src/services/notificationDestinationResolver.test.ts`). No PRD-0040 FR closure status changed.
+
+## 2026-12-07 IELTS Listening V2 saved-result review adapter
+
+`ListeningV2ReviewContentAdapter` integrates Listening V2 saved-result review into `SharedSavedResultCore` while preserving shared shells, release-gate answer withholding, and teacher/student ownership boundaries (`src/components/results/ListeningV2ReviewContentAdapter.test.tsx`, `src/services/listening-v2/listeningV2M6.test.tsx`, `src/__tests__/security/listeningV2M5BRules.emulator.test.ts`, `src/__tests__/security/student-private-thcs-homework-current-rules.emulator.test.ts`). No PRD-0040 FR closure status changed.

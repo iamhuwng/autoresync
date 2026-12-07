@@ -1,0 +1,246 @@
+import React from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createCanonical40QuestionListeningV2Document } from '../../../services/listening-v2/fixtures/listeningV2CanonicalFixtures';
+import { buildListeningV2StudentProjection } from '../../../services/listening-v2/listeningV2Projection.service';
+import { ListeningV2PracticeHost } from './ListeningV2PracticeHost';
+import { extractListeningV2PartPackage } from '../../../services/listening-v2/listeningV2PartPackages.service';
+
+const mockNavigateTo = vi.fn();
+const mockTrackAction = vi.fn();
+const mockToastSuccess = vi.fn();
+const mockToastError = vi.fn();
+const mockSubmitAttempt = vi.fn();
+const mockGetProjection = vi.fn();
+const mockLoadPart = vi.fn();
+const mockClearResume = vi.fn();
+
+vi.mock('../../../services/studentResume.service', () => ({
+  studentResumeService: { clearResume: () => mockClearResume() },
+}));
+
+vi.mock('../../../services/listening-v2/listeningV2DeliveryClient', () => ({
+  loadListeningV2PartProjection: (...args: unknown[]) => mockLoadPart(...args),
+  resolveListeningV2PartAudio: (_scope: unknown, part: { audio?: { audioUrl?: string } }) => part.audio?.audioUrl ?? null,
+}));
+
+vi.mock('../../../hooks/useNavigation', () => ({
+  useNavigation: () => ({ navigateTo: mockNavigateTo }),
+}));
+
+vi.mock('../../../hooks/useFeatureTracking', () => ({
+  useFeatureTracking: () => ({ trackAction: mockTrackAction }),
+}));
+
+vi.mock('../../modern', () => ({
+  toast: {
+    success: (...args: unknown[]) => mockToastSuccess(...args),
+    error: (...args: unknown[]) => mockToastError(...args),
+  },
+}));
+
+vi.mock('../../../services/listening-v2/listeningV2Repository.service', () => ({
+  getListeningV2StudentProjection: (...args: unknown[]) => mockGetProjection(...args),
+}));
+
+vi.mock('../../../services/listening-v2/listeningV2SubmitClient', () => ({
+  submitListeningV2Attempt: (...args: unknown[]) => mockSubmitAttempt(...args),
+}));
+
+describe('ListeningV2PracticeHost', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('loads the assigned Part at its pin and displays only questions 1–10 without reloading on inline context rerenders', async () => {
+    const testId = 'source_part_part-3';
+    const versionId = `${testId}_v1`;
+    const full = createCanonical40QuestionListeningV2Document();
+    const doc = extractListeningV2PartPackage(full, full.parts[2], testId);
+    mockLoadPart.mockResolvedValue(buildListeningV2StudentProjection(doc, { testId, versionId }));
+    const { rerender } = render(<ListeningV2PracticeHost testId={testId} versionId={versionId} studentId="student-1" materialKind="listening-v2-part" skipSoundCheck
+      practiceContext={{ mode: 'homework', homeworkId: 'hw-1', submissionId: 'sub-1' }} />);
+    expect(await screen.findByTestId('lisv2-runtime-shell')).toBeInTheDocument();
+    expect(mockLoadPart).toHaveBeenCalledTimes(1);
+    expect(mockLoadPart).toHaveBeenCalledWith(expect.objectContaining({ testId, versionId, homeworkId: 'hw-1', submissionId: 'sub-1' }));
+    expect(mockGetProjection).not.toHaveBeenCalled();
+    expect(screen.getByText('Questions 1–10')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Part [234]/ })).not.toBeInTheDocument();
+
+    rerender(<ListeningV2PracticeHost testId={testId} versionId={versionId} studentId="student-1" materialKind="listening-v2-part" skipSoundCheck
+      practiceContext={{ mode: 'homework', homeworkId: 'hw-1', submissionId: 'sub-1' }} />);
+    expect(mockLoadPart).toHaveBeenCalledTimes(1);
+  });
+
+  it('wires Homework Inspera-strict audio policy, anti-select class, trusted submit, toast announcement, and navigation', async () => {
+    const doc = createCanonical40QuestionListeningV2Document();
+    const projection = buildListeningV2StudentProjection(doc, {
+      testId: 'test-hw-1',
+      versionId: 'v1',
+    });
+    mockGetProjection.mockResolvedValueOnce(projection);
+    mockSubmitAttempt.mockResolvedValueOnce({
+      ok: true,
+      resultId: 'lisv2_result_abc',
+      totalScore: 35,
+      maxScore: 40,
+      percentage: 88,
+      bandScore: 8.0,
+      correct: 35,
+      incorrect: 5,
+      totalQuestions: 40,
+      reviewPayload: {
+        version: 1,
+        testTitle: doc.title,
+        totalScore: 35,
+        maxScore: 40,
+        percentage: 88,
+        bandScore: 8.0,
+        parts: [],
+      },
+    });
+
+    render(
+      <ListeningV2PracticeHost
+        testId="test-hw-1"
+        versionId="v1"
+        studentId="student-1"
+        candidateLabel="Alice"
+        skipSoundCheck
+        practiceContext={{
+          mode: 'homework',
+          homeworkId: 'hw-1',
+          submissionId: 'sub-1',
+        }}
+        resolvedSettings={{
+          allowReplay: false,
+          allowSpeedControl: false,
+          allowSkipSection: false,
+          allowPauseAudio: false,
+          antiCheat: {
+            enabled: true,
+            detectTabSwitch: true,
+            detectCopyPaste: true,
+            detectRightClick: true,
+            detectKeyboardShortcuts: true,
+            enforceFullscreen: false,
+            warningThreshold: 3,
+            autoSubmitThreshold: 5,
+          } as any,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('lisv2-runtime-shell')).toBeInTheDocument();
+    });
+
+    // Strict audio policy + anti-select pass-through + NO Exit button on homework
+    expect(screen.getByTestId('lisv2-audio-bar')).toHaveAttribute('data-inspera-strict', 'true');
+    expect(screen.getByTestId('lisv2-runtime-shell')).toHaveClass('anti-select');
+    expect(screen.queryByTestId('lisv2-exit-btn')).not.toBeInTheDocument();
+
+    // Submit flow
+    fireEvent.change(screen.getByLabelText('Question 1'), { target: { value: 'Harrison' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Finish test' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm submit' }));
+    });
+
+    await waitFor(() => {
+      expect(mockSubmitAttempt).toHaveBeenCalledTimes(1);
+    });
+
+    expect(mockSubmitAttempt.mock.calls[0]![0]).toMatchObject({
+      mode: 'homework',
+      testId: 'test-hw-1',
+      versionId: 'v1',
+      homeworkId: 'hw-1',
+      submissionId: 'sub-1',
+      answers: expect.objectContaining({ i1: 'Harrison' }),
+    });
+    expect(mockTrackAction).toHaveBeenCalledWith(
+      'submitListeningV2',
+      expect.objectContaining({ testId: 'test-hw-1', mode: 'homework' }),
+    );
+    expect(mockToastSuccess).toHaveBeenCalledWith('Listening test submitted.');
+    expect(mockNavigateTo).toHaveBeenCalledWith('RESULT_DETAIL', {
+      resultId: 'lisv2_result_abc',
+    });
+  });
+
+  it('enables open audio controls in Solo mode (basic in bar, secondary in Options) and supports Exit save/discard', async () => {
+    const projection = buildListeningV2StudentProjection(
+      createCanonical40QuestionListeningV2Document(),
+    );
+
+    const { unmount } = render(
+      <ListeningV2PracticeHost
+        testId="test-solo-1"
+        versionId="v1"
+        studentId="student-1"
+        initialProjection={projection}
+        skipSoundCheck
+        practiceContext={{ mode: 'self_study' }}
+        resolvedSettings={{
+          allowReplay: true,
+          allowSpeedControl: true,
+          allowSkipSection: true,
+          allowPauseAudio: true,
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId('lisv2-audio-bar')).toHaveAttribute('data-inspera-strict', 'false');
+    expect(screen.getByLabelText('Seek audio')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Replay audio')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Audio playback speed')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
+    expect(screen.getByLabelText('Replay audio')).toBeInTheDocument();
+    expect(screen.getByLabelText('Audio playback speed')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+    // Exit -> Close Without Saving navigates back to STUDENT_LIBRARY without submitting
+    fireEvent.click(screen.getByTestId('lisv2-exit-btn'));
+    expect(screen.getByTestId('lisv2-exit-modal')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('lisv2-exit-discard-btn'));
+    });
+
+    expect(mockSubmitAttempt).not.toHaveBeenCalled();
+    expect(mockNavigateTo).toHaveBeenCalledWith(
+      'STUDENT_LIBRARY',
+      undefined,
+      expect.objectContaining({ reason: 'listening_v2_exit_library', force: true, replace: true }),
+    );
+    expect(mockClearResume).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it('clears auto-resume before routing a saved course attempt back to its course', async () => {
+    const projection = buildListeningV2StudentProjection(createCanonical40QuestionListeningV2Document());
+    render(
+      <ListeningV2PracticeHost
+        testId="course-test"
+        versionId="v1"
+        studentId="student-1"
+        initialProjection={projection}
+        practiceContext={{ mode: 'course_material', courseId: 'course-1', moduleId: 'module-1', placementId: 'placement-1' }}
+      />,
+    );
+    expect(screen.getByRole('heading', { name: 'Sound Check' })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('lisv2-exit-btn'));
+    const save = screen.getByTestId('lisv2-exit-save-btn');
+    await waitFor(() => expect(save).toBeEnabled());
+    await act(async () => fireEvent.click(save));
+
+    expect(mockClearResume).toHaveBeenCalledBefore(mockNavigateTo);
+    expect(mockNavigateTo).toHaveBeenCalledWith(
+      'STUDENT_COURSE_DETAIL',
+      { courseId: 'course-1' },
+      expect.objectContaining({ replace: true }),
+    );
+    expect(mockSubmitAttempt).not.toHaveBeenCalled();
+  });
+});

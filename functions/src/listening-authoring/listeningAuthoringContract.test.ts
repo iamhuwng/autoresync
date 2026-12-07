@@ -36,7 +36,7 @@ const document: ListeningAuthoringDocumentV1 = {
   questionCount: 1,
   isPublic: false,
   isComplete: true,
-  displayMode: 'text',
+  displayMode: 'image',
   metadata: {
     description: 'Maps practice',
     instructions: 'Answer every question.',
@@ -467,6 +467,14 @@ describe('Listening authoring B2 backend contract', () => {
       document: {
         ...document,
         displayMode: 'standard',
+      },
+    })).toThrow(/document\.displayMode/);
+
+    expect(() => parseSaveDraftRequest({
+      idempotencyKey: 'save-enum-2b',
+      document: {
+        ...document,
+        displayMode: 'text',
       },
     })).toThrow(/document\.displayMode/);
 

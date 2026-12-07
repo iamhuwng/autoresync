@@ -131,7 +131,8 @@ jobs:
             src/services/studentResume.service.test.ts
             src/__tests__/integration/ListeningTestPage.test.tsx
             src/features/assessment/listening/authoring/listeningTestEditing.test.ts
-            src/features/assessment/listening/authoring/parseListeningQuestionText.test.ts
+            src/services/listening-v2/listeningV2Validation.service.test.ts
+            src/components/listening-v2/runtime/ListeningV2PracticeHost.test.tsx
             src/skills/listening/components/AudioPlayer.test.tsx
             src/features/assessment/listening/runtime/listeningSubmissionClient.test.ts
         run: |

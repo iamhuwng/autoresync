@@ -40,6 +40,8 @@ export const MATERIAL_CATALOG_MATERIAL_KINDS = [
   'book',
   'draft',
   'listening-part',
+  'listening-v2-full-test',
+  'listening-v2-part',
   'writing-prompt',
   'vocabulary-set',
   'grammar-worksheet',

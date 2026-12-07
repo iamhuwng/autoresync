@@ -179,7 +179,7 @@ const listeningVersionFor = (row: CoverageRow): ListeningPublishedVersionRecord 
       questionCount: 1,
       isPublic: false,
       isComplete: true,
-      displayMode: needsImage ? 'image' : 'text',
+      displayMode: 'image',
       metadata: {
         description: 'Conformance fixture',
         instructions: 'Listen and answer.',

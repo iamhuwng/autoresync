@@ -15,6 +15,7 @@ const searchableText = (material: BookMaterialSummary): string =>
   [
     material.title,
     material.materialKind,
+    material.sourceFullTestTitle,
     ...(material.testTypeIds ?? []),
   ]
     .join(' ')
@@ -52,7 +53,11 @@ const BookMaterialPicker = ({ materials, onAttach, repairMode = false }: BookMat
             <li className="book-material-picker__item" key={`${material.materialKind}:${material.materialId}`}>
               <div className="book-material-picker__summary">
                 <strong>{material.title}</strong>
-                <span>{material.materialKind}</span>
+                <span>{material.materialKind === 'listening-v2-part' ? 'Listening Part'
+                  : material.materialKind === 'listening-v2-full-test' ? 'Listening Full Test' : material.materialKind}</span>
+                {material.materialKind === 'listening-v2-part' && material.sourceFullTestTitle && (
+                  <span>{[material.sourceFullTestTitle, material.sourceOrderDisplay].filter(Boolean).join(' · ')}</span>
+                )}
                 {material.archived && <span>Archived</span>}
                 {Boolean(material.testTypeIds?.length) && (
                   <span>{material.testTypeIds?.join(', ')}</span>

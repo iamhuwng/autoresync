@@ -42,4 +42,42 @@ describe('materialSummaryCardAdapter', () => {
       questionCount: 13,
     });
   });
+
+  it('adapts listening-v2 summaries with engine and version metadata for Teacher Lobby routing', () => {
+    const summary: MaterialSummary = {
+      schemaVersion: MATERIAL_SUMMARY_SCHEMA_VERSION,
+      materialId: 'lisv2-1',
+      producerId: 'listening-v2',
+      materialKind: 'listening-part',
+      surfaceFamily: 'assessment',
+      ownerId: 'teacher-1',
+      title: 'IELTS Listening Practice 1',
+      visibility: 'private',
+      lifecycleState: 'active',
+      skillId: 'listening',
+      primaryTestTypeId: 'ielts' as any,
+      testTypeIds: ['ielts' as any],
+      testTypeMembership: { ielts: true },
+      tags: ['listening-part'],
+      questionCount: 10,
+      durationMinutes: 30,
+      sourceSnapshotVersionId: 'lisv2-1_v1_1700000000000',
+      hasStudentSafeProjection: true,
+      deliveryProjectionReady: true,
+      studentSafeProjectionReady: true,
+      updatedAt: '2026-12-04T00:00:00.000Z',
+    };
+
+    expect(adaptMaterialSummaryToTeacherCard(summary)).toMatchObject({
+      id: 'lisv2-1',
+      producerId: 'listening-v2',
+      engine: 'listening-v2',
+      deliveryEngine: 'listening-v2',
+      listeningV2VersionId: 'lisv2-1_v1_1700000000000',
+      productLabel: 'Listening V2',
+      hasStudentSafeProjection: true,
+      questionCount: 10,
+      isPublic: false,
+    });
+  });
 });

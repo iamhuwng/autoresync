@@ -24,7 +24,7 @@ const version: ListeningPublishedVersionRecord = {
     questionCount: 40,
     isPublic: true,
     isComplete: true,
-    displayMode: 'text',
+    displayMode: 'image',
     metadata: { description: 'Published test', instructions: 'Listen.', tags: [] },
     audioSections: [{ number: 1, name: 'Part 1', audioUrl: 'r2://audio', startQuestion: 1, endQuestion: 40 }],
     questions: [{ number: 1, type: 'short-answer', question: 'Name?', answer: 'Alice', sectionNumber: 1, points: 1 }],

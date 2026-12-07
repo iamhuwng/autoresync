@@ -27,7 +27,15 @@ const fixture = () => {
   };
   const events: string[] = [];
   const read = async (path: string) => path.split('/').reduce((node, part) => node?.[part], state) ?? null;
-  const rtdb = { readValue: vi.fn(read), patchAdminMultiLocation: vi.fn(async (updates: Record<string, unknown>) => {
+  const rtdb = {
+    readValue: vi.fn(read),
+    readWithEtag: vi.fn(async (path: string) => ({ data: structuredClone(await read(path)), etag: 'fixture-etag' })),
+    writeIfMatch: vi.fn(async (path: string, value: unknown) => {
+      events.push('mark');
+      state.media_assets[path.split('/').at(-1)!] = value;
+      return true;
+    }),
+    patchAdminMultiLocation: vi.fn(async (updates: Record<string, unknown>) => {
     events.push('patch');
     for (const [path, value] of Object.entries(updates)) {
       const parts = path.split('/');
@@ -69,7 +77,7 @@ describe('Listening recording replacement', () => {
     expect(f.state.media_assets.old.replacement.cleanupCompletedAt).toBeUndefined();
     expect(f.objects.has(f.state.media_assets.old.durableKey)).toBe(true);
     await f.replace();
-    expect(f.events[0]).toBe('patch');
+    expect(f.events[0]).toBe('mark');
     expect(f.state.media_assets.old.replacement.cleanupCompletedAt).toBe(100);
     expect(f.objects.has(f.state.media_assets.old.durableKey)).toBe(false);
     expect(f.objects.has(f.state.media_assets.new.durableKey)).toBe(true);
@@ -79,17 +87,35 @@ describe('Listening recording replacement', () => {
     expect(f.bucket.delete).toHaveBeenCalledTimes(deletes);
   });
 
-  it.each(['corrupt', 'uncommitted', 'wrong-owner', 'shared-test', 'shared-section', 'projection-pending'])('keeps old bytes when %s fails verification', async mode => {
+  it.each(['corrupt', 'uncommitted', 'wrong-owner', 'projection-pending'])('keeps old bytes when %s fails verification', async mode => {
     const f = fixture();
     if (mode === 'corrupt') f.objects.set(f.state.media_assets.new.durableKey, new Uint8Array([0, 0, 0, 0]));
     if (mode === 'uncommitted') f.state.media_assets.new.state = 'committing';
     if (mode === 'wrong-owner') f.state.media_assets.new.ownerId = 'other';
-    if (mode === 'shared-test') f.versions.other = { ...f.previous, testId: 'other' };
-    if (mode === 'shared-section') f.previous.document.audioSections.push({ number: 2, assetId: 'old' });
     if (mode === 'projection-pending') f.state.tests.test.versionId = 'version-1';
     await expect(f.replace()).rejects.toThrow();
     expect(f.bucket.delete).not.toHaveBeenCalled();
     expect(f.rtdb.patchAdminMultiLocation).not.toHaveBeenCalled();
+  });
+
+  it.each(['shared-test', 'shared-section'])('keeps the shared asset unchanged for %s', async mode => {
+    const f = fixture();
+    if (mode === 'shared-test') f.versions.other = { ...f.previous, testId: 'other' };
+    else f.previous.document.audioSections.push({ number: 2, assetId: 'old' });
+    await expect(f.replace()).resolves.toBeUndefined();
+    expect(f.bucket.delete).not.toHaveBeenCalled();
+    expect(f.rtdb.writeIfMatch).not.toHaveBeenCalled();
+  });
+
+  it('skips cleanup if a version pin wins the asset ETag race', async () => {
+    const f = fixture();
+    f.rtdb.writeIfMatch.mockImplementationOnce(async () => {
+      f.state.media_assets.old.references.versions['lisv2-version'] = true;
+      return false;
+    });
+    await expect(f.replace()).resolves.toBeUndefined();
+    expect(f.bucket.delete).not.toHaveBeenCalled();
+    expect(f.state.media_assets.old).not.toHaveProperty('replacement');
   });
 
   it('resolves cached logical IDs through repeated replacements without chains or rewriting versions', async () => {

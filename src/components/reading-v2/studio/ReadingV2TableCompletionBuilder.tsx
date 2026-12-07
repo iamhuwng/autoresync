@@ -19,6 +19,20 @@ import {
 } from '../../../types/readingV2.types';
 import { getReadingV2InstructionText } from '../../../services/reading-v2/readingV2InstructionTemplates.service';
 import { ReadingV2InstructionText } from '../shared/ReadingV2InstructionText';
+import {
+  buildTableGridPlacements,
+  deleteTableColumn,
+  deleteTableRow,
+  hasSpanCrossingColumn,
+  hasSpanCrossingRow,
+  insertTableColumn,
+  insertTableRow,
+  mergeTableSelection,
+  normalizeTableSpan,
+  parsePastedTableGrid,
+  resolveSelectionRect,
+  splitTableCell,
+} from '../../shared/tableGridOps';
 
 type TableCompletionActionMetadata = Record<string, string | number | boolean | undefined>;
 
@@ -57,15 +71,6 @@ interface BlankCellEntry {
   readonly cellIndex: number;
   readonly anchorId: ReadingV2Anchor['anchorId'];
   readonly blankIndexInCell: number;
-}
-
-interface TableCellPlacement {
-  readonly cell: NormalizedTableCell;
-  readonly rowIndex: number;
-  readonly cellIndex: number;
-  readonly columnIndex: number;
-  readonly rowSpan: number;
-  readonly colSpan: number;
 }
 
 const isTableStimulus = (stimulus: ReadingV2StimulusNode | undefined): stimulus is TableStimulus =>
@@ -134,6 +139,29 @@ const createCellId = (
   cellIndex: number,
 ): string => `${taskGroup.taskGroupId}-table-cell-r${rowIndex + 1}-c${cellIndex + 1}`;
 
+const createUniqueCellId = (
+  rows: readonly (readonly { readonly cellId?: string }[])[],
+  taskGroup: ReadingV2TaskGroup,
+  rowIndex: number,
+  cellIndex: number,
+  reservedIds?: Set<string>,
+): string => {
+  const existing = reservedIds ?? new Set(
+    rows.flatMap((row) => row.map((cell) => cell.cellId).filter((id): id is string => Boolean(id))),
+  );
+  const base = createCellId(taskGroup, rowIndex, cellIndex);
+  let candidate = base;
+  let suffix = 2;
+
+  while (existing.has(candidate)) {
+    candidate = `${base}-${suffix}`;
+    suffix += 1;
+  }
+
+  existing.add(candidate);
+  return candidate;
+};
+
 const getCellAnchorIds = (cell: ReadingV2TableCellContent): readonly ReadingV2Anchor['anchorId'][] => {
   const anchors = cell.anchorIds && cell.anchorIds.length > 0
     ? cell.anchorIds
@@ -159,8 +187,8 @@ const normalizeTableRows = (
         ...cell,
         text,
         cellId: cell.cellId ?? createCellId(taskGroup, rowIndex, cellIndex),
-        rowSpan: Math.max(1, cell.rowSpan ?? 1),
-        colSpan: Math.max(1, cell.colSpan ?? 1),
+        rowSpan: normalizeTableSpan(cell.rowSpan),
+        colSpan: normalizeTableSpan(cell.colSpan),
         anchorId: inlineAnchorIds[0],
         anchorIds: inlineAnchorIds.length > 0 ? inlineAnchorIds : undefined,
         isBlank: inlineBlankCount > 0,
@@ -194,8 +222,8 @@ const getBlankCells = (rows: readonly (readonly ReadingV2TableCellContent[])[]) 
             cell: {
               ...cell,
               cellId: cell.cellId ?? `legacy-cell-${rowIndex + 1}-${cellIndex + 1}`,
-              rowSpan: Math.max(1, cell.rowSpan ?? 1),
-              colSpan: Math.max(1, cell.colSpan ?? 1),
+              rowSpan: normalizeTableSpan(cell.rowSpan),
+              colSpan: normalizeTableSpan(cell.colSpan),
             },
             rowIndex,
             cellIndex,
@@ -205,136 +233,6 @@ const getBlankCells = (rows: readonly (readonly ReadingV2TableCellContent[])[]) 
         : [],
     ),
   );
-
-const getTablePlacements = (
-  rows: readonly (readonly ReadingV2TableCellContent[])[],
-): readonly TableCellPlacement[] => {
-  const occupiedUntilByColumn = new Map<number, number>();
-  const placements: TableCellPlacement[] = [];
-
-  rows.forEach((row, rowIndex) => {
-    let columnIndex = 0;
-
-    row.forEach((cell, cellIndex) => {
-      while ((occupiedUntilByColumn.get(columnIndex) ?? 0) > rowIndex) {
-        columnIndex += 1;
-      }
-
-      const normalizedCell: NormalizedTableCell = {
-        ...cell,
-        cellId: cell.cellId ?? `legacy-cell-${rowIndex + 1}-${cellIndex + 1}`,
-        rowSpan: Math.max(1, cell.rowSpan ?? 1),
-        colSpan: Math.max(1, cell.colSpan ?? 1),
-      };
-
-      placements.push({
-        cell: normalizedCell,
-        rowIndex,
-        cellIndex,
-        columnIndex,
-        rowSpan: normalizedCell.rowSpan,
-        colSpan: normalizedCell.colSpan,
-      });
-
-      for (let offset = 0; offset < normalizedCell.colSpan; offset += 1) {
-        occupiedUntilByColumn.set(columnIndex + offset, rowIndex + normalizedCell.rowSpan);
-      }
-
-      columnIndex += normalizedCell.colSpan;
-    });
-  });
-
-  return placements;
-};
-
-const getTableColumnCount = (rows: readonly (readonly ReadingV2TableCellContent[])[]): number =>
-  getTablePlacements(rows).reduce(
-    (maxColumn, placement) => Math.max(maxColumn, placement.columnIndex + placement.colSpan),
-    0,
-  );
-
-const canRemoveLastRow = (rows: readonly (readonly ReadingV2TableCellContent[])[]): boolean => {
-  if (rows.length <= 1) {
-    return false;
-  }
-
-  const lastRowIndex = rows.length - 1;
-  return !getTablePlacements(rows).some((placement) =>
-    placement.rowIndex < lastRowIndex && placement.rowIndex + placement.rowSpan - 1 >= lastRowIndex,
-  );
-};
-
-const canRemoveLastColumn = (rows: readonly (readonly ReadingV2TableCellContent[])[]): boolean => {
-  const columnCount = getTableColumnCount(rows);
-  if (columnCount <= 1) {
-    return false;
-  }
-
-  const lastColumnIndex = columnCount - 1;
-  return !getTablePlacements(rows).some((placement) =>
-    placement.columnIndex < lastColumnIndex && placement.columnIndex + placement.colSpan - 1 >= lastColumnIndex,
-  );
-};
-
-const removeLastColumn = (
-  rows: readonly (readonly ReadingV2TableCellContent[])[],
-): readonly (readonly ReadingV2TableCellContent[])[] => {
-  const lastColumnIndex = getTableColumnCount(rows) - 1;
-  const cellIdsToRemove = new Set(
-    getTablePlacements(rows)
-      .filter((placement) => placement.columnIndex === lastColumnIndex)
-      .map((placement) => placement.cell.cellId),
-  );
-
-  return rows.map((row) => row.filter((cell) => !cellIdsToRemove.has(cell.cellId ?? '')));
-};
-
-const placementIntersectsRect = (
-  placement: TableCellPlacement,
-  rect: { readonly top: number; readonly bottom: number; readonly left: number; readonly right: number },
-): boolean =>
-  placement.rowIndex <= rect.bottom
-  && placement.rowIndex + placement.rowSpan - 1 >= rect.top
-  && placement.columnIndex <= rect.right
-  && placement.columnIndex + placement.colSpan - 1 >= rect.left;
-
-const getRectangularSelection = (
-  rows: readonly (readonly ReadingV2TableCellContent[])[],
-  selectedCellIds: ReadonlySet<string>,
-) => {
-  const selectedPlacements = getTablePlacements(rows).filter((placement) =>
-    selectedCellIds.has(placement.cell.cellId),
-  );
-
-  if (selectedPlacements.length === 0) {
-    return { valid: false as const, selectedPlacements, reason: 'Select cells first.' };
-  }
-
-  const top = Math.min(...selectedPlacements.map((placement) => placement.rowIndex));
-  const bottom = Math.max(...selectedPlacements.map((placement) => placement.rowIndex + placement.rowSpan - 1));
-  const left = Math.min(...selectedPlacements.map((placement) => placement.columnIndex));
-  const right = Math.max(...selectedPlacements.map((placement) => placement.columnIndex + placement.colSpan - 1));
-  const rect = { top, bottom, left, right };
-  const selectedArea = selectedPlacements.reduce(
-    (total, placement) => total + placement.rowSpan * placement.colSpan,
-    0,
-  );
-  const rectArea = (bottom - top + 1) * (right - left + 1);
-  const allPlacements = getTablePlacements(rows);
-  const crossingCell = allPlacements.find((placement) =>
-    placementIntersectsRect(placement, rect) && !selectedCellIds.has(placement.cell.cellId),
-  );
-
-  if (selectedArea !== rectArea || crossingCell) {
-    return {
-      valid: false as const,
-      selectedPlacements,
-      reason: 'Selection must be one complete rectangle with no partial merged cells.',
-    };
-  }
-
-  return { valid: true as const, selectedPlacements, rect };
-};
 
 const createResponseShape = (): ReadingV2Interaction['responseShape'] => ({
   kind: 'structured-entry',
@@ -490,28 +388,6 @@ const createStarterTableDocument = (
   };
 };
 
-const parsePastedTable = (value: string): readonly (readonly string[])[] =>
-  value
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      if (line.includes('\t')) {
-        return line.split('\t').map((cell) => cell.trim());
-      }
-
-      if (line.includes('|')) {
-        return line
-          .replace(/^\|/, '')
-          .replace(/\|$/, '')
-          .split('|')
-          .map((cell) => cell.trim());
-      }
-
-      return line.split(/\s{2,}/).map((cell) => cell.trim());
-    })
-    .filter((row) => row.length > 0);
-
 const cleanPastedCellText = (value: string): string =>
   normalizeInlineBlankText(value).replace(/\s+/g, ' ').trim();
 
@@ -658,137 +534,83 @@ const rebuildTableDocument = (
 };
 
 const mergeTableCells = (
-  rows: readonly (readonly ReadingV2TableCellContent[])[],
+  rows: readonly (readonly NormalizedTableCell[])[],
   selectedCellIds: ReadonlySet<string>,
-) => {
-  const selection = getRectangularSelection(rows, selectedCellIds);
+) =>
+  mergeTableSelection(rows, selectedCellIds, (anchorCell, _absorbedCells, rect, selectedPlacements) => {
+    const splitSourceCells = Array.from(
+      { length: rect.rowSpan * rect.colSpan },
+      (_, index): SplitSourceCellSnapshot => {
+        const rowIndex = rect.startRow + Math.floor(index / rect.colSpan);
+        const columnIndex = rect.startCol + index % rect.colSpan;
+        const sourcePlacement = selectedPlacements.find((placement) =>
+          placement.rowIndex === rowIndex && placement.columnIndex === columnIndex,
+        );
 
-  if (!selection.valid) {
-    return null;
-  }
+        if (!sourcePlacement) {
+          return {
+            text: '',
+            ...(anchorCell.role !== undefined ? { role: anchorCell.role } : {}),
+            isBlank: false,
+          };
+        }
 
-  const target = [...selection.selectedPlacements].sort((a, b) =>
-    a.rowIndex === b.rowIndex ? a.columnIndex - b.columnIndex : a.rowIndex - b.rowIndex,
-  )[0];
-
-  if (!target) {
-    return null;
-  }
-
-  const selectedIdSet = new Set(selection.selectedPlacements.map((placement) => placement.cell.cellId));
-  const splitSourceCells = Array.from(
-    { length: (selection.rect.bottom - selection.rect.top + 1) * (selection.rect.right - selection.rect.left + 1) },
-    (_, index): SplitSourceCellSnapshot => {
-      const rowIndex = selection.rect.top + Math.floor(index / (selection.rect.right - selection.rect.left + 1));
-      const columnIndex = selection.rect.left + index % (selection.rect.right - selection.rect.left + 1);
-      const sourcePlacement = selection.selectedPlacements.find((placement) =>
-        placement.rowIndex === rowIndex && placement.columnIndex === columnIndex,
-      );
-
-      if (!sourcePlacement) {
+        const sourceAnchorIds = getCellAnchorIds(sourcePlacement.cell);
         return {
-          text: '',
-          ...(target.cell.role !== undefined ? { role: target.cell.role } : {}),
-          isBlank: false,
+          text: sourcePlacement.cell.text,
+          ...(sourcePlacement.cell.role !== undefined ? { role: sourcePlacement.cell.role } : {}),
+          isBlank: sourcePlacement.cell.isBlank,
+          ...(sourceAnchorIds[0] !== undefined ? { anchorId: sourceAnchorIds[0] } : {}),
+          ...(sourceAnchorIds.length > 0 ? { anchorIds: sourceAnchorIds } : {}),
         };
-      }
+      },
+    );
+    const mergedAnchorIds = selectedPlacements
+      .flatMap((placement) => getCellAnchorIds(placement.cell))
+      .filter((anchorId, index, anchorIds) => anchorIds.indexOf(anchorId) === index);
+    const mergedText = selectedPlacements
+      .map((placement) => placement.cell.text.trim())
+      .filter(Boolean)
+      .join(' ');
 
-      const sourceAnchorIds = getCellAnchorIds(sourcePlacement.cell);
-      return {
-        text: sourcePlacement.cell.text,
-        ...(sourcePlacement.cell.role !== undefined ? { role: sourcePlacement.cell.role } : {}),
-        isBlank: sourcePlacement.cell.isBlank,
-        ...(sourceAnchorIds[0] !== undefined ? { anchorId: sourceAnchorIds[0] } : {}),
-        ...(sourceAnchorIds.length > 0 ? { anchorIds: sourceAnchorIds } : {}),
-      };
-    },
-  );
-  const mergedAnchorIds = selection.selectedPlacements.flatMap((placement) => getCellAnchorIds(placement.cell))
-    .filter((anchorId, index, anchorIds) => anchorIds.indexOf(anchorId) === index);
-  const mergedText = selection.selectedPlacements
-    .map((placement) => placement.cell.text.trim())
-    .filter(Boolean)
-    .join(' ');
-  const mergedCell: ReadingV2TableCellContent = {
-    ...target.cell,
-    text: mergedText,
-    rowSpan: selection.rect.bottom - selection.rect.top + 1,
-    colSpan: selection.rect.right - selection.rect.left + 1,
-    isBlank: mergedAnchorIds.length > 0,
-    anchorId: mergedAnchorIds[0],
-    anchorIds: mergedAnchorIds.length > 0 ? mergedAnchorIds : undefined,
-    splitSourceCells,
-  };
-
-  return rows.map((row, rowIndex) =>
-    row.flatMap((cell) => {
-      const normalizedCellId = cell.cellId ?? '';
-      if (normalizedCellId === target.cell.cellId && rowIndex === target.rowIndex) {
-        return [mergedCell];
-      }
-
-      return selectedIdSet.has(normalizedCellId) ? [] : [cell];
-    }),
-  );
-};
+    return {
+      ...anchorCell,
+      text: mergedText,
+      rowSpan: rect.rowSpan,
+      colSpan: rect.colSpan,
+      isBlank: mergedAnchorIds.length > 0,
+      anchorId: mergedAnchorIds[0],
+      anchorIds: mergedAnchorIds.length > 0 ? mergedAnchorIds : undefined,
+      splitSourceCells,
+    };
+  });
 
 const splitMergedCell = (
-  rows: readonly (readonly ReadingV2TableCellContent[])[],
+  rows: readonly (readonly NormalizedTableCell[])[],
   targetCellId: string,
-) => {
-  const placements = getTablePlacements(rows);
-  const target = placements.find((placement) => placement.cell.cellId === targetCellId);
-
-  if (!target || (target.rowSpan <= 1 && target.colSpan <= 1)) {
-    return null;
-  }
-
-  const targetAnchorIds = getCellAnchorIds(target.cell);
-  const makeSplitCell = (rowOffset: number, columnOffset: number): ReadingV2TableCellContent => {
-    const snapshotIndex = rowOffset * target.colSpan + columnOffset;
-    const sourceSnapshot = target.cell.splitSourceCells?.[snapshotIndex];
-    const snapshotAnchorIds = sourceSnapshot ? getCellAnchorIds(sourceSnapshot) : [];
-    const anchorIds = snapshotAnchorIds.length > 0
-      ? snapshotAnchorIds
-      : targetAnchorIds[snapshotIndex]
-        ? [targetAnchorIds[snapshotIndex]]
-        : [];
-    return {
-      cellId: `${target.cell.cellId}-split-r${rowOffset + 1}-c${columnOffset + 1}`,
-      text: sourceSnapshot?.text ?? (rowOffset === 0 && columnOffset === 0 ? target.cell.text : ''),
-      role: sourceSnapshot?.role ?? target.cell.role,
-      rowSpan: 1,
-      colSpan: 1,
-      isBlank: sourceSnapshot?.isBlank ?? anchorIds.length > 0,
-      anchorId: anchorIds[0],
-      anchorIds: anchorIds.length > 0 ? anchorIds : undefined,
-    };
-  };
-
-  return rows.map((row, rowIndex) => {
-    if (rowIndex < target.rowIndex || rowIndex >= target.rowIndex + target.rowSpan) {
-      return row;
-    }
-
-    const generatedCells = Array.from({ length: target.colSpan }, (_, columnOffset) =>
-      makeSplitCell(rowIndex - target.rowIndex, columnOffset),
-    );
-
-    if (rowIndex === target.rowIndex) {
-      return row.flatMap((cell) => cell.cellId === target.cell.cellId ? generatedCells : [cell]);
-    }
-
-    const rowPlacements = placements.filter((placement) => placement.rowIndex === rowIndex);
-    const insertBefore = rowPlacements.find((placement) => placement.columnIndex > target.columnIndex);
-    const insertIndex = insertBefore ? insertBefore.cellIndex : row.length;
-
-    return [
-      ...row.slice(0, insertIndex),
-      ...generatedCells,
-      ...row.slice(insertIndex),
-    ];
+) =>
+  splitTableCell(rows, targetCellId, (mergedCell, coords) => {
+    const targetAnchorIds = getCellAnchorIds(mergedCell);
+    return coords.map(({ rowOffset, colOffset, index }) => {
+      const sourceSnapshot = mergedCell.splitSourceCells?.[index];
+      const snapshotAnchorIds = sourceSnapshot ? getCellAnchorIds(sourceSnapshot) : [];
+      const anchorIds = snapshotAnchorIds.length > 0
+        ? snapshotAnchorIds
+        : targetAnchorIds[index]
+          ? [targetAnchorIds[index]]
+          : [];
+      return {
+        cellId: `${mergedCell.cellId}-split-r${rowOffset + 1}-c${colOffset + 1}`,
+        text: sourceSnapshot?.text ?? (rowOffset === 0 && colOffset === 0 ? mergedCell.text : ''),
+        role: sourceSnapshot?.role ?? mergedCell.role,
+        rowSpan: 1,
+        colSpan: 1,
+        isBlank: sourceSnapshot?.isBlank ?? anchorIds.length > 0,
+        anchorId: anchorIds[0],
+        anchorIds: anchorIds.length > 0 ? anchorIds : undefined,
+      };
+    });
   });
-};
 
 interface TableCellCaret {
   readonly cellId: string;
@@ -940,26 +762,27 @@ export function ReadingV2TableCompletionBuilder({
   }
 
   const blankCells = getBlankCells(rows);
-  const selection = getRectangularSelection(rows, selectedCellIds);
+  const grid = buildTableGridPlacements(rows);
+  const selection = resolveSelectionRect(grid, selectedCellIds);
   const selectedPlacements = selection.selectedPlacements;
   const selectedCells = selectedPlacements.map((placement) => placement.cell);
   const selectedCellId = selectedPlacements.length === 1 ? selectedPlacements[0]?.cell.cellId : undefined;
   const selectedCell = selectedCellId
-    ? getTablePlacements(rows).find((placement) => placement.cell.cellId === selectedCellId)?.cell
+    ? grid.placementByCellId.get(selectedCellId)?.cell
     : undefined;
   const selectedCellsAllBlank = selectedCells.length > 0 && selectedCells.every((cell) => cell.isBlank);
   const canSplitSelectedCell = Boolean(selectedCell && ((selectedCell.rowSpan ?? 1) > 1 || (selectedCell.colSpan ?? 1) > 1));
-  const mergeAvailable = selection.valid && selectedPlacements.length > 1;
+  const mergeAvailable = selection.canMergeSelection;
   const splitAvailable = Boolean(selectedCellId && canSplitSelectedCell);
   const blankActionLabel = selectedCellsAllBlank ? 'Clear blank' : 'Insert blank';
-  const lastRowRemovable = canRemoveLastRow(rows);
-  const lastColumnRemovable = canRemoveLastColumn(rows);
+  const lastRowRemovable = rows.length > 1 && !hasSpanCrossingRow(grid, rows.length - 1);
+  const lastColumnRemovable = grid.columnCount > 1 && !hasSpanCrossingColumn(grid, grid.columnCount - 1);
   const rowRemovalMessage = rows.length <= 1
     ? 'Tables need at least one row.'
     : lastRowRemovable
       ? null
       : 'Split merged cells that extend into the last row before removing it.';
-  const columnRemovalMessage = getTableColumnCount(rows) <= 1
+  const columnRemovalMessage = grid.columnCount <= 1
     ? 'Tables need at least one column.'
     : lastColumnRemovable
       ? null
@@ -1039,9 +862,7 @@ export function ReadingV2TableCompletionBuilder({
     const interaction = interactionsByAnchorId.get(anchorId);
     return !interaction?.scoringRule.acceptableAnswers?.some((answer) => answer.trim().length > 0);
   }).length;
-  const selectionIssue = selection.valid
-    ? 'Select a complete rectangle of two or more cells first.'
-    : selection.reason;
+  const selectionIssue = selection.reason ?? 'Select a complete rectangle of two or more cells first.';
   const selectionStatusText = selectedPlacements.length === 0
     ? selectionMode
       ? 'Select Cells mode is on. Click adjacent cells to build a rectangle, then use Merge selected cells.'
@@ -1080,19 +901,16 @@ export function ReadingV2TableCompletionBuilder({
                 type="button"
                 title="Add row"
                 onClick={() => {
-                  const columnCount = Math.max(1, rows[0]?.length ?? 2);
+                  const reservedIds = new Set(rows.flatMap((row) => row.map((cell) => cell.cellId)));
                   commitRows(
                     tableStimulus,
-                    [
-                      ...rows,
-                      Array.from({ length: columnCount }, (_, cellIndex) => ({
-                        cellId: createCellId(taskGroup, rows.length, cellIndex),
-                        text: '',
-                        role: 'body' as const,
-                        rowSpan: 1,
-                        colSpan: 1,
-                      })),
-                    ],
+                    insertTableRow(rows, rows.length, (rowIndex, columnIndex) => ({
+                      cellId: createUniqueCellId(rows, taskGroup, rowIndex, columnIndex, reservedIds),
+                      text: '',
+                      role: 'body' as const,
+                      rowSpan: 1,
+                      colSpan: 1,
+                    })),
                     'table-row-added',
                   );
                 }}
@@ -1114,7 +932,7 @@ export function ReadingV2TableCompletionBuilder({
                     });
                     return;
                   }
-                  commitRows(tableStimulus, rows.slice(0, -1), 'table-row-removed');
+                  commitRows(tableStimulus, deleteTableRow(rows, rows.length - 1), 'table-row-removed');
                   clearSelection();
                 }}
               >
@@ -1125,22 +943,20 @@ export function ReadingV2TableCompletionBuilder({
                 className="reading-v2-table-builder__tool"
                 type="button"
                 title="Add column"
-                onClick={() =>
+                onClick={() => {
+                  const reservedIds = new Set(rows.flatMap((row) => row.map((cell) => cell.cellId)));
                   commitRows(
                     tableStimulus,
-                    rows.map((row, rowIndex) => [
-                      ...row,
-                      {
-                        cellId: createCellId(taskGroup, rowIndex, row.length),
-                        text: '',
-                        role: 'body' as const,
-                        rowSpan: 1,
-                        colSpan: 1,
-                      },
-                    ]),
+                    insertTableColumn(rows, grid.columnCount, (rowIndex, columnIndex) => ({
+                      cellId: createUniqueCellId(rows, taskGroup, rowIndex, columnIndex, reservedIds),
+                      text: '',
+                      role: 'body' as const,
+                      rowSpan: 1,
+                      colSpan: 1,
+                    })),
                     'table-column-added',
-                  )
-                }
+                  );
+                }}
               >
                 <span className="reading-v2-table-builder__tool-icon" aria-hidden="true">+</span>
                 Add Col
@@ -1159,7 +975,7 @@ export function ReadingV2TableCompletionBuilder({
                     });
                     return;
                   }
-                  commitRows(tableStimulus, removeLastColumn(rows), 'table-column-removed');
+                  commitRows(tableStimulus, deleteTableColumn(rows, grid.columnCount - 1), 'table-column-removed');
                   clearSelection();
                 }}
               >
@@ -1191,7 +1007,7 @@ export function ReadingV2TableCompletionBuilder({
                     return;
                   }
 
-                  const targetCellId = selection.valid
+                  const targetCellId = selection.isCompleteRectangle
                     ? [...selection.selectedPlacements].sort((a, b) =>
                         a.rowIndex === b.rowIndex ? a.columnIndex - b.columnIndex : a.rowIndex - b.rowIndex,
                       )[0]?.cell.cellId
@@ -1334,16 +1150,14 @@ export function ReadingV2TableCompletionBuilder({
                     className="reading-v2-studio__button reading-v2-studio__button--primary"
                     type="button"
                     onClick={() => {
-                      const parsedRows = parsePastedTable(pastedTableText);
+                      const { rows: parsedRows } = parsePastedTableGrid(pastedTableText);
                       if (parsedRows.length === 0) {
                         onTableCompletionAction?.('table-paste-empty', { taskGroupId: taskGroup.taskGroupId });
                         return;
                       }
 
-                      const maxColumns = Math.max(...parsedRows.map((row) => row.length));
                       const nextRows = parsedRows.map((row, rowIndex) =>
-                        Array.from({ length: maxColumns }, (_, cellIndex) => {
-                          const value = row[cellIndex] ?? '';
+                        row.map((value, cellIndex) => {
                           const text = cleanPastedCellText(value);
                           const isBlank = countInlineBlankMarkers(text) > 0 || blankPattern.test(value);
                           return {
