@@ -37,15 +37,26 @@ export async function evaluateReminders(deps: ServiceDependencies, caller: Authe
     }
     const students = input.students.map(student => ({ ...student, studentId: assertSafeId(student?.studentId, 'studentId') }));
     const now = nowFn();
-    const plan = await resolvePlanServerSide(store, caller, {
-        ...input, scheduledAvailableFrom: homework?.scheduledAvailableFrom,
+    const emailFallbackConfigured = deps.emailAdapter.isConfigured ? deps.emailAdapter.isConfigured() : true;
+    const deadlineOverride =
+        homework?.dueAt !== undefined
+            ? (input.homeworkFlow === 'book' ? { finalDueAt: homework.dueAt } : { dueAt: homework.dueAt })
+            : {};
+    const rawPlan = await resolvePlanServerSide(store, caller, {
+        ...input, ...deadlineOverride, scheduledAvailableFrom: homework?.scheduledAvailableFrom,
     }, now, assignedAt);
+    const plan = emailFallbackConfigured ? rawPlan : { ...rawPlan, emailFallbackEnabled: false };
     await assertHomeworkAudienceAuthorized(store, caller, homework, plan.audience, students.map(student => student.studentId));
     const [connection, profiles] = await Promise.all([
         loadAuthoritativeGroupConnection(store, plan.audience),
-        loadAuthoritativeStudentProfiles(store, students.map(student => student.studentId)),
+        loadAuthoritativeStudentProfiles(store, students.map(student => student.studentId), {
+            includeUserInfo: emailFallbackConfigured && plan.emailFallbackEnabled,
+        }),
     ]);
-    const profilesById = new Map(profiles.map(profile => [profile.studentId, profile]));
+    const sanitizedProfiles = emailFallbackConfigured
+        ? profiles
+        : profiles.map(profile => ({ ...profile, verifiedEmail: undefined }));
+    const profilesById = new Map(sanitizedProfiles.map(profile => [profile.studentId, profile]));
     const evaluation = evaluateDeadlineReminder({
         plan,
         homeworkLifecycle: input.homeworkLifecycle,

@@ -533,4 +533,35 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
     homeworkTargets.hwRetryAuth = { type: 'students', studentIds: ['stu-1'] }; // stu-2 removed from homework!
     await expect(service.retryRun(TEACHER, { homeworkId: 'hwRetryAuth', runId: 'ev-retry-auth' }))
         .rejects.toMatchObject({ statusCode: 403, code: 'UNAUTHORIZED_RECIPIENTS' });
+
+    // 7. Non-finite scheduledAvailableFrom cannot bypass committed schedule
+    await expect(service.dispatch(TEACHER, {
+        eventId: 'ev-sched-nan', eventKind: 'homework_assigned', homeworkId: 'hwScheduled', homeworkTitle: 'NaN Bypass',
+        audience: { kind: 'students', studentIds: ['stu-1'] },
+        scheduledAvailableFrom: Number.NaN,
+    })).rejects.toMatchObject({ statusCode: 409, code: 'NOT_YET_AVAILABLE' });
+
+    // 8. Legacy saved-group connection without verifiedMemberIds snapshot forces detachment
+    await mem.store.saveGroupConnection('saved_group', 'grp1', {
+        entityKind: 'saved_group', entityId: 'grp1', ownerTeacherId: TEACHER.uid,
+        destinationId: 'zgr-class-1', status: 'verified', updatedAt: 1000, updatedBy: TEACHER.uid,
+    });
+    sentChats.length = 0;
+    const legacyRes = await service.dispatch(TEACHER, {
+        eventId: 'ev-legacy-nosnap', eventKind: 'homework_assigned', homeworkId: 'hwSavedStale', homeworkTitle: 'No Snapshot',
+        audience: {
+            kind: 'saved_group', groupId: 'grp1', groupName: 'G1',
+            persistedStudentIds: ['stu-1'], selectedStudentIds: ['stu-1'],
+        },
+        overrides: { deliveryMode: 'group' },
+    });
+    expect(legacyRes.outcomes).toEqual([expect.objectContaining({ destinationKind: 'zalo_private', studentId: 'stu-1', status: 'accepted' })]);
+    expect(sentChats).toEqual(['zalo-stu-1']);
+
+    // 9. Explicit homework target containing a student outside the teacher's active classes is rejected
+    homeworkTargets.hwRetryAuth = { type: 'students', studentIds: ['stu-outside-classes'] };
+    await expect(service.dispatch(TEACHER, {
+        eventId: 'ev-outside-class', eventKind: 'homework_assigned', homeworkId: 'hwRetryAuth', homeworkTitle: 'Outside',
+        audience: { kind: 'students', studentIds: ['stu-outside-classes'] },
+    })).rejects.toMatchObject({ statusCode: 403, code: 'UNAUTHORIZED_RECIPIENTS' });
 });

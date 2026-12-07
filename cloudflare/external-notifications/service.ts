@@ -24,6 +24,10 @@ export function createExternalNotificationService(options: CreateExternalNotific
             isGroupDestinationAllowed: destinationId => zaloAdapter.isDestinationAllowed('zalo-group', destinationId),
         }),
         isZaloConfigured: () => zaloAdapter.isConfigured(),
+        getCapabilities: () => ({
+            emailFallbackConfigured: options.emailAdapter.isConfigured ? options.emailAdapter.isConfigured() : true,
+            automatedRemindersConfigured: options.automatedRemindersConfigured !== false,
+        }),
         dispatch: dispatch.bind(undefined, deps),
         retryRun: retryRun.bind(undefined, deps),
         checkReadiness: checkReadiness.bind(undefined, deps),

@@ -60,7 +60,7 @@ export function isSavedGroupMembershipStale(
         return false;
     }
     if (!Array.isArray(connection.verifiedMemberIds)) {
-        return false;
+        return true;
     }
     const current = normalizeSortedMemberIds(persistedStudentIds);
     const verified = normalizeSortedMemberIds(connection.verifiedMemberIds);

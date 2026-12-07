@@ -227,6 +227,13 @@ async function upsertGroupConnection(
         input.targetKind === 'saved_group' && input.status === 'verified'
             ? await store.readSavedGroupStudentIds(entityId)
             : null;
+    if (input.targetKind === 'saved_group' && input.status === 'verified' && verifiedMemberIds === null) {
+        throw new ServiceHttpError(
+            409,
+            'SAVED_GROUP_ROSTER_UNAVAILABLE',
+            'Saved group membership must be readable before verifying its Zalo group connection.',
+        );
+    }
     const record: StoredGroupConnection = {
         entityKind: input.targetKind,
         entityId,

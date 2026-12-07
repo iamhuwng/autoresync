@@ -36,6 +36,8 @@ function useClassExternalSettings(classId: string, teacherId: string, defaultCla
   const [destinationId, setDestinationId] = useState('');
   const [displayName, setDisplayName] = useState(defaultClassName);
   const [preference, setPreference] = useState<NotificationPreference>(DEFAULT_CLASS_OR_GROUP_PREFERENCE);
+  const [emailFallbackConfigured, setEmailFallbackConfigured] = useState(false);
+  const [automatedRemindersConfigured, setAutomatedRemindersConfigured] = useState(false);
   const reqIdRef = useRef(0);
 
   const load = useCallback(async () => {
@@ -59,6 +61,10 @@ function useClassExternalSettings(classId: string, teacherId: string, defaultCla
       setDestinationId(nextConn?.destinationId ?? '');
       setDisplayName(nextConn?.displayName ?? defaultClassName);
       setPreference(prefRes.status === 'ok' ? prefRes.data : DEFAULT_CLASS_OR_GROUP_PREFERENCE);
+      if (prefRes.status === 'ok' || prefRes.status === 'empty') {
+        setEmailFallbackConfigured(prefRes.capabilities?.emailFallbackConfigured !== false);
+        setAutomatedRemindersConfigured(prefRes.capabilities?.automatedRemindersConfigured !== false);
+      }
     } catch (err) {
       if (reqId !== reqIdRef.current) return;
       setLoadError(err instanceof Error && err.message ? err.message : 'Could not load class Zalo settings.');
@@ -83,6 +89,8 @@ function useClassExternalSettings(classId: string, teacherId: string, defaultCla
     setDisplayName,
     preference,
     setPreference,
+    emailFallbackConfigured,
+    automatedRemindersConfigured,
     reload: () => void load(),
   };
 }
@@ -209,11 +217,15 @@ function ClassZaloConnectionSection({
 function ClassDefaultPrefsSection({
   preference,
   saving,
+  emailFallbackConfigured,
+  automatedRemindersConfigured,
   onChange,
   onSave,
 }: {
   readonly preference: NotificationPreference;
   readonly saving: boolean;
+  readonly emailFallbackConfigured: boolean;
+  readonly automatedRemindersConfigured: boolean;
   readonly onChange: (next: NotificationPreference) => void;
   readonly onSave: () => Promise<void>;
 }) {
@@ -253,23 +265,37 @@ function ClassDefaultPrefsSection({
             />
             <span>Send notification when homework is assigned</span>
           </label>
-          <label className="ext-notif-check-row">
+          <label
+            className={`ext-notif-check-row${!automatedRemindersConfigured ? ' is-disabled' : ''}`}
+            title={!automatedRemindersConfigured ? 'Automated 24-hour reminders are not enabled in this environment yet.' : undefined}
+          >
             <input
               type="checkbox"
-              checked={preference.send24hReminder}
-              disabled={saving}
+              checked={automatedRemindersConfigured && preference.send24hReminder}
+              disabled={saving || !automatedRemindersConfigured}
               onChange={(e) => onChange({ ...preference, send24hReminder: e.currentTarget.checked })}
             />
-            <span>Send 24-hour pre-deadline reminder</span>
+            <span>
+              {automatedRemindersConfigured
+                ? 'Send 24-hour pre-deadline reminder'
+                : 'Send 24-hour pre-deadline reminder (not enabled yet)'}
+            </span>
           </label>
-          <label className="ext-notif-check-row">
+          <label
+            className={`ext-notif-check-row${!emailFallbackConfigured ? ' is-disabled' : ''}`}
+            title={!emailFallbackConfigured ? 'Email fallback delivery is not configured in production yet.' : undefined}
+          >
             <input
               type="checkbox"
-              checked={preference.emailFallbackEnabled}
-              disabled={saving}
+              checked={emailFallbackConfigured && preference.emailFallbackEnabled}
+              disabled={saving || !emailFallbackConfigured}
               onChange={(e) => onChange({ ...preference, emailFallbackEnabled: e.currentTarget.checked })}
             />
-            <span>Use verified email fallback for individual delivery</span>
+            <span>
+              {emailFallbackConfigured
+                ? 'Use verified email fallback for individual delivery'
+                : 'Email fallback unavailable (not configured)'}
+            </span>
           </label>
         </div>
       ) : null}
@@ -357,7 +383,11 @@ function ClassExternalNotificationSettingsInner({
         teacherId,
         entityKind: 'class',
         entityId: classId,
-        preference: state.preference,
+        preference: {
+          ...state.preference,
+          ...(state.automatedRemindersConfigured ? {} : { send24hReminder: false }),
+          ...(state.emailFallbackConfigured ? {} : { emailFallbackEnabled: false }),
+        },
       });
       if (!res.ok) {
         toast.error(res.error || 'Could not save default notification preferences.');
@@ -407,6 +437,8 @@ function ClassExternalNotificationSettingsInner({
           <ClassDefaultPrefsSection
             preference={state.preference}
             saving={savingPrefs}
+            emailFallbackConfigured={state.emailFallbackConfigured}
+            automatedRemindersConfigured={state.automatedRemindersConfigured}
             onChange={state.setPreference}
             onSave={handleSaveDefaults}
           />

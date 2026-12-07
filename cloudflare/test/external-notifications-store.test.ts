@@ -93,9 +93,14 @@ it('takes canonical class and saved-group ownership ahead of connection history 
     expect(fetchImpl).toHaveBeenCalledTimes(3);
 });
 
-it('reads only active class members and treats an absent RTDB roster as empty', async () => {
+it('reads only active class members and treats absent, deleted, or archived class rosters as empty', async () => {
     const { store } = makeStore(url => {
-        if (url.pathname === '/classes/empty/students.json') return Response.json(null);
+        if (url.pathname === '/classes/empty/students.json' || url.pathname === '/classes/empty/status.json') return Response.json(null);
+        if (url.pathname === '/classes/deleted/status.json') return Response.json('deleted');
+        if (url.pathname === '/classes/deleted/students.json') return Response.json({ 'row-1': { uid: 'ghost-student', status: 'active' } });
+        if (url.pathname === '/classes/archived/status.json') return Response.json('archived');
+        if (url.pathname === '/classes/archived/students.json') return Response.json({ 'row-1': { uid: 'old-student', status: 'active' } });
+        if (url.pathname === '/classes/cls1/status.json') return Response.json('active');
         expect(url.pathname).toBe('/classes/cls1/students.json');
         return Response.json({
             'row-1': { uid: 'active-student', status: 'active' },
@@ -106,6 +111,8 @@ it('reads only active class members and treats an absent RTDB roster as empty', 
     });
     await expect(store.readClassStudentIds('cls1')).resolves.toEqual(['active-student', 'legacy-student']);
     await expect(store.readClassStudentIds('empty')).resolves.toEqual([]);
+    await expect(store.readClassStudentIds('deleted')).resolves.toEqual([]);
+    await expect(store.readClassStudentIds('archived')).resolves.toEqual([]);
 });
 
 it.each([true, false])('uses Auth verified email (emailVerified=%s) when the server-owned record is absent', async verified => {

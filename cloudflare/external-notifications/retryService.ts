@@ -2,7 +2,12 @@ import { selectRetryTargets } from '../../src/services/externalNotifications/out
 import { completeDeliveryRun, countPriorAttempts, processDeliveryTargets, readRunOutcomes } from './deliveryRuns';
 import { assertSafeId, ServiceHttpError } from './serviceErrors';
 import { isTeacherOrAdmin } from './serviceHelpers';
-import { assertHomeworkAudienceAuthorized, assertHomeworkOwner, type ServiceDependencies } from './servicePlans';
+import {
+    assertCommittedTimingReady,
+    assertHomeworkAudienceAuthorized,
+    assertHomeworkOwner,
+    type ServiceDependencies,
+} from './servicePlans';
 import type { DispatchServiceResult } from './serviceTypes';
 import type { AuthenticatedCaller } from './storeTypes';
 
@@ -29,11 +34,26 @@ export async function retryRun(
         studentId: target.studentId,
         attemptNumber: countPriorAttempts(outcomes, target.destinationKey) + 1,
     }));
-    if (targets.length > 0) {
-        const pendingStudentIds = targets.flatMap(target => target.studentId ? [target.studentId] : []);
-        await assertHomeworkAudienceAuthorized(store, caller, homework, run.plan.audience, pendingStudentIds);
-    }
     const now = nowFn();
+    if (targets.length > 0) {
+        assertCommittedTimingReady(
+            homework,
+            run.plan.eventKind,
+            run.plan.effectiveDeadlineAt,
+            now,
+            run.plan.scheduledAvailableFrom,
+        );
+        const pendingStudentIds = targets.flatMap(target => target.studentId ? [target.studentId] : []);
+        const requireGroupSendAuthority = targets.some(target => !target.studentId);
+        await assertHomeworkAudienceAuthorized(
+            store,
+            caller,
+            homework,
+            run.plan.audience,
+            pendingStudentIds,
+            { requireGroupSendAuthority },
+        );
+    }
     const recordedAny = await processDeliveryTargets(deps, caller, run, targets, now);
     return completeDeliveryRun(deps, { ...run, teacherId, outcomes }, recordedAny, now);
 }

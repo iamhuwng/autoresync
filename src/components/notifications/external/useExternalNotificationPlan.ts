@@ -122,8 +122,8 @@ function useServerReadinessCheck(
     readinessLoading: Boolean(key && !currentResult),
     readinessError: currentResult?.error ?? null,
     serverPlan: currentAuthority?.plan ?? null,
-    emailFallbackConfigured: currentAuthority?.emailFallbackConfigured ?? true,
-    automatedRemindersConfigured: currentAuthority?.automatedRemindersConfigured ?? true,
+    emailFallbackConfigured: currentAuthority?.emailFallbackConfigured ?? false,
+    automatedRemindersConfigured: currentAuthority?.automatedRemindersConfigured ?? false,
   };
 }
 

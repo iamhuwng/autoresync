@@ -14,12 +14,81 @@ import {
 import type { CheckReadinessServiceInput, CreateExternalNotificationServiceOptions } from './serviceTypes';
 import type { AuthenticatedCaller, ExternalNotificationStore, HomeworkAuthorityRecord } from './storeTypes';
 
+function finiteTimestamp(value: unknown): number | undefined {
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+export function resolveAuthoritativeScheduledAvailableFrom(
+    homework: HomeworkAuthorityRecord | null | undefined,
+    clientScheduledAvailableFrom?: number,
+): number | undefined {
+    const hwAvail = finiteTimestamp(homework?.scheduledAvailableFrom);
+    const clientAvail = finiteTimestamp(clientScheduledAvailableFrom);
+    if (hwAvail !== undefined && clientAvail !== undefined) return Math.max(hwAvail, clientAvail);
+    return hwAvail ?? clientAvail;
+}
+
+export function assertCommittedTimingReady(
+    homework: HomeworkAuthorityRecord | null | undefined,
+    eventKind: string,
+    effectiveDeadlineAt: number | null,
+    now: number,
+    clientScheduledAvailableFrom?: number,
+): void {
+    if (eventKind === 'homework_assigned') {
+        const availableFrom = resolveAuthoritativeScheduledAvailableFrom(homework, clientScheduledAvailableFrom);
+        if (availableFrom !== undefined && now < availableFrom) {
+            throw new ServiceHttpError(
+                409,
+                'NOT_YET_AVAILABLE',
+                'Homework is not yet available; scheduled assignment notification cannot be dispatched early.',
+            );
+        }
+        return;
+    }
+    if (eventKind === 'homework_deadline_reminder') {
+        const deadline = finiteTimestamp(homework?.dueAt) ?? finiteTimestamp(effectiveDeadlineAt);
+        if (
+            deadline === undefined ||
+            now >= deadline ||
+            now < deadline - 24 * 60 * 60 * 1000
+        ) {
+            throw new ServiceHttpError(
+                409,
+                'REMINDER_NOT_DUE',
+                'Homework deadline reminder is outside the 24-hour reminder window.',
+            );
+        }
+    }
+}
+
+export async function assertTeacherAuthorityOverStudents(
+    store: ExternalNotificationStore,
+    caller: AuthenticatedCaller,
+    ownerTeacherId: string | undefined,
+    studentIds: readonly string[],
+): Promise<void> {
+    if (isSuperAdmin(caller) || studentIds.length === 0 || !store.readTeacherStudentIds) return;
+    const teacherId = ownerTeacherId ?? caller.uid;
+    const teacherStudents = await store.readTeacherStudentIds(teacherId);
+    if (teacherStudents === null) return;
+    const allowed = new Set<string>(teacherStudents);
+    if (studentIds.some(studentId => !allowed.has(studentId))) {
+        throw new ServiceHttpError(
+            403,
+            'UNAUTHORIZED_RECIPIENTS',
+            'One or more selected students do not belong to your active classes.',
+        );
+    }
+}
+
 export async function assertHomeworkAudienceAuthorized(
     store: ExternalNotificationStore,
     caller: AuthenticatedCaller,
     homework: HomeworkAuthorityRecord | null | undefined,
     audience: NotificationAudience,
     explicitStudentIds?: readonly string[],
+    options?: { readonly requireGroupSendAuthority?: boolean },
 ): Promise<void> {
     const target = homework?.target;
     if (!target) {
@@ -57,7 +126,7 @@ export async function assertHomeworkAudienceAuthorized(
         if (homework.ownerTeacherId && classOwner !== homework.ownerTeacherId && !isSuperAdmin(caller)) {
             throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_MISMATCH', 'Homework class ownership could not be verified.');
         }
-        const liveClassStudents = await store.readClassStudentIds(audience.classId) ?? audience.studentIds;
+        const liveClassStudents = await store.readClassStudentIds(audience.classId) ?? [];
         const assignedSet = new Set(target.studentIds);
         if (
             liveClassStudents.length === 0 ||
@@ -67,6 +136,10 @@ export async function assertHomeworkAudienceAuthorized(
         }
         authorizedStudentIds = new Set(liveClassStudents);
     } else if (audience.kind === 'saved_group') {
+        const groupOwner = await assertEntityAccess(store, caller, 'saved_group', audience.groupId);
+        if (homework.ownerTeacherId && groupOwner !== homework.ownerTeacherId && !isSuperAdmin(caller)) {
+            throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_MISMATCH', 'Saved group ownership could not be verified.');
+        }
         if (target.type === 'group' && target.groupId && target.groupId !== audience.groupId) {
             throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_MISMATCH', 'Notification saved group does not match the assigned homework group.');
         }
@@ -74,18 +147,27 @@ export async function assertHomeworkAudienceAuthorized(
         if (audience.selectedStudentIds.some(studentId => !authorizedStudentIds.has(studentId))) {
             throw new ServiceHttpError(403, 'UNAUTHORIZED_RECIPIENTS', 'One or more selected students are not assigned to this homework.');
         }
-        if (!audience.detachedFromZaloGroup && audience.persistedStudentIds.some(studentId => !authorizedStudentIds.has(studentId))) {
-            throw new ServiceHttpError(403, 'UNAUTHORIZED_RECIPIENTS', 'The saved Zalo group includes students not assigned to this homework.');
+        await assertTeacherAuthorityOverStudents(store, caller, homework.ownerTeacherId, audience.selectedStudentIds);
+        if (!audience.detachedFromZaloGroup || options?.requireGroupSendAuthority) {
+            const livePersisted = await store.readSavedGroupStudentIds(audience.groupId);
+            if (!livePersisted || livePersisted.some(studentId => !authorizedStudentIds.has(studentId))) {
+                throw new ServiceHttpError(403, 'UNAUTHORIZED_RECIPIENTS', 'The saved Zalo group includes students not assigned to this homework.');
+            }
+            await assertTeacherAuthorityOverStudents(store, caller, homework.ownerTeacherId, livePersisted);
         }
     } else {
         authorizedStudentIds = new Set(target.studentIds);
         if (audience.studentIds.some(studentId => !authorizedStudentIds.has(studentId))) {
             throw new ServiceHttpError(403, 'UNAUTHORIZED_RECIPIENTS', 'One or more selected students are not assigned to this homework.');
         }
+        await assertTeacherAuthorityOverStudents(store, caller, homework.ownerTeacherId, audience.studentIds);
     }
 
     if (explicitStudentIds && explicitStudentIds.some(studentId => !authorizedStudentIds.has(studentId))) {
         throw new ServiceHttpError(403, 'UNAUTHORIZED_RECIPIENTS', 'One or more students are not assigned to this homework.');
+    }
+    if (explicitStudentIds && target.type !== 'class') {
+        await assertTeacherAuthorityOverStudents(store, caller, homework.ownerTeacherId, explicitStudentIds);
     }
 }
 

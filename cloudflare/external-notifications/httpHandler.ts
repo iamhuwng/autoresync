@@ -131,7 +131,7 @@ async function handleSettingsRoute(
             entityKind,
             entityId,
         });
-        return jsonResponse(200, { preference }, corsHeaders);
+        return jsonResponse(200, { preference, capabilities: service.getCapabilities() }, corsHeaders);
     }
 
     if (url.pathname === '/external-notifications/preferences' && request.method === 'PUT') {

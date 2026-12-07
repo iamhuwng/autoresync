@@ -117,6 +117,7 @@ export interface HomeworkAuthorityRecord {
     readonly ownerTeacherId?: string;
     readonly assignedAt?: number;
     readonly scheduledAvailableFrom?: number;
+    readonly dueAt?: number;
     readonly target?: HomeworkAuthorityTarget;
     readonly isBookHomework?: boolean;
 }

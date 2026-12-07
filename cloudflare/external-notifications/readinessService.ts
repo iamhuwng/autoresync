@@ -1,13 +1,11 @@
 import { evaluateReadiness } from '../../src/services/externalNotifications/policy';
 import type { ReadinessWarning } from '../../src/services/externalNotifications/types';
-import { ServiceHttpError } from './serviceErrors';
 import {
     getPlannedStudentIds,
-    isSuperAdmin,
     loadAuthoritativeGroupConnection,
     loadAuthoritativeStudentProfiles,
 } from './serviceHelpers';
-import { resolvePlanServerSide, type ServiceDependencies } from './servicePlans';
+import { assertTeacherAuthorityOverStudents, resolvePlanServerSide, type ServiceDependencies } from './servicePlans';
 import type { CheckReadinessServiceInput } from './serviceTypes';
 import type { AuthenticatedCaller } from './storeTypes';
 
@@ -17,27 +15,8 @@ export async function checkReadiness(deps: ServiceDependencies, caller: Authenti
     const plan = await resolvePlanServerSide(store, caller, input, now);
     const plannedStudentIds = getPlannedStudentIds(plan.audience);
 
-    if (!isSuperAdmin(caller) && plannedStudentIds.length > 0 && store.readTeacherStudentIds) {
-        const needsTeacherStudentCheck =
-            plan.audience.kind === 'students' ||
-            (plan.audience.kind === 'saved_group' &&
-                plannedStudentIds.some(id => !plan.audience.persistedStudentIds.includes(id)));
-        if (needsTeacherStudentCheck) {
-            const teacherStudents = await store.readTeacherStudentIds(caller.uid);
-            if (teacherStudents !== null) {
-                const allowed = new Set<string>(teacherStudents);
-                if (plan.audience.kind === 'saved_group') {
-                    for (const id of plan.audience.persistedStudentIds) allowed.add(id);
-                }
-                if (plannedStudentIds.some(id => !allowed.has(id))) {
-                    throw new ServiceHttpError(
-                        403,
-                        'UNAUTHORIZED_RECIPIENTS',
-                        'One or more selected students do not belong to your classes.',
-                    );
-                }
-            }
-        }
+    if (plan.audience.kind !== 'class' && plannedStudentIds.length > 0) {
+        await assertTeacherAuthorityOverStudents(store, caller, caller.uid, plannedStudentIds);
     }
 
     const emailFallbackConfigured = emailAdapter.isConfigured ? emailAdapter.isConfigured() : true;
