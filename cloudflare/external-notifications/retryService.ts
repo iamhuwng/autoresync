@@ -1,5 +1,6 @@
 import { selectRetryTargets } from '../../src/services/externalNotifications/outcomes';
 import { completeDeliveryRun, countPriorAttempts, processDeliveryTargets, readRunOutcomes } from './deliveryRuns';
+import { refreshRunForCommittedDeadline } from './dispatchService';
 import { assertSafeId, ServiceHttpError } from './serviceErrors';
 import { isTeacherOrAdmin } from './serviceHelpers';
 import {
@@ -26,8 +27,9 @@ export async function retryRun(
         throw new ServiceHttpError(409, 'RESTORE_IN_PROGRESS', 'Retry is blocked during database restore.');
     }
 
-    const run = await store.getDeliveryRun(homeworkId, runId);
-    if (!run) throw new ServiceHttpError(404, 'RUN_NOT_FOUND', `Delivery run ${runId} not found.`);
+    const loadedRun = await store.getDeliveryRun(homeworkId, runId);
+    if (!loadedRun) throw new ServiceHttpError(404, 'RUN_NOT_FOUND', `Delivery run ${runId} not found.`);
+    const run = refreshRunForCommittedDeadline(loadedRun, homework, deps.appOrigin);
     const outcomes = await readRunOutcomes(deps, run);
     const targets = selectRetryTargets(outcomes).map(target => ({
         destinationKey: target.destinationKey,

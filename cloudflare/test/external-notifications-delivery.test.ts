@@ -571,4 +571,55 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
         eventId: 'ev-outside-class', eventKind: 'homework_assigned', homeworkId: 'hwRetryAuth', homeworkTitle: 'Outside',
         audience: { kind: 'students', studentIds: ['stu-outside-classes'] },
     })).rejects.toMatchObject({ statusCode: 403, code: 'UNAUTHORIZED_RECIPIENTS' });
+
+    // 10. Delivered message uses committed homework.dueAt (ignoring caller templateValues.dueDate) and refreshes on retry
+    const baseNow = Date.UTC(2026, 11, 7, 12, 0, 0);
+    const assignedAt = baseNow - 48 * 60 * 60 * 1000;
+    const initialDueAt = baseNow + 12 * 60 * 60 * 1000;
+    const updatedDueAt = baseNow + 18 * 60 * 60 * 1000;
+    const deadlineTimes: Record<string, { assignedAt?: number; dueAt?: number }> = {
+        hwDeadlineMsg: { assignedAt, dueAt: initialDueAt },
+    };
+    const dlMem = createMemoryStore({
+        homeworkOwners: { hwDeadlineMsg: TEACHER.uid },
+        homeworkTargets: { hwDeadlineMsg: { type: 'students', studentIds: ['stu-1'] } },
+        homeworkTimes: deadlineTimes,
+        teacherStudents: { [TEACHER.uid]: ['stu-1'] },
+    });
+    await dlMem.store.saveStudentConnection('stu-1', {
+        studentId: 'stu-1', destinationId: 'zalo-stu-1', status: 'verified',
+        confirmedByStudentAt: 1000, updatedAt: 1000, updatedBy: 'stu-1',
+    });
+    const deliveredTexts: string[] = [];
+    let failFirst = true;
+    const dlService = createExternalNotificationService({
+        store: dlMem.store,
+        zaloAdapter: createZaloDeliveryAdapter({
+            token: 'tok',
+            allowlist: TEST_ALLOWLIST,
+            fetchImpl: (async (_u: RequestInfo | URL, init?: RequestInit) => {
+                deliveredTexts.push(String(JSON.parse(String(init?.body ?? '{}')).text));
+                if (failFirst) {
+                    failFirst = false;
+                    return Response.json({ ok: false, error_code: 500 }, { status: 500 });
+                }
+                return Response.json({ ok: true, result: { message_id: 'dl-msg-2' } });
+            }) as typeof fetch,
+        }),
+        emailAdapter: createPilotEmailAdapter({ allowlist: TEST_ALLOWLIST, writeOutbox: dlMem.store.writePilotEmailOutbox }),
+        now: () => baseNow,
+    });
+    await dlService.dispatch(TEACHER, {
+        eventId: 'ev-dl-1', eventKind: 'homework_deadline_reminder', homeworkId: 'hwDeadlineMsg', homeworkTitle: 'Deadline HW',
+        audience: { kind: 'students', studentIds: ['stu-1'] },
+        overrides: { emailFallbackEnabled: false },
+        templateValues: { dueDate: 'FAKE-YEAR-2099' },
+    });
+    expect(deliveredTexts[0]).toContain(new Date(initialDueAt).toISOString());
+    expect(deliveredTexts[0]).not.toContain('FAKE-YEAR-2099');
+
+    deadlineTimes.hwDeadlineMsg = { assignedAt, dueAt: updatedDueAt };
+    await dlService.retryRun(TEACHER, { homeworkId: 'hwDeadlineMsg', runId: 'ev-dl-1' });
+    expect(deliveredTexts[1]).toContain(new Date(updatedDueAt).toISOString());
+    expect(deliveredTexts[1]).not.toContain(new Date(initialDueAt).toISOString());
 });

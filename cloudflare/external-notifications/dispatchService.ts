@@ -29,9 +29,9 @@ function templateText(value: unknown): string | undefined {
     return value;
 }
 
-function renderMessages(
+export function renderMessages(
     plan: ResolvedNotificationPlan,
-    input: DispatchServiceInput,
+    input: Pick<DispatchServiceInput, 'homeworkTitle' | 'templateValues'>,
     homeworkId: string,
     appOrigin: string,
 ) {
@@ -51,7 +51,7 @@ function renderMessages(
         className: templateText(input.templateValues?.className ?? (audience.kind === 'class' ? audience.className : undefined)),
         groupName: templateText(input.templateValues?.groupName ?? (audience.kind === 'saved_group' ? audience.groupName : undefined)),
         homeworkTitle: templateText(input.templateValues?.homeworkTitle ?? input.homeworkTitle),
-        dueDate: templateText(input.templateValues?.dueDate) ?? dueDate?.toISOString() ?? 'No deadline',
+        dueDate: dueDate ? dueDate.toISOString() : 'No deadline',
         homeworkLink: buildHomeworkAppUrl(homeworkId, appOrigin),
     };
     const customTemplate = templateText(plan.customTemplate);
@@ -151,6 +151,45 @@ async function loadOrCreateRun(
     throw new ServiceHttpError(503, 'RUN_UPDATE_CONFLICT', 'Delivery history is being updated. Try again.');
 }
 
+export function refreshRunForCommittedDeadline(
+    run: StoredDeliveryRun,
+    homework: HomeworkAuthorityRecord | null | undefined,
+    appOrigin?: string,
+): StoredDeliveryRun {
+    const committedDueAt =
+        typeof homework?.dueAt === 'number' && Number.isFinite(homework.dueAt)
+            ? homework.dueAt
+            : undefined;
+    if (committedDueAt === undefined || run.plan.effectiveDeadlineAt === committedDueAt) {
+        return run;
+    }
+    const updatedPlan: ResolvedNotificationPlan = {
+        ...run.plan,
+        effectiveDeadlineAt: committedDueAt,
+    };
+    const skipped =
+        updatedPlan.effectiveDeliveryMode === 'none' ||
+        (updatedPlan.eventKind === 'homework_assigned' && !updatedPlan.sendOnAssignment);
+    if (skipped) {
+        return { ...run, plan: updatedPlan };
+    }
+    const rendered = renderMessages(
+        updatedPlan,
+        { homeworkTitle: run.homeworkTitle },
+        run.homeworkId,
+        appOrigin ?? APP_ORIGIN,
+    );
+    return {
+        ...run,
+        plan: updatedPlan,
+        renderedGroupMessage: rendered.renderedGroupMessage,
+        renderedGroupStyles: rendered.renderedGroupStyles,
+        renderedIndividualMessage: rendered.renderedIndividualMessage,
+        renderedIndividualStyles: rendered.renderedIndividualStyles,
+        renderedIndividualMessagesByStudent: undefined,
+    };
+}
+
 export async function dispatch(
     deps: ServiceDependencies,
     caller: AuthenticatedCaller,
@@ -165,7 +204,8 @@ export async function dispatch(
         throw new ServiceHttpError(409, 'RESTORE_IN_PROGRESS', 'External notification dispatch is blocked during database restore.');
     }
     const now = deps.nowFn();
-    const run = await loadOrCreateRun(deps, caller, input, homeworkId, runId, teacherId, homework!, now);
+    const loadedRun = await loadOrCreateRun(deps, caller, input, homeworkId, runId, teacherId, homework!, now);
+    const run = refreshRunForCommittedDeadline(loadedRun, homework, deps.appOrigin);
     const targets = assignmentTargets(run, await readRunOutcomes(deps, run));
     let authResult: { readonly authorizedGroupConnection?: StoredGroupConnection | null } | undefined;
     if (targets.length > 0) {
