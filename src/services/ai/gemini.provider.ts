@@ -281,12 +281,12 @@ export class GeminiProvider implements IAIService {
       }
 
       const model = client.getGenerativeModel({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         generationConfig: {
           temperature: 0.1, // Low temperature for consistent parsing
           topP: 0.95,
           topK: 40,
-          maxOutputTokens: 65536, // Gemini 2.5 Flash supports up to 65,536 tokens
+          maxOutputTokens: 65536, // Gemini 3.5 Flash-Lite supports up to 65,536 output tokens
           responseMimeType: 'application/json', // Force JSON output
         },
       });
@@ -1277,12 +1277,12 @@ Before classifying individual questions, IDENTIFY QUESTION GROUPS that share opt
       }
 
       const model = client.getGenerativeModel({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         generationConfig: {
           temperature: 0.1,
           topP: 0.95,
           topK: 40,
-          maxOutputTokens: 65536, // Gemini 2.5 Flash supports up to 65,536 tokens
+          maxOutputTokens: 65536, // Gemini 3.5 Flash-Lite supports up to 65,536 output tokens
           responseMimeType: 'application/json',
         },
       });
@@ -1448,12 +1448,12 @@ Before classifying individual questions, IDENTIFY QUESTION GROUPS that share opt
       }
 
       const model = client.getGenerativeModel({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         generationConfig: {
           temperature: 0.1,
           topP: 0.95,
           topK: 40,
-          maxOutputTokens: 65536, // Gemini 2.5 Flash supports up to 65,536 tokens
+          maxOutputTokens: 65536, // Gemini 3.5 Flash-Lite supports up to 65,536 output tokens
           responseMimeType: 'application/json',
         },
       });
@@ -1652,7 +1652,7 @@ Before classifying individual questions, IDENTIFY QUESTION GROUPS that share opt
         }
 
         const model = client.getGenerativeModel({
-          model: 'gemini-2.5-flash',
+          model: 'gemini-3.5-flash-lite',
           generationConfig: {
             temperature: 0.1,
             topP: 0.95,
@@ -1826,7 +1826,7 @@ Generate answers for ALL ${questions.length} questions listed above.`;
       if (!client) throw new Error('No client available');
 
       const model = client.getGenerativeModel({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         generationConfig: {
           temperature: 0.1,
           maxOutputTokens: 1024,
@@ -1896,7 +1896,7 @@ Respond with JSON only:
       if (!client) throw new Error('No client available');
 
       const model = client.getGenerativeModel({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         generationConfig: {
           temperature: 0.3,
           maxOutputTokens: 1024,
@@ -1969,7 +1969,7 @@ Respond with JSON array only:
         if (!client) throw new Error('No client available');
 
         const model = client.getGenerativeModel({
-          model: 'gemini-2.5-flash',
+          model: 'gemini-3.5-flash-lite',
           generationConfig: {
             temperature: options.temperature ?? 0.1,
             maxOutputTokens: options.maxOutputTokens ?? 8192,
@@ -2116,7 +2116,7 @@ Respond with JSON array only:
       const client = this.clients[this.currentKeyIndex];
       if (!client) throw new Error('No client available');
 
-      const modelName = 'gemini-2.5-flash';
+      const modelName = 'gemini-3.5-flash-lite';
       const model = client.getGenerativeModel({
         model: modelName,
         generationConfig: {
@@ -2183,7 +2183,7 @@ Respond with JSON array only:
 
     try {
       const client = this.clients[0];
-      const model = client.getGenerativeModel({ model: 'gemini-2.5-flash' });
+      const model = client.getGenerativeModel({ model: 'gemini-3.5-flash-lite' });
       await model.generateContent('Test connection');
       return { success: true, data: undefined };
     } catch (error) {

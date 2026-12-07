@@ -728,7 +728,7 @@ async function callGroqDirectPlainText(
 async function callGeminiDirectPlainText(
     prompt: string,
     systemMessage = 'You are a text restructuring assistant for Vietnamese English tests.',
-    model = 'gemini-2.5-flash',
+    model = 'gemini-3.5-flash-lite',
     temperature = 0.1,
 ): Promise<string | null> {
     try {

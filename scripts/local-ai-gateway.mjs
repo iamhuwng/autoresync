@@ -7,7 +7,7 @@ const projectId = 'demo-luyentap-local';
 const port = Number(process.env.LOCAL_AI_GATEWAY_PORT || 8789);
 const allowedOrigin = process.env.LOCAL_VITE_ORIGIN || 'http://localhost:5173';
 const maxBodyBytes = 180_000;
-const geminiModel = 'gemini-2.5-flash';
+const geminiModel = 'gemini-3.5-flash-lite';
 
 const envRoot = process.env.LUYENTAP_ENV_DIR || path.join(os.homedir(), '.luyentap', 'env');
 for (const name of ['.env', '.env.local', '.env.development', '.env.development.local']) {

@@ -240,7 +240,7 @@ describe('writingSuggestionService', () => {
                 ],
                 hasMorePotential: true,
                 provider: 'gemini',
-                model: 'gemini-2.5-flash',
+                model: 'gemini-3.5-flash-lite',
                 rawPrompt: 'prompt',
                 rawResponse: 'response',
                 repairedParsedJson: { findings: [], hasMorePotential: true },

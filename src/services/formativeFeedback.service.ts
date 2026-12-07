@@ -2239,7 +2239,7 @@ async function callGeminiForFeedback(
             attempt: async ({ key, attemptNumber, GoogleGenerativeAI }) => {
                 const client = new GoogleGenerativeAI(key);
                 const model = client.getGenerativeModel({
-                    model: 'gemini-2.5-flash',
+                    model: 'gemini-3.5-flash-lite',
                     generationConfig: {
                         temperature: 0.2,
                         maxOutputTokens: 8192,
@@ -2269,7 +2269,7 @@ async function callGeminiForFeedback(
                     status: 'success',
                     value: {
                         data: validated,
-                        model: 'gemini-2.5-flash',
+                        model: 'gemini-3.5-flash-lite',
                     },
                 };
             },

@@ -58,7 +58,7 @@ import {
   readingV2TaskUsesSharedLabeledOptionBank,
 } from './readingV2TaskComponentContracts.service';
 
-const GEMINI_MODEL_NAME = 'gemini-2.5-flash';
+const GEMINI_MODEL_NAME = 'gemini-3.5-flash-lite';
 const AUTO_V4_MODEL_LABEL = `${GEMINI_MODEL_NAME}+auto-v4-staged-adapter`;
 const DEFAULT_MAX_INPUT_CHARS = 120_000;
 const DEFAULT_MIN_INPUT_CHARS = 80;

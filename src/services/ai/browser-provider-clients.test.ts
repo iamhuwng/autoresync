@@ -15,7 +15,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 it('preserves Gemini structured-generation options and response metadata through the Worker', async () => {
   const reply = { candidates: [{ content: { parts: [{ text: '{"ok":true}' }] }, finishReason: 'STOP' }], usageMetadata: { totalTokenCount: 12 } };
   fetchMock.mockResolvedValue(Response.json(reply));
-  const options = { model: 'gemini-2.5-flash', systemInstruction: 'Preserve answers', generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8192 } };
+  const options = { model: 'gemini-3.5-flash-lite', systemInstruction: 'Preserve answers', generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8192 } };
   const prompt = [{ text: 'Question 1' }];
   const result = await new GoogleGenerativeAI('opaque-key-id').getGenerativeModel(options).generateContent(prompt);
   expect(fetchMock).toHaveBeenCalledWith('https://worker.example/ai/gemini', expect.objectContaining({

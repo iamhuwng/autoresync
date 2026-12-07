@@ -138,7 +138,7 @@ describe('TestCreationModal', () => {
             answerKeyText: '1 TRUE',
             diagnostics: [],
             provider: 'gemini',
-            model: 'gemini-2.5-flash+auto-v4-staged-adapter',
+            model: 'gemini-3.5-flash-lite+auto-v4-staged-adapter',
             passageCount: 1,
             questionCount: 1,
             candidate: {
@@ -576,7 +576,7 @@ describe('TestCreationModal', () => {
             expect(onAction).toHaveBeenCalledWith('completeReadingV2AutoImport', expect.objectContaining({
                 provider: 'gemini',
                 pipelineLane: 'v4-full-doc',
-                model: 'gemini-2.5-flash+auto-v4-staged-adapter',
+                model: 'gemini-3.5-flash-lite+auto-v4-staged-adapter',
                 passageCount: 1,
                 questionCount: 1,
             }));
@@ -597,7 +597,7 @@ describe('TestCreationModal', () => {
                     },
                 ],
                 provider: 'gemini',
-                model: 'gemini-2.5-flash+auto-v4-staged-adapter',
+                model: 'gemini-3.5-flash-lite+auto-v4-staged-adapter',
             });
             renderModal({ onClose, onAction });
 
@@ -640,7 +640,7 @@ describe('TestCreationModal', () => {
                     },
                 ],
                 provider: 'gemini',
-                model: 'gemini-2.5-flash+auto-v4-staged-adapter',
+                model: 'gemini-3.5-flash-lite+auto-v4-staged-adapter',
             });
             renderModal({ onClose, onAction });
 
@@ -683,7 +683,7 @@ describe('TestCreationModal', () => {
                     },
                 ],
                 provider: 'gemini',
-                model: 'gemini-2.5-flash+auto-v4-staged-adapter',
+                model: 'gemini-3.5-flash-lite+auto-v4-staged-adapter',
             });
             renderModal({ onClose, onAction });
 

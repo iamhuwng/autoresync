@@ -408,7 +408,7 @@ describe('readingV2AutoImport.service', () => {
     }
     expect(result.success).toBe(true);
     expect(result.provider).toBe('gemini');
-    expect(result.model).toBe('gemini-2.5-flash');
+    expect(result.model).toBe('gemini-3.5-flash-lite');
     expect(result.candidate.sourceKind).toBe('auto-gemini');
     expect(result.candidate.rawText).toContain('CODEX_IELTS_READING_MATERIALS_START');
     expect(result.candidate.answerKeyText).toBe('1 TRUE\n2 FALSE');
@@ -443,7 +443,7 @@ describe('readingV2AutoImport.service', () => {
     }
     expect(result.success).toBe(true);
     expect(result.provider).toBe('gemini');
-    expect(result.model).toBe('gemini-2.5-flash+auto-v4-staged-adapter');
+    expect(result.model).toBe('gemini-3.5-flash-lite+auto-v4-staged-adapter');
     expect(v4Extractor.parsePassagesOnly).toHaveBeenCalledTimes(1);
     expect(v4Extractor.parseQuestionsAndAnswers).toHaveBeenCalledTimes(1);
     expect(result.diagnostics).toEqual(expect.arrayContaining([
@@ -540,7 +540,7 @@ describe('readingV2AutoImport.service', () => {
       expect(routerPassagesSpy).not.toHaveBeenCalled();
       expect(routerQuestionsSpy).not.toHaveBeenCalled();
       expect(result.provider).toBe('gemini');
-      expect(result.model).toBe('gemini-2.5-flash+auto-v4-staged-adapter');
+      expect(result.model).toBe('gemini-3.5-flash-lite+auto-v4-staged-adapter');
     } finally {
       vi.restoreAllMocks();
     }
