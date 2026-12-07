@@ -53,6 +53,7 @@ export interface CreateExternalNotificationServiceOptions {
     readonly store: ExternalNotificationStore;
     readonly zaloAdapter: ZaloDeliveryAdapter;
     readonly emailAdapter: EmailFallbackAdapter;
+    readonly appOrigin?: string;
     readonly now?: () => number;
     readonly generateId?: (prefix: string) => string;
 }

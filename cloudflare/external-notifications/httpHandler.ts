@@ -27,6 +27,7 @@ export interface HttpHandlerOptions {
     readonly service: ExternalNotificationService;
     readonly authenticate: (request: Request) => Promise<AuthenticatedCaller | null>;
     readonly allowedOriginPattern?: RegExp;
+    readonly projectId?: string;
 }
 
 function corsHeadersForOrigin(origin: string | null, pattern: RegExp): Record<string, string> {
@@ -225,6 +226,7 @@ async function handleDeliveryRoute(
 export function createExternalNotificationHttpHandler(options: HttpHandlerOptions) {
     const { service, authenticate } = options;
     const originPattern = options.allowedOriginPattern ?? ZALO_ISOLATED_CORS_ORIGIN_PATTERN;
+    const projectId = options.projectId ?? ZALO_DISPOSABLE_PROJECT_ID;
 
     return async function handleRequest(request: Request): Promise<Response> {
         const url = new URL(request.url);
@@ -240,7 +242,7 @@ export function createExternalNotificationHttpHandler(options: HttpHandlerOption
                 {
                     status: 'ok',
                     service: 'external-notifications',
-                    project: ZALO_DISPOSABLE_PROJECT_ID,
+                    project: projectId,
                     zaloConfigured: service.isZaloConfigured(),
                 },
                 corsHeaders,

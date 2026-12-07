@@ -1,10 +1,15 @@
-import { assertDisposableDatabaseUrl, assertDisposableProject } from './allowlist';
+import {
+    assertRuntimeDatabaseUrl,
+    assertRuntimeProject,
+    type ExternalNotificationRuntimeMode,
+} from './allowlist';
 import { assertSafeId, ServiceHttpError } from './serviceErrors';
 import type { TeacherBellNotification } from './storeTypes';
 
 export interface CreateFirebaseRtdbStoreOptions {
     readonly projectId: string;
     readonly databaseUrl: string;
+    readonly runtimeMode?: ExternalNotificationRuntimeMode;
     readonly getAccessToken: () => Promise<string>;
     readonly fetchImpl?: typeof fetch;
 }
@@ -12,8 +17,10 @@ export interface CreateFirebaseRtdbStoreOptions {
 type FirestoreCollection = 'homework_assignments' | 'student_groups';
 
 export function createFirebaseRest(options: CreateFirebaseRtdbStoreOptions) {
-    const projectId = assertDisposableProject(options.projectId, 'ExternalNotificationStore Firebase project');
-    const databaseUrl = assertDisposableDatabaseUrl(options.databaseUrl);
+    const runtimeMode = options.runtimeMode ?? 'disposable-spare';
+    const label = runtimeMode === 'production' ? 'Firebase' : 'Disposable Firebase';
+    const projectId = assertRuntimeProject(options.projectId, runtimeMode, 'ExternalNotificationStore Firebase project');
+    const databaseUrl = assertRuntimeDatabaseUrl(options.databaseUrl, runtimeMode);
     const fetchImpl = options.fetchImpl ?? fetch;
 
     async function request(url: string, init: RequestInit, quotaProject = false) {
@@ -23,7 +30,7 @@ export function createFirebaseRest(options: CreateFirebaseRtdbStoreOptions) {
             if (quotaProject) headers.set('x-goog-user-project', projectId);
             return await fetchImpl(url, { ...init, headers, redirect: 'error' });
         } catch {
-            throw new ServiceHttpError(503, 'UPSTREAM_LOOKUP_FAILED', 'Disposable Firebase is temporarily unavailable.');
+            throw new ServiceHttpError(503, 'UPSTREAM_LOOKUP_FAILED', `${label} is temporarily unavailable.`);
         }
     }
 
@@ -45,7 +52,7 @@ export function createFirebaseRest(options: CreateFirebaseRtdbStoreOptions) {
                 // An invalid upstream response is an outage for the caller.
             }
         }
-        throw new ServiceHttpError(503, 'UPSTREAM_LOOKUP_FAILED', 'Disposable Firebase lookup failed.');
+        throw new ServiceHttpError(503, 'UPSTREAM_LOOKUP_FAILED', `${label} lookup failed.`);
     }
 
     async function putRtdbRecord(url: string, data: unknown, etag?: string): Promise<boolean> {
@@ -54,7 +61,7 @@ export function createFirebaseRest(options: CreateFirebaseRtdbStoreOptions) {
         const response = await request(url, { method: 'PUT', headers, body: JSON.stringify(data) });
         if (response.ok) return true;
         if (etag && response.status === 412) return false;
-        throw new ServiceHttpError(503, 'UPSTREAM_WRITE_FAILED', 'Disposable Firebase write failed.');
+        throw new ServiceHttpError(503, 'UPSTREAM_WRITE_FAILED', `${label} write failed.`);
     }
 
     return {
