@@ -90,6 +90,7 @@ import MaterialPagination from '../components/modern/MaterialPagination';
 import BookCardGrid from '../components/modern/BookCardGrid';
 import MaterialSelectionToolbar from '../components/modern/MaterialSelectionToolbar';
 import { buildTestMaterialListRow, isListeningV2Item, toReadingPassageRowModel } from '../components/modern/materialListAdapter';
+import { prefetchListeningV2Studio } from '../utils/prefetchListeningV2Studio';
 import SessionBanner from '../components/SessionBanner';
 import ClassSelectionModal from '../components/ClassSelectionModal';
 import UseAsIsModal from '../components/UseAsIsModal';
@@ -3582,7 +3583,19 @@ const TeacherLobbyPage = () => {
                       )}
                     </Card>
                   ) : (
-                    <div className="teacher-drafts-grid">
+                    <div
+                      className="teacher-drafts-grid"
+                      onMouseEnter={() => {
+                        if (visibleDrafts.some((draft) => draft?.draftKind === 'listening-v2')) {
+                          prefetchListeningV2Studio();
+                        }
+                      }}
+                      onFocus={() => {
+                        if (visibleDrafts.some((draft) => draft?.draftKind === 'listening-v2')) {
+                          prefetchListeningV2Studio();
+                        }
+                      }}
+                    >
                       {visibleDrafts.map((draft, index) => (
                         <DraftCard
                           key={`${draft.draftKind || 'thcs'}:${draft.id}`}
@@ -3815,11 +3828,24 @@ const TeacherLobbyPage = () => {
                       </p>
                     </Card>
                   ) : (
-                    <MaterialListView
-                      showLoadedCount={false}
-                      rows={materialListRows}
-                      itemLabel={contentFilter === 'public' ? 'public materials' : 'materials'}
-                    />
+                    <div
+                      onMouseEnter={() => {
+                        if (visibleTests.some(isListeningV2Item)) {
+                          prefetchListeningV2Studio();
+                        }
+                      }}
+                      onFocus={() => {
+                        if (visibleTests.some(isListeningV2Item)) {
+                          prefetchListeningV2Studio();
+                        }
+                      }}
+                    >
+                      <MaterialListView
+                        showLoadedCount={false}
+                        rows={materialListRows}
+                        itemLabel={contentFilter === 'public' ? 'public materials' : 'materials'}
+                      />
+                    </div>
                   )}
                 </>
               )}

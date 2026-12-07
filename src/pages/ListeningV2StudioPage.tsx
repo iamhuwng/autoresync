@@ -77,6 +77,102 @@ function normalizeDifficulty(raw?: string): ListeningV2Difficulty {
   return 'Intermediate';
 }
 
+interface DivergedMasterConflict {
+  expectedRevision: number;
+  actualRevision: number;
+  remoteDraft: ListeningV2DraftRecord;
+  upgradedSlots?: readonly number[];
+}
+
+function buildDivergedMasterConflict(
+  existing: ListeningV2DraftRecord,
+  published: NonNullable<Awaited<ReturnType<typeof getListeningV2PublishedVersion>>>,
+  priorPublished: Awaited<ReturnType<typeof getListeningV2PublishedVersion>>,
+): DivergedMasterConflict {
+  const refBySlot = new Map((published.partRefs ?? []).map((r) => [r.slot, r]));
+  const priorRefBySlot = new Map((priorPublished?.partRefs ?? []).map((r) => [r.slot, r]));
+  const hydratedWithPins: ListeningV2Document = {
+    ...published.document,
+    parts: published.document.parts.map((part) => {
+      const slotRef = refBySlot.get(part.partNumber);
+      if (!slotRef) return part;
+      const sourceKey = encodeURIComponent(part.partId).replace(/[.!~*'()_]/gu, (ch) =>
+        `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+      const isDerived = slotRef.partMaterialId === `${existing.testId}_part_${sourceKey}`;
+      const existingPin = existing.document.parts[part.partNumber - 1]?.libraryPin;
+      if (!isDerived || existingPin) {
+        return {
+          ...part,
+          libraryPin: { partMaterialId: slotRef.partMaterialId, versionId: slotRef.versionId },
+        };
+      }
+      return part;
+    }) as unknown as ListeningV2Document['parts'],
+  };
+  const upgradedSlots = (published.partRefs ?? [])
+    .filter((r) => priorRefBySlot.get(r.slot)?.versionId !== r.versionId)
+    .map((r) => r.slot);
+  return {
+    expectedRevision: existing.revision,
+    actualRevision: existing.revision + 1,
+    remoteDraft: {
+      ...existing,
+      document: hydratedWithPins,
+      revision: existing.revision + 1,
+      publishedVersionId: published.versionId,
+      publishedVersionNumber: published.versionNumber,
+      updatedAt: published.publishedAt,
+    },
+    upgradedSlots,
+  };
+}
+
+function ListeningV2StudioLoadingSkeleton() {
+  return (
+    <div
+      className="lisv2-studio-root"
+      data-studio-theme="light"
+      data-testid="lisv2-studio-loading"
+      role="status"
+      aria-label="Loading Listening V2 Studio"
+    >
+      <div className="lisv2-amb-grid lisv2-skel-shell" aria-hidden="true">
+        <div className="lisv2-skel-topbar">
+          <span className="lisv2-skel-bar is-pill" style={{ inlineSize: '112px' }} />
+          <span className="lisv2-skel-bar is-title" style={{ inlineSize: '240px' }} />
+          <span className="lisv2-skel-spacer" />
+          <span className="lisv2-skel-bar is-pill" style={{ inlineSize: '74px' }} />
+          <span className="lisv2-skel-bar is-pill" style={{ inlineSize: '82px' }} />
+        </div>
+        <aside className="lisv2-amb-sidebar lisv2-skel-sidebar">
+          <span className="lisv2-skel-bar is-xs" style={{ inlineSize: '58%' }} />
+          <span className="lisv2-skel-bar is-btn" />
+          <div className="lisv2-skel-divider" />
+          <span className="lisv2-skel-bar is-xs" style={{ inlineSize: '72%' }} />
+          <span className="lisv2-skel-bar is-input" />
+          <span className="lisv2-skel-bar is-xs" style={{ inlineSize: '84%' }} />
+          <span className="lisv2-skel-bar is-xs" style={{ inlineSize: '64%' }} />
+        </aside>
+        <div className="lisv2-amb-main">
+          <div className="lisv2-editorial-sheet lisv2-skel-sheet">
+            <div className="lisv2-skel-sheet-head">
+              <span className="lisv2-skel-bar is-pill" style={{ inlineSize: '210px' }} />
+              <span className="lisv2-skel-bar is-xs" style={{ inlineSize: '120px' }} />
+            </div>
+            <div className="lisv2-skel-card">
+              <span className="lisv2-skel-bar is-title" style={{ inlineSize: '220px' }} />
+              <span className="lisv2-skel-bar is-input" />
+              <span className="lisv2-skel-bar is-line" style={{ inlineSize: '78%' }} />
+              <span className="lisv2-skel-bar is-line" style={{ inlineSize: '92%' }} />
+              <span className="lisv2-skel-bar is-line" style={{ inlineSize: '68%' }} />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function ListeningV2StudioPage() {
   const { testId } = useParams<{ testId?: string }>();
   const location = useLocation();
@@ -134,7 +230,12 @@ export default function ListeningV2StudioPage() {
       setErrorMessage(null);
       try {
         if (testId) {
-          const meta = await getListeningV2MaterialMetadata(testId).catch(() => null);
+          const [meta, draftResult] = await Promise.all([
+            Promise.resolve(getListeningV2MaterialMetadata(testId)).catch(() => null),
+            Promise.resolve(getListeningV2Draft(testId))
+              .then((value) => ({ value, error: null as unknown }))
+              .catch((error: unknown) => ({ value: null as ListeningV2DraftRecord | null, error })),
+          ]);
           if (cancelled) return;
           if (meta?.materialKind === 'listening-v2-part') {
             const { draft: partDraft, metadata: partMeta, divergedLatestDraft } = await openOrCreateListeningV2PartDraft({
@@ -142,16 +243,9 @@ export default function ListeningV2StudioPage() {
               ownerId: ownerId!,
             });
             if (cancelled) return;
-            const partPublishedId = partMeta.latestVersionId ?? partDraft.publishedVersionId;
-            const partPublished = partPublishedId
-              ? await getListeningV2PublishedVersion(partPublishedId).catch(() => null)
-              : null;
-            if (cancelled) return;
             setDraft(partDraft);
             setMaterialKind('listening-v2-part');
-            setInitialDirtySincePublish(
-              isListeningV2DraftDirtySincePublish(partDraft.document, partPublished?.document),
-            );
+            setInitialDirtySincePublish(false);
             setExternalResync(null);
             setDivergedConflict(divergedLatestDraft ? {
               expectedRevision: partDraft.revision,
@@ -161,84 +255,68 @@ export default function ListeningV2StudioPage() {
             setPartRefs(undefined);
             setVisibility(partMeta.visibility === 'public' ? 'public' : 'private');
             setStatus('ready');
+
+            // Hydrate published comparison in the background so Studio opens without waiting on a 3rd round-trip.
+            const partPublishedId = partMeta.latestVersionId ?? partDraft.publishedVersionId;
+            if (partPublishedId) {
+              void Promise.resolve(getListeningV2PublishedVersion(partPublishedId))
+                .catch(() => null)
+                .then((partPublished) => {
+                  if (cancelled) return;
+                  setInitialDirtySincePublish(
+                    isListeningV2DraftDirtySincePublish(partDraft.document, partPublished?.document),
+                  );
+                });
+            }
             return;
           }
-          const existing = await getListeningV2Draft(testId);
-          if (cancelled) return;
+          if (draftResult.error) throw draftResult.error;
+          const existing = draftResult.value;
           if (!existing) {
             setStatus('error');
             setErrorMessage('This Listening V2 test draft could not be found.');
             return;
           }
-          const latestPublishedId = meta?.latestVersionId ?? existing.publishedVersionId;
-          const [published, priorPublished] = await Promise.all([
-            latestPublishedId ? getListeningV2PublishedVersion(latestPublishedId).catch(() => null) : Promise.resolve(null),
-            existing.publishedVersionId && existing.publishedVersionId !== latestPublishedId
-              ? getListeningV2PublishedVersion(existing.publishedVersionId).catch(() => null)
-              : Promise.resolve(null),
-          ]);
-          if (cancelled) return;
           setDraft(existing);
           setMaterialKind(
             meta?.materialKind
               ?? (existing.publishedVersionId ? 'listening-v2-full-test' : 'listening-v2-draft'),
           );
-          setInitialDirtySincePublish(
-            isListeningV2DraftDirtySincePublish(existing.document, published?.document, {
-              masterTestId: existing.testId,
-              publishedPartRefs: published?.partRefs,
-            }),
-          );
+          setInitialDirtySincePublish(false);
           setExternalResync(null);
-          setPartRefs(published?.partRefs);
+          setPartRefs(undefined);
           setVisibility(meta?.visibility === 'public' ? 'public' : 'private');
-          if (
-            meta?.state === 'published' &&
-            meta.latestVersionId &&
-            existing.publishedVersionId &&
-            meta.latestVersionId !== existing.publishedVersionId &&
-            published
-          ) {
-            const refBySlot = new Map((published.partRefs ?? []).map((r) => [r.slot, r]));
-            const priorRefBySlot = new Map((priorPublished?.partRefs ?? []).map((r) => [r.slot, r]));
-            const hydratedWithPins: ListeningV2Document = {
-              ...published.document,
-              parts: published.document.parts.map((part) => {
-                const slotRef = refBySlot.get(part.partNumber);
-                if (!slotRef) return part;
-                const sourceKey = encodeURIComponent(part.partId).replace(/[.!~*'()_]/gu, (ch) =>
-                  `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
-                const isDerived = slotRef.partMaterialId === `${existing.testId}_part_${sourceKey}`;
-                const existingPin = existing.document.parts[part.partNumber - 1]?.libraryPin;
-                if (!isDerived || existingPin) {
-                  return {
-                    ...part,
-                    libraryPin: { partMaterialId: slotRef.partMaterialId, versionId: slotRef.versionId },
-                  };
-                }
-                return part;
-              }) as unknown as ListeningV2Document['parts'],
-            };
-            const upgradedSlots = (published.partRefs ?? [])
-              .filter((r) => priorRefBySlot.get(r.slot)?.versionId !== r.versionId)
-              .map((r) => r.slot);
-            setDivergedConflict({
-              expectedRevision: existing.revision,
-              actualRevision: existing.revision + 1,
-              remoteDraft: {
-                ...existing,
-                document: hydratedWithPins,
-                revision: existing.revision + 1,
-                publishedVersionId: published.versionId,
-                publishedVersionNumber: published.versionNumber,
-                updatedAt: published.publishedAt,
-              },
-              upgradedSlots,
-            });
-          } else {
-            setDivergedConflict(null);
-          }
+          setDivergedConflict(null);
           setStatus('ready');
+
+          // Hydrate published-version badge, partRefs, and divergence check in the background.
+          const latestPublishedId = meta?.latestVersionId ?? existing.publishedVersionId;
+          if (latestPublishedId) {
+            void Promise.all([
+              Promise.resolve(getListeningV2PublishedVersion(latestPublishedId)).catch(() => null),
+              existing.publishedVersionId && existing.publishedVersionId !== latestPublishedId
+                ? Promise.resolve(getListeningV2PublishedVersion(existing.publishedVersionId)).catch(() => null)
+                : Promise.resolve(null),
+            ]).then(([published, priorPublished]) => {
+              if (cancelled) return;
+              setInitialDirtySincePublish(
+                isListeningV2DraftDirtySincePublish(existing.document, published?.document, {
+                  masterTestId: existing.testId,
+                  publishedPartRefs: published?.partRefs,
+                }),
+              );
+              setPartRefs(published?.partRefs);
+              if (
+                meta?.state === 'published' &&
+                meta.latestVersionId &&
+                existing.publishedVersionId &&
+                meta.latestVersionId !== existing.publishedVersionId &&
+                published
+              ) {
+                setDivergedConflict(buildDivergedMasterConflict(existing, published, priorPublished));
+              }
+            });
+          }
           return;
         }
 
@@ -417,16 +495,7 @@ export default function ListeningV2StudioPage() {
   }, [draft]);
 
   if (status === 'loading') {
-    return (
-      <div className="lisv2-studio-root" data-testid="lisv2-studio-loading">
-        <div className="lisv2-studio-backdrop" style={{ position: 'static', background: 'transparent' }}>
-          <div className="lisv2-studio-empty">
-            <h2>Opening Listening V2 Studio…</h2>
-            <p>Preparing your parts, audio desk, and question groups.</p>
-          </div>
-        </div>
-      </div>
-    );
+    return <ListeningV2StudioLoadingSkeleton />;
   }
 
   if (status === 'error' || !draft) {

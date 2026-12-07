@@ -1413,8 +1413,147 @@
   }
 }
 
+/* =====================================================================
+   QUIET STUDIO-SHAPED LOADING SKELETON (150ms anti-flash delay)
+   ===================================================================== */
+@keyframes lisv2-skel-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes lisv2-skel-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.lisv2-skel-shell {
+  opacity: 0;
+  animation: lisv2-skel-reveal 180ms ease-out 150ms forwards;
+}
+
+.lisv2-skel-topbar {
+  grid-area: header;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 46px;
+  padding: 4px 2px;
+}
+
+.lisv2-skel-spacer {
+  flex: 1 1 auto;
+}
+
+.lisv2-skel-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 16px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(18px) saturate(130%);
+  backdrop-filter: blur(18px) saturate(130%);
+  box-shadow: var(--shadow-sidebar);
+  min-block-size: 320px;
+  box-sizing: border-box;
+}
+
+.lisv2-skel-divider {
+  block-size: 1px;
+  background: var(--hairline-soft);
+  margin: 4px 0;
+}
+
+.lisv2-skel-sheet {
+  padding: 18px 22px 28px;
+  min-block-size: 420px;
+  box-sizing: border-box;
+}
+
+.lisv2-skel-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--hairline-soft);
+}
+
+.lisv2-skel-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 18px;
+  margin-top: 16px;
+  border-radius: 14px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline-soft);
+  background: var(--sheet);
+}
+
+.lisv2-skel-bar {
+  display: block;
+  border-radius: 7px;
+  background: var(--field-bg);
+  animation: lisv2-skel-pulse 1.4s ease-in-out 150ms infinite;
+}
+
+.lisv2-skel-bar.is-pill {
+  block-size: 28px;
+  border-radius: 999px;
+}
+
+.lisv2-skel-bar.is-title {
+  block-size: 22px;
+}
+
+.lisv2-skel-bar.is-btn {
+  block-size: 36px;
+  inline-size: 100%;
+  border-radius: 9px;
+}
+
+.lisv2-skel-bar.is-input {
+  block-size: 38px;
+  inline-size: 100%;
+  border-radius: 9px;
+}
+
+.lisv2-skel-bar.is-line {
+  block-size: 14px;
+}
+
+.lisv2-skel-bar.is-xs {
+  block-size: 12px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .lisv2-studio-root :where(button, .lisv2-tr-entry) {
     transition: none;
+  }
+
+  .lisv2-skel-shell {
+    opacity: 1;
+    animation: none;
+  }
+
+  .lisv2-skel-bar {
+    animation: none;
+    opacity: 0.65;
   }
 }

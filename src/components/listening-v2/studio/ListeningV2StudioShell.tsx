@@ -77,6 +77,11 @@ export const ListeningV2StudioShell: React.FC<ListeningV2StudioShellProps> = ({
     initialDraft.publishedVersionNumber,
   );
   const [dirtySincePublish, setDirtySincePublish] = useState<boolean>(initialDirtySincePublish);
+  useEffect(() => {
+    if (initialDirtySincePublish) {
+      setDirtySincePublish(true);
+    }
+  }, [initialDirtySincePublish]);
   const [activePartNumber, setActivePartNumber] = useState<ListeningV2PartNumber>(1);
   const [expandedGroupId, setExpandedGroupId] = useState<string | null>(
     () => initialDraft.document.parts[0]?.taskGroupIds[0] ?? null,
