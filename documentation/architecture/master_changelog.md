@@ -23,7 +23,7 @@ Order: newest first. Architecture docs stay focused on current contracts, author
 
 | Date | ID | Area | Type | Summary |
 | --- | --- | --- | --- | --- |
-| 2026-12-07 | [`CL-20261207-LISTENING-V2-PRODUCTION-RELEASE`](changelog/listening-v2-production-release-2026-12-07.md) | IELTS Listening V2 / Studio / Runtime / Worker / Rules | Added / Changed / Removed | Shipped IELTS Listening V2 (Studio, 13 task-type editors, Master & Listening Parts library, External & In-App Workers AI import, Inspera Student Runtime, Worker custom-claim endpoints, RTDB rules, `r2-backup-worker` coverage, and `ListeningV2ReviewContentAdapter`) to production via PRs #363, #365, #366, and #367 (live Hosting `main` `9c4aec1e`), retired legacy Listening text-mode authoring/parser while preserving image-mode, and published canonical `listening-v2-architecture.md`. |
+| 2026-12-07 | [`CL-20261207-LISTENING-V2-PRODUCTION-RELEASE`](changelog/listening-v2-production-release-2026-12-07.md) | IELTS Listening V2 / Studio / Runtime / Worker / Rules | Added / Changed / Removed | Shipped IELTS Listening V2 (Studio, 13 task-type editors, Master-as-Collection Editor `ListeningV2MasterEditModal` with Reading V2 parity, Listening Parts library, External & In-App Workers AI import, Inspera Student Runtime, Worker custom-claim endpoints, RTDB rules, `r2-backup-worker` coverage, and `ListeningV2ReviewContentAdapter`) to production via PRs #363, #365, #366, #367, #368, and #369 (live Hosting `main` `e6f5b9ef`, version `16b8d4360926f2ee`; live `r2-upload-signer` Worker `82e7f50e`), retired legacy Listening text-mode authoring/parser while preserving image-mode, and published canonical `listening-v2-architecture.md`. |
 
 ## 2026-11-19 — Released
 

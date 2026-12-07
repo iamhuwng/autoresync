@@ -106,6 +106,17 @@ Required rules:
 - Master removal writes `reading_v2/full_test_compositions/{compositionId}` at the full-node boundary with required ref-only fields intact and `state: removed`; it must not write only `full_test_compositions/{compositionId}/state` because RTDB rules validate the parent node.
 - Linked passage removal still requires linked passage ownership review. Master removal and linked passage archive writes remain separate service calls and separate audit events.
 
+## Listening V2 Master Collection Editing Contract
+
+Teacher Lobby owns `ListeningV2MasterEditModal` for published IELTS Listening V2 Master Tests (`listening-v2-full-test`) and collection drafts created from selected Listening Parts, matching Reading V2's Master-as-Collection model.
+
+Required rules:
+
+- Editing a published Listening V2 Master from Teacher Lobby or Material Profile, resuming a Listening V2 collection draft from Drafts, or choosing `Create Full Test from selected` in `ListeningPartsPanel` must open `ListeningV2MasterEditModal` rather than raw multi-part Studio.
+- Unpublished scratch Listening V2 drafts and standalone/derived `listening-v2-part` materials continue opening Listening V2 Studio (single-part Studio in a new tab for individual Parts).
+- Direct `/teacher/listening-v2/materials/:testId/revise` and `/teacher/listening-v2/drafts/:testId` URLs classify from `listening_v2/material_metadata/{testId}` before mounting Studio and hand active published Masters and collection drafts back to Lobby.
+- Full persistence, rebase, repair, numbering-review, and Worker publish authority live in `documentation/architecture/listening-v2-architecture.md`.
+
 ## Teacher Header Responsive Contract
 
 `TeacherHeader` keeps teacher chrome visible while preventing tab overflow.
@@ -174,5 +185,6 @@ Use these checks when changing this surface:
 - `documentation/architecture/teacher-materials-list-view-contract.md`
 - `documentation/architecture/teacher-materials-bulk-selection-actions.md`
 - `documentation/architecture/reading-v2-runtime-integrations.md`
+- `documentation/architecture/listening-v2-architecture.md`
 - `documentation/tasks/PRD0048/reading-v2-teacher-lobby-integration.md`
 - `documentation/system/navigation-ux-guide.md`
