@@ -2,9 +2,11 @@
 
 ## Purpose
 
-This document defines how canonical test data becomes student-renderable data for Listening delivery and how Reading V2 uses a namespaced projection plane with the same no-answer-key invariant.
+This document defines how canonical test data becomes student-renderable data for Legacy Listening Image Mode delivery and how Reading V2 and Listening V2 use namespaced projection planes with the same no-answer-key invariant.
 
 The contract exists because teacher/admin storage can contain grading answers, editor metadata, image ranges, audio ranges, and repair history, while student runtime pages need a fresh answer-free render payload.
+
+> **Listening V2 Namespaced Projections (Live 2026-12-07):** IELTS Listening V2 writes immutable, answer-free student projections to `listening_v2/projections/student_safe/{versionId}` via Cloudflare Worker `POST /api/listening-v2/publish` and `POST /api/listening-v2/upgrade-part-reference`, delivered through `POST /api/listening-v2/delivery` and `POST /api/listening-v2/course-start`. Canonical answer keys remain exclusively in `listening_v2/versions/{versionId}` for server-side grading (`POST /api/listening-v2/submit`). See [IELTS Listening V2 Architecture](listening-v2-architecture.md).
 
 ## Storage Nodes
 

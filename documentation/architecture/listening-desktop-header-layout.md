@@ -1,4 +1,6 @@
-# Listening desktop header layout
+# Listening desktop header layout (Legacy Image Mode)
+
+> **Scope note (2026-12-07):** This contract governs preserved **Legacy Listening Image Mode** (`ListeningHeader` / `ListeningPracticeView` / `ListeningTestPage`). For IELTS Listening V2 (`ListeningV2RuntimeShell`), see [IELTS Listening V2 Architecture](listening-v2-architecture.md).
 
 `ListeningHeader` owns presentation of identity, timer, audio and Options for
 the standard desktop/tablet Listening view. `ListeningPracticeView` owns

@@ -1,7 +1,7 @@
-# Mobile IELTS Listening Audio Navigation Contract
+# Mobile IELTS Listening Audio Navigation Contract (Legacy Image Mode)
 
-Status: Active
-Last Updated: 2026-05-12
+Status: Active (Legacy Listening Image Mode; for IELTS Listening V2 mobile runtime, see [IELTS Listening V2 Architecture](listening-v2-architecture.md))
+Last Updated: 2026-12-07
 Owner: Frontend Platform / IELTS Listening
 
 ## Purpose

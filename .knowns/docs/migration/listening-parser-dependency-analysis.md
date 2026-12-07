@@ -11,6 +11,8 @@ tags:
 ---
 # Listening Parser Dependency Analysis
 
+> **Retired Feature Notice (2026-12-07, PR #363):** Legacy Listening text-mode parsing (`listening.parser.ts` / `parseListeningQuestionText`) was retired and removed when IELTS Listening V2 shipped (`documentation/architecture/listening-v2-architecture.md`). Historical analysis below is preserved as archive only.
+
 > **Task**: 0.5 - Verify `listening.parser.ts` has no dependencies on files being deleted  
 > **Date**: 2026-02-05  
 > **Status**: ⚠️ ONE CRITICAL DEPENDENCY FOUND

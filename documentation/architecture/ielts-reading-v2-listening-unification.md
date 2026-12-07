@@ -1,7 +1,7 @@
 # IELTS Reading V2 And Listening Unification Architecture
 
 Status: Active
-Last Updated: 2026-06-19
+Last Updated: 2026-12-07
 Owner: Frontend Platform / IELTS Assessment
 
 ## Purpose And Scope
@@ -26,11 +26,12 @@ Out of scope:
 Use sources in this order:
 
 1. This file for unification boundary, dependency direction, and current allowed sharing.
-2. `documentation/architecture/reading-v2-runtime-integrations.md` for Reading V2 host/runtime/platform authority.
-3. `documentation/architecture/mobile-ielts-listening-audio-navigation.md` for Listening mobile navigation and audio-switch rules.
-4. `documentation/rules/mobile-ielts-listening-runtime-diagnostics.md` for Listening diagnostics boundaries and hot-path logging context.
-5. `documentation/architecture/upload-storage-authority.md` for current R2-only upload and obsolete Google Drive status.
-6. Historical artifacts listed later in this file for strategy, research, audit, and implementation evidence.
+2. `documentation/architecture/listening-v2-architecture.md` for IELTS Listening V2 Studio, Runtime, AI Import, Master/Part library, and Worker/RTDB authority (live 2026-12-07; pure shared table-grid ops live in `src/components/shared/` and are consumed by both Reading V2 and Listening V2).
+3. `documentation/architecture/reading-v2-runtime-integrations.md` for Reading V2 host/runtime/platform authority.
+4. `documentation/architecture/mobile-ielts-listening-audio-navigation.md` for Legacy Listening Image Mode mobile navigation and audio-switch rules.
+5. `documentation/rules/mobile-ielts-listening-runtime-diagnostics.md` for Legacy Listening diagnostics boundaries and hot-path logging context.
+6. `documentation/architecture/upload-storage-authority.md` for current R2-only upload and obsolete Google Drive status.
+7. Historical artifacts listed later in this file for strategy, research, audit, and implementation evidence.
 
 If older unification docs conflict with this file, this file wins.
 
