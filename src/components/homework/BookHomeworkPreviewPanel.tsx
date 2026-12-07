@@ -46,6 +46,7 @@ interface BookHomeworkPreviewPanelProps {
   readonly hideActions?: boolean;
   readonly actionsRef?: MutableRefObject<BookHomeworkPreviewActionsHandle | null>;
   readonly onFooterStateChange?: (state: BookHomeworkPreviewFooterState) => void;
+  readonly onScheduleChange?: (schedule: { availableFrom?: string; finalDueAt?: string }) => void;
 }
 
 type TargetOption = {
@@ -91,6 +92,7 @@ const BookHomeworkPreviewPanel = ({
   hideActions = false,
   actionsRef,
   onFooterStateChange,
+  onScheduleChange,
 }: BookHomeworkPreviewPanelProps) => {
   const [resolvedSource, setResolvedSource] = useState(source);
   const refreshSequence = useRef(0);
@@ -224,6 +226,13 @@ const BookHomeworkPreviewPanel = ({
       return null;
     }
   }, [manifest, schedule]);
+
+  useEffect(() => {
+    onScheduleChange?.({
+      availableFrom: compiledSchedule?.availableFrom || schedule.availableFrom || undefined,
+      finalDueAt: compiledSchedule?.finalDueAt || schedule.dueDate || undefined,
+    });
+  }, [compiledSchedule?.availableFrom, compiledSchedule?.finalDueAt, onScheduleChange, schedule.availableFrom, schedule.dueDate]);
 
   const updatePolicy = (next: BookHomeworkPolicyDraft): void => {
     setPolicy(next);

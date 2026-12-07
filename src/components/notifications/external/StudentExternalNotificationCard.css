@@ -1,0 +1,191 @@
+.stu-ext-notif-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.stu-ext-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(171, 179, 183, 0.16);
+  padding-bottom: 8px;
+}
+
+.stu-ext-section-label {
+  margin: 0;
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #586064;
+}
+
+.stu-ext-stack {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  min-width: 0;
+}
+
+.stu-ext-status-box,
+.stu-ext-form {
+  background: #f5f8fa;
+  border: 1px solid rgba(171, 179, 183, 0.28);
+  border-radius: 10px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.stu-ext-status-row,
+.stu-ext-error-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.stu-ext-label-caps {
+  display: block;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #586064;
+}
+
+.stu-ext-form__title {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: #2b3437;
+}
+
+.stu-ext-status-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.875rem;
+  color: #2b3437;
+  overflow-wrap: anywhere;
+}
+
+.stu-ext-muted {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: #586064;
+  overflow-wrap: anywhere;
+}
+
+.stu-ext-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.stu-ext-input {
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #2b3437;
+  font-size: 0.875rem;
+  font-family: inherit;
+}
+
+.stu-ext-check-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: #2b3437;
+  cursor: pointer;
+}
+
+.stu-ext-check-label input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.stu-ext-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.stu-ext-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  font-family: inherit;
+}
+
+.stu-ext-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.stu-ext-btn--primary {
+  background: #4f46e5;
+  color: #ffffff;
+}
+
+.stu-ext-btn--outline {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #2b3437;
+}
+
+.stu-ext-btn--danger {
+  background: #fff2f2;
+  border-color: #fecaca;
+  color: #9e3f4e;
+}
+
+.stu-ext-confirm-box {
+  background: #fff8eb;
+  border: 1px solid #fcd34d;
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stu-ext-confirm-text {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: #78350f;
+}
+
+.stu-ext-hint-extra {
+  margin-top: 6px;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 768px) {
+  .stu-ext-actions .stu-ext-btn {
+    width: 100%;
+  }
+}

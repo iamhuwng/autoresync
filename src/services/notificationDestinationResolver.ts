@@ -58,6 +58,7 @@ export interface NotificationResolverContext {
 }
 
 const INTERNAL_NOTIFICATION_ROUTES: readonly RouteName[] = [
+    'PROFILE',
     'STUDENT_DASHBOARD',
     'STUDENT_COURSES',
     'STUDENT_COURSE_DETAIL',
@@ -105,6 +106,7 @@ const STUDENT_NOTIFICATION_ROUTES = new Set<RouteName>([
 ]);
 
 const TEACHER_NOTIFICATION_ROUTES = new Set<RouteName>([
+    'PROFILE',
     'TEACHER_CLASSES',
     'TEACHER_CLASS_DETAIL',
     'TEACHER_HOMEWORK',

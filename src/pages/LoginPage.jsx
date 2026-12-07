@@ -20,7 +20,7 @@ export const canUseDevQuickLogin = (
 ) => {
   if (mode === 'test') return true;
   if (hostname !== 'localhost') return false;
-  return mode === 'development' || mode === 'spare';
+  return mode === 'development' || mode === 'spare' || mode === 'zalo-spare';
 };
 
 const DEV_LOGIN_CREDENTIALS = import.meta.env.MODE === 'production' ? {} : {

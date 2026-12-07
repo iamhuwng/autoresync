@@ -28,6 +28,7 @@ import { useFeatureTracking } from '@/hooks/useFeatureTracking';
 import { FEATURE_IDS } from '@/config/featureRegistry';
 import { toast } from '@/components/modern/ToastNotification';
 import { resolveExternalAudioOrigin } from '@/services/externalAudioClient';
+import { StudentExternalNotificationCard } from '@/components/notifications/external';
 import { TeacherProfileView } from './TeacherProfileView';
 
 /* ─── SVG Icon Helpers (replacing @tabler/icons-react) ─── */
@@ -1005,6 +1006,11 @@ export function ProfilePage() {
                                     </div>
                                 </div>
                             </div>
+
+                            {/* External Notifications (feature-flagged student consent & opt-out) */}
+                            {profile.role === 'student' && user?.uid ? (
+                                <StudentExternalNotificationCard key={user.uid} studentId={user.uid} />
+                            ) : null}
 
                             {/* Badges */}
                             {profile.role === 'student' && user?.uid ? (

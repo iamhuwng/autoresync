@@ -1,0 +1,117 @@
+import { summarizeDeliveryOutcomes } from '../../src/services/externalNotifications/outcomes';
+import {
+    buildHomeworkAppUrl, containsForbiddenLiteralLink, FORBIDDEN_LITERAL_LINK_ERROR,
+    renderNotificationTemplate, type TemplateValues,
+} from '../../src/services/externalNotifications/templates';
+import type { ResolvedNotificationPlan } from '../../src/services/externalNotifications/types';
+import { ZALO_DISPOSABLE_PROJECT_ID } from './allowlist';
+import { assignmentTargets, completeDeliveryRun, processDeliveryTargets, readRunOutcomes } from './deliveryRuns';
+import { assertSafeId, ServiceHttpError } from './serviceErrors';
+import { assertHomeworkAccess, resolvePlanServerSide, type ServiceDependencies } from './servicePlans';
+import type { DispatchServiceInput, DispatchServiceResult } from './serviceTypes';
+import type { AuthenticatedCaller, StoredDeliveryRun } from './storeTypes';
+
+const APP_ORIGIN = `https://${ZALO_DISPOSABLE_PROJECT_ID}.web.app`;
+
+function templateText(value: unknown): string | undefined {
+    if (value === undefined) return undefined;
+    if (typeof value !== 'string' || containsForbiddenLiteralLink(value)) {
+        throw new ServiceHttpError(400, 'INVALID_TEMPLATE', FORBIDDEN_LITERAL_LINK_ERROR);
+    }
+    return value;
+}
+
+function renderMessages(plan: ResolvedNotificationPlan, input: DispatchServiceInput, homeworkId: string) {
+    const { eventKind, audience, effectiveDeliveryMode } = plan;
+    if (eventKind !== 'homework_assigned' && eventKind !== 'homework_deadline_reminder') {
+        throw new ServiceHttpError(400, 'INVALID_EVENT_KIND', 'Only homework assignments and deadline reminders are supported.');
+    }
+    if (input.templateValues !== undefined &&
+        (!input.templateValues || typeof input.templateValues !== 'object' || Array.isArray(input.templateValues))) {
+        throw new ServiceHttpError(400, 'INVALID_TEMPLATE', 'Template values must be a JSON object.');
+    }
+    const dueDate = plan.effectiveDeadlineAt === null ? null : new Date(plan.effectiveDeadlineAt);
+    if (dueDate && !Number.isFinite(dueDate.getTime())) {
+        throw new ServiceHttpError(400, 'INVALID_DEADLINE', 'The homework deadline is invalid.');
+    }
+    const values: TemplateValues = {
+        className: templateText(input.templateValues?.className ?? (audience.kind === 'class' ? audience.className : undefined)),
+        groupName: templateText(input.templateValues?.groupName ?? (audience.kind === 'saved_group' ? audience.groupName : undefined)),
+        homeworkTitle: templateText(input.templateValues?.homeworkTitle ?? input.homeworkTitle),
+        dueDate: templateText(input.templateValues?.dueDate) ?? dueDate?.toISOString() ?? 'No deadline',
+        homeworkLink: buildHomeworkAppUrl(homeworkId, APP_ORIGIN),
+    };
+    const customTemplate = templateText(plan.customTemplate);
+    const render = (scope: 'group_class' | 'group_saved' | 'individual') => {
+        const result = renderNotificationTemplate({
+            eventKind, scope, values, customTemplate, includesGroupDestination: scope !== 'individual',
+        });
+        if (!result.isValid) throw new ServiceHttpError(400, 'INVALID_TEMPLATE', result.errors.join(' '));
+        return result;
+    };
+    const groupRendered = effectiveDeliveryMode === 'group' || effectiveDeliveryMode === 'both'
+        ? render(audience.kind === 'saved_group' ? 'group_saved' : 'group_class')
+        : undefined;
+    const individualRendered = effectiveDeliveryMode === 'individual' || effectiveDeliveryMode === 'both'
+        ? render('individual')
+        : undefined;
+    return {
+        renderedGroupMessage: groupRendered?.text,
+        ...(groupRendered && groupRendered.textStyles.length > 0 ? { renderedGroupStyles: groupRendered.textStyles } : {}),
+        renderedIndividualMessage: individualRendered?.text,
+        ...(individualRendered && individualRendered.textStyles.length > 0 ? { renderedIndividualStyles: individualRendered.textStyles } : {}),
+    };
+}
+
+async function loadOrCreateRun(
+    deps: ServiceDependencies,
+    caller: AuthenticatedCaller,
+    input: DispatchServiceInput,
+    homeworkId: string,
+    runId: string,
+    teacherId: string,
+    now: number,
+): Promise<StoredDeliveryRun> {
+    const { store } = deps;
+    const existing = await store.getDeliveryRun(homeworkId, runId);
+    if (existing) return existing;
+    const { customTemplate, ...deliveryOverrides } = input.overrides ?? {};
+    const overrides = customTemplate === undefined
+        ? deliveryOverrides
+        : { ...deliveryOverrides, customTemplate: customTemplate ?? undefined };
+    const plan = await resolvePlanServerSide(store, caller, { ...input, overrides }, now);
+    if (plan.eventKind === 'homework_assigned' && plan.scheduledAvailableFrom !== undefined && now < plan.scheduledAvailableFrom) {
+        throw new ServiceHttpError(409, 'NOT_YET_AVAILABLE', 'Homework is not yet available; scheduled assignment notification cannot be dispatched early.');
+    }
+
+    const skipped = plan.effectiveDeliveryMode === 'none' || (plan.eventKind === 'homework_assigned' && !plan.sendOnAssignment);
+    const run: StoredDeliveryRun = {
+        runId, eventId: runId, eventKind: plan.eventKind,
+        runType: input.runType ?? (plan.eventKind === 'homework_deadline_reminder' ? 'deadline_reminder' : 'assignment'),
+        homeworkId, homeworkTitle: templateText(input.homeworkTitle) || homeworkId, teacherId, plan,
+        ...(skipped ? {} : renderMessages(plan, input, homeworkId)),
+        outcomes: [], summary: summarizeDeliveryOutcomes([]), createdAt: now, updatedAt: now,
+    };
+    if (await store.createDeliveryRun(run)) return run;
+    const winner = await store.getDeliveryRun(homeworkId, runId);
+    if (winner) return winner;
+    throw new ServiceHttpError(503, 'RUN_UPDATE_CONFLICT', 'Delivery history is being updated. Try again.');
+}
+
+export async function dispatch(
+    deps: ServiceDependencies,
+    caller: AuthenticatedCaller,
+    input: DispatchServiceInput,
+): Promise<DispatchServiceResult> {
+    const homeworkId = assertSafeId(input.homeworkId, 'homeworkId');
+    const runId = assertSafeId(input.eventId, 'eventId');
+    const teacherId = await assertHomeworkAccess(deps.store, caller, homeworkId);
+    if (await deps.store.isRestoreInProgress()) {
+        throw new ServiceHttpError(409, 'RESTORE_IN_PROGRESS', 'External notification dispatch is blocked during database restore.');
+    }
+    const now = deps.nowFn();
+    const run = await loadOrCreateRun(deps, caller, input, homeworkId, runId, teacherId, now);
+    const targets = assignmentTargets(run, await readRunOutcomes(deps, run));
+    const recordedAny = await processDeliveryTargets(deps, caller, run, targets, now);
+    return completeDeliveryRun(deps, run, recordedAny, now);
+}

@@ -18,6 +18,8 @@ export interface StudentGroupSelectorProps {
   availableStudents: StudentGroupSelectorStudent[];
   selectedStudentIds: string[];
   onSelectionChange: (studentIds: string[]) => void;
+  /** Optional callback invoked when the teacher selects a persistent saved student group. */
+  onActiveGroupChange?: (group: StudentGroup | null) => void;
   onClose?: () => void;
   /** Render frameless inline inside the Split Desk left roster (no nested modal, immediate live selection). */
   inline?: boolean;
@@ -32,6 +34,7 @@ export function StudentGroupSelector({
   availableStudents,
   selectedStudentIds,
   onSelectionChange,
+  onActiveGroupChange,
   onClose,
   inline = false,
   studentsLoading = false,
@@ -135,6 +138,7 @@ export function StudentGroupSelector({
   };
 
   const handleGroupSelect = (group: StudentGroup) => {
+    onActiveGroupChange?.(group);
     commitSelection([...group.studentIds]);
   };
 

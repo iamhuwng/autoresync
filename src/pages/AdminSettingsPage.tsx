@@ -47,6 +47,8 @@ import { refreshPublicBookReadiness } from '../services/materialCatalog/publicBo
 import { resolveBookDeliveryWorkerOrigin } from '../services/book-delivery/bookDelivery.browser';
 import AIMaintenanceBanner from '../components/ai/AIMaintenanceBanner';
 import { ExternalAudioImpactCounts } from '../components/external-audio/ExternalAudioStorage';
+import { ExternalConnectionManagePanel } from '../components/notifications/external';
+import { externalNotificationClient } from '../services/externalNotifications';
 import { createExternalAudioClient, externalAudioHealth, resolveExternalAudioOrigin, type AdminAudioConnection, type ExternalAudioImpact } from '../services/externalAudioClient';
 
 // ============================================================================
@@ -80,7 +82,7 @@ interface ReportingCategories {
     diagnostics: boolean;
 }
 
-type AdminSettingsSection = 'api_keys' | 'tags' | 'reporting' | 'test_types' | 'public_book_reviews' | 'external_audio';
+type AdminSettingsSection = 'api_keys' | 'tags' | 'reporting' | 'test_types' | 'public_book_reviews' | 'external_audio' | 'external_notifications';
 
 const ExternalAudioHealthSection: React.FC<{
     user: NonNullable<ReturnType<typeof useAuth>['user']>;
@@ -897,6 +899,8 @@ const AdminSettingsPage: React.FC = () => {
                 trackAdminAction('switchTestTypeSettingsSection', { section });
             } else if (section === 'public_book_reviews') {
                 trackAdminAction('switchPublicBookReviewsSettingsSection', { section });
+            } else if (section === 'external_notifications') {
+                trackAdminAction('switchExternalNotificationsSettingsSection', { section });
             }
         },
         [trackAdminAction]
@@ -997,6 +1001,15 @@ const AdminSettingsPage: React.FC = () => {
                     >
                         External Audio
                     </Button>
+                    {externalNotificationClient.isEnabled() ? (
+                        <Button
+                            variant={activeSection === 'external_notifications' ? 'primary' : 'glass'}
+                            aria-label="Show external notifications governance section"
+                            onClick={() => handleSectionChange('external_notifications')}
+                        >
+                            External Notifications
+                        </Button>
+                    ) : null}
                 </div>
 
                 {loading ? (
@@ -1029,6 +1042,8 @@ const AdminSettingsPage: React.FC = () => {
                     />
                 ) : activeSection === 'external_audio' && user ? (
                     <ExternalAudioHealthSection user={user} track={trackAdminAction} />
+                ) : activeSection === 'external_notifications' ? (
+                    <ExternalConnectionManagePanel mode="super_admin" />
                 ) : (
                     <>
                         {/* Gemini API Keys */}

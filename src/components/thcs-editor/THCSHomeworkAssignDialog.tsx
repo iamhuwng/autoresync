@@ -23,6 +23,13 @@ import { toast } from '../modern/ToastNotification';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../../config/featureRegistry';
 import { parsePositiveIntegerDraft, validateHomeworkSchedule } from '../homework/homeworkValidation';
+import {
+  ExternalNotificationPlanPanel,
+  buildNotificationAudience,
+  dispatchExternalNotificationSafely,
+  useExternalNotificationClassRoster,
+} from '../notifications/external';
+import type { ResolvedNotificationPlan } from '../../services/externalNotifications';
 
 interface THCSHomeworkAssignDialogProps {
   isOpen: boolean;
@@ -108,7 +115,7 @@ export function THCSHomeworkAssignDialog({
   onScheduleSummaryChange,
 }: THCSHomeworkAssignDialogProps) {
   const { user } = useAuth();
-  const { trackAction } = useFeatureTracking(FEATURE_IDS.homework);
+  const { trackAction } = useFeatureTracking(FEATURE_IDS.homework, { trackPageView: !embedded });
 
   const classSelectId = useId();
   const studentSearchId = useId();
@@ -174,6 +181,11 @@ export function THCSHomeworkAssignDialog({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [optionalOpen, setOptionalOpen] = useState(false);
   const submitInFlightRef = useRef(false);
+  const externalNotificationPlanRef = useRef<ResolvedNotificationPlan | null>(null);
+  const notificationClassStudentIds = useExternalNotificationClassRoster(
+    isOpen && !embedded && targetType === 'class' ? classId : undefined,
+    user?.uid,
+  );
   const scrollTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -443,6 +455,7 @@ export function THCSHomeworkAssignDialog({
   }, [availableFrom, dueDate, onScheduleSummaryChange]);
 
   const handleSubmit = async () => {
+    const capturedPlan = externalNotificationPlanRef.current;
     if (submitInFlightRef.current) return;
     submitInFlightRef.current = true;
     const errors = getValidationErrors();
@@ -537,6 +550,12 @@ export function THCSHomeworkAssignDialog({
           console.warn('[THCSHomework] Notification failed:', err),
         );
         toast.success('Homework assigned.');
+        void dispatchExternalNotificationSafely({
+          homeworkId,
+          homeworkTitle: testTitle,
+          plan: capturedPlan,
+          homeworkFlow: 'thcs',
+        });
       }
 
       const shouldClose = (await onSuccess?.()) !== false;
@@ -999,6 +1018,26 @@ export function THCSHomeworkAssignDialog({
           {scheduleBlock}
         </div>
       )}
+
+      {!embedded ? (
+        <ExternalNotificationPlanPanel
+          teacherId={user?.uid || ''}
+          audience={buildNotificationAudience({
+            targetType,
+            selectedClass: classId
+              ? { id: classId, name: className || classId, studentIds: notificationClassStudentIds }
+              : null,
+            selectedStudents: selectedStudentIds,
+          })}
+          homeworkFlow="thcs"
+          homeworkTitle={testTitle}
+          dueAt={dueDate?.getTime() ?? null}
+          scheduledAvailableFrom={availableFrom?.getTime()}
+          onPlanChange={(nextPlan) => {
+            externalNotificationPlanRef.current = nextPlan;
+          }}
+        />
+      ) : null}
 
       {optionalSettingsDisclosure}
     </>

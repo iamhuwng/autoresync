@@ -4,6 +4,7 @@ import { access, cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/prom
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LOCAL_DEV_ACCOUNTS } from './dev-account-fixtures.mjs';
 import { assertLocalEmulators } from './import-live-firebase.mjs';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -15,11 +16,7 @@ const snapshotDir = path.join(repoRoot, 'tmp', 'local-firebase');
 const snapshotMetadataPath = path.join(snapshotDir, 'firebase-export-metadata.json');
 const adminHeaders = { 'Content-Type': 'application/json', Authorization: 'Bearer owner' };
 
-const accounts = [
-  { email: 'teacher@test.com', password: 'teacher', role: 'teacher', displayName: 'Teacher' },
-  { email: 'teacher2@test.com', password: 'password123', role: 'teacher', displayName: 'Teacher Two' },
-  { email: 'student@test.com', password: 'student', role: 'student', displayName: 'Student' },
-];
+const accounts = LOCAL_DEV_ACCOUNTS;
 
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -145,6 +142,7 @@ const seedAccounts = async () => {
         status: 'active',
         ...existingProfile,
         forceReauth: false,
+        ...(account.pilotScenario ? { pilotScenario: account.pilotScenario, pilotDestinationType: account.pilotDestinationType } : {}),
       }),
     }));
     console.log(`[Firebase] Seeded ${account.role} account ${account.email}.`);

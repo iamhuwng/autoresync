@@ -1,0 +1,422 @@
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  DEFAULT_CLASS_OR_GROUP_PREFERENCE,
+  externalNotificationClient,
+  isConnectionExpired,
+  type ExternalDeliveryMode,
+  type GroupConnection,
+  type NotificationPreference,
+} from '@/services/externalNotifications';
+import { toast } from '@/components/modern/ToastNotification';
+import { FEATURE_IDS } from '@/config/featureRegistry';
+import { useFeatureTracking } from '@/hooks/useFeatureTracking';
+import {
+  formatDeliveryTimestamp,
+  getConnectionStatusLabel,
+} from './externalNotificationUiHelpers';
+import './ExternalNotificationPanel.css';
+
+export interface ClassExternalNotificationSettingsProps {
+  readonly classId: string;
+  readonly className: string;
+  readonly teacherId: string;
+}
+
+const DELIVERY_MODES: readonly { value: ExternalDeliveryMode; label: string }[] = [
+  { value: 'group', label: 'Zalo group' },
+  { value: 'individual', label: 'Individual students' },
+  { value: 'both', label: 'Both (group + individual)' },
+  { value: 'none', label: 'Do not send externally' },
+];
+
+function useClassExternalSettings(classId: string, teacherId: string, defaultClassName: string) {
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [connection, setConnection] = useState<GroupConnection | null>(null);
+  const [destinationId, setDestinationId] = useState('');
+  const [displayName, setDisplayName] = useState(defaultClassName);
+  const [preference, setPreference] = useState<NotificationPreference>(DEFAULT_CLASS_OR_GROUP_PREFERENCE);
+  const reqIdRef = useRef(0);
+
+  const load = useCallback(async () => {
+    const reqId = ++reqIdRef.current;
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [connRes, prefRes] = await Promise.all([
+        externalNotificationClient.getConnectionResult('class', classId),
+        externalNotificationClient.getTeacherPreferenceResult(teacherId, 'class', classId),
+      ]);
+      if (reqId !== reqIdRef.current) return;
+      for (const result of [connRes, prefRes]) {
+        if (result.status !== 'ok' && result.status !== 'empty') {
+          setLoadError(result.error);
+          return;
+        }
+      }
+      const nextConn = connRes.status === 'ok' ? (connRes.data as GroupConnection) : null;
+      setConnection(nextConn);
+      setDestinationId(nextConn?.destinationId ?? '');
+      setDisplayName(nextConn?.displayName ?? defaultClassName);
+      setPreference(prefRes.status === 'ok' ? prefRes.data : DEFAULT_CLASS_OR_GROUP_PREFERENCE);
+    } catch (err) {
+      if (reqId !== reqIdRef.current) return;
+      setLoadError(err instanceof Error && err.message ? err.message : 'Could not load class Zalo settings.');
+    } finally {
+      if (reqId === reqIdRef.current) setLoading(false);
+    }
+  }, [classId, teacherId, defaultClassName]);
+
+  useEffect(() => {
+    void load();
+    return () => { reqIdRef.current += 1; };
+  }, [load]);
+
+  return {
+    loading,
+    loadError,
+    connection,
+    setConnection,
+    destinationId,
+    setDestinationId,
+    displayName,
+    setDisplayName,
+    preference,
+    setPreference,
+    reload: () => void load(),
+  };
+}
+
+function ClassZaloConnectionSection({
+  classId,
+  connection,
+  destinationId,
+  displayName,
+  saving,
+  onDestinationChange,
+  onDisplayNameChange,
+  onSave,
+  onRevoke,
+}: {
+  readonly classId: string;
+  readonly connection: GroupConnection | null;
+  readonly destinationId: string;
+  readonly displayName: string;
+  readonly saving: boolean;
+  readonly onDestinationChange: (value: string) => void;
+  readonly onDisplayNameChange: (value: string) => void;
+  readonly onSave: () => Promise<void>;
+  readonly onRevoke: () => Promise<boolean>;
+}) {
+  const destInputId = useId();
+  const labelInputId = useId();
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const status = connection
+    ? isConnectionExpired(connection, Date.now()) ? 'expired' : connection.status
+    : 'unlinked';
+  const canDisconnect = status !== 'unlinked' && status !== 'revoked';
+
+  return (
+    <div className="ext-notif-preview__box" data-testid="class-zalo-connection-settings">
+      <div className="ext-notif-panel__header">
+        <strong>Class Zalo Group Connection</strong>
+        <span className={`ext-notif-pill ext-notif-pill--${status}`} data-testid="class-zalo-status-pill">
+          {getConnectionStatusLabel(status)}
+        </span>
+      </div>
+      <p className="ext-notif-muted">
+        Configure this class&apos;s Zalo group once here. Every future homework assignment for class{' '}
+        <strong>{classId}</strong> will automatically reuse this connection.
+      </p>
+      {connection?.verifiedAt && status === 'verified' ? (
+        <p className="ext-notif-muted">Verified: {formatDeliveryTimestamp(connection.verifiedAt)}</p>
+      ) : null}
+
+      <div className="ext-notif-repair__fields">
+        <div className="ext-notif-field">
+          <label htmlFor={destInputId} className="ext-notif-label">Zalo group chat ID</label>
+          <input
+            id={destInputId}
+            type="text"
+            className="ext-notif-input"
+            placeholder="e.g. zgr-..."
+            value={destinationId}
+            onChange={(e) => onDestinationChange(e.target.value)}
+            disabled={saving}
+          />
+        </div>
+        <div className="ext-notif-field">
+          <label htmlFor={labelInputId} className="ext-notif-label">Group label</label>
+          <input
+            id={labelInputId}
+            type="text"
+            className="ext-notif-input"
+            placeholder="e.g. Class 10A Zalo"
+            value={displayName}
+            onChange={(e) => onDisplayNameChange(e.target.value)}
+            disabled={saving}
+          />
+        </div>
+      </div>
+
+      <div className="ext-notif-repair__actions">
+        <button
+          type="button"
+          className="ext-notif-btn ext-notif-btn--primary"
+          disabled={saving}
+          onClick={() => void onSave()}
+        >
+          {saving ? 'Saving...' : 'Save Zalo group'}
+        </button>
+        {canDisconnect && !confirmRevoke ? (
+          <button
+            type="button"
+            className="ext-notif-btn ext-notif-btn--ghost"
+            disabled={saving}
+            onClick={() => setConfirmRevoke(true)}
+          >
+            Disconnect group
+          </button>
+        ) : null}
+      </div>
+
+      {canDisconnect && confirmRevoke ? (
+        <div className="ext-notif-notice ext-notif-notice--warning" role="group" aria-label="Confirm disconnect class Zalo group">
+          <p className="ext-notif-muted" style={{ marginBottom: '0.5rem' }}>
+            Disconnect this class&apos;s Zalo group? Future assignments will stop posting to this group until re-linked.
+          </p>
+          <div className="ext-notif-repair__actions">
+            <button type="button" className="ext-notif-btn ext-notif-btn--ghost" disabled={saving} onClick={() => setConfirmRevoke(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="ext-notif-btn ext-notif-btn--secondary"
+              disabled={saving}
+              onClick={async () => {
+                if (await onRevoke()) setConfirmRevoke(false);
+              }}
+            >
+              Confirm disconnect
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ClassDefaultPrefsSection({
+  preference,
+  saving,
+  onChange,
+  onSave,
+}: {
+  readonly preference: NotificationPreference;
+  readonly saving: boolean;
+  readonly onChange: (next: NotificationPreference) => void;
+  readonly onSave: () => Promise<void>;
+}) {
+  const modeId = useId();
+  const isEnabledMode = preference.deliveryMode !== 'none';
+
+  return (
+    <div className="ext-notif-preview__box" data-testid="class-zalo-default-prefs">
+      <strong>Default Homework Notification Plan</strong>
+      <p className="ext-notif-muted">
+        Preselected automatically whenever you assign homework to this class (still editable per assignment).
+      </p>
+
+      <div className="ext-notif-field">
+        <label htmlFor={modeId} className="ext-notif-label">Default delivery mode</label>
+        <select
+          id={modeId}
+          className="ext-notif-input"
+          value={preference.deliveryMode}
+          disabled={saving}
+          onChange={(e) => onChange({ ...preference, deliveryMode: e.target.value as ExternalDeliveryMode })}
+        >
+          {DELIVERY_MODES.map((opt) => (
+            <option key={opt.value} value={opt.value}>{opt.label}</option>
+          ))}
+        </select>
+      </div>
+
+      {isEnabledMode ? (
+        <div className="ext-notif-options">
+          <label className="ext-notif-check-row">
+            <input
+              type="checkbox"
+              checked={preference.sendOnAssignment}
+              disabled={saving}
+              onChange={(e) => onChange({ ...preference, sendOnAssignment: e.currentTarget.checked })}
+            />
+            <span>Send notification when homework is assigned</span>
+          </label>
+          <label className="ext-notif-check-row">
+            <input
+              type="checkbox"
+              checked={preference.send24hReminder}
+              disabled={saving}
+              onChange={(e) => onChange({ ...preference, send24hReminder: e.currentTarget.checked })}
+            />
+            <span>Send 24-hour pre-deadline reminder</span>
+          </label>
+          <label className="ext-notif-check-row">
+            <input
+              type="checkbox"
+              checked={preference.emailFallbackEnabled}
+              disabled={saving}
+              onChange={(e) => onChange({ ...preference, emailFallbackEnabled: e.currentTarget.checked })}
+            />
+            <span>Use verified email fallback for individual delivery</span>
+          </label>
+        </div>
+      ) : null}
+
+      <div className="ext-notif-repair__actions">
+        <button type="button" className="ext-notif-btn ext-notif-btn--secondary" disabled={saving} onClick={() => void onSave()}>
+          {saving ? 'Saving defaults...' : 'Save class defaults'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ClassExternalNotificationSettingsInner({
+  classId,
+  className,
+  teacherId,
+}: ClassExternalNotificationSettingsProps) {
+  const { trackAction } = useFeatureTracking(FEATURE_IDS.classes, { trackPageView: false });
+  const state = useClassExternalSettings(classId, teacherId, className);
+  const [savingConn, setSavingConn] = useState(false);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+
+  const handleSaveConnection = async () => {
+    const trimmedDest = state.destinationId.trim();
+    if (!trimmedDest) {
+      toast.error('Enter the Zalo group chat ID before saving.');
+      return;
+    }
+    setSavingConn(true);
+    trackAction('classExternalNotificationSaveConnection', { classId });
+    try {
+      const res = await externalNotificationClient.upsertConnection({
+        targetKind: 'class',
+        entityId: classId,
+        destinationId: trimmedDest,
+        displayName: state.displayName.trim() || className,
+        status: 'verified',
+      });
+      if (!res.ok) {
+        toast.error(res.error || 'Could not save class Zalo group connection.');
+        return;
+      }
+      state.setConnection(res.connection as GroupConnection);
+      toast.success(`Saved Zalo group connection for ${className}.`);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : 'Could not save class Zalo group connection.');
+    } finally {
+      setSavingConn(false);
+    }
+  };
+
+  const handleRevokeConnection = async () => {
+    setSavingConn(true);
+    trackAction('classExternalNotificationRevokeConnection', { classId });
+    try {
+      const res = await externalNotificationClient.upsertConnection({
+        targetKind: 'class',
+        entityId: classId,
+        destinationId: state.connection?.destinationId || '',
+        displayName: state.connection?.displayName || className,
+        status: 'revoked',
+      });
+      if (!res.ok) {
+        toast.error(res.error || 'Could not disconnect class Zalo group.');
+        return false;
+      }
+      state.setConnection(res.connection as GroupConnection);
+      state.setDestinationId('');
+      toast.success(`Disconnected Zalo group for ${className}.`);
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : 'Could not disconnect class Zalo group.');
+      return false;
+    } finally {
+      setSavingConn(false);
+    }
+  };
+
+  const handleSaveDefaults = async () => {
+    setSavingPrefs(true);
+    trackAction('classExternalNotificationSaveDefaults', { classId, deliveryMode: state.preference.deliveryMode });
+    try {
+      const res = await externalNotificationClient.saveTeacherPreference({
+        teacherId,
+        entityKind: 'class',
+        entityId: classId,
+        preference: state.preference,
+      });
+      if (!res.ok) {
+        toast.error(res.error || 'Could not save default notification preferences.');
+        return;
+      }
+      state.setPreference(res.preference);
+      toast.success(`Saved default notification settings for ${className}.`);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : 'Could not save default notification preferences.');
+    } finally {
+      setSavingPrefs(false);
+    }
+  };
+
+  return (
+    <section
+      className="ext-notif-panel"
+      aria-label="Class Zalo notification settings"
+      data-testid="class-external-notification-settings"
+    >
+      <div className="ext-notif-panel__header">
+        <h3 className="ext-notif-panel__title">Zalo Notifications</h3>
+      </div>
+
+      {state.loading ? (
+        <p role="status" className="ext-notif-muted">Loading class Zalo settings...</p>
+      ) : state.loadError ? (
+        <div role="alert" className="ext-notif-notice ext-notif-notice--warning">
+          <div className="ext-notif-readiness__error-row">
+            <span>{state.loadError}</span>
+            <button type="button" className="ext-notif-btn ext-notif-btn--ghost" onClick={state.reload}>Retry</button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <ClassZaloConnectionSection
+            classId={classId}
+            connection={state.connection}
+            destinationId={state.destinationId}
+            displayName={state.displayName}
+            saving={savingConn}
+            onDestinationChange={state.setDestinationId}
+            onDisplayNameChange={state.setDisplayName}
+            onSave={handleSaveConnection}
+            onRevoke={handleRevokeConnection}
+          />
+          <ClassDefaultPrefsSection
+            preference={state.preference}
+            saving={savingPrefs}
+            onChange={state.setPreference}
+            onSave={handleSaveDefaults}
+          />
+        </>
+      )}
+    </section>
+  );
+}
+
+export function ClassExternalNotificationSettings(props: ClassExternalNotificationSettingsProps) {
+  if (!externalNotificationClient.isEnabled() || !props.classId || !props.teacherId) return null;
+  return <ClassExternalNotificationSettingsInner {...props} />;
+}

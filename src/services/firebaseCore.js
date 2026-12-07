@@ -6,11 +6,12 @@ import { selectFirebaseRuntimeConfig } from './firebaseRuntimeConfig.js';
 
 export const isTestEnvironment = import.meta.env.MODE === 'test';
 export const isSpareDevelopment = import.meta.env.MODE === 'spare';
+export const isZaloDisposableSpareDevelopment = import.meta.env.MODE === 'zalo-spare';
 export const shouldLogFirebaseBootstrap = import.meta.env.DEV && !isTestEnvironment;
 // Acceptance builds may target disposable emulators while remaining production-like.
 export const acceptanceEmulatorPorts = acceptanceFirebaseBoundary(import.meta.env);
 export const isAcceptanceEmulatorBuild = acceptanceEmulatorPorts !== null;
-export const isLocalDevelopment = import.meta.env.DEV && !isTestEnvironment && !isAcceptanceEmulatorBuild && !isSpareDevelopment;
+export const isLocalDevelopment = import.meta.env.DEV && !isTestEnvironment && !isAcceptanceEmulatorBuild && !isSpareDevelopment && !isZaloDisposableSpareDevelopment;
 const localProjectId = 'demo-luyentap-local';
 const localDatabaseUrl = 'http://localhost:9000?ns=demo-luyentap-local';
 const localWorkerOrigin = 'http://localhost:8787';
@@ -60,6 +61,15 @@ if (isSpareDevelopment && (
   || productionFirebaseConfig.projectId !== 'luyentap-pdf-qa-20261021'
 )) {
   throw new Error('[Firebase] Start spare development with npm run dev.');
+}
+
+if (isZaloDisposableSpareDevelopment && (
+  import.meta.env.VITE_ZALO_DISPOSABLE_ENV_VALIDATED !== 'true'
+  || productionFirebaseConfig.projectId === 'temp-a1437'
+  || productionFirebaseConfig.projectId === 'luyentap-pdf-qa-20261021'
+  || productionFirebaseConfig.projectId !== 'luyentap-zalo-qa-20261207'
+)) {
+  throw new Error('[Firebase] Start Zalo disposable spare development with npm run dev:zalo.');
 }
 
 export const firebaseRuntime = selectFirebaseRuntimeConfig({

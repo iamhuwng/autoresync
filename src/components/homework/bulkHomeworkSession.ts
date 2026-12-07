@@ -1,8 +1,10 @@
 import type { CreateHomeworkInput } from '../../services/homeworkManager';
+import type { ResolvedNotificationPlan } from '../../services/externalNotifications';
 import type { HomeworkContentRef, HomeworkTarget } from '../../types/homework.types';
 
 export type BulkHomeworkDraftInput = CreateHomeworkInput & {
   contentRef?: HomeworkContentRef;
+  externalNotificationPlan?: ResolvedNotificationPlan | null;
 };
 
 export interface BulkHomeworkSessionItem<TItem = unknown> {
@@ -26,6 +28,7 @@ export interface BulkHomeworkInitialDraft {
   instructions: string;
   tags: string[];
   thcsConfig?: CreateHomeworkInput['thcsConfig'];
+  externalNotificationPlan?: ResolvedNotificationPlan | null;
 }
 
 export interface BulkHomeworkSubmissionState<TItem = unknown> {
@@ -172,6 +175,9 @@ export function deriveBulkHomeworkInitialDraft<TItem>(
     antiCheatConfig: previousConfigured.antiCheatConfig,
     instructions: previousConfigured.instructions || '',
     tags: previousConfigured.tags || [],
+    ...(ownDraft?.externalNotificationPlan !== undefined
+      ? { externalNotificationPlan: ownDraft.externalNotificationPlan }
+      : {}),
     ...(carriedThcsConfig ? { thcsConfig: carriedThcsConfig } : {}),
   };
 }
@@ -219,7 +225,8 @@ export async function runBulkHomeworkSubmission<TItem>(params: {
   for (let index = state.completedCount; index < inputs.length; index += 1) {
     const input = inputs[index];
     try {
-      const homeworkId = await submitItem(input, index);
+      const { externalNotificationPlan, ...assignmentInput } = input;
+      const homeworkId = await submitItem(assignmentInput, index);
       state.completedCount = index + 1;
       state.committedIds.push(homeworkId);
       onItemCommitted?.(homeworkId, input, index);

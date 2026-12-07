@@ -174,3 +174,7 @@ Server-owned `result-completed`, `result-reviewed`, and `feedback-saved` notific
 ## 2026-12-07 IELTS Listening V2 Studio action registration
 
 `src/config/featureRegistry.ts` registers two Studio authoring observability actions (`listeningV2StudioClearAudioSetting`, `listeningV2StudioTranscriptScopeChange`); no result visibility, ownership, or release-gate policy changed.
+
+## 2026-12-08 Zalo external homework notifications action registration
+
+`src/config/featureRegistry.ts` registers feature-flagged Zalo external notification observability actions and `database.rules.json` adds a separate deny-by-default `/external_notifications` subtree; no result visibility, ownership, or release-gate policy changed.

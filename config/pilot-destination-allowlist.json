@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "environment": "disposable-spare",
+  "project": "luyentap-zalo-qa-20261207",
+  "policy": "deny-by-default",
+  "emailAllowlist": [],
+  "zaloUserIdAllowlist": [],
+  "zaloGroupIdAllowlist": [],
+  "blockedEmailDomains": [
+    "test.com"
+  ],
+  "blockedEmailAddresses": [
+    "student@test.com"
+  ]
+}

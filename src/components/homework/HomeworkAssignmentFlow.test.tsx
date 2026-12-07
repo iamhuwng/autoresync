@@ -8,9 +8,13 @@ import {
   type HomeworkAssignmentResult,
 } from './HomeworkAssignmentFlow';
 import { createBookRecoveryStore } from './bookRecoveryStore';
+import { dispatchExternalNotificationSafely } from '../notifications/external';
+import { resolveNotificationPlan } from '../../services/externalNotifications';
 
 const capturedProps: HomeworkCreateModalProps[] = [];
 let modalMountCount = 0;
+
+vi.mock('../notifications/external', () => ({ dispatchExternalNotificationSafely: vi.fn() }));
 
 vi.mock('./HomeworkCreateModal', () => ({
   HomeworkCreateModal: (props: HomeworkCreateModalProps) => {
@@ -26,6 +30,7 @@ describe('HomeworkAssignmentFlow', () => {
   beforeEach(() => {
     capturedProps.length = 0;
     modalMountCount = 0;
+    vi.mocked(dispatchExternalNotificationSafely).mockReset();
   });
 
   it('renders nothing when intent is null and maps browse + preselected locked audience cleanly', async () => {
@@ -107,11 +112,16 @@ describe('HomeworkAssignmentFlow', () => {
     const draft0 = {
       materialId: 'l1',
       materialType: 'test' as const,
+      materialTitle: 'L1',
       title: 'L1',
       target: { type: 'class' as const, classId: 'c1', className: 'Class 1' },
       dueDate: new Date('2026-12-10T23:59:00Z'),
       instructions: 'Carry me',
       config: { lateSubmissionAllowed: false, feedbackTiming: 'after_completion' as const },
+      externalNotificationPlan: resolveNotificationPlan({
+        eventKind: 'homework_assigned', now: Date.now(),
+        audience: { kind: 'class', classId: 'c1', studentIds: [] },
+      }),
     };
 
     act(() => {
@@ -131,6 +141,10 @@ describe('HomeworkAssignmentFlow', () => {
     // Submit batch: item 0 commits, item 1 hits 503 uncertainty
     const draft1 = { ...draft0, materialId: 't1', materialType: 'thcs-test' as const, title: 'T1' };
     await expect(slot1Props.onSubmitHomework!(draft1)).rejects.toThrow(/Created 1 of 2/);
+    expect(dispatchExternalNotificationSafely).toHaveBeenCalledExactlyOnceWith({
+      homeworkId: 'hw-1', homeworkTitle: 'L1', plan: draft0.externalNotificationPlan, homeworkFlow: 'standard',
+    });
+    expect(submitItem.mock.calls[0][0]).not.toHaveProperty('externalNotificationPlan');
 
     // Dismissing after partial commit reports 'partial' with committedIds + uncertain: true
     act(() => {

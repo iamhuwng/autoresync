@@ -49,6 +49,7 @@ import {
 import { bookResultGroupKey } from '../services/book-activity/results/bookResult.types';
 import { createBookResultRouteHandle } from '../services/bookResult.browser';
 import { normalizeHomeworkIntegrity } from '../utils/integrityUtils';
+import { TeacherHomeworkDeliveryPanel } from '../components/notifications/external';
 
 interface AssignedStudent {
     studentId: string;
@@ -637,6 +638,11 @@ function TeacherHomeworkDetailPage() {
     const scoreDistribution = useMemo(
         () => rows.flatMap((row) => (row.score !== null ? [row.score] : [])),
         [rows]
+    );
+
+    const assignedStudentNameMap = useMemo(
+        () => new Map(assignedStudents.map((student) => [student.studentId, student.studentName])),
+        [assignedStudents]
     );
 
     const alerts = useMemo<HomeworkAlertItem[]>(() => {
@@ -1512,6 +1518,11 @@ function TeacherHomeworkDetailPage() {
                     ) : null}
                 </Card>
             ) : null}
+
+            <TeacherHomeworkDeliveryPanel
+                homeworkId={homework.id}
+                studentNames={assignedStudentNameMap}
+            />
 
             <Card hover={false}>
                 <CardHeader>

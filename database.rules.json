@@ -5066,6 +5066,90 @@
           }
         }
       }
+    },
+    "external_notifications": {
+      ".read": false,
+      ".write": false,
+      "connections": {
+        ".read": false,
+        ".write": false,
+        "groups": {
+          ".read": false,
+          ".write": false,
+          "$groupKey": {
+            ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (root.child('users').child(auth.uid).child('role').val() === 'teacher' && (!data.exists() || data.child('ownerTeacherId').val() === auth.uid)))",
+            ".write": false
+          }
+        },
+        "students": {
+          ".read": false,
+          ".write": false,
+          "$studentId": {
+            ".read": "auth != null && ($studentId === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'super_admin')",
+            ".write": false
+          }
+        }
+      },
+      "preferences": {
+        ".read": false,
+        ".write": false,
+        "teachers": {
+          ".read": false,
+          ".write": false,
+          "$teacherId": {
+            ".read": "auth != null && ($teacherId === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'super_admin')",
+            ".write": false
+          }
+        },
+        "students": {
+          ".read": false,
+          ".write": false,
+          "$studentId": {
+            ".read": "auth != null && ($studentId === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'super_admin')",
+            ".write": false
+          }
+        }
+      },
+      "deliveries": {
+        ".read": false,
+        ".write": false,
+        "$homeworkId": {
+          ".read": false,
+          ".write": false,
+          "outcome_logs": {
+            ".read": false,
+            ".write": false
+          },
+          "runs": {
+            ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (root.child('users').child(auth.uid).child('role').val() === 'teacher' && root.child('homework').child($homeworkId).child('teacherId').val() === auth.uid))",
+            ".write": false,
+            "$runId": {
+              ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (root.child('users').child(auth.uid).child('role').val() === 'teacher' && (data.child('teacherId').val() === auth.uid || root.child('homework').child($homeworkId).child('teacherId').val() === auth.uid)))",
+              ".write": false
+            }
+          }
+        }
+      },
+      "claims": {
+        ".read": false,
+        ".write": false
+      },
+      "alert_dedupe": {
+        ".read": false,
+        ".write": false
+      },
+      "pilot_email_outbox": {
+        ".read": false,
+        ".write": false
+      },
+      "verified_emails": {
+        ".read": false,
+        ".write": false
+      },
+      "audit": {
+        ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'super_admin'",
+        ".write": false
+      }
     }
   }
 }

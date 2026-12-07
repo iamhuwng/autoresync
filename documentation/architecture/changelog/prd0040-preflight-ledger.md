@@ -1008,3 +1008,7 @@ PR #363 adds `ListeningV2ReviewContentAdapter` inside `SharedSavedResultCore` fo
 ## 2026-12-07 IELTS Listening V2 Studio action registration (audio clear & transcript scope)
 
 PR #365 registers two additive Listening V2 Studio authoring actions (`listeningV2StudioClearAudioSetting`, `listeningV2StudioTranscriptScopeChange`) in `src/config/featureRegistry.ts` with zero changes to result views, visibility policies, ownership rules, or stored result schemas. Regression coverage: `src/components/listening-v2/studio/ListeningV2StudioSidebar.test.tsx`, `src/components/listening-v2/studio/ListeningV2ImportModals.test.tsx`.
+
+## 2026-12-08 Zalo external homework notifications (dark-launched behind VITE_EXTERNAL_NOTIFICATIONS_ENABLED)
+
+Registers feature-flagged Zalo external notification actions in `src/config/featureRegistry.ts` and adds a separate deny-by-default `/external_notifications` subtree in `database.rules.json` with zero changes to result views, visibility policies, ownership rules, or stored result schemas. Regression coverage: `src/components/notifications/external/__tests__/`, `src/services/externalNotifications/__tests__/`, `cloudflare/vitest.external-notifications.config.mjs`.
