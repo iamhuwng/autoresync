@@ -188,3 +188,7 @@ See [the dated remaining-work record](../../release-audits/2026-10-18-remaining-
 ## 2026-12-07 IELTS Listening V2 Studio action registration
 
 `src/config/featureRegistry.ts` adds `listeningV2StudioClearAudioSetting` and `listeningV2StudioTranscriptScopeChange` under Teacher Listening V2 Studio observability. No result shell or PRD-0040 FR closure status changed.
+
+## 2026-12-08 Zalo external homework notifications action registration
+
+`src/config/featureRegistry.ts` registers feature-flagged Zalo external notification actions under `homework`, `classes`, `admin`, and `profile`. No result shell or PRD-0040 FR closure status changed.
