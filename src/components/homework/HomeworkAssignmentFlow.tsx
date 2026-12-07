@@ -3,6 +3,7 @@ import type { BookHomeworkPreviewDraft } from '../../services/book-homework/book
 import type { BookHomeworkAssignmentPreviewSource } from '../../services/book-homework/bookHomeworkAssignmentIntent';
 import type { HomeworkContentRef, HomeworkTarget } from '../../types/homework.types';
 import { HomeworkCreateModal, type HomeworkCreateModalProps } from './HomeworkCreateModal';
+import { dispatchExternalNotificationSafely } from '../notifications/external';
 import { createBookRecoveryStore, type BookRecoveryStore } from './bookRecoveryStore';
 import {
   advanceBulkHomeworkSession,
@@ -288,7 +289,16 @@ export function HomeworkAssignmentFlow({ intent, onFinish }: HomeworkAssignmentF
         state: batchSubmissionRef.current,
         inputs,
         submitItem: intent.submitItem,
-        onItemCommitted: intent.onItemCommitted,
+        onItemCommitted: (homeworkId, input, index) => {
+          const { externalNotificationPlan, materialTitle, materialType } = input;
+          void dispatchExternalNotificationSafely({
+            homeworkId,
+            homeworkTitle: materialTitle,
+            plan: externalNotificationPlan ?? null,
+            homeworkFlow: materialType === 'thcs-test' ? 'thcs' : 'standard',
+          });
+          intent.onItemCommitted?.(homeworkId, input, index);
+        },
       });
       if (outcome.status !== 'committed') {
         lastBatchFailureRef.current = {

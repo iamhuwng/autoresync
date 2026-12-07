@@ -14,7 +14,7 @@ import { resolveFeatureFromRoute, validateFeatureId } from '../config/featureReg
 import { reportingService } from '../services/reportingService';
 import { addNavigationBreadcrumb } from './useBreadcrumbs';
 
-export function useFeatureTracking(featureName?: string) {
+export function useFeatureTracking(featureName?: string, { trackPageView = true } = {}) {
   const resolvedFeatureRef = useRef<string>('unregistered');
 
   useEffect(() => {
@@ -27,6 +27,7 @@ export function useFeatureTracking(featureName?: string) {
     }
 
     resolvedFeatureRef.current = feature;
+    if (!trackPageView) return;
 
     // Track page view
     reportingService.trackPageView(feature, window.location.pathname);

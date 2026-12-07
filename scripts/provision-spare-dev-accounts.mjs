@@ -1,11 +1,9 @@
 import { pathToFileURL } from 'node:url';
+import { SPARE_DEV_ACCOUNTS as SPARE_DEV_ACCOUNT_FIXTURES } from './dev-account-fixtures.mjs';
 import { defaultGoogleAccessToken } from './spare-sync-from-live.mjs';
 import { spareFirebaseProject } from './spare-dev-config.mjs';
 
-export const SPARE_DEV_ACCOUNTS = Object.freeze([
-  Object.freeze({ uid: 'glMHCrzMnyS6AqFcb9I0nlOqQ6X2', email: 'teacher@test.com', password: 'teacher', role: 'teacher', displayName: 'Teacher Test' }),
-  Object.freeze({ uid: 'x3hDfjYVN7cJtSbwq0ChIjl1Bk62', email: 'student@test.com', password: 'student', role: 'student', displayName: 'Student Test' }),
-]);
+export const SPARE_DEV_ACCOUNTS = SPARE_DEV_ACCOUNT_FIXTURES;
 
 export function parseProvisionArgs(argv = []) {
   let project = spareFirebaseProject;
@@ -27,8 +25,39 @@ async function readResponse(response, description) {
   const text = await response.text();
   let body;
   try { body = text ? JSON.parse(text) : null; } catch { body = text; }
-  if (!response.ok) throw new Error(`${description} failed (HTTP ${response.status}): ${typeof body === 'string' ? body : JSON.stringify(body)}`);
+  if (!response.ok) {
+    const error = new Error(`${description} failed (HTTP ${response.status}): ${typeof body === 'string' ? body : JSON.stringify(body)}`);
+    error.status = response.status;
+    error.body = body;
+    throw error;
+  }
   return body;
+}
+
+const isMissingAuthAccount = (error) => error?.body?.error?.message === 'USER_NOT_FOUND';
+
+async function upsertAuthAccount(fetchImpl, authUrl, account, headers, project) {
+  try {
+    await readResponse(await fetchImpl(authUrl, {
+      method: 'POST', redirect: 'error', headers,
+      body: JSON.stringify({ localId: account.uid, email: account.email, password: account.password, emailVerified: true, disableUser: false, displayName: account.displayName }),
+    }), `Spare Auth update for ${account.email}`);
+    return 'updated';
+  } catch (error) {
+    if (!isMissingAuthAccount(error)) throw error;
+    const batchCreateUrl = `https://identitytoolkit.googleapis.com/v1/projects/${project}/accounts:batchCreate`;
+    const result = await readResponse(await fetchImpl(batchCreateUrl, {
+      method: 'POST', redirect: 'error', headers,
+      body: JSON.stringify({
+        allowOverwrite: false,
+        users: [{ localId: account.uid, email: account.email, rawPassword: account.password, emailVerified: true, displayName: account.displayName }],
+      }),
+    }), `Spare Auth create for ${account.email}`);
+    if (Array.isArray(result?.error) && result.error.length > 0) {
+      throw new Error(`Spare Auth create for ${account.email} returned errors: ${JSON.stringify(result.error)}`);
+    }
+    return 'created';
+  }
 }
 
 export async function provisionSpareDevAccounts(options = {}, deps = {}) {
@@ -45,15 +74,20 @@ export async function provisionSpareDevAccounts(options = {}, deps = {}) {
   const databaseUrl = `https://${project}-default-rtdb.asia-southeast1.firebasedatabase.app`;
   const results = [];
   for (const account of SPARE_DEV_ACCOUNTS) {
-    await readResponse(await fetchImpl(authUrl, {
-      method: 'POST', redirect: 'error', headers,
-      body: JSON.stringify({ localId: account.uid, email: account.email, password: account.password, emailVerified: true, disableUser: false, displayName: account.displayName }),
-    }), `Spare Auth update for ${account.email}`);
+    const authOperation = await upsertAuthAccount(fetchImpl, authUrl, account, headers, project);
     await readResponse(await fetchImpl(`${databaseUrl}/users/${encodeURIComponent(account.uid)}.json`, {
       method: 'PATCH', redirect: 'error', headers,
-      body: JSON.stringify({ uid: account.uid, email: account.email, displayName: account.displayName, role: account.role, status: 'active', forceReauth: false }),
+      body: JSON.stringify({
+        uid: account.uid,
+        email: account.email,
+        displayName: account.displayName,
+        role: account.role,
+        status: 'active',
+        forceReauth: false,
+        ...(account.pilotScenario ? { pilotScenario: account.pilotScenario, pilotDestinationType: account.pilotDestinationType } : {}),
+      }),
     }), `Spare RTDB profile update for ${account.uid}`);
-    results.push({ uid: account.uid, email: account.email, role: account.role, project });
+    results.push({ uid: account.uid, email: account.email, role: account.role, project, authOperation });
   }
   return { status: 'PROVISIONED', project, accounts: results };
 }

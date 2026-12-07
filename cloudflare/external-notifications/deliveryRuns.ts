@@ -1,0 +1,109 @@
+import { buildGroupDestinationKey, buildStudentDestinationKey, buildTeacherFailureAlert } from '../../src/services/externalNotifications/outcomes';
+import type { DeliveryOutcomeRecord, StudentRecipientProfile } from '../../src/services/externalNotifications/types';
+import { executeGroupDeliveryTarget, executeStudentDeliveryTarget } from './deliveryTargets';
+import { mergeDeliveryOutcomes, summarizePilotOutcomes } from './runHistory';
+import {
+    getAudienceEntityRef, getPlannedStudentIds, loadAuthoritativeGroupConnection, loadAuthoritativeStudentProfiles,
+} from './serviceHelpers';
+import type { ServiceDependencies } from './servicePlans';
+import type { AuthenticatedCaller, StoredDeliveryRun } from './storeTypes';
+
+export function groupTargetKey(run: StoredDeliveryRun): string {
+    const ref = getAudienceEntityRef(run.plan.audience);
+    return buildGroupDestinationKey(ref ? `${ref.entityKind}_${ref.entityId}` : 'missing');
+}
+
+export function countPriorAttempts(outcomes: readonly DeliveryOutcomeRecord[], destinationKey: string): number {
+    const matching = outcomes.filter(record => record.destinationKey === destinationKey);
+    return matching.reduce((count, outcome) => Math.max(count, outcome.attemptNumber ?? 0), matching.length);
+}
+
+export interface DeliveryTarget {
+    readonly destinationKey: string;
+    readonly studentId?: string;
+    readonly attemptNumber: number;
+}
+
+export function assignmentTargets(run: StoredDeliveryRun, outcomes: readonly DeliveryOutcomeRecord[]) {
+    const targets: DeliveryTarget[] = [];
+    if (run.renderedGroupMessage) targets.push({ destinationKey: groupTargetKey(run), attemptNumber: 1 });
+    if (run.renderedIndividualMessage) {
+        for (const studentId of getPlannedStudentIds(run.plan.audience)) {
+            targets.push({ destinationKey: buildStudentDestinationKey(studentId), studentId, attemptNumber: 1 });
+        }
+    }
+    const recorded = new Set(outcomes.map(outcome => outcome.destinationKey));
+    return targets.filter(target => !recorded.has(target.destinationKey));
+}
+
+function deliverTarget(
+    deps: ServiceDependencies,
+    run: StoredDeliveryRun,
+    target: DeliveryTarget,
+    student: StudentRecipientProfile | undefined,
+    groupConnection: Awaited<ReturnType<typeof loadAuthoritativeGroupConnection>>,
+    now: number,
+) {
+    const common = { plan: run.plan, zaloAdapter: deps.zaloAdapter, destinationKey: target.destinationKey, now };
+    if (target.studentId) {
+        return executeStudentDeliveryTarget({
+            ...common, emailAdapter: deps.emailAdapter, student: student ?? { studentId: target.studentId },
+            homeworkId: run.homeworkId, homeworkTitle: run.homeworkTitle, runId: run.runId,
+            message: run.renderedIndividualMessagesByStudent?.[target.studentId] ?? run.renderedIndividualMessage ?? '',
+            textStyles: run.renderedIndividualStyles,
+        });
+    }
+    return executeGroupDeliveryTarget({
+        ...common, groupConnection, message: run.renderedGroupMessage ?? '', textStyles: run.renderedGroupStyles,
+    });
+}
+
+export async function processDeliveryTargets(
+    deps: ServiceDependencies,
+    caller: AuthenticatedCaller,
+    run: StoredDeliveryRun,
+    targets: readonly DeliveryTarget[],
+    now: number,
+) {
+    const { store } = deps;
+    const { homeworkId, runId } = run;
+    if (!targets.length) return false;
+    const studentIds = targets.flatMap(target => target.studentId ? [target.studentId] : []);
+    const [groupConnection, profiles] = await Promise.all([
+        targets.some(target => !target.studentId) ? loadAuthoritativeGroupConnection(store, run.plan.audience) : null,
+        loadAuthoritativeStudentProfiles(store, studentIds),
+    ]);
+    const profilesById = new Map(profiles.map(profile => [profile.studentId, profile]));
+    let recordedAny = false;
+    for (const target of targets) {
+        const { destinationKey, studentId, attemptNumber } = target;
+        const claimKey = `attempt:${homeworkId}:${runId}:${destinationKey}:${attemptNumber}`;
+        if (!await store.claimDeliverySlot(claimKey, {
+            claimKey, runId, destinationKey, claimedBy: caller.uid, claimedAt: now,
+        })) continue;
+        const result = await deliverTarget(deps, run, target, studentId ? profilesById.get(studentId) : undefined, groupConnection, now);
+        await store.appendDeliveryOutcome(homeworkId, runId, `${destinationKey}:${attemptNumber}`, { ...result, attemptNumber });
+        recordedAny = true;
+    }
+    return recordedAny;
+}
+
+export async function readRunOutcomes(deps: ServiceDependencies, run: StoredDeliveryRun) {
+    return mergeDeliveryOutcomes(run.outcomes, await deps.store.listDeliveryOutcomes(run.homeworkId, run.runId));
+}
+
+export async function completeDeliveryRun(deps: ServiceDependencies, run: StoredDeliveryRun, recordedAny: boolean, now: number) {
+    const outcomes = await readRunOutcomes(deps, run);
+    const refreshed = { ...run, outcomes, summary: summarizePilotOutcomes(outcomes), updatedAt: now };
+    // A replay that loses all claims can read history but has nothing to commit.
+    const saved = recordedAny ? await deps.store.saveDeliveryRun(refreshed) : refreshed;
+    const alert = recordedAny ? buildTeacherFailureAlert(saved) : null;
+    const claimed = alert && await deps.store.claimAlertDedupe(alert.dedupeKey, {
+        dedupeKey: alert.dedupeKey,
+        kind: 'teacher_failure_alert',
+        teacherId: saved.teacherId,
+        alert,
+        createdAt: now,
+    });
+    return { runId: saved.runId, outcomes: saved.outcomes, summary: saved.summary, teacherFailureAlert: claimed ? alert : null };
+}

@@ -76,6 +76,15 @@ import {
   matchBookHomeworkRecovery,
   type BookRecoveryStore,
 } from './bookRecoveryStore';
+import {
+  ExternalNotificationPlanPanel,
+  buildNotificationAudience,
+  dispatchExternalNotificationSafely,
+  useExternalNotificationClassRoster,
+  type ActiveSavedGroupContext,
+} from '../notifications/external';
+import type { ResolvedNotificationPlan } from '../../services/externalNotifications';
+import type { BulkHomeworkDraftInput } from './bulkHomeworkSession';
 
 export interface HomeworkCreateModalProps {
   isOpen: boolean;
@@ -103,12 +112,13 @@ export interface HomeworkCreateModalProps {
     instructions?: string;
     tags?: string[];
     thcsConfig?: CreateHomeworkInput['thcsConfig'];
+    externalNotificationPlan?: ResolvedNotificationPlan | null;
   };
   onPreviousMaterial?: () => void;
-  onEditBatchItem?: (index: number, currentDraft?: CreateHomeworkInput & { contentRef?: HomeworkContentRef }) => void;
-  onConfigureNext?: (input: CreateHomeworkInput & { contentRef?: HomeworkContentRef }) =>
+  onEditBatchItem?: (index: number, currentDraft?: BulkHomeworkDraftInput) => void;
+  onConfigureNext?: (input: BulkHomeworkDraftInput) =>
     boolean | void | Promise<boolean | void>;
-  onSubmitHomework?: (input: CreateHomeworkInput & { contentRef?: HomeworkContentRef }) => Promise<void>;
+  onSubmitHomework?: (input: BulkHomeworkDraftInput) => Promise<void>;
   preselectedReadingPassage?: ReadingPassageHomeworkCandidate;
   preselectedReadingPassageSet?: {
     title: string;
@@ -363,6 +373,17 @@ export function HomeworkCreateModal({
   const [selectedClass, setSelectedClass] = useState<ClassItem | null>(null);
   const [classSearch, setClassSearch] = useState('');
   const [selectedStudents, setSelectedStudents] = useState<string[]>([]);
+  const [activeSavedGroup, setActiveSavedGroup] = useState<ActiveSavedGroupContext | null>(() => {
+    const audience = initialDraft?.externalNotificationPlan?.audience;
+    return audience?.kind === 'saved_group'
+      ? { id: audience.groupId, name: audience.groupName ?? audience.groupId, persistedStudentIds: audience.persistedStudentIds }
+      : null;
+  });
+  const [bookExternalSchedule, setBookExternalSchedule] = useState<{
+    availableFrom?: string;
+    finalDueAt?: string;
+  }>({});
+  const externalNotificationPlanRef = useRef<ResolvedNotificationPlan | null>(null);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [classesLoading, setClassesLoading] = useState(false);
   const [classesError, setClassesError] = useState<string | null>(null);
@@ -998,6 +1019,7 @@ export function HomeworkCreateModal({
     assignmentInput: CreateHomeworkInput & { contentRef?: HomeworkContentRef },
   ) => {
     if (!selectedMaterial) return;
+    const capturedPlan = externalNotificationPlanRef.current;
     setSubmitting(true);
     setError(null);
 
@@ -1013,7 +1035,7 @@ export function HomeworkCreateModal({
 
       let committedAssignmentId: string | undefined;
       if (onSubmitHomework) {
-        await onSubmitHomework(assignmentInput);
+        await onSubmitHomework({ ...assignmentInput, externalNotificationPlan: capturedPlan });
       } else {
         let homeworkId: string;
         if (createHomeworkAssignment) {
@@ -1047,6 +1069,12 @@ export function HomeworkCreateModal({
           trackAction('submitHomework', { homeworkId, materialType: selectedMaterial.type });
           toast.success('Homework assignment created.');
         }
+        void dispatchExternalNotificationSafely({
+          homeworkId,
+          homeworkTitle: assignmentInput.materialTitle,
+          plan: capturedPlan,
+          homeworkFlow: selectedMaterial.type === 'thcs-test' ? 'thcs' : 'standard',
+        });
       }
 
       const shouldClose = (await onSuccess(committedAssignmentId)) !== false;
@@ -1087,7 +1115,10 @@ export function HomeworkCreateModal({
 
           if (isBatchMode) {
             if (onConfigureNext) {
-              const handled = await onConfigureNext(assignmentInput);
+              const handled = await onConfigureNext({
+                ...assignmentInput,
+                externalNotificationPlan: externalNotificationPlanRef.current,
+              });
               if (handled) {
                 return;
               }
@@ -1119,13 +1150,14 @@ export function HomeworkCreateModal({
   const handleThcsConfigure = async (
     input: CreateHomeworkInput & { contentRef?: HomeworkContentRef },
   ) => {
+    const capturedPlan = externalNotificationPlanRef.current;
     if (!skipTargetSelection && input.target) {
       trackAction('confirmHomeworkTarget', { targetType: input.target.type });
       onTargetConfirmed?.(input.target);
     }
     trackAction('configureHomework', { materialType: 'thcs-test' });
     if (isBatchMode) {
-      if (await onConfigureNext?.(input)) return true;
+      if (await onConfigureNext?.({ ...input, externalNotificationPlan: capturedPlan })) return true;
       setConfiguredThcsInput(input);
       setAvailableFrom(input.availableFrom ?? null);
       setDueDate(input.dueDate);
@@ -1264,6 +1296,7 @@ export function HomeworkCreateModal({
       return;
     }
     bookHomeworkSubmitInFlight.current = true;
+    const capturedPlan = externalNotificationPlanRef.current;
     setSubmitting(true);
     setError(null);
     try {
@@ -1316,6 +1349,18 @@ export function HomeworkCreateModal({
           ? 'Book Homework preview confirmed for assignment handoff.'
           : 'Book Homework assignment created.',
       );
+      if (committedAssignmentId) {
+        void dispatchExternalNotificationSafely({
+          homeworkId: committedAssignmentId,
+          homeworkTitle:
+            preselectedBookHomework?.bookTitle ||
+            bookHomeworkSource?.bookTitle ||
+            effectiveBookHomeworkHandoff?.bookTitle ||
+            'Book Homework',
+          plan: capturedPlan,
+          homeworkFlow: 'book',
+        });
+      }
       onSuccess(committedAssignmentId);
       if (isMountedRef.current) {
         handleClose(true);
@@ -1433,6 +1478,9 @@ export function HomeworkCreateModal({
     setSelectedClass(null);
     setClassSearch('');
     setSelectedStudents([]);
+    setActiveSavedGroup(null);
+    setBookExternalSchedule({});
+    externalNotificationPlanRef.current = null;
     setStudentsLoaded(false);
     setConfig({
       timerMinutes: null,
@@ -1478,6 +1526,18 @@ export function HomeworkCreateModal({
     [targetType, selectedClass, selectedStudents, students, preselectedTarget],
   );
 
+  const activeBookHomeworkSource = preselectedBookHomework || bookHomeworkSource;
+  const notificationClassId = activeBookHomeworkSource
+    ? (activeBookHomeworkSource.selectedRecipientIds?.length ? undefined : activeBookHomeworkSource.classId)
+    : targetType === 'class' ? selectedClass?.id : undefined;
+  const notificationClassStudentIds = useExternalNotificationClassRoster(
+    isOpen ? notificationClassId : undefined,
+    user?.uid,
+  );
+  const notificationClass = selectedClass
+    ? { ...selectedClass, studentIds: notificationClassStudentIds }
+    : null;
+
   if (!isOpen) return null;
 
   const filteredMaterials = materials.filter((m) => {
@@ -1496,7 +1556,6 @@ export function HomeworkCreateModal({
     ? classes.filter((cls) => cls.name.toLowerCase().includes(classSearch.trim().toLowerCase()))
     : classes;
 
-  const activeBookHomeworkSource = preselectedBookHomework || bookHomeworkSource;
   const isBookHomeworkFlow = Boolean(activeBookHomeworkSource || effectiveBookHomeworkHandoff);
 
   // Adaptive stepper — hidden on single-screen preselected Split Desk; shown for Browse / Batch / Book flows
@@ -1945,7 +2004,10 @@ export function HomeworkCreateModal({
             type="radio"
             name="hw-target-type"
             checked={targetType === 'class'}
-            onChange={() => setTargetType('class')}
+            onChange={() => {
+              setTargetType('class');
+              setActiveSavedGroup(null);
+            }}
           />
           <span>Class</span>
         </label>
@@ -2057,6 +2119,13 @@ export function HomeworkCreateModal({
           availableStudents={students}
           selectedStudentIds={selectedStudents}
           onSelectionChange={setSelectedStudents}
+          onActiveGroupChange={(group) =>
+            setActiveSavedGroup(
+              group
+                ? { id: group.id, name: group.name, persistedStudentIds: group.studentIds }
+                : null,
+            )
+          }
           studentsLoading={studentsLoading}
         />
       )}
@@ -2083,30 +2152,68 @@ export function HomeworkCreateModal({
         footer={footer}
       >
         {activeBookHomeworkSource ? (
-          <BookHomeworkPreviewPanel
-            source={activeBookHomeworkSource}
-            renderScheduleEditor={renderBookScheduleEditor}
-            onConfirm={handleBookHomeworkConfirm}
-            onCancel={handleBookHomeworkCancel}
-            onBack={effectiveBookHomeworkHandoff ? () => invalidateBookHomeworkPreview() : undefined}
-            onForkBeforeAssign={onBookHomeworkForkBeforeAssign}
-            onAction={trackAction}
-            hideActions
-            actionsRef={bookPreviewActionsRef}
-            onFooterStateChange={setBookPreviewFooterState}
-            loadTargetPreview={
-              effectiveBookHomeworkHandoff && selectedClass
-                ? (target) =>
-                    loadBookHomeworkPreviewSource({
-                      bookId: effectiveBookHomeworkHandoff.bookId,
-                      target,
-                      classId: selectedClass.id,
-                      selectedRecipientIds: selectedStudents,
-                      title: effectiveBookHomeworkHandoff.bookTitle,
-                    })
-                : undefined
-            }
-          />
+          <>
+            <BookHomeworkPreviewPanel
+              source={activeBookHomeworkSource}
+              renderScheduleEditor={renderBookScheduleEditor}
+              onConfirm={handleBookHomeworkConfirm}
+              onCancel={handleBookHomeworkCancel}
+              onBack={effectiveBookHomeworkHandoff ? () => invalidateBookHomeworkPreview() : undefined}
+              onForkBeforeAssign={onBookHomeworkForkBeforeAssign}
+              onAction={trackAction}
+              hideActions
+              actionsRef={bookPreviewActionsRef}
+              onFooterStateChange={setBookPreviewFooterState}
+              onScheduleChange={setBookExternalSchedule}
+              loadTargetPreview={
+                effectiveBookHomeworkHandoff && selectedClass
+                  ? (target) =>
+                      loadBookHomeworkPreviewSource({
+                        bookId: effectiveBookHomeworkHandoff.bookId,
+                        target,
+                        classId: selectedClass.id,
+                        selectedRecipientIds: selectedStudents,
+                        title: effectiveBookHomeworkHandoff.bookTitle,
+                      })
+                  : undefined
+              }
+            />
+            <ExternalNotificationPlanPanel
+              teacherId={user?.uid || ''}
+              audience={buildNotificationAudience({
+                targetType:
+                  activeBookHomeworkSource.classId &&
+                  (!activeBookHomeworkSource.selectedRecipientIds ||
+                    activeBookHomeworkSource.selectedRecipientIds.length === 0)
+                    ? 'class'
+                    : 'students',
+                selectedClass: activeBookHomeworkSource.classId
+                  ? {
+                      id: activeBookHomeworkSource.classId,
+                      name: selectedClass?.name || activeBookHomeworkSource.classId,
+                      studentIds: notificationClassStudentIds,
+                    }
+                  : selectedClass,
+                selectedStudents:
+                  activeBookHomeworkSource.selectedRecipientIds ?? selectedStudents,
+              })}
+              homeworkFlow="book"
+              homeworkTitle={
+                activeBookHomeworkSource.bookTitle ||
+                effectiveBookHomeworkHandoff?.bookTitle ||
+                'Book Homework'
+              }
+              finalDueAt={bookExternalSchedule.finalDueAt}
+              scheduledAvailableFrom={
+                bookExternalSchedule.availableFrom
+                  ? Date.parse(bookExternalSchedule.availableFrom) || undefined
+                  : undefined
+              }
+              onPlanChange={(nextPlan) => {
+                externalNotificationPlanRef.current = nextPlan;
+              }}
+            />
+          </>
         ) : effectiveBookHomeworkHandoff ? (
           <div className="hw-step-content">
             <div className="hw-context-strip">
@@ -2409,6 +2516,23 @@ export function HomeworkCreateModal({
                   onScheduleSummaryChange={setThcsScheduleSummary}
                   onConfigureNext={handleThcsConfigure}
                 />
+                <ExternalNotificationPlanPanel
+                  teacherId={user?.uid || ''}
+                  audience={buildNotificationAudience({
+                    targetType,
+                    selectedClass: notificationClass,
+                    selectedStudents,
+                    activeSavedGroup,
+                  })}
+                  homeworkFlow="thcs"
+                  homeworkTitle={selectedMaterial.title}
+                  initialPlan={initialDraft?.externalNotificationPlan}
+                  dueAt={thcsScheduleSummary.dueDate?.getTime() ?? null}
+                  scheduledAvailableFrom={thcsScheduleSummary.availableFrom?.getTime()}
+                  onPlanChange={(nextPlan) => {
+                    externalNotificationPlanRef.current = nextPlan;
+                  }}
+                />
               </div>
             ) : null}
 
@@ -2447,6 +2571,24 @@ export function HomeworkCreateModal({
                     />
                   </div>
                 )}
+
+                <ExternalNotificationPlanPanel
+                  teacherId={user?.uid || ''}
+                  audience={buildNotificationAudience({
+                    targetType,
+                    selectedClass: notificationClass,
+                    selectedStudents,
+                    activeSavedGroup,
+                  })}
+                  homeworkFlow="standard"
+                  homeworkTitle={selectedMaterial?.title || 'Homework'}
+                  initialPlan={externalNotificationPlanRef.current ?? initialDraft?.externalNotificationPlan}
+                  dueAt={dueDate?.getTime() ?? null}
+                  scheduledAvailableFrom={availableFrom?.getTime()}
+                  onPlanChange={(nextPlan) => {
+                    externalNotificationPlanRef.current = nextPlan;
+                  }}
+                />
 
                 {/* Single Full-Width Optional Settings Disclosure */}
                 <details
@@ -2755,7 +2897,11 @@ export function HomeworkCreateModal({
                                       setCurrentStep('assign');
                                       return;
                                     }
-                                    onEditBatchItem?.(idx, buildAssignmentInput() ?? undefined);
+                                    const assignmentInput = buildAssignmentInput();
+                                    onEditBatchItem?.(idx, assignmentInput ? {
+                                      ...assignmentInput,
+                                      externalNotificationPlan: externalNotificationPlanRef.current,
+                                    } : undefined);
                                   }}
                                 >
                                   Edit

@@ -23,6 +23,8 @@ import {
   type HomeworkAssignmentIntent,
   type HomeworkAssignmentResult,
 } from '../components/homework';
+import { ClassExternalNotificationSettings } from '../components/notifications/external';
+import { externalNotificationClient } from '../services/externalNotifications';
 import { toast } from '../components/modern/ToastNotification';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { getLinkedCourses, unlinkCourseFromClass, syncCourseWithOriginal } from '../services/enrollmentManager';
@@ -972,7 +974,17 @@ const TeacherClassDetailPage: React.FC = () => {
               <IconX size={20} />
             </button>
           </div>
-          <p style={{ color: '#64748b' }}>Settings editing implementation pending. You can update common class metadata in the main Class Management dashboard.</p>
+          {externalNotificationClient.isEnabled() && classId && user?.uid ? (
+            <div style={{ marginTop: '1rem' }}>
+              <ClassExternalNotificationSettings
+                classId={classId}
+                className={classData.name}
+                teacherId={user.uid}
+              />
+            </div>
+          ) : (
+            <p style={{ color: '#64748b' }}>Settings editing implementation pending. You can update common class metadata in the main Class Management dashboard.</p>
+          )}
         </dialog>
       )}
 
@@ -1014,7 +1026,7 @@ const TeacherClassDetailPage: React.FC = () => {
             .class-detail-table tbody tr:hover { background: #f1f5f9; }
             .class-detail-badge { display: inline-flex; padding: 0.2rem 0.5rem; border-radius: 4px; background: #f1f5f9; font-size: 0.75rem; font-weight: 700; }
             .class-detail-icon-button { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: 4px; color: #4f46e5; background: #eef2ff; cursor: pointer; }
-            .class-settings-dialog { box-sizing: border-box; width: min(480px, calc(100vw - 2rem)); padding: 1.5rem; border: 1px solid #e2e8f0; border-radius: 8px; color: #1e293b; }
+            .class-settings-dialog { box-sizing: border-box; margin: auto; inset: 0; width: min(600px, calc(100vw - 2rem)); max-height: min(85vh, calc(100vh - 2rem)); overflow-y: auto; padding: 1.5rem; border: 1px solid #e2e8f0; border-radius: 12px; background: #ffffff; box-shadow: 0 24px 48px rgba(15, 23, 42, 0.2); color: #1e293b; }
             .class-settings-dialog::backdrop { background: rgb(15 23 42 / 40%); }
 
             @keyframes slideUp {

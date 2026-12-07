@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { acceptanceFirebaseBoundary } from '../../src/services/acceptanceFirebaseBoundary.mjs';
+import { LOCAL_DEV_ACCOUNTS } from '../dev-account-fixtures.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 
@@ -31,6 +32,7 @@ test('ordinary local Firebase startup only checks existing services', async () =
     process: { platform: 'linux', arch: 'x64', argv: ['node', fileURLToPath(url), 'start'], env: {} },
     console: { log() {}, error() {} },
     assertLocalEmulators: async () => { checked += 1; },
+    LOCAL_DEV_ACCOUNTS,
     net: { createConnection() {
       const socket = { once(event, callback) { if (event === 'connect') queueMicrotask(callback); }, destroy() {} };
       return socket;
