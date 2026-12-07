@@ -15,7 +15,7 @@ const PROD_ENV: ExternalNotificationsWorkerEnv = {
     EXTERNAL_NOTIFICATIONS_ENV: 'production',
     FIREBASE_PROJECT_ID: PRODUCTION_FIREBASE_PROJECT_ID,
     FIREBASE_DB_URL: PRODUCTION_RTDB_ORIGIN,
-    APP_BASE_URL: PRODUCTION_APP_ORIGIN,
+    APP_BASE_URL: 'https://hocthem.net',
     EXTERNAL_NOTIFICATIONS_SERVICE_IDENTITY:
         'external-notifications-runtime@temp-a1437.iam.gserviceaccount.com',
     EXTERNAL_NOTIFICATIONS_GOOGLE_SA_KEY: '{}',
@@ -23,50 +23,54 @@ const PROD_ENV: ExternalNotificationsWorkerEnv = {
 };
 
 describe('Production external-notifications Cloudflare Worker', () => {
-    it('serves /health with production project and CORS only for kahut1 origins', async () => {
+    it('serves /health with production project and CORS for hocthem.net and kahut1 origins', async () => {
         const handler = createExternalNotificationsWorkerHandler({
             fetchImpl: vi.fn() as unknown as typeof fetch,
             getAccessToken: async () => 'sa-token',
             verifyAuthHeader: async () => ({ valid: false }),
         });
 
-        const healthRes = await handler(
-            new Request('https://luyentap-external-notifications.iamhuwng.workers.dev/health', {
-                method: 'GET',
-                headers: { Origin: 'https://kahut1.web.app' },
-            }),
-            PROD_ENV,
-        );
-        expect(healthRes.status).toBe(200);
-        expect(healthRes.headers.get('Access-Control-Allow-Origin')).toBe('https://kahut1.web.app');
-        expect(await healthRes.json()).toEqual({
-            status: 'ok',
-            service: 'external-notifications',
-            project: 'temp-a1437',
-            zaloConfigured: true,
-        });
+        for (const origin of ['https://hocthem.net', 'https://www.hocthem.net', 'https://kahut1.web.app', 'https://mstu.work']) {
+            const healthRes = await handler(
+                new Request('https://luyentap-external-notifications.iamhuwng.workers.dev/health', {
+                    method: 'GET',
+                    headers: { Origin: origin },
+                }),
+                PROD_ENV,
+            );
+            expect(healthRes.status).toBe(200);
+            expect(healthRes.headers.get('Access-Control-Allow-Origin')).toBe(origin);
+            expect(await healthRes.json()).toEqual({
+                status: 'ok',
+                service: 'external-notifications',
+                project: 'temp-a1437',
+                zaloConfigured: true,
+            });
 
-        const optionsRes = await handler(
-            new Request(
-                'https://luyentap-external-notifications.iamhuwng.workers.dev/external-notifications/readiness',
-                {
-                    method: 'OPTIONS',
-                    headers: { Origin: 'https://kahut1.web.app' },
-                },
-            ),
-            PROD_ENV,
-        );
-        expect(optionsRes.status).toBe(204);
-        expect(optionsRes.headers.get('Access-Control-Allow-Origin')).toBe('https://kahut1.web.app');
+            const optionsRes = await handler(
+                new Request(
+                    'https://luyentap-external-notifications.iamhuwng.workers.dev/external-notifications/connections?entityKind=class&entityId=Z25QKA',
+                    {
+                        method: 'OPTIONS',
+                        headers: { Origin: origin },
+                    },
+                ),
+                PROD_ENV,
+            );
+            expect(optionsRes.status).toBe(204);
+            expect(optionsRes.headers.get('Access-Control-Allow-Origin')).toBe(origin);
+        }
 
-        const blockedOriginRes = await handler(
-            new Request('https://luyentap-external-notifications.iamhuwng.workers.dev/health', {
-                method: 'GET',
-                headers: { Origin: 'http://localhost:5193' },
-            }),
-            PROD_ENV,
-        );
-        expect(blockedOriginRes.headers.get('Access-Control-Allow-Origin')).toBeNull();
+        for (const blockedOrigin of ['http://localhost:5193', 'https://evil.hocthem.net.example.com']) {
+            const blockedOriginRes = await handler(
+                new Request('https://luyentap-external-notifications.iamhuwng.workers.dev/health', {
+                    method: 'GET',
+                    headers: { Origin: blockedOrigin },
+                }),
+                PROD_ENV,
+            );
+            expect(blockedOriginRes.headers.get('Access-Control-Allow-Origin')).toBeNull();
+        }
     });
 
     it('rejects non-production env and rejects disabled users on authenticated routes', async () => {
@@ -190,8 +194,9 @@ describe('Production external-notifications Cloudflare Worker', () => {
         expect(dispatchRes.status).toBe(200);
         expect(zaloPayloads).toHaveLength(1);
         expect(zaloPayloads[0].body.chat_id).toBe('zgr-prodgroup12345');
-        expect(String(zaloPayloads[0].body.text)).toContain('https://kahut1.web.app/student/homework/hw-prod-1');
+        expect(String(zaloPayloads[0].body.text)).toContain('https://hocthem.net/student/homework/hw-prod-1');
         expect(String(zaloPayloads[0].body.text)).not.toContain('luyentap-zalo-qa');
+        expect(PRODUCTION_APP_ORIGIN).toBe('https://kahut1.web.app');
 
         const zaloAdapter = createZaloDeliveryAdapter({ runtimeMode: 'production', token: 'tok' });
         expect(zaloAdapter.isDestinationAllowed('zalo-group', 'zgr-prodgroup12345')).toBe(true);

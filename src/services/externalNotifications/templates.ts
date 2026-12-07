@@ -22,7 +22,17 @@ export const GROUP_VISIBILITY_NOTICE =
     'Group messages are visible to everyone currently in this Zalo chat.';
 
 export const DEFAULT_ALLOWED_APP_ORIGINS: readonly string[] = [
+    'https://hocthem.net',
+    'https://www.hocthem.net',
+    'https://app.hocthem.net',
+    'https://kahoot.hocthem.net',
+    'https://portal.hocthem.net',
+    'https://mstu.work',
+    'https://app.mstu.work',
+    'https://kahoot.mstu.work',
+    'https://portal.mstu.work',
     'https://kahut1.web.app',
+    'https://kahut1.firebaseapp.com',
     'https://luyentap-pdf-qa-20261021.web.app',
     'https://luyentap-zalo-qa-20261207.web.app',
     'http://localhost:5193',
