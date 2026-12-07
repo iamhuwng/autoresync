@@ -127,48 +127,40 @@ function buildDivergedMasterConflict(
   };
 }
 
-function ListeningV2StudioLoadingSkeleton() {
+const MACOS_SPINNER_SPOKES = Array.from({ length: 12 }, (_, idx) => idx);
+
+function ListeningV2StudioLoadingIndicator() {
   return (
     <div
-      className="lisv2-studio-root"
+      className="lisv2-studio-root lisv2-loading-stage"
       data-studio-theme="light"
       data-testid="lisv2-studio-loading"
       role="status"
       aria-label="Loading Listening V2 Studio"
     >
-      <div className="lisv2-amb-grid lisv2-skel-shell" aria-hidden="true">
-        <div className="lisv2-skel-topbar">
-          <span className="lisv2-skel-bar is-pill" style={{ inlineSize: '112px' }} />
-          <span className="lisv2-skel-bar is-title" style={{ inlineSize: '240px' }} />
-          <span className="lisv2-skel-spacer" />
-          <span className="lisv2-skel-bar is-pill" style={{ inlineSize: '74px' }} />
-          <span className="lisv2-skel-bar is-pill" style={{ inlineSize: '82px' }} />
-        </div>
-        <aside className="lisv2-amb-sidebar lisv2-skel-sidebar">
-          <span className="lisv2-skel-bar is-xs" style={{ inlineSize: '58%' }} />
-          <span className="lisv2-skel-bar is-btn" />
-          <div className="lisv2-skel-divider" />
-          <span className="lisv2-skel-bar is-xs" style={{ inlineSize: '72%' }} />
-          <span className="lisv2-skel-bar is-input" />
-          <span className="lisv2-skel-bar is-xs" style={{ inlineSize: '84%' }} />
-          <span className="lisv2-skel-bar is-xs" style={{ inlineSize: '64%' }} />
-        </aside>
-        <div className="lisv2-amb-main">
-          <div className="lisv2-editorial-sheet lisv2-skel-sheet">
-            <div className="lisv2-skel-sheet-head">
-              <span className="lisv2-skel-bar is-pill" style={{ inlineSize: '210px' }} />
-              <span className="lisv2-skel-bar is-xs" style={{ inlineSize: '120px' }} />
-            </div>
-            <div className="lisv2-skel-card">
-              <span className="lisv2-skel-bar is-title" style={{ inlineSize: '220px' }} />
-              <span className="lisv2-skel-bar is-input" />
-              <span className="lisv2-skel-bar is-line" style={{ inlineSize: '78%' }} />
-              <span className="lisv2-skel-bar is-line" style={{ inlineSize: '92%' }} />
-              <span className="lisv2-skel-bar is-line" style={{ inlineSize: '68%' }} />
-            </div>
-          </div>
-        </div>
-      </div>
+      <svg
+        className="lisv2-macos-spinner"
+        viewBox="0 0 28 28"
+        width="28"
+        height="28"
+        aria-hidden="true"
+      >
+        {MACOS_SPINNER_SPOKES.map((index) => (
+          <rect
+            key={index}
+            className="lisv2-macos-spinner-spoke"
+            x="12.75"
+            y="1.5"
+            width="2.5"
+            height="6.75"
+            rx="1.25"
+            ry="1.25"
+            fill="currentColor"
+            transform={`rotate(${index * 30} 14 14)`}
+            style={{ animationDelay: `${-((12 - index) * 0.08).toFixed(2)}s` }}
+          />
+        ))}
+      </svg>
     </div>
   );
 }
@@ -495,7 +487,7 @@ export default function ListeningV2StudioPage() {
   }, [draft]);
 
   if (status === 'loading') {
-    return <ListeningV2StudioLoadingSkeleton />;
+    return <ListeningV2StudioLoadingIndicator />;
   }
 
   if (status === 'error' || !draft) {
