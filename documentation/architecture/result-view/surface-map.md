@@ -161,3 +161,7 @@ Reading V2 saved-result review displays one prompt spanning multiple answer slot
 ## 2026-12-07 IELTS Listening V2 saved-result review adapter and Studio route registration
 
 `SharedSavedResultCore` now dispatches `deliveryEngine === 'listening-v2'` saved results to the additive `ListeningV2ReviewContentAdapter` (`src/components/results/ListeningV2ReviewContentAdapter.tsx`) inside the existing shared result shells (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`, `TeacherStudentHistoryPage`, `TeacherHomeworkDetailPage`). `src/config/featureRegistry.ts` and `src/config/routeSecurity.ts` register the teacher Listening V2 Studio routes (`/teacher/listening-v2/create`, `/teacher/listening-v2/:testId/edit`) without changing result shell entry owners or stored-result paths.
+
+## 2026-12-07 IELTS Listening V2 Studio action registration
+
+`src/config/featureRegistry.ts` registers `listeningV2StudioClearAudioSetting` and `listeningV2StudioTranscriptScopeChange` for Teacher Listening V2 Studio audio settings and multi-part transcript import. No result surface, shell owner, or result data path changed.

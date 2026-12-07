@@ -180,3 +180,7 @@ See [the dated remaining-work record](../../release-audits/2026-10-18-remaining-
 ## 2026-12-07 IELTS Listening V2 saved-result review adapter
 
 `ListeningV2ReviewContentAdapter` integrates Listening V2 saved-result review into `SharedSavedResultCore` while preserving shared shells, release-gate answer withholding, and teacher/student ownership boundaries (`src/components/results/ListeningV2ReviewContentAdapter.test.tsx`, `src/services/listening-v2/listeningV2M6.test.tsx`, `src/__tests__/security/listeningV2M5BRules.emulator.test.ts`, `src/__tests__/security/student-private-thcs-homework-current-rules.emulator.test.ts`). No PRD-0040 FR closure status changed.
+
+## 2026-12-07 IELTS Listening V2 Studio action registration
+
+`src/config/featureRegistry.ts` adds `listeningV2StudioClearAudioSetting` and `listeningV2StudioTranscriptScopeChange` under Teacher Listening V2 Studio observability. No result shell or PRD-0040 FR closure status changed.

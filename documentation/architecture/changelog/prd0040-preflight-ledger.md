@@ -1000,3 +1000,7 @@ The Google-student password setup correction preserves the assigned ID and adds 
 ## 2026-12-07 IELTS Listening V2 saved-result review adapter & Studio routes
 
 PR #363 adds `ListeningV2ReviewContentAdapter` inside `SharedSavedResultCore` for `deliveryEngine === 'listening-v2'` results, registers Listening V2 Studio routes and actions in `src/config/featureRegistry.ts` and `src/config/routeSecurity.ts`, and adds Worker-claim-scoped `listening-v2` clauses to `database.rules.json` while preserving existing `test_results` / `test_results_by_student` rules and shared result shells. Regression coverage: `src/components/results/ListeningV2ReviewContentAdapter.test.tsx`, `src/services/listening-v2/listeningV2M6.test.tsx`, `src/__tests__/security/listeningV2M5BRules.emulator.test.ts`, `src/__tests__/security/student-private-thcs-homework-current-rules.emulator.test.ts`.
+
+## 2026-12-07 IELTS Listening V2 Studio action registration (audio clear & transcript scope)
+
+PR #365 registers two additive Listening V2 Studio authoring actions (`listeningV2StudioClearAudioSetting`, `listeningV2StudioTranscriptScopeChange`) in `src/config/featureRegistry.ts` with zero changes to result views, visibility policies, ownership rules, or stored result schemas. Regression coverage: `src/components/listening-v2/studio/ListeningV2StudioSidebar.test.tsx`, `src/components/listening-v2/studio/ListeningV2ImportModals.test.tsx`.
