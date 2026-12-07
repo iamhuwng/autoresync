@@ -110,7 +110,7 @@ function firestoreHomework(doc: Record<string, unknown>): HomeworkAuthorityRecor
         ownerTeacherId: text(field(doc.createdBy, 'stringValue')) ?? text(field(doc.teacherId, 'stringValue')),
         assignedAt: timestamp(doc.assignedAt) ?? timestamp(doc.createdAt),
         scheduledAvailableFrom: timestamp(schedule?.availableFrom) ?? timestamp(doc.availableFrom),
-        ...(dueAt !== undefined ? { dueAt } : {}),
+        dueAt: dueAt ?? null,
         ...(target ? { target } : {}),
         ...(isBookHomework ? { isBookHomework: true } : {}),
     };
@@ -127,7 +127,7 @@ function rtdbHomework(doc: Record<string, unknown>): HomeworkAuthorityRecord {
         ownerTeacherId: text(doc.createdBy) ?? text(doc.teacherId),
         assignedAt: timestamp(doc.assignedAt) ?? timestamp(doc.createdAt),
         scheduledAvailableFrom: timestamp(field(doc.scheduling, 'availableFrom')) ?? timestamp(doc.availableFrom),
-        ...(dueAt !== undefined ? { dueAt } : {}),
+        dueAt: dueAt ?? null,
         ...(target ? { target } : {}),
     };
 }

@@ -59,6 +59,11 @@ export interface StoredDeliveryRun {
     readonly renderedIndividualMessage?: string;
     readonly renderedIndividualStyles?: readonly ZaloTextStyleRun[];
     readonly renderedIndividualMessagesByStudent?: Readonly<Record<string, string>>;
+    readonly templateValues?: {
+        readonly className?: string;
+        readonly groupName?: string;
+        readonly homeworkTitle?: string;
+    };
     readonly outcomes: readonly DeliveryOutcomeRecord[];
     readonly summary: AssignmentNotificationSummary;
     readonly createdAt: number;
@@ -117,7 +122,7 @@ export interface HomeworkAuthorityRecord {
     readonly ownerTeacherId?: string;
     readonly assignedAt?: number;
     readonly scheduledAvailableFrom?: number;
-    readonly dueAt?: number;
+    readonly dueAt?: number | null;
     readonly target?: HomeworkAuthorityTarget;
     readonly isBookHomework?: boolean;
 }

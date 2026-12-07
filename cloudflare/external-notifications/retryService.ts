@@ -29,13 +29,15 @@ export async function retryRun(
 
     const loadedRun = await store.getDeliveryRun(homeworkId, runId);
     if (!loadedRun) throw new ServiceHttpError(404, 'RUN_NOT_FOUND', `Delivery run ${runId} not found.`);
-    const run = refreshRunForCommittedDeadline(loadedRun, homework, deps.appOrigin);
-    const outcomes = await readRunOutcomes(deps, run);
+    const outcomes = await readRunOutcomes(deps, loadedRun);
     const targets = selectRetryTargets(outcomes).map(target => ({
         destinationKey: target.destinationKey,
         studentId: target.studentId,
         attemptNumber: countPriorAttempts(outcomes, target.destinationKey) + 1,
     }));
+    const run = targets.length > 0
+        ? refreshRunForCommittedDeadline(loadedRun, homework, deps.appOrigin)
+        : loadedRun;
     const now = nowFn();
     let authResult: { readonly authorizedGroupConnection?: StoredGroupConnection | null } | undefined;
     if (targets.length > 0) {

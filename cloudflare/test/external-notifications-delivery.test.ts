@@ -572,17 +572,21 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
         audience: { kind: 'students', studentIds: ['stu-outside-classes'] },
     })).rejects.toMatchObject({ statusCode: 403, code: 'UNAUTHORIZED_RECIPIENTS' });
 
-    // 10. Delivered message uses committed homework.dueAt (ignoring caller templateValues.dueDate) and refreshes on retry
+    // 10. Delivered message uses committed homework.dueAt, preserves templateValues, refreshes pre-fix/removed/edited deadlines, and persists updated snapshot
     const baseNow = Date.UTC(2026, 11, 7, 12, 0, 0);
     const assignedAt = baseNow - 48 * 60 * 60 * 1000;
     const initialDueAt = baseNow + 12 * 60 * 60 * 1000;
     const updatedDueAt = baseNow + 18 * 60 * 60 * 1000;
-    const deadlineTimes: Record<string, { assignedAt?: number; dueAt?: number }> = {
+    const deadlineTimes: Record<string, { assignedAt?: number; dueAt?: number | null }> = {
         hwDeadlineMsg: { assignedAt, dueAt: initialDueAt },
+        hwRemovedDue: { assignedAt, dueAt: initialDueAt },
     };
     const dlMem = createMemoryStore({
-        homeworkOwners: { hwDeadlineMsg: TEACHER.uid },
-        homeworkTargets: { hwDeadlineMsg: { type: 'students', studentIds: ['stu-1'] } },
+        homeworkOwners: { hwDeadlineMsg: TEACHER.uid, hwRemovedDue: TEACHER.uid },
+        homeworkTargets: {
+            hwDeadlineMsg: { type: 'students', studentIds: ['stu-1'] },
+            hwRemovedDue: { type: 'students', studentIds: ['stu-1'] },
+        },
         homeworkTimes: deadlineTimes,
         teacherStudents: { [TEACHER.uid]: ['stu-1'] },
     });
@@ -591,7 +595,8 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
         confirmedByStudentAt: 1000, updatedAt: 1000, updatedBy: 'stu-1',
     });
     const deliveredTexts: string[] = [];
-    let failFirst = true;
+    let failCount = 1;
+    let dlNow = baseNow;
     const dlService = createExternalNotificationService({
         store: dlMem.store,
         zaloAdapter: createZaloDeliveryAdapter({
@@ -599,27 +604,52 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
             allowlist: TEST_ALLOWLIST,
             fetchImpl: (async (_u: RequestInfo | URL, init?: RequestInit) => {
                 deliveredTexts.push(String(JSON.parse(String(init?.body ?? '{}')).text));
-                if (failFirst) {
-                    failFirst = false;
+                if (failCount > 0) {
+                    failCount -= 1;
                     return Response.json({ ok: false, error_code: 500 }, { status: 500 });
                 }
-                return Response.json({ ok: true, result: { message_id: 'dl-msg-2' } });
+                return Response.json({ ok: true, result: { message_id: `dl-msg-${deliveredTexts.length}` } });
             }) as typeof fetch,
         }),
         emailAdapter: createPilotEmailAdapter({ allowlist: TEST_ALLOWLIST, writeOutbox: dlMem.store.writePilotEmailOutbox }),
-        now: () => baseNow,
+        now: () => dlNow,
     });
     await dlService.dispatch(TEACHER, {
         eventId: 'ev-dl-1', eventKind: 'homework_deadline_reminder', homeworkId: 'hwDeadlineMsg', homeworkTitle: 'Deadline HW',
         audience: { kind: 'students', studentIds: ['stu-1'] },
-        overrides: { emailFallbackEnabled: false },
-        templateValues: { dueDate: 'FAKE-YEAR-2099' },
+        overrides: { emailFallbackEnabled: false, customTemplate: '{{className}} due {{dueDate}} {{homeworkLink}}' },
+        templateValues: { className: 'Math 101', dueDate: 'FAKE-YEAR-2099' },
     });
+    expect(deliveredTexts[0]).toContain('Math 101');
     expect(deliveredTexts[0]).toContain(new Date(initialDueAt).toISOString());
     expect(deliveredTexts[0]).not.toContain('FAKE-YEAR-2099');
 
+    // Simulate pre-fix stale stored text even with matching timestamp -> retry refreshes and persists updated snapshot
+    const storedBeforeRetry = await dlMem.store.getDeliveryRun('hwDeadlineMsg', 'ev-dl-1');
+    await dlMem.store.saveDeliveryRun({ ...storedBeforeRetry!, renderedIndividualMessage: 'Stale FAKE-YEAR-2099' });
     deadlineTimes.hwDeadlineMsg = { assignedAt, dueAt: updatedDueAt };
+    dlNow = baseNow + 1000;
     await dlService.retryRun(TEACHER, { homeworkId: 'hwDeadlineMsg', runId: 'ev-dl-1' });
+    expect(deliveredTexts[1]).toContain('Math 101');
     expect(deliveredTexts[1]).toContain(new Date(updatedDueAt).toISOString());
-    expect(deliveredTexts[1]).not.toContain(new Date(initialDueAt).toISOString());
+    expect(deliveredTexts[1]).not.toContain('FAKE-YEAR-2099');
+    const savedAfterRetry = await dlMem.store.getDeliveryRun('hwDeadlineMsg', 'ev-dl-1');
+    expect(savedAfterRetry?.plan.effectiveDeadlineAt).toBe(updatedDueAt);
+    expect(savedAfterRetry?.renderedIndividualMessage).toContain(new Date(updatedDueAt).toISOString());
+
+    // Assignment retry after committed deadline is removed (dueAt: null) -> refreshes to "No deadline"
+    failCount = 1;
+    await dlService.dispatch(TEACHER, {
+        eventId: 'ev-dl-removed', eventKind: 'homework_assigned', homeworkId: 'hwRemovedDue', homeworkTitle: 'Removed Due HW',
+        audience: { kind: 'students', studentIds: ['stu-1'] },
+        overrides: { emailFallbackEnabled: false },
+    });
+    deadlineTimes.hwRemovedDue = { assignedAt, dueAt: null };
+    dlNow = baseNow + 2000;
+    await dlService.retryRun(TEACHER, { homeworkId: 'hwRemovedDue', runId: 'ev-dl-removed' });
+    expect(deliveredTexts[3]).toContain('No deadline');
+    expect(deliveredTexts[3]).not.toContain(new Date(initialDueAt).toISOString());
+    const savedRemoved = await dlMem.store.getDeliveryRun('hwRemovedDue', 'ev-dl-removed');
+    expect(savedRemoved?.plan.effectiveDeadlineAt).toBeNull();
+    expect(savedRemoved?.renderedIndividualMessage).toContain('No deadline');
 });

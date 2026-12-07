@@ -138,10 +138,17 @@ async function loadOrCreateRun(
         );
     }
     const appOrigin = deps.appOrigin ?? APP_ORIGIN;
+    const sanitizedTemplateValues = {
+        ...(templateText(input.templateValues?.className) !== undefined ? { className: templateText(input.templateValues?.className) } : {}),
+        ...(templateText(input.templateValues?.groupName) !== undefined ? { groupName: templateText(input.templateValues?.groupName) } : {}),
+        ...(templateText(input.templateValues?.homeworkTitle) !== undefined ? { homeworkTitle: templateText(input.templateValues?.homeworkTitle) } : {}),
+    };
+    const hasTemplateValues = Object.keys(sanitizedTemplateValues).length > 0;
     const run: StoredDeliveryRun = {
         runId, eventId: runId, eventKind: plan.eventKind,
         runType: input.runType ?? (plan.eventKind === 'homework_deadline_reminder' ? 'deadline_reminder' : 'assignment'),
         homeworkId, homeworkTitle: templateText(input.homeworkTitle) || homeworkId, teacherId, plan,
+        ...(hasTemplateValues ? { templateValues: sanitizedTemplateValues } : {}),
         ...(skipped ? {} : renderMessages(plan, input, homeworkId, appOrigin)),
         outcomes: [], summary: summarizeDeliveryOutcomes([]), createdAt: now, updatedAt: now,
     };
@@ -156,26 +163,28 @@ export function refreshRunForCommittedDeadline(
     homework: HomeworkAuthorityRecord | null | undefined,
     appOrigin?: string,
 ): StoredDeliveryRun {
-    const committedDueAt =
-        typeof homework?.dueAt === 'number' && Number.isFinite(homework.dueAt)
-            ? homework.dueAt
-            : undefined;
-    if (committedDueAt === undefined || run.plan.effectiveDeadlineAt === committedDueAt) {
-        return run;
-    }
-    const updatedPlan: ResolvedNotificationPlan = {
-        ...run.plan,
-        effectiveDeadlineAt: committedDueAt,
-    };
+    const nextDeadline: number | null =
+        homework?.dueAt === null
+            ? null
+            : typeof homework?.dueAt === 'number' && Number.isFinite(homework.dueAt)
+                ? homework.dueAt
+                : run.plan.effectiveDeadlineAt;
+    const updatedPlan: ResolvedNotificationPlan =
+        nextDeadline === run.plan.effectiveDeadlineAt
+            ? run.plan
+            : { ...run.plan, effectiveDeadlineAt: nextDeadline };
     const skipped =
         updatedPlan.effectiveDeliveryMode === 'none' ||
         (updatedPlan.eventKind === 'homework_assigned' && !updatedPlan.sendOnAssignment);
     if (skipped) {
-        return { ...run, plan: updatedPlan };
+        return updatedPlan === run.plan ? run : { ...run, plan: updatedPlan };
     }
     const rendered = renderMessages(
         updatedPlan,
-        { homeworkTitle: run.homeworkTitle },
+        {
+            homeworkTitle: run.homeworkTitle,
+            ...(run.templateValues ? { templateValues: run.templateValues } : {}),
+        },
         run.homeworkId,
         appOrigin ?? APP_ORIGIN,
     );
@@ -205,8 +214,12 @@ export async function dispatch(
     }
     const now = deps.nowFn();
     const loadedRun = await loadOrCreateRun(deps, caller, input, homeworkId, runId, teacherId, homework!, now);
-    const run = refreshRunForCommittedDeadline(loadedRun, homework, deps.appOrigin);
-    const targets = assignmentTargets(run, await readRunOutcomes(deps, run));
+    const existingOutcomes = await readRunOutcomes(deps, loadedRun);
+    const pendingBeforeRefresh = assignmentTargets(loadedRun, existingOutcomes);
+    const run = pendingBeforeRefresh.length > 0
+        ? refreshRunForCommittedDeadline(loadedRun, homework, deps.appOrigin)
+        : loadedRun;
+    const targets = assignmentTargets(run, existingOutcomes);
     let authResult: { readonly authorizedGroupConnection?: StoredGroupConnection | null } | undefined;
     if (targets.length > 0) {
         assertCommittedTimingReady(

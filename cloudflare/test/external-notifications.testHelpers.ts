@@ -41,7 +41,7 @@ interface Seed {
     homeworkOwners?: Record<string, string>;
     homeworkTargets?: Record<string, HomeworkAuthorityTarget>;
     homeworkBookFlags?: Record<string, boolean>;
-    homeworkTimes?: Record<string, { assignedAt?: number; scheduledAvailableFrom?: number; dueAt?: number }>;
+    homeworkTimes?: Record<string, { assignedAt?: number; scheduledAvailableFrom?: number; dueAt?: number | null }>;
     classStudents?: Record<string, string[]>;
     savedGroupStudents?: Record<string, string[]>;
     teacherStudents?: Record<string, string[]>;

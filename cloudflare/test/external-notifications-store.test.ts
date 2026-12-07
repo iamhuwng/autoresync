@@ -50,7 +50,7 @@ it('reads the canonical homework owner and assignment time using the disposable 
         } });
     });
     await expect(store.readHomework('hw1')).resolves.toEqual({
-        ownerTeacherId: 'teacher-1', assignedAt: 1_600_000_000_000, scheduledAvailableFrom: Date.UTC(2026, 11, 1),
+        ownerTeacherId: 'teacher-1', assignedAt: 1_600_000_000_000, scheduledAvailableFrom: Date.UTC(2026, 11, 1), dueAt: null,
     });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
 });
@@ -183,6 +183,7 @@ it('omits x-goog-user-project in production service-account mode, uses redirect 
         ownerTeacherId: 'teacher-1',
         assignedAt: 1_700_000_000_000,
         scheduledAvailableFrom: undefined,
+        dueAt: null,
         target: { type: 'group', groupId: 'grp-1', studentIds: ['stu-1', 'stu-2'] },
     });
     await expect(prodStore.readStudentUserInfo('stu-1')).resolves.toEqual({
