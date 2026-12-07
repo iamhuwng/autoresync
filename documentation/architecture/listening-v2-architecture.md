@@ -59,7 +59,7 @@ Historical planning blueprints and release records live separately:
 
 ### Storage Planes
 - **Authoring Plane:**
-  - `listening_v2/drafts/{testId}` — mutable teacher draft (`revision`, `ownerId`, `document`, `publishedVersionId`, `publishedVersionNumber`).
+  - `listening_v2/drafts/{testId}` — mutable teacher draft (`revision`, `ownerId`, `document`, `publishedVersionId`, `publishedVersionNumber`, optional `compositionMode: "collection"`, and optional `pendingVisibility`).
   - `listening_v2/material_metadata/{materialId}` — authoritative immutable `materialKind` (`listening-v2-draft` → `listening-v2-full-test` | `listening-v2-part`), `state` (`draft` | `published` | `archived`), `visibility` (`private` | `public`), `latestVersionId`, `latestVersionNumber`, and monotonic `everPublicVersionIds/{versionId}: true`.
 - **Immutable Published Plane:**
   - `listening_v2/versions/{versionId}` — immutable version snapshot (document, answer keys, `partRefs`, `publishedVisibility`).
@@ -102,7 +102,7 @@ Every teacher lifecycle/version mutation and every student delivery/submit mutat
   - `/teacher/listening-v2/materials/:testId/revise`
 - **Fast Entry (`src/pages/ListeningV2StudioPage.tsx`, `src/utils/prefetchListeningV2Studio.ts`):**
   - Teacher Lobby and `ListeningPartsPanel` idempotently prefetch the lazy `ListeningV2StudioPage` chunk on pointer hover/focus.
-  - On entry, `getListeningV2MaterialMetadata(testId)` and `getListeningV2Draft(testId)` execute in parallel (`Promise.all`); Studio mounts immediately once the draft resolves, and `getListeningV2PublishedVersion` hydrates `dirtySincePublish`, `partRefs`, and `RevisionConflictModal` in the background.
+  - Scratch drafts launched from Teacher Lobby pass `listeningV2StudioKind: "scratch"` so `getListeningV2MaterialMetadata(testId)` and `getListeningV2Draft(testId)` execute in parallel; Studio mounts immediately once the draft resolves, and `getListeningV2PublishedVersion` hydrates `dirtySincePublish`, `partRefs`, and `RevisionConflictModal` in the background. Direct `/drafts/:testId` and `/materials/:testId/revise` URLs classify from `getListeningV2MaterialMetadata(testId)` first so published Masters and collection drafts hand off to Teacher Lobby (`ListeningV2MasterEditModal`) without fetching the draft or mounting Studio, and archived Masters render an explicit archived state.
   - While loading, Studio renders a minimal centered 12-spoke macOS-style radial activity indicator (`data-testid="lisv2-studio-loading"`, `role="status"`) behind a `120 ms` anti-flash delay (`prefers-reduced-motion: reduce` supported).
 
 ### 2-Column Ambient Editorial Shell & Direct-Manipulation Editors
@@ -151,7 +151,7 @@ Every teacher lifecycle/version mutation and every student delivery/submit mutat
 | --- | --- | --- |
 | Schema & Taxonomy | `src/types/listeningV2.types.ts`, `src/types/listeningV2Taxonomy.ts` | `src/services/listening-v2/listeningV2Validation.service.test.ts` |
 | Studio Shell, Sidebar & Editors | `src/pages/ListeningV2StudioPage.tsx`, `src/components/listening-v2/studio/` | `ListeningV2StudioPage.test.tsx`, `ListeningV2StudioShell.test.tsx`, `ListeningV2StudioSidebar.test.tsx`, `ListeningV2CrossBrowserCss.test.ts`, `editors/*.test.tsx` |
-| Materials & Library | `src/components/listening-v2/materials/`, `src/components/listening-v2/master/` | `ListeningPartsPanel.test.tsx`, `ListeningPartsPanel.m5a.test.tsx`, `ListeningV2MasterEditModal.test.tsx`, `listeningV2MasterComposition.service.test.ts`, `ListeningV2M5A.test.tsx`, `listeningV2M7Clone.test.tsx` |
+| Materials & Library | `src/components/listening-v2/materials/`, `src/components/listening-v2/master/` | `ListeningPartsPanel.test.tsx`, `ListeningPartsPanel.m5a.test.tsx`, `ListeningV2MasterEditModal.test.tsx`, `useListeningV2MasterModal.test.ts`, `listeningV2MasterComposition.service.test.ts`, `ListeningV2M5A.test.tsx`, `listeningV2M7Clone.test.tsx` |
 | AI & Transcript Import | `src/services/listening-v2/import/` | `listeningV2ImportPipeline.test.ts`, `listeningV2ImportP2B.test.ts`, `listeningV2MultiPartTranscript.test.ts`, `ListeningV2ImportModals.test.tsx` |
 | Student Runtime & Hosts | `src/components/listening-v2/runtime/` | `ListeningV2RuntimeShell.test.tsx`, `ListeningV2PracticeHost.test.tsx`, `task-types/*.test.tsx` |
 | Grader, Projections & Review | `src/services/listening-v2/`, `src/components/results/ListeningV2ReviewContentAdapter.tsx` | `listeningV2Grading.service.test.ts`, `listeningV2Projection.service.test.ts`, `ListeningV2ReviewContentAdapter.test.tsx` |
