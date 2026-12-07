@@ -38,10 +38,11 @@ export async function evaluateReminders(deps: ServiceDependencies, caller: Authe
     const students = input.students.map(student => ({ ...student, studentId: assertSafeId(student?.studentId, 'studentId') }));
     const now = nowFn();
     const emailFallbackConfigured = deps.emailAdapter.isConfigured ? deps.emailAdapter.isConfigured() : true;
+    const committedDueAt = homework?.dueAt ?? null;
     const deadlineOverride =
-        homework?.dueAt !== undefined
-            ? (input.homeworkFlow === 'book' ? { finalDueAt: homework.dueAt } : { dueAt: homework.dueAt })
-            : {};
+        input.homeworkFlow === 'book'
+            ? { finalDueAt: committedDueAt, dueAt: undefined }
+            : { dueAt: committedDueAt, finalDueAt: undefined };
     const rawPlan = await resolvePlanServerSide(store, caller, {
         ...input, ...deadlineOverride, scheduledAvailableFrom: homework?.scheduledAvailableFrom,
     }, now, assignedAt);

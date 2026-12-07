@@ -93,8 +93,8 @@ function useServerReadinessCheck(
           fail(res.error || 'Could not check notification readiness.');
           return;
         }
-        const emailFallbackConfigured = res.emailFallbackConfigured !== false;
-        const automatedRemindersConfigured = res.automatedRemindersConfigured !== false;
+        const emailFallbackConfigured = res.emailFallbackConfigured === true;
+        const automatedRemindersConfigured = res.automatedRemindersConfigured === true;
         setResult({
           key,
           report: res.readiness,

@@ -17,7 +17,7 @@ import {
     type ServiceDependencies,
 } from './servicePlans';
 import type { DispatchServiceInput, DispatchServiceResult } from './serviceTypes';
-import type { AuthenticatedCaller, HomeworkAuthorityRecord, StoredDeliveryRun } from './storeTypes';
+import type { AuthenticatedCaller, HomeworkAuthorityRecord, StoredDeliveryRun, StoredGroupConnection } from './storeTypes';
 
 const APP_ORIGIN = `https://${ZALO_DISPOSABLE_PROJECT_ID}.web.app`;
 
@@ -102,8 +102,10 @@ async function loadOrCreateRun(
         throw new ServiceHttpError(409, 'HOMEWORK_TIMING_UNKNOWN', 'The committed homework assignment time is unavailable.');
     }
     const deadlineOverride =
-        homework.dueAt !== undefined
-            ? (input.homeworkFlow === 'book' ? { finalDueAt: homework.dueAt } : { dueAt: homework.dueAt })
+        input.eventKind === 'homework_deadline_reminder' || homework.dueAt !== undefined
+            ? (input.homeworkFlow === 'book'
+                ? { finalDueAt: homework.dueAt ?? null, dueAt: undefined }
+                : { dueAt: homework.dueAt ?? null, finalDueAt: undefined })
             : {};
     const plan = await resolvePlanServerSide(
         store,
@@ -124,7 +126,6 @@ async function loadOrCreateRun(
         assertCommittedTimingReady(
             homework,
             plan.eventKind,
-            plan.effectiveDeadlineAt,
             now,
             authoritativeScheduledAvailableFrom,
         );
@@ -166,17 +167,17 @@ export async function dispatch(
     const now = deps.nowFn();
     const run = await loadOrCreateRun(deps, caller, input, homeworkId, runId, teacherId, homework!, now);
     const targets = assignmentTargets(run, await readRunOutcomes(deps, run));
+    let authResult: { readonly authorizedGroupConnection?: StoredGroupConnection | null } | undefined;
     if (targets.length > 0) {
         assertCommittedTimingReady(
             homework,
             run.plan.eventKind,
-            run.plan.effectiveDeadlineAt,
             now,
             run.plan.scheduledAvailableFrom,
         );
         const pendingStudentIds = targets.flatMap(target => target.studentId ? [target.studentId] : []);
         const requireGroupSendAuthority = targets.some(target => !target.studentId);
-        await assertHomeworkAudienceAuthorized(
+        authResult = await assertHomeworkAudienceAuthorized(
             deps.store,
             caller,
             homework,
@@ -185,6 +186,6 @@ export async function dispatch(
             { requireGroupSendAuthority },
         );
     }
-    const recordedAny = await processDeliveryTargets(deps, caller, run, targets, now);
+    const recordedAny = await processDeliveryTargets(deps, caller, run, targets, now, authResult);
     return completeDeliveryRun(deps, run, recordedAny, now);
 }

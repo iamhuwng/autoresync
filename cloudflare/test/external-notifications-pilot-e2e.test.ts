@@ -45,6 +45,9 @@ function createPilotHarness(options?: { now?: number; zaloFetch?: typeof fetch }
       'hw-retry': { type: 'students', studentIds: [STU_EARLY.uid, STU_UNSUB.uid, STU_EMAIL.uid] },
       'hw-reminder': { type: 'class', classId: 'cls1' },
     },
+    homeworkTimes: {
+      'hw-reminder': { assignedAt: now - 48 * 60 * 60 * 1000, dueAt: now + 24 * 60 * 60 * 1000 },
+    },
     classStudents: { cls1: [STU_EARLY.uid, STU_UNSUB.uid, STU_EMAIL.uid] },
     savedGroupStudents: { grp1: [STU_EARLY.uid, STU_UNSUB.uid] },
     users: {

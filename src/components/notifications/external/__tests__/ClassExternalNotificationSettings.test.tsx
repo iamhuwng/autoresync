@@ -60,9 +60,11 @@ describe('ClassExternalNotificationSettings', () => {
 
   it.each(['denied', 'offline', 'error'])('blocks saving after a %s preference read and reloads saved defaults on retry', async (status) => {
     mocks.getTeacherPreferenceResult.mockResolvedValueOnce({ status, error: 'Class defaults could not be read.' })
-      .mockResolvedValueOnce({ status: 'ok', data: {
-        deliveryMode: 'both', sendOnAssignment: false, send24hReminder: true, emailFallbackEnabled: false,
-      } });
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: { deliveryMode: 'both', sendOnAssignment: false, send24hReminder: true, emailFallbackEnabled: false },
+        capabilities: { emailFallbackConfigured: true, automatedRemindersConfigured: true },
+      });
     render(<ClassExternalNotificationSettings classId="UVKBXP" className="Test" teacherId="t-1" />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Class defaults could not be read.');
     expect(screen.queryByRole('button', { name: 'Save class defaults' })).not.toBeInTheDocument();
@@ -136,5 +138,16 @@ describe('ClassExternalNotificationSettings', () => {
     await user.click(screen.getByRole('button', { name: 'Disconnect group' }));
     await user.click(screen.getByRole('button', { name: 'Confirm disconnect' }));
     await waitFor(() => expect(screen.getByTestId('class-zalo-status-pill')).toHaveTextContent('Disconnected'));
+  });
+
+  it('keeps email fallback and automated reminder controls disabled when capabilities are omitted or false', async () => {
+    mocks.getTeacherPreferenceResult.mockResolvedValueOnce({ status: 'empty' });
+    render(<ClassExternalNotificationSettings classId="UVKBXP" className="Test" teacherId="t-1" />);
+    const reminderBox = await screen.findByLabelText(/Send 24-hour pre-deadline reminder \(not enabled yet\)/i);
+    const emailBox = screen.getByLabelText(/Email fallback unavailable/i);
+    expect(reminderBox).toBeDisabled();
+    expect(reminderBox).not.toBeChecked();
+    expect(emailBox).toBeDisabled();
+    expect(emailBox).not.toBeChecked();
   });
 });

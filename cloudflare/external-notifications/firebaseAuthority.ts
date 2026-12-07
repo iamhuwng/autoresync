@@ -16,6 +16,10 @@ function text(value: unknown): string | undefined {
     return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
+function isActiveClassStatus(status: unknown): boolean {
+    return status === undefined || status === null || status === 'active';
+}
+
 function field(value: unknown, key: string): unknown {
     return asRecord(value)?.[key];
 }
@@ -155,7 +159,7 @@ export function createAuthorityReaders(
             if (kind === 'class') {
                 const doc = await rest.rtdbGet<Record<string, unknown>>(`classes/${id}`);
                 if (doc) {
-                    if (typeof doc.status === 'string' && doc.status !== 'active') return null;
+                    if (!isActiveClassStatus(doc.status)) return null;
                     return text(doc.createdBy) ?? text(doc.teacherId) ?? null;
                 }
             } else {
@@ -170,7 +174,7 @@ export function createAuthorityReaders(
                 rest.rtdbGet<unknown>(`classes/${id}/status`),
                 rest.rtdbGet<Record<string, unknown>>(`classes/${id}/students`),
             ]);
-            if (typeof status === 'string' && status !== 'active') return [];
+            if (!isActiveClassStatus(status)) return [];
             return [...new Set(Object.entries(roster ?? {}).flatMap(([key, record]) => {
                 const student = asRecord(record);
                 if (!student || (student.status !== undefined && student.status !== 'active')) return [];
@@ -190,7 +194,7 @@ export function createAuthorityReaders(
             const studentIds = new Set<string>();
             for (const classRecord of Object.values(classes ?? {})) {
                 const cls = asRecord(classRecord);
-                if (!cls || (typeof cls.status === 'string' && cls.status !== 'active')) continue;
+                if (!cls || !isActiveClassStatus(cls.status)) continue;
                 const owner = text(cls.createdBy) ?? text(cls.teacherId);
                 if (owner !== teacherId) continue;
                 const roster = asRecord(cls.students);

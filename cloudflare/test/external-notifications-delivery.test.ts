@@ -434,7 +434,7 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
         homeworkBookFlags: { hwBookClass: true, hwBookPartial: true },
         homeworkTimes: {
             hwScheduled: { assignedAt: 1_000, scheduledAvailableFrom: 50_000 },
-            hwReminder: { assignedAt: 1_000 },
+            hwReminder: { assignedAt: 1_000, dueAt: 10_000 + 72 * 60 * 60 * 1000 },
         },
         classStudents: { cls1: ['stu-1', 'stu-2'], clsOther: ['stu-other'] },
         savedGroupStudents,
@@ -499,12 +499,19 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
         audience: { kind: 'students', studentIds: ['stu-1'] },
     })).rejects.toMatchObject({ statusCode: 409, code: 'NOT_YET_AVAILABLE' });
 
-    // 4. Direct reminder dispatch outside the 24h window is rejected with 409 REMINDER_NOT_DUE
+    // 4. Direct reminder dispatch outside the 24h window is rejected with 409 REMINDER_NOT_DUE (even if caller passes a closer dueAt)
     await expect(service.dispatch(TEACHER, {
         eventId: 'ev-rem-early', eventKind: 'homework_deadline_reminder', homeworkId: 'hwReminder', homeworkTitle: 'Far Due',
         audience: { kind: 'students', studentIds: ['stu-1'] },
-        dueAt: 10_000 + 72 * 60 * 60 * 1000,
+        dueAt: 10_000 + 60 * 60 * 1000,
     })).rejects.toMatchObject({ statusCode: 409, code: 'REMINDER_NOT_DUE' });
+
+    // 4b. Reminder dispatch with no committed homework deadline fails closed with 409 HOMEWORK_DEADLINE_UNKNOWN
+    await expect(service.dispatch(TEACHER, {
+        eventId: 'ev-rem-nodue', eventKind: 'homework_deadline_reminder', homeworkId: 'hwSavedStale', homeworkTitle: 'No Due',
+        audience: { kind: 'students', studentIds: ['stu-1'] },
+        dueAt: 10_000 + 60 * 60 * 1000,
+    })).rejects.toMatchObject({ statusCode: 409, code: 'HOMEWORK_DEADLINE_UNKNOWN' });
 
     // 5. Saved-group connection records verifiedMemberIds; editing saved group detaches Zalo group delivery!
     await service.upsertConnection(TEACHER, {

@@ -8,10 +8,18 @@ import { createMemoryStore, OTHER_TEACHER, STUDENT_1, SUPER_ADMIN, TEACHER, TEST
 
 describe('External Notification planning', () => {
     it('evaluates reminders respecting live membership, extensions, and archive/delete cancellation', async () => {
+        const baseNow = 10_000_000;
+        const dueAt = baseNow + 12 * 60 * 60 * 1000; // 12h away (inside 24h window)
+        const activeDueAt = baseNow + 36 * 60 * 60 * 1000;
+        const extendedDueAt = baseNow + 48 * 60 * 60 * 1000; // 48h away (deferred)
+        const homeworkTimes: Record<string, { assignedAt?: number; scheduledAvailableFrom?: number; dueAt?: number }> = {
+            hw1: { assignedAt: 1, dueAt },
+        };
         const mem = createMemoryStore({
             entityOwners: { class_cls1: 'teacher-1' },
             homeworkOwners: { hw1: 'teacher-1' },
             homeworkTargets: { hw1: { type: 'class', classId: 'cls1' } },
+            homeworkTimes,
             users: {
                 'stu-1': { displayName: 'Active Unsubmitted', verifiedEmail: 'sky4@hocthem.net' },
                 'stu-2': { displayName: 'Extended Student', verifiedEmail: 'sky5@hocthem.net' },
@@ -26,9 +34,6 @@ describe('External Notification planning', () => {
             updatedBy: 'stu-1',
         });
 
-        const baseNow = 10_000_000;
-        const dueAt = baseNow + 12 * 60 * 60 * 1000; // 12h away (inside 24h window)
-        const extendedDueAt = baseNow + 48 * 60 * 60 * 1000; // 48h away (deferred)
         const service = createExternalNotificationService({
             store: mem.store,
             zaloAdapter: createZaloDeliveryAdapter({ token: 'tok', allowlist: TEST_ALLOWLIST }),
@@ -55,13 +60,14 @@ describe('External Notification planning', () => {
         expect(archived.evaluation.cancelledReason).toBe('homework_inactive');
 
         // Active class homework with extension & pending_approval exclusion
+        homeworkTimes.hw1 = { assignedAt: 1, dueAt: activeDueAt };
         const active = await service.evaluateReminders(TEACHER, {
             eventKind: 'homework_deadline_reminder',
             homeworkId: 'hw1',
             homeworkTitle: 'HW 1',
             audience: { kind: 'class', classId: 'cls1', studentIds: ['stu-1', 'stu-2', 'stu-pending'] },
             overrides: { deliveryMode: 'individual', send24hReminder: true },
-            dueAt: baseNow + 36 * 60 * 60 * 1000,
+            dueAt: activeDueAt,
             homeworkLifecycle: { archived: false, deleted: false },
             students: [
                 { studentId: 'stu-1', membershipStatus: 'active', submissionStatus: 'not_started' },
@@ -165,16 +171,16 @@ it('rejects forbidden literal links and empty messages before updating group def
 });
 
 it('evaluates within the 24-hour window from committed timing and strips addresses from the HTTP preview', async () => {
+    const dueAt = NOW + DAY - 1000;
     const mem = createMemoryStore({
         homeworkOwners: { hw1: TEACHER.uid },
         homeworkTargets: { hw1: { type: 'students', studentIds: ['stu-1', 'stu-2'] } },
-        homeworkTimes: { hw1: { assignedAt: NOW - 2 * DAY, scheduledAvailableFrom: NOW - DAY } },
+        homeworkTimes: { hw1: { assignedAt: NOW - 2 * DAY, scheduledAvailableFrom: NOW - DAY, dueAt } },
         users: { 'stu-2': { verifiedEmail: 'sky5@hocthem.net' } },
     });
     const { service, provider } = makeService(mem);
     await mem.store.saveStudentConnection('stu-1', PRIVATE);
     const handler = createExternalNotificationHttpHandler({ service, authenticate: async () => TEACHER });
-    const dueAt = NOW + DAY - 1000;
     const response = await handler(new Request('http://localhost:8791/external-notifications/reminders/evaluate', {
         method: 'POST',
         body: JSON.stringify({

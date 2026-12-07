@@ -100,6 +100,8 @@ it('reads only active class members and treats absent, deleted, or archived clas
         if (url.pathname === '/classes/deleted/students.json') return Response.json({ 'row-1': { uid: 'ghost-student', status: 'active' } });
         if (url.pathname === '/classes/archived/status.json') return Response.json('archived');
         if (url.pathname === '/classes/archived/students.json') return Response.json({ 'row-1': { uid: 'old-student', status: 'active' } });
+        if (url.pathname === '/classes/malformed/status.json') return Response.json(123);
+        if (url.pathname === '/classes/malformed/students.json') return Response.json({ 'row-1': { uid: 'bad-status-student', status: 'active' } });
         if (url.pathname === '/classes/cls1/status.json') return Response.json('active');
         expect(url.pathname).toBe('/classes/cls1/students.json');
         return Response.json({
@@ -113,6 +115,7 @@ it('reads only active class members and treats absent, deleted, or archived clas
     await expect(store.readClassStudentIds('empty')).resolves.toEqual([]);
     await expect(store.readClassStudentIds('deleted')).resolves.toEqual([]);
     await expect(store.readClassStudentIds('archived')).resolves.toEqual([]);
+    await expect(store.readClassStudentIds('malformed')).resolves.toEqual([]);
 });
 
 it.each([true, false])('uses Auth verified email (emailVerified=%s) when the server-owned record is absent', async verified => {

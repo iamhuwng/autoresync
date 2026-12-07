@@ -12,7 +12,12 @@ import {
     validateStudentIds,
 } from './serviceHelpers';
 import type { CheckReadinessServiceInput, CreateExternalNotificationServiceOptions } from './serviceTypes';
-import type { AuthenticatedCaller, ExternalNotificationStore, HomeworkAuthorityRecord } from './storeTypes';
+import type {
+    AuthenticatedCaller,
+    ExternalNotificationStore,
+    HomeworkAuthorityRecord,
+    StoredGroupConnection,
+} from './storeTypes';
 
 function finiteTimestamp(value: unknown): number | undefined {
     return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
@@ -31,28 +36,27 @@ export function resolveAuthoritativeScheduledAvailableFrom(
 export function assertCommittedTimingReady(
     homework: HomeworkAuthorityRecord | null | undefined,
     eventKind: string,
-    effectiveDeadlineAt: number | null,
     now: number,
     clientScheduledAvailableFrom?: number,
 ): void {
-    if (eventKind === 'homework_assigned') {
-        const availableFrom = resolveAuthoritativeScheduledAvailableFrom(homework, clientScheduledAvailableFrom);
-        if (availableFrom !== undefined && now < availableFrom) {
-            throw new ServiceHttpError(
-                409,
-                'NOT_YET_AVAILABLE',
-                'Homework is not yet available; scheduled assignment notification cannot be dispatched early.',
-            );
-        }
-        return;
+    const availableFrom = resolveAuthoritativeScheduledAvailableFrom(homework, clientScheduledAvailableFrom);
+    if (availableFrom !== undefined && now < availableFrom) {
+        throw new ServiceHttpError(
+            409,
+            'NOT_YET_AVAILABLE',
+            'Homework is not yet available; scheduled notification cannot be dispatched early.',
+        );
     }
     if (eventKind === 'homework_deadline_reminder') {
-        const deadline = finiteTimestamp(homework?.dueAt) ?? finiteTimestamp(effectiveDeadlineAt);
-        if (
-            deadline === undefined ||
-            now >= deadline ||
-            now < deadline - 24 * 60 * 60 * 1000
-        ) {
+        const committedDeadline = finiteTimestamp(homework?.dueAt);
+        if (committedDeadline === undefined) {
+            throw new ServiceHttpError(
+                409,
+                'HOMEWORK_DEADLINE_UNKNOWN',
+                'The committed homework deadline is unavailable.',
+            );
+        }
+        if (now >= committedDeadline || now < committedDeadline - 24 * 60 * 60 * 1000) {
             throw new ServiceHttpError(
                 409,
                 'REMINDER_NOT_DUE',
@@ -89,13 +93,14 @@ export async function assertHomeworkAudienceAuthorized(
     audience: NotificationAudience,
     explicitStudentIds?: readonly string[],
     options?: { readonly requireGroupSendAuthority?: boolean },
-): Promise<void> {
+): Promise<{ readonly authorizedGroupConnection?: StoredGroupConnection | null }> {
     const target = homework?.target;
     if (!target) {
         throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_UNKNOWN', 'Homework recipients could not be verified.');
     }
 
     let authorizedStudentIds: ReadonlySet<string>;
+    let authorizedGroupConnection: StoredGroupConnection | null | undefined;
     if (target.type === 'class') {
         const classOwner = await assertEntityAccess(store, caller, 'class', target.classId);
         if (homework.ownerTeacherId && classOwner !== homework.ownerTeacherId && !isSuperAdmin(caller)) {
@@ -136,6 +141,10 @@ export async function assertHomeworkAudienceAuthorized(
         }
         authorizedStudentIds = new Set(liveClassStudents);
     } else if (audience.kind === 'saved_group') {
+        const livePersisted = await store.readSavedGroupStudentIds(audience.groupId);
+        if (livePersisted === null) {
+            throw new ServiceHttpError(403, 'SAVED_GROUP_UNAVAILABLE', 'This saved group no longer exists.');
+        }
         const groupOwner = await assertEntityAccess(store, caller, 'saved_group', audience.groupId);
         if (homework.ownerTeacherId && groupOwner !== homework.ownerTeacherId && !isSuperAdmin(caller)) {
             throw new ServiceHttpError(403, 'HOMEWORK_AUDIENCE_MISMATCH', 'Saved group ownership could not be verified.');
@@ -149,11 +158,14 @@ export async function assertHomeworkAudienceAuthorized(
         }
         await assertTeacherAuthorityOverStudents(store, caller, homework.ownerTeacherId, audience.selectedStudentIds);
         if (!audience.detachedFromZaloGroup || options?.requireGroupSendAuthority) {
-            const livePersisted = await store.readSavedGroupStudentIds(audience.groupId);
-            if (!livePersisted || livePersisted.some(studentId => !authorizedStudentIds.has(studentId))) {
+            if (livePersisted.some(studentId => !authorizedStudentIds.has(studentId))) {
                 throw new ServiceHttpError(403, 'UNAUTHORIZED_RECIPIENTS', 'The saved Zalo group includes students not assigned to this homework.');
             }
             await assertTeacherAuthorityOverStudents(store, caller, homework.ownerTeacherId, livePersisted);
+            if (options?.requireGroupSendAuthority) {
+                const groupConn = await store.getGroupConnection('saved_group', audience.groupId);
+                authorizedGroupConnection = isSavedGroupMembershipStale(groupConn, livePersisted) ? null : groupConn;
+            }
         }
     } else {
         authorizedStudentIds = new Set(target.studentIds);
@@ -169,6 +181,7 @@ export async function assertHomeworkAudienceAuthorized(
     if (explicitStudentIds && target.type !== 'class') {
         await assertTeacherAuthorityOverStudents(store, caller, homework.ownerTeacherId, explicitStudentIds);
     }
+    return { authorizedGroupConnection };
 }
 
 export function assertHomeworkOwner(caller: AuthenticatedCaller, owner?: string | null): string {

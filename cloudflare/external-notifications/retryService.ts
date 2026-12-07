@@ -9,7 +9,7 @@ import {
     type ServiceDependencies,
 } from './servicePlans';
 import type { DispatchServiceResult } from './serviceTypes';
-import type { AuthenticatedCaller } from './storeTypes';
+import type { AuthenticatedCaller, StoredGroupConnection } from './storeTypes';
 
 export async function retryRun(
     deps: ServiceDependencies,
@@ -35,17 +35,17 @@ export async function retryRun(
         attemptNumber: countPriorAttempts(outcomes, target.destinationKey) + 1,
     }));
     const now = nowFn();
+    let authResult: { readonly authorizedGroupConnection?: StoredGroupConnection | null } | undefined;
     if (targets.length > 0) {
         assertCommittedTimingReady(
             homework,
             run.plan.eventKind,
-            run.plan.effectiveDeadlineAt,
             now,
             run.plan.scheduledAvailableFrom,
         );
         const pendingStudentIds = targets.flatMap(target => target.studentId ? [target.studentId] : []);
         const requireGroupSendAuthority = targets.some(target => !target.studentId);
-        await assertHomeworkAudienceAuthorized(
+        authResult = await assertHomeworkAudienceAuthorized(
             store,
             caller,
             homework,
@@ -54,6 +54,6 @@ export async function retryRun(
             { requireGroupSendAuthority },
         );
     }
-    const recordedAny = await processDeliveryTargets(deps, caller, run, targets, now);
+    const recordedAny = await processDeliveryTargets(deps, caller, run, targets, now, authResult);
     return completeDeliveryRun(deps, { ...run, teacherId, outcomes }, recordedAny, now);
 }

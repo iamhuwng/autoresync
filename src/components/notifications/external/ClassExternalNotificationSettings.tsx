@@ -62,8 +62,8 @@ function useClassExternalSettings(classId: string, teacherId: string, defaultCla
       setDisplayName(nextConn?.displayName ?? defaultClassName);
       setPreference(prefRes.status === 'ok' ? prefRes.data : DEFAULT_CLASS_OR_GROUP_PREFERENCE);
       if (prefRes.status === 'ok' || prefRes.status === 'empty') {
-        setEmailFallbackConfigured(prefRes.capabilities?.emailFallbackConfigured !== false);
-        setAutomatedRemindersConfigured(prefRes.capabilities?.automatedRemindersConfigured !== false);
+        setEmailFallbackConfigured(prefRes.capabilities?.emailFallbackConfigured === true);
+        setAutomatedRemindersConfigured(prefRes.capabilities?.automatedRemindersConfigured === true);
       }
     } catch (err) {
       if (reqId !== reqIdRef.current) return;

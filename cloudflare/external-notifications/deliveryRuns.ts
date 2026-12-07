@@ -10,7 +10,7 @@ import {
     loadAuthoritativeStudentProfiles,
 } from './serviceHelpers';
 import type { ServiceDependencies } from './servicePlans';
-import type { AuthenticatedCaller, StoredDeliveryRun } from './storeTypes';
+import type { AuthenticatedCaller, StoredDeliveryRun, StoredGroupConnection } from './storeTypes';
 
 export function groupTargetKey(run: StoredDeliveryRun): string {
     const ref = getAudienceEntityRef(run.plan.audience);
@@ -68,6 +68,7 @@ export async function processDeliveryTargets(
     run: StoredDeliveryRun,
     targets: readonly DeliveryTarget[],
     now: number,
+    options?: { readonly authorizedGroupConnection?: StoredGroupConnection | null },
 ) {
     const { store } = deps;
     const { homeworkId, runId } = run;
@@ -75,19 +76,21 @@ export async function processDeliveryTargets(
     const studentIds = targets.flatMap(target => target.studentId ? [target.studentId] : []);
     const needsGroupTarget = targets.some(target => !target.studentId);
     const emailFallbackConfigured = deps.emailAdapter.isConfigured ? deps.emailAdapter.isConfigured() : true;
+    const usePreverifiedGroup = options && 'authorizedGroupConnection' in options && options.authorizedGroupConnection !== undefined;
     const [rawGroupConnection, currentSavedGroupMembers, profiles] = await Promise.all([
-        needsGroupTarget ? loadAuthoritativeGroupConnection(store, run.plan.audience) : null,
-        needsGroupTarget && run.plan.audience.kind === 'saved_group'
+        needsGroupTarget && !usePreverifiedGroup ? loadAuthoritativeGroupConnection(store, run.plan.audience) : null,
+        needsGroupTarget && !usePreverifiedGroup && run.plan.audience.kind === 'saved_group'
             ? store.readSavedGroupStudentIds(run.plan.audience.groupId)
             : null,
         loadAuthoritativeStudentProfiles(store, studentIds, {
             includeUserInfo: emailFallbackConfigured && run.plan.emailFallbackEnabled,
         }),
     ]);
-    const groupConnection =
-        rawGroupConnection &&
-        run.plan.audience.kind === 'saved_group' &&
-        (currentSavedGroupMembers === null || isSavedGroupMembershipStale(rawGroupConnection, currentSavedGroupMembers))
+    const groupConnection = usePreverifiedGroup
+        ? (options.authorizedGroupConnection ?? null)
+        : rawGroupConnection &&
+          run.plan.audience.kind === 'saved_group' &&
+          (currentSavedGroupMembers === null || isSavedGroupMembershipStale(rawGroupConnection, currentSavedGroupMembers))
             ? null
             : rawGroupConnection;
     const profilesById = new Map(profiles.map(profile => [profile.studentId, profile]));
