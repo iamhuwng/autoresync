@@ -88,7 +88,7 @@ const ImportModalHeaderAndTabs: React.FC<{
       <button type="button" className="lisv2-studio-btn" onClick={onSafeClose} disabled={modalBusy}>Close</button>
     </div>
     {confirmingClose && (
-      <div role="alert" data-testid="lisv2-import-close-confirm" className="lisv2-studio-subcard" style={{ background: '#fffbeb', borderColor: '#fde68a', color: '#92400e', fontSize: '0.8125rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+      <div role="alert" data-testid="lisv2-import-close-confirm" className="lisv2-studio-subcard" style={{ background: 'var(--studio-warn-bg)', borderColor: 'var(--studio-warn-border)', color: 'var(--studio-warn)', fontSize: '0.8125rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
         <span>You have {readyUnappliedCount} ready Part(s) not yet applied to Studio. Close and discard?</span>
         <div className="lisv2-studio-row" style={{ gap: '0.4rem' }}>
           <button type="button" className="lisv2-studio-btn" onClick={onKeepEditing}>Keep editing</button>
@@ -195,7 +195,13 @@ export const ListeningV2ImportModal: React.FC<ListeningV2ImportModalProps> = ({
     if (!compiled.ok) { setLiveApplyErrors(compiled.errors); return; }
     const evidenceIssues: ListeningV2ReviewIssue[] = extraWarnings
       .filter((w) => w.code === 'ielts_part_prior_mismatch')
-      .map((w) => ({ code: `import-evidence:${w.code}`, severity: 'suggestion', message: `Import evidence: ${w.message}`, ...(w.partNumber ? { partNumber: w.partNumber } : {}) }));
+      .map((w) => ({
+        code: 'import-evidence' as const,
+        detailCode: w.code,
+        severity: 'suggestion' as const,
+        message: `Import evidence: ${w.message}`,
+        ...(w.partNumber ? { partNumber: w.partNumber } : {}),
+      }));
     setApplying(true);
     try {
       if (!(await onCommitImport(compiled.document, compiled.summary, [...compiled.sessionReportIssues, ...evidenceIssues]))) return;

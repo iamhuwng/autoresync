@@ -14,6 +14,7 @@ import {
   parseOptions,
   parseWordLimit,
 } from './listeningV2ImportParserHelpers';
+import { normalizeStudentTemplateMarkup } from './listeningV2ImportTextHygiene';
 
 interface GroupParseCtx {
   readonly raw: Record<string, unknown>;
@@ -38,12 +39,26 @@ function reqBool(ctx: GroupParseCtx, field: string): boolean {
   return ctx.raw[field] as boolean;
 }
 
-function claimTemplate(ctx: GroupParseCtx, tmpl: unknown, p: string): string {
+function readVisibleTemplateQuestions(template: string, path: string, errors: ListeningV2ImportIssue[]): number[] {
+  const visible = extractTemplateQuestions(normalizeStudentTemplateMarkup(template), path, errors);
+  const hidden = extractTemplateQuestions(template, path, []).filter((number) => !visible.includes(number));
+  if (hidden.length > 0) {
+    addImportError(errors, path, 'hidden_template_blank', 'Put each scored {{N}} blank in visible template text.');
+  }
+  return visible;
+}
+
+function claimTemplate(ctx: GroupParseCtx, tmpl: unknown, p: string, allowBlanks = true): string {
   if (typeof tmpl !== 'string') {
     addImportError(ctx.errors, p, 'invalid_template', 'Template must be a string.');
     return '';
   }
-  for (const q of extractTemplateQuestions(tmpl, p, ctx.errors)) {
+  const questions = readVisibleTemplateQuestions(tmpl, p, ctx.errors);
+  if (!allowBlanks && questions.length > 0) {
+    addImportError(ctx.errors, p, 'note_heading_has_blank', 'Use a bullet block for note lines with scored blanks.');
+    return tmpl;
+  }
+  for (const q of questions) {
     claimQuestionNumber(q, p, ctx.owners, ctx.partQuestions, ctx.errors);
   }
   return tmpl;
@@ -72,7 +87,8 @@ function parseFormNoteTableGroup(ctx: GroupParseCtx, taskType: string): Listenin
               addImportError(errors, `${path}.rows[${i}]`, 'invalid_form_row', 'Form row requires string label and template.');
               return { label: '', template: '' };
             }
-            return { label: r.label, template: claimTemplate(ctx, r.template, `${path}.rows[${i}].template`) };
+            const label = claimTemplate(ctx, r.label, `${path}.rows[${i}].label`);
+            return { label, template: claimTemplate(ctx, r.template, `${path}.rows[${i}].template`) };
           })
         : (addImportError(errors, `${path}.rows`, 'empty_rows', 'Form completion requires at least one row.'), []);
       return { taskType, instructions, formTitle, rows, ...(wordLimitRule ? { wordLimitRule } : {}), ...(exampleRow ? { exampleRow } : {}) };
@@ -94,7 +110,7 @@ function parseFormNoteTableGroup(ctx: GroupParseCtx, taskType: string): Listenin
             return {
               kind: b.kind as 'heading' | 'subheading' | 'bullet',
               indent: b.indent as 0 | 1 | 2,
-              template: claimTemplate(ctx, b.template, `${bp}.template`),
+              template: claimTemplate(ctx, b.template, `${bp}.template`, b.kind === 'bullet'),
             };
           })
         : (addImportError(errors, `${path}.blocks`, 'empty_blocks', 'Note completion requires at least one block.'), []);
@@ -142,7 +158,7 @@ function parseSentenceSummaryFlowchartGroup(ctx: GroupParseCtx, taskType: string
               addImportError(errors, ip, 'invalid_sentence_item', 'Sentence item requires positive integer questionNumber and template.');
               return { questionNumber: 0, template: '' };
             }
-            const tokens = extractTemplateQuestions(it.template, `${ip}.template`, errors);
+            const tokens = readVisibleTemplateQuestions(it.template, `${ip}.template`, errors);
             if (tokens.length !== 1 || tokens[0] !== it.questionNumber) {
               addImportError(errors, `${ip}.template`, 'sentence_token_mismatch', `Sentence template must contain exactly {{${it.questionNumber}}}.`);
             } else {
@@ -175,7 +191,7 @@ function parseSentenceSummaryFlowchartGroup(ctx: GroupParseCtx, taskType: string
               addImportError(errors, sp, 'invalid_flowchart_step', 'Flowchart step requires explicit boolean isContextOnly and string template.');
               return { isContextOnly: true, template: '' };
             }
-            const qs = extractTemplateQuestions(s.template, `${sp}.template`, errors);
+            const qs = readVisibleTemplateQuestions(s.template, `${sp}.template`, errors);
             if (s.isContextOnly && qs.length > 0) {
               addImportError(errors, `${sp}.template`, 'context_step_has_blank', 'Context-only flowchart step cannot contain {{Q}} tokens.');
             } else {

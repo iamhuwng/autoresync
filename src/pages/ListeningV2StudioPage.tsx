@@ -8,7 +8,9 @@ import { DraftAudioChooser } from '../components/external-audio/DraftAudioChoose
 import {
   ListeningV2StudioShell,
   createBlankListeningV2Document,
+  type ListeningV2ExternalResyncPayload,
 } from '../components/listening-v2/studio';
+import { isListeningV2DraftDirtySincePublish } from '../components/listening-v2/studio/listeningV2DocumentCompare';
 import { RevisionConflictModal } from '../components/listening-v2/studio/ListeningV2StudioModals';
 import { ListeningV2UpdateReferencesModal } from '../components/listening-v2/studio/ListeningV2UpdateReferencesModal';
 import {
@@ -87,6 +89,9 @@ export default function ListeningV2StudioPage() {
   const [materialKind, setMaterialKind] = useState<ListeningV2MaterialKind | undefined>(undefined);
   const [partRefs, setPartRefs] = useState<readonly ListeningV2PartRef[] | undefined>(undefined);
   const [visibility, setVisibility] = useState<ListeningV2Visibility>('private');
+  const [initialDirtySincePublish, setInitialDirtySincePublish] = useState<boolean>(false);
+  const [externalResync, setExternalResync] = useState<ListeningV2ExternalResyncPayload | null>(null);
+  const resyncTokenRef = useRef<number>(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [divergedConflict, setDivergedConflict] = useState<{
     expectedRevision: number;
@@ -96,6 +101,7 @@ export default function ListeningV2StudioPage() {
   } | null>(null);
   const [resyncBusy, setResyncBusy] = useState(false);
   const [refUpdateDiscovery, setRefUpdateDiscovery] = useState<ListeningPartReferenceDiscoveryResult | null>(null);
+  const pendingLobbyReturnAfterRefUpdateRef = useRef<boolean>(false);
   const creationRequestRef = useRef<{
     key: string;
     promise: Promise<ListeningV2DraftRecord>;
@@ -136,8 +142,17 @@ export default function ListeningV2StudioPage() {
               ownerId: ownerId!,
             });
             if (cancelled) return;
+            const partPublishedId = partMeta.latestVersionId ?? partDraft.publishedVersionId;
+            const partPublished = partPublishedId
+              ? await getListeningV2PublishedVersion(partPublishedId).catch(() => null)
+              : null;
+            if (cancelled) return;
             setDraft(partDraft);
             setMaterialKind('listening-v2-part');
+            setInitialDirtySincePublish(
+              isListeningV2DraftDirtySincePublish(partDraft.document, partPublished?.document),
+            );
+            setExternalResync(null);
             setDivergedConflict(divergedLatestDraft ? {
               expectedRevision: partDraft.revision,
               actualRevision: divergedLatestDraft.revision,
@@ -168,6 +183,13 @@ export default function ListeningV2StudioPage() {
             meta?.materialKind
               ?? (existing.publishedVersionId ? 'listening-v2-full-test' : 'listening-v2-draft'),
           );
+          setInitialDirtySincePublish(
+            isListeningV2DraftDirtySincePublish(existing.document, published?.document, {
+              masterTestId: existing.testId,
+              publishedPartRefs: published?.partRefs,
+            }),
+          );
+          setExternalResync(null);
           setPartRefs(published?.partRefs);
           setVisibility(meta?.visibility === 'public' ? 'public' : 'private');
           if (
@@ -253,6 +275,8 @@ export default function ListeningV2StudioPage() {
         draftTestIdRef.current = created.testId;
         setDraft(created);
         setMaterialKind('listening-v2-draft');
+        setInitialDirtySincePublish(false);
+        setExternalResync(null);
         setStatus('ready');
         navigateTo(
           'TEACHER_LISTENING_V2_DRAFT',
@@ -310,6 +334,8 @@ export default function ListeningV2StudioPage() {
       });
       draftTestIdRef.current = copied.testId;
       setDraft(copied);
+      setInitialDirtySincePublish(false);
+      setExternalResync(null);
       navigateTo(
         'TEACHER_LISTENING_V2_DRAFT',
         { testId: copied.testId },
@@ -329,6 +355,7 @@ export default function ListeningV2StudioPage() {
       if (!draft || !user?.uid) {
         throw new Error('Cannot publish without an active teacher session.');
       }
+      pendingLobbyReturnAfterRefUpdateRef.current = false;
       const result = await publishListeningV2Draft({
         testId: draft.testId,
         ownerId: user.uid,
@@ -347,7 +374,7 @@ export default function ListeningV2StudioPage() {
         prev
           ? {
               ...prev,
-              document: result.version.document,
+              document: result.materialKind === 'listening-v2-part' ? result.version.document : prev.document,
               revision: expectedRevision + 1,
               publishedVersionId: result.version.versionId,
               publishedVersionNumber: result.version.versionNumber,
@@ -356,22 +383,33 @@ export default function ListeningV2StudioPage() {
           : prev,
       );
       if (result.materialKind === 'listening-v2-part' && result.version.versionNumber >= 2) {
-        void discoverOutdatedListeningPartReferences({
-          ownerId: user.uid,
-          partMaterialId: draft.testId,
-          newVersionId: result.version.versionId,
-          newVersionNumber: result.version.versionNumber,
-          newTitle: result.version.document.title,
-        }).then((found) => {
+        try {
+          const found = await discoverOutdatedListeningPartReferences({
+            ownerId: user.uid,
+            partMaterialId: draft.testId,
+            newVersionId: result.version.versionId,
+            newVersionNumber: result.version.versionNumber,
+            newTitle: result.version.document.title,
+          });
           if (found.targets.length > 0) {
+            pendingLobbyReturnAfterRefUpdateRef.current = true;
             setRefUpdateDiscovery(found);
           }
-        }).catch(() => undefined);
+        } catch {
+          // Reference discovery errors should never block closing Studio after publish.
+        }
       }
       return result;
     },
     [draft, user?.uid],
   );
+
+  const handlePublishSuccess = useCallback(() => {
+    if (pendingLobbyReturnAfterRefUpdateRef.current) {
+      return;
+    }
+    navigateTo('LOBBY', {}, { replace: true, reason: 'listening_v2_studio_publish_success' });
+  }, [navigateTo]);
 
   const handleListVersions = useCallback(async () => {
     if (!draft) return [];
@@ -425,19 +463,22 @@ export default function ListeningV2StudioPage() {
   return (
     <>
       <ListeningV2StudioShell
-        key={`${draft.testId}:${materialKind ?? 'draft'}:${draft.publishedVersionId ?? 'draft'}`}
+        key={draft.testId}
         testId={draft.testId}
         ownerId={user?.uid}
         scopeMode={scopeMode}
         materialKind={materialKind}
         initialPartRefs={partRefs}
         initialDraft={draft}
+        initialDirtySincePublish={initialDirtySincePublish}
+        externalResync={externalResync}
         initialVisibility={visibility}
         initialOpenImport={initialOpenImport}
         onBackToMaterials={handleBackToMaterials}
         onSaveDraft={handleSaveDraft}
         onDuplicateAsCopy={handleDuplicateAsCopy}
         onPublishDraft={handlePublishDraft}
+        onPublishSuccess={handlePublishSuccess}
         onListVersions={handleListVersions}
         onTrackAction={trackAction}
         onBuildFullTestFromPart={
@@ -448,7 +489,6 @@ export default function ListeningV2StudioPage() {
                   ownerId: user.uid,
                   partMaterialId: draft.testId,
                   versionId: draft.publishedVersionId!,
-                  ieltsPartType: draft.document.ieltsPartType,
                 });
                 trackAction('listening_v2_build_full_test_from_part', {
                   partMaterialId: draft.testId,
@@ -462,12 +502,14 @@ export default function ListeningV2StudioPage() {
             }
             : undefined
         }
-        renderExternalAudioChooser={({ partId, value, onChange }) => (
+        renderExternalAudioChooser={({ partId, value, openTriggerToken, onChange }) => (
           <DraftAudioChooser
             testType="ielts-listening"
             draftId={draft.testId}
             sectionId={partId}
             value={value?.externalAudio}
+            hideInlinePlayer
+            openTriggerToken={openTriggerToken}
             onChange={(externalAudio) => {
               if (externalAudio) {
                 const { streamUrl: _oldStream, ...playbackSettings } = value ?? {};
@@ -521,6 +563,12 @@ export default function ListeningV2StudioPage() {
               });
           void op.then((synced) => {
             setDraft(synced);
+            resyncTokenRef.current += 1;
+            setExternalResync({
+              token: resyncTokenRef.current,
+              draft: synced,
+              dirtySincePublish: false,
+            });
             setDivergedConflict(null);
             toast.info('Reloaded latest published version.');
           }).catch((err) => {
@@ -556,6 +604,15 @@ export default function ListeningV2StudioPage() {
                   nextDraft: { ...divergedConflict.remoteDraft, document: mergedDoc },
                 }).then((synced) => {
                   setDraft(synced);
+                  resyncTokenRef.current += 1;
+                  setExternalResync({
+                    token: resyncTokenRef.current,
+                    draft: synced,
+                    dirtySincePublish: isListeningV2DraftDirtySincePublish(
+                      synced.document,
+                      divergedConflict.remoteDraft.document,
+                    ),
+                  });
                   setDivergedConflict(null);
                   toast.success('Applied upgraded Part slot(s) while preserving your other edits.');
                 }).catch((err) => {
@@ -569,7 +626,13 @@ export default function ListeningV2StudioPage() {
       <ListeningV2UpdateReferencesModal
         open={Boolean(refUpdateDiscovery)}
         discovery={refUpdateDiscovery}
-        onClose={() => setRefUpdateDiscovery(null)}
+        onClose={() => {
+          setRefUpdateDiscovery(null);
+          if (pendingLobbyReturnAfterRefUpdateRef.current) {
+            pendingLobbyReturnAfterRefUpdateRef.current = false;
+            navigateTo('LOBBY', {}, { replace: true, reason: 'listening_v2_studio_publish_success' });
+          }
+        }}
         onTrackAction={trackAction}
       />
     </>

@@ -355,8 +355,9 @@ export function createListeningV2UpgradePartRefWorkerHandler(deps?: {
   commit?: (updates: Data, claim: Omit<ListeningV2TeacherClaim, 'until'>) => Promise<void>;
   fetchImpl?: typeof fetch;
 }) {
-  return async ({ request, env, uid, now }: { request: Request; env: Env; uid: string; now: number }) => {
+  return async ({ request, env, uid, now }: { request: Request; env: Env; uid: string; now?: number | (() => number) }) => {
     try {
+      const timestamp = typeof now === 'function' ? now() : (typeof now === 'number' ? now : Date.now());
       if (!safeKey(uid)) throw new UpgradeRefError(403, 'teacher_required', 'Invalid user.');
       const req = parseRequest(record(await readJson(request, 2048, 'invalid_request')));
       const fetchImpl = deps?.fetchImpl ?? fetch;
@@ -365,8 +366,8 @@ export function createListeningV2UpgradePartRefWorkerHandler(deps?: {
       await verifyTeacherAndRestore(read, uid);
 
       const ctx = await loadAndValidateUpgradeContext(read, uid, req);
-      const r2 = new ListeningAuthoringAssets({ rtdb, bucket: env.LISTENING_AUDIO_BUCKET, now: () => now });
-      const { updates, claim, result } = await buildUpgradeMasterUpdates({ req, ctx, uid, now, read, r2 });
+      const r2 = new ListeningAuthoringAssets({ rtdb, bucket: env.LISTENING_AUDIO_BUCKET, now: () => timestamp });
+      const { updates, claim, result } = await buildUpgradeMasterUpdates({ req, ctx, uid, now: timestamp, read, r2 });
 
       if (deps?.commit) {
         await deps.commit(updates, claim);

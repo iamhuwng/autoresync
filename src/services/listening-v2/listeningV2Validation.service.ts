@@ -17,25 +17,24 @@ import {
   extractTemplateInteractionIds,
   satisfiesListeningWordLimit,
 } from './listeningV2TextNormalization';
+import { validateListeningV2GroupAdvisories } from './listeningV2AdvisoryValidation';
+import { findOptionReuseConflicts } from './listeningV2OptionReuse';
+import { validateListeningV2TableGeometry } from './listeningV2TableValidation';
+import type {
+  ListeningV2IssueCode,
+  ListeningV2IssueSeverity,
+  ListeningV2ReviewIssue,
+  ListeningV2ValidationReport,
+  ValidateListeningV2Options,
+} from './listeningV2Validation.types';
 
-export type ListeningV2IssueSeverity = 'publish-blocker' | 'suggestion';
-
-export interface ListeningV2ReviewIssue {
-  readonly code: string;
-  readonly severity: ListeningV2IssueSeverity;
-  readonly message: string;
-  readonly partNumber?: ListeningV2PartNumber;
-  readonly taskGroupId?: string;
-  readonly interactionId?: string;
-  readonly optionSetId?: string;
-}
-
-export interface ListeningV2ValidationReport {
-  readonly canPublish: boolean;
-  readonly blockers: readonly ListeningV2ReviewIssue[];
-  readonly suggestions: readonly ListeningV2ReviewIssue[];
-  readonly issues: readonly ListeningV2ReviewIssue[];
-}
+export type {
+  ListeningV2IssueCode,
+  ListeningV2IssueSeverity,
+  ListeningV2ReviewIssue,
+  ListeningV2ValidationReport,
+  ValidateListeningV2Options,
+};
 
 const RADIO_MATRIX_MAX_RECOMMENDED_LABEL_LENGTH = 40;
 
@@ -51,7 +50,7 @@ function hasPartAudio(audio: ListeningV2PartAudio | undefined): boolean {
 function collectGroupTemplates(group: ListeningV2TaskGroup): string[] {
   switch (group.taskType) {
     case 'form-completion':
-      return group.rows.map((row) => row.template);
+      return group.rows.flatMap((row) => [row.label, row.template]);
     case 'note-completion':
       return group.blocks.map((block) => block.template);
     case 'table-completion':
@@ -185,10 +184,6 @@ function checkCanonicalAnswerWordLimit(
   }
 }
 
-export interface ValidateListeningV2Options {
-  readonly isStandalonePart?: boolean;
-}
-
 function hasOutOfRangeQuestionMention(instructions: string, totalQuestions: number): boolean {
   const matches = instructions.matchAll(/\bquestions?\s+(\d{1,2})(?:\s*(?:-|–|—|to)\s*(\d{1,2}))?/giu);
   for (const match of matches) {
@@ -305,6 +300,15 @@ export function validateListeningV2Document(
         });
       }
 
+      if (group.interactionIds.length === 0) {
+        issues.push({
+          code: 'empty-task-group',
+          severity: 'publish-blocker',
+          message: `Question group in Part ${part.partNumber} has no questions or blanks yet.`,
+          ...groupContext,
+        });
+      }
+
       // Suggest adding a wordLimitRule on text-entry groups that omit it
       const isTextEntry = isTextEntryTaskGroup(group);
       if (isTextEntry && !group.wordLimitRule) {
@@ -316,20 +320,26 @@ export function validateListeningV2Document(
         });
       }
 
-      // Table cell rowSpan / colSpan integrity
+      // Table cell rowSpan / colSpan & grid geometry integrity
       if (group.taskType === 'table-completion') {
-        for (const row of group.rows) {
-          for (const cell of row) {
-            const validRowSpan = Number.isInteger(cell.rowSpan) && cell.rowSpan >= 1;
-            const validColSpan = Number.isInteger(cell.colSpan) && cell.colSpan >= 1;
-            if (!validRowSpan || !validColSpan) {
-              issues.push({
-                code: 'invalid-table-span',
-                severity: 'publish-blocker',
-                message: `Table cell "${cell.cellId}" must have integer rowSpan >= 1 and colSpan >= 1.`,
-                ...groupContext,
-              });
-            }
+        issues.push(...validateListeningV2TableGeometry(group, groupContext));
+      }
+
+      // Sentence-completion: every item template must contain its own {{item.interactionId}} exactly once
+      const sentenceMismatchIds = new Set<string>();
+      if (group.taskType === 'sentence-completion') {
+        for (const item of group.items) {
+          const itemTokens = extractTemplateInteractionIds(item.template);
+          const isExactSelfToken = itemTokens.length === 1 && itemTokens[0] === item.interactionId;
+          if (!isExactSelfToken) {
+            sentenceMismatchIds.add(item.interactionId);
+            issues.push({
+              code: 'sentence-item-token-mismatch',
+              severity: 'publish-blocker',
+              message: `Sentence item "${item.interactionId}" must contain its own placeholder "{{${item.interactionId}}}" exactly once.`,
+              ...groupContext,
+              interactionId: item.interactionId,
+            });
           }
         }
       }
@@ -385,7 +395,7 @@ export function validateListeningV2Document(
           }
         }
         for (const interactionId of declaredSet) {
-          if (!tokenCounts.has(interactionId)) {
+          if (!tokenCounts.has(interactionId) && !sentenceMismatchIds.has(interactionId)) {
             issues.push({
               code: 'orphan-group-interaction',
               severity: 'publish-blocker',
@@ -477,6 +487,50 @@ export function validateListeningV2Document(
                 interactionId: item.interactionId,
               });
             }
+          }
+        }
+      }
+
+      // Group-level non-gating advisory suggestions
+      issues.push(...validateListeningV2GroupAdvisories(group, doc, groupContext));
+
+      // Group-level option-reuse conflict check (when allowReuse is not true; matches runtime defaults)
+      const isOptionReuseRestricted =
+        (group.taskType === 'matching' && group.allowReuse !== true)
+        || (group.taskType === 'summary-completion-list' && group.allowReuse !== true)
+        || (group.taskType === 'flowchart-completion-list' && group.allowReuse !== true)
+        || (
+          group.taskType === 'visual-labelling'
+          && group.presentation !== 'text-entry'
+          && group.allowReuse !== true
+        );
+      if (isOptionReuseRestricted) {
+        const reuseEntries = group.interactionIds
+          .map((interactionId) => {
+            const interaction = doc.interactions[interactionId];
+            if (!interaction) return null;
+            return {
+              id: interactionId,
+              acceptedLabels: interaction.scoringRule.acceptedAnswers,
+            };
+          })
+          .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+        const reuseConflict = findOptionReuseConflicts(reuseEntries);
+        if (reuseConflict.hasConflict) {
+          const groupOptionSetId = 'optionSetId' in group ? group.optionSetId : undefined;
+          for (const comp of reuseConflict.components) {
+            const qRefs = comp.ids.map((id) => {
+              const range = numbering.byInteractionId[id];
+              return range ? `Q${range.start}` : id;
+            });
+            issues.push({
+              code: 'duplicate-option-when-reuse-off',
+              severity: 'publish-blocker',
+              message: `Option reuse is off, but ${qRefs.join(', ')} (${comp.ids.join(', ')}) cannot be assigned distinct answers from [${comp.labels.join(', ')}]. Re-key a question or enable Allow reuse.`,
+              ...groupContext,
+              interactionId: comp.ids[0],
+              ...(groupOptionSetId ? { optionSetId: groupOptionSetId } : {}),
+            });
           }
         }
       }

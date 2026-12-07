@@ -66,7 +66,9 @@ export function buildListeningV2FixPrompt(input: {
     'REQUIREMENTS:',
     '- Return ONLY valid JSON (no prose, no commentary).',
     '- Preserve every printed question number exactly once in contiguous order.',
-    '- Use {{N}} blank tokens (never underscores), plain text only (no Markdown), and omit answers that are not in the source answer key.',
+    '- Use {{N}} blanks (never underscores), in visible template text only. In note completion, use a bullet block for every line that contains a scored blank. Headings and subheadings are unscored.',
+    '- Preserve formatting only where the provided source contains visual or style cues. Keep plain extracted text neutral. Use canonical tags (<strong>, <em>, <u>, <s>, <span data-fs="sm|lg|xl">, <p data-align="center|right|justify">) only in completion titles and templates.',
+    '- Omit answers absent from the source answer key.',
   );
   return lines.join('\n');
 }

@@ -128,7 +128,9 @@
   gap: 0.75rem;
   padding: 0.625rem 1.25rem;
   background: var(--lisv2-surface);
-  border-bottom: 1px solid var(--lisv2-border);
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--lisv2-border);
 }
 
 .lisv2-header-left,
@@ -168,7 +170,9 @@
 
 .lisv2-btn {
   appearance: none;
-  border: 1px solid var(--lisv2-border);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border);
   background: var(--lisv2-surface);
   color: var(--lisv2-fg);
   border-radius: 0.375rem;
@@ -241,7 +245,9 @@
 .lisv2-review-banner {
   background: var(--lisv2-review-bg);
   color: var(--lisv2-review-fg);
-  border-bottom: 1px solid var(--lisv2-review-border);
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--lisv2-review-border);
   padding: 0.5rem 1.25rem;
   text-align: center;
   font-weight: 700;
@@ -251,7 +257,9 @@
 .lisv2-replacement-notice {
   background: var(--lisv2-notice-bg);
   color: var(--lisv2-notice-fg);
-  border-bottom: 1px solid var(--lisv2-notice-border);
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--lisv2-notice-border);
   padding: 0.375rem 1.25rem;
   font-size: 0.8125rem;
   text-align: center;
@@ -262,7 +270,9 @@
   border-radius: 0.375rem;
   background: var(--lisv2-review-bg);
   color: var(--lisv2-review-fg);
-  border: 1px solid var(--lisv2-review-border);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-review-border);
   font-size: 0.875rem;
   font-weight: 600;
 }
@@ -282,7 +292,9 @@
 /* Part Banner */
 .lisv2-part-banner {
   background: var(--lisv2-surface-alt);
-  border-bottom: 1px solid var(--lisv2-border);
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--lisv2-border);
   padding: 0.875rem 1.5rem;
 }
 
@@ -318,7 +330,9 @@
 
 /* Task Group Card */
 .lisv2-task-group {
-  border: 1px solid var(--lisv2-border);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border);
   border-radius: 0.5rem;
   padding: 1.25rem;
   background: var(--lisv2-surface);
@@ -328,7 +342,9 @@
 }
 
 .lisv2-group-header {
-  border-bottom: 1px solid var(--lisv2-border);
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--lisv2-border);
   padding-bottom: 0.75rem;
 }
 
@@ -366,7 +382,9 @@
   max-width: 34rem;
   background: var(--lisv2-surface);
   color: var(--lisv2-fg);
-  border: 1px solid var(--lisv2-border-strong);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border-strong);
   border-radius: 0.625rem;
   padding: 1.5rem;
 }
@@ -378,7 +396,9 @@
   max-width: 15rem;
   padding: 0.25rem 0.5rem;
   margin: 0 0.25rem;
-  border: 1px solid var(--lisv2-border-strong);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border-strong);
   border-radius: 0.25rem;
   background: var(--lisv2-bg);
   color: var(--lisv2-fg);
@@ -439,7 +459,9 @@
 
 .lisv2-slot-clear {
   appearance: none;
-  border: 1px solid var(--lisv2-border-strong);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border-strong);
   background: var(--lisv2-surface);
   color: var(--lisv2-fg);
   border-radius: 999px;
@@ -453,9 +475,144 @@
   justify-content: center;
 }
 
-/* Form, Note, Table, Flowchart */
+/* Form, Note, Table, Flowchart, Summary & Rich Text Typography */
+.lisv2-completion-title {
+  margin: 0 0 0.875rem;
+  font-size: 1em;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--lisv2-fg);
+}
+
+.lisv2-note-sheet {
+  display: flex;
+  flex-direction: column;
+}
+
+.lisv2-note-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.lisv2-note-heading {
+  margin: 0.75rem 0 0.125rem;
+  font-size: 1em;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--lisv2-fg);
+}
+
+.lisv2-note-blocks > .lisv2-note-heading:first-child,
+.lisv2-note-blocks > .lisv2-note-subheading:first-child {
+  margin-top: 0;
+}
+
+.lisv2-note-subheading {
+  margin: 0.5rem 0 0.1rem;
+  font-size: 1em;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--lisv2-fg);
+}
+
+.lisv2-note-bullet {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  line-height: 1.65;
+}
+
+.lisv2-note-bullet-marker {
+  flex: 0 0 auto;
+  font-weight: 700;
+  line-height: 1.65;
+}
+
+.lisv2-note-bullet-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lisv2-summary-paragraph {
+  margin: 0 0 0.75rem;
+  line-height: 1.7;
+}
+
+.lisv2-summary-paragraph:last-child {
+  margin-bottom: 0;
+}
+
+/* Author Rich Text Marks & Alignment (scales cleanly with Inspera student text-size & contrast themes) */
+.lisv2-runtime strong,
+.lisv2-runtime b {
+  font-weight: 700;
+}
+
+.lisv2-runtime [data-highlight-node-id] strong {
+  font-weight: bolder;
+}
+
+.lisv2-runtime em,
+.lisv2-runtime i {
+  font-style: italic;
+}
+
+.lisv2-runtime u {
+  text-decoration: underline;
+  text-underline-offset: 0.14em;
+}
+
+.lisv2-runtime s,
+.lisv2-runtime del {
+  text-decoration: line-through;
+}
+
+.lisv2-runtime .lisv2-rt-fs-sm {
+  font-size: 0.85em;
+}
+
+.lisv2-runtime .lisv2-rt-fs-lg {
+  font-size: 1.18em;
+}
+
+.lisv2-runtime .lisv2-rt-fs-xl {
+  font-size: 1.38em;
+}
+
+.lisv2-runtime .lisv2-rt-block {
+  display: block;
+}
+
+.lisv2-runtime .lisv2-rt-para {
+  margin: 0;
+  min-block-size: 1lh;
+}
+
+.lisv2-runtime .lisv2-rt-para + .lisv2-rt-para {
+  margin-top: 0.5rem;
+}
+
+.lisv2-runtime .lisv2-rt-align-left {
+  text-align: left;
+}
+
+.lisv2-runtime .lisv2-rt-align-center {
+  text-align: center;
+}
+
+.lisv2-runtime .lisv2-rt-align-right {
+  text-align: right;
+}
+
+.lisv2-runtime .lisv2-rt-align-justify {
+  text-align: justify;
+}
+
 .lisv2-form-card {
-  border: 1px solid var(--lisv2-border-strong);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border-strong);
   border-radius: 0.375rem;
   overflow: hidden;
 }
@@ -464,8 +621,15 @@
   margin: 0;
   padding: 0.625rem 1rem;
   background: var(--lisv2-surface-alt);
-  border-bottom: 1px solid var(--lisv2-border);
-  font-weight: 700;
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--lisv2-border);
+  font-size: 1em;
+  font-weight: 400;
+}
+
+.lisv2-form-label {
+  font-weight: 400;
 }
 
 .lisv2-form-row {
@@ -473,7 +637,9 @@
   grid-template-columns: minmax(10rem, 15rem) 1fr;
   gap: 0.75rem;
   padding: 0.625rem 1rem;
-  border-bottom: 1px solid var(--lisv2-border);
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--lisv2-border);
   align-items: center;
 }
 
@@ -494,7 +660,9 @@
 
 .lisv2-table th,
 .lisv2-table td {
-  border: 1px solid var(--lisv2-border);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border);
   padding: 0.625rem 0.75rem;
   text-align: left;
   vertical-align: middle;
@@ -503,6 +671,10 @@
 .lisv2-table th {
   background: var(--lisv2-surface-alt);
   font-weight: 700;
+}
+
+.lisv2-table:not(.lisv2-matrix-table) th {
+  font-weight: 400;
 }
 
 .lisv2-matrix-cell-label {
@@ -528,7 +700,9 @@
 }
 
 .lisv2-flow-step {
-  border: 1px solid var(--lisv2-border-strong);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border-strong);
   border-radius: 0.375rem;
   padding: 0.75rem 1rem;
   background: var(--lisv2-surface);
@@ -553,7 +727,9 @@
 }
 
 .lisv2-option-bank {
-  border: 1px solid var(--lisv2-border);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border);
   border-radius: 0.5rem;
   padding: 0.875rem;
   background: var(--lisv2-surface-alt);
@@ -577,7 +753,9 @@
   appearance: none;
   width: 100%;
   text-align: left;
-  border: 1px solid var(--lisv2-border-strong);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border-strong);
   border-radius: 0.375rem;
   padding: 0.5rem 0.625rem;
   background: var(--lisv2-surface);
@@ -611,7 +789,9 @@
   align-items: flex-start;
   gap: 0.625rem;
   padding: 0.5rem 0.75rem;
-  border: 1px solid var(--lisv2-border);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border);
   border-radius: 0.375rem;
   cursor: pointer;
   background: var(--lisv2-surface);
@@ -627,7 +807,9 @@
   position: relative;
   display: inline-block;
   width: 100%;
-  border: 1px solid var(--lisv2-border);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border);
   border-radius: 0.5rem;
   overflow: hidden;
   background: var(--lisv2-surface-alt);
@@ -645,7 +827,9 @@
   min-width: 2.75rem;
   min-height: 2.25rem;
   padding: 0.25rem 0.5rem;
-  border: 2px solid var(--lisv2-accent);
+  border-width: 2px;
+  border-style: solid;
+  border-color: var(--lisv2-accent);
   border-radius: 0.375rem;
   background: var(--lisv2-surface);
   color: var(--lisv2-fg);
@@ -675,7 +859,9 @@
   gap: 0.375rem;
   padding: 0.375rem;
   background: var(--lisv2-surface);
-  border: 1px solid var(--lisv2-border-strong);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border-strong);
   border-radius: 0.5rem;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
@@ -683,7 +869,9 @@
 /* Notes Drawer */
 .lisv2-notes-drawer {
   width: 20rem;
-  border-left: 1px solid var(--lisv2-border);
+  border-left-width: 1px;
+  border-left-style: solid;
+  border-left-color: var(--lisv2-border);
   background: var(--lisv2-surface);
   padding: 1rem;
   display: flex;
@@ -694,7 +882,9 @@
 .lisv2-note-quote {
   margin: 0 0 0.375rem;
   padding: 0.25rem 0.5rem;
-  border-left: 3px solid var(--lisv2-accent);
+  border-left-width: 3px;
+  border-left-style: solid;
+  border-left-color: var(--lisv2-accent);
   background: var(--lisv2-surface-alt);
   font-style: italic;
   font-size: 0.8125rem;
@@ -711,7 +901,9 @@
   gap: 0.75rem;
   padding: 0.5rem 1rem;
   background: var(--lisv2-surface);
-  border-top: 1px solid var(--lisv2-border);
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: var(--lisv2-border);
 }
 
 .lisv2-part-tabs {
@@ -727,7 +919,9 @@
   align-items: center;
   gap: 0.375rem;
   padding: 0.375rem 0.625rem;
-  border: 1px solid var(--lisv2-border);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border);
   border-radius: 0.375rem;
   background: var(--lisv2-surface-alt);
   color: var(--lisv2-fg);
@@ -762,7 +956,9 @@
   min-width: 1.875rem;
   height: 1.875rem;
   padding: 0 0.375rem;
-  border: 1px solid var(--lisv2-border-strong);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border-strong);
   border-radius: 0.25rem;
   background: var(--lisv2-pill-bg);
   color: var(--lisv2-pill-fg);
@@ -811,7 +1007,9 @@
   overflow-y: auto;
   background: var(--lisv2-surface);
   color: var(--lisv2-fg);
-  border: 1px solid var(--lisv2-border-strong);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border-strong);
   border-radius: 0.625rem;
   padding: 1.25rem;
   display: flex;
@@ -871,7 +1069,9 @@
   overflow-y: auto;
   z-index: 70;
   border-left: none;
-  border-top: 2px solid var(--lisv2-border-strong);
+  border-top-width: 2px;
+  border-top-style: solid;
+  border-top-color: var(--lisv2-border-strong);
   border-top-left-radius: 1rem;
   border-top-right-radius: 1rem;
 }

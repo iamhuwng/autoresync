@@ -53,6 +53,7 @@ export interface ExternalPasteSessionResult {
   readonly checkpoints: readonly ListeningV2ImportPartCheckpoint[];
   readonly warnings: readonly ListeningV2ImportIssue[];
   readonly notes: readonly string[];
+  readonly globalNotes: readonly string[];
 }
 
 const HALT_SEQUENCE_CODES = new Set<string>(['ai_quota_exhausted', 'rate_limited', 'restore_in_progress', 'teacher_required', 'aborted']);
@@ -85,9 +86,13 @@ export async function extractListeningSourceFromFile(file: File): Promise<
   | { readonly ok: true; readonly text: string; readonly channel: ListeningV2SourceChannel }
   | { readonly ok: false; readonly error: string }
 > {
-  const result = await extractTextFromFile(file, { preserveTables: true });
+  const channel = detectSourceChannel(file.name);
+  const result = await extractTextFromFile(file, {
+    preserveTables: true,
+    ...(channel === 'docx' ? { preserveInlineFormatting: true } : {}),
+  });
   return result.success
-    ? { ok: true, text: result.data, channel: detectSourceChannel(file.name) }
+    ? { ok: true, text: result.data, channel }
     : { ok: false, error: result.error };
 }
 
@@ -153,12 +158,16 @@ export function buildCheckpointsFromExternalPaste(rawJson: string): ExternalPast
   const rootErrors = parsed.ok ? [] : (parsed.rootErrors ?? parsed.errors);
   const partResults = parsed.partResults ?? [];
   if (rootErrors.length > 0 && partResults.length === 0) {
-    return { rootErrors, checkpoints: [], warnings: parsed.warnings, notes: [] };
+    return { rootErrors, checkpoints: [], warnings: parsed.warnings, notes: [], globalNotes: [] };
   }
 
   const baseIr = parsed.ok ? parsed.data : parsed.partialData;
   const fullAnswerKey = baseIr?.answerKey ?? {};
   const allNotes = baseIr?.notes ?? [];
+  const globalNotes = allNotes.filter((n) => {
+    const trimmed = n.trim();
+    return !/^Q\s*\d{1,2}\b/i.test(trimmed) && !/^Part\s*[1-4]\b/i.test(trimmed);
+  });
   const checkpoints: ListeningV2ImportPartCheckpoint[] = partResults.map((pr, cardIdx) => {
     const partNumber = pr.partNumber ?? 1;
     const cardId = `ext-${cardIdx}-p${partNumber}`;
@@ -172,21 +181,22 @@ export function buildCheckpointsFromExternalPaste(rawJson: string): ExternalPast
     }
 
     const { scoped, warnings: scopeWarnings } = scopeAnswerKeyToPart(fullAnswerKey, pr.questionNumbers, pr.part.partNumber);
+    const partNotes = allNotes.filter((n) => {
+      const qm = /^Q\s*(\d{1,2})\b/i.exec(n.trim());
+      if (qm) return pr.questionNumbers.includes(Number(qm[1]));
+      const pm = /^Part\s*([1-4])\b/i.exec(n.trim());
+      if (pm) return Number(pm[1]) === pr.part!.partNumber;
+      return false;
+    });
     const singlePartIr: ListeningV2ImportIRv1 = {
       schema: LISTENING_V2_IMPORT_SCHEMA,
       ...(baseIr?.title ? { title: baseIr.title } : {}),
       ...(baseIr?.difficulty ? { difficulty: baseIr.difficulty } : {}),
       ...(baseIr?.durationMinutes ? { durationMinutes: baseIr.durationMinutes } : {}),
-      parts: [pr.part], answerKey: scoped, ...(allNotes.length > 0 ? { notes: allNotes } : {}),
+      parts: [pr.part], answerKey: scoped, ...(partNotes.length > 0 ? { notes: partNotes } : {}),
     };
     const evidence = checkListeningV2PartEvidence({ partNumber: pr.part.partNumber, compiledPartIr: singlePartIr, strictSinglePartKeys: false });
     const preview = previewPartAnswersAndHygiene(singlePartIr);
-    const partNotes = allNotes.filter((n) => {
-      const qm = /^Q\s*(\d{1,2})\b/i.exec(n.trim());
-      if (qm) return pr.questionNumbers.includes(Number(qm[1]));
-      const pm = /^Part\s*([1-4])\b/i.exec(n.trim());
-      return pm ? Number(pm[1]) === pr.part!.partNumber : partResults.length === 1;
-    });
 
     return {
       cardId, partNumber: pr.part.partNumber, sourceText: '', status: evidence.ok ? 'ready' : 'failed', attempts: 1,
@@ -203,7 +213,7 @@ export function buildCheckpointsFromExternalPaste(rawJson: string): ExternalPast
     };
   });
 
-  return { rootErrors, checkpoints, warnings: parsed.warnings, notes: allNotes };
+  return { rootErrors, checkpoints, warnings: parsed.warnings, notes: allNotes, globalNotes };
 }
 
 export async function extractSingleListeningV2Part(input: {
@@ -341,7 +351,10 @@ export function applyExternalJsonToPartCheckpoint(
   };
 }
 
-export function mergeListeningV2CheckpointsToIR(checkpoints: readonly ListeningV2ImportPartCheckpoint[]): ListeningV2ImportIRv1 | null {
+export function mergeListeningV2CheckpointsToIR(
+  checkpoints: readonly ListeningV2ImportPartCheckpoint[],
+  extraGlobalNotes?: readonly string[],
+): ListeningV2ImportIRv1 | null {
   const ready = checkpoints
     .filter((c): c is ListeningV2ImportPartCheckpoint & { readonly ir: ListeningV2ImportIRv1 } => c.status === 'ready' && Boolean(c.ir && c.ir.parts.length === 1))
     .sort((a, b) => a.partNumber - b.partNumber);
@@ -352,6 +365,16 @@ export function mergeListeningV2CheckpointsToIR(checkpoints: readonly ListeningV
   const answerKey: Record<string, ListeningV2ImportAnswerEntry> = {};
   const collidingKeys = new Set<string>();
   const notes: string[] = [];
+  const seenNotes = new Set<string>();
+  const appendUniqueNote = (note: string) => {
+    if (!seenNotes.has(note)) {
+      seenNotes.add(note);
+      notes.push(note);
+    }
+  };
+  if (extraGlobalNotes) {
+    for (const note of extraGlobalNotes) appendUniqueNote(note);
+  }
   let title: string | undefined;
   let difficulty: ListeningV2ImportIRv1['difficulty'];
   let durationMinutes: number | undefined;
@@ -376,7 +399,9 @@ export function mergeListeningV2CheckpointsToIR(checkpoints: readonly ListeningV
         answerKey[key] = entry;
       }
     }
-    if (item.ir.notes) notes.push(...item.ir.notes);
+    if (item.ir.notes) {
+      for (const note of item.ir.notes) appendUniqueNote(note);
+    }
   }
 
   return {

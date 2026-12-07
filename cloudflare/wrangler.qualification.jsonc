@@ -33,7 +33,7 @@
   "vars": {
     "FIREBASE_PROJECT_ID": "luyentap-pdf-qa-20261021",
     "FIREBASE_DB_URL": "https://luyentap-pdf-qa-20261021-default-rtdb.asia-southeast1.firebasedatabase.app",
-    "PUBLIC_URL": "https://luyentap-qualification-media.r2.dev",
+    "PUBLIC_URL": "https://pub-5cdccfd403e74446a08888b417cac680.r2.dev",
     "EXTERNAL_AUDIO_ROUTES_ENABLED": "enabled",
     "EXTERNAL_AUDIO_ENVIRONMENT": "qualification",
     "EXTERNAL_AUDIO_DRAFTS_ENABLED": "enabled",

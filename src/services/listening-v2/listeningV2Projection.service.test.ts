@@ -4,6 +4,7 @@ import { createCanonical40QuestionListeningV2Document } from './fixtures/listeni
 import {
   buildListeningV2PreviewProjection,
   buildListeningV2StudentProjection,
+  sliceProjectionToPart,
 } from './listeningV2Projection.service';
 
 describe('listeningV2Projection.service', () => {
@@ -119,5 +120,27 @@ describe('listeningV2Projection.service', () => {
       assetId: 'b2-asset-uuid-1',
     });
     expect(JSON.stringify(projection)).not.toContain('private-b2.example');
+  });
+
+  it('sliceProjectionToPart filters parts and orderedInteractions while preserving Part 2-4 original Q# numbers', () => {
+    const doc = createCanonical40QuestionListeningV2Document();
+    const fullProjection = buildListeningV2StudentProjection(doc);
+
+    const part2 = sliceProjectionToPart(fullProjection, 2);
+    expect(part2.parts).toHaveLength(1);
+    expect(part2.parts[0]?.partNumber).toBe(2);
+    expect(part2.totalQuestions).toBe(10);
+    expect(part2.numbering.totalQuestions).toBe(10);
+    expect(part2.numbering.orderedInteractions.every((item) => item.partNumber === 2)).toBe(true);
+    // Original Q# numbers (11..20) are preserved in both orderedInteractions and byInteractionId
+    expect(part2.numbering.orderedInteractions[0]?.start).toBe(11);
+    expect(part2.numbering.byInteractionId['i13-14']?.displayRange).toBe('13–14');
+    expect(part2.numbering.byInteractionId['i13-14']?.numbers).toEqual([13, 14]);
+
+    const part4 = sliceProjectionToPart(fullProjection, 4);
+    expect(part4.parts).toHaveLength(1);
+    expect(part4.parts[0]?.partNumber).toBe(4);
+    expect(part4.numbering.orderedInteractions[0]?.start).toBe(31);
+    expect(part4.numbering.orderedInteractions.at(-1)?.end).toBe(40);
   });
 });

@@ -5,10 +5,21 @@ import {
 
 const TEMPLATE_TOKEN_PATTERN = /\{\{\s*([a-zA-Z0-9_-]+)\s*\}\}/g;
 const NUMBER_TOKEN_PATTERN = /^[£$€¥]?\d+(?:[.,:/-]\d+)*(?:%|st|nd|rd|th|am|pm)?$/i;
-const THOUSANDS_NUMBER_PATTERN = /\b(\d{1,3}(?:,\d{3})+)(?=$|[^\d,.])/g;
+/** Plain digit blocks (e.g. "87954 82361" crime reference / UK phone number) count as one IELTS number. */
+const PURE_DIGITS_PATTERN = /^\d+$/;
+/** Matches comma-grouped thousands with optional decimals (`1,500`, `£1,500.50`, `2,000,000`). */
+const THOUSANDS_NUMBER_PATTERN = /(?<![\d,.])\b\d{1,3}(?:,\d{3})+(?![\d,])/g;
 const TRAILING_PUNCTUATION_PATTERN = /[.,;!?]+$/;
 /** Hyphens between letters (`part-time` <-> `part time`), preserving numeric hyphens/ranges. */
 const LETTER_HYPHEN_PATTERN = /([a-zA-Z])-([a-zA-Z])/g;
+/** Matches a full dotted initialism token (`U.K.`, `U.S.A.`, `a.m.`, `p.m.`, `Ph.D.`). */
+const DOTTED_INITIALISM_TOKEN_RE = /^(?:[a-z]{1,2}\.)+[a-z]{1,2}\.?$/i;
+/** Matches a standalone or attached meridiem (`a.m.`, `09.30A.M`, `9:30p.m.`). */
+const MERIDIEM_TOKEN_RE = /^(?:\d{1,2}(?:[:.]\d{2})?)?[ap]\.?m\.?$/i;
+/** Trailing period on a word/title abbreviation (`Mr.`, `St.`, `Sept.`, `Ltd.`). */
+const WORD_TRAILING_DOT_RE = /^([a-zA-Z][a-zA-Z'-]*)\.$/;
+/** Domain/URL-like token containing no spaces (e.g. `bbc.co.uk`, `example.com`, `info@x.co.uk`). */
+const EMAIL_OR_DOMAIN_TOKEN_RE = /@|:\/\/|^www\.|^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}[.,;!?]*$/i;
 
 export function extractTemplateInteractionIds(template: string): string[] {
   const ids: string[] = [];
@@ -24,7 +35,49 @@ export function normalizeWhitespace(value: string): string {
 }
 
 /**
- * Strips thousands separators (`1,500` -> `1500`) while strictly preserving
+ * Folds Unicode compatibility forms and typographic punctuation to ASCII equivalents:
+ * - NFKC normalization (full-width digits/letters, ligatures)
+ * - smart apostrophes/quotes (`’` -> `'`, `“`/`”` -> `"`)
+ * - typographic dashes (`–`/`—`/`−` -> `-`)
+ * - non-breaking and Unicode spaces -> regular ASCII space
+ */
+export function foldUnicodePunctuation(value: string): string {
+  return value
+    .normalize('NFKC')
+    .replace(/[\u2018\u2019\u02BC\u2032]/g, "'")
+    .replace(/[\u201C\u201D\u2033]/g, '"')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/[\u00A0\u2000-\u200B\u202F\u205F\u3000]/g, ' ');
+}
+
+/**
+ * Removes periods inside dotted abbreviations (`U.K.` -> `UK`, `a.m.` -> `am`, `09.30a.m.` -> `09.30am`,
+ * `Mr. Smith` -> `Mr Smith`) while strictly preserving decimals (`3.5`, `£15.50`), time dots (`9.30`),
+ * and emails/domains (`info@x.co.uk`, `bbc.co.uk`).
+ */
+export function stripAbbreviationPeriods(value: string): string {
+  return value
+    .split(' ')
+    .map((token) => {
+      if (!token || EMAIL_OR_DOMAIN_TOKEN_RE.test(token)) return token;
+      if (MERIDIEM_TOKEN_RE.test(token)) {
+        // A dot between the hour and minutes belongs to the time.
+        return token.replace(/([ap])\.?(m)\.?$/i, '$1$2');
+      }
+      if (DOTTED_INITIALISM_TOKEN_RE.test(token)) {
+        return token.replace(/\./g, '');
+      }
+      const trailingWord = WORD_TRAILING_DOT_RE.exec(token);
+      if (trailingWord) {
+        return trailingWord[1]!;
+      }
+      return token;
+    })
+    .join(' ');
+}
+
+/**
+ * Strips thousands separators (`1,500` -> `1500`, `£1,500.50` -> `£1500.50`) while strictly preserving
  * decimals (`3.5`), fractions/slashes (`1/3`), and units (`km/h`).
  */
 export function normalizeThousandsSeparators(value: string): string {
@@ -33,26 +86,26 @@ export function normalizeThousandsSeparators(value: string): string {
 
 /**
  * Normalizes student or canonical Listening text:
+ * - folds Unicode compatibility forms, smart quotes/apostrophes, and dashes
  * - trims and collapses whitespace
- * - strips harmless trailing punctuation (`.`, `,`, `;`, `!`, `?`)
+ * - strips harmless trailing punctuation (`.`, `,`, `;`, `!`, `?`) and abbreviation dots (`Mr.`, `U.K.`, `a.m.`)
  * - treats hyphens between letters equivalently to spaces (`part-time` == `part time`)
- * - optionally normalizes thousands separators (`1,500` == `1500`)
+ * - optionally normalizes thousands separators (`1,500` == `1500`, `£1,500.50` == `£1500.50`)
  * - strictly preserves decimals (`3.5`), fractions (`1/3`), and units (`km/h`)
  */
 export function normalizeListeningAnswerText(
   value: string,
   options: { caseSensitive?: boolean; allowThousandsNormalization?: boolean } = {},
 ): string {
-  let normalized = normalizeWhitespace(value).replace(TRAILING_PUNCTUATION_PATTERN, '').trim();
-  normalized = normalized.replace(LETTER_HYPHEN_PATTERN, '$1 $2');
-  if (options.allowThousandsNormalization !== false) {
-    normalized = normalizeThousandsSeparators(normalized);
-  }
-  normalized = normalizeWhitespace(normalized);
-  if (!options.caseSensitive) {
-    normalized = normalized.toLowerCase();
-  }
-  return normalized;
+  const cleaned = normalizeWhitespace(foldUnicodePunctuation(value))
+    .replace(TRAILING_PUNCTUATION_PATTERN, '')
+    .trim();
+  const normalized = stripAbbreviationPeriods(cleaned).split(' ').map((token) => {
+    if (EMAIL_OR_DOMAIN_TOKEN_RE.test(token)) return token;
+    const words = token.replace(LETTER_HYPHEN_PATTERN, '$1 $2');
+    return options.allowThousandsNormalization !== false ? normalizeThousandsSeparators(words) : words;
+  }).join(' ');
+  return options.caseSensitive ? normalized : normalized.toLowerCase();
 }
 
 /**
@@ -113,29 +166,85 @@ export function expandOptionalParentheticals(pattern: string): {
   return { hasOptional: true, variants: unique };
 }
 
+export interface IeltsAnswerToken {
+  readonly text: string;
+  readonly kind: 'word' | 'number';
+}
+
 export interface IeltsTokenAnalysis {
   readonly wordCount: number;
   readonly numberCount: number;
   readonly totalTokens: number;
 }
 
-export function analyzeIeltsTokens(value: string): IeltsTokenAnalysis {
-  const cleaned = normalizeWhitespace(value).replace(TRAILING_PUNCTUATION_PATTERN, '').trim();
+const EDGE_PUNCTUATION_PATTERN = /^[.,;:!?'"()[\]]+|[.,;:!?'"()[\]]+$/g;
+
+/**
+ * Tokenizes an IELTS Listening answer into canonical word/number units shared by
+ * word-limit validation and Trim repair.
+ *
+ * - Coalesces a maximal run of 2+ consecutive pure-digit tokens with NO intervening
+ *   punctuation (e.g. `"87954 82361"`, `"020 7946 0958"`) into a single number token
+ *   when `totalDigits >= 6` and `maxGroupDigits >= 3`.
+ * - Preserves internal punctuation (e.g. `"123, 456"`) as a boundary so comma-separated
+ *   numbers remain separate tokens, while trailing punctuation on the full answer is allowed.
+ */
+export function tokenizeIeltsAnswer(value: string): readonly IeltsAnswerToken[] {
+  const cleaned = normalizeWhitespace(foldUnicodePunctuation(value))
+    .replace(TRAILING_PUNCTUATION_PATTERN, '')
+    .trim();
   if (!cleaned) {
-    return { wordCount: 0, numberCount: 0, totalTokens: 0 };
+    return [];
   }
 
+  const rawTokens = cleaned.split(' ').filter(Boolean);
+  const result: IeltsAnswerToken[] = [];
+  let idx = 0;
+
+  while (idx < rawTokens.length) {
+    const raw = rawTokens[idx]!;
+    if (PURE_DIGITS_PATTERN.test(raw)) {
+      let runEnd = idx + 1;
+      let totalDigits = raw.length;
+      let maxGroupDigits = raw.length;
+      while (runEnd < rawTokens.length && PURE_DIGITS_PATTERN.test(rawTokens[runEnd]!)) {
+        const len = rawTokens[runEnd]!.length;
+        totalDigits += len;
+        if (len > maxGroupDigits) maxGroupDigits = len;
+        runEnd += 1;
+      }
+      const runLength = runEnd - idx;
+      if (runLength >= 2 && totalDigits >= 6 && maxGroupDigits >= 3) {
+        result.push({ text: rawTokens.slice(idx, runEnd).join(' '), kind: 'number' });
+      } else {
+        for (let k = idx; k < runEnd; k += 1) {
+          result.push({ text: rawTokens[k]!, kind: 'number' });
+        }
+      }
+      idx = runEnd;
+      continue;
+    }
+
+    const stripped = raw.replace(EDGE_PUNCTUATION_PATTERN, '');
+    if (stripped) {
+      result.push({
+        text: stripped,
+        kind: NUMBER_TOKEN_PATTERN.test(stripAbbreviationPeriods(stripped)) ? 'number' : 'word',
+      });
+    }
+    idx += 1;
+  }
+
+  return result;
+}
+
+export function analyzeIeltsTokens(value: string): IeltsTokenAnalysis {
+  const tokens = tokenizeIeltsAnswer(value);
   let wordCount = 0;
   let numberCount = 0;
-
-  for (const rawToken of cleaned.split(' ')) {
-    const token = rawToken.replace(/^[.,;:!?'"()[\]]+|[.,;:!?'"()[\]]+$/g, '');
-    if (!token) continue;
-    if (NUMBER_TOKEN_PATTERN.test(token)) {
-      numberCount += 1;
-    } else {
-      wordCount += 1;
-    }
+  for (const token of tokens) {
+    if (token.kind === 'number') numberCount += 1;
+    else wordCount += 1;
   }
 
   return {

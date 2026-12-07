@@ -1,4 +1,10 @@
 import type { ListeningV2WordLimitRule } from '../../../types/listeningV2Taxonomy';
+import {
+  parseRichTemplate,
+  serializeRichTemplate,
+  type ListeningV2RichParagraph,
+  type ListeningV2RichSegment,
+} from '../listeningV2RichText';
 import { satisfiesListeningWordLimit } from '../listeningV2TextNormalization';
 import { canonicalizeBlankTokens } from './listeningV2ImportParserHelpers';
 import type {
@@ -9,7 +15,6 @@ import type {
   ListeningV2ImportOptionItem,
 } from './listeningV2Import.types';
 
-const HTML_TAG_RE = /<\/?[a-z][^>]*>/gi;
 const ZERO_WIDTH_RE = /[\u200B-\u200D\uFEFF]/g;
 const NBSP_RE = /\u00A0/g;
 const ESCAPED_PUNCT_RE = /\\([*_`~[\]()#+\-.!])/g;
@@ -45,19 +50,211 @@ const FALLBACK_DIRECTIVE_BY_TYPE: Record<ListeningV2ImportGroup['taskType'], str
   'short-answer': 'Answer the questions below.',
 };
 
-/** §2.4 rule 1: strips inline Markdown marks, HTML tags, NBSP, zero-width chars, and collapses whitespace. */
+const HTML_TOKEN_RE = /<!--[\s\S]*?(?:-->|$)|<!doctype\b[^>]*>|<(\/?)([a-z][a-z0-9:-]*)(?=[\s/>])((?:[^"'<>]|"[^"]*"|'[^']*')*)>/gi;
+const ATTRIBUTE_RE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?/g;
+const NON_CONTENT_TAGS = new Set(['script', 'style', 'iframe', 'object', 'svg', 'math', 'noscript', 'template']);
+const RAW_TEXT_TAGS = new Set(['script', 'style', 'iframe', 'noscript']);
+const INLINE_TAGS = new Map([
+  ['strong', 'strong'], ['b', 'strong'], ['em', 'em'], ['i', 'em'],
+  ['u', 'u'], ['s', 's'], ['del', 's'], ['span', 'span'],
+]);
+const BLOCK_TAGS = new Set(['p', 'div', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+const FONT_SIZES = new Set(['sm', 'lg', 'xl']);
+const ALIGNMENTS = new Set(['center', 'right', 'justify']);
+const CODE_SPAN_RE = /`([^`]+)`/g;
+const TEXT_ENTITIES: Readonly<Record<string, string>> = {
+  amp: '&', lt: '<', gt: '>', nbsp: ' ', quot: '"', apos: "'",
+};
+
+type HtmlToken = { readonly text: string } | {
+  readonly name: string;
+  readonly attrs: string;
+  readonly closing: boolean;
+  readonly selfClosing: boolean;
+};
+
+function* readStudentHtml(raw: string): Iterable<HtmlToken> {
+  const source = raw.replace(ZERO_WIDTH_RE, '').replace(NBSP_RE, ' ').replace(/\r\n?/g, '\n');
+  let cursor = 0;
+  let blocked: { name: string; depth: number } | undefined;
+  for (const match of source.matchAll(HTML_TOKEN_RE)) {
+    const index = match.index;
+    if (!blocked && index > cursor) yield { text: source.slice(cursor, index) };
+    cursor = index + match[0].length;
+
+    const name = match[2]?.toLowerCase();
+    if (!name) continue;
+    const closing = match[1] === '/';
+    const attrs = match[3] ?? '';
+    const selfClosing = attrs.endsWith('/');
+    if (blocked) {
+      if (name === blocked.name) {
+        if (closing) blocked.depth -= 1;
+        else if (!selfClosing && !RAW_TEXT_TAGS.has(name)) blocked.depth += 1;
+        if (blocked.depth === 0) blocked = undefined;
+      }
+    } else if (NON_CONTENT_TAGS.has(name)) {
+      if (!closing && (!selfClosing || RAW_TEXT_TAGS.has(name))) blocked = { name, depth: 1 };
+    } else {
+      yield { name, attrs, closing, selfClosing };
+    }
+  }
+  if (!blocked && cursor < source.length) yield { text: source.slice(cursor) };
+}
+
+function decodeTextEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, key: string) => {
+    const lower = key.toLowerCase();
+    if (!lower.startsWith('#')) return Object.hasOwn(TEXT_ENTITIES, lower) ? TEXT_ENTITIES[lower]! : entity;
+    const codePoint = lower.startsWith('#x') ? Number.parseInt(lower.slice(2), 16) : Number(lower.slice(1));
+    return codePoint > 0 && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity;
+  });
+}
+
+function escapeTemplateText(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function normalizeMarkdown(text: string, rich: boolean): string {
+  const wrap = (name: string, value: string) => rich ? '<' + name + '>' + value + '</' + name + '>' : value;
+  return text
+    .replace(/(?<![\\*])\*\*(\S(?:[^*\n]*?\S)?)\*\*(?!\*)/g, (_full, value: string) => wrap('strong', value))
+    .replace(/(?<![\w\\_])__(\S(?:[^_\n]*?\S)?)__(?![\w_])/g, (_full, value: string) => wrap('strong', value))
+    .replace(/(?<![\\~])~~(\S(?:[^~\n]*?\S)?)~~(?!~)/g, (_full, value: string) => wrap('s', value))
+    .replace(/(^|[\s(])\*(?![\s*])([^*\n]*?[^\s*])\*(?=$|[\s.,;:!?)])/g, (_full, lead: string, value: string) => lead + wrap('em', value))
+    .replace(/(^|[\s(])_(?![\s_])([^_\n]*?[^\s_])_(?=$|[\s.,;:!?)])/g, (_full, lead: string, value: string) => lead + wrap('em', value))
+    .replace(ESCAPED_PUNCT_RE, '$1');
+}
+
+/** Cleans inline markup while retaining plain student-visible text and literal punctuation. */
 export function sanitizeStudentPlainText(raw: string): string {
-  let out = raw.replace(ZERO_WIDTH_RE, '').replace(NBSP_RE, ' ').replace(HTML_TAG_RE, ' ');
-  out = out.replace(ESCAPED_PUNCT_RE, '$1');
-  out = out.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/__([^_]+)__/g, '$1');
-  out = out.replace(/`([^`]+)`/g, '$1');
-  out = out.replace(/(^|\s)\*([^*\n]+)\*(?=\s|[.,;:!?)]|$)/g, '$1$2');
-  out = out.replace(/(^|\s)_([^_\n]+)_(?=\s|[.,;:!?)]|$)/g, '$1$2');
-  return out.replace(/\s+/g, ' ').trim();
+  let text = '';
+  for (const token of readStudentHtml(raw)) {
+    if ('text' in token) text += decodeTextEntities(token.text);
+    else if (token.name === 'br' || BLOCK_TAGS.has(token.name)) text += ' ';
+  }
+  return normalizeMarkdown(text, false).replace(CODE_SPAN_RE, '$1').replace(/\s+/g, ' ').trim();
+}
+
+function getAttribute(attrs: string, name: string): string | undefined {
+  for (const match of attrs.matchAll(ATTRIBUTE_RE)) {
+    if (match[1]?.toLowerCase() === name) {
+      return (match[2] ?? match[3] ?? match[4])?.toLowerCase();
+    }
+  }
+}
+
+/** Returns canonical paragraph markup containing only student-visible text and allowlisted marks. */
+export function normalizeStudentTemplateMarkup(raw: string): string {
+  const paragraphs: string[] = [];
+  const marks: { tag: string; opening: string }[] = [];
+  let body = '';
+  let align: string | undefined;
+  let hasText = false;
+
+  const flush = (keepMarks: boolean) => {
+    if (hasText) {
+      const paragraph = align ? '<p data-align="' + align + '">' : '<p>';
+      paragraphs.push(paragraph + body + '</p>');
+    }
+    if (!keepMarks) marks.length = 0;
+    body = marks.map(({ opening }) => opening).join('');
+    hasText = false;
+  };
+
+  for (const token of readStudentHtml(raw)) {
+    if ('text' in token) {
+      const lines = canonicalizeBlankTokens(decodeTextEntities(token.text)).split('\n');
+      for (const [index, line] of lines.entries()) {
+        if (index > 0) flush(true);
+        body += normalizeMarkdown(escapeTemplateText(line), true);
+        hasText ||= line.trim().length > 0;
+      }
+      continue;
+    }
+
+    if (token.name === 'br') {
+      flush(true);
+      continue;
+    }
+    if (token.name === 'p') {
+      flush(false);
+      const candidate = token.closing ? undefined : getAttribute(token.attrs, 'data-align');
+      align = candidate && ALIGNMENTS.has(candidate) ? candidate : undefined;
+      continue;
+    }
+    const tag = INLINE_TAGS.get(token.name);
+    if (!tag || token.selfClosing) continue;
+    if (token.closing) {
+      let index = marks.length - 1;
+      while (index >= 0 && marks[index]!.tag !== tag) index -= 1;
+      if (index >= 0) {
+        if (marks[index]!.opening) body += '</' + tag + '>';
+        marks.splice(index, 1);
+      }
+      continue;
+    }
+    const size = tag === 'span' ? getAttribute(token.attrs, 'data-fs') : undefined;
+    const opening = tag === 'span'
+      ? (size && FONT_SIZES.has(size) ? '<span data-fs="' + size + '">' : '')
+      : '<' + tag + '>';
+    body += opening;
+    marks.push({ tag, opening });
+  }
+  flush(false);
+  return paragraphs.join('\n');
+}
+
+function normalizeParagraphWhitespace(paragraphs: readonly ListeningV2RichParagraph[]): ListeningV2RichParagraph[] {
+  return paragraphs.map((para) => {
+    const collapsed: ListeningV2RichSegment[] = para.segments.map((seg) =>
+      seg.type === 'text' ? { ...seg, text: seg.text.replace(/[ \t]+/g, ' ') } : seg,
+    );
+
+    // Trim leading whitespace from the first non-empty text segment if it leads the paragraph
+    if (collapsed.length > 0 && collapsed[0]!.type === 'text') {
+      const trimmedStart = collapsed[0]!.text.trimStart();
+      if (trimmedStart) {
+        collapsed[0] = { ...collapsed[0]!, text: trimmedStart };
+      } else {
+        collapsed.shift();
+      }
+    }
+
+    // Trim trailing whitespace from the last text segment if it ends the paragraph
+    if (collapsed.length > 0 && collapsed[collapsed.length - 1]!.type === 'text') {
+      const last = collapsed[collapsed.length - 1]!;
+      if (last.type === 'text') {
+        const trimmedEnd = last.text.trimEnd();
+        if (trimmedEnd) {
+          collapsed[collapsed.length - 1] = { ...last, text: trimmedEnd };
+        } else {
+          collapsed.pop();
+        }
+      }
+    }
+
+    return { ...para, segments: collapsed };
+  });
+}
+
+/**
+ * Sanitizes completion titles and completion templates while preserving canonical Listening V2
+ * rich-text markers (`<strong>`, `<em>`, `<u>`, `<s>`, `<span data-fs="sm|lg|xl">`,
+ * `<p data-align="center|right|justify">`) and `{{N}}` blank tokens.
+ * Drops dangerous elements with their content, strips non-allowlisted tags/attributes, converts
+ * accidental inline Markdown, and round-trips through `parseRichTemplate` + `serializeRichTemplate`.
+ */
+export function sanitizeStudentRichTemplate(raw: string): string {
+  const paragraphs = normalizeParagraphWhitespace(parseRichTemplate(normalizeStudentTemplateMarkup(raw)));
+  const hasLiteralMarkup = paragraphs.some(({ segments }) =>
+    segments.some((segment) => segment.type === 'text' && /<(?:\/?[a-z]|!)/i.test(segment.text)),
+  );
+  return serializeRichTemplate(paragraphs, false, hasLiteralMarkup);
 }
 
 function cleanTemplate(raw: string): string {
-  return sanitizeStudentPlainText(canonicalizeBlankTokens(raw));
+  return sanitizeStudentRichTemplate(raw);
 }
 
 function cleanOptions(options: readonly ListeningV2ImportOptionItem[]): readonly ListeningV2ImportOptionItem[] {
@@ -169,18 +366,18 @@ function applyHygieneToGroup(
   switch (group.taskType) {
     case 'form-completion':
       return {
-        ...group, instructions: cleaned.instructions, ...wl, formTitle: sanitizeStudentPlainText(group.formTitle),
+        ...group, instructions: cleaned.instructions, ...wl, formTitle: sanitizeStudentRichTemplate(group.formTitle),
         ...(group.exampleRow ? { exampleRow: { label: sanitizeStudentPlainText(group.exampleRow.label), value: sanitizeStudentPlainText(group.exampleRow.value) } } : {}),
-        rows: group.rows.map((r) => ({ label: sanitizeStudentPlainText(r.label), template: cleanTemplate(r.template) })),
+        rows: group.rows.map((r) => ({ label: cleanTemplate(r.label), template: cleanTemplate(r.template) })),
       };
     case 'note-completion':
       return {
-        ...group, instructions: cleaned.instructions, ...wl, notesTitle: sanitizeStudentPlainText(group.notesTitle),
+        ...group, instructions: cleaned.instructions, ...wl, notesTitle: sanitizeStudentRichTemplate(group.notesTitle),
         blocks: group.blocks.map((b) => ({ ...b, template: cleanTemplate(b.template) })),
       };
     case 'table-completion':
       return {
-        ...group, instructions: cleaned.instructions, ...wl, tableTitle: sanitizeStudentPlainText(group.tableTitle),
+        ...group, instructions: cleaned.instructions, ...wl, tableTitle: sanitizeStudentRichTemplate(group.tableTitle),
         rows: group.rows.map((row) => row.map((c) => ({ ...c, template: cleanTemplate(c.template) }))),
       };
     case 'sentence-completion':
@@ -189,7 +386,7 @@ function applyHygieneToGroup(
         items: group.items.map((it) => ({ ...it, template: cleanTemplate(it.template) })),
       };
     case 'summary-completion-text':
-      return { ...group, instructions: cleaned.instructions, ...wl, summaryTitle: sanitizeStudentPlainText(group.summaryTitle), paragraphs: group.paragraphs.map(cleanTemplate) };
+      return { ...group, instructions: cleaned.instructions, ...wl, summaryTitle: sanitizeStudentRichTemplate(group.summaryTitle), paragraphs: group.paragraphs.map(cleanTemplate) };
     case 'summary-completion-list': {
       const paragraphs = group.paragraphs.map(cleanTemplate);
       const options = cleanOptions(group.options);
@@ -197,10 +394,10 @@ function applyHygieneToGroup(
         allowReuse: group.allowReuse, instructions: cleaned.instructions,
         slotCount: countTemplateBlanks(paragraphs), optionCount: options.length, path, partNumber, warnings,
       });
-      return { ...group, instructions: cleaned.instructions, summaryTitle: sanitizeStudentPlainText(group.summaryTitle), paragraphs, options, allowReuse };
+      return { ...group, instructions: cleaned.instructions, summaryTitle: sanitizeStudentRichTemplate(group.summaryTitle), paragraphs, options, allowReuse };
     }
     case 'flowchart-completion-text':
-      return { ...group, instructions: cleaned.instructions, ...wl, flowchartTitle: sanitizeStudentPlainText(group.flowchartTitle), steps: group.steps.map((s) => ({ ...s, template: cleanTemplate(s.template) })) };
+      return { ...group, instructions: cleaned.instructions, ...wl, flowchartTitle: sanitizeStudentRichTemplate(group.flowchartTitle), steps: group.steps.map((s) => ({ ...s, template: cleanTemplate(s.template) })) };
     case 'flowchart-completion-list': {
       const steps = group.steps.map((s) => ({ ...s, template: cleanTemplate(s.template) }));
       const options = cleanOptions(group.options);
@@ -209,7 +406,7 @@ function applyHygieneToGroup(
         slotCount: countTemplateBlanks(steps.filter((s) => !s.isContextOnly).map((s) => s.template)),
         optionCount: options.length, path, partNumber, warnings,
       });
-      return { ...group, instructions: cleaned.instructions, flowchartTitle: sanitizeStudentPlainText(group.flowchartTitle), steps, options, allowReuse };
+      return { ...group, instructions: cleaned.instructions, flowchartTitle: sanitizeStudentRichTemplate(group.flowchartTitle), steps, options, allowReuse };
     }
     case 'multiple-choice':
       return { ...group, instructions: cleaned.instructions, items: group.items.map((it) => ({ ...it, prompt: sanitizeStudentPlainText(it.prompt), options: cleanOptions(it.options) })) };

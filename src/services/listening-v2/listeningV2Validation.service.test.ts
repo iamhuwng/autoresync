@@ -14,6 +14,35 @@ describe('listeningV2Validation.service', () => {
     expect(report.suggestions).toEqual([]);
   });
 
+  it('validates a form-completion blank placed in row.label exactly like one in row.template', () => {
+    const full = createCanonical40QuestionListeningV2Document();
+    const form = full.taskGroups['g1-form']!;
+    if (form.taskType !== 'form-completion') throw new Error('Expected form-completion');
+
+    const withLabelBlankDoc: ListeningV2Document = {
+      ...full,
+      taskGroups: {
+        ...full.taskGroups,
+        'g1-form': {
+          ...form,
+          rows: form.rows.map((row) =>
+            row.rowId === 'r1' ? { ...row, label: 'Applicant surname {{i1}}', template: '' } : row,
+          ),
+        },
+      },
+    };
+
+    const report = validateListeningV2Document(withLabelBlankDoc);
+    expect(report.canPublish).toBe(true);
+    expect(report.blockers).toEqual([]);
+    expect(
+      report.issues.some((issue) => issue.code === 'orphan-group-interaction' && issue.interactionId === 'i1'),
+    ).toBe(false);
+    expect(
+      report.issues.some((issue) => issue.code === 'unresolved-template-token' && issue.interactionId === 'i1'),
+    ).toBe(false);
+  });
+
   it('flags missing title and zero questions as publish-blockers on an empty draft', () => {
     const empty = createEmptyListeningV2Document();
     const report = validateListeningV2Document(empty);
@@ -352,5 +381,73 @@ describe('listeningV2Validation.service', () => {
     );
     expect(afterDelete.interactions['i13-14']!.scoringRule.acceptedAnswers).toEqual(['C']);
     expect(validateListeningV2Document(afterDelete).canPublish).toBe(false);
+  });
+
+  it('treats spaced IELTS reference/phone numbers as a single number under ONE WORD AND/OR A NUMBER while still blocking distinct numbers', () => {
+    const full = createCanonical40QuestionListeningV2Document();
+    const formGroup = full.taskGroups['g1-form']!;
+    if (formGroup.taskType !== 'form-completion') throw new Error('Expected form-completion');
+
+    const withSpacedRefDoc: ListeningV2Document = {
+      ...full,
+      taskGroups: {
+        ...full.taskGroups,
+        'g1-form': { ...formGroup, wordLimitRule: 'one-word-and-or-number' },
+      },
+      interactions: {
+        ...full.interactions,
+        i1: {
+          ...full.interactions.i1!,
+          scoringRule: { acceptedAnswers: ['87954 82361', '020 7946 0958', 'Room 87954 82361'] },
+        },
+      },
+    };
+    const validReport = validateListeningV2Document(withSpacedRefDoc);
+    expect(validReport.blockers.filter((b) => b.interactionId === 'i1')).toEqual([]);
+
+    const withDistinctNumbersDoc: ListeningV2Document = {
+      ...withSpacedRefDoc,
+      interactions: {
+        ...withSpacedRefDoc.interactions,
+        i1: {
+          ...withSpacedRefDoc.interactions.i1!,
+          scoringRule: { acceptedAnswers: ['$5 10'] },
+        },
+      },
+    };
+    const blockedReport = validateListeningV2Document(withDistinctNumbersDoc);
+    expect(blockedReport.blockers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 'answer-violates-word-limit', interactionId: 'i1' }),
+      ]),
+    );
+
+    // Comma-separated numbers like "123, 456" must remain 2 numbers (blocked under number-only),
+    // while trailing punctuation on a spaced reference ("87954 82361.") stays valid.
+    const commaSeparatedDoc: ListeningV2Document = {
+      ...full,
+      taskGroups: {
+        ...full.taskGroups,
+        'g1-form': { ...formGroup, wordLimitRule: 'number-only' },
+      },
+      interactions: {
+        ...full.interactions,
+        i1: { ...full.interactions.i1!, scoringRule: { acceptedAnswers: ['123, 456'] } },
+      },
+    };
+    expect(validateListeningV2Document(commaSeparatedDoc).blockers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 'answer-violates-word-limit', interactionId: 'i1' }),
+      ]),
+    );
+
+    const trailingPunctDoc: ListeningV2Document = {
+      ...commaSeparatedDoc,
+      interactions: {
+        ...commaSeparatedDoc.interactions,
+        i1: { ...commaSeparatedDoc.interactions.i1!, scoringRule: { acceptedAnswers: ['87954 82361.'] } },
+      },
+    };
+    expect(validateListeningV2Document(trailingPunctDoc).blockers.filter((b) => b.interactionId === 'i1')).toEqual([]);
   });
 });

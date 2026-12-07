@@ -9,6 +9,7 @@ import type {
   ListeningV2StudentPart,
   ListeningV2StudentProjection,
 } from './listeningV2Projection.service';
+import { MAX_LISTENING_V2_TABLE_ROWS } from './listeningV2TableValidation';
 
 function toArray<T>(value: unknown): T[] {
   if (Array.isArray(value)) return value as T[];
@@ -18,6 +19,101 @@ function toArray<T>(value: unknown): T[] {
       .map((k) => (value as Record<string, T>)[k]!);
   }
   return [];
+}
+
+const CANONICAL_ROW_KEY_RE = /^(?:0|[1-9]\d*)$/;
+
+function hydrateTableRowCells(rawRow: unknown, rowIndex: number): unknown[] {
+  const rawCells = toArray<unknown>(rawRow);
+  return Array.from({ length: rawCells.length }, (_, colIndex) => {
+    const cell = rawCells[colIndex];
+    if (
+      cell !== null
+      && typeof cell === 'object'
+      && !Array.isArray(cell)
+      && typeof (cell as { cellId?: unknown }).cellId === 'string'
+      && (cell as { cellId: string }).cellId.length > 0
+      && typeof (cell as { template?: unknown }).template === 'string'
+    ) {
+      return cell;
+    }
+    return {
+      cellId: `__malformed_r${rowIndex}_c${colIndex}`,
+      role: 'body',
+      rowSpan: 0,
+      colSpan: 0,
+      template: '',
+    };
+  });
+}
+
+function hydrateTableRows(rawRows: unknown): unknown[][] {
+  let rows: unknown[][];
+  let exceededMaxRows = false;
+  if (Array.isArray(rawRows)) {
+    exceededMaxRows = rawRows.length > MAX_LISTENING_V2_TABLE_ROWS;
+    const safeLength = Math.min(rawRows.length, MAX_LISTENING_V2_TABLE_ROWS);
+    rows = Array.from({ length: safeLength }, (_, idx) =>
+      rawRows[idx] ? hydrateTableRowCells(rawRows[idx], idx) : [],
+    );
+  } else if (rawRows && typeof rawRows === 'object') {
+    const record = rawRows as Record<string, unknown>;
+    const canonicalKeys = Object.keys(record).filter((k) => CANONICAL_ROW_KEY_RE.test(k));
+    if (canonicalKeys.length === 0) return [];
+    const boundedKeys: number[] = [];
+    for (const key of canonicalKeys) {
+      if (key.length > 6) {
+        exceededMaxRows = true;
+        continue;
+      }
+      const n = Number(key);
+      if (!Number.isSafeInteger(n) || n >= MAX_LISTENING_V2_TABLE_ROWS) {
+        exceededMaxRows = true;
+      } else {
+        boundedKeys.push(n);
+      }
+    }
+    const maxKey = boundedKeys.length > 0 ? Math.max(...boundedKeys) : -1;
+    rows = Array.from({ length: maxKey + 1 }, (_, idx) =>
+      Object.prototype.hasOwnProperty.call(record, String(idx))
+        ? hydrateTableRowCells(record[String(idx)], idx)
+        : [],
+    );
+  } else {
+    return [];
+  }
+
+  let requiredRows = rows.length;
+  for (let r = 0; r < rows.length; r += 1) {
+    for (const rawCell of rows[r]!) {
+      const rawSpan =
+        rawCell && typeof rawCell === 'object' ? (rawCell as { rowSpan?: unknown }).rowSpan : 1;
+      const span =
+        typeof rawSpan === 'number' && Number.isFinite(rawSpan) && rawSpan >= 1
+          ? Math.min(MAX_LISTENING_V2_TABLE_ROWS, Math.floor(rawSpan))
+          : 1;
+      const targetRows = Math.min(MAX_LISTENING_V2_TABLE_ROWS, r + span);
+      if (targetRows > requiredRows) requiredRows = targetRows;
+    }
+  }
+  while (rows.length < requiredRows) {
+    rows.push([]);
+  }
+  if (exceededMaxRows) {
+    while (rows.length < MAX_LISTENING_V2_TABLE_ROWS) {
+      rows.push([]);
+    }
+    rows.push([
+      {
+        cellId: '__overflow_rows_truncated',
+        role: 'body',
+        rowSpan: 0,
+        colSpan: 0,
+        template: '',
+      },
+    ]);
+  }
+  return rows;
 }
 
 function hydrateTaskGroup(group: ListeningV2TaskGroup): ListeningV2TaskGroup {
@@ -31,7 +127,7 @@ function hydrateTaskGroup(group: ListeningV2TaskGroup): ListeningV2TaskGroup {
   if ('rows' in group && group.rows !== undefined) {
     base.rows =
       group.taskType === 'table-completion'
-        ? toArray<unknown>(group.rows).map((row) => toArray(row))
+        ? hydrateTableRows(group.rows)
         : toArray(group.rows);
   }
   if ('steps' in group && group.steps !== undefined) {
@@ -81,12 +177,21 @@ function hydrateInteraction(interaction: ListeningV2Interaction): ListeningV2Int
     rule.acceptedAnswerGroups !== undefined
       ? toArray<unknown>(rule.acceptedAnswerGroups).map((g) => toArray<string>(g))
       : undefined;
+  const excludedAutoVariants =
+    rule.excludedAutoVariants !== undefined
+      ? toArray<unknown>(rule.excludedAutoVariants)
+          .filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
+      : undefined;
+  const { excludedAutoVariants: _rawExcluded, ...restRule } = rule;
   return {
     ...interaction,
     scoringRule: {
-      ...rule,
+      ...restRule,
       acceptedAnswers,
       ...(acceptedAnswerGroups !== undefined ? { acceptedAnswerGroups } : {}),
+      ...(excludedAutoVariants !== undefined && excludedAutoVariants.length > 0
+        ? { excludedAutoVariants }
+        : {}),
     },
   };
 }

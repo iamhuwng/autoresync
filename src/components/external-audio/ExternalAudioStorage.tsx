@@ -65,11 +65,13 @@ function Workspace({ client, track }: {
 }) {
     const request = useRef<AbortController | null>(null);
     const lastRevokeTrigger = useRef<HTMLElement | null>(null);
+    const lastRemoveTrigger = useRef<HTMLElement | null>(null);
     const [summary, setSummary] = useState<ExternalAudioSummary | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [editor, setEditor] = useState<Editor | null>(null);
     const [revokeTarget, setRevokeTarget] = useState<ExternalAudioConnection | null>(null);
+    const [removeTarget, setRemoveTarget] = useState<ExternalAudioConnection | null>(null);
     const [impact, setImpact] = useState<Record<string, ExternalAudioImpact>>({});
 
     const run = useCallback(async (operation: (signal: AbortSignal) => Promise<void>, announce = true) => {
@@ -144,7 +146,12 @@ function Workspace({ client, track }: {
                     delete next[row.id];
                     return next;
                 });
-                toast.success(`Removed ${accountDisplayName(row)}.`);
+                const hasActive = result.connections.some((item) => item.id === result.activeConnectionId && item.state === 'active');
+                toast.success(
+                    hasActive
+                        ? `Removed ${accountDisplayName(row)}.`
+                        : `Removed ${accountDisplayName(row)}. You can now add a new Backblaze B2 account.`,
+                );
                 return;
             }
             if (action === 'revoke') {
@@ -242,11 +249,17 @@ function Workspace({ client, track }: {
                             setError(null);
                             setEditor({ kind: 'rotate', connection: row });
                         }}>Rotate key</Button>
-                        {!isCurrent && rowImpact?.cleanupEligible && (
+                        {row.health !== 'healthy' ? (
+                            <Button size="sm" variant="outline" className="external-audio-danger" disabled={busy || Boolean(editor)} onClick={(event) => {
+                                lastRemoveTrigger.current = event.currentTarget;
+                                track('externalAudioRequestRemove');
+                                setRemoveTarget(row);
+                            }}>Remove</Button>
+                        ) : (!isCurrent && rowImpact?.cleanupEligible && (
                             <Button size="sm" variant="outline" disabled={busy || Boolean(editor)} onClick={() => rowAction('cleanup', row)}>
                                 Remove
                             </Button>
-                        )}
+                        ))}
                         <Button size="sm" variant="outline" className="external-audio-danger" disabled={busy || Boolean(editor)} onClick={(event) => {
                             lastRevokeTrigger.current = event.currentTarget;
                             track('externalAudioRequestRevoke');
@@ -331,7 +344,14 @@ function Workspace({ client, track }: {
                                         <strong>{accountDisplayName(row)}</strong>{' '}
                                         <span className="external-audio-scope">{accountScopeLabel(row)}</span>
                                     </span>
-                                    <span className="external-audio-badge external-audio-badge-revoked">Revoked</span>
+                                    <div className="external-audio-management">
+                                        <span className="external-audio-badge external-audio-badge-revoked">Revoked</span>
+                                        <Button size="sm" variant="outline" disabled={busy || Boolean(editor)} onClick={(event) => {
+                                            lastRemoveTrigger.current = event.currentTarget;
+                                            track('externalAudioRequestRemove');
+                                            setRemoveTarget(row);
+                                        }}>Remove</Button>
+                                    </div>
                                 </li>
                             ))}
                         </ul>
@@ -353,6 +373,29 @@ function Workspace({ client, track }: {
                             return;
                         }
                         rowAction('revoke', target);
+                    }}
+                />
+            )}
+
+            {removeTarget && (
+                <ConfirmRemoveDialog
+                    client={client}
+                    track={track}
+                    connection={removeTarget}
+                    onClose={(outcome) => {
+                        const target = removeTarget;
+                        setRemoveTarget(null);
+                        if (outcome === 'confirm') {
+                            rowAction('cleanup', target);
+                            return;
+                        }
+                        if (outcome === 'revoke') {
+                            track('externalAudioRequestRevoke');
+                            setRevokeTarget(target);
+                            return;
+                        }
+                        track('externalAudioCancelChange');
+                        lastRemoveTrigger.current?.focus();
                     }}
                 />
             )}
@@ -498,6 +541,77 @@ function ConfirmRevokeDialog({ client, track, connection, onClose }: {
                 <Button type="submit" size="sm" variant="outline" value="cancel" autoFocus>Cancel</Button>
                 <Button type="submit" size="sm" variant="danger" value="confirm" disabled={!counts}>
                     Confirm revoke
+                </Button>
+            </form>
+        </dialog>
+    );
+}
+
+function ConfirmRemoveDialog({ client, track, connection, onClose }: {
+    client: ExternalAudioClient;
+    track: Props['track'];
+    connection: ExternalAudioConnection;
+    onClose: (outcome: 'cancel' | 'confirm' | 'revoke') => void;
+}) {
+    const id = useId();
+    const dialog = useRef<HTMLDialogElement>(null);
+    const [counts, setCounts] = useState<ExternalAudioImpact | null>(null);
+    const [unavailable, setUnavailable] = useState(false);
+    const [attempt, setAttempt] = useState(0);
+    const connectionId = connection.id;
+    useEffect(() => { dialog.current?.showModal(); }, []);
+    useEffect(() => {
+        const controller = new AbortController();
+        client.impact(connectionId, controller.signal).then((result) => {
+            if (!controller.signal.aborted) setCounts(result);
+        }, () => {
+            if (!controller.signal.aborted) setUnavailable(true);
+        });
+        return () => controller.abort();
+    }, [attempt, client, connectionId]);
+
+    const blockedByUsage = counts !== null && !counts.cleanupEligible;
+
+    return (
+        <dialog ref={dialog} className="external-audio-dialog" aria-labelledby={`${id}-heading`} aria-describedby={`${id}-description`}
+            onClose={(event) => {
+                const value = event.currentTarget.returnValue;
+                event.currentTarget.returnValue = '';
+                if (value === 'confirm' && counts?.cleanupEligible) {
+                    onClose('confirm');
+                    return;
+                }
+                if (value === 'revoke' && connection.state !== 'revoked') {
+                    onClose('revoke');
+                    return;
+                }
+                onClose('cancel');
+            }}>
+            <h4 id={`${id}-heading`}>Remove {accountDisplayName(connection)}?</h4>
+            <p id={`${id}-description`}>
+                {blockedByUsage
+                    ? 'Recordings are still linked to this account, so it cannot be removed yet. Rotate its key, or revoke it first so you can add a new account.'
+                    : 'Remove this problematic account entry so you can connect a new Backblaze B2 account.'}
+            </p>
+            {counts ? <ExternalAudioImpactCounts counts={counts} /> : unavailable
+                ? <div className="external-audio-row">
+                    <p className="external-audio-error" role="alert">Could not check linked use.</p>
+                    <Button type="button" size="sm" variant="outline" onClick={() => {
+                        track('externalAudioViewImpact');
+                        setUnavailable(false);
+                        setAttempt((current) => current + 1);
+                    }}>Retry impact check</Button>
+                </div>
+                : <p role="status">Checking usage…</p>}
+            <form method="dialog" className="external-audio-controls">
+                <Button type="submit" size="sm" variant="outline" value="cancel" autoFocus>Cancel</Button>
+                {blockedByUsage && connection.state !== 'revoked' && (
+                    <Button type="submit" size="sm" variant="outline" value="revoke">
+                        Revoke instead
+                    </Button>
+                )}
+                <Button type="submit" size="sm" variant="danger" value="confirm" disabled={!counts?.cleanupEligible}>
+                    Confirm remove
                 </Button>
             </form>
         </dialog>

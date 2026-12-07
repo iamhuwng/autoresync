@@ -1,9 +1,32 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { ListeningV2PartNumber } from '../../../types/listeningV2.types';
 import type { ListeningV2StudentPart } from '../../../services/listening-v2/listeningV2Projection.service';
 import type { ListeningV2AudioPolicy } from './listeningV2Runtime.types';
 import type { ListeningV2ResolvedAudio } from '../../../services/listening-v2/listeningV2DeliveryClient';
 import { isCourseSessionReloadError } from '../../../services/listening-v2/listeningV2CoursePlacement.service';
+
+export const LISTENING_V2_SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2] as const;
+export const LISTENING_V2_SKIP_STEP_SECONDS = 5;
+
+export interface ListeningV2AudioBarHandle {
+  readonly pause: (preservePlayIntent?: boolean) => number | undefined;
+}
+
+export interface ListeningV2SecondaryAudioState {
+  readonly audioPolicy: ListeningV2AudioPolicy;
+  readonly audioUnavailable: boolean;
+  readonly isLoadingUrl: boolean;
+  readonly allCompleted: boolean;
+  readonly waitRemaining: number;
+  readonly replayLimitReached: boolean;
+  readonly replaysRemaining: number | null;
+  readonly playbackRate: number;
+  readonly onPlaybackRateChange: (rate: number) => void;
+  readonly onSkipBy: (deltaSeconds: number) => void;
+  readonly onReplay: () => void;
+  readonly onAdvanceToNextPart: () => void;
+  readonly onSkipWait: () => void;
+}
 
 export interface ListeningV2AudioBarProps {
   readonly parts: readonly ListeningV2StudentPart[];
@@ -19,15 +42,40 @@ export interface ListeningV2AudioBarProps {
   readonly onSessionReloadRequired?: (message: string) => void;
   readonly isActive: boolean;
   readonly initialPositionSeconds?: number;
+  readonly initiallyCompleted?: boolean;
   readonly onPositionChange?: (seconds: number) => void;
+  readonly onSecondaryControlsChange?: (state: ListeningV2SecondaryAudioState) => void;
 }
 
-const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5] as const;
 const MAX_ERROR_REFRESHES = 2;
 const MAX_PROACTIVE_REFRESHES = 10;
 const REFRESH_LEAD_MS = 20_000;
 const MIN_REFRESH_DELAY_MS = 1_000;
 const SUSTAINED_PLAYBACK_RESET_SECONDS = 1.5;
+const SKIP_STEP_SECONDS = LISTENING_V2_SKIP_STEP_SECONDS;
+
+export function formatAudioTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
+  const safe = Math.floor(seconds);
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function describeMediaError(code: number | undefined): string | null {
+  switch (code) {
+    case 1:
+      return 'Audio loading was interrupted.';
+    case 2:
+      return 'Network error while loading audio. Check your connection and retry.';
+    case 3:
+      return 'Audio format could not be decoded by this browser.';
+    case 4:
+      return 'Audio file could not be found or is not supported.';
+    default:
+      return null;
+  }
+}
 
 interface NormalizedAudioUrl {
   readonly url: string;
@@ -83,14 +131,13 @@ function useListeningV2AudioSource(params: {
   resolvePartAudioUrl?: ListeningV2AudioBarProps['resolvePartAudioUrl'];
   onSessionReloadRequired?: (message: string) => void;
   audioRef: React.RefObject<HTMLAudioElement | null>;
-  playIntentRef: React.MutableRefObject<boolean>;
   currentTimeRef: React.MutableRefObject<number>;
   allCompletedRef: React.MutableRefObject<boolean>;
   onPauseForError: () => void;
 }) {
   const {
     currentPart, resolvePartAudioUrl, onSessionReloadRequired, audioRef,
-    playIntentRef, currentTimeRef, allCompletedRef, onPauseForError,
+    currentTimeRef, allCompletedRef, onPauseForError,
   } = params;
 
   const resolveUrlRef = useRef(resolvePartAudioUrl);
@@ -101,17 +148,19 @@ function useListeningV2AudioSource(params: {
   currentPartRef.current = currentPart;
 
   const [resolvedUrl, setResolvedUrl] = useState<string>('');
+  const [resolvedSourceKey, setResolvedSourceKey] = useState<string | null>(null);
   const [urlMeta, setUrlMeta] = useState<{ expiresAt?: number; refreshAfter?: number }>({});
-  const [isLoadingUrl, setIsLoadingUrl] = useState<boolean>(true);
   const [hasError, setHasError] = useState<boolean>(false);
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState<number>(0);
+  const sourceKey = JSON.stringify([currentPart?.partId, currentPart?.audio?.streamUrl, currentPart?.audio?.audioUrl, retryNonce]);
+  const isLoadingUrl = resolvedSourceKey !== sourceKey;
 
   const pendingSeekRef = useRef<number | null>(null);
-  const resumeAfterRefreshRef = useRef<boolean>(false);
   const errorRefreshCountRef = useRef<number>(0);
   const retryBaselinePosRef = useRef<number | null>(null);
   const proactiveRefreshCountRef = useRef<number>(0);
-  const isRefreshingRef = useRef<boolean>(false);
+  const refreshingReasonRef = useRef<'proactive' | 'error' | null>(null);
   const generationRef = useRef<number>(0);
 
   const fetchForPart = useCallback(async (targetPart: ListeningV2StudentPart, generation: number) => {
@@ -133,62 +182,69 @@ function useListeningV2AudioSource(params: {
     errorRefreshCountRef.current = 0;
     retryBaselinePosRef.current = null;
     proactiveRefreshCountRef.current = 0;
-    isRefreshingRef.current = false;
+    refreshingReasonRef.current = null;
     pendingSeekRef.current = null;
-    resumeAfterRefreshRef.current = false;
+    setHasError(false);
+    setErrorDetail(null);
     const part = currentPartRef.current;
-    if (!part) { setResolvedUrl(''); setUrlMeta({}); setIsLoadingUrl(false); return; }
-    if (!resolveUrlRef.current) {
-      const fallback = part.audio?.streamUrl || part.audio?.audioUrl || '';
-      setResolvedUrl((prev) => (prev === fallback ? prev : fallback));
-      setUrlMeta({}); setIsLoadingUrl(false); setHasError(false);
+    if (!part || !resolveUrlRef.current) {
+      setResolvedUrl(part?.audio?.streamUrl || part?.audio?.audioUrl || '');
+      setResolvedSourceKey(sourceKey);
+      setUrlMeta({});
       return;
     }
-    setIsLoadingUrl(true); setHasError(false);
     void fetchForPart(part, generation).then((next) => {
       if (!next || generationRef.current !== generation) return;
-      setResolvedUrl((prev) => (prev === next.url ? prev : next.url));
+      setResolvedUrl(next.url);
       setUrlMeta({ expiresAt: next.expiresAt, refreshAfter: next.refreshAfter });
-      setIsLoadingUrl(false);
+      setResolvedSourceKey(sourceKey);
     });
     return () => { generationRef.current += 1; };
-  }, [currentPart?.partId ?? '', currentPart?.audio?.streamUrl ?? '', currentPart?.audio?.audioUrl ?? '', retryNonce, fetchForPart]);
+  }, [sourceKey, fetchForPart]);
 
   const refreshSignedUrl = useCallback(async (reason: 'proactive' | 'error') => {
     const part = currentPartRef.current;
-    if (!part || !resolveUrlRef.current || isRefreshingRef.current) return;
-    isRefreshingRef.current = true;
+    if (!part || !resolveUrlRef.current || refreshingReasonRef.current) return;
+    refreshingReasonRef.current = reason;
     const generation = generationRef.current;
     const next = await fetchForPart(part, generation);
-    isRefreshingRef.current = false;
-    if (!next || generationRef.current !== generation) return;
-    if (!next.url) { if (reason === 'error') { setHasError(true); onPauseForError(); } return; }
+    if (generationRef.current !== generation) return;
+    const recoveringFromError = refreshingReasonRef.current === 'error';
+    refreshingReasonRef.current = null;
+    if (!next || allCompletedRef.current) return;
+    if (!next.url) { if (recoveringFromError) { setHasError(true); onPauseForError(); } return; }
     // Capture playback position and play intent AT source handoff (after network await) to avoid rewinding active playback or resuming paused audio.
     const el = audioRef.current;
-    const handoffTime = el && el.currentTime > 0 ? el.currentTime : currentTimeRef.current;
-    pendingSeekRef.current = handoffTime > 0 ? handoffTime : null;
-    resumeAfterRefreshRef.current = playIntentRef.current;
-    if (reason === 'error') retryBaselinePosRef.current = handoffTime;
+    const handoffTime = el && Number.isFinite(el.currentTime) ? el.currentTime : currentTimeRef.current;
+    pendingSeekRef.current = handoffTime;
+    if (recoveringFromError) retryBaselinePosRef.current = handoffTime;
     setHasError(false);
+    setErrorDetail(null);
     setUrlMeta({ expiresAt: next.expiresAt, refreshAfter: next.refreshAfter });
-    setResolvedUrl((prev) => { if (prev === next.url) { audioRef.current?.load?.(); return prev; } return next.url; });
-  }, [audioRef, currentTimeRef, fetchForPart, playIntentRef, onPauseForError]);
+    if (resolvedUrl === next.url) el?.load?.();
+    else setResolvedUrl(next.url);
+  }, [allCompletedRef, audioRef, currentTimeRef, fetchForPart, onPauseForError, resolvedUrl]);
+
+  const proactiveRefresh = useCallback(() => { void refreshSignedUrl('proactive'); }, [refreshSignedUrl]);
 
   useProactiveAudioRefresh({
     enabled: Boolean(resolvedUrl && !hasError && !isLoadingUrl && resolveUrlRef.current),
     urlMeta, allCompletedRef, proactiveRefreshCountRef,
-    onRefresh: () => { void refreshSignedUrl('proactive'); },
+    onRefresh: proactiveRefresh,
   });
 
   const handleAudioError = useCallback(() => {
-    if (resolveUrlRef.current && currentPartRef.current && !isRefreshingRef.current && errorRefreshCountRef.current < MAX_ERROR_REFRESHES) {
+    if (isLoadingUrl || allCompletedRef.current || refreshingReasonRef.current === 'error') return;
+    if (resolveUrlRef.current && currentPartRef.current && errorRefreshCountRef.current < MAX_ERROR_REFRESHES) {
       errorRefreshCountRef.current += 1;
-      void refreshSignedUrl('error');
+      if (refreshingReasonRef.current === 'proactive') refreshingReasonRef.current = 'error';
+      else void refreshSignedUrl('error');
       return;
     }
+    setErrorDetail(describeMediaError(audioRef.current?.error?.code));
     setHasError(true);
     onPauseForError();
-  }, [onPauseForError, refreshSignedUrl]);
+  }, [allCompletedRef, audioRef, isLoadingUrl, onPauseForError, refreshSignedUrl]);
 
   const notePlaybackProgress = useCallback((positionSeconds: number) => {
     if (errorRefreshCountRef.current > 0 && positionSeconds - (retryBaselinePosRef.current ?? 0) >= SUSTAINED_PLAYBACK_RESET_SECONDS) {
@@ -199,11 +255,12 @@ function useListeningV2AudioSource(params: {
 
   const manualRetry = useCallback(() => {
     errorRefreshCountRef.current = 0; retryBaselinePosRef.current = null;
-    setHasError(false); setRetryNonce((n) => n + 1);
+    setHasError(false); setErrorDetail(null); setRetryNonce((n) => n + 1);
   }, []);
 
   return {
-    resolvedUrl, isLoadingUrl, hasError, setHasError, pendingSeekRef, resumeAfterRefreshRef,
+    resolvedUrl: isLoadingUrl ? '' : resolvedUrl,
+    isLoadingUrl, hasError, errorDetail, pendingSeekRef,
     handleAudioError, notePlaybackProgress, manualRetry,
   };
 }
@@ -211,73 +268,126 @@ function useListeningV2AudioSource(params: {
 function ListeningV2AudioControls(props: {
   audioPolicy: ListeningV2AudioPolicy;
   audioUnavailable: boolean;
+  isLoadingUrl: boolean;
   allCompleted: boolean;
   autoplayBlocked: boolean;
   isPlaying: boolean;
-  replayLimitReached: boolean;
+  waitRemaining: number;
   duration: number;
   currentTime: number;
-  playbackRate: number;
   volume: number;
   onAttemptPlay: () => void;
   onManualRetry: () => void;
-  onAdvanceToNextPart: () => void;
   onTogglePlayPause: () => void;
-  onReplay: () => void;
   onSeek: (nextTime: number) => void;
-  onPlaybackRateChange: (rate: number) => void;
   onVolumeChange: (volume: number) => void;
+  onToggleMute: () => void;
 }) {
   const {
-    audioPolicy, audioUnavailable, allCompleted, autoplayBlocked, isPlaying, replayLimitReached,
-    duration, currentTime, playbackRate, volume, onAttemptPlay, onManualRetry, onAdvanceToNextPart,
-    onTogglePlayPause, onReplay, onSeek, onPlaybackRateChange, onVolumeChange,
+    audioPolicy, audioUnavailable, isLoadingUrl, allCompleted, autoplayBlocked, isPlaying,
+    waitRemaining, duration, currentTime, volume,
+    onAttemptPlay, onManualRetry, onTogglePlayPause, onSeek, onVolumeChange, onToggleMute,
   } = props;
+  const maxDuration = duration > 0 ? duration : 1;
+  const clampedTime = Math.max(0, Math.min(currentTime, maxDuration));
+  const progressPercent = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
+  const isMuted = volume <= 0;
+
   return (
     <>
       {autoplayBlocked && !audioUnavailable && !allCompleted && (
         <button type="button" className="lisv2-btn lisv2-btn-primary" onClick={onAttemptPlay}>Start audio</button>
       )}
       {audioUnavailable && !allCompleted && (
-        <>
-          <button type="button" className="lisv2-btn" onClick={onManualRetry}>Retry audio</button>
-          <button type="button" className="lisv2-btn" onClick={onAdvanceToNextPart}>Continue</button>
-        </>
+        <button type="button" className="lisv2-btn" onClick={onManualRetry}>Retry audio</button>
       )}
-      {audioPolicy.allowPauseAudio && !audioUnavailable && (
-        <button type="button" className="lisv2-btn" aria-label={isPlaying ? 'Pause audio' : 'Play audio'} onClick={onTogglePlayPause}>
-          {isPlaying ? 'Pause' : 'Play'}
+      {audioPolicy.allowPauseAudio && !audioUnavailable && !allCompleted && (
+        <button
+          type="button"
+          className="lisv2-btn lisv2-audio-compact-btn"
+          aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
+          disabled={waitRemaining > 0 || isLoadingUrl}
+          onClick={onTogglePlayPause}
+        >
+          {isPlaying ? 'Pause' : currentTime > 0 ? 'Resume' : 'Play'}
         </button>
       )}
-      {audioPolicy.allowReplay && !audioUnavailable && (
-        <>
-          <button type="button" className="lisv2-btn" aria-label="Replay audio" disabled={replayLimitReached} onClick={onReplay}>
-            Replay
-          </button>
-          <input
-            type="range" aria-label="Seek audio" min={0} max={Math.max(1, Math.floor(duration))}
-            value={Math.min(Math.floor(currentTime), Math.max(1, Math.floor(duration)))}
-            onChange={(e) => onSeek(Number(e.target.value))}
-          />
-        </>
+      {!audioUnavailable && (
+        <div className="lisv2-audio-timeline">
+          {audioPolicy.allowReplay ? (
+            <input
+              type="range"
+              className="lisv2-audio-seek"
+              aria-label="Seek audio"
+              aria-valuetext={`${formatAudioTime(currentTime)} of ${formatAudioTime(duration)}`}
+              min={0}
+              max={maxDuration}
+              step="any"
+              value={clampedTime}
+              disabled={isLoadingUrl || waitRemaining > 0 || allCompleted}
+              style={{ '--lisv2-audio-percent': `${progressPercent}%` } as React.CSSProperties}
+              onChange={(e) => onSeek(Number(e.target.value))}
+            />
+          ) : (
+            <div
+              className="lisv2-audio-progress-track"
+              role="progressbar"
+              aria-label="Audio playback progress"
+              aria-valuemin={0}
+              aria-valuemax={maxDuration}
+              aria-valuenow={clampedTime}
+              aria-valuetext={`${formatAudioTime(currentTime)} of ${formatAudioTime(duration)}`}
+            >
+              <div
+                className="lisv2-audio-progress-fill"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
+          )}
+          <span className="lisv2-audio-time" data-testid="lisv2-audio-time">
+            {formatAudioTime(currentTime)} / {formatAudioTime(duration)}
+          </span>
+        </div>
       )}
-      {audioPolicy.allowSpeedControl && !audioUnavailable && (
-        <select className="lisv2-btn" aria-label="Audio playback speed" value={playbackRate} onChange={(e) => onPlaybackRateChange(Number(e.target.value))}>
-          {SPEED_OPTIONS.map((rate) => <option key={rate} value={rate}>{rate}x</option>)}
-        </select>
-      )}
-      {audioPolicy.allowSkipSection && !allCompleted && (
-        <button type="button" className="lisv2-btn" aria-label="Skip audio part" onClick={onAdvanceToNextPart}>Skip Part</button>
-      )}
-      <label className="lisv2-volume-control">
-        <span>Vol</span>
-        <input type="range" aria-label="Audio volume" min={0} max={1} step={0.05} value={volume} onChange={(e) => onVolumeChange(Number(e.target.value))} />
-      </label>
+      <div className="lisv2-volume-control">
+        <button
+          type="button"
+          className="lisv2-btn lisv2-audio-mute-btn"
+          aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
+          data-muted={isMuted}
+          title={isMuted ? 'Unmute audio (M)' : 'Mute audio (M)'}
+          onClick={onToggleMute}
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M3 9h4l5-4v14l-5-4H3V9Z" strokeLinejoin="round" />
+            {isMuted ? (
+              <path d="m16 9 5 6m0-6-5 6" strokeLinecap="round" />
+            ) : (
+              <path d="M16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12" strokeLinecap="round" />
+            )}
+          </svg>
+        </button>
+        <input
+          type="range"
+          className="lisv2-audio-volume-slider"
+          aria-label="Audio volume"
+          aria-valuetext={`${Math.round(volume * 100)}%`}
+          min={0}
+          max={1}
+          step={0.05}
+          value={volume}
+          onChange={(e) => onVolumeChange(Number(e.target.value))}
+        />
+        <output className="lisv2-audio-vol-pct" aria-hidden="true">
+          {Math.round(volume * 100)}%
+        </output>
+      </div>
     </>
   );
 }
 
 function getAudioStatusText(params: {
+  isLoadingUrl: boolean;
   allCompleted: boolean;
   audioUnavailable: boolean;
   playingPartNumber: ListeningV2PartNumber;
@@ -287,7 +397,11 @@ function getAudioStatusText(params: {
   isPlaying: boolean;
   populatedPartCount: number;
 }) {
-  const { allCompleted, audioUnavailable, playingPartNumber, waitRemaining, autoplayBlocked, isStrict, isPlaying, populatedPartCount } = params;
+  const {
+    isLoadingUrl, allCompleted, audioUnavailable, playingPartNumber, waitRemaining,
+    autoplayBlocked, isStrict, isPlaying, populatedPartCount,
+  } = params;
+  if (isLoadingUrl) return `Loading Part ${playingPartNumber} audio…`;
   if (allCompleted) return 'Audio finished';
   if (audioUnavailable) return `Audio unavailable for Part ${playingPartNumber}`;
   if (waitRemaining > 0) return `Part ${playingPartNumber} starts in ${waitRemaining}s`;
@@ -303,7 +417,7 @@ function applyLoadedAudioMetadata(params: {
   isActive: boolean;
   initialPositionSeconds?: number;
   pendingSeekRef: React.MutableRefObject<number | null>;
-  resumeAfterRefreshRef: React.MutableRefObject<boolean>;
+  playIntentRef: React.MutableRefObject<boolean>;
   restoredPositionAppliedRef: React.MutableRefObject<boolean>;
   setDuration: (d: number) => void;
   setCurrentTime: (t: number) => void;
@@ -311,31 +425,29 @@ function applyLoadedAudioMetadata(params: {
 }) {
   const {
     el, effectiveRate, isActive, initialPositionSeconds, pendingSeekRef,
-    resumeAfterRefreshRef, restoredPositionAppliedRef, setDuration, setCurrentTime, attemptPlay,
+    playIntentRef, restoredPositionAppliedRef, setDuration, setCurrentTime, attemptPlay,
   } = params;
   el.playbackRate = effectiveRate;
-  setDuration(el.duration || 0);
+  setDuration(Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0);
   if (pendingSeekRef.current !== null) {
     const seekTarget = pendingSeekRef.current;
-    const shouldResume = resumeAfterRefreshRef.current;
     pendingSeekRef.current = null;
-    resumeAfterRefreshRef.current = false;
     if (!el.duration || seekTarget < el.duration) { el.currentTime = seekTarget; setCurrentTime(seekTarget); }
-    if (shouldResume && isActive) attemptPlay();
+    if (playIntentRef.current && isActive) attemptPlay();
     return;
   }
-  if (!restoredPositionAppliedRef.current && typeof initialPositionSeconds === 'number' && initialPositionSeconds > 0 && (!el.duration || initialPositionSeconds < el.duration)) {
+  if (!restoredPositionAppliedRef.current && typeof initialPositionSeconds === 'number' && initialPositionSeconds > 0 && (!el.duration || initialPositionSeconds <= el.duration)) {
     restoredPositionAppliedRef.current = true;
     el.currentTime = initialPositionSeconds;
     setCurrentTime(initialPositionSeconds);
   }
 }
 
-export const ListeningV2AudioBar: React.FC<ListeningV2AudioBarProps> = ({
+export const ListeningV2AudioBar = forwardRef<ListeningV2AudioBarHandle, ListeningV2AudioBarProps>(({
   parts, playingPartNumber, audioPolicy, volume, onVolumeChange, onPlayingPartChange,
   onAllPartsCompleted, resolvePartAudioUrl, onSessionReloadRequired, isActive,
-  initialPositionSeconds, onPositionChange,
-}) => {
+  initialPositionSeconds, initiallyCompleted = false, onPositionChange, onSecondaryControlsChange,
+}, ref) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const currentPart = parts.find((p) => p.partNumber === playingPartNumber);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
@@ -343,82 +455,271 @@ export const ListeningV2AudioBar: React.FC<ListeningV2AudioBarProps> = ({
   const [playbackRate, setPlaybackRate] = useState(1);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [allCompleted, setAllCompleted] = useState(false);
+  const [allCompleted, setAllCompleted] = useState(initiallyCompleted);
   const [replaysUsed, setReplaysUsed] = useState(0);
   const [waitRemaining, setWaitRemaining] = useState(0);
 
-  const playIntentRef = useRef<boolean>(isActive);
+  const playIntentRef = useRef(!initiallyCompleted);
+  const playAttemptRef = useRef(0);
   const currentTimeRef = useRef(currentTime); currentTimeRef.current = currentTime;
   const allCompletedRef = useRef(allCompleted); allCompletedRef.current = allCompleted;
+  const completionReportedRef = useRef(initiallyCompleted);
   const lastReportedPosRef = useRef(0);
   const restoredPositionAppliedRef = useRef(false);
+  const lastNonZeroVolumeRef = useRef<number>(volume > 0 ? volume : 0.85);
+  if (volume > 0) {
+    lastNonZeroVolumeRef.current = volume;
+  }
 
-  const onPauseForError = useCallback(() => setIsPlaying(false), []);
+  const onPauseForError = useCallback(() => {
+    playAttemptRef.current += 1;
+    setIsPlaying(false);
+  }, []);
   const source = useListeningV2AudioSource({
     currentPart, resolvePartAudioUrl, onSessionReloadRequired, audioRef,
-    playIntentRef, currentTimeRef, allCompletedRef, onPauseForError,
+    currentTimeRef, allCompletedRef, onPauseForError,
   });
 
   const isStrict = isInsperaStrictAudioPolicy(audioPolicy);
   const populatedParts = parts.filter((p) => p.taskGroupIds.length > 0 || Boolean(p.audio));
   const waitTimeBefore = currentPart?.audio?.waitTimeBefore ?? 0;
   const playLimit = currentPart?.audio?.playLimit;
-  const replayLimitReached = typeof playLimit === 'number' && playLimit > 0 && replaysUsed + 1 >= playLimit;
+  const hasPlayLimit = typeof playLimit === 'number' && playLimit > 0;
+  const replaysRemaining = hasPlayLimit ? Math.max(0, playLimit - 1 - replaysUsed) : null;
+  const replayLimitReached = hasPlayLimit && replaysUsed + 1 >= playLimit;
   const effectiveRate = audioPolicy.allowSpeedControl ? playbackRate : 1;
+  const effectiveDuration = duration > 0 ? duration : (currentPart?.audio?.durationSeconds ?? 0);
 
   useEffect(() => {
-    source.setHasError(false); setAutoplayBlocked(false); setIsPlaying(false);
-    playIntentRef.current = isActive;
+    playAttemptRef.current += 1;
+    setAutoplayBlocked(false);
+    setIsPlaying(false);
+    allCompletedRef.current = initiallyCompleted;
+    setAllCompleted(initiallyCompleted);
+    playIntentRef.current = !initiallyCompleted;
+    if (initiallyCompleted) completionReportedRef.current = true;
+    lastReportedPosRef.current = 0;
     setCurrentTime(0); setDuration(0); setReplaysUsed(0);
     setWaitRemaining(waitTimeBefore > 0 ? Math.ceil(waitTimeBefore) : 0);
-    if (audioRef.current) { audioRef.current.currentTime = 0; audioRef.current.load?.(); }
-  }, [currentPart?.partId ?? '', waitTimeBefore, source.setHasError]);
+  }, [currentPart?.partId, waitTimeBefore, initiallyCompleted]);
 
+  const isWaiting = waitRemaining > 0;
   useEffect(() => {
-    if (!isActive || waitRemaining <= 0 || !source.resolvedUrl || source.hasError) return;
+    if (!isActive || !isWaiting || !source.resolvedUrl || source.hasError) return;
     const timer = window.setInterval(() => setWaitRemaining((prev) => Math.max(0, prev - 1)), 1000);
     return () => window.clearInterval(timer);
-  }, [isActive, waitRemaining, source.resolvedUrl, source.hasError]);
-
-  useEffect(() => { if (audioRef.current) audioRef.current.volume = Math.min(1, Math.max(0, volume)); }, [volume]);
-  useEffect(() => { if (audioRef.current) audioRef.current.playbackRate = effectiveRate; }, [effectiveRate, source.resolvedUrl]);
-
-  const attemptPlay = useCallback(() => {
-    const el = audioRef.current;
-    if (!el || !source.resolvedUrl) return;
-    try {
-      const playResult = el.play?.();
-      if (playResult && typeof playResult.then === 'function') {
-        playResult.then(() => { setIsPlaying(true); setAutoplayBlocked(false); })
-          .catch(() => { setIsPlaying(false); setAutoplayBlocked(true); });
-      } else { setIsPlaying(true); setAutoplayBlocked(false); }
-    } catch { setIsPlaying(false); setAutoplayBlocked(true); }
-  }, [source.resolvedUrl]);
+  }, [isActive, isWaiting, source.resolvedUrl, source.hasError]);
 
   useEffect(() => {
     const el = audioRef.current;
     if (!el) return;
-    if (!isActive) { playIntentRef.current = false; el.pause?.(); setIsPlaying(false); return; }
-    if (!source.resolvedUrl || source.hasError || source.isLoadingUrl || waitRemaining > 0 || allCompleted) return;
+    el.muted = volume <= 0;
+    el.volume = Math.min(1, Math.max(0, volume));
+  }, [volume]);
+  useEffect(() => { if (audioRef.current) audioRef.current.playbackRate = effectiveRate; }, [effectiveRate, source.resolvedUrl]);
+
+  const attemptPlay = useCallback(() => {
+    const el = audioRef.current;
+    if (!el || !source.resolvedUrl || !isActive || source.hasError || isWaiting) return;
+    const attempt = ++playAttemptRef.current;
+    const isCurrentAttempt = () => playAttemptRef.current === attempt && el.getAttribute('src') === source.resolvedUrl;
+    const onPlaying = () => {
+      if (!isCurrentAttempt()) return;
+      setIsPlaying(true);
+      setAutoplayBlocked(false);
+    };
+    const onPlayFailed = (err: unknown) => {
+      if (!isCurrentAttempt() || ((err instanceof Error || err instanceof DOMException) && err.name === 'AbortError')) return;
+      setIsPlaying(false);
+      setAutoplayBlocked(true);
+    };
+    try {
+      const playResult = el.play?.();
+      if (playResult && typeof playResult.then === 'function') {
+        void playResult.then(onPlaying, onPlayFailed);
+      } else {
+        onPlaying();
+      }
+    } catch (err) {
+      onPlayFailed(err);
+    }
+  }, [isActive, isWaiting, source.hasError, source.resolvedUrl]);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (!isActive) {
+      playAttemptRef.current += 1;
+      el.pause();
+      setIsPlaying(false);
+      return;
+    }
+    if (source.isLoadingUrl || allCompletedRef.current) return;
     if (source.pendingSeekRef.current !== null) return;
     if (!playIntentRef.current) return;
     attemptPlay();
-  }, [isActive, source.resolvedUrl, source.hasError, source.isLoadingUrl, waitRemaining, allCompleted, attemptPlay, source.pendingSeekRef]);
+  }, [isActive, source.isLoadingUrl, attemptPlay, source.pendingSeekRef]);
 
   const advanceToNextPart = () => {
+    if (allCompletedRef.current) return;
+    playAttemptRef.current += 1;
+    playIntentRef.current = false;
+    const el = audioRef.current;
+    if (el && !el.ended) el.pause();
     const nextPart = populatedParts.find((p) => p.partNumber > playingPartNumber);
     if (nextPart) { onPlayingPartChange(nextPart.partNumber); return; }
-    if (!allCompleted) { setAllCompleted(true); setIsPlaying(false); setAutoplayBlocked(false); onAllPartsCompleted(); }
+    allCompletedRef.current = true;
+    setAllCompleted(true);
+    setIsPlaying(false);
+    setAutoplayBlocked(false);
+    if (!completionReportedRef.current) {
+      completionReportedRef.current = true;
+      onAllPartsCompleted();
+    }
+  };
+
+  const handleTogglePlayPause = () => {
+    if (!audioPolicy.allowPauseAudio || !audioRef.current || isWaiting || allCompleted || audioUnavailable || source.isLoadingUrl) return;
+    playIntentRef.current = !isPlaying;
+    if (isPlaying) {
+      playAttemptRef.current += 1;
+      audioRef.current.pause?.();
+      setIsPlaying(false);
+    } else {
+      attemptPlay();
+    }
+  };
+
+  const handleSeek = (nextTime: number) => {
+    if (!audioPolicy.allowReplay || !audioRef.current || isWaiting || allCompleted || audioUnavailable || source.isLoadingUrl) return;
+    const ceiling = effectiveDuration > 0 ? effectiveDuration : Math.max(nextTime, 0);
+    const clamped = Math.max(0, Math.min(ceiling, nextTime));
+    audioRef.current.currentTime = clamped;
+    setCurrentTime(clamped);
+  };
+
+  const handleSkipBy = (deltaSeconds: number) => {
+    if (!audioPolicy.allowReplay || !audioRef.current) return;
+    handleSeek(audioRef.current.currentTime + deltaSeconds);
+  };
+
+  const handleReplay = () => {
+    if (!audioPolicy.allowReplay || replayLimitReached || !audioRef.current || isWaiting || audioUnavailable || source.isLoadingUrl) return;
+    allCompletedRef.current = false;
+    setAllCompleted(false);
+    playIntentRef.current = true;
+    audioRef.current.currentTime = 0;
+    setCurrentTime(0);
+    setReplaysUsed((p) => p + 1);
+    attemptPlay();
+  };
+
+  const handleToggleMute = () => {
+    if (volume <= 0) {
+      onVolumeChange(lastNonZeroVolumeRef.current > 0 ? lastNonZeroVolumeRef.current : 0.85);
+    } else {
+      lastNonZeroVolumeRef.current = volume;
+      onVolumeChange(0);
+    }
+  };
+
+  const handleBarKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && (
+      target.isContentEditable || target.closest('input, select, textarea, [role="textbox"], [contenteditable]:not([contenteditable="false"])')
+    )) return;
+    const key = event.key.toLowerCase();
+    if (key === 'm' && !event.repeat) {
+      event.preventDefault();
+      handleToggleMute();
+    } else if (key === 'k' && !event.repeat && audioPolicy.allowPauseAudio && !isWaiting && !allCompleted && !audioUnavailable && !source.isLoadingUrl) {
+      event.preventDefault();
+      handleTogglePlayPause();
+    } else if (key === 'j' && audioPolicy.allowReplay && !isWaiting && !allCompleted && !audioUnavailable && !source.isLoadingUrl) {
+      event.preventDefault();
+      handleSkipBy(-SKIP_STEP_SECONDS);
+    } else if (key === 'l' && audioPolicy.allowReplay && !isWaiting && !allCompleted && !audioUnavailable && !source.isLoadingUrl) {
+      event.preventDefault();
+      handleSkipBy(SKIP_STEP_SECONDS);
+    }
   };
 
   const audioUnavailable = !source.isLoadingUrl && Boolean(currentPart) && (!source.resolvedUrl || source.hasError);
   const statusText = getAudioStatusText({
-    allCompleted, audioUnavailable, playingPartNumber, waitRemaining, autoplayBlocked,
-    isStrict, isPlaying, populatedPartCount: populatedParts.length,
+    isLoadingUrl: source.isLoadingUrl, allCompleted, audioUnavailable, playingPartNumber,
+    waitRemaining, autoplayBlocked, isStrict, isPlaying, populatedPartCount: populatedParts.length,
   });
 
+  useImperativeHandle(ref, () => ({
+    pause: (preservePlayIntent = false) => {
+      const audio = audioRef.current;
+      playAttemptRef.current += 1;
+      if (!preservePlayIntent) playIntentRef.current = false;
+      audio?.pause?.();
+      setIsPlaying(false);
+      return audio?.currentTime;
+    },
+  }), []);
+
+  const secondaryHandlersRef = useRef({
+    onPlaybackRateChange: (rate: number) => setPlaybackRate(rate),
+    onSkipBy: handleSkipBy,
+    onReplay: handleReplay,
+    onAdvanceToNextPart: advanceToNextPart,
+    onSkipWait: () => { setWaitRemaining(0); playIntentRef.current = true; },
+  });
+  secondaryHandlersRef.current = {
+    onPlaybackRateChange: (rate: number) => setPlaybackRate(rate),
+    onSkipBy: handleSkipBy,
+    onReplay: handleReplay,
+    onAdvanceToNextPart: advanceToNextPart,
+    onSkipWait: () => { setWaitRemaining(0); playIntentRef.current = true; },
+  };
+  const onSecondaryControlsChangeRef = useRef(onSecondaryControlsChange);
+  onSecondaryControlsChangeRef.current = onSecondaryControlsChange;
+
+  const stableSecondaryActions = useRef({
+    onPlaybackRateChange: (rate: number) => secondaryHandlersRef.current.onPlaybackRateChange(rate),
+    onSkipBy: (deltaSeconds: number) => secondaryHandlersRef.current.onSkipBy(deltaSeconds),
+    onReplay: () => secondaryHandlersRef.current.onReplay(),
+    onAdvanceToNextPart: () => secondaryHandlersRef.current.onAdvanceToNextPart(),
+    onSkipWait: () => secondaryHandlersRef.current.onSkipWait(),
+  }).current;
+
+  useEffect(() => {
+    onSecondaryControlsChangeRef.current?.({
+      audioPolicy,
+      audioUnavailable,
+      isLoadingUrl: source.isLoadingUrl,
+      allCompleted,
+      waitRemaining,
+      replayLimitReached,
+      replaysRemaining,
+      playbackRate,
+      ...stableSecondaryActions,
+    });
+  }, [
+    audioPolicy,
+    audioUnavailable,
+    source.isLoadingUrl,
+    allCompleted,
+    waitRemaining,
+    replayLimitReached,
+    replaysRemaining,
+    playbackRate,
+    stableSecondaryActions,
+  ]);
+
   return (
-    <div className="lisv2-audio-bar" data-testid="lisv2-audio-bar" data-inspera-strict={String(isStrict)}>
+    <div
+      className="lisv2-audio-bar"
+      role="group"
+      aria-label="Listening audio controls"
+      data-testid="lisv2-audio-bar"
+      data-inspera-strict={String(isStrict)}
+      onKeyDown={handleBarKeyDown}
+    >
       <audio
         ref={audioRef}
         src={source.resolvedUrl || undefined}
@@ -437,27 +738,51 @@ export const ListeningV2AudioBar: React.FC<ListeningV2AudioBarProps> = ({
         }}
         onLoadedMetadata={(e) => applyLoadedAudioMetadata({
           el: e.currentTarget, effectiveRate, isActive, initialPositionSeconds,
-          pendingSeekRef: source.pendingSeekRef, resumeAfterRefreshRef: source.resumeAfterRefreshRef,
+          pendingSeekRef: source.pendingSeekRef, playIntentRef,
           restoredPositionAppliedRef, setDuration, setCurrentTime, attemptPlay,
         })}
         onEnded={advanceToNextPart}
       />
-      <span className="lisv2-audio-status" aria-live="polite">
-        <span className="lisv2-audio-dot" data-state={audioUnavailable ? 'error' : autoplayBlocked ? 'blocked' : 'ok'} aria-hidden="true" />
+      <span
+        className="lisv2-audio-status"
+        aria-live="polite"
+        title={source.errorDetail ?? undefined}
+        data-error-detail={source.errorDetail ?? undefined}
+      >
+        <span
+          className="lisv2-audio-dot"
+          data-state={
+            audioUnavailable
+              ? 'error'
+              : source.isLoadingUrl
+                ? 'loading'
+                : autoplayBlocked
+                  ? 'blocked'
+                  : 'ok'
+          }
+          aria-hidden="true"
+        />
         {statusText}
       </span>
       <ListeningV2AudioControls
-        audioPolicy={audioPolicy} audioUnavailable={audioUnavailable} allCompleted={allCompleted}
-        autoplayBlocked={autoplayBlocked} isPlaying={isPlaying} replayLimitReached={replayLimitReached}
-        duration={duration} currentTime={currentTime} playbackRate={playbackRate} volume={volume}
+        audioPolicy={audioPolicy}
+        audioUnavailable={audioUnavailable}
+        isLoadingUrl={source.isLoadingUrl}
+        allCompleted={allCompleted}
+        autoplayBlocked={autoplayBlocked}
+        isPlaying={isPlaying}
+        waitRemaining={waitRemaining}
+        duration={effectiveDuration}
+        currentTime={currentTime}
+        volume={volume}
         onAttemptPlay={() => { playIntentRef.current = true; attemptPlay(); }}
         onManualRetry={() => { playIntentRef.current = true; source.manualRetry(); }}
-        onAdvanceToNextPart={advanceToNextPart}
-        onTogglePlayPause={() => { if (!audioPolicy.allowPauseAudio || !audioRef.current) return; playIntentRef.current = !isPlaying; if (isPlaying) { audioRef.current.pause?.(); setIsPlaying(false); } else { attemptPlay(); } }}
-        onReplay={() => { if (!audioPolicy.allowReplay || replayLimitReached || !audioRef.current) return; playIntentRef.current = true; audioRef.current.currentTime = 0; setCurrentTime(0); setReplaysUsed((p) => p + 1); attemptPlay(); }}
-        onSeek={(nextTime) => { if (!audioPolicy.allowReplay || !audioRef.current) return; audioRef.current.currentTime = nextTime; setCurrentTime(nextTime); }}
-        onPlaybackRateChange={setPlaybackRate} onVolumeChange={onVolumeChange}
+        onTogglePlayPause={handleTogglePlayPause}
+        onSeek={handleSeek}
+        onVolumeChange={onVolumeChange}
+        onToggleMute={handleToggleMute}
       />
     </div>
   );
-};
+});
+ListeningV2AudioBar.displayName = 'ListeningV2AudioBar';

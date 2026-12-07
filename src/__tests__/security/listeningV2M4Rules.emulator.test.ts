@@ -188,14 +188,12 @@ describe('Listening V2 M4 RTDB Security Rules (Emulator)', () => {
     const placementId = 'pl-1';
     const subId = 'draft-sub-1';
     const studentCtx = environment.authenticatedContext('student-1', {
-      lcs: {
-        op: 'm4_submit',
-        pid: placementId,
-        sid: 'student-1',
-        subId,
-        resId: resultId,
-        until: FUTURE_UNTIL,
-      },
+      lcs_op: 'm4_submit',
+      lcs_pid: placementId,
+      lcs_sid: 'student-1',
+      lcs_subId: subId,
+      lcs_resId: resultId,
+      lcs_until: FUTURE_UNTIL,
     });
     const db = studentCtx.database();
 
@@ -323,7 +321,10 @@ describe('Listening V2 M4 RTDB Security Rules (Emulator)', () => {
 
     // Worker publish with lp.op === 'publish' carries forward privatized/archived foreign Part (Gate 2 partRefSummary + Gate 3 partAssetPins)!
     const publishDb = environment.authenticatedContext('teacher-1', {
-      lp: { op: 'publish', id: 'master_legacy', rev: 2, until: FUTURE_UNTIL },
+      lp_op: 'publish',
+      lp_id: 'master_legacy',
+      lp_rev: 2,
+      lp_until: FUTURE_UNTIL,
     }).database();
 
     const v2Doc = validMinimalDoc('Legacy Master v2');
@@ -446,7 +447,10 @@ describe('Listening V2 M4 RTDB Security Rules (Emulator)', () => {
 
     // Worker archive with lp.op === 'archive' succeeds with archivedFromVisibility + ISO archivedAt archive index
     const archiveDb = environment.authenticatedContext('teacher-1', {
-      lp: { op: 'archive', id: 'owned_part_1', ver: 'owned_part_v1', until: FUTURE_UNTIL },
+      lp_op: 'archive',
+      lp_id: 'owned_part_1',
+      lp_ver: 'owned_part_v1',
+      lp_until: FUTURE_UNTIL,
     }).database();
 
     await assertSucceeds(
@@ -510,7 +514,10 @@ describe('Listening V2 M4 RTDB Security Rules (Emulator)', () => {
 
     // Worker restore with lp.op === 'restore' succeeds, clearing archivedFromVisibility and archive index
     const restoreDb = environment.authenticatedContext('teacher-1', {
-      lp: { op: 'restore', id: 'owned_part_1', ver: 'owned_part_v1', until: FUTURE_UNTIL },
+      lp_op: 'restore',
+      lp_id: 'owned_part_1',
+      lp_ver: 'owned_part_v1',
+      lp_until: FUTURE_UNTIL,
     }).database();
 
     await assertSucceeds(

@@ -374,4 +374,44 @@ describe('trusted LisV2 publish', () => {
     });
     expect(deniedArchived.status).toBe(403);
   });
+
+  it('normalizes worker.js function clock (now: () => number) into numeric media_assets timestamps', async () => {
+    const base = createCanonical40QuestionListeningV2Document();
+    const b2AssetId = '33333333-3333-4333-8333-333333333333';
+    const doc = {
+      ...base,
+      parts: [
+        { ...base.parts[0], audio: { assetId: b2AssetId, audioUrl: '', externalAudio: { assetId: b2AssetId, scope: 'section' as const } } },
+        base.parts[1],
+        base.parts[2],
+        base.parts[3],
+      ] as const,
+    };
+    const db: Record<string, unknown> = {
+      [`users/${uid}`]: { role: 'teacher' },
+      [LISTENING_V2_PATHS.draft(testId)]: { testId, ownerId: uid, revision: 1, document: doc, updatedAt: 1 },
+      [LISTENING_V2_PATHS.materialMetadata(testId)]: { ownerId: uid, state: 'draft' },
+    };
+    let committed: Record<string, unknown> = {};
+    const publish = createListeningV2PublishWorkerHandler({
+      read: async (path) => db[path] ?? null,
+      resolveB2: async ({ ownerId, assetId }) => ({
+        assetId, ownerId, storageProvider: 'b2', connectionId: 'c1', bucketId: 'b1',
+        objectKey: 'p1.mp3', providerVersionId: 'v1', contentType: 'audio/mpeg', sizeBytes: 4096,
+      }),
+      commit: async (updates) => { committed = updates; },
+    });
+    const res = await publish({
+      request: new Request('https://worker.example/api/listening-v2/publish', {
+        method: 'POST', body: JSON.stringify({ testId, expectedRevision: 1 }),
+      }),
+      uid,
+      now: () => 1_700_000_000_123,
+      env: {},
+    });
+    expect(res.status).toBe(200);
+    const serialized = JSON.parse(JSON.stringify(committed[`media_assets/${b2AssetId}`])) as Record<string, unknown>;
+    expect(serialized.createdAt).toBe(1_700_000_000_123);
+    expect(serialized.updatedAt).toBe(1_700_000_000_123);
+  });
 });

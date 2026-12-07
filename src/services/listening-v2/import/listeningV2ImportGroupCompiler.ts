@@ -53,7 +53,7 @@ function collectCompletionOwners(
 ): boolean {
   switch (group.taskType) {
     case 'form-completion':
-      group.rows.forEach((r, i) => pushTemplateOwners(r.template, `${groupPath}.rows[${i}]`, groupPath, group.taskType, 'text-single', owners, { wordLimitRule: group.wordLimitRule }));
+      group.rows.forEach((r, i) => [r.label, r.template].forEach((tmpl) => pushTemplateOwners(tmpl, `${groupPath}.rows[${i}]`, groupPath, group.taskType, 'text-single', owners, { wordLimitRule: group.wordLimitRule })));
       return true;
     case 'note-completion':
       group.blocks.forEach((b, i) => pushTemplateOwners(b.template, `${groupPath}.blocks[${i}]`, groupPath, group.taskType, 'text-single', owners, { wordLimitRule: group.wordLimitRule }));
@@ -160,7 +160,7 @@ function compileCompletionTaskGroup(group: ListeningV2ImportGroup, b: GroupBuild
         taskGroupId, partId, taskType: 'form-completion', instructions: group.instructions,
         ...(group.wordLimitRule ? { wordLimitRule: group.wordLimitRule } : {}), formTitle: group.formTitle,
         ...(group.exampleRow ? { exampleRow: group.exampleRow } : {}),
-        rows: group.rows.map((r) => ({ rowId: nextId('imp_row'), label: r.label, template: rewriteTemplate(r.template) })), interactionIds,
+        rows: group.rows.map((r) => ({ rowId: nextId('imp_row'), label: rewriteTemplate(r.label), template: rewriteTemplate(r.template) })), interactionIds,
       };
     case 'note-completion':
       return {

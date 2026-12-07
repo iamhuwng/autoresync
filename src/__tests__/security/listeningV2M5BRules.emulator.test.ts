@@ -20,11 +20,11 @@ import {
 let testEnv: RulesTestEnvironment;
 
 function studentLcsDb(studentId: string, lcs: Record<string, unknown>) {
-  return testEnv
-    .authenticatedContext(studentId, {
-      lcs: { ...lcs, until: Date.now() + 60_000 },
-    })
-    .database();
+  const flat: Record<string, unknown> = { lcs_until: Date.now() + 60_000 };
+  for (const [k, v] of Object.entries(lcs)) {
+    if (v !== undefined) flat[`lcs_${k}`] = v;
+  }
+  return testEnv.authenticatedContext(studentId, flat).database();
 }
 
 async function seedBase(extra?: Record<string, unknown>) {

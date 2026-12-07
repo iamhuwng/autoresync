@@ -47,15 +47,15 @@ describe('Listening V2 deterministic RTDB rules composer', () => {
     const rules = databaseRules.rules as Record<string, any>;
     const rootValidate = String(rules['.validate']);
 
-    expect(rootValidate).toContain("auth.token.lp.op === 'publish'");
-    expect(rootValidate).toContain("auth.token.lp.op === 'archive'");
-    expect(rootValidate).toContain("auth.token.lp.op === 'restore'");
-    expect(rootValidate).toContain("auth.token.lp.op === 'upgrade_ref'");
-    expect(rootValidate).toContain("auth.token.lp.op === 'clone'");
-    expect(rootValidate).toContain("auth.token.lcs.op === 'm4_submit'");
-    expect(rootValidate).toContain("auth.token.lcs.op === 'm5_start'");
-    expect(rootValidate).toContain("auth.token.lcs.op === 'm5_submit'");
-    expect(rootValidate).toContain("data.child('listening_v2/drafts').child(auth.token.lp.id).child('revision').val() === auth.token.lp.rev");
+    expect(rootValidate).toContain("auth.token.lp_op === 'publish'");
+    expect(rootValidate).toContain("auth.token.lp_op === 'archive'");
+    expect(rootValidate).toContain("auth.token.lp_op === 'restore'");
+    expect(rootValidate).toContain("auth.token.lp_op === 'upgrade_ref'");
+    expect(rootValidate).toContain("auth.token.lp_op === 'clone'");
+    expect(rootValidate).toContain("auth.token.lcs_op === 'm4_submit'");
+    expect(rootValidate).toContain("auth.token.lcs_op === 'm5_start'");
+    expect(rootValidate).toContain("auth.token.lcs_op === 'm5_submit'");
+    expect(rootValidate).toContain("data.child('listening_v2/drafts').child(auth.token.lp_id).child('revision').val() === auth.token.lp_rev");
 
     const courseMatValidate = String(rules.course_materials.$materialId['.validate']);
     expect(courseMatValidate).toContain("newData.child('placementPinRuleVersion').val() === 2");
@@ -64,14 +64,14 @@ describe('Listening V2 deterministic RTDB rules composer', () => {
     expect(String(rules.listening_v2.versions.$versionId.partRefs.$refIndex['.validate'])).toContain("partRefSummary/4/partMaterialId");
     expect(String(rules.listening_v2.material_metadata.$testId['.validate'])).toContain("everPublicVersionIds");
     expect(String(rules.listening_v2.course_draft_claims.$placementId.$studentId.$draftSubmissionId['.write'])).toContain("!data.exists()");
-    expect(String(rules.listening_v2.course_draft_claims.$placementId.$studentId.$draftSubmissionId['.write'])).toContain("auth.token.lcs.op === 'm5_start'");
-    expect(String(rules.listening_v2.course_active_attempts.$placementId.$studentId['.write'])).toContain("auth.token.lcs.op === 'm5_start'");
-    expect(String(rules.listening_v2.course_active_attempts.$placementId.$studentId['.write'])).toContain("auth.token.lcs.op === 'm5_submit'");
+    expect(String(rules.listening_v2.course_draft_claims.$placementId.$studentId.$draftSubmissionId['.write'])).toContain("auth.token.lcs_op === 'm5_start'");
+    expect(String(rules.listening_v2.course_active_attempts.$placementId.$studentId['.write'])).toContain("auth.token.lcs_op === 'm5_start'");
+    expect(String(rules.listening_v2.course_active_attempts.$placementId.$studentId['.write'])).toContain("auth.token.lcs_op === 'm5_submit'");
     expect(String(rules.listening_v2.course_attempt_pins.$placementId.$studentId.$attemptId['.validate'])).toContain("newData.child('status').val() === 'completed'");
-    expect(String(rules.test_results.$resultId['.write'])).toContain("auth.token.lcs.op === 'm4_submit'");
-    expect(String(rules.test_results.$resultId['.write'])).toContain("auth.token.lcs.op === 'm5_submit'");
-    expect(String(rules.test_results_by_course.$courseId.$studentId.$resultId['.write'])).toContain("auth.token.lcs.op === 'm5_submit'");
-    expect(String(rules.teacher_result_keys.$teacherId.$resultId['.write'])).toContain("auth.token.lcs.op === 'm5_submit'");
+    expect(String(rules.test_results.$resultId['.write'])).toContain("auth.token.lcs_op === 'm4_submit'");
+    expect(String(rules.test_results.$resultId['.write'])).toContain("auth.token.lcs_op === 'm5_submit'");
+    expect(String(rules.test_results_by_course.$courseId.$studentId.$resultId['.write'])).toContain("auth.token.lcs_op === 'm5_submit'");
+    expect(String(rules.teacher_result_keys.$teacherId.$resultId['.write'])).toContain("auth.token.lcs_op === 'm5_submit'");
     expect(rules.material_catalog.material_archive_indexes.by_owner.$ownerId['listening-v2-part']).toBeDefined();
   });
 });

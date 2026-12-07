@@ -1,28 +1,25 @@
 import React from 'react';
-import type { ListeningV2PartNumber } from '../../../types/listeningV2.types';
+import type { ListeningV2PartLibraryPin, ListeningV2PartNumber } from '../../../types/listeningV2.types';
 import type { ListeningV2SlotDiagnostic } from '../../../services/listening-v2/listeningV2SlotDiagnostics.service';
 
 interface ListeningV2PartSlotToolbarProps {
   readonly activePartNumber: ListeningV2PartNumber;
-  readonly hasContent: boolean;
+  readonly libraryPin?: ListeningV2PartLibraryPin;
   readonly diagnostic?: ListeningV2SlotDiagnostic;
   readonly dismissedSnapshot?: boolean;
   readonly upgrading: boolean;
   readonly restoring?: boolean;
   readonly onOpenLibrary: () => void;
+  readonly onDetachPin?: () => void;
   readonly onUpgradeSlot: (diagnostic: ListeningV2SlotDiagnostic) => void;
   readonly onRestorePart?: (diagnostic: ListeningV2SlotDiagnostic) => void;
   readonly onKeepPinnedSnapshot?: (slot: ListeningV2PartNumber) => void;
-  readonly onSwapSlot?: (targetSlot: ListeningV2PartNumber) => void;
-  readonly onClearSlot?: () => void;
 }
 
-const ALL_SLOTS: readonly ListeningV2PartNumber[] = [1, 2, 3, 4];
-
 function diagnosticToneColor(state: ListeningV2SlotDiagnostic['state']): string {
-  if (state === 'stale-draft-pin') return '#0f766e';
-  if (state === 'archived' || state === 'inaccessible') return '#92400e';
-  return '#b91c1c';
+  if (state === 'stale-draft-pin') return 'var(--studio-accent)';
+  if (state === 'archived' || state === 'inaccessible') return 'var(--studio-warn)';
+  return 'var(--studio-danger)';
 }
 
 function SlotDiagnosticBanner({
@@ -40,11 +37,8 @@ function SlotDiagnosticBanner({
     <div
       role={diagnostic.state === 'stale-draft-pin' ? 'status' : 'alert'}
       data-testid={`lisv2-slot-diagnostic-${diagnostic.state}`}
-      style={{
-        display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between',
-        gap: '0.5rem', paddingTop: '0.45rem', borderTop: '1px solid #e2e8f0',
-        fontSize: '0.84rem', color: diagnosticToneColor(diagnostic.state),
-      }}
+      className="lisv2-studio-pin-diagnostic"
+      style={{ color: diagnosticToneColor(diagnostic.state) }}
     >
       <span style={{ fontWeight: 500 }}>{diagnostic.message}</span>
       <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
@@ -86,58 +80,47 @@ function SlotDiagnosticBanner({
 }
 
 export const ListeningV2PartSlotToolbar: React.FC<ListeningV2PartSlotToolbarProps> = ({
-  activePartNumber, hasContent, diagnostic, dismissedSnapshot = false,
-  upgrading, restoring = false, onOpenLibrary, onUpgradeSlot,
-  onRestorePart, onKeepPinnedSnapshot, onSwapSlot, onClearSlot,
+  activePartNumber, libraryPin, diagnostic, dismissedSnapshot = false,
+  upgrading, restoring = false, onOpenLibrary, onDetachPin, onUpgradeSlot,
+  onRestorePart, onKeepPinnedSnapshot,
 }) => {
   const showDiagnostic = Boolean(diagnostic && !dismissedSnapshot);
+  if (!libraryPin && !showDiagnostic) return null;
+
   return (
     <div
+      className="lisv2-studio-pin-banner"
       data-testid="lisv2-slot-library-toolbar"
-      style={{
-        display: 'grid', gap: '0.5rem', marginBottom: '0.75rem',
-        padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid #e2e8f0', background: '#f8fafc',
-      }}
     >
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
-        <button
-          type="button"
-          className="lisv2-studio-btn"
-          onClick={onOpenLibrary}
-          data-testid="lisv2-insert-library-part-btn"
-        >
-          {showDiagnostic && diagnostic!.state !== 'stale-draft-pin' ? 'Replace from Library' : 'Insert from Library'}
-        </button>
-        {onSwapSlot && (
-          <select
-            aria-label="Move Part to another slot"
-            className="lisv2-studio-select"
-            style={{ width: 'auto', minWidth: '140px' }}
-            value=""
-            data-testid="lisv2-swap-part-slot-select"
-            onChange={(e) => {
-              const target = Number(e.target.value) as ListeningV2PartNumber;
-              if (target >= 1 && target <= 4 && target !== activePartNumber) onSwapSlot(target);
-            }}
-          >
-            <option value="">Move to Part…</option>
-            {ALL_SLOTS.filter((slot) => slot !== activePartNumber).map((slot) => (
-              <option key={slot} value={slot}>Move to Part {slot} (swap)</option>
-            ))}
-          </select>
-        )}
-        {onClearSlot && (
+      <div className="lisv2-studio-row" style={{ justifyContent: 'space-between' }}>
+        <div className="lisv2-studio-row">
+          {libraryPin && (
+            <span className="lisv2-studio-meta-pill" data-tone="published">
+              Pinned Library Part · v{libraryPin.versionNumber}
+            </span>
+          )}
           <button
             type="button"
-            className="lisv2-studio-btn"
-            disabled={!hasContent}
-            onClick={onClearSlot}
-            data-testid="lisv2-clear-part-slot-btn"
+            className="lisv2-studio-btn lisv2-studio-btn-compact"
+            onClick={onOpenLibrary}
           >
-            Clear Part slot
+            {showDiagnostic && diagnostic!.state !== 'stale-draft-pin'
+              ? 'Replace from Library'
+              : 'Change Library Part'}
           </button>
-        )}
+          {libraryPin && onDetachPin && (
+            <button
+              type="button"
+              className="lisv2-studio-btn lisv2-studio-btn-compact"
+              data-testid="lisv2-detach-library-pin-btn"
+              onClick={onDetachPin}
+            >
+              Detach pin
+            </button>
+          )}
+        </div>
       </div>
+
       {showDiagnostic && diagnostic && (
         <SlotDiagnosticBanner
           activePartNumber={activePartNumber}

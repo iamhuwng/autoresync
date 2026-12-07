@@ -15,6 +15,9 @@ import {
   buildListeningV2ImportPrompt,
   buildListeningV2TranscriptPrompt,
 } from './listeningV2ImportPrompt';
+import { sanitizeStudentRichTemplate } from './listeningV2ImportTextHygiene';
+import { buildListeningV2FixPrompt } from './listeningV2ImportFixPrompt';
+import type { ListeningV2ImportIRv1 } from './listeningV2Import.types';
 
 function buildAll13Types40QuestionPayload() {
   return {
@@ -338,6 +341,59 @@ describe('Listening V2 P2A Import Pipeline', () => {
     expect(unexpectedAssembly).toEqual([]);
   });
 
+  it('compiles a form-completion blank placed in a row label exactly like one in the row template', () => {
+    const payload = buildAll13Types40QuestionPayload();
+    const form = payload.parts[0]!.groups[0]!;
+    if (form.taskType !== 'form-completion') throw new Error('Expected form-completion');
+    // Q1 moves from Column 2 into Column 1 (non-canonical `{{Q1}}` spelling on purpose)
+    form.rows = [
+      { label: 'Surname {{Q1}}', template: 'as shown on passport' },
+      { label: 'Postcode', template: '{{2}}' },
+    ];
+
+    const parsed = parseListeningV2ImportJson(JSON.stringify(payload));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const applied = applyImportToListeningV2Document(
+      createEmptyListeningV2Document({ documentId: 'doc-label-blank' }),
+      parsed.data,
+      { mode: 'full-test' },
+    );
+    expect(applied.ok).toBe(true);
+    if (!applied.ok) return;
+
+    expect(applied.summary.questionCount).toBe(40);
+    expect(applied.summary.missingAnswerCount).toBe(0);
+    const unexpectedBlockers = applied.validation.blockers.filter(
+      (b) => b.code !== 'missing-part-audio' && b.code !== 'missing-visual-image',
+    );
+    expect(unexpectedBlockers).toEqual([]);
+
+    const compiledForm = Object.values(applied.document.taskGroups).find((g) => g.taskType === 'form-completion');
+    if (compiledForm?.taskType !== 'form-completion') throw new Error('Expected compiled form-completion');
+    const [q1Id, q2Id] = compiledForm.interactionIds;
+    expect(compiledForm.rows[0]).toMatchObject({ label: `Surname {{${q1Id}}}`, template: 'as shown on passport' });
+    expect(compiledForm.rows[1]).toMatchObject({ label: 'Postcode', template: `{{${q2Id}}}` });
+
+    const numbers = deriveListeningV2Numbers(applied.document).byInteractionId;
+    expect(numbers[q1Id!]!.displayRange).toBe('1');
+    expect(numbers[q2Id!]!.displayRange).toBe('2');
+    const original = buildAll13Types40QuestionPayload().answerKey['1'].accepted;
+    expect(applied.document.interactions[q1Id!]!.scoringRule.acceptedAnswers).toEqual(original);
+
+    // A question number claimed by a label cannot be claimed again by another field
+    form.rows = [
+      { label: 'Surname {{1}}', template: 'Sarah {{1}}' },
+      { label: 'Postcode', template: '{{2}}' },
+    ];
+    const duplicate = parseListeningV2ImportJson(JSON.stringify(payload));
+    expect(duplicate.ok).toBe(false);
+    if (!duplicate.ok) {
+      expect(duplicate.errors.some((e) => e.code === 'duplicate_question_number')).toBe(true);
+    }
+  });
+
   it('handles standalone-part Part 3 (21-30) into parts[0] with runtime 1-10 and ieltsPartType: 3', () => {
     const full = buildAll13Types40QuestionPayload();
     const part3Only = {
@@ -469,7 +525,7 @@ describe('Listening V2 P2A Import Pipeline', () => {
   it('applies §3.3 two-tier answer policy for impossible keys (clears affected owners, emits located answerReviews & Studio blockers, never persists impossible keys)', () => {
     const base = buildAll13Types40QuestionPayload();
 
-    // 1. allowReuse: false duplicate ("A" and "a") on matching clears BOTH conflicting owners
+    // 1. allowReuse: false duplicate ("A" and "a") on matching KEEPS AI keys + emits answerReviews & duplicate-option-when-reuse-off blocker
     const dupMatch = {
       schema: 'lisv2-import-v1',
       parts: [{ partNumber: 2, groups: [base.parts[1]!.groups[2]] }],
@@ -482,9 +538,9 @@ describe('Listening V2 P2A Import Pipeline', () => {
       expect(res.ok).toBe(true);
       if (res.ok) {
         expect(res.answerReviews.some((r) => r.code === 'duplicate_non_reusable_option_answer')).toBe(true);
-        expect(res.summary.missingAnswerCount).toBe(2);
-        expect(Object.values(res.document.interactions).every((it) => it.scoringRule.acceptedAnswers.length === 0)).toBe(true);
-        expect(res.validation.blockers.filter((b) => b.code === 'missing-answer-key')).toHaveLength(2);
+        expect(res.summary.missingAnswerCount).toBe(0);
+        expect(Object.values(res.document.interactions).every((it) => it.scoringRule.acceptedAnswers[0] === 'A')).toBe(true);
+        expect(res.validation.blockers.some((b) => b.code === 'duplicate-option-when-reuse-off')).toBe(true);
       }
     }
 
@@ -900,7 +956,8 @@ describe('Listening V2 P2A Import Pipeline', () => {
         const dupRows = applied.answerReviews.filter((r) => r.code === 'duplicate_non_reusable_option_answer');
         expect(dupRows).toHaveLength(3);
         expect(new Set(dupRows.map((r) => r.message)).size).toBe(3);
-        expect(applied.summary.missingAnswerCount).toBe(3);
+        expect(applied.summary.missingAnswerCount).toBe(0);
+        expect(applied.validation.blockers.some((b) => b.code === 'duplicate-option-when-reuse-off')).toBe(true);
       }
     }
 
@@ -962,5 +1019,171 @@ describe('Listening V2 P2A Import Pipeline', () => {
         expect(group.taskType === 'matching' && group.allowReuse).toBe(true);
       }
     }
+  });
+
+  it('includes canonical rich-text formatting extraction rules in both external and worker AI import prompts', () => {
+    for (const profile of ['external', 'worker'] as const) {
+      const prompt = buildListeningV2ImportPrompt({ profile, mode: 'single-part', partNumber: 1 });
+      expect(prompt).toContain('FORMATTING EXTRACTION');
+      expect(prompt).toContain('<strong>...</strong>');
+      expect(prompt).toContain('<em>...</em>');
+      expect(prompt).toContain('<u>...</u>');
+      expect(prompt).toContain('<s>...</s>');
+      expect(prompt).toContain('<span data-fs="sm|lg|xl">...</span>');
+      expect(prompt).toContain('<p data-align="center|right|justify">...</p>');
+    }
+  });
+
+  it('sanitizeStudentRichTemplate preserves canonical markers, converts accidental Markdown, strips unsafe HTML, and preserves {{N}} blanks', () => {
+    expect(
+      sanitizeStudentRichTemplate(
+        '<p data-align="center"><span data-fs="xl" style="color:red"><strong>Club Form</strong></span></p>',
+      ),
+    ).toBe('<p data-align="center"><span data-fs="xl"><strong>Club Form</strong></span></p>');
+
+    expect(
+      sanitizeStudentRichTemplate(
+        '<script>alert(1)</script><img src="x" onerror="bad()"><h1>Heading</h1> **Bold** and <em>italic</em> <u>under</u> ~~old~~ {{ 1 }}',
+      ),
+    ).toBe('Heading <strong>Bold</strong> and <em>italic</em> <u>under</u> <s>old</s> {{1}}');
+
+    // Unformatted strings remain plain text without unnecessary wrappers
+    expect(sanitizeStudentRichTemplate('  Sarah   {{2}}  ')).toBe('Sarah {{2}}');
+  });
+
+  it('full import pipeline preserves rich formatting in completion titles/templates while keeping plain fields plain', () => {
+    const raw = JSON.stringify({
+      schema: 'lisv2-import-v1',
+      title: 'Rich Format Import Test',
+      parts: [
+        {
+          partNumber: 1,
+          title: 'Part 1',
+          groups: [
+            {
+              taskType: 'form-completion',
+              instructions: '<strong>Complete</strong> the form below.',
+              wordLimitRule: 'one-word-only',
+              formTitle: '<p data-align="center"><span data-fs="lg"><strong>Booking Form</strong></span></p>',
+              rows: [
+                {
+                  label: '<strong>Name</strong>',
+                  template: '<script>evil()</script><em>Ms</em> {{1}}',
+                },
+              ],
+            },
+            {
+              taskType: 'multiple-choice',
+              instructions: 'Choose the correct letter.',
+              items: [
+                {
+                  questionNumber: 2,
+                  prompt: '<strong>What</strong> time does it open?',
+                  options: [
+                    { label: 'A', text: '<em>9 am</em>' },
+                    { label: 'B', text: '10 am' },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      answerKey: {
+        '1': { accepted: ['<strong>Taylor</strong>'] },
+        '2': { accepted: ['<em>A</em>'] },
+      },
+    });
+
+    const parsed = parseListeningV2ImportJson(raw);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const applied = applyImportToListeningV2Document(
+      createEmptyListeningV2Document(),
+      parsed.data,
+      { mode: 'slot', targetSlot: 1 },
+    );
+    expect(applied.ok).toBe(true);
+    if (!applied.ok) return;
+
+    const [formGroupId, mcGroupId] = applied.document.parts[0]!.taskGroupIds;
+    const formGroup = applied.document.taskGroups[formGroupId!]!;
+    const mcGroup = applied.document.taskGroups[mcGroupId!]!;
+    expect(Object.values(applied.document.interactions).map((i) => i.scoringRule.acceptedAnswers)).toEqual([
+      ['Taylor'],
+      ['A'],
+    ]);
+
+    expect(formGroup.taskType).toBe('form-completion');
+    if (formGroup.taskType === 'form-completion') {
+      expect(formGroup.instructions).toBe('Complete the form below.');
+      expect(formGroup.formTitle).toBe(
+        '<p data-align="center"><span data-fs="lg"><strong>Booking Form</strong></span></p>',
+      );
+      expect(formGroup.rows[0]!.label).toBe('<strong>Name</strong>');
+      expect(formGroup.rows[0]!.template).toMatch(/^<em>Ms<\/em> \{\{imp_int_p1_\d+\}\}$/);
+      expect(formGroup.rows[0]!.template).not.toContain('evil');
+    }
+
+    expect(mcGroup.taskType).toBe('multiple-choice');
+    if (mcGroup.taskType === 'multiple-choice') {
+      expect(mcGroup.items[0]!.prompt).toBe('What time does it open?');
+      const optSet = applied.document.optionSets[mcGroup.items[0]!.optionSetId]!;
+      expect(optSet.items[0]!.text).toBe('9 am');
+    }
+  });
+
+  it('rejects invisible blanks and note headings with scored blanks before compilation', () => {
+    const ir = (groups: ListeningV2ImportIRv1['parts'][number]['groups']): ListeningV2ImportIRv1 => ({
+      schema: 'lisv2-import-v1',
+      parts: [{ partNumber: 1, groups }],
+      answerKey: {},
+    });
+    const hidden = ir([{
+      taskType: 'form-completion',
+      instructions: 'Complete the form below.',
+      formTitle: 'Form',
+      rows: [{ label: 'Item', template: '<strong title="{{1}}">Price</strong>' }],
+    }]);
+    const note = (kind: 'heading' | 'bullet') => ir([{
+      taskType: 'note-completion',
+      instructions: 'Complete the notes below.',
+      notesTitle: 'Notes',
+      blocks: [{ kind, indent: 0, template: '<strong>First</strong> {{1}}' }],
+    }]);
+    const parse = (value: ListeningV2ImportIRv1) => parseListeningV2ImportJson(JSON.stringify(value));
+    const apply = (value: ListeningV2ImportIRv1) =>
+      applyImportToListeningV2Document(createEmptyListeningV2Document(), value, { mode: 'slot', targetSlot: 1 });
+
+    for (const [value, code] of [[hidden, 'hidden_template_blank'], [note('heading'), 'note_heading_has_blank']] as const) {
+      expect(parse(value)).toMatchObject({ ok: false, errors: expect.arrayContaining([expect.objectContaining({ code })]) });
+      expect(apply(value)).toMatchObject({ ok: false, errors: expect.arrayContaining([expect.objectContaining({ code })]) });
+    }
+    expect(parse(note('bullet'))).toMatchObject({ ok: true, partResults: [{ questionNumbers: [1] }] });
+    expect(apply(note('bullet'))).toMatchObject({ ok: true, summary: { questionCount: 1 } });
+  });
+
+  it('preserves literal punctuation, aligned paragraphs, and tokens while removing non-content markup', () => {
+    expect(sanitizeStudentRichTemplate('2 * 3 * 4, file_name, cost < $50 & > $10, **{{1}}**'))
+      .toBe('2 * 3 * 4, file_name, cost < $50 & > $10, {{1}}');
+    expect(sanitizeStudentRichTemplate('First line<p data-align="right">Right <u>{{1}} now</u></p>Last line'))
+      .toBe('<p>First line</p>\n<p data-align="right">Right {{1}}<u> now</u></p>\n<p>Last line</p>');
+    expect(sanitizeStudentRichTemplate('Start <!-- note --> <span data-fs="lg">large <span>still large</span> tail</span><style>editor metadata'))
+      .toBe('Start <span data-fs="lg">large still large tail</span>');
+    const literal = sanitizeStudentRichTemplate('&lt;label&gt; {{1}}');
+    expect(literal).toBe('<p>&lt;label&gt; {{1}}</p>');
+    expect(sanitizeStudentRichTemplate(literal)).toBe(literal);
+  });
+
+  it('instructs both prompt profiles and the fix prompt to use evidenced source formatting only', () => {
+    for (const profile of ['external', 'worker'] as const) {
+      const prompt = buildListeningV2ImportPrompt({ profile });
+      expect(prompt).toContain('Keep plain extracted text neutral');
+      expect(prompt).toContain('Put scored blanks only in bullet blocks.');
+    }
+    const fixPrompt = buildListeningV2FixPrompt({ issues: [], partNumber: 1 });
+    expect(fixPrompt).toContain('Keep plain extracted text neutral');
+    expect(fixPrompt).toContain('Headings and subheadings are unscored.');
   });
 });

@@ -443,7 +443,7 @@ describe('generated Book RTDB rule manifest and composer', () => {
       expect(String(readRule(once.rules, location))).toContain(String(readRule(generatedRules.rules, location)).slice(0, -1));
     }
     expect(String(readRule(once.rules, '/.validate'))).toContain('auth.token.classBookOperation');
-    expect(String(readRule(once.rules, '/.validate'))).toContain("data.child('listening_v2/drafts').child(auth.token.lp.id).child('revision').val() === auth.token.lp.rev");
+    expect(String(readRule(once.rules, '/.validate'))).toContain("data.child('listening_v2/drafts').child(auth.token.lp_id).child('revision').val() === auth.token.lp_rev");
     expect(String(readRule(once.rules, 'class_book_authority/operations/$operationId/.write'))).toContain('!data.exists()');
     expect(String(readRule(once.rules, 'book_replacement_plans/tokens/$ownerId/$planId/$reviewId/.write'))).toContain('selectionFingerprint');
     expect(String(readRule(once.rules, 'book_replacement_sagas/records/$ownerId/$sagaId/.write'))).toContain("newData.child('reason').val() === data.child('reason').val()");

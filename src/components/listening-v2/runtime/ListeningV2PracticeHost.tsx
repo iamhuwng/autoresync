@@ -15,6 +15,7 @@ import {
   isCourseSessionReloadError,
 } from '../../../services/listening-v2/listeningV2CoursePlacement.service';
 import { storage } from '../../../core/platform/storage';
+import { studentResumeService } from '../../../services/studentResume.service';
 import type { AntiCheatConfig } from '../../../types/integrity.types';
 import type { ListeningV2PublishedMaterialKind } from '../../../types/listeningV2.types';
 import type { ListeningV2StudentPart, ListeningV2StudentProjection } from '../../../services/listening-v2/listeningV2Projection.service';
@@ -29,6 +30,7 @@ import { useListeningV2Projection } from './hooks/useListeningV2Projection';
 import type {
   ListeningV2AudioPolicy,
   ListeningV2DeliveryMode,
+  ListeningV2ExitAction,
   ListeningV2SubmitPayload,
 } from './listeningV2Runtime.types';
 
@@ -65,6 +67,7 @@ export interface ListeningV2PracticeHostProps {
     part: ListeningV2StudentPart,
   ) => Promise<ListeningV2ResolvedAudio> | ListeningV2ResolvedAudio;
   readonly onSubmitted?: (response: ListeningV2SubmitClientResponse) => void;
+  readonly onExit?: (action: ListeningV2ExitAction) => void | Promise<void>;
 }
 
 function mapSubmitModeToDeliveryMode(mode: ListeningV2SubmitMode): ListeningV2DeliveryMode {
@@ -232,7 +235,7 @@ function useCourseDraftConfig(input: {
   const draftStorageKey = useMemo(() => {
     if (!effectiveVersionId) return undefined;
     if (practiceContext.mode === 'course_material') {
-      if (!practiceContext.courseId || !effectivePlacementId) return undefined;
+      if (!practiceContext.courseId || !practiceContext.moduleId || !effectivePlacementId) return undefined;
       return buildListeningV2CourseDraftKey({
         studentId,
         testId,
@@ -251,6 +254,7 @@ function useCourseDraftConfig(input: {
     practiceContext.submissionId,
     practiceContext.homeworkId,
     practiceContext.courseId,
+    practiceContext.moduleId,
     effectivePlacementId,
   ]);
 
@@ -343,7 +347,10 @@ export const ListeningV2PracticeHost: React.FC<ListeningV2PracticeHostProps> = (
   audioReplaced = false,
   resolvePartAudioUrl,
   onSubmitted,
+  onExit,
 }) => {
+  const { navigateTo } = useNavigation('student');
+  const { trackAction } = useFeatureTracking(FEATURE_IDS.testTaking);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const draftSubmissionIdRef = useRef<string | null>(null);
 
@@ -430,6 +437,65 @@ export const ListeningV2PracticeHost: React.FC<ListeningV2PracticeHostProps> = (
     draftSubmissionIdRef,
     onSubmitted,
   });
+
+  const handleExit = useCallback(
+    async (action: ListeningV2ExitAction) => {
+      if (
+        action === 'discard' &&
+        practiceContext.mode === 'course_material' &&
+        practiceContext.courseId &&
+        effectiveVersionId
+      ) {
+        const legacyKey = buildLegacyPreM4CourseDraftKey({
+          studentId,
+          testId,
+          versionId: effectiveVersionId,
+          courseId: practiceContext.courseId,
+        });
+        await storage.remove(legacyKey);
+      }
+      await studentResumeService.clearResume();
+
+      trackAction('leaveTest', {
+        surface: 'listening-v2-practice-host',
+        testId,
+        versionId: effectiveVersionId,
+        mode: practiceContext.mode,
+        exitAction: action,
+      });
+
+      if (onExit) {
+        await onExit(action);
+        return;
+      }
+
+      if (practiceContext.mode === 'course_material' && practiceContext.courseId) {
+        navigateTo(
+          'STUDENT_COURSE_DETAIL',
+          { courseId: practiceContext.courseId },
+          { reason: 'listening_v2_exit_course_material', force: true, replace: true },
+        );
+        return;
+      }
+
+      navigateTo('STUDENT_LIBRARY', undefined, {
+        reason: 'listening_v2_exit_library',
+        force: true,
+        replace: true,
+      });
+    },
+    [
+      effectiveVersionId,
+      navigateTo,
+      onExit,
+      practiceContext.courseId,
+      practiceContext.mode,
+      studentId,
+      testId,
+      trackAction,
+    ],
+  );
+
   const resolveAudio = useCallback((part: ListeningV2StudentPart) => resolveListeningV2PartAudio(activeScope, part), [activeScope]);
   if (status !== 'ready' || !projection) return <ListeningLoadState status={status} errorMessage={errorMessage} />;
 
@@ -449,6 +515,7 @@ export const ListeningV2PracticeHost: React.FC<ListeningV2PracticeHostProps> = (
         audioReplaced={audioReplaced}
         resolvePartAudioUrl={resolvePartAudioUrl ?? resolveAudio}
         onSubmit={handleSubmit}
+        onExit={isHomework ? undefined : handleExit}
       />
     </div>
   );

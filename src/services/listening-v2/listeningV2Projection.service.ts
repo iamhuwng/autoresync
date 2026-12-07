@@ -68,12 +68,7 @@ export interface ListeningV2StudentProjection {
   readonly targetBand?: string;
   readonly durationMinutes: number;
   readonly totalQuestions: number;
-  readonly parts: readonly [
-    ListeningV2StudentPart,
-    ListeningV2StudentPart,
-    ListeningV2StudentPart,
-    ListeningV2StudentPart,
-  ];
+  readonly parts: readonly ListeningV2StudentPart[];
   readonly taskGroups: Readonly<Record<string, ListeningV2TaskGroup>>;
   readonly interactions: Readonly<Record<string, ListeningV2StudentInteraction>>;
   readonly optionSets: Readonly<Record<string, ListeningV2OptionSet>>;
@@ -379,4 +374,35 @@ export function buildListeningV2PreviewProjection(
   meta: Omit<BuildListeningV2ProjectionMeta, 'testId' | 'versionId'> = {},
 ): ListeningV2StudentProjection {
   return buildProjection(doc, 'preview', meta);
+}
+
+/**
+ * Pure projection helper that slices a multi-part projection down to a single Part
+ * while preserving original full-document Q# numbering in `numbering.byInteractionId`
+ * and `numbering.byTaskGroupId` (so Parts 2–4 keep Q11–Q40).
+ */
+export function sliceProjectionToPart(
+  projection: ListeningV2StudentProjection,
+  partNumber: ListeningV2PartNumber,
+): ListeningV2StudentProjection {
+  const targetPart = projection.parts.find((part) => part.partNumber === partNumber);
+  if (!targetPart) return projection;
+
+  const orderedInteractions = projection.numbering.orderedInteractions.filter(
+    (item) => item.partNumber === partNumber,
+  );
+  const partQuestionCount =
+    projection.numbering.byPartId[targetPart.partId]?.count ??
+    orderedInteractions.reduce((sum, item) => sum + item.numbers.length, 0);
+
+  return {
+    ...projection,
+    totalQuestions: partQuestionCount,
+    parts: [targetPart],
+    numbering: {
+      ...projection.numbering,
+      totalQuestions: partQuestionCount,
+      orderedInteractions,
+    },
+  };
 }

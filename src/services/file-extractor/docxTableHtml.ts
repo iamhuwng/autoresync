@@ -20,7 +20,35 @@ function stripTagsToText(html: string): string {
     .trim();
 }
 
-function serializeHtmlTableToMarkdown(table: Element): string {
+export interface DocxStructuredTextOptions {
+  readonly preserveInlineFormatting?: boolean;
+}
+
+const DOCX_INLINE_MARKS = new Map([
+  ['b', 'strong'], ['strong', 'strong'], ['em', 'em'], ['i', 'em'],
+  ['u', 'u'], ['s', 's'], ['del', 's'],
+]);
+
+function readFormattedDocxText(node: Node): string {
+  if (node.nodeType === 3) {
+    return (node.textContent ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  if (node.nodeType !== 1) return '';
+  const tag = (node as Element).tagName.toLowerCase();
+  if (tag === 'br') return ' ';
+  if (tag === 'script' || tag === 'style') return '';
+  const text = Array.from(node.childNodes, readFormattedDocxText).join('');
+  if (tag === 'p') return text + ' ';
+  const mark = DOCX_INLINE_MARKS.get(tag);
+  return mark && text.trim() ? `<${mark}>${text}</${mark}>` : text;
+}
+
+function readBlockText(node: Node, preserveInlineFormatting: boolean): string {
+  const text = preserveInlineFormatting ? readFormattedDocxText(node) : node.textContent ?? '';
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+function serializeHtmlTableToMarkdown(table: Element, preserveInlineFormatting: boolean): string {
   const trList: Element[] = [];
   for (const child of Array.from(table.children)) {
     const tag = child.tagName.toLowerCase();
@@ -50,7 +78,7 @@ function serializeHtmlTableToMarkdown(table: Element): string {
       while (occupied[rIdx]![cIdx]) cIdx += 1;
       const rowSpan = Math.max(1, Number.parseInt(cell.getAttribute('rowspan') || '1', 10) || 1);
       const colSpan = Math.max(1, Number.parseInt(cell.getAttribute('colspan') || '1', 10) || 1);
-      const cellText = (cell.textContent ?? '').replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|');
+      const cellText = readBlockText(cell, preserveInlineFormatting).replace(/\|/g, '\\|');
       for (let dr = 0; dr < rowSpan; dr += 1) {
         const rr = rIdx + dr;
         if (!grid[rr]) grid[rr] = [];
@@ -76,13 +104,14 @@ function serializeHtmlTableToMarkdown(table: Element): string {
   ].join('\n');
 }
 
-export function convertDocxHtmlToStructuredText(html: string): string {
+export function convertDocxHtmlToStructuredText(html: string, options?: DocxStructuredTextOptions): string {
   if (typeof DOMParser !== 'undefined') {
     const doc = new DOMParser().parseFromString(html, 'text/html');
+    const preserveInlineFormatting = options?.preserveInlineFormatting === true;
     const blocks: string[] = [];
     const walk = (node: Node) => {
       if (node.nodeType === 3) {
-        const txt = (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+        const txt = readBlockText(node, preserveInlineFormatting);
         if (txt) blocks.push(txt);
         return;
       }
@@ -90,17 +119,17 @@ export function convertDocxHtmlToStructuredText(html: string): string {
       const el = node as Element;
       const tag = el.tagName.toLowerCase();
       if (tag === 'table') {
-        const md = serializeHtmlTableToMarkdown(el);
+        const md = serializeHtmlTableToMarkdown(el, preserveInlineFormatting);
         if (md) blocks.push(md);
         return;
       }
       if (tag === 'li') {
-        const txt = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+        const txt = readBlockText(el, preserveInlineFormatting);
         if (txt) blocks.push(`- ${txt}`);
         return;
       }
       if (tag === 'p' || /^h[1-6]$/.test(tag)) {
-        const txt = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+        const txt = readBlockText(el, preserveInlineFormatting);
         if (txt) blocks.push(txt);
         return;
       }

@@ -158,6 +158,7 @@ export interface PublishConfirmModalProps {
   readonly warningCount: number;
   readonly defaultVisibility: ListeningV2Visibility;
   readonly publishing: boolean;
+  readonly publishError?: string | null;
   readonly publishPreview?: ListeningV2PublishPreview;
   readonly onConfirmPublish: (
     visibility: ListeningV2Visibility,
@@ -172,6 +173,7 @@ export const PublishConfirmModal: React.FC<PublishConfirmModalProps> = ({
   warningCount,
   defaultVisibility,
   publishing,
+  publishError,
   publishPreview,
   onConfirmPublish,
   onClose,
@@ -229,7 +231,7 @@ export const PublishConfirmModal: React.FC<PublishConfirmModalProps> = ({
               ))}
             </ul>
             {publishPreview.hasSlotGaps && (
-              <p style={{ margin: '0.35rem 0 0', fontSize: '0.75rem', color: '#b45309' }}>
+              <p style={{ margin: '0.35rem 0 0', fontSize: '0.75rem', color: 'var(--studio-warn)' }}>
                 Note: Your populated Parts have empty slot gaps. You can swap slots before publishing if desired.
               </p>
             )}
@@ -274,8 +276,10 @@ export const PublishConfirmModal: React.FC<PublishConfirmModalProps> = ({
               fontSize: '0.8125rem',
               padding: '0.5rem 0.65rem',
               borderRadius: '6px',
-              background: '#f8fafc',
-              border: '1px solid #e2e8f0',
+              background: 'var(--sheet-subtle)',
+              borderWidth: 1,
+              borderStyle: 'solid',
+              borderColor: 'var(--hairline)',
             }}
           >
             <input
@@ -286,6 +290,22 @@ export const PublishConfirmModal: React.FC<PublishConfirmModalProps> = ({
             />
             Also make newly extracted Listening Parts public (existing Parts keep their current visibility)
           </label>
+        )}
+
+        {publishError && (
+          <div
+            role="alert"
+            data-testid="lisv2-publish-error-banner"
+            className="lisv2-studio-subcard"
+            style={{
+              background: 'var(--studio-danger-bg, #fef2f2)',
+              borderColor: 'var(--studio-danger-border, #fecaca)',
+              color: 'var(--studio-danger, #b91c1c)',
+              fontSize: '0.8125rem',
+            }}
+          >
+            {publishError}
+          </div>
         )}
 
         <div className="lisv2-studio-row" style={{ justifyContent: 'flex-end' }}>

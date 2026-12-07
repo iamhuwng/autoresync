@@ -75,6 +75,7 @@ async function extractMd(file: File): Promise<Result<string>> {
 export interface ExtractTextOptions {
   /** Opt-in DOCX table preservation (`convertToHtml` -> Markdown pipe tables + plain text). */
   readonly preserveTables?: boolean;
+  readonly preserveInlineFormatting?: boolean;
 }
 
 /**
@@ -89,8 +90,10 @@ async function extractDocx(file: File, options?: ExtractTextOptions): Promise<Re
     const arrayBuffer = await file.arrayBuffer();
 
     if (options?.preserveTables && typeof mammoth.convertToHtml === 'function') {
-      const htmlResult = await mammoth.convertToHtml({ arrayBuffer });
-      const structured = htmlResult.value ? convertDocxHtmlToStructuredText(htmlResult.value) : '';
+      const htmlResult = options.preserveInlineFormatting
+        ? await mammoth.convertToHtml({ arrayBuffer }, { styleMap: ['u => u'] })
+        : await mammoth.convertToHtml({ arrayBuffer });
+      const structured = htmlResult.value ? convertDocxHtmlToStructuredText(htmlResult.value, options) : '';
       if (structured) {
         return { success: true, data: structured };
       }

@@ -2,19 +2,35 @@ import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 
 const FOCUSABLE_SELECTOR = [
-  'button:not([disabled])',
+  'button',
   '[href]',
-  'input:not([disabled])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])',
+  'input',
+  'select',
+  'summary',
+  'textarea',
+  '[tabindex]',
 ].join(', ');
+
+function getTabStops(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((element) => {
+    if (element.matches(':disabled, input[type="hidden"]') || element.closest('[hidden], [inert]')) {
+      return false;
+    }
+    const closedDisclosure = element.closest('details:not([open])');
+    if (closedDisclosure && element !== closedDisclosure.querySelector('summary')) return false;
+    return element.tabIndex >= 0 ||
+      (element.matches('details > summary:first-of-type') && !element.hasAttribute('tabindex'));
+  });
+}
 
 export interface UseFocusTrapOptions {
   readonly active: boolean;
   readonly containerRef: RefObject<HTMLElement | null>;
   readonly onClose: () => void;
   readonly restoreFocusTo?: HTMLElement | null;
+  readonly fallbackFocusTo?: HTMLElement | null;
+  readonly deferRestoreFocus?: boolean;
+  readonly focusResetKey?: unknown;
 }
 
 /**
@@ -26,44 +42,26 @@ export function useFocusTrap({
   containerRef,
   onClose,
   restoreFocusTo,
+  fallbackFocusTo,
+  deferRestoreFocus = false,
+  focusResetKey,
 }: UseFocusTrapOptions): void {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  const previousFocusRef = useRef<HTMLElement | null>(null);
-  const wasActiveRef = useRef(false);
+  const restoreOptions = useRef({ restoreFocusTo, fallbackFocusTo, deferRestoreFocus });
+  if (active) restoreOptions.current = { restoreFocusTo, fallbackFocusTo, deferRestoreFocus };
 
   useEffect(() => {
-    if (!active) {
-      if (wasActiveRef.current) {
-        wasActiveRef.current = false;
-        const target = restoreFocusTo ?? previousFocusRef.current;
-        previousFocusRef.current = null;
-        if (target && target.isConnected && typeof target.focus === 'function') {
-          target.focus();
-        }
-      }
-      return;
-    }
-
-    wasActiveRef.current = true;
-    previousFocusRef.current =
-      restoreFocusTo ??
-      (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-
-    const container = containerRef.current;
-    if (container) {
-      const focusables = Array.from(
-        container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-      );
-      if (focusables.length > 0) {
-        focusables[0].focus();
-      } else if (typeof container.focus === 'function') {
-        container.focus();
-      }
-    }
+    if (!active) return;
+    const previousFocus = document.activeElement;
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      const root = containerRef.current;
+      if (!root) return;
+      if (event.target instanceof Element && !root.contains(event.target) &&
+          event.target.closest('[role="dialog"], dialog')) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         onCloseRef.current();
@@ -71,25 +69,21 @@ export function useFocusTrap({
       }
       if (event.key !== 'Tab') return;
 
-      const root = containerRef.current;
-      if (!root) return;
-      const focusables = Array.from(
-        root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-      );
+      const focusables = getTabStops(root);
       if (focusables.length === 0) {
         event.preventDefault();
         return;
       }
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
-      const current = document.activeElement as HTMLElement | null;
+      const currentIndex = focusables.findIndex((element) => element === document.activeElement);
 
       if (event.shiftKey) {
-        if (!current || current === first || !root.contains(current)) {
+        if (currentIndex <= 0) {
           event.preventDefault();
           last.focus();
         }
-      } else if (!current || current === last || !root.contains(current)) {
+      } else if (currentIndex === -1 || currentIndex === focusables.length - 1) {
         event.preventDefault();
         first.focus();
       }
@@ -98,6 +92,26 @@ export function useFocusTrap({
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
+      const options = restoreOptions.current;
+      const restoreFocus = () => {
+        const target = [options.restoreFocusTo, options.fallbackFocusTo, previousFocus]
+          .find((element): element is HTMLElement => element instanceof HTMLElement &&
+            element.isConnected && !element.matches(':disabled') && !element.closest('[hidden], [inert]'));
+        target?.focus({ preventScroll: true });
+      };
+      if (options.deferRestoreFocus) {
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body) restoreFocus();
+        });
+      } else {
+        restoreFocus();
+      }
     };
-  }, [active, containerRef, restoreFocusTo]);
+  }, [active, containerRef]);
+
+  useEffect(() => {
+    const root = containerRef.current;
+    if (!active || !root || root.contains(document.activeElement)) return;
+    (getTabStops(root)[0] ?? root).focus({ preventScroll: true });
+  }, [active, containerRef, focusResetKey]);
 }

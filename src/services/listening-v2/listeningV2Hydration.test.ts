@@ -149,4 +149,118 @@ describe('listeningV2Hydration (Firebase RTDB empty-array round-trip safety)', (
       ),
     ).toBe(true);
   });
+
+  it('round-trips a valid 101-row vertical merge cleanly and surfaces malformed null cells / huge row keys without crashing on drafts and student projections', () => {
+    const full = createCanonical40QuestionListeningV2Document();
+    const tableGroupEntry = Object.values(full.taskGroups).find(
+      (g) => g.taskType === 'table-completion',
+    );
+    expect(tableGroupEntry).toBeDefined();
+    if (!tableGroupEntry || tableGroupEntry.taskType !== 'table-completion') return;
+    const gId = tableGroupEntry.taskGroupId;
+
+    // 1. 101-row single-column vertical merge survives RTDB stripping trailing empty rows
+    const merged101Rows = [
+      [{ cellId: 'c_tall', role: 'body' as const, rowSpan: 101, colSpan: 1, template: 'Tall cell' }],
+      ...Array.from({ length: 100 }, () => []),
+    ];
+    const tallDoc = {
+      ...full,
+      taskGroups: {
+        ...full.taskGroups,
+        [gId]: { ...tableGroupEntry, interactionIds: [], rows: merged101Rows },
+      },
+    };
+    const strippedTall = simulateRtdbStrip(tallDoc);
+    const hydratedTall = hydrateListeningV2Document(strippedTall);
+    const hydratedTallGroup = hydratedTall.taskGroups[gId]!;
+    expect(hydratedTallGroup.taskType === 'table-completion' ? hydratedTallGroup.rows.length : 0).toBe(101);
+    const tallIssues = validateListeningV2Document(hydratedTall).blockers.filter(
+      (b) => b.taskGroupId === gId && (b.code === 'invalid-table-geometry' || b.code === 'invalid-table-span'),
+    );
+    expect(tallIssues).toEqual([]);
+
+    // Student projection hydration also restores all 101 rows
+    const tallProj = buildListeningV2StudentProjection(hydratedTall, { testId: 't1', versionId: 'v1' });
+    const hydratedTallProj = hydrateListeningV2StudentProjection(simulateRtdbStrip(tallProj));
+    const projTallGroup = hydratedTallProj.taskGroups[gId]!;
+    expect(projTallGroup.taskType === 'table-completion' ? projTallGroup.rows.length : 0).toBe(101);
+
+    // 2. Malformed null slot inside stored row does not crash validation (draft + student projection)
+    const malformedNullDoc = structuredClone(full) as unknown as {
+      taskGroups: Record<string, { rows: unknown }>;
+    };
+    malformedNullDoc.taskGroups[gId]!.rows = [
+      [{ cellId: 'c1', role: 'body', rowSpan: 1, colSpan: 1, template: 'Ok' }, null],
+    ];
+    const hydratedNull = hydrateListeningV2Document(malformedNullDoc as unknown as typeof full);
+    const nullReport = validateListeningV2Document(hydratedNull);
+    expect(nullReport.blockers.some((b) => b.taskGroupId === gId && b.code === 'invalid-table-geometry')).toBe(true);
+
+    const malformedNullProj = structuredClone(tallProj) as unknown as {
+      taskGroups: Record<string, { rows: unknown }>;
+    };
+    malformedNullProj.taskGroups[gId]!.rows = [[null]];
+    const hydratedNullProj = hydrateListeningV2StudentProjection(malformedNullProj as unknown as typeof tallProj);
+    const projNullGroup = hydratedNullProj.taskGroups[gId]!;
+    expect(projNullGroup.taskType === 'table-completion' && projNullGroup.rows[0]?.[0]).toBeTruthy();
+
+    // 3. Huge sparse object keys (including > Number.MAX_SAFE_INTEGER) do not OOM, surface a geometry blocker,
+    //    and preserve a non-empty overflow sentinel across Firebase RTDB re-save/reload cycles.
+    for (const hugeKey of ['9999999', '9007199254740992']) {
+      const hugeKeyDoc = structuredClone(full) as unknown as {
+        taskGroups: Record<string, { rows: unknown }>;
+      };
+      hugeKeyDoc.taskGroups[gId]!.rows = {
+        '0': [{ cellId: 'c0', role: 'body', rowSpan: 1, colSpan: 1, template: 'Start' }],
+        [hugeKey]: [{ cellId: 'c_huge', role: 'body', rowSpan: 1, colSpan: 1, template: 'Way out' }],
+      };
+      const hydratedHuge = hydrateListeningV2Document(hugeKeyDoc as unknown as typeof full);
+      const hydratedHugeGroup = hydratedHuge.taskGroups[gId]!;
+      expect(hydratedHugeGroup.taskType === 'table-completion' ? hydratedHugeGroup.rows.length : 0).toBe(201);
+      const hugeReport = validateListeningV2Document(hydratedHuge);
+      expect(hugeReport.canPublish).toBe(false);
+      expect(hugeReport.blockers.some((b) => b.taskGroupId === gId && b.code === 'invalid-table-geometry')).toBe(true);
+
+      // Simulate saving the hydrated doc back to Firebase RTDB (strips empty arrays) and reloading
+      const resaved = hydrateListeningV2Document(simulateRtdbStrip(hydratedHuge));
+      const resavedReport = validateListeningV2Document(resaved);
+      expect(resavedReport.canPublish).toBe(false);
+      expect(resavedReport.blockers.some((b) => b.taskGroupId === gId && b.code === 'invalid-table-geometry')).toBe(true);
+    }
+
+    // 4. Sparse JS array holes and cell objects missing `template` hydrate to malformed sentinels without crashing
+    const sparseRow: unknown[] = [];
+    sparseRow[0] = { cellId: 'c_ok', role: 'body', rowSpan: 1, colSpan: 1, template: 'Ok' };
+    sparseRow[2] = { cellId: 'c_missing_tpl', role: 'body', rowSpan: 1, colSpan: 1 };
+    const sparseDoc = structuredClone(full) as unknown as {
+      taskGroups: Record<string, { rows: unknown }>;
+    };
+    sparseDoc.taskGroups[gId]!.rows = [sparseRow];
+    const hydratedSparse = hydrateListeningV2Document(sparseDoc as unknown as typeof full);
+    const hydratedSparseGroup = hydratedSparse.taskGroups[gId]!;
+    expect(hydratedSparseGroup.taskType === 'table-completion' ? hydratedSparseGroup.rows[0]?.length : 0).toBe(3);
+    const sparseReport = validateListeningV2Document(hydratedSparse);
+    expect(sparseReport.canPublish).toBe(false);
+    expect(sparseReport.blockers.some((b) => b.taskGroupId === gId && b.code === 'invalid-table-geometry')).toBe(true);
+
+    // 5. Huge width/span geometry (e.g. 5 cells x 200x200 = 200,000 coords) is rejected by the shared cell budget
+    const wideDoc = structuredClone(full) as unknown as {
+      taskGroups: Record<string, { interactionIds: string[]; rows: unknown }>;
+    };
+    wideDoc.taskGroups[gId]!.interactionIds = [];
+    wideDoc.taskGroups[gId]!.rows = [
+      Array.from({ length: 5 }, (_, i) => ({
+        cellId: `wide_${i}`,
+        role: 'body',
+        rowSpan: 200,
+        colSpan: 200,
+        template: `Cell ${i}`,
+      })),
+      ...Array.from({ length: 199 }, () => []),
+    ];
+    const wideReport = validateListeningV2Document(wideDoc as unknown as typeof full);
+    expect(wideReport.canPublish).toBe(false);
+    expect(wideReport.blockers.some((b) => b.taskGroupId === gId && b.code === 'invalid-table-geometry')).toBe(true);
+  });
 });

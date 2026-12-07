@@ -1,17 +1,34 @@
 import React from 'react';
+import { toast } from '../../../modern';
 import type { ListeningV2ShortAnswerGroup } from '../../../../types/listeningV2.types';
+import { deriveListeningV2Numbers } from '../../../../services/listening-v2/listeningV2Numbering.service';
+import { setShortAnswerSlotCount } from '../../../../services/listening-v2/listeningV2StudioMutations';
+import {
+  applyRaiseGroupWordLimitRepair,
+  applyTrimWordLimitRepair,
+} from '../../../../services/listening-v2/listeningV2WordLimitRepair';
 import type { ListeningV2StudioEditorProps } from '../listeningV2Studio.types';
 import { nextStudioId } from '../listeningV2StudioFactories';
-import { AnswerKeyEditor } from './AnswerKeyEditor';
+import {
+  formatRemovedQuestionsToast,
+  isInteractionOwnedByGroup,
+  moveArrayItem,
+} from './completionEditorHelpers';
+import { InlineTextAnswerControls } from './InlineTextAnswerControls';
+import { ShortAnswerMultiSlotControls } from './ShortAnswerMultiSlotControls';
+import './choiceMatchingVisualEditors.css';
 
 export const ShortAnswerEditor: React.FC<
   ListeningV2StudioEditorProps<ListeningV2ShortAnswerGroup>
-> = ({ group, doc, numbering, onPatchDocument }) => {
+> = ({ group, doc, numbering, onPatchDocument, editingLocked = false, onFindInTranscript, onTrackAction }) => {
   const addItem = () => {
+    if (editingLocked) return;
     const iId = nextStudioId('int');
-    onPatchDocument((current) => {
+    let mutated = false;
+    const applied = onPatchDocument((current) => {
       const g = current.taskGroups[group.taskGroupId];
       if (!g || g.taskType !== 'short-answer') return current;
+      mutated = true;
       return {
         ...current,
         interactions: {
@@ -20,11 +37,7 @@ export const ShortAnswerEditor: React.FC<
             interactionId: iId,
             taskGroupId: group.taskGroupId,
             partId: group.partId,
-            scoringRule: {
-              acceptedAnswers: ['answer'],
-              caseSensitive: false,
-              allowThousandsNormalization: true,
-            },
+            scoringRule: { acceptedAnswers: [''], caseSensitive: false, allowThousandsNormalization: true },
           },
         },
         taskGroups: {
@@ -36,14 +49,42 @@ export const ShortAnswerEditor: React.FC<
           },
         },
       };
-    });
+    }, { label: 'Added short-answer question' });
+    if (applied === false || !mutated) return;
+    toast.info('Added question');
+  };
+
+  const moveItem = (index: number, direction: -1 | 1) => {
+    if (editingLocked) return;
+    let mutated = false;
+    const applied = onPatchDocument((current) => {
+      const g = current.taskGroups[group.taskGroupId];
+      if (!g || g.taskType !== 'short-answer') return current;
+      const nextItems = moveArrayItem(g.items, index, direction);
+      if (!nextItems) return current;
+      mutated = true;
+      return {
+        ...current,
+        taskGroups: {
+          ...current.taskGroups,
+          [group.taskGroupId]: { ...g, items: nextItems, interactionIds: nextItems.map((i) => i.interactionId) },
+        },
+      };
+    }, { label: 'Reordered short-answer questions' });
+    if (applied === false || !mutated) return;
+    toast.info('Reordered questions');
   };
 
   const removeItem = (interactionId: string) => {
-    if (group.items.length <= 1) return;
-    onPatchDocument((current) => {
+    if (editingLocked || group.items.length <= 1) return;
+    let mutated = false;
+    let removedNums: readonly number[] = [];
+    const applied = onPatchDocument((current) => {
       const g = current.taskGroups[group.taskGroupId];
-      if (!g || g.taskType !== 'short-answer') return current;
+      if (!g || g.taskType !== 'short-answer' || g.items.length <= 1) return current;
+      if (!isInteractionOwnedByGroup(current, group.taskGroupId, interactionId)) return current;
+      removedNums = deriveListeningV2Numbers(current).byInteractionId[interactionId]?.numbers ?? [];
+      mutated = true;
       const nextInts = { ...current.interactions };
       delete nextInts[interactionId];
       const nextItems = g.items.filter((i) => i.interactionId !== interactionId);
@@ -56,93 +97,88 @@ export const ShortAnswerEditor: React.FC<
             ...g,
             mode: nextItems.some((i) => i.slotCount > 1) ? 'multi-slot' : 'single',
             items: nextItems,
-            interactionIds: g.interactionIds.filter((id) => id !== interactionId),
+            interactionIds: nextItems.map((i) => i.interactionId),
           },
         },
       };
-    });
+    }, { label: 'Removed short-answer question' });
+    if (applied === false || !mutated) return;
+    toast.info(formatRemovedQuestionsToast(removedNums));
   };
 
-  const setSlotCount = (interactionId: string, nextSlotCount: 1 | 2 | 3) => {
-    onPatchDocument((current) => {
-      const g = current.taskGroups[group.taskGroupId];
-      const existingInt = current.interactions[interactionId];
-      if (!g || g.taskType !== 'short-answer' || !existingInt) return current;
+  const handleSlotCountChange = (interactionId: string, nextSlotCount: 1 | 2 | 3) => {
+    if (editingLocked) return;
+    let mutated = false;
+    let removedNums: readonly number[] = [];
+    const applied = onPatchDocument((current) => {
+      const res = setShortAnswerSlotCount(current, group.taskGroupId, interactionId, nextSlotCount);
+      if (res.doc !== current) {
+        mutated = true;
+        removedNums = res.removedQuestionNumbers;
+      }
+      return res.doc;
+    }, { label: `Changed short-answer slots to ${nextSlotCount}` });
+    if (applied === false || !mutated) return;
+    toast.info(
+      removedNums.length > 0
+        ? formatRemovedQuestionsToast(removedNums)
+        : `Updated to ${nextSlotCount} answer ${nextSlotCount === 1 ? 'slot' : 'slots'}`,
+    );
+  };
 
-      const nextScoringRule =
-        nextSlotCount > 1
-          ? {
-              ...existingInt.scoringRule,
-              acceptedAnswerGroups: Array.from({ length: nextSlotCount }, (_, idx) => {
-                const existingGroup = existingInt.scoringRule.acceptedAnswerGroups?.[idx];
-                return existingGroup && existingGroup.length > 0 ? existingGroup : [`item ${idx + 1}`];
-              }),
-            }
-          : {
-              ...existingInt.scoringRule,
-              acceptedAnswers:
-                existingInt.scoringRule.acceptedAnswers &&
-                existingInt.scoringRule.acceptedAnswers.length > 0
-                  ? existingInt.scoringRule.acceptedAnswers
-                  : [existingInt.scoringRule.acceptedAnswerGroups?.[0]?.[0] ?? 'answer'],
-            };
+  const handleTrim = (interactionId: string) => {
+    if (editingLocked) return;
+    let mutated = false;
+    const applied = onPatchDocument((current) => {
+      const next = applyTrimWordLimitRepair(current, group.taskGroupId, interactionId);
+      if (next !== current) mutated = true;
+      return next;
+    }, { label: 'Trimmed answer to word limit' });
+    if (applied === false || !mutated) return;
+    onTrackAction?.('listeningV2StudioWordLimitRepair', { strategy: 'trim', taskGroupId: group.taskGroupId, interactionId });
+    toast.success('Trimmed answer to fit word limit');
+  };
 
-      const nextItems = g.items.map((item) =>
-        item.interactionId === interactionId ? { ...item, slotCount: nextSlotCount } : item,
-      );
-
-      return {
-        ...current,
-        interactions: {
-          ...current.interactions,
-          [interactionId]: { ...existingInt, scoringRule: nextScoringRule },
-        },
-        taskGroups: {
-          ...current.taskGroups,
-          [group.taskGroupId]: {
-            ...g,
-            mode: nextItems.some((i) => i.slotCount > 1) ? 'multi-slot' : 'single',
-            items: nextItems,
-          },
-        },
-      };
-    });
+  const handleRaiseLimit = () => {
+    if (editingLocked) return;
+    let mutated = false;
+    const applied = onPatchDocument((current) => {
+      const next = applyRaiseGroupWordLimitRepair(current, group.taskGroupId);
+      if (next !== current) mutated = true;
+      return next;
+    }, { label: 'Raised group word limit' });
+    if (applied === false || !mutated) return;
+    onTrackAction?.('listeningV2StudioWordLimitRepair', { strategy: 'raise-limit', taskGroupId: group.taskGroupId });
+    toast.success('Raised group word limit');
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-      {group.items.map((item) => {
+    <div className="lisv2-studio-m3-editor" data-testid="lisv2-short-answer-editor">
+      {group.items.map((item, idx) => {
         const qLabel = numbering.byInteractionId[item.interactionId]?.displayRange ?? '?';
         const interaction = doc.interactions[item.interactionId];
         if (!interaction) return null;
 
         return (
-          <div key={item.interactionId} data-interaction-id={item.interactionId} tabIndex={-1} className="lisv2-studio-subcard">
-            <div className="lisv2-studio-row" style={{ justifyContent: 'space-between' }}>
+          <div key={item.interactionId} data-interaction-id={item.interactionId} tabIndex={-1} className="lisv2-studio-m3-item">
+            <div className="lisv2-studio-m3-item-header">
               <strong>{item.slotCount > 1 ? `Questions ${qLabel}` : `Question ${qLabel}`}</strong>
-              <div className="lisv2-studio-row">
+              <div className="lisv2-studio-m3-actions">
                 <select
                   className="lisv2-studio-select"
-                  style={{ width: '170px' }}
+                  style={{ width: '175px' }}
                   aria-label={`Answer slots for Question ${qLabel}`}
+                  disabled={editingLocked}
                   value={item.slotCount}
-                  onChange={(e) =>
-                    setSlotCount(item.interactionId, Number(e.target.value) as 1 | 2 | 3)
-                  }
+                  onChange={(e) => handleSlotCountChange(item.interactionId, Number(e.target.value) as 1 | 2 | 3)}
                 >
                   <option value={1}>Single answer (1 Q)</option>
                   <option value={2}>List TWO items (2 Qs)</option>
                   <option value={3}>List THREE items (3 Qs)</option>
                 </select>
-                {group.items.length > 1 && (
-                  <button
-                    type="button"
-                    className="lisv2-studio-btn lisv2-studio-btn-danger"
-                    onClick={() => removeItem(item.interactionId)}
-                  >
-                    Remove
-                  </button>
-                )}
+                <button type="button" className="lisv2-studio-btn lisv2-studio-btn-compact" aria-label={`Move Q${qLabel} up`} disabled={editingLocked || idx === 0} onClick={() => moveItem(idx, -1)}>↑</button>
+                <button type="button" className="lisv2-studio-btn lisv2-studio-btn-compact" aria-label={`Move Q${qLabel} down`} disabled={editingLocked || idx === group.items.length - 1} onClick={() => moveItem(idx, 1)}>↓</button>
+                <button type="button" className="lisv2-studio-btn lisv2-studio-btn-compact lisv2-studio-btn-danger" aria-label={`Remove Q${qLabel}`} disabled={editingLocked || group.items.length <= 1} onClick={() => removeItem(item.interactionId)}>Remove</button>
               </div>
             </div>
 
@@ -150,6 +186,7 @@ export const ShortAnswerEditor: React.FC<
               type="text"
               className="lisv2-studio-input"
               aria-label={`Question ${qLabel} prompt`}
+              disabled={editingLocked}
               value={item.prompt}
               onChange={(e) => {
                 const val = e.target.value;
@@ -163,93 +200,85 @@ export const ShortAnswerEditor: React.FC<
                       [group.taskGroupId]: {
                         ...g,
                         items: g.items.map((entry) =>
-                          entry.interactionId === item.interactionId
-                            ? { ...entry, prompt: val }
-                            : entry,
+                          entry.interactionId === item.interactionId ? { ...entry, prompt: val } : entry,
                         ),
                       },
                     },
                   };
-                });
+                }, { label: 'Edited question prompt', coalesceKey: `sa:${item.interactionId}:prompt` });
               }}
             />
 
             {item.slotCount === 1 ? (
-              <AnswerKeyEditor
+              <InlineTextAnswerControls
+                doc={doc}
+                taskGroupId={group.taskGroupId}
+                interactionId={item.interactionId}
                 questionLabel={qLabel}
                 scoringRule={interaction.scoringRule}
                 wordLimitRule={group.wordLimitRule}
-                onChange={(nextRule) =>
-                  onPatchDocument((current) => ({
-                    ...current,
-                    interactions: {
-                      ...current.interactions,
-                      [item.interactionId]: {
-                        ...current.interactions[item.interactionId]!,
-                        scoringRule: nextRule,
-                      },
-                    },
-                  }))
+                disabled={editingLocked}
+                onFindInTranscript={onFindInTranscript}
+                onChangeRule={(nextRule, coalesceKey) =>
+                  onPatchDocument((current) => {
+                    if (!isInteractionOwnedByGroup(current, group.taskGroupId, item.interactionId)) return current;
+                    return { ...current, interactions: { ...current.interactions, [item.interactionId]: { ...current.interactions[item.interactionId]!, scoringRule: nextRule } } };
+                  }, coalesceKey ? { label: 'Edited answer key', coalesceKey } : { label: 'Updated answer key' })
                 }
+                onTrimWordLimit={() => handleTrim(item.interactionId)}
+                onRaiseGroupLimit={handleRaiseLimit}
               />
             ) : (
-              <div className="lisv2-studio-answer-box">
-                <strong style={{ fontSize: '0.8125rem' }}>
-                  Distinct Item Answer Pools (order-independent, 1-to-1)
-                </strong>
-                {Array.from({ length: item.slotCount }, (_, slotIdx) => {
-                  const groupSynonyms =
-                    interaction.scoringRule.acceptedAnswerGroups?.[slotIdx] ?? [''];
-                  return (
-                    <div key={slotIdx} className="lisv2-studio-field">
-                      <label>Item {slotIdx + 1} accepted synonyms (separate with / or ;)</label>
-                      <input
-                        type="text"
-                        className="lisv2-studio-input"
-                        aria-label={`Question ${qLabel} Item ${slotIdx + 1} synonyms`}
-                        placeholder="e.g. photo ID / passport (commas like 1,500 are preserved)"
-                        value={groupSynonyms.join(' / ')}
-                        onChange={(e) => {
-                          const parsed = e.target.value
-                            .split(/[;/]/)
-                            .map((s) => s.trim())
-                            .filter((s, idx, arr) => s.length > 0 || (idx === 0 && arr.length === 1));
-                          onPatchDocument((current) => {
-                            const curInt = current.interactions[item.interactionId]!;
-                            const nextGroups = Array.from({ length: item.slotCount }, (_, i) =>
-                              i === slotIdx
-                                ? parsed.length > 0
-                                  ? parsed
-                                  : ['']
-                                : [...(curInt.scoringRule.acceptedAnswerGroups?.[i] ?? [''])],
-                            );
-                            return {
-                              ...current,
-                              interactions: {
-                                ...current.interactions,
-                                [item.interactionId]: {
-                                  ...curInt,
-                                  scoringRule: {
-                                    ...curInt.scoringRule,
-                                    acceptedAnswerGroups: nextGroups,
-                                  },
-                                },
-                              },
-                            };
-                          });
-                        }}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
+              <ShortAnswerMultiSlotControls
+                doc={doc}
+                taskGroupId={group.taskGroupId}
+                interactionId={item.interactionId}
+                questionLabel={qLabel}
+                slotCount={item.slotCount}
+                scoringRule={interaction.scoringRule}
+                wordLimitRule={group.wordLimitRule}
+                disabled={editingLocked}
+                onFindInTranscript={onFindInTranscript}
+                onUpdatePool={(slotIdx, parsed) =>
+                  onPatchDocument((current) => {
+                    if (!isInteractionOwnedByGroup(current, group.taskGroupId, item.interactionId)) return current;
+                    const curInt = current.interactions[item.interactionId]!;
+                    const nextGroups = Array.from({ length: item.slotCount }, (_, i) =>
+                      i === slotIdx ? [...parsed] : [...(curInt.scoringRule.acceptedAnswerGroups?.[i] ?? [])],
+                    );
+                    return {
+                      ...current,
+                      interactions: {
+                        ...current.interactions,
+                        [item.interactionId]: { ...curInt, scoringRule: { ...curInt.scoringRule, acceptedAnswerGroups: nextGroups } },
+                      },
+                    };
+                  }, { label: 'Edited multi-slot answers', coalesceKey: `sa:${item.interactionId}:pool:${slotIdx}` })
+                }
+                onChangeRule={(nextRule) =>
+                  onPatchDocument((current) => {
+                    if (!isInteractionOwnedByGroup(current, group.taskGroupId, item.interactionId)) return current;
+                    const cur = current.interactions[item.interactionId]!;
+                    return { ...current, interactions: { ...current.interactions, [item.interactionId]: { ...cur, scoringRule: nextRule } } };
+                  }, { label: 'Updated answer key' })
+                }
+                onToggleFlag={(flag, checked) =>
+                  onPatchDocument((current) => {
+                    if (!isInteractionOwnedByGroup(current, group.taskGroupId, item.interactionId)) return current;
+                    const cur = current.interactions[item.interactionId]!;
+                    return { ...current, interactions: { ...current.interactions, [item.interactionId]: { ...cur, scoringRule: { ...cur.scoringRule, [flag]: checked } } } };
+                  }, { label: flag === 'caseSensitive' ? 'Toggled case sensitivity' : 'Toggled thousands normalization' })
+                }
+                onTrimWordLimit={() => handleTrim(item.interactionId)}
+                onRaiseGroupLimit={handleRaiseLimit}
+              />
             )}
           </div>
         );
       })}
 
       <div>
-        <button type="button" className="lisv2-studio-btn" onClick={addItem}>
+        <button type="button" className="lisv2-studio-btn" disabled={editingLocked} onClick={addItem}>
           + Add question
         </button>
       </div>

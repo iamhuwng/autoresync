@@ -93,7 +93,7 @@ function getBlankLocationByQuestion(group: ListeningV2ImportGroup): Map<number, 
   };
   switch (group.taskType) {
     case 'form-completion':
-      group.rows.forEach((r, ri) => scan(r.template, `form:r${ri}:${normalizeListeningAnswerText(r.label)}`));
+      group.rows.forEach((r, ri) => [r.label, r.template].forEach((tmpl) => scan(tmpl, `form:r${ri}:${normalizeListeningAnswerText(r.label)}`)));
       return out;
     case 'note-completion':
       group.blocks.forEach((b, bi) => scan(b.template, `note:b${bi}:${b.kind}:${b.indent}`));

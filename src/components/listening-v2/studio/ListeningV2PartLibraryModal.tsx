@@ -15,6 +15,7 @@ import type {
   ListeningV2PartLibraryPin,
   ListeningV2PartNumber,
 } from '../../../types/listeningV2.types';
+import { useFocusTrap } from '../runtime/hooks/useFocusTrap';
 
 const LIBRARY_PAGE_SIZE = 25;
 
@@ -115,14 +116,12 @@ function PartLibraryItem({ row, targetSlot, inserting, onSelect }: {
 }) {
   return (
     <li
-      style={{
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        padding: '0.65rem 0.85rem', border: '1px solid #e2e8f0', borderRadius: '8px',
-      }}
+      className="lisv2-studio-row lisv2-studio-subcard"
+      style={{ justifyContent: 'space-between', overflowWrap: 'anywhere' }}
     >
       <div>
         <div style={{ fontWeight: 600 }}>{row.title}</div>
-        <div style={{ fontSize: '0.82rem', color: '#64748b' }}>
+        <div style={{ fontSize: '0.82rem', color: 'var(--studio-muted)' }}>
           {row.sourceOrderDisplay ? `${row.sourceOrderDisplay} · ` : ''}
           {row.questionCount ?? 0} questions · {row.visibility === 'public' ? 'Public' : 'Private'}
         </div>
@@ -144,7 +143,7 @@ function LibraryScopeBar({ scope, search, partFilter, onScopeChange, onSearchCha
 }) {
   return (
     <div style={{ display: 'grid', gap: '0.5rem', marginBottom: '0.75rem' }}>
-      <div style={{ display: 'flex', gap: '0.5rem' }}>
+      <div className="lisv2-studio-row">
         <button type="button" className={`lisv2-studio-btn ${scope === 'owned' ? 'lisv2-studio-btn-primary' : ''}`} onClick={() => onScopeChange('owned')}>
           My Parts
         </button>
@@ -153,11 +152,12 @@ function LibraryScopeBar({ scope, search, partFilter, onScopeChange, onSearchCha
         </button>
         <input
           type="search"
+          className="lisv2-studio-input"
           aria-label="Search library Listening Parts"
           placeholder="Search Parts…"
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
-          style={{ flex: 1, padding: '0.4rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+          style={{ flex: '1 1 8rem', minInlineSize: '8rem' }}
         />
       </div>
       <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }} role="group" aria-label="Filter by IELTS Part">
@@ -186,6 +186,8 @@ export const ListeningV2PartLibraryModal: React.FC<ListeningV2PartLibraryModalPr
   const [search, setSearch] = useState('');
   const [partFilter, setPartFilter] = useState<PartFilterKey>('all');
   const loader = usePartLibraryLoader(open, ownerId, scope);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap({ active: open, containerRef: dialogRef, onClose });
 
   if (!open) return null;
 
@@ -223,6 +225,7 @@ export const ListeningV2PartLibraryModal: React.FC<ListeningV2PartLibraryModalPr
   return (
     <div className="lisv2-studio-backdrop" role="presentation" onClick={onClose}>
       <div
+        ref={dialogRef}
         className="lisv2-studio-modal"
         role="dialog"
         aria-modal="true"
@@ -242,10 +245,10 @@ export const ListeningV2PartLibraryModal: React.FC<ListeningV2PartLibraryModalPr
           onSearchChange={setSearch}
           onPartFilterChange={setPartFilter}
         />
-        {loader.error && <p role="alert" style={{ color: '#b91c1c', margin: '0.5rem 0' }}>{loader.error}</p>}
-        {loader.loading && <p role="status" style={{ color: '#475569' }}>Loading Listening Parts…</p>}
+        {loader.error && <p role="alert" style={{ color: 'var(--studio-danger)', margin: '0.5rem 0' }}>{loader.error}</p>}
+        {loader.loading && <p role="status" style={{ color: 'var(--studio-muted)' }}>Loading Listening Parts…</p>}
         {!loader.loading && !filtered.length && (
-          <p style={{ color: '#64748b' }}>No active Listening Parts found in this scope.</p>
+          <p style={{ color: 'var(--studio-muted)' }}>No active Listening Parts found in this scope.</p>
         )}
         <ul style={{ listStyle: 'none', padding: 0, margin: 0, maxHeight: '20rem', overflowY: 'auto', display: 'grid', gap: '0.5rem' }}>
           {filtered.map((row) => (

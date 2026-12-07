@@ -10,6 +10,7 @@ import {
 import {
   LISTENING_V2_IMPORT_PROMPT_VERSION,
   PROMPT_ANSWER_KEY_RULES,
+  PROMPT_FORMATTING_EXTRACTION_RULES,
   PROMPT_GROUP_SHAPES,
   PROMPT_INVENTORY_FIRST,
   PROMPT_MINI_EXAMPLES,
@@ -119,6 +120,8 @@ export function buildListeningV2ImportPrompt(options: ListeningV2ImportPromptOpt
     '',
     ...PROMPT_TEXT_RULES,
     `- ${transcriptInstruction}`,
+    '',
+    ...PROMPT_FORMATTING_EXTRACTION_RULES,
     '',
     ...PROMPT_UNCERTAINTY_RULES,
     '',

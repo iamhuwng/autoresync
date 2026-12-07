@@ -57,6 +57,12 @@ export interface ListeningV2CourseDraftMeta {
   readonly supersededDraftVersion?: boolean;
 }
 
+export interface ListeningV2PausedTiming {
+  readonly elapsedMs: number;
+  readonly remainingMs: number;
+  readonly reviewRemainingMs?: number;
+}
+
 export interface ListeningV2DraftEnvelope {
   readonly version: 1;
   readonly answers: ListeningV2RawAnswers;
@@ -71,6 +77,7 @@ export interface ListeningV2DraftEnvelope {
   readonly startedAt?: number;
   readonly deadlineAt?: number;
   readonly reviewDeadlineAt?: number | null;
+  readonly pausedTiming?: ListeningV2PausedTiming;
   readonly placementId?: string;
   readonly moduleId?: string;
   readonly pinnedVersionId?: string;
@@ -87,6 +94,8 @@ export interface ListeningV2SubmitPayload {
   readonly autoSubmitted?: boolean;
 }
 
+export type ListeningV2ExitAction = 'save-and-resume' | 'discard';
+
 export interface ListeningV2RuntimeShellProps {
   readonly projection: ListeningV2StudentProjection;
   readonly deliveryMode: ListeningV2DeliveryMode;
@@ -95,6 +104,7 @@ export interface ListeningV2RuntimeShellProps {
   readonly initialAnswers?: ListeningV2RawAnswers;
   readonly onAnswersChange?: (answers: ListeningV2RawAnswers) => void;
   readonly onSubmit: (payload: ListeningV2SubmitPayload) => void | Promise<void>;
+  readonly onExit?: (action: ListeningV2ExitAction) => void | Promise<void>;
   readonly draftStorageKey?: string;
   readonly courseDraftMeta?: ListeningV2CourseDraftMeta;
   readonly onDraftSubmissionIdReady?: (draftSubmissionId: string) => void;
@@ -107,6 +117,7 @@ export interface ListeningV2RuntimeShellProps {
   readonly resolvePartAudioUrl?: (
     part: ListeningV2StudentPart,
   ) => Promise<ListeningV2ResolvedAudio> | ListeningV2ResolvedAudio;
+  readonly initialPartNumber?: ListeningV2PartNumber;
   readonly forceMobileLayout?: boolean;
 }
 

@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { convertToHtml } from 'mammoth';
+import { convertDocxHtmlToStructuredText } from '../../file-extractor/docxTableHtml';
 import { createEmptyListeningV2Document } from '../../../types/listeningV2.types';
 import { applyImportToListeningV2Document } from './listeningV2ImportCompiler';
 import { checkListeningV2PartEvidence } from './listeningV2ImportEvidence';
@@ -9,6 +11,8 @@ import {
 } from './listeningV2ImportSourceZones';
 import {
   applyExternalJsonToPartCheckpoint,
+  buildCheckpointsFromExternalPaste,
+  extractListeningSourceFromFile,
   mergeListeningV2CheckpointsToIR,
   runListeningV2SequentialImport,
   type ListeningV2ImportPartCheckpoint,
@@ -19,6 +23,8 @@ import {
   requestListeningV2ImportExtract,
 } from './listeningV2ImportWorkerClient';
 import type { ListeningV2ImportIRv1 } from './listeningV2Import.types';
+
+vi.mock('mammoth', () => ({ convertToHtml: vi.fn() }));
 
 function makeValidPartJson(partNumber: 1 | 2 | 3 | 4, qStart: number, answer?: string): string {
   const ir: ListeningV2ImportIRv1 = {
@@ -50,6 +56,30 @@ function makeValidPartJson(partNumber: 1 | 2 | 3 | 4, qStart: number, answer?: s
 }
 
 describe('Listening V2 Phase 2H Source Zones, Capability Routing & Evidence', () => {
+  it('opts into DOCX marks without losing Part, printed range, table, or answer-key structure', async () => {
+    const html = '<p><strong>Part 1</strong></p><p><em>Questions</em> 1–2</p>' +
+      '<table><tr><th><strong>Item</strong></th><th>Price</th></tr><tr><td>Bus</td><td><u>{{1}}</u></td></tr></table>' +
+      '<p><strong>Part 2</strong></p><p>Questions 11–12</p><p><em>Answer Key</em></p>' +
+      '<p><strong>1.</strong> Five</p><p>11. Twelve</p><p><strong>Audioscript</strong></p><p>Example script.</p>';
+    expect(convertDocxHtmlToStructuredText(html)).toContain('| Item | Price |');
+    expect(convertDocxHtmlToStructuredText(html)).not.toContain('<strong>');
+
+    vi.mocked(convertToHtml).mockResolvedValue({ value: html, messages: [] });
+    const file = new File(['fixture'], 'listening.docx');
+    Object.defineProperty(file, 'arrayBuffer', { value: () => Promise.resolve(new ArrayBuffer(0)) });
+    const extracted = await extractListeningSourceFromFile(file);
+    expect(extracted).toMatchObject({ ok: true, channel: 'docx' });
+    if (!extracted.ok) return;
+    expect(extracted.text).toContain('| <strong>Item</strong> | Price |');
+    expect(extracted.text).toContain('| Bus | <u>{{1}}</u> |');
+
+    const analysis = analyzeListeningV2Source(extracted.text, { sourceChannel: extracted.channel });
+    expect(analysis.parts.map((part) => [part.partNumber, part.expectedRange?.start, part.suppliedAnswerKeyCount]))
+      .toEqual([[1, 1, 1], [2, 11, 1]]);
+    expect(analysis.parts[0]?.text).toContain('<strong>Part 1</strong>');
+    expect(analysis.parts[0]?.filteredAnswerKey).toBe('<strong>1.</strong> Five');
+    expect(analysis.questionZone).not.toContain('Example script.');
+  });
   it('separates question, Answer Key, and trailing Audioscript zones (excluding trailing PART 1..4 from Part 4)', () => {
     const raw = [
       'Cambridge IELTS Practice Test',
@@ -508,5 +538,57 @@ describe('Listening V2 Phase 2H Sequential Runner, Repair & Quota Halt', () => {
       answerKey: { '11': { accepted: ['A'] }, '12': { accepted: ['B'] } },
     };
     expect(checkListeningV2PartEvidence({ partNumber: 2, compiledPartIr: singleMcqIr, sourceText: singleMcqSource }).ok).toBe(true);
+  });
+
+  it('does not duplicate un-prefixed top-level External AI notes across all 4 Parts when splitting and merging checkpoints', () => {
+    const fourPartPayload: ListeningV2ImportIRv1 = {
+      schema: 'lisv2-import-v1',
+      parts: [
+        JSON.parse(makeValidPartJson(1, 1)).parts[0],
+        JSON.parse(makeValidPartJson(2, 3)).parts[0],
+        JSON.parse(makeValidPartJson(3, 5)).parts[0],
+        JSON.parse(makeValidPartJson(4, 7)).parts[0],
+      ],
+      answerKey: {
+        '1': { accepted: ['ans1'] },
+        '2': { accepted: ['ans2'] },
+        '3': { accepted: ['ans3'] },
+        '4': { accepted: ['ans4'] },
+        '5': { accepted: ['ans5'] },
+        '6': { accepted: ['ans6'] },
+        '7': { accepted: ['ans7'] },
+        '8': { accepted: ['ans8'] },
+      },
+      notes: [
+        'Global note: Audio tracks should be attached per Part.',
+        'Part 2: Map image must be uploaded manually.',
+        'Part 4: Check spelling variant on Q7.',
+      ],
+    };
+
+    const built = buildCheckpointsFromExternalPaste(JSON.stringify(fourPartPayload));
+    expect(built.rootErrors).toEqual([]);
+
+    expect(built.checkpoints).toHaveLength(4);
+    expect(built.globalNotes).toEqual(['Global note: Audio tracks should be attached per Part.']);
+    expect(built.checkpoints[0]?.notes).toBeUndefined();
+    expect(built.checkpoints[1]?.notes).toEqual(['Part 2: Map image must be uploaded manually.']);
+    expect(built.checkpoints[2]?.notes).toBeUndefined();
+    expect(built.checkpoints[3]?.notes).toEqual(['Part 4: Check spelling variant on Q7.']);
+
+    const mergedAll = mergeListeningV2CheckpointsToIR(built.checkpoints, built.globalNotes);
+    expect(mergedAll?.notes).toEqual([
+      'Global note: Audio tracks should be attached per Part.',
+      'Part 2: Map image must be uploaded manually.',
+      'Part 4: Check spelling variant on Q7.',
+    ]);
+
+    // Even when Part 1 failed and only Parts 2-4 are applied, global notes are preserved once
+    const mergedWithoutPart1 = mergeListeningV2CheckpointsToIR(built.checkpoints.slice(1), built.globalNotes);
+    expect(mergedWithoutPart1?.notes).toEqual([
+      'Global note: Audio tracks should be attached per Part.',
+      'Part 2: Map image must be uploaded manually.',
+      'Part 4: Check spelling variant on Q7.',
+    ]);
   });
 });

@@ -182,4 +182,64 @@ describe('listeningV2StudioFactories', () => {
     expect(afterRowDrop.taskGroups[taskGroupId].interactionIds).toHaveLength(0);
     expect(Object.keys(afterRowDrop.interactions)).toHaveLength(0);
   });
+
+  it('prunes and strips a blank placed in form-completion row.label exactly like a row.template blank', () => {
+    const blank = createBlankListeningV2Document();
+    const { doc, taskGroupId } = createTaskGroupInDocument(blank, 1, 'form-completion');
+    const inserted = insertBlankIntoDocument(doc, taskGroupId, 'part-1');
+    const g = inserted.doc.taskGroups[taskGroupId];
+    if (g.taskType !== 'form-completion') throw new Error('Expected form-completion');
+
+    // Put the new blank in row 1's label instead of its template
+    const withBlankInLabel = {
+      ...inserted.doc,
+      taskGroups: {
+        ...inserted.doc.taskGroups,
+        [taskGroupId]: {
+          ...g,
+          rows: g.rows.map((r, idx) =>
+            idx === 0 ? { ...r, label: `Applicant {{${inserted.interactionId}}}` } : r,
+          ),
+        },
+      },
+    };
+    expect(deriveListeningV2Numbers(withBlankInLabel).totalQuestions).toBe(2);
+    // A label-only blank is a referenced, resolved, unique token (unrelated blockers such as
+    // missing part audio are expected on a bare studio document)
+    const templateIntegrityIssues = validateListeningV2Document(withBlankInLabel).issues.filter(
+      (issue) =>
+        issue.code === 'orphan-group-interaction' ||
+        issue.code === 'unresolved-template-token' ||
+        issue.code === 'duplicate-template-token',
+    );
+    expect(templateIntegrityIssues).toEqual([]);
+
+    const afterRemove = removeTemplateBlankFromDocument(
+      withBlankInLabel,
+      taskGroupId,
+      inserted.interactionId,
+    );
+    expect(afterRemove.interactions[inserted.interactionId]).toBeUndefined();
+    expect(afterRemove.taskGroups[taskGroupId].interactionIds).not.toContain(inserted.interactionId);
+    const removedRow = (afterRemove.taskGroups[taskGroupId] as typeof g).rows[0]!;
+    expect(removedRow.label).toBe('Applicant');
+    expect(deriveListeningV2Numbers(afterRemove).totalQuestions).toBe(1);
+
+    // pruneOrphanedTemplateInteractions also drops a label-only blank when the row is removed
+    const afterRowDrop = pruneOrphanedTemplateInteractions(
+      {
+        ...withBlankInLabel,
+        taskGroups: {
+          ...withBlankInLabel.taskGroups,
+          [taskGroupId]: {
+            ...(withBlankInLabel.taskGroups[taskGroupId] as typeof g),
+            rows: g.rows.slice(1),
+          },
+        },
+      },
+      taskGroupId,
+    );
+    expect(afterRowDrop.taskGroups[taskGroupId].interactionIds).not.toContain(inserted.interactionId);
+    expect(afterRowDrop.interactions[inserted.interactionId]).toBeUndefined();
+  });
 });

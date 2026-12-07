@@ -44,7 +44,7 @@ const AUDIOSCRIPT_HEADING_RE =
   /^[ \t]*(?:#{1,6}[ \t]*)?(?:IELTS[ \t]+LISTENING[ \t]+)?(?:AUDIO[ \t]*SCRIPTS?|TAPE[ \t]*SCRIPTS?|TRANSCRIPTS?|LISTENING[ \t]+SCRIPT)[ \t]*:?[ \t]*$/i;
 
 const PART_HEADING_RE =
-  /^[ \t]*(?:#{1,6}[ \t]*)?(?:IELTS[ \t]+LISTENING[ \t]+)?(?:PART|SECTION)[ \t]+([1-4])\b[^\r\n]*$/gim;
+  /^[ \t]*(?:#{1,6}[ \t]*)?(?:IELTS[ \t]+LISTENING[ \t]+)?(?:PART|SECTION)[ \t]+([1-4])\b[^\r\n]*$/i;
 
 const NUMBERED_ANSWER_LINE_RE =
   /^[ \t]*(?:Q\.?[ \t]*)?(\d{1,2})(?:[ \t]*(?:-|–|—|&|and|to)[ \t]*(\d{1,2}))?[ \t]*(?:[.):\-–—][ \t]*|[ \t]+)\S/i;
@@ -57,6 +57,10 @@ const PDF_FLATTENED_GRID_CUE_RE =
 
 const VISUAL_LABELLING_CUE_RE =
   /\blabel\s+the\s+(?:map|plan|diagram)\b/i;
+
+function sourceTextForMatching(text: string): string {
+  return text.replace(/<\/?(?:strong|em|u|s)>/gi, '').replace(/&amp;/gi, '&');
+}
 
 /** Advisory IELTS standard 10-questions-per-Part prior (warning-only when no range heading is printed). */
 export function getIeltsPartPriorRange(partNumber: ListeningV2PartNumber): {
@@ -80,11 +84,11 @@ export function splitSourceZones(rawText: string): {
   const markers: Array<{ kind: 'answerKey' | 'audioscript'; lineIndex: number }> = [];
 
   for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i]!;
+    const line = sourceTextForMatching(lines[i]!);
     if (i === 0) continue;
     if (ANSWER_KEY_HEADING_RE.test(line)) {
       const lookahead = lines.slice(i + 1, Math.min(lines.length, i + 12));
-      if (lookahead.some((l) => NUMBERED_ANSWER_LINE_RE.test(l))) {
+      if (lookahead.some((l) => NUMBERED_ANSWER_LINE_RE.test(sourceTextForMatching(l)))) {
         markers.push({ kind: 'answerKey', lineIndex: i });
       }
       continue;
@@ -127,7 +131,7 @@ export function extractQuestionRangeLedger(sourceText?: string): ListeningV2Ques
   let max = -Infinity;
 
   lines.forEach((line, lineIndex) => {
-    for (const match of line.matchAll(QUESTION_RANGE_HEADING_RE)) {
+    for (const match of sourceTextForMatching(line).matchAll(QUESTION_RANGE_HEADING_RE)) {
       const start = Number(match[1]);
       const end = match[2] ? Number(match[2]) : start;
       if (Number.isInteger(start) && Number.isInteger(end) && start >= 1 && end >= start && end <= 40) {
@@ -170,7 +174,7 @@ export function extractExplicitMultiSelectRanges(
     const nextHeadingLine = ledger.ranges[idx + 1]?.lineIndex ?? lines.length;
     const stopLine = Math.min(nextHeadingLine, entry.lineIndex + 6);
     const windowText = lines.slice(entry.lineIndex, stopLine).join(' ');
-    const cue = EXPLICIT_MULTI_SELECT_CUE_RE.exec(windowText);
+    const cue = EXPLICIT_MULTI_SELECT_CUE_RE.exec(sourceTextForMatching(windowText));
     if (!cue) continue;
     const rawCount = cue[1]!.toLowerCase();
     const cueLimit = rawCount === 'two' || rawCount === '2' ? 2 : 3;
@@ -186,7 +190,7 @@ export function extractSuppliedAnswerKeyQuestionNumbers(answerKeyText?: string):
   if (!answerKeyText?.trim()) return [];
   const found = new Set<number>();
   for (const line of answerKeyText.replace(/\r\n/g, '\n').split('\n')) {
-    const m = NUMBERED_ANSWER_LINE_RE.exec(line);
+    const m = NUMBERED_ANSWER_LINE_RE.exec(sourceTextForMatching(line));
     if (!m) continue;
     const start = Number(m[1]);
     const end = m[2] ? Number(m[2]) : start;
@@ -209,7 +213,7 @@ export function filterAnswerKeyRowsForRange(
   if (!range) return answerKeyText.trim();
   const kept: string[] = [];
   for (const line of answerKeyText.replace(/\r\n/g, '\n').split('\n')) {
-    const m = NUMBERED_ANSWER_LINE_RE.exec(line);
+    const m = NUMBERED_ANSWER_LINE_RE.exec(sourceTextForMatching(line));
     if (!m) continue;
     const start = Number(m[1]);
     const end = m[2] ? Number(m[2]) : start;
@@ -222,7 +226,7 @@ export function countSuppliedAnswerKeyRows(answerKeyText?: string): number {
   if (!answerKeyText?.trim()) return 0;
   let count = 0;
   for (const line of answerKeyText.replace(/\r\n/g, '\n').split('\n')) {
-    if (NUMBERED_ANSWER_LINE_RE.test(line)) count += 1;
+    if (NUMBERED_ANSWER_LINE_RE.test(sourceTextForMatching(line))) count += 1;
   }
   return count;
 }
@@ -232,14 +236,15 @@ export function computePartCapabilityRouting(
   partText: string,
   channel: ListeningV2SourceChannel,
 ): ListeningV2ImportRoutingHint {
-  if (channel === 'pdf' && PDF_FLATTENED_GRID_CUE_RE.test(partText)) {
+  const plainPartText = sourceTextForMatching(partText);
+  if (channel === 'pdf' && PDF_FLATTENED_GRID_CUE_RE.test(plainPartText)) {
     return {
       route: 'external-ai',
       code: 'pdf_flattened_grid',
       reason: 'PDF text extraction flattens tables/flow-charts. Pre-marked Use External AI (attach the PDF).',
     };
   }
-  if (VISUAL_LABELLING_CUE_RE.test(partText)) {
+  if (VISUAL_LABELLING_CUE_RE.test(plainPartText)) {
     return {
       route: 'external-ai',
       code: 'visual_labelling_image_required',
@@ -282,24 +287,26 @@ export function analyzeListeningV2Source(
     };
   }
 
-  const headings: Array<{ partNumber: ListeningV2PartNumber; index: number }> = [];
+  const questionLines = zones.questionZone.split('\n');
+  const headings: Array<{ partNumber: ListeningV2PartNumber; lineIndex: number }> = [];
   const seenParts = new Set<number>();
-  for (const match of zones.questionZone.matchAll(PART_HEADING_RE)) {
+  questionLines.forEach((line, lineIndex) => {
+    const match = PART_HEADING_RE.exec(sourceTextForMatching(line));
+    if (!match) return;
     const partNum = Number(match[1]) as ListeningV2PartNumber;
-    const index = match.index ?? 0;
     if (!seenParts.has(partNum)) {
       seenParts.add(partNum);
-      headings.push({ partNumber: partNum, index });
+      headings.push({ partNumber: partNum, lineIndex });
     }
-  }
+  });
 
   const rawParts: Array<{ partNumber: ListeningV2PartNumber; text: string }> =
     headings.length === 0
       ? [{ partNumber: defaultPartNumber, text: zones.questionZone }]
       : headings.map((heading, idx) => {
-          const preamble = idx === 0 ? zones.questionZone.slice(0, headings[0]!.index).trim() : '';
-          const end = idx + 1 < headings.length ? headings[idx + 1]!.index : zones.questionZone.length;
-          const slice = zones.questionZone.slice(heading.index, end).trim();
+          const preamble = idx === 0 ? questionLines.slice(0, heading.lineIndex).join('\n').trim() : '';
+          const end = headings[idx + 1]?.lineIndex ?? questionLines.length;
+          const slice = questionLines.slice(heading.lineIndex, end).join('\n').trim();
           return { partNumber: heading.partNumber, text: preamble ? `${preamble}\n\n${slice}` : slice };
         });
 

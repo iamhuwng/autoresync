@@ -34,8 +34,8 @@ export const ImportStatusCards: React.FC<{
       </div>
     )}
     {summary && errors.length === 0 && (
-      <div data-testid="lisv2-import-preview-summary" className="lisv2-studio-subcard" style={{ background: '#f0fdfa', borderColor: '#99f6e4' }}>
-        <strong style={{ fontSize: '0.8125rem', color: '#0f766e' }}>Ready to Apply</strong>
+      <div data-testid="lisv2-import-preview-summary" className="lisv2-studio-subcard" style={{ background: 'var(--accent-wash)', borderColor: 'var(--hairline)' }}>
+        <strong style={{ fontSize: '0.8125rem', color: 'var(--accent-text)' }}>Ready to Apply</strong>
         <div style={{ fontSize: '0.8125rem', marginTop: '0.25rem' }}>
           Parts: <strong>{summary.partCount}</strong> · Groups: <strong>{summary.groupCount}</strong> · Questions:{' '}
           <strong>{summary.questionCount}</strong> · Missing keys: <strong>{summary.missingAnswerCount}</strong>
@@ -127,7 +127,10 @@ export const ListeningV2ExternalImportTab: React.FC<ListeningV2ExternalImportTab
     () => (session ? session.checkpoints.map((cp, idx) => overrides[cp.cardId ?? `external-${idx}-p${cp.partNumber}`] ?? cp) : []),
     [session, overrides],
   );
-  const mergedIr = useMemo(() => mergeListeningV2CheckpointsToIR(checkpoints), [checkpoints]);
+  const mergedIr = useMemo(
+    () => mergeListeningV2CheckpointsToIR(checkpoints, session?.globalNotes),
+    [checkpoints, session?.globalNotes],
+  );
   const readyCount = checkpoints.filter((c) => c.status === 'ready').length;
   const failedCount = checkpoints.filter((c) => c.status === 'failed').length;
   useEffect(() => { onReadyCountChange(readyCount); }, [readyCount, onReadyCountChange]);

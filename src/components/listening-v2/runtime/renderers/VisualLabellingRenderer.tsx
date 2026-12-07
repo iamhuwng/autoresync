@@ -142,17 +142,32 @@ export const VisualLabellingRenderer: React.FC<
   if (group.presentation === 'split-matrix') {
     const options = optionSet?.items ?? [];
     return (
-      <div className="lisv2-split">
-        <div className="lisv2-visual-stage" data-visual-kind={group.visualKind}>
+      <div className="lisv2-visual-matrix-layout" data-layout="stacked-matrix">
+        <div
+          className="lisv2-visual-stage lisv2-visual-matrix-stage"
+          data-visual-kind={group.visualKind}
+        >
           <img src={group.imageUrl} alt={group.imageAlt} />
         </div>
-        <div className="lisv2-scroll-x">
-          <table className="lisv2-table" aria-label={group.imageAlt}>
+        <div
+          className="lisv2-matrix-wrap"
+          role="region"
+          aria-label={`${group.imageAlt} answer matrix`}
+          tabIndex={0}
+        >
+          <table className="lisv2-table lisv2-matrix-table" aria-label={group.imageAlt}>
             <thead>
               <tr>
-                <th>Location</th>
+                <th scope="col" className="lisv2-matrix-corner-header">
+                  Location
+                </th>
                 {options.map((opt) => (
-                  <th key={opt.label} style={{ textAlign: 'center' }} title={opt.text}>
+                  <th
+                    key={opt.label}
+                    scope="col"
+                    className="lisv2-matrix-opt-col"
+                    title={opt.text}
+                  >
                     {opt.label}
                   </th>
                 ))}
@@ -168,20 +183,20 @@ export const VisualLabellingRenderer: React.FC<
                     : '';
                 return (
                   <tr key={item.interactionId} data-interaction-id={item.interactionId}>
-                    <td>
+                    <th scope="row" className="lisv2-matrix-row-header">
                       <strong>{qLabel}. </strong>
                       <HighlightableText
                         nodeId={`${group.taskGroupId}-${item.interactionId}`}
                         text={item.label}
                         highlights={highlightsByNode[`${group.taskGroupId}-${item.interactionId}`]}
                       />
-                    </td>
+                    </th>
                     {options.map((opt) => {
                       const upper = opt.label.toUpperCase();
                       const isChecked = current === upper;
                       const isUsedElsewhere = !allowReuse && usedLabels.has(upper) && !isChecked;
                       return (
-                        <td key={opt.label} style={{ textAlign: 'center' }}>
+                        <td key={opt.label} className="lisv2-matrix-opt-col">
                           <label
                             className="lisv2-matrix-cell-label"
                             data-used-elsewhere={String(isUsedElsewhere)}
@@ -193,6 +208,7 @@ export const VisualLabellingRenderer: React.FC<
                               checked={isChecked}
                               disabled={disabled}
                               aria-label={`Question ${qLabel} ${item.label}: ${opt.label}`}
+                              aria-description={opt.text === opt.label ? undefined : opt.text}
                               onFocus={() => onFocusInteraction(item.interactionId)}
                               onChange={() => assignOption(item.interactionId, opt.label)}
                             />

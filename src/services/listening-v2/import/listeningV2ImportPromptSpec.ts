@@ -25,7 +25,7 @@ export const PROMPT_INVENTORY_FIRST: readonly string[] = [
 export const PROMPT_TASK_RECOGNITION_TABLE: readonly string[] = [
   'TASK-TYPE RECOGNITION & TIE-BREAKERS (choose ONLY from these 13 canonical slugs):',
   '- "form-completion": Labelled key-value fields (e.g. booking/application/registration form). Unscored "Example" row goes into exampleRow.',
-  '- "note-completion": Bullet/heading outline notes (NOT a grid table, NOT labelled form fields). Use blocks[].kind ("heading"|"subheading"|"bullet") and indent (0|1|2).',
+  '- "note-completion": Bullet/heading outline notes (NOT a grid table, NOT labelled form fields). Use blocks[].kind ("heading"|"subheading"|"bullet") and indent (0|1|2). Put scored blanks only in bullet blocks.',
   '- "table-completion": Multi-column grid with header/body cells. Keep rowSpan/colSpan as positive integers (default 1). Multiple blanks may appear in one cell.',
   '- "sentence-completion": Numbered standalone sentences, each containing exactly one {{questionNumber}} blank.',
   '- "summary-completion-text": Running paragraph summary with write-in blanks (NO printed option box).',
@@ -80,10 +80,25 @@ export const PROMPT_ANSWER_KEY_RULES: readonly string[] = [
 
 export const PROMPT_TEXT_RULES: readonly string[] = [
   'TEXT & FORMATTING RULES:',
-  '- Plain text ONLY in every student-visible string: NO Markdown emphasis (**bold**, *italic*, __underline__, `code`), NO HTML tags, NO non-breaking spaces.',
-  '- Represent every write-in/list blank with {{N}} using the printed question number (e.g. "Postcode: {{4}}"), NEVER underscores (____) or bare (4).',
+  '- Plain text ONLY (NO Markdown, NO HTML tags, NO non-breaking spaces) in plain fields: "instructions", "options[].text", "answerKey", "exampleRow", and prompts/labels of "multiple-choice", "multiple-select", "matching", "visual-labelling", and "short-answer".',
+  '- Represent every write-in/list blank with {{N}} using the printed question number (e.g. "Postcode: {{4}}"), NEVER underscores (____) or bare (4). Keep {{N}} blank tokens completely untouched (never alter syntax or split/break tags across {{N}}).',
   '- Put ONLY the short task directive in "instructions" (e.g. "Complete the form below."). Do NOT include a leading "Questions N-M" prefix and do NOT duplicate the official word-limit sentence (put that in "wordLimitRule").',
   '- Never put unscored example answers inside scored blanks; use exampleRow for form-completion examples.',
+];
+
+export const PROMPT_FORMATTING_EXTRACTION_RULES: readonly string[] = [
+  'FORMATTING EXTRACTION (completion titles & completion templates ONLY):',
+  '- Preserve styling ONLY when supported by visual or style cues in the supplied source. Keep plain extracted text neutral when those cues are absent. Never infer formatting from a field name or task type.',
+  '- Use formatting ONLY in completion titles and templates (formTitle, rows[].label, rows[].template, notesTitle, blocks[].template, tableTitle, rows[][].template, sentence items[].template, summaryTitle, paragraphs[], flowchartTitle, steps[].template).',
+  '- Use ONLY these exact canonical inline/block markers:',
+  '  * <strong>...</strong> for text explicitly shown in bold.',
+  '  * <em>...</em> for italic text.',
+  '  * <u>...</u> for underlined text.',
+  '  * <s>...</s> for strikethrough text.',
+  '  * <span data-fs="sm|lg|xl">...</span> for relative font size ("sm" = smaller caption/footnote, "lg" = larger heading/title, "xl" = main document title).',
+  '  * <p data-align="center|right|justify">...</p> for centered, right-aligned, or justified titles/lines.',
+  '- Leave unstyled text as plain text (do NOT wrap normal body text in unnecessary tags).',
+  '- NEVER emit arbitrary HTML/CSS (no style=, class=, <h1>..<h6>, <div>, <span> without data-fs, <script>, <img>) and NEVER emit Markdown (**bold**, *italic*, __underline__).',
 ];
 
 export const PROMPT_UNCERTAINTY_RULES: readonly string[] = [

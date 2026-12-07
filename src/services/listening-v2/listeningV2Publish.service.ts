@@ -16,7 +16,10 @@ import {
   extractListeningV2PartPackage,
   listeningV2PartContentFingerprint,
 } from './listeningV2PartPackages.service';
-import { validateListeningV2CrossPartAssembly } from './listeningV2PartAssembly.service';
+import {
+  validateListeningV2CrossPartAssembly,
+  validateListeningV2VisualUrls,
+} from './listeningV2PartAssembly.service';
 import {
   buildListeningV2StudentProjection,
   type ListeningV2StudentProjection,
@@ -251,7 +254,9 @@ async function planSinglePopulatedPart(input: {
     ieltsPartType: part.partNumber,
   });
   const report = validateListeningV2Document(document, { isStandalonePart: true });
-  if (!report.canPublish) throw new ListeningV2PublishBlockedError(report.blockers);
+  const visualBlockers = validateListeningV2VisualUrls(document);
+  const partBlockers = [...report.blockers, ...visualBlockers];
+  if (partBlockers.length > 0) throw new ListeningV2PublishBlockedError(partBlockers);
 
   const candidateFingerprint = listeningV2PartContentFingerprint(document);
   const basePin = basePins.get(partMaterialId);

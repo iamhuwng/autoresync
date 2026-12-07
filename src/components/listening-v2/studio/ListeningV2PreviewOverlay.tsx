@@ -1,7 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ListeningV2Document } from '../../../types/listeningV2.types';
+import type {
+  ListeningV2Document,
+  ListeningV2PartNumber,
+} from '../../../types/listeningV2.types';
 import {
   buildListeningV2StudentProjection,
+  sliceProjectionToPart,
   type ListeningV2StudentPart,
   type ListeningV2StudentProjection,
 } from '../../../services/listening-v2/listeningV2Projection.service';
@@ -30,6 +34,9 @@ export interface ListeningV2PreviewOverlayProps {
   readonly draftId?: string;
   readonly doc?: ListeningV2Document | null;
   readonly publishedTarget?: ListeningV2PublishedPreviewTarget | null;
+  readonly activePartNumber?: ListeningV2PartNumber;
+  readonly scopeMode?: 'full-test' | 'part';
+  readonly returnFocusRef?: React.RefObject<HTMLElement | null>;
   readonly onClose: () => void;
 }
 
@@ -109,13 +116,29 @@ export const ListeningV2PreviewOverlay: React.FC<ListeningV2PreviewOverlayProps>
   draftId,
   doc,
   publishedTarget,
+  activePartNumber,
+  scopeMode = 'full-test',
+  returnFocusRef,
   onClose,
 }) => {
   const [mobilePreview, setMobilePreview] = useState(false);
   const [strictAudio, setStrictAudio] = useState(true);
+  const defaultScope: 'part' | 'full' =
+    activePartNumber !== undefined && scopeMode === 'full-test' ? 'part' : 'full';
+  const [previewScope, setPreviewScope] = useState<'part' | 'full'>(defaultScope);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  useFocusTrap({ active: open, containerRef, onClose });
+  const handleClose = useCallback(() => {
+    setPreviewScope(defaultScope);
+    onClose();
+  }, [defaultScope, onClose]);
+
+  useFocusTrap({
+    active: open,
+    containerRef,
+    onClose: handleClose,
+    restoreFocusTo: returnFocusRef?.current ?? undefined,
+  });
 
   const publishedState = usePublishedPreviewProjection(open, publishedTarget);
 
@@ -128,7 +151,22 @@ export const ListeningV2PreviewOverlay: React.FC<ListeningV2PreviewOverlayProps>
     });
   }, [open, publishedTarget, doc]);
 
-  const projection = publishedTarget ? publishedState.projection : draftProjection;
+  const baseProjection = publishedTarget ? publishedState.projection : draftProjection;
+  const canTogglePartScope = Boolean(
+    !publishedTarget &&
+      scopeMode === 'full-test' &&
+      activePartNumber !== undefined &&
+      baseProjection &&
+      baseProjection.parts.length > 1,
+  );
+  const effectiveScope: 'part' | 'full' = canTogglePartScope ? previewScope : 'full';
+  const projection = useMemo(() => {
+    if (!baseProjection) return null;
+    if (effectiveScope === 'part' && activePartNumber !== undefined) {
+      return sliceProjectionToPart(baseProjection, activePartNumber);
+    }
+    return baseProjection;
+  }, [activePartNumber, baseProjection, effectiveScope]);
 
   const resolvePartAudioUrl = useCallback(async (
     part: ListeningV2StudentPart,
@@ -174,6 +212,26 @@ export const ListeningV2PreviewOverlay: React.FC<ListeningV2PreviewOverlayProps>
       <div className="lisv2-studio-preview-bar">
         <div className="lisv2-studio-row">
           <strong>{publishedTarget?.title ? `Preview: ${publishedTarget.title}` : 'Student Preview'}</strong>
+          {canTogglePartScope && activePartNumber !== undefined && (
+            <>
+              <button
+                type="button"
+                className="lisv2-studio-btn"
+                aria-pressed={effectiveScope === 'part'}
+                onClick={() => setPreviewScope('part')}
+              >
+                This Part (Part {activePartNumber})
+              </button>
+              <button
+                type="button"
+                className="lisv2-studio-btn"
+                aria-pressed={effectiveScope === 'full'}
+                onClick={() => setPreviewScope('full')}
+              >
+                Full Test
+              </button>
+            </>
+          )}
           <button type="button" className="lisv2-studio-btn" aria-pressed={!mobilePreview} onClick={() => setMobilePreview(false)}>
             Desktop
           </button>
@@ -187,7 +245,7 @@ export const ListeningV2PreviewOverlay: React.FC<ListeningV2PreviewOverlayProps>
             Practice Controls
           </button>
         </div>
-        <button type="button" className="lisv2-studio-btn" onClick={onClose}>Close Preview</button>
+        <button type="button" className="lisv2-studio-btn" onClick={handleClose}>Close Preview</button>
       </div>
 
       <div className="lisv2-studio-preview-body">
@@ -204,10 +262,12 @@ export const ListeningV2PreviewOverlay: React.FC<ListeningV2PreviewOverlayProps>
           )}
           {projection && (
             <ListeningV2RuntimeShell
+              key={effectiveScope === 'part' ? `part-${activePartNumber}` : `full-${activePartNumber ?? 1}`}
               projection={projection}
               deliveryMode="preview"
               audioPolicy={strictAudio ? STRICT_PREVIEW_POLICY : PRACTICE_PREVIEW_POLICY}
               resolvePartAudioUrl={resolvePartAudioUrl}
+              initialPartNumber={activePartNumber}
               forceMobileLayout={mobilePreview}
               skipSoundCheck
               onSubmit={() => {

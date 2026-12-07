@@ -182,8 +182,9 @@ export function createListeningV2ArchiveWorkerHandler(deps?: {
   commit?: (updates: Data, claim: { op: 'archive'; id: string; ver: string }) => Promise<void>;
   fetchImpl?: typeof fetch;
 }) {
-  return async ({ request, env, uid, now }: { request: Request; env: Env; uid: string; now: number }) => {
+  return async ({ request, env, uid, now }: { request: Request; env: Env; uid: string; now?: number | (() => number) }) => {
     try {
+      const timestamp = typeof now === 'function' ? now() : (typeof now === 'number' ? now : Date.now());
       const body = record(await readJson(request, 2048, 'invalid_request'));
       const { materialId, includeDerivedParts } = body;
       if (
@@ -214,11 +215,11 @@ export function createListeningV2ArchiveWorkerHandler(deps?: {
       const resolvedKind = meta.materialKind === 'listening-v2-part'
         ? 'listening-v2-part'
         : 'listening-v2-full-test';
-      const archivedAtIso = new Date(now).toISOString();
+      const archivedAtIso = new Date(timestamp).toISOString();
       const existingSummary = rawSummary && typeof rawSummary === 'object' ? rawSummary as MaterialSummary : null;
       const updates: Data = {
         [LISTENING_V2_PATHS.materialMetadata(materialId)]: buildArchivedMetadataRecord(
-          meta, resolvedKind, latestVersionId, archivedAtIso, uid, now,
+          meta, resolvedKind, latestVersionId, archivedAtIso, uid, timestamp,
         ),
         ...buildRemoveSummaryPatch(materialId, existingSummary),
       };
@@ -237,7 +238,7 @@ export function createListeningV2ArchiveWorkerHandler(deps?: {
             isPublished: false,
             isPublic: false,
             visibility: 'private',
-            updatedAt: now,
+            updatedAt: timestamp,
           };
         }
         if (includeDerivedParts === true) {
@@ -249,7 +250,7 @@ export function createListeningV2ArchiveWorkerHandler(deps?: {
               ? partSummaryRaw as MaterialSummary
               : null;
             updates[LISTENING_V2_PATHS.materialMetadata(partId)] = buildArchivedMetadataRecord(
-              partMeta, 'listening-v2-part', partVerId, archivedAtIso, uid, now,
+              partMeta, 'listening-v2-part', partVerId, archivedAtIso, uid, timestamp,
             );
             if (partSummary) Object.assign(updates, buildRemoveSummaryPatch(partId, partSummary));
             updates[listeningV2PartArchiveIndexPath(String(partMeta.ownerId), partId)] = buildPartArchiveIndexRow(
@@ -294,8 +295,9 @@ export function createListeningV2RestoreWorkerHandler(deps?: {
   commit?: (updates: Data, claim: { op: 'restore'; id: string; ver: string }) => Promise<void>;
   fetchImpl?: typeof fetch;
 }) {
-  return async ({ request, env, uid, now }: { request: Request; env: Env; uid: string; now: number }) => {
+  return async ({ request, env, uid, now }: { request: Request; env: Env; uid: string; now?: number | (() => number) }) => {
     try {
+      const timestamp = typeof now === 'function' ? now() : (typeof now === 'number' ? now : Date.now());
       const body = record(await readJson(request, 2048, 'invalid_request'));
       const { materialId, visibility } = body;
       if (
@@ -333,7 +335,7 @@ export function createListeningV2RestoreWorkerHandler(deps?: {
         state: 'published',
         visibility,
         ...(everPublicVersionIds ? { everPublicVersionIds } : {}),
-        updatedAt: now,
+        updatedAt: timestamp,
       } as unknown as ListeningV2MaterialMetadata;
 
       const summary = createListeningV2PartSummary(nextMetadata, projection);

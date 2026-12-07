@@ -4,11 +4,24 @@ import type {
   ListeningV2TaskGroup,
 } from '../../types/listeningV2.types';
 import type { ListeningV2CanonicalTaskType } from '../../types/listeningV2Taxonomy';
+import { stripRichTextTags } from './listeningV2RichText';
+import { extractTemplateInteractionIds } from './listeningV2TextNormalization';
 import type {
   ListeningV2GradedItem,
   ListeningV2GradingResult,
   ListeningV2MatchedRule,
 } from './listeningV2Grading.service';
+
+const TEMPLATE_TOKEN_RE = /\{\{\s*[a-zA-Z0-9_-]+\s*\}\}/g;
+
+/** Replaces `{{interactionId}}` tokens with `___` for a readable, token-free review prompt. */
+function stripTemplateTokensToBlanks(template: string): string {
+  return stripRichTextTags(template).replace(TEMPLATE_TOKEN_RE, '___').replace(/\s{2,}/g, ' ').trim();
+}
+
+function hasReadablePromptText(text: string): boolean {
+  return text.replace(/___/g, '').trim().length > 0;
+}
 
 export type ListeningV2ReviewRowStatus = 'correct' | 'partial' | 'incorrect' | 'unanswered';
 
@@ -122,8 +135,17 @@ function resolvePromptLabel(
       return sa?.prompt || `Question ${item.displayRange}`;
     }
     case 'form-completion': {
-      const row = group.rows.find((entry) => entry.template.includes(`{{${item.interactionId}}}`));
-      return row?.label || group.formTitle || `Question ${item.displayRange}`;
+      const row = group.rows.find(
+        (entry) => extractTemplateInteractionIds(entry.template).includes(item.interactionId)
+          || extractTemplateInteractionIds(entry.label).includes(item.interactionId),
+      );
+      const fallback = stripRichTextTags(group.formTitle ?? '').trim() || `Question ${item.displayRange}`;
+      if (!row) return fallback;
+      const label = stripTemplateTokensToBlanks(row.label);
+      if (hasReadablePromptText(label)) return label;
+      const valueContext = stripTemplateTokensToBlanks(row.template);
+      if (hasReadablePromptText(valueContext)) return valueContext;
+      return fallback;
     }
     default:
       return `Question ${item.displayRange}`;

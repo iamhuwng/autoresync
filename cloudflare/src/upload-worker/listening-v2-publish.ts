@@ -58,6 +58,8 @@ async function readPublishDraft(read: FirebaseRtdbRestClient['readValue'], { uid
   }
   return {
     draft,
+    metadataValue,
+    bridgeValue,
     isPublishedPart,
     previousMasterVersionId: !isPublishedPart && typeof meta.latestVersionId === 'string' ? meta.latestVersionId : undefined,
   };
@@ -248,14 +250,42 @@ function createAudioPlan(input: {
   };
 }
 
+const ALLOWED_PUBLISH_ERROR_CODE_PATTERNS: readonly RegExp[] = [
+  /^listening_v2_publish_credentials_missing$/,
+  /^listening_v2_publish_token_missing$/,
+  /^listening_v2_publish_token_exchange_failed:\d{3}$/,
+  /^firebase_rtdb_get_failed:\d{3}$/,
+  /^firebase_rtdb_multi_location_patch_failed:\d{3}(?::(?:permission_denied|token_expired|token_aud_mismatch|token_invalid))?$/,
+  /^firebase_rtdb_multi_location_patch_too_many_subrequests$/,
+  /^firebase_rtdb_multi_location_patch_timeout$/,
+  /^firebase_rtdb_multi_location_patch_type_error$/,
+  /^firebase_rtdb_multi_location_patch_transport_failed$/,
+  /^firebase_rtdb_multi_location_patch_invalid$/,
+  /^firebase_rtdb_multi_location_patch_requires_firebase_auth_token$/,
+  /^missing_google_sa_key$/,
+  /^invalid_google_sa_key$/,
+  /^missing_firebase_db_url$/,
+  /^durable_verification_failed$/,
+];
+
+function classifyPublishLogCode(error: unknown): string {
+  if (!(error instanceof Error)) return 'unexpected_publish_error';
+  const msg = error.message;
+  for (const pattern of ALLOWED_PUBLISH_ERROR_CODE_PATTERNS) {
+    if (pattern.test(msg)) return msg;
+  }
+  return 'unexpected_publish_error';
+}
+
 export function createListeningV2PublishWorkerHandler(deps?: {
   read?: FirebaseRtdbRestClient['readValue'];
   commit?: (updates: Data, scope: PublishScope) => Promise<void>;
   resolveB2?: ResolveB2;
   fetchImpl?: typeof fetch;
 }) {
-  return async ({ request, env, uid, now }: { request: Request; env: Env; uid: string; now: number }) => {
+  return async ({ request, env, uid, now }: { request: Request; env: Env; uid: string; now?: number | (() => number) }) => {
     try {
+      const timestamp = typeof now === 'function' ? now() : (typeof now === 'number' ? now : Date.now());
       const body = record(await readJson(request, 2048, 'invalid_request'));
       const { testId, expectedRevision, visibility, publishDerivedPartsPublic } = body;
       if (!safeKey(uid) || !safeKey(testId) ||
@@ -269,18 +299,36 @@ export function createListeningV2PublishWorkerHandler(deps?: {
       const fetchImpl = deps?.fetchImpl ?? fetch;
       const rtdb = new FirebaseRtdbRestClient({ env, fetchImpl });
       const read = deps?.read ?? rtdb.readValue.bind(rtdb);
-      const { draft, isPublishedPart, previousMasterVersionId } = await readPublishDraft(read, scope);
+      const { draft, metadataValue, bridgeValue, isPublishedPart, previousMasterVersionId } = await readPublishDraft(read, scope);
       const resolvedVisibility = isPublishedPart ? visibility : (visibility ?? 'private');
+      let b2Context: {
+        store: ReturnType<typeof createAudioCredentialStore>;
+        connections: ReturnType<typeof createExternalAudioConnections>;
+      } | null = null;
+      const getB2Context = () => {
+        if (!b2Context) {
+          const store = createAudioCredentialStore(env, fetchImpl);
+          const connections = createExternalAudioConnections({
+            store,
+            source: new BackblazeAudioSource(fetchImpl, { cacheScopeAuthorization: true }),
+            now: () => timestamp,
+          });
+          b2Context = { store, connections };
+        }
+        return b2Context;
+      };
       const audio = createAudioPlan({
-        read, scope, previousMasterVersionId, now, r2: new ListeningAuthoringAssets({ rtdb, bucket: env.LISTENING_AUDIO_BUCKET, now: () => now }),
+        read, scope, previousMasterVersionId, now: timestamp, r2: new ListeningAuthoringAssets({ rtdb, bucket: env.LISTENING_AUDIO_BUCKET, now: () => timestamp }),
         resolveB2: deps?.resolveB2 ?? (async ({ ownerId, draftId, sectionId, assetId }) => {
-          const store = createAudioCredentialStore(env);
+          const { store, connections } = getB2Context();
           const asset = await readDraftAudioAsset(store, ownerId, { testType: 'ielts-listening', draftId, sectionId }, assetId);
-          await createExternalAudioConnections({ store, source: new BackblazeAudioSource(), now: () => now }).verifyPinnedAsset(asset);
+          await connections.verifyPinnedAsset(asset);
           return asset;
         }),
       });
       let firstDraftRead = true;
+      let firstMetaRead = true;
+      let firstBridgeRead = true;
       const publishFn = isPublishedPart ? publishListeningV2PartFromStore : publishListeningV2FromStore;
       const result = await publishFn({
         testId,
@@ -293,6 +341,14 @@ export function createListeningV2PublishWorkerHandler(deps?: {
           if (firstDraftRead && path === LISTENING_V2_PATHS.draft(testId)) {
             firstDraftRead = false;
             return (draft.revision === expectedRevision ? await audio.normalize(draft) : draft) as T;
+          }
+          if (firstMetaRead && path === LISTENING_V2_PATHS.materialMetadata(testId)) {
+            firstMetaRead = false;
+            return (metadataValue ?? null) as T | null;
+          }
+          if (firstBridgeRead && path === LISTENING_V2_PATHS.catalogBridge(testId)) {
+            firstBridgeRead = false;
+            return (bridgeValue ?? null) as T | null;
           }
           return await read(path) as T | null;
         },
@@ -322,7 +378,7 @@ export function createListeningV2PublishWorkerHandler(deps?: {
           payload: { error: 'code' in error ? error.code : 'publish_blocked', message: error.message },
         };
       }
-      console.error('listening_v2_publish_failed', error instanceof Error ? error.name : 'unknown');
+      console.error('listening_v2_publish_failed', classifyPublishLogCode(error));
       return { status: 503, payload: { error: 'publish_failed' } };
     }
   };

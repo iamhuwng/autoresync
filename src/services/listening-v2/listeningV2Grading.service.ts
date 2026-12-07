@@ -4,9 +4,18 @@ import {
   type ListeningV2Interaction,
   type ListeningV2OptionSet,
   type ListeningV2PartNumber,
+  type ListeningV2ScoringRule,
   type ListeningV2TaskGroup,
 } from '../../types/listeningV2.types';
-import type { ListeningV2CanonicalTaskType } from '../../types/listeningV2Taxonomy';
+import type {
+  ListeningV2CanonicalTaskType,
+  ListeningV2WordLimitRule,
+} from '../../types/listeningV2Taxonomy';
+import {
+  expandListeningScoringRuleVariants,
+  LISTENING_V2_VARIANT_CATEGORY_LABELS,
+  type ListeningV2VariantCategory,
+} from './listeningV2AnswerVariants';
 import { deriveListeningV2Numbers } from './listeningV2Numbering.service';
 import {
   expandOptionalParentheticals,
@@ -137,6 +146,18 @@ interface TextMatchOutcome {
   readonly matched: boolean;
   readonly matchedRule: 'exact' | 'variant' | 'optional-word' | 'number-format' | 'mismatch';
   readonly matchedPattern?: string;
+  readonly autoVariantCategory?: ListeningV2VariantCategory;
+  readonly autoVariantText?: string;
+}
+
+export interface ListeningV2AnswerMatchExplanation {
+  readonly matched: boolean;
+  readonly matchedRule: ListeningV2MatchedRule;
+  readonly matchedPattern?: string;
+  readonly autoVariantCategory?: ListeningV2VariantCategory;
+  readonly autoVariantText?: string;
+  readonly wordLimitViolated: boolean;
+  readonly reasonLabel: string;
 }
 
 function matchSingleTextAgainstPattern(
@@ -201,14 +222,137 @@ function matchSingleTextAgainstPattern(
 function matchTextAgainstAcceptedList(
   studentRaw: string,
   acceptedAnswers: readonly string[],
-  options: { caseSensitive: boolean; allowThousandsNormalization: boolean },
+  options: {
+    caseSensitive: boolean;
+    allowThousandsNormalization: boolean;
+    excludedAutoVariants?: readonly string[];
+    wordLimitRule?: ListeningV2WordLimitRule;
+  },
 ): TextMatchOutcome {
   for (let i = 0; i < acceptedAnswers.length; i += 1) {
     const pattern = acceptedAnswers[i]!;
+    if (!pattern.trim()) continue;
     const outcome = matchSingleTextAgainstPattern(studentRaw, pattern, i === 0, options);
     if (outcome.matched) return outcome;
   }
+
+  // Auto-generated variants must never bypass the student word limit.
+  if (options.wordLimitRule && !satisfiesListeningWordLimit(studentRaw, options.wordLimitRule)) {
+    return { matched: false, matchedRule: 'mismatch' };
+  }
+
+  // Key-side IELTS auto-variant fallback (Date, Time, Currency, Phone/Ref, Postcode, UK/US, Number form)
+  const { autoVariants } = expandListeningScoringRuleVariants(
+    {
+      acceptedAnswers,
+      caseSensitive: options.caseSensitive,
+      allowThousandsNormalization: options.allowThousandsNormalization,
+      ...(options.excludedAutoVariants ? { excludedAutoVariants: options.excludedAutoVariants } : {}),
+    },
+    options.wordLimitRule,
+  );
+  const relaxedStudent = normalizeListeningAnswerText(studentRaw, {
+    caseSensitive: options.caseSensitive,
+    allowThousandsNormalization: options.allowThousandsNormalization,
+  });
+  for (const auto of autoVariants) {
+    if (auto.excluded) continue;
+    const target = normalizeListeningAnswerText(auto.text, {
+      caseSensitive: options.caseSensitive,
+      allowThousandsNormalization: options.allowThousandsNormalization,
+    });
+    if (relaxedStudent === target) {
+      return {
+        matched: true,
+        matchedRule: 'variant',
+        matchedPattern: auto.sourcePattern,
+        autoVariantCategory: auto.category,
+        autoVariantText: auto.text,
+      };
+    }
+  }
+
   return { matched: false, matchedRule: 'mismatch' };
+}
+
+function formatMatchReasonLabel(
+  outcome: TextMatchOutcome,
+  wordLimitViolated: boolean,
+): string {
+  if (outcome.matched) {
+    if (outcome.autoVariantCategory) {
+      return `Accepted · ${LISTENING_V2_VARIANT_CATEGORY_LABELS[outcome.autoVariantCategory]} format`;
+    }
+    switch (outcome.matchedRule) {
+      case 'exact':
+        return 'Accepted · Primary answer';
+      case 'variant':
+        return 'Accepted · Synonym';
+      case 'optional-word':
+        return 'Accepted · Optional word form';
+      case 'number-format':
+        return 'Accepted · Number format';
+      default:
+        return 'Accepted';
+    }
+  }
+  return wordLimitViolated ? 'Not accepted · Exceeds word limit' : 'Not accepted';
+}
+
+/**
+ * Single source of truth for testing a single student text answer against a
+ * `ListeningV2ScoringRule` (shared by the grader and Studio's live "Test an answer" sandbox).
+ */
+export function explainListeningAnswerMatch(
+  studentRaw: string,
+  scoringRule: ListeningV2ScoringRule,
+  wordLimitRule?: ListeningV2WordLimitRule,
+): ListeningV2AnswerMatchExplanation {
+  const cleaned = normalizeWhitespace(studentRaw);
+  if (!cleaned) {
+    return {
+      matched: false,
+      matchedRule: 'unanswered',
+      wordLimitViolated: false,
+      reasonLabel: 'Empty answer',
+    };
+  }
+
+  const patterns =
+    scoringRule.acceptedAnswerGroups && scoringRule.acceptedAnswerGroups.length > 0
+      ? scoringRule.acceptedAnswerGroups.flat()
+      : (scoringRule.acceptedAnswers ?? []);
+
+  const outcome = matchTextAgainstAcceptedList(cleaned, patterns, {
+    caseSensitive: scoringRule.caseSensitive === true,
+    allowThousandsNormalization: scoringRule.allowThousandsNormalization !== false,
+    excludedAutoVariants: scoringRule.excludedAutoVariants,
+    wordLimitRule,
+  });
+
+  const violatesWordLimit =
+    Boolean(wordLimitRule) && !satisfiesListeningWordLimit(cleaned, wordLimitRule!);
+
+  if (violatesWordLimit && !outcome.matched) {
+    return {
+      matched: false,
+      matchedRule: 'word-limit-exceeded',
+      wordLimitViolated: true,
+      reasonLabel: formatMatchReasonLabel(outcome, true),
+    };
+  }
+
+  return {
+    matched: outcome.matched,
+    matchedRule: outcome.matchedRule,
+    ...(outcome.matchedPattern !== undefined ? { matchedPattern: outcome.matchedPattern } : {}),
+    ...(outcome.autoVariantCategory !== undefined
+      ? { autoVariantCategory: outcome.autoVariantCategory }
+      : {}),
+    ...(outcome.autoVariantText !== undefined ? { autoVariantText: outcome.autoVariantText } : {}),
+    wordLimitViolated: false,
+    reasonLabel: formatMatchReasonLabel(outcome, false),
+  };
 }
 
 /**
@@ -422,6 +566,8 @@ export function gradeListeningV2Submission(
           const outcome = matchTextAgainstAcceptedList(entry, answerGroups[groupIdx]!, {
             caseSensitive,
             allowThousandsNormalization,
+            excludedAutoVariants: interaction.scoringRule.excludedAutoVariants,
+            wordLimitRule: group.wordLimitRule,
           });
           if (outcome.matched) {
             matchingGroupIndices.push(groupIdx);
@@ -575,6 +721,8 @@ export function gradeListeningV2Submission(
     const matchOutcome = matchTextAgainstAcceptedList(studentValue, acceptedAnswers, {
       caseSensitive,
       allowThousandsNormalization,
+      excludedAutoVariants: interaction.scoringRule.excludedAutoVariants,
+      wordLimitRule: group.wordLimitRule,
     });
 
     const violatesWordLimit =

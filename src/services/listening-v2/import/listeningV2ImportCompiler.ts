@@ -22,6 +22,7 @@ import {
   compileListeningV2ImportGroup,
   type CompiledOwnerLocation,
 } from './listeningV2ImportGroupCompiler';
+import { parseListeningV2ImportGroup } from './listeningV2ImportGroupParser';
 import { applyListeningV2ImportTextHygiene } from './listeningV2ImportTextHygiene';
 import type {
   ListeningV2ImportAnswerReviewItem,
@@ -129,7 +130,8 @@ function buildSessionReportIssues(input: {
       (rev.ownerKey ? input.ownerLocations.get(rev.ownerKey) : undefined)
       ?? (rev.questionNumbers[0] ? input.questionLocations.get(rev.questionNumbers[0]) : undefined);
     out.push({
-      code: `import-answer-review:${rev.code}`,
+      code: 'import-answer-review',
+      detailCode: rev.code,
       severity: 'suggestion',
       message: `Import answer review: ${rev.message}`,
       ...(loc ? { partNumber: loc.partNumber, taskGroupId: loc.taskGroupId, interactionId: loc.interactionId } : {}),
@@ -140,7 +142,8 @@ function buildSessionReportIssues(input: {
     const groupLoc = groupPathMatch ? input.groupIdByPath.get(groupPathMatch[1]!) : undefined;
     const mappedPart = warn.partNumber ? input.slotBySourcePart.get(warn.partNumber) : undefined;
     out.push({
-      code: `import-warning:${warn.code}`,
+      code: 'import-warning',
+      detailCode: warn.code,
       severity: 'suggestion',
       message: `Import note: ${warn.message}`,
       ...(groupLoc
@@ -173,6 +176,7 @@ function buildSessionReportIssues(input: {
 
 function validateSlotPlanAndOwnership(
   currentDoc: ListeningV2Document,
+  rawIr: ListeningV2ImportIRv1,
   ir: ListeningV2ImportIRv1,
   slotPlan: readonly { targetSlot: ListeningV2PartNumber; irPart: ListeningV2ImportIRv1['parts'][number]; sourcePartIndex: number }[],
 ): { readonly errors: ListeningV2ImportIssue[]; readonly owners: ListeningV2ImportAnswerOwner[] } {
@@ -198,25 +202,18 @@ function validateSlotPlanAndOwnership(
   const owners: ListeningV2ImportAnswerOwner[] = [];
   if (errors.length > 0) return { errors, owners };
 
+  const visibleOwners = new Map<number, string>();
+  rawIr.parts.forEach((part, pi) => {
+    const partQuestions: number[] = [];
+    part.groups.forEach((group, gi) => {
+      parseListeningV2ImportGroup(group, `$.parts[${pi}].groups[${gi}]`, visibleOwners, partQuestions, errors);
+    });
+  });
+  if (errors.length > 0) return { errors, owners };
+
   ir.parts.forEach((part, pi) =>
     part.groups.forEach((g, gi) => collectListeningV2ImportGroupOwners(g, `$.parts[${pi}].groups[${gi}]`, owners)),
   );
-  const seenQuestions = new Map<number, string>();
-  for (const owner of owners) {
-    for (const q of owner.questionNumbers) {
-      const priorPath = seenQuestions.get(q);
-      if (priorPath) {
-        errors.push({
-          path: owner.path,
-          code: 'duplicate_question_number',
-          message: `Question ${q} is owned by multiple Parts/groups (${priorPath} and ${owner.path}).`,
-          severity: 'error',
-        });
-      } else {
-        seenQuestions.set(q, owner.path);
-      }
-    }
-  }
   return { errors, owners };
 }
 
@@ -251,7 +248,7 @@ export function applyImportToListeningV2Document(
         ? [{ targetSlot: targetIntent.targetSlot, irPart: ir.parts[0]!, sourcePartIndex: 0 }]
         : ir.parts.map((irPart, sourcePartIndex) => ({ targetSlot: irPart.partNumber, irPart, sourcePartIndex }));
 
-  const { errors, owners } = validateSlotPlanAndOwnership(currentDoc, ir, slotPlan);
+  const { errors, owners } = validateSlotPlanAndOwnership(currentDoc, rawIr, ir, slotPlan);
   if (errors.length > 0) return { ok: false, errors, warnings: hygiene.warnings };
   const answerResult = compileListeningV2ImportAnswers(owners, ir.answerKey);
 

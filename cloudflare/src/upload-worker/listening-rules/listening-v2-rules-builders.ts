@@ -10,10 +10,10 @@ export const IS_STUDENT = "root.child('users').child(auth.uid).child('role').val
 export const IS_SUPER_ADMIN = "root.child('users').child(auth.uid).child('role').val() === 'super_admin'";
 
 export const LP_VERSION_WRITER_OPS =
-  "(auth.token.lp.op === 'publish' || auth.token.lp.op === 'upgrade_ref' || auth.token.lp.op === 'clone')";
+  "(auth.token.lp_op === 'publish' || auth.token.lp_op === 'upgrade_ref' || auth.token.lp_op === 'clone')";
 
 export const LP_ALL_OPS =
-  "(auth.token.lp.op === 'publish' || auth.token.lp.op === 'archive' || auth.token.lp.op === 'restore' || auth.token.lp.op === 'upgrade_ref' || auth.token.lp.op === 'clone')";
+  "(auth.token.lp_op === 'publish' || auth.token.lp_op === 'archive' || auth.token.lp_op === 'restore' || auth.token.lp_op === 'upgrade_ref' || auth.token.lp_op === 'clone')";
 
 export function buildForeignAssetAuth(
   versionExpr: string,
@@ -68,7 +68,7 @@ function buildListeningV2DraftsRules(): JsonRecord {
     + ` && newData.child('publishedVersionNumber').val() === ${metaExpr}.child('latestVersionNumber').val()`;
 
   const publishAdvance =
-    "auth != null && auth.token.lp.op === 'publish' && auth.token.lp.id === $testId && auth.token.lp.until >= now"
+    "auth != null && auth.token.lp_op === 'publish' && auth.token.lp_id === $testId && auth.token.lp_until >= now"
     + " && newData.child('publishedVersionId').isString()"
     + " && ((!data.child('publishedVersionNumber').exists() && newData.child('publishedVersionNumber').val() === 1) || newData.child('publishedVersionNumber').val() === data.child('publishedVersionNumber').val() + 1)"
     + " && !root.child('listening_v2/versions').child(newData.child('publishedVersionId').val()).exists()"
@@ -78,8 +78,8 @@ function buildListeningV2DraftsRules(): JsonRecord {
     + " && newData.parent().parent().child('versions').child(newData.child('publishedVersionId').val()).child('versionNumber').val() === newData.child('publishedVersionNumber').val()";
 
   const upgradeRefAdvance =
-    "auth != null && auth.token.lp.op === 'upgrade_ref' && auth.token.lp.id === $testId && auth.token.lp.draftRev != null && auth.token.lp.until >= now"
-    + " && newData.child('publishedVersionId').val() === auth.token.lp.toVer"
+    "auth != null && auth.token.lp_op === 'upgrade_ref' && auth.token.lp_id === $testId && auth.token.lp_draftRev != null && auth.token.lp_until >= now"
+    + " && newData.child('publishedVersionId').val() === auth.token.lp_toVer"
     + " && newData.child('publishedVersionNumber').val() === data.child('publishedVersionNumber').val() + 1";
 
   return {
@@ -107,11 +107,11 @@ function buildListeningV2VersionsRules(): JsonRecord {
     + ` && ${postMeta}.child('ownerId').val() === newData.child('ownerId').val()`;
 
   const lpBinding =
-    "(auth.token.lp.op === 'publish' && ("
-    + `(newData.child('testId').val() === auth.token.lp.id && ${lv2Root}.child('drafts').child(auth.token.lp.id).child('publishedVersionId').val() === $versionId)`
-    + ` || (newData.child('materialKind').val() === 'listening-v2-part' && ${postMeta}.child('sourceFullTestId').val() === auth.token.lp.id && ${postMeta}.child('latestVersionId').val() === $versionId)))`
-    + ` || (auth.token.lp.op === 'upgrade_ref' && newData.child('testId').val() === auth.token.lp.id && $versionId === auth.token.lp.toVer && newData.child('materialKind').val() === 'listening-v2-full-test' && ${postMeta}.child('latestVersionId').val() === $versionId)`
-    + ` || (auth.token.lp.op === 'clone' && newData.child('testId').val() === auth.token.lp.id && $versionId === auth.token.lp.toVer && newData.child('materialKind').val() === 'listening-v2-part' && ${postMeta}.child('latestVersionId').val() === $versionId)`;
+    "(auth.token.lp_op === 'publish' && ("
+    + `(newData.child('testId').val() === auth.token.lp_id && ${lv2Root}.child('drafts').child(auth.token.lp_id).child('publishedVersionId').val() === $versionId)`
+    + ` || (newData.child('materialKind').val() === 'listening-v2-part' && ${postMeta}.child('sourceFullTestId').val() === auth.token.lp_id && ${postMeta}.child('latestVersionId').val() === $versionId)))`
+    + ` || (auth.token.lp_op === 'upgrade_ref' && newData.child('testId').val() === auth.token.lp_id && $versionId === auth.token.lp_toVer && newData.child('materialKind').val() === 'listening-v2-full-test' && ${postMeta}.child('latestVersionId').val() === $versionId)`
+    + ` || (auth.token.lp_op === 'clone' && newData.child('testId').val() === auth.token.lp_id && $versionId === auth.token.lp_toVer && newData.child('materialKind').val() === 'listening-v2-part' && ${postMeta}.child('latestVersionId').val() === $versionId)`;
 
   const partNewRoot = 'newData.parent().parent().parent().parent().parent().parent()';
   const partVerExpr = 'newData.parent().parent().parent()';
@@ -165,7 +165,7 @@ function buildListeningV2VersionsRules(): JsonRecord {
       '.read':
         `auth != null && (${IS_SUPER_ADMIN} || (${IS_TEACHER} && (data.child('ownerId').val() === auth.uid || (data.child('materialKind').val() === 'listening-v2-part' && root.child('listening_v2/material_metadata').child(data.child('testId').val()).child('visibility').val() === 'public' && root.child('listening_v2/material_metadata').child(data.child('testId').val()).child('state').val() === 'published' && root.child('listening_v2/material_metadata').child(data.child('testId').val()).child('latestVersionId').val() === $versionId))))`,
       '.write':
-        `auth != null && !data.exists() && newData.exists() && (${IS_SUPER_ADMIN} || (${IS_TEACHER} && newData.child('ownerId').val() === auth.uid && auth.token.lp.id != null && auth.token.lp.until >= now && ${LP_VERSION_WRITER_OPS}))`,
+        `auth != null && !data.exists() && newData.exists() && (${IS_SUPER_ADMIN} || (${IS_TEACHER} && newData.child('ownerId').val() === auth.uid && auth.token.lp_id != null && auth.token.lp_until >= now && ${LP_VERSION_WRITER_OPS}))`,
       '.validate':
         "newData.hasChildren(['versionId', 'versionNumber', 'testId', 'ownerId', 'publishedAt', 'document', 'materialKind'])"
         + " && newData.child('versionId').val() === $versionId"
@@ -173,15 +173,15 @@ function buildListeningV2VersionsRules(): JsonRecord {
         + " && newData.child('testId').isString()"
         + " && (!newData.child('publishedVisibility').exists() || newData.child('publishedVisibility').val() === 'private' || newData.child('publishedVisibility').val() === 'public')"
         + ` && ${kindMatchesMeta}`
-        + ` && (${IS_SUPER_ADMIN} || (auth != null && auth.token.lp.id != null && auth.token.lp.until >= now && newData.child('ownerId').val() === auth.uid && (${lpBinding})))`
-        + ` && (!newData.child('assetIds').exists() || ${IS_SUPER_ADMIN} || (auth != null && auth.token.lp.id != null && auth.token.lp.until >= now && ${LP_VERSION_WRITER_OPS}))`
-        + ` && (!newData.child('partAssetPins').exists() || ${IS_SUPER_ADMIN} || (auth != null && auth.token.lp.id != null && auth.token.lp.until >= now && ${LP_VERSION_WRITER_OPS}))`,
+        + ` && (${IS_SUPER_ADMIN} || (auth != null && auth.token.lp_id != null && auth.token.lp_until >= now && newData.child('ownerId').val() === auth.uid && (${lpBinding})))`
+        + ` && (!newData.child('assetIds').exists() || ${IS_SUPER_ADMIN} || (auth != null && auth.token.lp_id != null && auth.token.lp_until >= now && ${LP_VERSION_WRITER_OPS}))`
+        + ` && (!newData.child('partAssetPins').exists() || ${IS_SUPER_ADMIN} || (auth != null && auth.token.lp_id != null && auth.token.lp_until >= now && ${LP_VERSION_WRITER_OPS}))`,
       document: {
         parts: {
           $slot: {
             '.validate':
               "(!newData.child('audio/assetId').exists() && !newData.child('audio/externalAudio').exists())"
-              + ` || (auth != null && auth.token.lp.id != null && auth.token.lp.until >= now && ${LP_VERSION_WRITER_OPS}`
+              + ` || (auth != null && auth.token.lp_id != null && auth.token.lp_until >= now && ${LP_VERSION_WRITER_OPS}`
               + ` && ((${r2Branch}) || (${b2Branch})))`,
           },
         },
@@ -201,13 +201,13 @@ function buildListeningV2MetadataRules(): JsonRecord {
   const latestVer = `${lv2Root}.child('versions').child(newData.child('latestVersionId').val())`;
 
   const lpWriteAllowed =
-    "auth.token.lp.id != null && auth.token.lp.until >= now && newData.exists()"
+    "auth.token.lp_id != null && auth.token.lp_until >= now && newData.exists()"
     + " && newData.child('ownerId').val() === auth.uid"
     + " && (!data.exists() || data.child('ownerId').val() === auth.uid)"
     + ` && ${LP_ALL_OPS}`
-    + " && (auth.token.lp.id === $testId"
-    + " || (auth.token.lp.op === 'publish' && newData.child('materialKind').val() === 'listening-v2-part' && newData.child('sourceFullTestId').val() === auth.token.lp.id)"
-    + " || (auth.token.lp.op === 'archive' && data.child('materialKind').val() === 'listening-v2-part' && data.child('sourceFullTestId').val() === auth.token.lp.id && data.child('ownerId').val() === auth.uid))";
+    + " && (auth.token.lp_id === $testId"
+    + " || (auth.token.lp_op === 'publish' && newData.child('materialKind').val() === 'listening-v2-part' && newData.child('sourceFullTestId').val() === auth.token.lp_id)"
+    + " || (auth.token.lp_op === 'archive' && data.child('materialKind').val() === 'listening-v2-part' && data.child('sourceFullTestId').val() === auth.token.lp_id && data.child('ownerId').val() === auth.uid))";
 
   const clientDraftWrite =
     "((!data.exists() && newData.exists() && newData.child('ownerId').val() === auth.uid && newData.child('state').val() === 'draft' && !newData.child('latestVersionId').exists())"
@@ -217,8 +217,8 @@ function buildListeningV2MetadataRules(): JsonRecord {
   const stateTransitionValid =
     "(newData.child('state').val() === 'draft' && (!data.exists() || data.child('state').val() === 'draft'))"
     + " || (newData.child('state').val() === 'published' && (!data.exists() || data.child('state').val() === 'draft' || data.child('state').val() === 'published'"
-    + ` || (data.child('state').val() === 'archived' && data.child('materialKind').val() === 'listening-v2-part' && (${IS_SUPER_ADMIN} || (auth != null && auth.token.lp.op === 'restore' && auth.token.lp.id === $testId && auth.token.lp.until >= now)))))`
-    + ` || (newData.child('state').val() === 'archived' && data.exists() && data.child('state').val() === 'published' && (${IS_SUPER_ADMIN} || (auth != null && auth.token.lp.op === 'archive' && auth.token.lp.until >= now && (auth.token.lp.id === $testId || (data.child('materialKind').val() === 'listening-v2-part' && data.child('sourceFullTestId').val() === auth.token.lp.id)))))`;
+    + ` || (data.child('state').val() === 'archived' && data.child('materialKind').val() === 'listening-v2-part' && (${IS_SUPER_ADMIN} || (auth != null && auth.token.lp_op === 'restore' && auth.token.lp_id === $testId && auth.token.lp_until >= now)))))`
+    + ` || (newData.child('state').val() === 'archived' && data.exists() && data.child('state').val() === 'published' && (${IS_SUPER_ADMIN} || (auth != null && auth.token.lp_op === 'archive' && auth.token.lp_until >= now && (auth.token.lp_id === $testId || (data.child('materialKind').val() === 'listening-v2-part' && data.child('sourceFullTestId').val() === auth.token.lp_id)))))`;
 
   const immutableKindCheck =
     "(newData.child('state').val() === 'draft' && (!newData.child('materialKind').exists() || newData.child('materialKind').val() === 'listening-v2-draft' || newData.child('materialKind').val() === 'listening-v2-full-test'))"
@@ -325,7 +325,7 @@ export function buildListeningV2Tree(): JsonRecord {
       $testId: {
         '.read': `auth != null && (${IS_SUPER_ADMIN} || root.child('listening_v2').child('drafts').child($testId).child('ownerId').val() === auth.uid || root.child('listening_v2').child('material_metadata').child($testId).child('ownerId').val() === auth.uid)`,
         $versionId: {
-          '.write': `auth != null && !data.exists() && newData.exists() && (${IS_SUPER_ADMIN} || (${IS_TEACHER} && newData.child('ownerId').val() === auth.uid && auth.token.lp.id != null && auth.token.lp.until >= now && ${LP_VERSION_WRITER_OPS}))`,
+          '.write': `auth != null && !data.exists() && newData.exists() && (${IS_SUPER_ADMIN} || (${IS_TEACHER} && newData.child('ownerId').val() === auth.uid && auth.token.lp_id != null && auth.token.lp_until >= now && ${LP_VERSION_WRITER_OPS}))`,
           '.validate':
             "newData.hasChildren(['versionId', 'versionNumber', 'testId', 'ownerId', 'publishedAt'])"
             + ` && newData.child('testId').val() === $testId && (auth.uid === newData.child('ownerId').val() || ${IS_SUPER_ADMIN})`
@@ -346,7 +346,7 @@ export function buildListeningV2Tree(): JsonRecord {
             + " || (root.child('listening_v2/versions').child($versionId).child('materialKind').val() === 'listening-v2-part' && root.child('listening_v2/material_metadata').child(root.child('listening_v2/versions').child($versionId).child('testId').val()).child('visibility').val() === 'public' && root.child('listening_v2/material_metadata').child(root.child('listening_v2/versions').child($versionId).child('testId').val()).child('state').val() === 'published' && root.child('listening_v2/material_metadata').child(root.child('listening_v2/versions').child($versionId).child('testId').val()).child('latestVersionId').val() === $versionId && data.child('testId').val() === root.child('listening_v2/versions').child($versionId).child('testId').val() && data.child('versionId').val() === $versionId)"
             + ` || root.child('listening_v2/versions').child($versionId).child('ownerId').val() === auth.uid || ${IS_SUPER_ADMIN})`,
           '.write':
-            `auth != null && !data.exists() && newData.exists() && newData.parent().parent().parent().child('versions').child($versionId).exists() && (${IS_SUPER_ADMIN} || (${IS_TEACHER} && newData.parent().parent().parent().child('versions').child($versionId).child('ownerId').val() === auth.uid && auth.token.lp.id != null && auth.token.lp.until >= now && ${LP_VERSION_WRITER_OPS}))`,
+            `auth != null && !data.exists() && newData.exists() && newData.parent().parent().parent().child('versions').child($versionId).exists() && (${IS_SUPER_ADMIN} || (${IS_TEACHER} && newData.parent().parent().parent().child('versions').child($versionId).child('ownerId').val() === auth.uid && auth.token.lp_id != null && auth.token.lp_until >= now && ${LP_VERSION_WRITER_OPS}))`,
           '.validate':
             "newData.hasChildren(['projectionKind', 'engine', 'schemaVersion', 'documentId', 'parts', 'taskGroups', 'interactions', 'numbering'])"
             + " && newData.child('engine').val() === 'listening-v2' && !newData.child('answerKeys').exists() && !newData.child('scoringRule').exists()"
@@ -358,7 +358,7 @@ export function buildListeningV2Tree(): JsonRecord {
             $slot: {
               '.validate':
                 "!newData.child('audio/externalAudio').exists() && (!newData.child('audio/assetId').exists()"
-                + ` || (auth != null && auth.token.lp.id != null && auth.token.lp.until >= now && ${LP_VERSION_WRITER_OPS}`
+                + ` || (auth != null && auth.token.lp_id != null && auth.token.lp_until >= now && ${LP_VERSION_WRITER_OPS}`
                 + " && newData.child('audio/assetId').isString()"
                 + " && newData.parent().parent().parent().parent().parent().parent().child('media_assets').child(newData.child('audio/assetId').val()).child('references/versions').child($versionId).val() === true))",
             },
@@ -381,20 +381,20 @@ export function buildListeningV2Tree(): JsonRecord {
           $draftSubmissionId: {
             '.read': false,
             '.write':
-              `auth != null && auth.token.lcs.until >= now && auth.uid === auth.token.lcs.sid && ${IS_STUDENT}`
-              + " && auth.token.lcs.pid === $placementId && auth.token.lcs.sid === $studentId && auth.token.lcs.subId === $draftSubmissionId"
+              `auth != null && auth.token.lcs_until >= now && auth.uid === auth.token.lcs_sid && ${IS_STUDENT}`
+              + " && auth.token.lcs_pid === $placementId && auth.token.lcs_sid === $studentId && auth.token.lcs_subId === $draftSubmissionId"
               + " && !data.exists() && newData.exists()"
-              + " && ((auth.token.lcs.op === 'm4_submit' && !root.child('test_results').child(auth.token.lcs.resId).exists())"
-              + " || (auth.token.lcs.op === 'm5_start' && !root.child('listening_v2/course_active_attempts').child($placementId).child($studentId).exists() && !root.child('listening_v2/course_attempt_pins').child($placementId).child($studentId).exists()))",
+              + " && ((auth.token.lcs_op === 'm4_submit' && !root.child('test_results').child(auth.token.lcs_resId).exists())"
+              + " || (auth.token.lcs_op === 'm5_start' && !root.child('listening_v2/course_active_attempts').child($placementId).child($studentId).exists() && !root.child('listening_v2/course_attempt_pins').child($placementId).child($studentId).exists()))",
             '.validate':
-              "(auth.token.lcs.op === 'm4_submit' && newData.hasChildren(['kind', 'resultId', 'versionId', 'submittedAt'])"
+              "(auth.token.lcs_op === 'm4_submit' && newData.hasChildren(['kind', 'resultId', 'versionId', 'submittedAt'])"
               + " && newData.child('kind').val() === 'm4_submitted'"
-              + " && newData.child('resultId').val() === auth.token.lcs.resId"
+              + " && newData.child('resultId').val() === auth.token.lcs_resId"
               + " && newData.child('versionId').isString() && newData.child('submittedAt').isNumber())"
-              + " || (auth.token.lcs.op === 'm5_start' && newData.hasChildren(['kind', 'attemptId', 'versionId', 'attachedAt'])"
+              + " || (auth.token.lcs_op === 'm5_start' && newData.hasChildren(['kind', 'attemptId', 'versionId', 'attachedAt'])"
               + " && newData.child('kind').val() === 'm5_attached'"
-              + " && newData.child('attemptId').val() === auth.token.lcs.attId"
-              + " && newData.child('versionId').val() === auth.token.lcs.ver"
+              + " && newData.child('attemptId').val() === auth.token.lcs_attId"
+              + " && newData.child('versionId').val() === auth.token.lcs_ver"
               + " && newData.child('attachedAt').isNumber())",
           },
         },
@@ -407,14 +407,14 @@ export function buildListeningV2Tree(): JsonRecord {
         $studentId: {
           '.read': false,
           '.write':
-            `auth != null && auth.token.lcs.until >= now && auth.uid === auth.token.lcs.sid && ${IS_STUDENT}`
-            + " && auth.token.lcs.pid === $placementId && auth.token.lcs.sid === $studentId"
-            + " && ((auth.token.lcs.op === 'm5_start' && !data.exists() && newData.exists())"
-            + " || (auth.token.lcs.op === 'm5_submit' && data.exists() && data.child('attemptId').val() === auth.token.lcs.attId && !newData.exists()))",
+            `auth != null && auth.token.lcs_until >= now && auth.uid === auth.token.lcs_sid && ${IS_STUDENT}`
+            + " && auth.token.lcs_pid === $placementId && auth.token.lcs_sid === $studentId"
+            + " && ((auth.token.lcs_op === 'm5_start' && !data.exists() && newData.exists())"
+            + " || (auth.token.lcs_op === 'm5_submit' && data.exists() && data.child('attemptId').val() === auth.token.lcs_attId && !newData.exists()))",
           '.validate':
             "!newData.exists() || (newData.hasChildren(['attemptId', 'versionId', 'courseId', 'moduleId', 'materialId'])"
-            + " && newData.child('attemptId').val() === auth.token.lcs.attId"
-            + " && newData.child('versionId').val() === auth.token.lcs.ver"
+            + " && newData.child('attemptId').val() === auth.token.lcs_attId"
+            + " && newData.child('versionId').val() === auth.token.lcs_ver"
             + " && newData.child('courseId').isString() && newData.child('moduleId').isString() && newData.child('materialId').isString())",
         },
       },
@@ -427,26 +427,26 @@ export function buildListeningV2Tree(): JsonRecord {
           $attemptId: {
             '.read': false,
             '.write':
-              `auth != null && auth.token.lcs.until >= now && auth.uid === auth.token.lcs.sid && ${IS_STUDENT}`
-              + " && auth.token.lcs.pid === $placementId && auth.token.lcs.sid === $studentId && auth.token.lcs.attId === $attemptId && newData.exists()"
-              + " && ((auth.token.lcs.op === 'm5_start' && !data.exists())"
-              + " || (auth.token.lcs.op === 'm5_submit' && data.exists() && data.child('status').val() === 'in_progress'))",
+              `auth != null && auth.token.lcs_until >= now && auth.uid === auth.token.lcs_sid && ${IS_STUDENT}`
+              + " && auth.token.lcs_pid === $placementId && auth.token.lcs_sid === $studentId && auth.token.lcs_attId === $attemptId && newData.exists()"
+              + " && ((auth.token.lcs_op === 'm5_start' && !data.exists())"
+              + " || (auth.token.lcs_op === 'm5_submit' && data.exists() && data.child('status').val() === 'in_progress'))",
             '.validate':
-              "(!data.exists() && auth.token.lcs.op === 'm5_start'"
+              "(!data.exists() && auth.token.lcs_op === 'm5_start'"
               + " && newData.hasChildren(['attemptId', 'versionId', 'placementId', 'courseId', 'moduleId', 'materialId', 'publicAudioEligible', 'startedAt', 'status'])"
               + " && newData.child('attemptId').val() === $attemptId"
-              + " && newData.child('versionId').val() === auth.token.lcs.ver"
+              + " && newData.child('versionId').val() === auth.token.lcs_ver"
               + " && newData.child('placementId').val() === $placementId"
               + " && newData.child('courseId').isString() && newData.child('moduleId').isString() && newData.child('materialId').isString()"
               + " && newData.child('publicAudioEligible').isBoolean() && newData.child('startedAt').isNumber()"
               + " && newData.child('status').val() === 'in_progress'"
               + " && !newData.child('resultId').exists() && !newData.child('completedAt').exists()"
-              + " && ((auth.token.lcs.subId == null && !newData.child('attachedM4DraftSubmissionId').exists())"
-              + " || (auth.token.lcs.subId != null && newData.child('attachedM4DraftSubmissionId').val() === auth.token.lcs.subId)))"
-              + " || (data.exists() && auth.token.lcs.op === 'm5_submit'"
+              + " && ((auth.token.lcs_subId == null && !newData.child('attachedM4DraftSubmissionId').exists())"
+              + " || (auth.token.lcs_subId != null && newData.child('attachedM4DraftSubmissionId').val() === auth.token.lcs_subId)))"
+              + " || (data.exists() && auth.token.lcs_op === 'm5_submit'"
               + " && data.child('status').val() === 'in_progress'"
               + " && newData.child('status').val() === 'completed'"
-              + " && newData.child('resultId').val() === auth.token.lcs.resId"
+              + " && newData.child('resultId').val() === auth.token.lcs_resId"
               + " && newData.child('completedAt').isNumber()"
               + " && newData.child('attemptId').val() === data.child('attemptId').val()"
               + " && newData.child('versionId').val() === data.child('versionId').val()"
@@ -471,9 +471,9 @@ export function buildListeningV2ArchiveIndexRules(): JsonRecord {
     $materialId: {
       '.read': `auth != null && ((${IS_TEACHER} && $ownerId === auth.uid) || ${IS_SUPER_ADMIN})`,
       '.write':
-        `auth != null && (${IS_SUPER_ADMIN} || (${IS_TEACHER} && $ownerId === auth.uid && auth.token.lp.id != null && auth.token.lp.until >= now`
-        + " && ((newData.exists() && auth.token.lp.op === 'archive' && newData.child('ownerId').val() === $ownerId && (auth.token.lp.id === $materialId || root.child('listening_v2/material_metadata').child($materialId).child('sourceFullTestId').val() === auth.token.lp.id))"
-        + " || (!newData.exists() && data.child('ownerId').val() === $ownerId && auth.token.lp.op === 'restore' && auth.token.lp.id === $materialId))))",
+        `auth != null && (${IS_SUPER_ADMIN} || (${IS_TEACHER} && $ownerId === auth.uid && auth.token.lp_id != null && auth.token.lp_until >= now`
+        + " && ((newData.exists() && auth.token.lp_op === 'archive' && newData.child('ownerId').val() === $ownerId && (auth.token.lp_id === $materialId || root.child('listening_v2/material_metadata').child($materialId).child('sourceFullTestId').val() === auth.token.lp_id))"
+        + " || (!newData.exists() && data.child('ownerId').val() === $ownerId && auth.token.lp_op === 'restore' && auth.token.lp_id === $materialId))))",
       '.validate':
         "!newData.exists() || (newData.hasChildren(['materialId', 'ownerId', 'title', 'visibility', 'archivedAt', 'archivedBy', 'currentVersionId', 'questionCount'])"
         + " && newData.child('materialId').val() === $materialId && newData.child('ownerId').val() === $ownerId"

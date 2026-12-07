@@ -94,7 +94,7 @@ export const CompletionRenderers: React.FC<ListeningV2TaskRendererProps<Completi
           </h3>
           {group.exampleRow && (
             <div className="lisv2-form-row" data-example-row="true">
-              <strong>{group.exampleRow.label}</strong>
+              <div className="lisv2-form-label">{group.exampleRow.label}</div>
               <span>
                 <em>Example:</em> {group.exampleRow.value}
               </span>
@@ -102,13 +102,20 @@ export const CompletionRenderers: React.FC<ListeningV2TaskRendererProps<Completi
           )}
           {group.rows.map((row) => (
             <div key={row.rowId} className="lisv2-form-row">
-              <strong>
-                <HighlightableText
-                  nodeId={`${group.taskGroupId}-${row.rowId}-label`}
-                  text={row.label}
-                  highlights={highlightsByNode[`${group.taskGroupId}-${row.rowId}-label`]}
+              <div className="lisv2-form-label">
+                <InlineTemplateRenderer
+                  nodeIdPrefix={`${group.taskGroupId}-${row.rowId}-label`}
+                  template={row.label}
+                  mode="text"
+                  projection={projection}
+                  answers={answers}
+                  onAnswerChange={onAnswerChange}
+                  activeInteractionId={activeInteractionId}
+                  onFocusInteraction={onFocusInteraction}
+                  highlightsByNode={highlightsByNode}
+                  disabled={disabled}
                 />
-              </strong>
+              </div>
               <div>
                 <InlineTemplateRenderer
                   nodeIdPrefix={`${group.taskGroupId}-${row.rowId}`}
@@ -130,20 +137,22 @@ export const CompletionRenderers: React.FC<ListeningV2TaskRendererProps<Completi
 
     case 'note-completion':
       return (
-        <div>
-          <h3 style={{ marginTop: 0 }}>
-            <HighlightableText
-              nodeId={`${group.taskGroupId}-title`}
-              text={group.notesTitle}
-              highlights={highlightsByNode[`${group.taskGroupId}-title`]}
-            />
-          </h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+        <div className="lisv2-note-sheet">
+          {group.notesTitle && (
+            <h3 className="lisv2-completion-title">
+              <HighlightableText
+                nodeId={`${group.taskGroupId}-title`}
+                text={group.notesTitle}
+                highlights={highlightsByNode[`${group.taskGroupId}-title`]}
+              />
+            </h3>
+          )}
+          <div className="lisv2-note-blocks">
             {group.blocks.map((block) => {
               const paddingLeft = `${block.indent * 1.25}rem`;
               if (block.kind === 'heading') {
                 return (
-                  <h4 key={block.blockId} style={{ margin: '0.5rem 0 0', paddingLeft }}>
+                  <h4 key={block.blockId} className="lisv2-note-heading" style={{ paddingLeft }}>
                     <HighlightableText
                       nodeId={`${group.taskGroupId}-${block.blockId}`}
                       text={block.template}
@@ -154,7 +163,7 @@ export const CompletionRenderers: React.FC<ListeningV2TaskRendererProps<Completi
               }
               if (block.kind === 'subheading') {
                 return (
-                  <h5 key={block.blockId} style={{ margin: '0.375rem 0 0', paddingLeft }}>
+                  <h5 key={block.blockId} className="lisv2-note-subheading" style={{ paddingLeft }}>
                     <HighlightableText
                       nodeId={`${group.taskGroupId}-${block.blockId}`}
                       text={block.template}
@@ -164,9 +173,11 @@ export const CompletionRenderers: React.FC<ListeningV2TaskRendererProps<Completi
                 );
               }
               return (
-                <div key={block.blockId} style={{ paddingLeft, display: 'flex', gap: '0.5rem' }}>
-                  <span aria-hidden="true">{block.indent >= 2 ? '◦' : '•'}</span>
-                  <div>
+                <div key={block.blockId} className="lisv2-note-bullet" style={{ paddingLeft }}>
+                  <span className="lisv2-note-bullet-marker" aria-hidden="true">
+                    {block.indent >= 2 ? '◦' : '•'}
+                  </span>
+                  <div className="lisv2-note-bullet-body">
                     <InlineTemplateRenderer
                       nodeIdPrefix={`${group.taskGroupId}-${block.blockId}`}
                       template={block.template}
@@ -190,7 +201,15 @@ export const CompletionRenderers: React.FC<ListeningV2TaskRendererProps<Completi
     case 'table-completion':
       return (
         <div>
-          <h3 style={{ marginTop: 0 }}>{group.tableTitle}</h3>
+          {group.tableTitle && (
+            <h3 className="lisv2-completion-title">
+              <HighlightableText
+                nodeId={`${group.taskGroupId}-title`}
+                text={group.tableTitle}
+                highlights={highlightsByNode[`${group.taskGroupId}-title`]}
+              />
+            </h3>
+          )}
           <div className="lisv2-scroll-x">
             <table className="lisv2-table">
               <tbody>
@@ -255,9 +274,17 @@ export const CompletionRenderers: React.FC<ListeningV2TaskRendererProps<Completi
     case 'summary-completion-text':
       return (
         <div>
-          <h3 style={{ marginTop: 0 }}>{group.summaryTitle}</h3>
+          {group.summaryTitle && (
+            <h3 className="lisv2-completion-title">
+              <HighlightableText
+                nodeId={`${group.taskGroupId}-title`}
+                text={group.summaryTitle}
+                highlights={highlightsByNode[`${group.taskGroupId}-title`]}
+              />
+            </h3>
+          )}
           {group.paragraphs.map((paragraph, pIdx) => (
-            <p key={`p-${pIdx}`}>
+            <div key={`p-${pIdx}`} className="lisv2-summary-paragraph">
               <InlineTemplateRenderer
                 nodeIdPrefix={`${group.taskGroupId}-p${pIdx}`}
                 template={paragraph}
@@ -270,7 +297,7 @@ export const CompletionRenderers: React.FC<ListeningV2TaskRendererProps<Completi
                 highlightsByNode={highlightsByNode}
                 disabled={disabled}
               />
-            </p>
+            </div>
           ))}
         </div>
       );
@@ -279,9 +306,17 @@ export const CompletionRenderers: React.FC<ListeningV2TaskRendererProps<Completi
       return (
         <div className="lisv2-split">
           <div>
-            <h3 style={{ marginTop: 0 }}>{group.summaryTitle}</h3>
+            {group.summaryTitle && (
+              <h3 className="lisv2-completion-title">
+                <HighlightableText
+                  nodeId={`${group.taskGroupId}-title`}
+                  text={group.summaryTitle}
+                  highlights={highlightsByNode[`${group.taskGroupId}-title`]}
+                />
+              </h3>
+            )}
             {group.paragraphs.map((paragraph, pIdx) => (
-              <p key={`p-${pIdx}`}>
+              <div key={`p-${pIdx}`} className="lisv2-summary-paragraph">
                 <InlineTemplateRenderer
                   nodeIdPrefix={`${group.taskGroupId}-p${pIdx}`}
                   template={paragraph}
@@ -297,7 +332,7 @@ export const CompletionRenderers: React.FC<ListeningV2TaskRendererProps<Completi
                   onSlotDrop={assignOptionToSlot}
                   disabled={disabled}
                 />
-              </p>
+              </div>
             ))}
           </div>
           {!isMobile && optionSet && (
@@ -328,7 +363,15 @@ export const CompletionRenderers: React.FC<ListeningV2TaskRendererProps<Completi
     case 'flowchart-completion-text':
       return (
         <div>
-          <h3 style={{ marginTop: 0 }}>{group.flowchartTitle}</h3>
+          {group.flowchartTitle && (
+            <h3 className="lisv2-completion-title">
+              <HighlightableText
+                nodeId={`${group.taskGroupId}-title`}
+                text={group.flowchartTitle}
+                highlights={highlightsByNode[`${group.taskGroupId}-title`]}
+              />
+            </h3>
+          )}
           <div className="lisv2-flowchart">
             {group.steps.map((step, sIdx) => (
               <React.Fragment key={step.stepId}>
@@ -361,7 +404,15 @@ export const CompletionRenderers: React.FC<ListeningV2TaskRendererProps<Completi
       return (
         <div className="lisv2-split">
           <div>
-            <h3 style={{ marginTop: 0 }}>{group.flowchartTitle}</h3>
+            {group.flowchartTitle && (
+              <h3 className="lisv2-completion-title">
+                <HighlightableText
+                  nodeId={`${group.taskGroupId}-title`}
+                  text={group.flowchartTitle}
+                  highlights={highlightsByNode[`${group.taskGroupId}-title`]}
+                />
+              </h3>
+            )}
             <div className="lisv2-flowchart">
               {group.steps.map((step, sIdx) => (
                 <React.Fragment key={step.stepId}>

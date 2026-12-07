@@ -72,6 +72,8 @@ export interface ListeningV2ScoringRule {
   readonly allowThousandsNormalization?: boolean;
   /** Defaults to false (case-insensitive). */
   readonly caseSensitive?: boolean;
+  /** Auto-generated IELTS Listening variants explicitly excluded by the teacher. */
+  readonly excludedAutoVariants?: readonly string[];
 }
 
 export interface ListeningV2Interaction {

@@ -1,446 +1,334 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from '../../../modern';
 import type { ListeningV2VisualLabellingGroup } from '../../../../types/listeningV2.types';
+import { deriveListeningV2Numbers } from '../../../../services/listening-v2/listeningV2Numbering.service';
+import { findOptionReuseConflicts } from '../../../../services/listening-v2/listeningV2OptionReuse';
+import { switchVisualLabellingPresentation } from '../../../../services/listening-v2/listeningV2StudioMutations';
+import { applyRaiseGroupWordLimitRepair, applyTrimWordLimitRepair } from '../../../../services/listening-v2/listeningV2WordLimitRepair';
 import type { ListeningV2StudioEditorProps } from '../listeningV2Studio.types';
-import {
-  nextStudioId,
-  pruneUnusedOptionSets,
-  updateOptionSetWithAnswerRemap,
-} from '../listeningV2StudioFactories';
-import { AnswerKeyEditor } from './AnswerKeyEditor';
-import { OptionSetEditor } from './OptionSetEditor';
+import { nextStudioId, updateOptionSetWithAnswerRemap } from '../listeningV2StudioFactories';
+import { appendReuseInstructionIfMissing, OptionBankPanel, VisualImagePopover } from '../primitives';
+import { formatRemovedQuestionsToast, isInteractionOwnedByGroup, moveArrayItem } from './completionEditorHelpers';
+import { VisualLabellingItemRow } from './VisualLabellingItemRow';
+import { VisualLabellingStage } from './VisualLabellingStage';
+import './choiceMatchingVisualEditors.css';
+
+const clampPct = (value: number): number => Math.max(0, Math.min(100, Math.round(value)));
 
 export const VisualLabellingEditor: React.FC<
   ListeningV2StudioEditorProps<ListeningV2VisualLabellingGroup>
-> = ({ group, doc, numbering, onPatchDocument }) => {
+> = ({ group, doc, numbering, onPatchDocument, editingLocked = false, onFindInTranscript, onTrackAction }) => {
   const [activeItemId, setActiveItemId] = useState<string>(group.items[0]?.interactionId ?? '');
+  const [imagePopoverOpen, setImagePopoverOpen] = useState(false);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const imageBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (editingLocked) setImagePopoverOpen(false);
+  }, [editingLocked]);
+
   const optSet = group.optionSetId ? doc.optionSets[group.optionSetId] : undefined;
+  const allowReuse = group.allowReuse ?? false;
+  const effectiveActiveId = group.items.some((i) => i.interactionId === activeItemId)
+    ? activeItemId
+    : (group.items[0]?.interactionId ?? '');
 
-  const ensureOptionSet = (current: typeof doc, targetGroup: ListeningV2VisualLabellingGroup) => {
-    if (targetGroup.optionSetId && current.optionSets[targetGroup.optionSetId]) {
-      return { optionSetId: targetGroup.optionSetId, optionSets: current.optionSets };
+  const reuseConflict = useMemo(() => {
+    if (group.presentation === 'text-entry' || allowReuse) {
+      return { hasConflict: false, conflictingIds: [] as string[], conflictingLabels: [] as string[] };
     }
-    const newOptId = nextStudioId('opt');
-    return {
-      optionSetId: newOptId,
-      optionSets: {
-        ...current.optionSets,
-        [newOptId]: {
-          optionSetId: newOptId,
-          title: 'Map Labels',
-          items: [
-            { label: 'A', text: 'Point A' },
-            { label: 'B', text: 'Point B' },
-            { label: 'C', text: 'Point C' },
-            { label: 'D', text: 'Point D' },
-          ],
-        },
-      },
-    };
-  };
+    return findOptionReuseConflicts(
+      group.items.map((item) => ({
+        id: item.interactionId,
+        acceptedLabels: doc.interactions[item.interactionId]?.scoringRule.acceptedAnswers ?? [],
+      })),
+    );
+  }, [group.presentation, group.items, allowReuse, doc.interactions]);
 
-  const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (group.presentation !== 'hotspot-drag') return;
-    const targetId = activeItemId || group.items[0]?.interactionId;
-    if (!targetId) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const x = Math.max(0, Math.min(100, Math.round(((e.clientX - rect.left) / rect.width) * 100)));
-    const y = Math.max(0, Math.min(100, Math.round(((e.clientY - rect.top) / rect.height) * 100)));
-
-    onPatchDocument((current) => {
+  const placePin = (targetId: string, x: number, y: number, announce = false) => {
+    if (editingLocked || group.presentation !== 'hotspot-drag') return;
+    const nx = clampPct(x);
+    const ny = clampPct(y);
+    let mutated = false;
+    const applied = onPatchDocument((current) => {
       const g = current.taskGroups[group.taskGroupId];
       if (!g || g.taskType !== 'visual-labelling') return current;
+      mutated = true;
       return {
         ...current,
         taskGroups: {
           ...current.taskGroups,
           [group.taskGroupId]: {
             ...g,
-            items: g.items.map((item) =>
-              item.interactionId === targetId ? { ...item, hotspot: { x, y } } : item,
-            ),
+            items: g.items.map((item) => (item.interactionId === targetId ? { ...item, hotspot: { x: nx, y: ny } } : item)),
           },
         },
       };
+    }, { label: 'Positioned visual hotspot' });
+    if (applied === false || !mutated || !announce) return;
+    toast.info(`Placed Q${numbering.byInteractionId[targetId]?.displayRange ?? '?'} at (${nx}%, ${ny}%)`);
+  };
+
+  const handleSwitchPresentation = (nextPresentation: ListeningV2VisualLabellingGroup['presentation']) => {
+    if (editingLocked || nextPresentation === group.presentation) return;
+    let mutated = false;
+    const applied = onPatchDocument((current) => {
+      const next = switchVisualLabellingPresentation(current, group.taskGroupId, nextPresentation, {
+        createOptionSetId: () => nextStudioId('opt'),
+      });
+      if (next !== current) mutated = true;
+      return next;
+    }, { label: `Switched visual mode to ${nextPresentation}` });
+    if (applied === false || !mutated) return;
+    onTrackAction?.('listeningV2StudioCompletionItemMutate', {
+      taskType: group.taskType, taskGroupId: group.taskGroupId, operation: 'switch-presentation', nextPresentation,
     });
+    toast.info(`Switched visual labelling to ${nextPresentation} · Ctrl+Z to undo`);
+  };
+
+  const handleToggleReuse = (nextAllowReuse: boolean, nextInstructions?: string) => {
+    if (editingLocked) return;
+    let mutated = false;
+    const applied = onPatchDocument((current) => {
+      const g = current.taskGroups[group.taskGroupId];
+      if (!g || g.taskType !== 'visual-labelling') return current;
+      mutated = true;
+      return {
+        ...current,
+        taskGroups: {
+          ...current.taskGroups,
+          [group.taskGroupId]: { ...g, allowReuse: nextAllowReuse, ...(nextInstructions !== undefined ? { instructions: nextInstructions } : {}) },
+        },
+      };
+    }, { label: nextAllowReuse ? 'Enabled option reuse' : 'Disabled option reuse' });
+    if (applied === false || !mutated) return;
+    toast.info(nextAllowReuse ? 'Allowed option reuse · Ctrl+Z to undo' : 'Disabled option reuse · Ctrl+Z to undo');
   };
 
   const addItem = () => {
+    if (editingLocked) return;
     const iId = nextStudioId('int');
-    setActiveItemId(iId);
-    onPatchDocument((current) => {
+    let mutated = false;
+    const applied = onPatchDocument((current) => {
       const g = current.taskGroups[group.taskGroupId];
       if (!g || g.taskType !== 'visual-labelling') return current;
+      mutated = true;
       const isText = g.presentation === 'text-entry';
       return {
         ...current,
         interactions: {
           ...current.interactions,
           [iId]: {
-            interactionId: iId,
-            taskGroupId: group.taskGroupId,
-            partId: group.partId,
+            interactionId: iId, taskGroupId: group.taskGroupId, partId: group.partId,
             ...(g.optionSetId && !isText ? { optionSetId: g.optionSetId } : {}),
-            scoringRule: { acceptedAnswers: [isText ? 'label' : 'A'] },
+            scoringRule: { acceptedAnswers: isText ? [''] : [], ...(isText ? { caseSensitive: false, allowThousandsNormalization: true } : {}) },
           },
         },
         taskGroups: {
           ...current.taskGroups,
           [group.taskGroupId]: {
             ...g,
-            items: [
-              ...g.items,
-              {
-                interactionId: iId,
-                label: `Location ${g.items.length + 1}`,
-                hotspot: { x: 50, y: 50 },
-              },
-            ],
+            items: [...g.items, { interactionId: iId, label: `Location ${g.items.length + 1}`, hotspot: { x: 50, y: 50 } }],
             interactionIds: [...g.interactionIds, iId],
           },
         },
       };
-    });
+    }, { label: 'Added visual location' });
+    if (applied === false || !mutated) return;
+    setActiveItemId(iId);
+    toast.info('Added location');
+  };
+
+  const moveItem = (index: number, direction: -1 | 1) => {
+    if (editingLocked) return;
+    let mutated = false;
+    const applied = onPatchDocument((current) => {
+      const g = current.taskGroups[group.taskGroupId];
+      if (!g || g.taskType !== 'visual-labelling') return current;
+      const nextItems = moveArrayItem(g.items, index, direction);
+      if (!nextItems) return current;
+      mutated = true;
+      return {
+        ...current,
+        taskGroups: { ...current.taskGroups, [group.taskGroupId]: { ...g, items: nextItems, interactionIds: nextItems.map((i) => i.interactionId) } },
+      };
+    }, { label: 'Reordered visual locations' });
+    if (applied !== false && mutated) toast.info('Reordered locations');
   };
 
   const removeItem = (interactionId: string) => {
-    if (group.items.length <= 1) return;
-    if (interactionId === activeItemId) {
-      const remaining = group.items.find((i) => i.interactionId !== interactionId);
-      setActiveItemId(remaining?.interactionId ?? '');
-    }
-    onPatchDocument((current) => {
+    if (editingLocked || group.items.length <= 1) return;
+    let mutated = false;
+    let removedNums: readonly number[] = [];
+    const applied = onPatchDocument((current) => {
       const g = current.taskGroups[group.taskGroupId];
-      if (!g || g.taskType !== 'visual-labelling') return current;
+      if (!g || g.taskType !== 'visual-labelling' || g.items.length <= 1) return current;
+      if (!isInteractionOwnedByGroup(current, group.taskGroupId, interactionId)) return current;
+      removedNums = deriveListeningV2Numbers(current).byInteractionId[interactionId]?.numbers ?? [];
+      mutated = true;
       const nextInts = { ...current.interactions };
       delete nextInts[interactionId];
+      const nextItems = g.items.filter((i) => i.interactionId !== interactionId);
       return {
         ...current,
         interactions: nextInts,
-        taskGroups: {
-          ...current.taskGroups,
-          [group.taskGroupId]: {
-            ...g,
-            items: g.items.filter((i) => i.interactionId !== interactionId),
-            interactionIds: g.interactionIds.filter((id) => id !== interactionId),
-          },
-        },
+        taskGroups: { ...current.taskGroups, [group.taskGroupId]: { ...g, items: nextItems, interactionIds: nextItems.map((i) => i.interactionId) } },
       };
-    });
+    }, { label: 'Removed visual location' });
+    if (applied !== false && mutated) toast.info(formatRemovedQuestionsToast(removedNums));
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-      <div className="lisv2-studio-row">
+    <div className="lisv2-studio-m3-editor" data-testid="lisv2-visual-labelling-editor">
+      <div className="lisv2-studio-m3-controls">
         <div className="lisv2-studio-field" style={{ width: '140px' }}>
           <label>Visual Type</label>
-          <select
-            className="lisv2-studio-select"
-            aria-label="Visual type"
-            value={group.visualKind}
-            onChange={(e) => {
-              const val = e.target.value as 'map' | 'plan' | 'diagram';
-              onPatchDocument((current) => {
-                const g = current.taskGroups[group.taskGroupId];
-                if (!g || g.taskType !== 'visual-labelling') return current;
-                return {
-                  ...current,
-                  taskGroups: {
-                    ...current.taskGroups,
-                    [group.taskGroupId]: { ...g, visualKind: val },
-                  },
-                };
-              });
-            }}
-          >
+          <select className="lisv2-studio-select" aria-label="Visual type" disabled={editingLocked} value={group.visualKind} onChange={(e) => {
+            const val = e.target.value as ListeningV2VisualLabellingGroup['visualKind'];
+            onPatchDocument((current) => {
+              const g = current.taskGroups[group.taskGroupId];
+              return !g || g.taskType !== 'visual-labelling' ? current : { ...current, taskGroups: { ...current.taskGroups, [group.taskGroupId]: { ...g, visualKind: val } } };
+            }, { label: 'Changed visual type' });
+          }}>
             <option value="map">Map</option>
             <option value="plan">Plan</option>
             <option value="diagram">Diagram</option>
           </select>
         </div>
-
-        <div className="lisv2-studio-field" style={{ width: '200px' }}>
+        <div className="lisv2-studio-field" style={{ width: '210px' }}>
           <label>Answer Presentation</label>
-          <select
-            className="lisv2-studio-select"
-            aria-label="Visual presentation"
-            value={group.presentation}
-            onChange={(e) => {
-              const val = e.target.value as 'hotspot-drag' | 'split-matrix' | 'text-entry';
-              onPatchDocument((current) => {
-                const g = current.taskGroups[group.taskGroupId];
-                if (!g || g.taskType !== 'visual-labelling') return current;
-                if (val === 'text-entry') {
-                  const nextInts = { ...current.interactions };
-                  for (const intId of g.interactionIds) {
-                    const existing = nextInts[intId];
-                    if (existing) {
-                      const { optionSetId: _removed, ...restInt } = existing;
-                      nextInts[intId] = restInt;
-                    }
-                  }
-                  const { optionSetId: _removedGroupOpt, ...restGroup } = g;
-                  const nextGroups = {
-                    ...current.taskGroups,
-                    [group.taskGroupId]: { ...restGroup, presentation: val },
-                  };
-                  return {
-                    ...current,
-                    interactions: nextInts,
-                    taskGroups: nextGroups,
-                    optionSets: pruneUnusedOptionSets(current.optionSets, nextGroups, nextInts),
-                  };
-                }
-
-                const { optionSetId, optionSets } = ensureOptionSet(current, g);
-                const targetOptSet = optionSets[optionSetId];
-                const validLabels = new Set(targetOptSet?.items.map((i) => i.label) ?? ['A']);
-                const fallbackLabel = targetOptSet?.items[0]?.label ?? 'A';
-                const nextInts = { ...current.interactions };
-                for (const intId of g.interactionIds) {
-                  const existing = nextInts[intId];
-                  if (existing) {
-                    const validAnswers = existing.scoringRule.acceptedAnswers.filter((a) =>
-                      validLabels.has(a),
-                    );
-                    nextInts[intId] = {
-                      ...existing,
-                      optionSetId,
-                      scoringRule: {
-                        ...existing.scoringRule,
-                        acceptedAnswers: validAnswers.length > 0 ? validAnswers : [fallbackLabel],
-                      },
-                    };
-                  }
-                }
-                return {
-                  ...current,
-                  optionSets,
-                  interactions: nextInts,
-                  taskGroups: {
-                    ...current.taskGroups,
-                    [group.taskGroupId]: { ...g, presentation: val, optionSetId },
-                  },
-                };
-              });
-            }}
-          >
+          <select className="lisv2-studio-select" aria-label="Visual presentation" disabled={editingLocked} value={group.presentation} onChange={(e) => handleSwitchPresentation(e.target.value as ListeningV2VisualLabellingGroup['presentation'])}>
             <option value="hotspot-drag">Hotspots on image</option>
             <option value="split-matrix">Split radio matrix</option>
             <option value="text-entry">Text inputs</option>
           </select>
         </div>
-
-        <div className="lisv2-studio-field" style={{ flex: 1 }}>
-          <label>Image URL</label>
-          <input
-            type="url"
-            className="lisv2-studio-input"
-            aria-label="Visual image URL"
-            value={group.imageUrl}
-            onChange={(e) => {
-              const val = e.target.value;
-              onPatchDocument((current) => {
-                const g = current.taskGroups[group.taskGroupId];
-                if (!g || g.taskType !== 'visual-labelling') return current;
-                return {
-                  ...current,
-                  taskGroups: {
-                    ...current.taskGroups,
-                    [group.taskGroupId]: { ...g, imageUrl: val },
-                  },
-                };
-              });
-            }}
-          />
-        </div>
-      </div>
-
-      <div className="lisv2-studio-field">
-        <label>Image Description (alt text)</label>
-        <input
-          type="text"
-          className="lisv2-studio-input"
-          aria-label="Image description"
-          value={group.imageAlt}
-          onChange={(e) => {
+        <div className="lisv2-studio-field" style={{ flex: 1, minWidth: '180px' }}>
+          <label>Visual image URL</label>
+          <input type="url" className="lisv2-studio-input" aria-label="Visual image URL" disabled={editingLocked} value={group.imageUrl} onChange={(e) => {
             const val = e.target.value;
             onPatchDocument((current) => {
               const g = current.taskGroups[group.taskGroupId];
-              if (!g || g.taskType !== 'visual-labelling') return current;
-              return {
-                ...current,
-                taskGroups: {
-                  ...current.taskGroups,
-                  [group.taskGroupId]: { ...g, imageAlt: val },
-                },
-              };
-            });
-          }}
-        />
+              return !g || g.taskType !== 'visual-labelling' ? current : { ...current, taskGroups: { ...current.taskGroups, [group.taskGroupId]: { ...g, imageUrl: val } } };
+            }, { label: 'Edited visual image URL', coalesceKey: `group:${group.taskGroupId}:imageUrl` });
+          }} />
+        </div>
+        <button ref={imageBtnRef} type="button" className="lisv2-studio-btn lisv2-studio-btn-primary" disabled={editingLocked} onClick={() => setImagePopoverOpen((p) => !p)}>
+          Upload / Change image
+        </button>
       </div>
 
-      {group.imageUrl && (
-        <div>
-          {group.presentation === 'hotspot-drag' && (
-            <p style={{ margin: '0 0 0.375rem', fontSize: '0.8125rem', color: 'var(--studio-muted)' }}>
-              Click anywhere on the image to place the active pin.
-            </p>
-          )}
-          <div
-            className="lisv2-studio-hotspot-stage"
-            data-testid={`lisv2-studio-hotspot-stage-${group.taskGroupId}`}
-            onClick={handleStageClick}
-          >
-            <img src={group.imageUrl} alt={group.imageAlt || 'Visual preview'} />
-            {group.presentation === 'hotspot-drag' &&
-              group.items.map((item) => {
-                const qLabel = numbering.byInteractionId[item.interactionId]?.displayRange ?? '?';
-                const x = item.hotspot?.x ?? 50;
-                const y = item.hotspot?.y ?? 50;
-                return (
-                  <button
-                    key={item.interactionId}
-                    type="button"
-                    className="lisv2-studio-hotspot-pin"
-                    data-active={String(activeItemId === item.interactionId)}
-                    style={{ left: `${x}%`, top: `${y}%` }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setActiveItemId(item.interactionId);
-                    }}
-                  >
-                    Q{qLabel} ({x}%, {y}%)
-                  </button>
-                );
-              })}
+      {!editingLocked && imagePopoverOpen && (
+        <VisualImagePopover
+          open title="Map / Diagram Image" imageUrl={group.imageUrl} imageAlt={group.imageAlt} showAltField disabled={editingLocked}
+          restoreFocusTo={imageBtnRef.current} onClose={() => setImagePopoverOpen(false)}
+          onApply={({ imageUrl, imageAlt }) => {
+            let mutated = false;
+            const applied = onPatchDocument((current) => {
+              const g = current.taskGroups[group.taskGroupId];
+              if (!g || g.taskType !== 'visual-labelling') return current;
+              mutated = true;
+              return { ...current, taskGroups: { ...current.taskGroups, [group.taskGroupId]: { ...g, imageUrl, ...(imageAlt !== undefined ? { imageAlt } : {}) } } };
+            }, { label: 'Updated visual image' });
+            if (applied !== false && mutated) toast.info('Updated visual image');
+          }}
+          onRemove={() => {
+            let mutated = false;
+            const applied = onPatchDocument((current) => {
+              const g = current.taskGroups[group.taskGroupId];
+              if (!g || g.taskType !== 'visual-labelling') return current;
+              mutated = true;
+              return { ...current, taskGroups: { ...current.taskGroups, [group.taskGroupId]: { ...g, imageUrl: '' } } };
+            }, { label: 'Removed visual image' });
+            if (applied !== false && mutated) toast.info('Removed visual image · Ctrl+Z to undo');
+          }}
+        />
+      )}
+
+      <VisualLabellingStage
+        group={group} numbering={numbering} activeItemId={effectiveActiveId} stageRef={stageRef}
+        editingLocked={editingLocked} onSelectItem={setActiveItemId} onPlacePin={placePin} onOpenImagePopover={() => setImagePopoverOpen(true)}
+      />
+
+      {group.presentation !== 'text-entry' && reuseConflict.hasConflict && (
+        <div role="status" className="lisv2-prim-warning-box">
+          <div className="lisv2-prim-warning-text">Duplicate option key ({reuseConflict.conflictingLabels.join(', ')}) while option reuse is off.</div>
+          <div className="lisv2-prim-warning-actions">
+            <button type="button" className="lisv2-studio-btn lisv2-studio-btn-compact lisv2-studio-btn-primary" disabled={editingLocked} onClick={() => handleToggleReuse(true, appendReuseInstructionIfMissing(group.instructions))}>
+              Allow reuse
+            </button>
           </div>
         </div>
       )}
 
       {group.presentation !== 'text-entry' && optSet && (
-        <OptionSetEditor
-          title="Map Labels"
-          optionSet={optSet}
-          onChange={(nextOpt, labelRemap) =>
-            onPatchDocument((current) =>
-              updateOptionSetWithAnswerRemap(current, optSet.optionSetId, nextOpt, labelRemap),
-            )
-          }
+        <OptionBankPanel
+          title={optSet.title || 'Map Labels'} optionSet={optSet} allowReuse={allowReuse} groupInstructions={group.instructions} disabled={editingLocked}
+          onToggleAllowReuse={handleToggleReuse}
+          onChange={(nextOpt, labelRemap, meta) => {
+            if (editingLocked) return;
+            const kind = meta?.kind ?? (!labelRemap ? 'text' : 'reorder');
+            let mutated = false;
+            const applied = onPatchDocument((current) => {
+              const next = updateOptionSetWithAnswerRemap(current, optSet.optionSetId, nextOpt, labelRemap);
+              if (next !== current) mutated = true;
+              return next;
+            }, kind === 'text' ? { label: 'Edited option text', coalesceKey: `opt:${optSet.optionSetId}:${meta?.label ?? 'text'}` } : { label: kind === 'add' ? 'Added option' : kind === 'remove' ? 'Removed option' : 'Reordered options' });
+            if (applied === false || !mutated) return;
+            if (kind === 'add') toast.info(`Added option ${meta?.label ?? ''}`.trim());
+            else if (kind === 'remove') toast.info(`Removed option ${meta?.label ?? ''} · Ctrl+Z to undo`.trim());
+            else if (kind === 'reorder') toast.info('Reordered options · Ctrl+Z to undo');
+          }}
         />
       )}
 
-      <div className="lisv2-studio-subcard">
-        <div className="lisv2-studio-row" style={{ justifyContent: 'space-between' }}>
-          <strong style={{ fontSize: '0.8125rem' }}>Locations / Labels</strong>
-          <button type="button" className="lisv2-studio-btn" onClick={addItem}>
-            + Add location
-          </button>
+      <div className="lisv2-studio-m3-card">
+        <div className="lisv2-studio-m3-item-header">
+          <strong className="lisv2-prim-panel-title">Locations / Labels</strong>
+          <button type="button" className="lisv2-studio-btn" disabled={editingLocked} onClick={addItem}>+ Add location</button>
         </div>
-
-        {group.items.map((item) => {
+        {group.items.map((item, idx) => {
           const qLabel = numbering.byInteractionId[item.interactionId]?.displayRange ?? '?';
-          const interaction = doc.interactions[item.interactionId];
-          const currentKey = interaction?.scoringRule.acceptedAnswers?.[0] ?? 'A';
-
           return (
-            <div key={item.interactionId} data-interaction-id={item.interactionId} tabIndex={-1} className="lisv2-studio-subcard">
-              <div className="lisv2-studio-row">
-                <button
-                  type="button"
-                  className={`lisv2-studio-btn ${activeItemId === item.interactionId ? 'lisv2-studio-btn-primary' : ''}`}
-                  onClick={() => setActiveItemId(item.interactionId)}
-                >
-                  Q{qLabel}
-                </button>
-                <input
-                  type="text"
-                  className="lisv2-studio-input"
-                  style={{ flex: 1 }}
-                  aria-label={`Question ${qLabel} location label`}
-                  value={item.label}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    onPatchDocument((current) => {
-                      const g = current.taskGroups[group.taskGroupId];
-                      if (!g || g.taskType !== 'visual-labelling') return current;
-                      return {
-                        ...current,
-                        taskGroups: {
-                          ...current.taskGroups,
-                          [group.taskGroupId]: {
-                            ...g,
-                            items: g.items.map((entry) =>
-                              entry.interactionId === item.interactionId
-                                ? { ...entry, label: val }
-                                : entry,
-                            ),
-                          },
-                        },
-                      };
-                    });
-                  }}
-                />
-
-                {group.presentation !== 'text-entry' && optSet && (
-                  <select
-                    className="lisv2-studio-select"
-                    style={{ width: '90px' }}
-                    aria-label={`Question ${qLabel} correct label`}
-                    value={currentKey}
-                    onChange={(e) => {
-                      const nextKey = e.target.value;
-                      onPatchDocument((current) => ({
-                        ...current,
-                        interactions: {
-                          ...current.interactions,
-                          [item.interactionId]: {
-                            ...current.interactions[item.interactionId]!,
-                            scoringRule: { acceptedAnswers: [nextKey] },
-                          },
-                        },
-                      }));
-                    }}
-                  >
-                    {optSet.items.map((opt) => (
-                      <option key={opt.label} value={opt.label}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {group.items.length > 1 && (
-                  <button
-                    type="button"
-                    className="lisv2-studio-btn lisv2-studio-btn-danger"
-                    onClick={() => removeItem(item.interactionId)}
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
-
-              {group.presentation === 'text-entry' && interaction && (
-                <AnswerKeyEditor
-                  questionLabel={qLabel}
-                  scoringRule={interaction.scoringRule}
-                  wordLimitRule={group.wordLimitRule}
-                  onChange={(nextRule) =>
-                    onPatchDocument((current) => ({
-                      ...current,
-                      interactions: {
-                        ...current.interactions,
-                        [item.interactionId]: {
-                          ...current.interactions[item.interactionId]!,
-                          scoringRule: nextRule,
-                        },
-                      },
-                    }))
-                  }
-                />
-              )}
-            </div>
+            <VisualLabellingItemRow
+              key={item.interactionId} doc={doc} group={group} item={item} index={idx} totalCount={group.items.length}
+              questionLabel={qLabel} optionSet={optSet} isActive={effectiveActiveId === item.interactionId}
+              isConflicting={reuseConflict.conflictingIds.includes(item.interactionId)} editingLocked={editingLocked}
+              onFindInTranscript={onFindInTranscript}
+              onArmPin={() => { setActiveItemId(item.interactionId); stageRef.current?.focus(); }}
+              onMove={(dir) => moveItem(idx, dir)}
+              onRemove={() => removeItem(item.interactionId)}
+              onLabelChange={(val) => onPatchDocument((current) => {
+                const g = current.taskGroups[group.taskGroupId];
+                return !g || g.taskType !== 'visual-labelling' ? current : { ...current, taskGroups: { ...current.taskGroups, [group.taskGroupId]: { ...g, items: g.items.map((entry) => entry.interactionId === item.interactionId ? { ...entry, label: val } : entry) } } };
+              }, { label: 'Edited location label', coalesceKey: `vl:${item.interactionId}:label` })}
+              onSelectOption={(label) => {
+                if (editingLocked) return;
+                onPatchDocument((current) => {
+                  if (!isInteractionOwnedByGroup(current, group.taskGroupId, item.interactionId)) return current;
+                  const cur = current.interactions[item.interactionId]!;
+                  return { ...current, interactions: { ...current.interactions, [item.interactionId]: { ...cur, scoringRule: { ...cur.scoringRule, acceptedAnswers: [label] } } } };
+                }, { label: `Set Q${qLabel} key to ${label}` });
+              }}
+              onChangeRule={(nextRule, coalesceKey) => onPatchDocument((current) => {
+                if (!isInteractionOwnedByGroup(current, group.taskGroupId, item.interactionId)) return current;
+                return { ...current, interactions: { ...current.interactions, [item.interactionId]: { ...current.interactions[item.interactionId]!, scoringRule: nextRule } } };
+              }, coalesceKey ? { label: 'Edited answer key', coalesceKey } : { label: 'Updated answer key' })}
+              onTrimWordLimit={() => {
+                let mutated = false;
+                const applied = onPatchDocument((current) => { const next = applyTrimWordLimitRepair(current, group.taskGroupId, item.interactionId); if (next !== current) mutated = true; return next; }, { label: 'Trimmed answer to word limit' });
+                if (applied === false || !mutated) return;
+                onTrackAction?.('listeningV2StudioWordLimitRepair', { strategy: 'trim', taskGroupId: group.taskGroupId, interactionId: item.interactionId });
+                toast.success('Trimmed answer to fit word limit');
+              }}
+              onRaiseGroupLimit={() => {
+                let mutated = false;
+                const applied = onPatchDocument((current) => { const next = applyRaiseGroupWordLimitRepair(current, group.taskGroupId); if (next !== current) mutated = true; return next; }, { label: 'Raised group word limit' });
+                if (applied === false || !mutated) return;
+                onTrackAction?.('listeningV2StudioWordLimitRepair', { strategy: 'raise-limit', taskGroupId: group.taskGroupId });
+                toast.success('Raised group word limit');
+              }}
+            />
           );
         })}
       </div>

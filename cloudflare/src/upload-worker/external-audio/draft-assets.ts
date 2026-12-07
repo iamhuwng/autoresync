@@ -65,12 +65,21 @@ export function externalAudioAdoptionEnabled(env: DraftAudioEnv) {
   return env.EXTERNAL_AUDIO_UPLOAD_ROLLOUT !== 'disabled' && env.EXTERNAL_AUDIO_UPLOAD_ROLLBACK !== 'enabled';
 }
 
+const isQualificationSurfaceDefault = (env: DraftAudioEnv, value: string | undefined) =>
+  env.EXTERNAL_AUDIO_ENVIRONMENT === 'qualification'
+  && env.FIREBASE_PROJECT_ID === 'luyentap-pdf-qa-20261021'
+  && value === undefined;
+
 export function externalAudioPrivateHomeworkEnabled(env: DraftAudioEnv, request: Request) {
-  return env.EXTERNAL_AUDIO_PRIVATE_HOMEWORK_ENABLED === 'enabled' && externalAudioDraftsEnabled(env, request);
+  return (env.EXTERNAL_AUDIO_PRIVATE_HOMEWORK_ENABLED === 'enabled'
+    || isQualificationSurfaceDefault(env, env.EXTERNAL_AUDIO_PRIVATE_HOMEWORK_ENABLED))
+    && externalAudioDraftsEnabled(env, request);
 }
 
 export function externalAudioPublicListeningEnabled(env: DraftAudioEnv, request: Request) {
-  return env.EXTERNAL_AUDIO_PUBLIC_LISTENING_ENABLED === 'enabled' && externalAudioDraftsEnabled(env, request);
+  return (env.EXTERNAL_AUDIO_PUBLIC_LISTENING_ENABLED === 'enabled'
+    || isQualificationSurfaceDefault(env, env.EXTERNAL_AUDIO_PUBLIC_LISTENING_ENABLED))
+    && externalAudioDraftsEnabled(env, request);
 }
 
 export function externalAudioThcsEnabled(env: DraftAudioEnv, request: Request) {

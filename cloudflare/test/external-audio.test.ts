@@ -1056,4 +1056,62 @@ describe('external audio lifecycle and trusted playback', () => {
     }), proxyEnv as never, {} as never);
     expect(blockedPath.status).toBe(404);
   });
+
+  it('marks corrupted envelopes unhealthy on recheck, removes unused unhealthy active or revoked connections, and allows reconnecting after empty RTDB cleanup', async () => {
+    const f = fixture();
+    const id = await f.connect();
+
+    // Corrupt the stored ciphertext so store.open() fails decryption.
+    const recordPath = '/external_audio_connections/owner-1.json';
+    const currentSnap = f.snapshots.get(recordPath)!;
+    const stored = JSON.parse(currentSnap.body) as {
+      generation: number;
+      activeConnectionId?: string;
+      connections?: Record<string, { envelope?: { ciphertext: string }; health: string; state: string }>;
+    };
+    stored.connections![id].envelope!.ciphertext = 'AAAA'.repeat(8);
+    f.snapshots.set(recordPath, { etag: currentSnap.etag, body: JSON.stringify(stored) });
+
+    // Recheck marks the connection unhealthy instead of throwing 503.
+    const rechecked = await f.call('recheck', { connectionId: id, generation: 1 });
+    expect(rechecked.status).toBe(200);
+    const recheckedBody = await rechecked.json() as { generation: number; connections: Array<{ id: string; health: string; state: string }> };
+    expect(recheckedBody.generation).toBe(2);
+    expect(recheckedBody.connections[0]).toMatchObject({ id, state: 'active', health: 'store_unavailable' });
+
+    // Cleanup is still blocked if a recording is linked.
+    const asset = { connectionId: id, ownerId: 'owner-1', objectKey: file.fileName, providerVersionId: file.fileId, assetId: 'asset-linked' };
+    f.appValues.set('media_assets', { 'asset-linked': asset });
+    f.appValues.set('tests', { t1: { audio: { assetId: 'asset-linked' } } });
+    const blocked = await f.call('cleanup', { connectionId: id, generation: 2 });
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toEqual({ error: 'connection_in_use' });
+
+    // Once unused, teacher can remove the unhealthy active connection directly.
+    f.appValues.delete('media_assets');
+    f.appValues.delete('tests');
+    const removed = await f.call('cleanup', { connectionId: id, generation: 2 });
+    expect(removed.status).toBe(200);
+    const removedBody = await removed.json() as { generation: number; activeConnectionId: string | null; connections: unknown[] };
+    expect(removedBody).toEqual({ generation: 3, activeConnectionId: null, connections: [] });
+
+    // Simulate Firebase RTDB stripping empty `connections: {}` on persistence.
+    f.snapshots.set(recordPath, { etag: '3', body: JSON.stringify({ generation: 3 }) });
+    const afterRtdbStrip = await f.call('connections', {});
+    expect(afterRtdbStrip.status).toBe(200);
+    expect(await afterRtdbStrip.json()).toEqual({ generation: 3, activeConnectionId: null, connections: [] });
+
+    // Teacher can immediately connect a brand-new B2 account at generation 3.
+    const reconnected = await f.call('connect', { ...credentials, generation: 3 });
+    expect(reconnected.status).toBe(200);
+    const reconnectedBody = await reconnected.json() as { generation: number; activeConnectionId: string };
+    expect(reconnectedBody.generation).toBe(4);
+
+    // Revoking and then cleaning up an unused revoked connection also succeeds.
+    const revoked = await f.call('revoke', { connectionId: reconnectedBody.activeConnectionId, generation: 4 });
+    expect(revoked.status).toBe(200);
+    const cleanedRevoked = await f.call('cleanup', { connectionId: reconnectedBody.activeConnectionId, generation: 5 });
+    expect(cleanedRevoked.status).toBe(200);
+    expect(await cleanedRevoked.json()).toEqual({ generation: 6, activeConnectionId: null, connections: [] });
+  });
 });

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import {
   LISTENING_V2_WORD_LIMIT_SPECS,
   type ListeningV2CanonicalTaskType,
@@ -11,14 +11,21 @@ import {
   type ListeningV2TaskGroup,
 } from '../../../types/listeningV2.types';
 import type { DerivedListeningV2Numbering } from '../../../services/listening-v2/listeningV2Numbering.service';
+import { stripRichTextTags } from '../../../services/listening-v2/listeningV2RichText';
 import type { ListeningV2ReviewIssue } from '../../../services/listening-v2/listeningV2Validation.service';
+import type { ListeningV2PatchDocumentFn } from './listeningV2Studio.types';
 import {
   deleteTaskGroupFromDocument,
   duplicateTaskGroupInDocument,
   LISTENING_V2_STUDIO_TASK_CATALOG,
   moveTaskGroupInPart,
 } from './listeningV2StudioFactories';
-import { CompletionEditors } from './editors/CompletionEditors';
+import { FlowchartCompletionEditor } from './editors/FlowchartCompletionEditor';
+import { FormCompletionEditor } from './editors/FormCompletionEditor';
+import { NoteCompletionEditor } from './editors/NoteCompletionEditor';
+import { SentenceCompletionEditor } from './editors/SentenceCompletionEditor';
+import { SummaryCompletionEditor } from './editors/SummaryCompletionEditor';
+import { TableCompletionEditor } from './editors/TableCompletionEditor';
 import { ChoiceEditors } from './editors/ChoiceEditors';
 import { MatchingEditor } from './editors/MatchingEditor';
 import { VisualLabellingEditor } from './editors/VisualLabellingEditor';
@@ -40,7 +47,12 @@ export interface ListeningV2StudioGroupCardProps {
   readonly numbering: DerivedListeningV2Numbering;
   readonly localIssues: readonly ListeningV2ReviewIssue[];
   readonly highlighted: boolean;
-  readonly onPatchDocument: (updater: (current: ListeningV2Document) => ListeningV2Document) => void;
+  readonly expanded: boolean;
+  readonly editingLocked?: boolean;
+  readonly onFindInTranscript?: (query: string) => void;
+  readonly onTrackAction?: (action: string, metadata?: Record<string, unknown>) => void;
+  readonly onToggleExpand: () => void;
+  readonly onPatchDocument: ListeningV2PatchDocumentFn;
 }
 
 function GroupEditorBody({
@@ -48,25 +60,44 @@ function GroupEditorBody({
   group,
   numbering,
   localIssues,
+  editingLocked,
+  onFindInTranscript,
+  onTrackAction,
   onPatchDocument,
 }: {
   doc: ListeningV2Document;
   group: ListeningV2TaskGroup;
   numbering: DerivedListeningV2Numbering;
   localIssues: readonly ListeningV2ReviewIssue[];
-  onPatchDocument: (updater: (current: ListeningV2Document) => ListeningV2Document) => void;
+  editingLocked?: boolean;
+  onFindInTranscript?: (query: string) => void;
+  onTrackAction?: (action: string, metadata?: Record<string, unknown>) => void;
+  onPatchDocument: ListeningV2PatchDocumentFn;
 }) {
-  const commonProps = { doc, numbering, localIssues, onPatchDocument };
+  const commonProps = {
+    doc,
+    numbering,
+    localIssues,
+    editingLocked,
+    onFindInTranscript,
+    onTrackAction,
+    onPatchDocument,
+  };
   switch (group.taskType) {
     case 'form-completion':
+      return <FormCompletionEditor {...commonProps} group={group} />;
     case 'note-completion':
-    case 'table-completion':
+      return <NoteCompletionEditor {...commonProps} group={group} />;
     case 'sentence-completion':
-    case 'summary-completion-text':
-    case 'summary-completion-list':
+      return <SentenceCompletionEditor {...commonProps} group={group} />;
     case 'flowchart-completion-text':
     case 'flowchart-completion-list':
-      return <CompletionEditors {...commonProps} group={group} />;
+      return <FlowchartCompletionEditor {...commonProps} group={group} />;
+    case 'table-completion':
+      return <TableCompletionEditor {...commonProps} group={group} />;
+    case 'summary-completion-text':
+    case 'summary-completion-list':
+      return <SummaryCompletionEditor {...commonProps} group={group} />;
     case 'multiple-choice':
     case 'multiple-select':
       return <ChoiceEditors {...commonProps} group={group} />;
@@ -79,6 +110,27 @@ function GroupEditorBody({
   }
 }
 
+function getGroupSubtitlePreview(group: ListeningV2TaskGroup): string {
+  switch (group.taskType) {
+    case 'form-completion':
+      return stripRichTextTags(group.formTitle ?? '').trim();
+    case 'note-completion':
+      return stripRichTextTags(group.notesTitle ?? '').trim();
+    case 'table-completion':
+      return stripRichTextTags(group.tableTitle ?? '').trim();
+    case 'flowchart-completion-text':
+    case 'flowchart-completion-list':
+      return stripRichTextTags(group.flowchartTitle ?? '').trim();
+    case 'summary-completion-text':
+    case 'summary-completion-list':
+      return stripRichTextTags(group.summaryTitle ?? '').trim();
+    case 'visual-labelling':
+      return group.imageAlt?.trim() || '';
+    default:
+      return '';
+  }
+}
+
 export const ListeningV2StudioGroupCard: React.FC<ListeningV2StudioGroupCardProps> = ({
   doc,
   group,
@@ -88,9 +140,59 @@ export const ListeningV2StudioGroupCard: React.FC<ListeningV2StudioGroupCardProp
   numbering,
   localIssues,
   highlighted,
+  expanded,
+  editingLocked,
+  onFindInTranscript,
+  onTrackAction,
+  onToggleExpand,
   onPatchDocument,
 }) => {
+  const fieldId = useId();
   const gNum = numbering.byTaskGroupId[group.taskGroupId];
+  const hasBlocker = localIssues.some((issue) => issue.severity === 'publish-blocker');
+  const subtitlePreview = getGroupSubtitlePreview(group);
+
+  if (!expanded) {
+    return (
+      <section
+        className="lisv2-studio-group-card lisv2-studio-group-card-collapsed"
+        data-task-group-id={group.taskGroupId}
+        data-highlighted={String(highlighted)}
+        data-task-type={group.taskType}
+        data-expanded="false"
+        data-testid={`lisv2-group-collapsed-${group.taskGroupId}`}
+      >
+        <button
+          type="button"
+          className="lisv2-studio-group-summary-btn"
+          aria-expanded="false"
+          disabled={Boolean(editingLocked)}
+          onClick={onToggleExpand}
+        >
+          <span className="lisv2-ed-heading-cluster">
+            {gNum && (
+              <span className="lisv2-ed-q-label">
+                Questions {gNum.displayRange}
+              </span>
+            )}
+            <strong className="lisv2-ed-sibling-title">{TASK_LABEL_BY_TYPE[group.taskType]}</strong>
+            {subtitlePreview && (
+              <span className="lisv2-ed-sibling-sub">{subtitlePreview}</span>
+            )}
+            {localIssues.length > 0 && (
+              <span
+                className="lisv2-ed-inline-issue"
+                data-tone={hasBlocker ? 'danger' : 'warn'}
+              >
+                {localIssues.length} {localIssues.length === 1 ? 'issue' : 'issues'}
+              </span>
+            )}
+          </span>
+          <span className="lisv2-studio-group-expand-cue">Edit ›</span>
+        </button>
+      </section>
+    );
+  }
 
   return (
     <section
@@ -98,22 +200,32 @@ export const ListeningV2StudioGroupCard: React.FC<ListeningV2StudioGroupCardProp
       data-task-group-id={group.taskGroupId}
       data-highlighted={String(highlighted)}
       data-task-type={group.taskType}
+      data-expanded="true"
+      tabIndex={-1}
     >
       <div className="lisv2-studio-group-header">
-        <div className="lisv2-studio-row">
+        <div className="lisv2-ed-heading-cluster">
           {gNum && (
-            <span className="lisv2-studio-range-badge">
+            <span className="lisv2-ed-q-label">
               Questions {gNum.displayRange}
             </span>
           )}
-          <strong>{TASK_LABEL_BY_TYPE[group.taskType]}</strong>
+          <h2 className="lisv2-ed-h2" tabIndex={-1}>{TASK_LABEL_BY_TYPE[group.taskType]}</h2>
+          {localIssues.length > 0 && (
+            <span
+              className="lisv2-ed-inline-issue"
+              data-tone={hasBlocker ? 'danger' : 'warn'}
+            >
+              {localIssues.length} {localIssues.length === 1 ? 'issue' : 'issues'}
+            </span>
+          )}
         </div>
 
-        <div className="lisv2-studio-row">
+        <div className="lisv2-ed-group-actions">
           <button
             type="button"
-            className="lisv2-studio-btn"
-            disabled={groupIndex === 0}
+            className="lisv2-soft-btn is-xs"
+            disabled={Boolean(editingLocked) || groupIndex === 0}
             onClick={() =>
               onPatchDocument((c) => moveTaskGroupInPart(c, activePartNumber, group.taskGroupId, -1))
             }
@@ -122,8 +234,8 @@ export const ListeningV2StudioGroupCard: React.FC<ListeningV2StudioGroupCardProp
           </button>
           <button
             type="button"
-            className="lisv2-studio-btn"
-            disabled={groupIndex === totalGroupsInPart - 1}
+            className="lisv2-soft-btn is-xs"
+            disabled={Boolean(editingLocked) || groupIndex === totalGroupsInPart - 1}
             onClick={() =>
               onPatchDocument((c) => moveTaskGroupInPart(c, activePartNumber, group.taskGroupId, 1))
             }
@@ -132,10 +244,12 @@ export const ListeningV2StudioGroupCard: React.FC<ListeningV2StudioGroupCardProp
           </button>
           <button
             type="button"
-            className="lisv2-studio-btn"
+            className="lisv2-soft-btn is-xs"
+            disabled={Boolean(editingLocked)}
             onClick={() =>
               onPatchDocument(
                 (c) => duplicateTaskGroupInDocument(c, activePartNumber, group.taskGroupId).doc,
+                { label: 'Duplicated question group' },
               )
             }
           >
@@ -143,10 +257,12 @@ export const ListeningV2StudioGroupCard: React.FC<ListeningV2StudioGroupCardProp
           </button>
           <button
             type="button"
-            className="lisv2-studio-btn lisv2-studio-btn-danger"
+            className="lisv2-soft-btn is-xs is-danger"
+            disabled={Boolean(editingLocked)}
             onClick={() =>
-              onPatchDocument((c) =>
-                deleteTaskGroupFromDocument(c, activePartNumber, group.taskGroupId),
+              onPatchDocument(
+                (c) => deleteTaskGroupFromDocument(c, activePartNumber, group.taskGroupId),
+                { label: 'Deleted question group' },
               )
             }
           >
@@ -155,35 +271,44 @@ export const ListeningV2StudioGroupCard: React.FC<ListeningV2StudioGroupCardProp
         </div>
       </div>
 
-      <div className="lisv2-studio-row">
-        <div className="lisv2-studio-field" style={{ flex: 1 }}>
-          <label>Instructions</label>
-          <input
-            type="text"
-            className="lisv2-studio-input"
+      <div className="lisv2-ed-instruction-bar">
+        <div className="lisv2-studio-field lisv2-ed-instruction-field">
+          <label htmlFor={`${fieldId}-instructions`}>Instructions</label>
+          <textarea
+            id={`${fieldId}-instructions`}
+            rows={1}
+            className="lisv2-studio-input lisv2-ed-instruction-input"
+            disabled={Boolean(editingLocked)}
             value={group.instructions}
             onChange={(e) => {
               const val = e.target.value;
-              onPatchDocument((current) => ({
-                ...current,
-                taskGroups: {
-                  ...current.taskGroups,
-                  [group.taskGroupId]: {
-                    ...current.taskGroups[group.taskGroupId]!,
-                    instructions: val,
+              onPatchDocument(
+                (current) => ({
+                  ...current,
+                  taskGroups: {
+                    ...current.taskGroups,
+                    [group.taskGroupId]: {
+                      ...current.taskGroups[group.taskGroupId]!,
+                      instructions: val,
+                    },
                   },
+                }),
+                {
+                  label: 'Edited group instructions',
+                  coalesceKey: `group:${group.taskGroupId}:instructions`,
                 },
-              }));
+              );
             }}
           />
         </div>
 
         {isTextEntryTaskGroup(group) && (
-          <div className="lisv2-studio-field" style={{ width: '240px' }}>
-            <label>Word Limit</label>
+          <div className="lisv2-studio-field lisv2-ed-limit-field">
+            <label htmlFor={`${fieldId}-word-limit`}>Word Limit</label>
             <select
+              id={`${fieldId}-word-limit`}
               className="lisv2-studio-select"
-              aria-label="Word Limit"
+              disabled={Boolean(editingLocked)}
               value={group.wordLimitRule ?? ''}
               onChange={(e) => {
                 const raw = e.target.value;
@@ -216,7 +341,9 @@ export const ListeningV2StudioGroupCard: React.FC<ListeningV2StudioGroupCardProp
               <option value="">No word limit set</option>
               {WORD_LIMIT_OPTIONS.map((spec) => (
                 <option key={spec.rule} value={spec.rule}>
-                  {spec.instructionText}
+                  {spec.numberOnly
+                    ? 'Number only'
+                    : `${spec.maxWords} ${spec.maxWords === 1 ? 'word' : 'words'}${spec.allowNumber ? ' and/or a number' : ' max'}`}
                 </option>
               ))}
             </select>
@@ -229,6 +356,9 @@ export const ListeningV2StudioGroupCard: React.FC<ListeningV2StudioGroupCardProp
         group={group}
         numbering={numbering}
         localIssues={localIssues}
+        editingLocked={editingLocked}
+        onFindInTranscript={onFindInTranscript}
+        onTrackAction={onTrackAction}
         onPatchDocument={onPatchDocument}
       />
     </section>

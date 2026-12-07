@@ -1,7 +1,8 @@
 import type { ListeningV2ScoringRule } from '../../../types/listeningV2.types';
 import type { ListeningV2CanonicalTaskType, ListeningV2WordLimitRule } from '../../../types/listeningV2Taxonomy';
 import { expandOptionalParentheticals, normalizeListeningAnswerText } from '../listeningV2TextNormalization';
-import { detectUnsplitAlternativeReview } from './listeningV2ImportTextHygiene';
+import { findOptionReuseConflicts } from '../listeningV2OptionReuse';
+import { detectUnsplitAlternativeReview, sanitizeStudentPlainText } from './listeningV2ImportTextHygiene';
 import type {
   ListeningV2ImportAnswerEntry,
   ListeningV2ImportAnswerReviewItem,
@@ -40,7 +41,10 @@ interface IndexedKeyEntry {
 interface CompileState {
   readonly rulesByOwnerKey: Record<string, ListeningV2ScoringRule>;
   readonly answerReviews: ListeningV2ImportAnswerReviewItem[];
-  readonly nonReusableByGroup: Map<string, Map<string, { ownerKey: string; questionNumber: number; raw?: string; reported?: boolean }>>;
+  readonly nonReusableEntriesByGroup: Map<
+    string,
+    Array<{ readonly ownerKey: string; readonly questionNumber: number; readonly label: string; readonly raw?: string }>
+  >;
 }
 
 const RANGE_KEY_PATTERN = /^(\d+)\s*[-–—]\s*(\d+)$/;
@@ -64,7 +68,7 @@ function cleanStrings(list: readonly string[] | undefined): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const raw of list) {
-    const trimmed = raw.trim();
+    const trimmed = sanitizeStudentPlainText(raw);
     if (!trimmed) continue;
     const norm = normalizeListeningAnswerText(trimmed) || trimmed.toLowerCase();
     if (!seen.has(norm)) { seen.add(norm); out.push(trimmed); }
@@ -125,33 +129,12 @@ function compileSingleOptionOwner(owner: ListeningV2ImportAnswerOwner, meta: Ind
     return;
   }
   if (owner.allowReuse === false) {
-    let used = state.nonReusableByGroup.get(owner.groupPath);
-    if (!used) { used = new Map(); state.nonReusableByGroup.set(owner.groupPath, used); }
-    const prior = used.get(label);
-    if (prior) {
-      // Clear BOTH conflicting owners — never pick a winner (§3.3); emit 1 distinct review row per owner even on 3-way conflicts
-      state.rulesByOwnerKey[prior.ownerKey] = { acceptedAnswers: [] };
-      state.rulesByOwnerKey[owner.ownerKey] = { acceptedAnswers: [] };
-      if (!prior.reported) {
-        prior.reported = true;
-        state.answerReviews.push({
-          ownerKey: prior.ownerKey,
-          questionNumbers: [prior.questionNumber],
-          code: 'duplicate_non_reusable_option_answer',
-          message: `Q${prior.questionNumber}: option "${label}" is also assigned to Q${first} while allowReuse is false (cleared for review).`,
-          ...(prior.raw ? { raw: prior.raw } : {}),
-        });
-      }
-      state.answerReviews.push({
-        ownerKey: owner.ownerKey,
-        questionNumbers: [first],
-        code: 'duplicate_non_reusable_option_answer',
-        message: `Q${first}: option "${label}" was already assigned to Q${prior.questionNumber} while allowReuse is false (cleared for review).`,
-        ...(raw ? { raw } : {}),
-      });
-      return;
+    let entries = state.nonReusableEntriesByGroup.get(owner.groupPath);
+    if (!entries) {
+      entries = [];
+      state.nonReusableEntriesByGroup.set(owner.groupPath, entries);
     }
-    used.set(label, { ownerKey: owner.ownerKey, questionNumber: first, raw });
+    entries.push({ ownerKey: owner.ownerKey, questionNumber: first, label, raw });
   }
   state.rulesByOwnerKey[owner.ownerKey] = { acceptedAnswers: [label] };
 }
@@ -249,7 +232,7 @@ export function compileListeningV2ImportAnswers(
   answerKey: Readonly<Record<string, ListeningV2ImportAnswerEntry>>,
 ): ListeningV2AnswerCompileResult {
   const warnings: ListeningV2ImportIssue[] = [];
-  const state: CompileState = { rulesByOwnerKey: {}, answerReviews: [], nonReusableByGroup: new Map() };
+  const state: CompileState = { rulesByOwnerKey: {}, answerReviews: [], nonReusableEntriesByGroup: new Map() };
   const keyMeta = new Map<string, IndexedKeyEntry>();
   const duplicateCanonicalKeys = new Set<string>();
 
@@ -338,6 +321,33 @@ export function compileListeningV2ImportAnswers(
       compileMultiSelectOwner(owner, boundRange, byNumber, state);
     } else {
       compileMultiSlotShortAnswerOwner(owner, boundRange, byNumber, state);
+    }
+  }
+
+  // Check non-reusable option groups via shared bipartite conflict detector; KEEP AI keys for Studio resolution.
+  for (const entries of state.nonReusableEntriesByGroup.values()) {
+    const conflict = findOptionReuseConflicts(
+      entries.map((entry) => ({ id: entry.ownerKey, acceptedLabels: [entry.label] })),
+    );
+    if (!conflict.hasConflict) continue;
+    const byKey = new Map(entries.map((entry) => [entry.ownerKey, entry]));
+    for (const comp of conflict.components) {
+      const compEntries = comp.ids
+        .map((id) => byKey.get(id))
+        .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined);
+      for (const entry of compEntries) {
+        const peerQs = compEntries
+          .filter((other) => other.ownerKey !== entry.ownerKey)
+          .map((other) => `Q${other.questionNumber}`)
+          .join(', ');
+        state.answerReviews.push({
+          ownerKey: entry.ownerKey,
+          questionNumbers: [entry.questionNumber],
+          code: 'duplicate_non_reusable_option_answer',
+          message: `Q${entry.questionNumber}: option "${entry.label}" conflicts with ${peerQs} while allowReuse is false (kept for review — re-key or enable Allow reuse in Studio).`,
+          ...(entry.raw ? { raw: entry.raw } : {}),
+        });
+      }
     }
   }
 

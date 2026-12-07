@@ -13,6 +13,11 @@ const mockToastError = vi.fn();
 const mockSubmitAttempt = vi.fn();
 const mockGetProjection = vi.fn();
 const mockLoadPart = vi.fn();
+const mockClearResume = vi.fn();
+
+vi.mock('../../../services/studentResume.service', () => ({
+  studentResumeService: { clearResume: () => mockClearResume() },
+}));
 
 vi.mock('../../../services/listening-v2/listeningV2DeliveryClient', () => ({
   loadListeningV2PartProjection: (...args: unknown[]) => mockLoadPart(...args),
@@ -130,9 +135,10 @@ describe('ListeningV2PracticeHost', () => {
       expect(screen.getByTestId('lisv2-runtime-shell')).toBeInTheDocument();
     });
 
-    // Strict audio policy + anti-select pass-through
+    // Strict audio policy + anti-select pass-through + NO Exit button on homework
     expect(screen.getByTestId('lisv2-audio-bar')).toHaveAttribute('data-inspera-strict', 'true');
     expect(screen.getByTestId('lisv2-runtime-shell')).toHaveClass('anti-select');
+    expect(screen.queryByTestId('lisv2-exit-btn')).not.toBeInTheDocument();
 
     // Submit flow
     fireEvent.change(screen.getByLabelText('Question 1'), { target: { value: 'Harrison' } });
@@ -163,12 +169,12 @@ describe('ListeningV2PracticeHost', () => {
     });
   });
 
-  it('enables open audio controls in Solo mode when resolvedSettings permit them', async () => {
+  it('enables open audio controls in Solo mode (basic in bar, secondary in Options) and supports Exit save/discard', async () => {
     const projection = buildListeningV2StudentProjection(
       createCanonical40QuestionListeningV2Document(),
     );
 
-    render(
+    const { unmount } = render(
       <ListeningV2PracticeHost
         testId="test-solo-1"
         versionId="v1"
@@ -186,7 +192,55 @@ describe('ListeningV2PracticeHost', () => {
     );
 
     expect(screen.getByTestId('lisv2-audio-bar')).toHaveAttribute('data-inspera-strict', 'false');
+    expect(screen.getByLabelText('Seek audio')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Replay audio')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Audio playback speed')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
     expect(screen.getByLabelText('Replay audio')).toBeInTheDocument();
     expect(screen.getByLabelText('Audio playback speed')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+    // Exit -> Close Without Saving navigates back to STUDENT_LIBRARY without submitting
+    fireEvent.click(screen.getByTestId('lisv2-exit-btn'));
+    expect(screen.getByTestId('lisv2-exit-modal')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('lisv2-exit-discard-btn'));
+    });
+
+    expect(mockSubmitAttempt).not.toHaveBeenCalled();
+    expect(mockNavigateTo).toHaveBeenCalledWith(
+      'STUDENT_LIBRARY',
+      undefined,
+      expect.objectContaining({ reason: 'listening_v2_exit_library', force: true, replace: true }),
+    );
+    expect(mockClearResume).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it('clears auto-resume before routing a saved course attempt back to its course', async () => {
+    const projection = buildListeningV2StudentProjection(createCanonical40QuestionListeningV2Document());
+    render(
+      <ListeningV2PracticeHost
+        testId="course-test"
+        versionId="v1"
+        studentId="student-1"
+        initialProjection={projection}
+        practiceContext={{ mode: 'course_material', courseId: 'course-1', moduleId: 'module-1', placementId: 'placement-1' }}
+      />,
+    );
+    expect(screen.getByRole('heading', { name: 'Sound Check' })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('lisv2-exit-btn'));
+    const save = screen.getByTestId('lisv2-exit-save-btn');
+    await waitFor(() => expect(save).toBeEnabled());
+    await act(async () => fireEvent.click(save));
+
+    expect(mockClearResume).toHaveBeenCalledBefore(mockNavigateTo);
+    expect(mockNavigateTo).toHaveBeenCalledWith(
+      'STUDENT_COURSE_DETAIL',
+      { courseId: 'course-1' },
+      expect.objectContaining({ replace: true }),
+    );
+    expect(mockSubmitAttempt).not.toHaveBeenCalled();
   });
 });

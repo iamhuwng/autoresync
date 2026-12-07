@@ -2,10 +2,14 @@ import React from 'react';
 import type { ListeningV2OptionSet } from '../../../../types/listeningV2.types';
 import type { ListeningV2RawAnswers } from '../../../../services/listening-v2/listeningV2Grading.service';
 import type { ListeningV2StudentProjection } from '../../../../services/listening-v2/listeningV2Projection.service';
+import {
+  hasAnyRichMarks,
+  hasCanonicalRichMarkup,
+  parseRichTemplate,
+  type ListeningV2RichMarks,
+  type ListeningV2RichSegment,
+} from '../../../../services/listening-v2/listeningV2RichText';
 import type { ListeningV2Highlight } from '../listeningV2Runtime.types';
-
-const TEMPLATE_SPLIT_PATTERN = /(\{\{\s*[a-zA-Z0-9_-]+\s*\}\})/g;
-const TEMPLATE_ID_PATTERN = /^\{\{\s*([a-zA-Z0-9_-]+)\s*\}\}$/;
 
 export interface HighlightableTextProps {
   readonly nodeId: string;
@@ -13,52 +17,171 @@ export interface HighlightableTextProps {
   readonly highlights?: readonly ListeningV2Highlight[];
 }
 
+interface RichTextRun {
+  readonly text: string;
+  readonly marks: ListeningV2RichMarks;
+}
+
+function wrapMarkedNode(
+  content: React.ReactNode,
+  marks: ListeningV2RichMarks,
+  key: string,
+): React.ReactNode {
+  let node: React.ReactNode = content;
+  if (marks.strike) node = <s>{node}</s>;
+  if (marks.underline) node = <u>{node}</u>;
+  if (marks.italic) node = <em>{node}</em>;
+  if (marks.bold) node = <strong>{node}</strong>;
+  if (marks.fontSize) {
+    node = <span className={`lisv2-rt-fs-${marks.fontSize}`}>{node}</span>;
+  }
+  return <React.Fragment key={key}>{node}</React.Fragment>;
+}
+
+const RichHighlightableRuns: React.FC<{
+  readonly nodeId?: string;
+  readonly runs: readonly RichTextRun[];
+  readonly highlights?: readonly ListeningV2Highlight[];
+}> = ({ nodeId, runs, highlights }) => {
+  if (!highlights || highlights.length === 0) {
+    return (
+      <span data-allow-select="" data-highlight-node-id={nodeId}>
+        {runs.map((run, idx) =>
+          hasAnyRichMarks(run.marks)
+            ? wrapMarkedNode(run.text, run.marks, `r-${idx}`)
+            : <React.Fragment key={`r-${idx}`}>{run.text}</React.Fragment>,
+        )}
+      </span>
+    );
+  }
+
+  const totalLength = runs.reduce((sum, run) => sum + run.text.length, 0);
+  const sorted = [...highlights]
+    .filter((h) => h.start < h.end && h.start < totalLength && h.end > 0)
+    .sort((a, b) => a.start - b.start);
+
+  const renderedRuns: React.ReactNode[] = [];
+  let offset = 0;
+
+  for (let rIdx = 0; rIdx < runs.length; rIdx += 1) {
+    const run = runs[rIdx]!;
+    const runStart = offset;
+    const runEnd = offset + run.text.length;
+    offset = runEnd;
+
+    const pieces: React.ReactNode[] = [];
+    let cursor = runStart;
+
+    for (const hl of sorted) {
+      if (hl.end <= runStart) continue;
+      if (hl.start >= runEnd) break;
+      const start = Math.max(cursor, hl.start);
+      const end = Math.min(runEnd, hl.end);
+      if (start > cursor) {
+        pieces.push(
+          <React.Fragment key={`t-${rIdx}-${cursor}`}>
+            {run.text.slice(cursor - runStart, start - runStart)}
+          </React.Fragment>,
+        );
+      }
+      if (end > start) {
+        pieces.push(
+          <mark key={`${hl.id}-${rIdx}-${start}`} className="lisv2-highlight" data-highlight-id={hl.id}>
+            {run.text.slice(start - runStart, end - runStart)}
+          </mark>,
+        );
+        cursor = end;
+      }
+    }
+
+    if (cursor < runEnd) {
+      pieces.push(
+        <React.Fragment key={`t-${rIdx}-${cursor}`}>
+          {run.text.slice(cursor - runStart)}
+        </React.Fragment>,
+      );
+    }
+
+    renderedRuns.push(
+      hasAnyRichMarks(run.marks)
+        ? wrapMarkedNode(pieces, run.marks, `r-${rIdx}`)
+        : <React.Fragment key={`r-${rIdx}`}>{pieces}</React.Fragment>,
+    );
+  }
+
+  return (
+    <span data-allow-select="" data-highlight-node-id={nodeId}>
+      {renderedRuns}
+    </span>
+  );
+};
+
 /**
- * Renders text with user highlights using safe React node slicing.
+ * Renders text (plain or canonical Listening V2 rich formatting) with user highlights
+ * using safe React node slicing (zero raw HTML injection).
  */
 export const HighlightableText: React.FC<HighlightableTextProps> = ({
   nodeId,
   text,
   highlights,
 }) => {
-  if (!highlights || highlights.length === 0) {
+  if (!hasCanonicalRichMarkup(text)) {
     return (
-      <span data-allow-select="" data-highlight-node-id={nodeId}>
-        {text}
-      </span>
+      <RichHighlightableRuns
+        nodeId={nodeId}
+        runs={text ? [{ text, marks: {} }] : []}
+        highlights={highlights}
+      />
     );
   }
 
-  const sorted = [...highlights]
-    .filter((h) => h.start < h.end && h.start < text.length && h.end > 0)
-    .sort((a, b) => a.start - b.start);
+  const paragraphs = parseRichTemplate(text);
+  const toTextRuns = (segs: readonly ListeningV2RichSegment[]): RichTextRun[] =>
+    segs.map((seg) =>
+      seg.type === 'text'
+        ? { text: seg.text, marks: seg.marks }
+        : { text: `{{${seg.interactionId}}}`, marks: {} },
+    );
 
-  const nodes: React.ReactNode[] = [];
-  let cursor = 0;
-
-  for (const hl of sorted) {
-    const start = Math.max(cursor, Math.min(text.length, hl.start));
-    const end = Math.max(start, Math.min(text.length, hl.end));
-    if (start > cursor) {
-      nodes.push(<React.Fragment key={`t-${cursor}`}>{text.slice(cursor, start)}</React.Fragment>);
-    }
-    if (end > start) {
-      nodes.push(
-        <mark key={hl.id} className="lisv2-highlight" data-highlight-id={hl.id}>
-          {text.slice(start, end)}
-        </mark>,
+  if (paragraphs.length === 1) {
+    const para = paragraphs[0]!;
+    const content = (
+      <RichHighlightableRuns
+        nodeId={nodeId}
+        runs={toTextRuns(para.segments)}
+        highlights={highlights}
+      />
+    );
+    if (para.align !== 'left') {
+      return (
+        <span className={`lisv2-rt-block lisv2-rt-align-${para.align}`} data-align={para.align}>
+          {content}
+        </span>
       );
-      cursor = end;
     }
+    return content;
   }
 
-  if (cursor < text.length) {
-    nodes.push(<React.Fragment key={`t-${cursor}`}>{text.slice(cursor)}</React.Fragment>);
-  }
-
+  let offset = 0;
   return (
     <span data-allow-select="" data-highlight-node-id={nodeId}>
-      {nodes}
+      {paragraphs.map((para, pIdx) => {
+        const runs = toTextRuns(para.segments);
+        const start = offset;
+        offset += runs.reduce((sum, run) => sum + run.text.length, 0);
+        return (
+          <span
+            key={`${nodeId}-p-${pIdx}`}
+            className={`lisv2-rt-block lisv2-rt-align-${para.align}`}
+            data-align={para.align}
+          >
+            <RichHighlightableRuns
+              runs={runs}
+              highlights={highlights?.map((hl) => ({ ...hl, start: hl.start - start, end: hl.end - start }))}
+            />
+          </span>
+        );
+      })}
     </span>
   );
 };
@@ -94,100 +217,142 @@ export const InlineTemplateRenderer: React.FC<InlineTemplateRendererProps> = ({
   onSlotDrop,
   disabled = false,
 }) => {
-  const parts = template.split(TEMPLATE_SPLIT_PATTERN);
+  const paragraphs = parseRichTemplate(template);
+
+  const renderParagraphSegments = (
+    segments: readonly ListeningV2RichSegment[],
+    paraPrefix: string,
+  ): React.ReactNode[] => {
+    const nodes: React.ReactNode[] = [];
+    let pendingRuns: RichTextRun[] = [];
+    let chunkIndex = 0;
+
+    const flushRuns = () => {
+      if (pendingRuns.length === 0) return;
+      const nodeId = `${paraPrefix}-seg-${chunkIndex}`;
+      chunkIndex += 1;
+      const runs = pendingRuns;
+      pendingRuns = [];
+      nodes.push(
+        <RichHighlightableRuns
+          key={nodeId}
+          nodeId={nodeId}
+          runs={runs}
+          highlights={highlightsByNode[nodeId]}
+        />,
+      );
+    };
+
+    for (const seg of segments) {
+      if (seg.type === 'text') {
+        if (seg.text) {
+          pendingRuns.push({ text: seg.text, marks: seg.marks });
+        }
+        continue;
+      }
+
+      flushRuns();
+      chunkIndex += 1;
+
+      const interactionId = seg.interactionId;
+      const numbering = projection.numbering.byInteractionId[interactionId];
+      const qLabel = numbering?.displayRange ?? interactionId;
+      const rawVal = answers[interactionId];
+      const value = typeof rawVal === 'string' ? rawVal : '';
+
+      if (mode === 'text') {
+        nodes.push(
+          <input
+            key={interactionId}
+            type="text"
+            className="lisv2-inline-input"
+            data-interaction-id={interactionId}
+            aria-label={`Question ${qLabel}`}
+            placeholder={qLabel}
+            value={value}
+            disabled={disabled}
+            onFocus={() => onFocusInteraction(interactionId)}
+            onChange={(e) => onAnswerChange(interactionId, e.target.value)}
+          />,
+        );
+        continue;
+      }
+
+      const optionItem = value
+        ? optionSet?.items.find((o) => o.label.toUpperCase() === value.toUpperCase())
+        : undefined;
+      const displayValue = optionItem ? `${optionItem.label}: ${optionItem.text}` : value;
+
+      nodes.push(
+        <span key={interactionId} className="lisv2-slot-wrap">
+          <button
+            type="button"
+            className="lisv2-slot-btn"
+            data-interaction-id={interactionId}
+            data-filled={String(Boolean(value))}
+            data-active={String(activeInteractionId === interactionId)}
+            aria-label={`Question ${qLabel} slot${displayValue ? `: ${displayValue}` : ' (empty)'}`}
+            disabled={disabled}
+            onClick={(e) => {
+              onFocusInteraction(interactionId);
+              onSlotClick?.(interactionId, e.currentTarget);
+            }}
+            onKeyDown={(e) => {
+              if ((e.key === 'Backspace' || e.key === 'Delete') && value && !disabled) {
+                e.preventDefault();
+                onAnswerChange(interactionId, '');
+              }
+            }}
+            onDragOver={(e) => {
+              if (!disabled) e.preventDefault();
+            }}
+            onDrop={(e) => {
+              if (disabled) return;
+              e.preventDefault();
+              const label = e.dataTransfer.getData('text/plain').trim();
+              if (label) {
+                onSlotDrop ? onSlotDrop(interactionId, label) : onAnswerChange(interactionId, label);
+              }
+            }}
+          >
+            {value ? displayValue : qLabel}
+          </button>
+          {value && !disabled && (
+            <button
+              type="button"
+              className="lisv2-slot-clear"
+              aria-label={`Clear Question ${qLabel}`}
+              onClick={() => onAnswerChange(interactionId, '')}
+            >
+              ×
+            </button>
+          )}
+        </span>,
+      );
+    }
+
+    flushRuns();
+    return nodes;
+  };
+
+  if (paragraphs.length === 1 && paragraphs[0]!.align === 'left') {
+    return <>{renderParagraphSegments(paragraphs[0]!.segments, nodeIdPrefix)}</>;
+  }
 
   return (
     <>
-      {parts.map((segment, index) => {
-        const match = TEMPLATE_ID_PATTERN.exec(segment);
-        if (!match) {
-          if (!segment) return null;
-          const nodeId = `${nodeIdPrefix}-seg-${index}`;
-          return (
-            <HighlightableText
-              key={nodeId}
-              nodeId={nodeId}
-              text={segment}
-              highlights={highlightsByNode[nodeId]}
-            />
-          );
-        }
-
-        const interactionId = match[1]!;
-        const numbering = projection.numbering.byInteractionId[interactionId];
-        const qLabel = numbering?.displayRange ?? interactionId;
-        const rawVal = answers[interactionId];
-        const value = typeof rawVal === 'string' ? rawVal : '';
-
-        if (mode === 'text') {
-          return (
-            <input
-              key={interactionId}
-              type="text"
-              className="lisv2-inline-input"
-              data-interaction-id={interactionId}
-              aria-label={`Question ${qLabel}`}
-              placeholder={qLabel}
-              value={value}
-              disabled={disabled}
-              onFocus={() => onFocusInteraction(interactionId)}
-              onChange={(e) => onAnswerChange(interactionId, e.target.value)}
-            />
-          );
-        }
-
-        const optionItem = value
-          ? optionSet?.items.find((o) => o.label.toUpperCase() === value.toUpperCase())
-          : undefined;
-        const displayValue = optionItem ? `${optionItem.label}: ${optionItem.text}` : value;
-
-        return (
-          <span key={interactionId} className="lisv2-slot-wrap">
-            <button
-              type="button"
-              className="lisv2-slot-btn"
-              data-interaction-id={interactionId}
-              data-filled={String(Boolean(value))}
-              data-active={String(activeInteractionId === interactionId)}
-              aria-label={`Question ${qLabel} slot${displayValue ? `: ${displayValue}` : ' (empty)'}`}
-              disabled={disabled}
-              onClick={(e) => {
-                onFocusInteraction(interactionId);
-                onSlotClick?.(interactionId, e.currentTarget);
-              }}
-              onKeyDown={(e) => {
-                if ((e.key === 'Backspace' || e.key === 'Delete') && value && !disabled) {
-                  e.preventDefault();
-                  onAnswerChange(interactionId, '');
-                }
-              }}
-              onDragOver={(e) => {
-                if (!disabled) e.preventDefault();
-              }}
-              onDrop={(e) => {
-                if (disabled) return;
-                e.preventDefault();
-                const label = e.dataTransfer.getData('text/plain').trim();
-                if (label) {
-                  onSlotDrop ? onSlotDrop(interactionId, label) : onAnswerChange(interactionId, label);
-                }
-              }}
-            >
-              {value ? displayValue : qLabel}
-            </button>
-            {value && !disabled && (
-              <button
-                type="button"
-                className="lisv2-slot-clear"
-                aria-label={`Clear Question ${qLabel}`}
-                onClick={() => onAnswerChange(interactionId, '')}
-              >
-                ×
-              </button>
-            )}
-          </span>
-        );
-      })}
+      {paragraphs.map((para, pIdx) => (
+        <span
+          key={`${nodeIdPrefix}-p-${pIdx}`}
+          className={`lisv2-rt-block lisv2-rt-para lisv2-rt-align-${para.align}`}
+          data-align={para.align}
+        >
+          {renderParagraphSegments(
+            para.segments,
+            pIdx === 0 ? nodeIdPrefix : `${nodeIdPrefix}-p${pIdx}`,
+          )}
+        </span>
+      ))}
     </>
   );
 };

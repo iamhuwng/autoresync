@@ -9,6 +9,8 @@ export interface ListeningV2SoundCheckProps {
   readonly onVolumeChange: (nextVolume: number) => void;
   readonly onContinue: () => void;
   readonly antiSelectClass?: string;
+  readonly exitButton?: React.ReactNode;
+  readonly children?: React.ReactNode;
 }
 
 export const ListeningV2SoundCheck: React.FC<ListeningV2SoundCheckProps> = ({
@@ -19,6 +21,8 @@ export const ListeningV2SoundCheck: React.FC<ListeningV2SoundCheckProps> = ({
   onVolumeChange,
   onContinue,
   antiSelectClass,
+  exitButton,
+  children,
 }) => {
   const [tested, setTested] = useState(false);
 
@@ -85,6 +89,7 @@ export const ListeningV2SoundCheck: React.FC<ListeningV2SoundCheckProps> = ({
             </p>
           )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.25rem' }}>
+            {exitButton}
             <button
               type="button"
               className="lisv2-btn lisv2-btn-primary"
@@ -95,6 +100,7 @@ export const ListeningV2SoundCheck: React.FC<ListeningV2SoundCheckProps> = ({
           </div>
         </div>
       </div>
+      {children}
     </div>
   );
 };

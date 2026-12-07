@@ -71,9 +71,11 @@ const InAppSourceCard: React.FC<{
   readonly onDetectParts: () => void;
   readonly onAnswerKeyChange: (value: string) => void;
   readonly onQuotaSwitchExternal: () => void;
+  readonly onFileErrorSwitchExternal: () => void;
 }> = ({
   busy, uploadedFileName, fileError, rawSourceText, stagedCount, detectedAudioscript, quotaHalted, readyCount,
   answerKeyText, onFileChange, onSourceChange, onDetectParts, onAnswerKeyChange, onQuotaSwitchExternal,
+  onFileErrorSwitchExternal,
 }) => (
   <>
     <div className="lisv2-studio-subcard" style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
@@ -81,8 +83,32 @@ const InAppSourceCard: React.FC<{
         <label htmlFor="lisv2-inapp-file-input" style={{ fontWeight: 600, fontSize: '0.8125rem' }}>Source File (.txt, .md, .docx, .pdf)</label>
         <input id="lisv2-inapp-file-input" data-testid="lisv2-inapp-file-input" type="file" accept={getFileInputAccept()} disabled={busy} onChange={onFileChange} style={{ fontSize: '0.75rem' }} />
       </div>
-      {uploadedFileName && <div data-testid="lisv2-inapp-file-name" style={{ fontSize: '0.75rem', color: '#0f766e' }}>Loaded: <strong>{uploadedFileName}</strong></div>}
-      {fileError && <div role="alert" style={{ fontSize: '0.75rem', color: 'var(--studio-danger)' }}>{fileError}</div>}
+      {uploadedFileName && <div data-testid="lisv2-inapp-file-name" style={{ fontSize: '0.75rem', color: 'var(--accent-text)' }}>Loaded: <strong>{uploadedFileName}</strong></div>}
+      {fileError && (
+        <div
+          role="alert"
+          data-testid="lisv2-inapp-file-error"
+          style={{
+            fontSize: '0.75rem',
+            color: 'var(--studio-danger)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '0.5rem',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span>{fileError}</span>
+          <button
+            type="button"
+            className="lisv2-studio-btn lisv2-studio-btn-compact"
+            data-testid="lisv2-inapp-file-error-external-btn"
+            onClick={onFileErrorSwitchExternal}
+          >
+            Use External AI instead
+          </button>
+        </div>
+      )}
       <textarea
         data-testid="lisv2-inapp-source-input" aria-label="Raw Listening source text" rows={5}
         className="lisv2-studio-textarea" style={{ fontSize: '0.75rem' }}
@@ -97,7 +123,7 @@ const InAppSourceCard: React.FC<{
       </div>
     </div>
     {detectedAudioscript && (
-      <div data-testid="lisv2-inapp-audioscript-notice" className="lisv2-studio-subcard" style={{ background: '#f8fafc', fontSize: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+      <div data-testid="lisv2-inapp-audioscript-notice" className="lisv2-studio-subcard" style={{ background: 'var(--sheet-subtle)', fontSize: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
         <span>Audioscript zone detected and excluded from question extraction ($0 AI cost). Paste it into Audio &amp; Script Desk → Plain Script Paste.</span>
         <button type="button" className="lisv2-studio-btn" onClick={() => { if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) void navigator.clipboard.writeText(detectedAudioscript).then(() => toast.success('Audioscript copied for Plain Script Transcript import.')); }}>
           Copy Audioscript
@@ -105,7 +131,7 @@ const InAppSourceCard: React.FC<{
       </div>
     )}
     {quotaHalted && (
-      <div role="alert" data-testid="lisv2-inapp-quota-halt-banner" className="lisv2-studio-subcard" style={{ background: '#fffbeb', borderColor: '#fde68a', color: '#92400e', fontSize: '0.8125rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+      <div role="alert" data-testid="lisv2-inapp-quota-halt-banner" className="lisv2-studio-subcard" style={{ background: 'var(--studio-warn-bg)', borderColor: 'var(--studio-warn-border)', color: 'var(--studio-warn)', fontSize: '0.8125rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
         <span>Daily Workers AI quota reached (resets at 00:00 UTC). Your {readyCount} completed Part(s) are preserved.</span>
         <button type="button" className="lisv2-studio-btn" data-testid="lisv2-inapp-quota-external-btn" onClick={onQuotaSwitchExternal}>Continue in External AI</button>
       </div>
@@ -212,6 +238,7 @@ export const ListeningV2InAppImportTab: React.FC<ListeningV2InAppImportTabProps>
   useEffect(() => { onReadyCountChange(readyCount); }, [readyCount, onReadyCountChange]);
 
   const syncDetectedParts = (text: string, channel: ListeningV2SourceChannel, replaceDetectedKey: boolean, trackManual = false) => {
+    setFileError(null);
     const built = buildCheckpointsFromSource(text, defaultPart, channel, answerKeyOrigin === 'manual' ? answerKeyText : '');
     setCheckpoints(built.checkpoints); setSelectedParts(built.defaultSelected); setDetectedAudioscript(built.detectedAudioscript ?? null);
     if (replaceDetectedKey && answerKeyOrigin !== 'manual') {
@@ -288,10 +315,11 @@ export const ListeningV2InAppImportTab: React.FC<ListeningV2InAppImportTabProps>
         busy={busy} uploadedFileName={uploadedFileName} fileError={fileError} rawSourceText={rawSourceText}
         stagedCount={checkpoints.length} detectedAudioscript={detectedAudioscript} quotaHalted={quotaHalted}
         readyCount={readyCount} answerKeyText={answerKeyText} onFileChange={(e) => void handleFileChange(e)}
-        onSourceChange={(v) => { setRawSourceText(v); setSourceChannel('paste'); if (checkpoints.length > 0) setCheckpoints([]); setDetectedAudioscript(null); if (answerKeyOrigin === 'detected') { setAnswerKeyText(''); setAnswerKeyOrigin('none'); } }}
+        onSourceChange={(v) => { setFileError(null); setRawSourceText(v); setSourceChannel('paste'); if (checkpoints.length > 0) setCheckpoints([]); setDetectedAudioscript(null); if (answerKeyOrigin === 'detected') { setAnswerKeyText(''); setAnswerKeyOrigin('none'); } }}
         onDetectParts={() => syncDetectedParts(rawSourceText, sourceChannel, answerKeyOrigin !== 'manual', true)}
         onAnswerKeyChange={(v) => { setAnswerKeyText(v); setAnswerKeyOrigin(v.trim() ? 'manual' : 'none'); setCheckpoints(resetStaleCheckpoints); }}
         onQuotaSwitchExternal={() => { onTrackAction?.('listeningV2StudioImportRouteExternal', { reason: 'quota_exhausted' }); onSwitchToExternal(); }}
+        onFileErrorSwitchExternal={() => { onTrackAction?.('listeningV2StudioImportRouteExternal', { reason: 'file_extract_failed' }); onSwitchToExternal(); }}
       />
       {checkpoints.length > 0 && (
         <ListeningV2ImportPartStatusList

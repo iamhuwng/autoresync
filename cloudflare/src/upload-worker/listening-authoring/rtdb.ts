@@ -532,14 +532,16 @@ async function mintCustomClaimIdToken(
       .setAudience('demo-luyentap-local').setSubject(actor)
       .setIssuedAt(issuedAt).setExpirationTime(issuedAt + ttlSeconds).encode();
   }
-  if (!env.GOOGLE_SA_KEY || !env.FIREBASE_WEB_API_KEY) throw new Error('listening_v2_publish_credentials_missing');
-  const account = JSON.parse(env.GOOGLE_SA_KEY) as ServiceAccountKey;
+  const saKey = env.GOOGLE_SA_KEY?.trim();
+  const apiKey = env.FIREBASE_WEB_API_KEY?.trim();
+  if (!saKey || !apiKey) throw new Error('listening_v2_publish_credentials_missing');
+  const account = JSON.parse(saKey) as ServiceAccountKey;
   const key = await importPKCS8(account.private_key, 'RS256');
   const token = await new SignJWT({
     uid: actor, claims, iss: account.client_email, sub: account.client_email,
     aud: FIREBASE_CUSTOM_TOKEN_AUDIENCE, iat: issuedAt, exp: issuedAt + ttlSeconds,
   }).setProtectedHeader({ alg: 'RS256', typ: 'JWT' }).sign(key);
-  const response = await fetchImpl.call(globalThis, `${IDENTITY_TOOLKIT_CUSTOM_TOKEN_URL}?key=${encodeURIComponent(env.FIREBASE_WEB_API_KEY)}`, {
+  const response = await fetchImpl.call(globalThis, `${IDENTITY_TOOLKIT_CUSTOM_TOKEN_URL}?key=${encodeURIComponent(apiKey)}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token, returnSecureToken: true }), signal: AbortSignal.timeout(8000),
   });
@@ -552,6 +554,17 @@ async function mintCustomClaimIdToken(
   return exchanged.idToken;
 }
 
+function flattenClaimPrefix(
+  prefix: 'lp_' | 'lcs_',
+  claim: Record<string, unknown>,
+): Record<string, unknown> {
+  const flattened: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(claim)) {
+    if (value !== undefined) flattened[`${prefix}${key}`] = value;
+  }
+  return flattened;
+}
+
 export async function mintListeningV2TeacherClaimToken(
   env: RepositoryEnv,
   actor: string,
@@ -560,7 +573,7 @@ export async function mintListeningV2TeacherClaimToken(
 ): Promise<string> {
   const issuedAt = Math.floor(Date.now() / 1000);
   const lp: ListeningV2TeacherClaim = { ...claim, until: (issuedAt + 120) * 1000 } as ListeningV2TeacherClaim;
-  return mintCustomClaimIdToken(env, actor, { lp }, issuedAt, 120, fetchImpl);
+  return mintCustomClaimIdToken(env, actor, flattenClaimPrefix('lp_', lp), issuedAt, 120, fetchImpl);
 }
 
 export async function mintListeningV2PublishToken(
@@ -577,7 +590,7 @@ export async function mintListeningV2CourseStudentToken(
 ): Promise<string> {
   const issuedAt = Math.floor(Date.now() / 1000);
   const lcs: ListeningV2CourseStudentClaim = { ...claim, until: (issuedAt + 60) * 1000 } as ListeningV2CourseStudentClaim;
-  return mintCustomClaimIdToken(env, actor, { lcs }, issuedAt, 60, fetchImpl);
+  return mintCustomClaimIdToken(env, actor, flattenClaimPrefix('lcs_', lcs), issuedAt, 60, fetchImpl);
 }
 
 export class FirebaseRtdbRestClient {
@@ -719,10 +732,32 @@ export class FirebaseRtdbRestClient {
         headers: { ...auth.headers, 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-    } catch {
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/too many subrequests/iu.test(message)) {
+        throw new Error('firebase_rtdb_multi_location_patch_too_many_subrequests');
+      }
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new Error('firebase_rtdb_multi_location_patch_timeout');
+      }
+      if (error instanceof TypeError) {
+        throw new Error('firebase_rtdb_multi_location_patch_type_error');
+      }
       throw new Error('firebase_rtdb_multi_location_patch_transport_failed');
     }
-    if (!response.ok) throw new Error(`firebase_rtdb_multi_location_patch_failed:${response.status}`);
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '');
+      const reason = /permission denied/iu.test(errText)
+        ? ':permission_denied'
+        : /expired/iu.test(errText)
+          ? ':token_expired'
+          : /aud|audience|project/iu.test(errText)
+            ? ':token_aud_mismatch'
+            : /parse|invalid.*token|auth/iu.test(errText)
+              ? ':token_invalid'
+              : '';
+      throw new Error(`firebase_rtdb_multi_location_patch_failed:${response.status}${reason}`);
+    }
   }
 
   async writeIfMatch(path: string, value: unknown, etag: string): Promise<boolean> {

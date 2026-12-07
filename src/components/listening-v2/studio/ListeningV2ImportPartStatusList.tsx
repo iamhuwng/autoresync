@@ -12,9 +12,9 @@ const PART_NUMBERS: readonly ListeningV2PartNumber[] = [1, 2, 3, 4];
 
 const STATUS_META: Record<ListeningV2ImportPartCheckpoint['status'], { label: string; color: string }> = {
   pending: { label: 'Pending', color: 'var(--studio-muted)' },
-  extracting: { label: 'Extracting…', color: '#0369a1' },
-  retrying: { label: 'Retrying…', color: '#b45309' },
-  ready: { label: 'Ready', color: '#0f766e' },
+  extracting: { label: 'Extracting…', color: 'var(--accent-text)' },
+  retrying: { label: 'Retrying…', color: 'var(--studio-warn)' },
+  ready: { label: 'Ready', color: 'var(--accent-text)' },
   failed: { label: 'Failed', color: 'var(--studio-danger)' },
 };
 
@@ -134,14 +134,14 @@ const PartStatusCard: React.FC<{
       )}
 
       {cp.status === 'ready' && reviews.length > 0 && (
-        <ul data-testid={`lisv2-part-answer-reviews-${cp.partNumber}`} style={{ margin: 0, paddingLeft: '1.1rem', fontSize: '0.75rem', color: '#92400e' }}>
+        <ul data-testid={`lisv2-part-answer-reviews-${cp.partNumber}`} style={{ margin: 0, paddingLeft: '1.1rem', fontSize: '0.75rem', color: 'var(--studio-warn)' }}>
           {reviews.slice(0, 5).map((rev, idx) => <li key={`${rev.code}-${idx}`}>{rev.message}</li>)}
           {reviews.length > 5 && <li>+{reviews.length - 5} more answer review item(s)</li>}
         </ul>
       )}
 
       {routeExternal && cp.status !== 'ready' && cp.routingHint && (
-        <div style={{ fontSize: '0.75rem', color: '#92400e', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <div style={{ fontSize: '0.75rem', color: 'var(--studio-warn)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
           <span>{cp.routingHint.reason}</span>
           {onOpenInlineExternal && <button type="button" className="lisv2-studio-btn" data-testid={`lisv2-part-route-external-btn-${cp.partNumber}`} disabled={busy} onClick={onOpenInlineExternal}>Open External AI</button>}
         </div>

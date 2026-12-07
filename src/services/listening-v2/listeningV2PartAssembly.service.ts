@@ -30,28 +30,113 @@ export interface ListeningV2SlotUpgradeNotice {
   readonly archived: boolean;
 }
 
-function isSafeVisualUrl(url: string): boolean {
+export function isSafeVisualUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed || !/^https:\/\//iu.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function isTempVisualUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed) return false;
-  return /^(https?:\/\/|\/)/iu.test(trimmed);
+  try {
+    const parsed = trimmed.startsWith('/')
+      ? new URL(trimmed, 'https://placeholder.invalid')
+      : new URL(trimmed);
+    let decodedPath = parsed.pathname;
+    try {
+      decodedPath = decodeURIComponent(parsed.pathname);
+    } catch {
+      // Keep raw pathname if malformed percent-encoding.
+    }
+    const normalized = decodedPath.toLowerCase();
+    return normalized.includes('/temp/') || normalized === '/temp';
+  } catch {
+    return false;
+  }
+}
+
+function validateOptionSetImageUrls(
+  document: ListeningV2Document,
+  optionSetId: string,
+  slot: ListeningV2PartNumber,
+  taskGroupId: string,
+  seenOptionSets: Set<string>,
+  issues: ListeningV2ReviewIssue[],
+): void {
+  if (seenOptionSets.has(optionSetId)) return;
+  seenOptionSets.add(optionSetId);
+  const optionSet = document.optionSets[optionSetId];
+  if (!optionSet) return;
+  for (const item of optionSet.items) {
+    const rawUrl = item.imageUrl?.trim();
+    if (!rawUrl) continue;
+    if (isTempVisualUrl(rawUrl)) {
+      issues.push({
+        code: 'ASSEMBLY_TEMP_VISUAL_URL',
+        severity: 'publish-blocker',
+        partNumber: slot,
+        taskGroupId,
+        optionSetId,
+        message: `Option "${item.label || '?'}" in option set "${optionSetId}" uses a temporary upload URL (/temp/). Re-upload the image before publishing.`,
+      });
+    } else if (!isSafeVisualUrl(rawUrl)) {
+      issues.push({
+        code: 'option-image-unsafe-url',
+        severity: 'publish-blocker',
+        partNumber: slot,
+        taskGroupId,
+        optionSetId,
+        message: `Option "${item.label || '?'}" in option set "${optionSetId}" requires a valid https:// image URL.`,
+      });
+    }
+  }
 }
 
 export function validateListeningV2VisualUrls(
   document: ListeningV2Document,
 ): readonly ListeningV2ReviewIssue[] {
   const issues: ListeningV2ReviewIssue[] = [];
+  const seenOptionSets = new Set<string>();
   document.parts.forEach((part, index) => {
     const slot = (index + 1) as ListeningV2PartNumber;
     for (const groupId of part.taskGroupIds) {
       const group = document.taskGroups[groupId];
-      if (group?.taskType === 'visual-labelling' && !isSafeVisualUrl(group.imageUrl)) {
-        issues.push({
-          code: 'ASSEMBLY_INVALID_VISUAL_URL',
-          severity: 'publish-blocker',
-          partNumber: slot,
-          taskGroupId: groupId,
-          message: `Visual labelling group "${groupId}" requires a valid image URL.`,
-        });
+      if (!group) continue;
+      if (group.taskType === 'visual-labelling') {
+        if (isTempVisualUrl(group.imageUrl)) {
+          issues.push({
+            code: 'ASSEMBLY_TEMP_VISUAL_URL',
+            severity: 'publish-blocker',
+            partNumber: slot,
+            taskGroupId: groupId,
+            message: `Visual labelling group "${groupId}" uses a temporary upload URL (/temp/). Re-upload the image before publishing.`,
+          });
+        } else if (!isSafeVisualUrl(group.imageUrl)) {
+          issues.push({
+            code: 'ASSEMBLY_INVALID_VISUAL_URL',
+            severity: 'publish-blocker',
+            partNumber: slot,
+            taskGroupId: groupId,
+            message: `Visual labelling group "${groupId}" requires a valid https:// image URL.`,
+          });
+        }
+      }
+      for (const optionSetId of collectListeningV2GroupOptionSetIds(group)) {
+        validateOptionSetImageUrls(document, optionSetId, slot, groupId, seenOptionSets, issues);
+      }
+      if (!(group.taskType === 'visual-labelling' && group.presentation === 'text-entry')) {
+        for (const interactionId of group.interactionIds) {
+          const optionSetId = document.interactions[interactionId]?.optionSetId;
+          if (optionSetId) {
+            validateOptionSetImageUrls(document, optionSetId, slot, groupId, seenOptionSets, issues);
+          }
+        }
       }
     }
   });
@@ -149,15 +234,6 @@ export function validateListeningV2CrossPartAssembly(
       groupOwner.set(groupId, expectedSlot);
       const group = document.taskGroups[groupId];
       if (!group) continue;
-      if (group.taskType === 'visual-labelling' && !isSafeVisualUrl(group.imageUrl)) {
-        issues.push({
-          code: 'ASSEMBLY_INVALID_VISUAL_URL',
-          severity: 'publish-blocker',
-          partNumber: expectedSlot,
-          taskGroupId: groupId,
-          message: `Visual labelling group "${groupId}" requires a valid image URL.`,
-        });
-      }
       for (const optionSetId of collectListeningV2GroupOptionSetIds(group)) {
         const priorOpt = optionSetOwner.get(optionSetId);
         if (priorOpt !== undefined && priorOpt !== expectedSlot) {
@@ -200,6 +276,7 @@ export function validateListeningV2CrossPartAssembly(
       }
     }
   });
+  issues.push(...validateListeningV2VisualUrls(document));
   return issues;
 }
 

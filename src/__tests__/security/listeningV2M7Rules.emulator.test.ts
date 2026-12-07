@@ -31,11 +31,11 @@ import {
 let testEnv: RulesTestEnvironment;
 
 function teacherLpDb(teacherId: string, lp: Record<string, unknown>) {
-  return testEnv
-    .authenticatedContext(teacherId, {
-      lp: { ...lp, until: Date.now() + 60_000 },
-    })
-    .database();
+  const flat: Record<string, unknown> = { lp_until: Date.now() + 60_000 };
+  for (const [k, v] of Object.entries(lp)) {
+    if (v !== undefined) flat[`lp_${k}`] = v;
+  }
+  return testEnv.authenticatedContext(teacherId, flat).database();
 }
 
 function buildClonePatch(overrides?: {

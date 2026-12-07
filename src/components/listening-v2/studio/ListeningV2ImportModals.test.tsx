@@ -11,6 +11,19 @@ vi.mock('../../../services/firebase', () => ({
   database: {},
 }));
 
+function openImportFromOverflow() {
+  fireEvent.click(screen.getByTestId('lisv2-studio-overflow-btn'));
+  fireEvent.click(screen.getByTestId('lisv2-studio-import-btn'));
+}
+
+function openTranscriptImportFromDrawer() {
+  const showSidebarBtn = screen.queryByTestId('lisv2-show-sidebar-btn');
+  if (showSidebarBtn) {
+    fireEvent.click(showSidebarBtn);
+  }
+  fireEvent.click(screen.getByTestId('lisv2-open-transcript-import-btn'));
+}
+
 function makeEmptyDraft(): ListeningV2DraftRecord {
   return {
     testId: 'draft-import-test',
@@ -79,8 +92,8 @@ describe('ListeningV2 Studio Import & Transcript Import Modals', () => {
       />,
     );
 
-    // Open Import modal
-    fireEvent.click(screen.getByTestId('lisv2-studio-import-btn'));
+    // Open Import modal via overflow menu
+    openImportFromOverflow();
     expect(screen.getByTestId('lisv2-import-modal')).toBeInTheDocument();
     expect(onTrackAction).toHaveBeenCalledWith('listeningV2StudioImportOpen', expect.any(Object));
 
@@ -114,7 +127,7 @@ describe('ListeningV2 Studio Import & Transcript Import Modals', () => {
       expect.objectContaining({ questionCount: 2, missingAnswerCount: 1 }),
     );
     expect(screen.queryByTestId('lisv2-import-modal')).not.toBeInTheDocument();
-    expect(screen.getByTestId('lisv2-studio-question-count')).toHaveTextContent('2 / 40');
+    expect(screen.getByTestId('lisv2-studio-question-count')).toHaveTextContent('2 of 40 questions');
   });
 
   it('imports transcript JSON preserving startSeconds: 0 order and requires explicit replace confirmation', async () => {
@@ -138,8 +151,8 @@ describe('ListeningV2 Studio Import & Transcript Import Modals', () => {
       />,
     );
 
-    // Open Transcript Import modal
-    fireEvent.click(screen.getByTestId('lisv2-open-transcript-import-btn'));
+    // Open Transcript Import modal from Transcript Drawer
+    openTranscriptImportFromDrawer();
     expect(screen.getByTestId('lisv2-transcript-import-modal')).toBeInTheDocument();
 
     // Reject invalid endSeconds < startSeconds
@@ -177,10 +190,10 @@ describe('ListeningV2 Studio Import & Transcript Import Modals', () => {
     await waitFor(() =>
       expect(successSpy).toHaveBeenCalledWith('Imported 2 transcript segment(s) into Part 1.'),
     );
-    expect(screen.getByText('Transcript Script (2)')).toBeInTheDocument();
+    expect(screen.getByTestId('lisv2-transcript-count')).toHaveTextContent('(2)');
 
     // Re-open when segments exist -> requires explicit replace confirmation
-    fireEvent.click(screen.getByTestId('lisv2-open-transcript-import-btn'));
+    openTranscriptImportFromDrawer();
     fireEvent.change(screen.getByTestId('lisv2-transcript-import-input'), {
       target: {
         value: JSON.stringify({
@@ -193,7 +206,9 @@ describe('ListeningV2 Studio Import & Transcript Import Modals', () => {
     fireEvent.click(screen.getByTestId('lisv2-transcript-replace-confirm'));
     expect(screen.getByTestId('lisv2-transcript-apply-btn')).not.toBeDisabled();
     fireEvent.click(screen.getByTestId('lisv2-transcript-apply-btn'));
-    await waitFor(() => expect(screen.getByText('Transcript Script (1)')).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByTestId('lisv2-transcript-count')).toHaveTextContent('(1)'),
+    );
   });
 
   it('blocks Escape and backdrop dismissal while import save is in flight', async () => {
@@ -217,7 +232,7 @@ describe('ListeningV2 Studio Import & Transcript Import Modals', () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId('lisv2-studio-import-btn'));
+    openImportFromOverflow();
     fireEvent.change(screen.getByTestId('lisv2-import-json-input'), {
       target: { value: VALID_PART_1_JSON },
     });
@@ -275,7 +290,7 @@ describe('ListeningV2 Studio Import & Transcript Import Modals', () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId('lisv2-studio-import-btn'));
+    openImportFromOverflow();
     fireEvent.click(screen.getByTestId('lisv2-import-tab-inapp'));
     expect(screen.getByTestId('lisv2-inapp-import-tab')).toBeInTheDocument();
     expect(onTrackAction).toHaveBeenCalledWith('listeningV2StudioImportSwitchTab', { tab: 'in-app' });
@@ -341,7 +356,7 @@ describe('ListeningV2 Studio Import & Transcript Import Modals', () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId('lisv2-studio-import-btn'));
+    openImportFromOverflow();
     fireEvent.click(screen.getByTestId('lisv2-import-tab-inapp'));
     fireEvent.change(screen.getByTestId('lisv2-inapp-source-input'), { target: { value: 'Part 1: Booking' } });
     fireEvent.click(screen.getByTestId('lisv2-inapp-run-btn'));
@@ -442,7 +457,7 @@ describe('ListeningV2 Studio Import & Transcript Import Modals', () => {
     expect(screen.queryByTestId('lisv2-studio-review-panel')).not.toBeInTheDocument();
 
     // 3. Plain-script transcript paste converts speaker lines deterministically
-    fireEvent.click(screen.getByTestId('lisv2-open-transcript-import-btn'));
+    openTranscriptImportFromDrawer();
     fireEvent.click(screen.getByTestId('lisv2-transcript-mode-plain'));
     fireEvent.change(screen.getByTestId('lisv2-transcript-plain-input'), {
       target: { value: 'Host: Hello world.\nGuest: Thanks for having me.' },
@@ -484,7 +499,7 @@ describe('ListeningV2 Studio Import & Transcript Import Modals', () => {
     );
 
     // P2-5: External paste with duplicate allowReuse:false answer renders located answerReviews in card & 2nd Escape stays open
-    fireEvent.click(screen.getByTestId('lisv2-studio-import-btn'));
+    openImportFromOverflow();
     const dupAnswerJson = JSON.stringify({
       schema: 'lisv2-import-v1',
       parts: [
@@ -533,7 +548,7 @@ describe('ListeningV2 Studio Import & Transcript Import Modals', () => {
     );
 
     // P1-3 + P2-2: In-App tab direct Run sends embedded Answer Key; editing to keyless source clears stale key; routed External Part disables checkbox & opens inline prompt/recovery box
-    fireEvent.click(screen.getByTestId('lisv2-studio-import-btn'));
+    openImportFromOverflow();
     fireEvent.click(screen.getByTestId('lisv2-import-tab-inapp'));
     fireEvent.change(screen.getByTestId('lisv2-inapp-source-input'), {
       target: {
@@ -561,5 +576,56 @@ describe('ListeningV2 Studio Import & Transcript Import Modals', () => {
       target: { value: 'PART 3\nQuestions 21-22\nTopic: ____' },
     });
     expect(screen.getByTestId('lisv2-inapp-answer-key-input')).toHaveValue('');
+  });
+
+  it('shows a Use External AI instead CTA on scanned-PDF file extraction errors and clears the error when pasting text', async () => {
+    vi.spyOn(toast, 'error').mockImplementation(() => 't-err');
+    const onTrackAction = vi.fn();
+    vi.spyOn(importSession, 'extractListeningSourceFromFile').mockResolvedValue({
+      ok: false,
+      error: 'This PDF appears to be scanned/image-only. Use External AI instead.',
+    });
+
+    render(
+      <ListeningV2StudioShell
+        testId="draft-import-test"
+        initialDraft={makeEmptyDraft()}
+        onBackToMaterials={vi.fn()}
+        onSaveDraft={vi.fn().mockResolvedValue({ ...makeEmptyDraft(), revision: 2 })}
+        onDuplicateAsCopy={vi.fn()}
+        onPublishDraft={vi.fn()}
+        onTrackAction={onTrackAction}
+      />,
+    );
+
+    openImportFromOverflow();
+    fireEvent.click(screen.getByTestId('lisv2-import-tab-inapp'));
+
+    const scannedPdf = new File(['%PDF-1.4 scanned'], 'cam14t1l.pdf', { type: 'application/pdf' });
+    fireEvent.change(screen.getByTestId('lisv2-inapp-file-input'), {
+      target: { files: [scannedPdf] },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('lisv2-inapp-file-error')).toHaveTextContent(/scanned\/image-only/i);
+    });
+    expect(screen.getByTestId('lisv2-inapp-file-error-external-btn')).toBeInTheDocument();
+
+    // Pasting raw text clears the stale scanned-PDF error banner
+    fireEvent.change(screen.getByTestId('lisv2-inapp-source-input'), {
+      target: { value: 'PART 1\nQuestions 1-2\nName: ____' },
+    });
+    expect(screen.queryByTestId('lisv2-inapp-file-error')).not.toBeInTheDocument();
+
+    // Triggering the scanned-PDF error again and clicking the CTA switches to External AI tab
+    fireEvent.change(screen.getByTestId('lisv2-inapp-file-input'), {
+      target: { files: [scannedPdf] },
+    });
+    const switchBtn = await screen.findByTestId('lisv2-inapp-file-error-external-btn');
+    fireEvent.click(switchBtn);
+    expect(screen.getByTestId('lisv2-import-json-input')).toBeInTheDocument();
+    expect(onTrackAction).toHaveBeenCalledWith('listeningV2StudioImportRouteExternal', {
+      reason: 'file_extract_failed',
+    });
   });
 });

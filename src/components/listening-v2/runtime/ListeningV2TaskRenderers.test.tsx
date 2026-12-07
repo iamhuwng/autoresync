@@ -126,6 +126,73 @@ describe('ListeningV2TaskRenderers — All 13 Canonical Task Types', () => {
     expect(graded.bandScore).toBe(9.0);
   });
 
+  it('renders a form-completion blank placed in row.label as a real answer input and grades it', () => {
+    const base = createCanonical40QuestionListeningV2Document();
+    const form = base.taskGroups['g1-form']!;
+    if (form.taskType !== 'form-completion') throw new Error('Expected form-completion');
+    // Move Q1 from Column 2 (`template`) into Column 1 (`label`)
+    const fixture: ListeningV2Document = {
+      ...base,
+      taskGroups: {
+        ...base.taskGroups,
+        'g1-form': {
+          ...form,
+          rows: form.rows.map((row) =>
+            row.rowId === 'r1'
+              ? { ...row, label: 'Surname {{i1}} (applicant)', template: 'as shown on passport' }
+              : row,
+          ),
+        },
+      },
+    };
+    const projection = buildListeningV2StudentProjection(fixture);
+    let submittedAnswers: ListeningV2RawAnswers = {};
+
+    const { container } = render(
+      <ListeningV2RuntimeShell
+        projection={projection}
+        deliveryMode="solo"
+        audioPolicy={STRICT_POLICY}
+        skipSoundCheck
+        onSubmit={({ answers }) => {
+          submittedAnswers = answers;
+        }}
+      />,
+    );
+
+    // The label column hosts a real text input for Q1, surrounded by its plain label text (no hardcoded <strong> wrapper)
+    const q1Input = screen.getByLabelText('Question 1') as HTMLInputElement;
+    expect(q1Input.tagName).toBe('INPUT');
+    expect(q1Input.closest('strong')).toBeNull();
+    const labelCell = q1Input.closest('.lisv2-form-label');
+    expect(labelCell).not.toBeNull();
+    const q1Row = q1Input.closest('.lisv2-form-row') as HTMLElement;
+    expect(labelCell!.textContent).toContain('Surname');
+    expect(labelCell!.textContent).toContain('(applicant)');
+    expect(q1Row.textContent).toContain('as shown on passport');
+    expect(within(q1Row).getAllByRole('textbox')).toHaveLength(1);
+    expect(container.textContent).not.toMatch(/\{\{[^}]+\}\}/);
+
+    // Plain labels keep rendering neutrally beside a Column 2 input
+    const q2Input = screen.getByLabelText('Question 2');
+    expect(q2Input.closest('strong')).toBeNull();
+    expect(q2Input.closest('.lisv2-form-row')!.querySelector('.lisv2-form-label')!.textContent).toBe('Street address');
+    expect(q2Input.closest('.lisv2-form-row')!.querySelector('strong')).toBeNull();
+
+    fireEvent.change(q1Input, { target: { value: 'Harrison' } });
+    fireEvent.change(q2Input, { target: { value: '48' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Finish test' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm submit' }));
+
+    expect(submittedAnswers.i1).toBe('Harrison');
+    const graded = gradeListeningV2Submission(fixture, submittedAnswers);
+    const byId = Object.fromEntries(graded.items.map((item) => [item.interactionId, item]));
+    expect(byId.i1!.isCorrect).toBe(true);
+    expect(byId.i1!.displayRange).toBe('1');
+    expect(byId.i2!.isCorrect).toBe(true);
+    expect(graded.correctCount).toBe(2);
+  });
+
   it('supports visual-labelling split-matrix & text-entry and matching radio-matrix with allowReuse=true', () => {
     const base = createCanonical40QuestionListeningV2Document();
     const visual = base.taskGroups['g2-visual']!;
@@ -304,5 +371,256 @@ describe('ListeningV2TaskRenderers — All 13 Canonical Task Types', () => {
     expect(latestVis.i15).toBe('');
     expect(latestVis.i16).toBe('A');
     expect(screen.getByText('Moved A from Question 15 to Question 16')).toBeInTheDocument();
+  });
+
+  it('renders note-completion heading hierarchy, rich inline formatting, alignment, and XSS-safe text in runtime', () => {
+    const base = createCanonical40QuestionListeningV2Document();
+    const noteGroup = Object.values(base.taskGroups).find((g) => g.taskType === 'note-completion');
+    if (!noteGroup || noteGroup.taskType !== 'note-completion') throw new Error('Expected note-completion');
+    const firstBlankId = noteGroup.interactionIds[0]!;
+    const styledDoc: ListeningV2Document = {
+      ...base,
+      taskGroups: {
+        ...base.taskGroups,
+        [noteGroup.taskGroupId]: {
+          ...noteGroup,
+          notesTitle: '<p data-align="center"><span data-fs="xl"><strong>Marine renewable energy</strong></span></p>',
+          blocks: [
+            {
+              blockId: 'nb1',
+              kind: 'heading',
+              indent: 0,
+              template: '<u>Wave energy</u>',
+            },
+            {
+              blockId: 'nb2',
+              kind: 'subheading',
+              indent: 1,
+              template: '<em>Problems:</em>',
+            },
+            {
+              blockId: 'nb3',
+              kind: 'bullet',
+              indent: 1,
+              template: `<p data-align="right"><strong>Advantage:</strong> <s>old</s> <span data-fs="lg">waves</span> {{${firstBlankId}}} <script>alert(1)</script></p>`,
+            },
+          ],
+          interactionIds: [firstBlankId],
+        },
+      },
+    };
+
+    const { container } = render(
+      <ListeningV2RuntimeShell
+        projection={buildListeningV2StudentProjection(styledDoc)}
+        deliveryMode="solo"
+        audioPolicy={STRICT_POLICY}
+        skipSoundCheck
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('lisv2-part-tab-4'));
+    const noteSection = container.querySelector('[data-task-type="note-completion"]') as HTMLElement;
+    expect(noteSection).not.toBeNull();
+
+    // Title, heading, subheading, and bullet classes are explicitly applied (never flattened by CSS reset)
+    const titleEl = noteSection.querySelector('h3.lisv2-completion-title')!;
+    expect(titleEl).not.toBeNull();
+    expect(titleEl.querySelector('.lisv2-rt-align-center')).not.toBeNull();
+    expect(titleEl.querySelector('.lisv2-rt-fs-xl strong')?.textContent).toBe('Marine renewable energy');
+
+    const headingEl = noteSection.querySelector('h4.lisv2-note-heading')!;
+    expect(headingEl.querySelector('u')?.textContent).toBe('Wave energy');
+
+    const subheadingEl = noteSection.querySelector('h5.lisv2-note-subheading')!;
+    expect(subheadingEl.querySelector('em')?.textContent).toBe('Problems:');
+
+    const bulletEl = noteSection.querySelector('.lisv2-note-bullet')!;
+    expect(bulletEl.querySelector('.lisv2-rt-align-right')).not.toBeNull();
+    expect(bulletEl.querySelector('strong')?.textContent).toBe('Advantage:');
+    expect(bulletEl.querySelector('s')?.textContent).toBe('old');
+    expect(bulletEl.querySelector('.lisv2-rt-fs-lg')?.textContent).toBe('waves');
+
+    // Unsafe script tag is rendered purely as inert text, never as a DOM <script> element
+    expect(noteSection.querySelector('script')).toBeNull();
+    expect(bulletEl.textContent).toContain('<script>alert(1)</script>');
+  });
+
+  it('highlights exactly the selected characters across inline marks and aligned summary paragraphs', () => {
+    const base = createCanonical40QuestionListeningV2Document();
+    const group = Object.values(base.taskGroups).find((entry) => entry.taskType === 'summary-completion-text');
+    if (!group) throw new Error('Expected a summary completion group');
+    const doc: ListeningV2Document = {
+      ...base,
+      taskGroups: {
+        ...base.taskGroups,
+        [group.taskGroupId]: {
+          ...group,
+          paragraphs: [
+            '<p data-align="right">repeat <strong>repeat</strong> <em>italic</em> plain</p>'
+              + '<p data-align="center">other <u>underlined</u> text</p>',
+          ],
+        },
+      },
+    };
+    const part = doc.parts.find((entry) => entry.partId === group.partId)!;
+    const { container } = render(
+      <ListeningV2RuntimeShell
+        projection={buildListeningV2StudentProjection(doc)}
+        deliveryMode="solo"
+        audioPolicy={STRICT_POLICY}
+        initialPartNumber={part.partNumber}
+        skipSoundCheck
+        onSubmit={vi.fn()}
+      />,
+    );
+    const summary = container.querySelector('[data-task-type="summary-completion-text"]')!;
+    const range = document.createRange();
+    range.setStart(summary.querySelector('.lisv2-rt-align-right strong')!.firstChild!, 2);
+    range.setEnd(summary.querySelector('.lisv2-rt-align-center u')!.firstChild!, 5);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+
+    fireEvent.mouseUp(screen.getByTestId('lisv2-question-paper'));
+    fireEvent.click(screen.getByRole('button', { name: /^highlight$/i }));
+
+    expect(Array.from(summary.querySelectorAll('mark'), (mark) => mark.textContent).join('')).toBe('peat italic plainother under');
+    expect(summary.querySelector('strong mark')?.textContent).toBe('peat');
+    expect(summary.querySelector('em mark')?.textContent).toBe('italic');
+    expect(summary.querySelector('u mark')?.textContent).toBe('under');
+  });
+
+  it('renders every column in the stacked visual and matching matrices, including the last answer choices', () => {
+    const base = createCanonical40QuestionListeningV2Document();
+    const visual = base.taskGroups['g2-visual']!;
+    const matching = base.taskGroups['g2-matching']!;
+    if (visual.taskType !== 'visual-labelling' || matching.taskType !== 'matching') {
+      throw new Error('Expected visual-labelling & matching groups');
+    }
+
+    const nineLetters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
+    const matchingLabels = [...nineLetters, 'J'];
+    const wideVisualDoc: ListeningV2Document = {
+      ...base,
+      optionSets: {
+        ...base.optionSets,
+        [visual.optionSetId!]: {
+          optionSetId: visual.optionSetId!,
+          title: 'Map Labels A–I',
+          items: nineLetters.map((label) => ({ label, text: `Location ${label}` })),
+        },
+        [matching.optionSetId]: {
+          optionSetId: matching.optionSetId,
+          title: 'Matching options',
+          items: matchingLabels.map((label) => ({ label, text: `Option ${label}` })),
+        },
+      },
+      taskGroups: {
+        ...base.taskGroups,
+        'g2-visual': { ...visual, presentation: 'split-matrix', allowReuse: false },
+        'g2-matching': { ...matching, layout: 'radio-matrix', allowReuse: true },
+      },
+    };
+
+    const { container } = render(
+      <ListeningV2RuntimeShell
+        projection={buildListeningV2StudentProjection(wideVisualDoc)}
+        deliveryMode="preview"
+        audioPolicy={STRICT_POLICY}
+        skipSoundCheck
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('lisv2-part-tab-2'));
+
+    const visualSection = container.querySelector('[data-task-type="visual-labelling"]') as HTMLElement;
+    expect(visualSection).not.toBeNull();
+    // Must use stacked full-width matrix layout instead of cramped side-by-side .lisv2-split
+    expect(visualSection.querySelector('.lisv2-split')).toBeNull();
+    expect(visualSection.querySelector('.lisv2-visual-matrix-layout[data-layout="stacked-matrix"]')).not.toBeNull();
+
+    const visualTable = within(visualSection).getByRole('table');
+    expect(visualTable).toHaveClass('lisv2-matrix-table');
+    expect(within(visualTable).getByRole('columnheader', { name: 'A' })).toHaveStyle({ fontWeight: '700' });
+    const colHeaders = Array.from(visualTable.querySelectorAll('thead th[scope="col"]'), (th) => th.textContent?.trim());
+    expect(colHeaders).toEqual(['Location', ...nineLetters]);
+    expect(visualTable.querySelectorAll('tbody th[scope="row"]').length).toBe(visual.items.length);
+    const finalVisualChoice = within(visualTable).getByRole('radio', { name: 'Question 15 Visitor Centre: I' });
+    expect(finalVisualChoice).toHaveAttribute('aria-description', 'Location I');
+    fireEvent.click(finalVisualChoice);
+    expect(finalVisualChoice).toBeChecked();
+
+    // Matching radio-matrix also uses the full-width compact matrix layout & semantic headers
+    const matchingSection = container.querySelector('[data-task-type="matching"]') as HTMLElement;
+    expect(matchingSection.querySelector('.lisv2-matching-matrix-layout[data-layout="radio-matrix"]')).not.toBeNull();
+    const matchingTable = within(matchingSection).getByRole('table');
+    expect(matchingTable).toHaveClass('lisv2-matrix-table');
+    expect(within(matchingTable).getByRole('columnheader', { name: 'A' })).toHaveStyle({ fontWeight: '700' });
+    expect(within(matchingTable).getAllByRole('columnheader').map((header) => header.textContent?.trim()))
+      .toEqual(['Item', ...matchingLabels]);
+    expect(matchingTable.querySelectorAll('tbody th[scope="row"]').length).toBe(matching.items.length);
+    const finalMatchingChoice = within(matchingTable).getByRole('radio', { name: /Question 18 .*: J Option J/ });
+    fireEvent.click(finalMatchingChoice);
+    expect(finalMatchingChoice).toBeChecked();
+  });
+
+  it('renders unformatted completion fields neutrally and applies explicit rich formatting markers when authored', () => {
+    const base = createCanonical40QuestionListeningV2Document();
+    const form = base.taskGroups['g1-form']!;
+    if (form.taskType !== 'form-completion') throw new Error('Expected form-completion');
+    const fixture: ListeningV2Document = {
+      ...base,
+      taskGroups: {
+        ...base.taskGroups,
+        'g1-form': {
+          ...form,
+          exampleRow: { label: 'Example label', value: 'Example value' },
+          formTitle: '<p data-align="center"><span data-fs="xl"><strong>Oakwood Form</strong></span></p>',
+          rows: form.rows.map((row) =>
+            row.rowId === 'r1'
+              ? {
+                  ...row,
+                  label: '<strong>Applicant</strong> <em>surname</em>',
+                  template: '<u>Full</u> <s>old</s> <span data-fs="sm">note</span> {{i1}}',
+                }
+              : row,
+          ),
+        },
+      },
+    };
+    const projection = buildListeningV2StudentProjection(fixture);
+    const { container } = render(
+      <ListeningV2RuntimeShell
+        projection={projection}
+        deliveryMode="solo"
+        audioPolicy={STRICT_POLICY}
+        skipSoundCheck
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    const formCard = container.querySelector('.lisv2-form-card') as HTMLElement;
+    expect(formCard.querySelector('.lisv2-rt-align-center')).not.toBeNull();
+    expect(formCard.querySelector('.lisv2-rt-fs-xl')).not.toBeNull();
+    expect(formCard.querySelector('.lisv2-form-title strong')?.textContent).toBe('Oakwood Form');
+    const exampleLabel = within(formCard).getByText('Example label');
+    expect(exampleLabel).toHaveClass('lisv2-form-label');
+    expect(exampleLabel).toHaveStyle({ fontWeight: '400' });
+    expect(screen.getAllByRole('columnheader')[0]).toHaveStyle({ fontWeight: '400' });
+
+    // Row 1 has explicit author formatting
+    const rows = Array.from(formCard.querySelectorAll('.lisv2-form-row:not([data-example-row="true"])'));
+    expect(rows[0]!.querySelector('.lisv2-form-label strong')?.textContent).toBe('Applicant');
+    expect(rows[0]!.querySelector('.lisv2-form-label em')?.textContent).toBe('surname');
+    expect(rows[0]!.querySelector('u')?.textContent).toBe('Full');
+    expect(rows[0]!.querySelector('s')?.textContent).toBe('old');
+    expect(rows[0]!.querySelector('.lisv2-rt-fs-sm')?.textContent).toBe('note');
+
+    // Row 2 has NO author formatting -> rendered neutrally with no hardcoded <strong>
+    expect(rows[1]!.querySelector('.lisv2-form-label strong')).toBeNull();
+    expect(rows[1]!.querySelector('.lisv2-form-label')?.textContent).toBe('Street address');
   });
 });

@@ -1,0 +1,364 @@
+/* Listening V2 Studio — Floating Anchored Popover Layer */
+/* Uses longhand border-* rules for jsdom cssstyle compatibility. */
+
+.lisv2-anchored-popover {
+  --font-serif: 'Iowan Old Style', 'New York', Georgia, 'Times New Roman', serif;
+  --glass-popover: rgba(255, 255, 255, 0.88);
+  --hairline: rgba(28, 36, 33, 0.075);
+  --hairline-soft: rgba(28, 36, 33, 0.048);
+  --hairline-input: rgba(28, 36, 33, 0.13);
+  --sheet-subtle: rgba(28, 36, 33, 0.028);
+  --shadow-popover:
+    0 18px 44px rgba(28, 36, 33, 0.1),
+    0 2px 8px rgba(28, 36, 33, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --studio-accent: #0f766e;
+  --studio-accent-hover: #0d5e58;
+  --studio-accent-soft: rgba(15, 118, 110, 0.085);
+  --studio-accent-text: #0d6860;
+  --studio-bg: rgba(28, 36, 33, 0.028);
+  --studio-surface: #ffffff;
+  --studio-muted-bg: rgba(28, 36, 33, 0.036);
+  --studio-border: rgba(28, 36, 33, 0.075);
+  --studio-border-strong: rgba(28, 36, 33, 0.13);
+  --studio-fg: #1e2522;
+  --studio-muted: #626e68;
+  --studio-danger: #b83227;
+  --studio-danger-border: rgba(184, 50, 39, 0.28);
+  --studio-danger-bg: rgba(184, 50, 39, 0.09);
+  --studio-warn: #946200;
+  --studio-warn-border: rgba(180, 120, 12, 0.3);
+  --studio-warn-bg: rgba(180, 120, 12, 0.11);
+
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  inline-size: min(24rem, calc(100vw - 24px));
+  max-inline-size: calc(100vw - 24px);
+  max-block-size: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.875rem;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline, rgba(28, 36, 33, 0.075));
+  border-radius: 13px;
+  background: var(--glass-popover, rgba(255, 255, 255, 0.88));
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  backdrop-filter: blur(22px) saturate(140%);
+  color: var(--studio-fg, #1e2522);
+  color-scheme: light;
+  box-shadow: var(--shadow-popover);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, 'Segoe UI', sans-serif;
+  opacity: 1;
+  transition-property: opacity;
+  transition-duration: 140ms;
+  transition-timing-function: ease-out;
+}
+
+.lisv2-anchored-popover-content {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.lisv2-anchored-popover-body {
+  display: grid;
+  gap: 0.875rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lisv2-anchored-popover.lisv2-prim-popover {
+  --popover-inline-padding: 0.875rem;
+  --popover-header-height: 3.25rem;
+  padding: 0;
+  overflow: hidden;
+}
+
+.lisv2-anchored-popover.lisv2-prim-popover .lisv2-anchored-popover-content {
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
+
+.lisv2-prim-popover .lisv2-anchored-popover-scroll {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scroll-padding-block: 0.5rem;
+}
+
+.lisv2-prim-popover .lisv2-anchored-popover-body {
+  padding: 0.875rem var(--popover-inline-padding);
+}
+
+.lisv2-anchored-popover .lisv2-prim-popover-header {
+  box-sizing: border-box;
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-block-size: var(--popover-header-height);
+  padding: 0.5rem var(--popover-inline-padding);
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--hairline-soft, rgba(28, 36, 33, 0.048));
+  background: transparent;
+}
+
+.lisv2-anchored-popover .lisv2-prim-popover-title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  margin: 0;
+  font-family: var(--font-serif, 'Iowan Old Style', Georgia, serif);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.lisv2-anchored-popover .lisv2-prim-popover-title > span:last-child {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.lisv2-prim-popover-question {
+  flex: none;
+  padding: 0.2rem 0.4rem;
+  border-radius: 0.25rem;
+  background: var(--studio-accent-soft);
+  color: var(--studio-accent-text);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.lisv2-anchored-popover .lisv2-prim-popover-footer {
+  flex: none;
+  justify-content: flex-end;
+  padding: 0.55rem var(--popover-inline-padding);
+  background: transparent;
+}
+
+.lisv2-prim-popover-find {
+  margin-inline-end: auto;
+}
+
+.lisv2-blank-popover .lisv2-prim-warning-text {
+  display: grid;
+  gap: 0.2rem;
+  font-weight: 400;
+}
+
+.lisv2-anchored-popover .lisv2-prim-warning-actions > button {
+  max-inline-size: 100%;
+  white-space: normal;
+  text-align: start;
+}
+
+.lisv2-anchored-popover :is(button, input, summary):focus-visible {
+  outline: 2px solid var(--studio-accent-text);
+  outline-offset: 2px;
+}
+
+.lisv2-anchored-popover .lisv2-prim-option-chip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 1rem;
+  min-block-size: 2.5rem;
+}
+
+.lisv2-anchored-popover .lisv2-prim-option-chip:active {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.lisv2-prim-option-check {
+  text-align: center;
+  font-weight: 700;
+}
+
+@media (hover: hover) {
+  .lisv2-anchored-popover .lisv2-prim-option-chip:hover {
+    border-color: var(--studio-accent-text);
+  }
+
+  .lisv2-anchored-popover .lisv2-prim-option-chip:not(.is-selected):hover {
+    background: var(--studio-bg);
+  }
+}
+
+.lisv2-anchored-popover.lisv2-prim-popover[data-compact] {
+  overflow-y: auto;
+  scroll-padding-block: 0.5rem;
+}
+
+.lisv2-prim-popover[data-compact] .lisv2-anchored-popover-content,
+.lisv2-prim-popover[data-compact] .lisv2-anchored-popover-scroll {
+  flex: none;
+  overflow: visible;
+  scrollbar-gutter: auto;
+}
+
+/* Scope inset: auto and margin: 0 strictly to anchored mode so unanchored/fallback popovers stay centered */
+.lisv2-anchored-popover[data-positioned='anchored'] {
+  inset: auto;
+  margin: 0;
+}
+
+.lisv2-anchored-popover[data-positioned='centered'] {
+  inset: 0;
+  margin: auto;
+  block-size: fit-content;
+}
+
+@starting-style {
+  .lisv2-anchored-popover {
+    opacity: 0;
+  }
+}
+
+/* Keep shared announcements above the panel and fixed to the viewport. */
+.lisv2-anchored-popover .toast-container--in-dialog:empty {
+  display: none;
+}
+
+.lisv2-anchored-popover .toast-container--in-dialog:not(:empty) {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  width: min(360px, calc(100vw - 2rem));
+  margin: 0;
+  padding: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lisv2-anchored-popover {
+    transition: none;
+  }
+}
+
+/* Dark theme tokens: explicit Studio dark toggle (or outer dark root outside light Studio) */
+.lisv2-studio-root[data-studio-theme='dark'] .lisv2-anchored-popover,
+:root[data-theme='dark'] .lisv2-anchored-popover,
+.dark .lisv2-anchored-popover {
+  color-scheme: dark;
+  --glass-popover: rgba(40, 44, 46, 0.92);
+  --hairline: rgba(255, 255, 255, 0.085);
+  --hairline-soft: rgba(255, 255, 255, 0.055);
+  --hairline-input: rgba(255, 255, 255, 0.15);
+  --sheet-subtle: rgba(255, 255, 255, 0.045);
+  --shadow-popover:
+    0 20px 48px rgba(0, 0, 0, 0.46),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --studio-accent: #0f766e;
+  --studio-accent-hover: #115e59;
+  --studio-accent-soft: rgba(94, 234, 212, 0.11);
+  --studio-accent-text: #5eead4;
+  --studio-bg: rgba(255, 255, 255, 0.032);
+  --studio-surface: #222628;
+  --studio-muted-bg: rgba(255, 255, 255, 0.058);
+  --studio-border: rgba(255, 255, 255, 0.085);
+  --studio-border-strong: rgba(255, 255, 255, 0.15);
+  --studio-fg: #ecefe9;
+  --studio-muted: #9da8a1;
+  --studio-danger: #f57c73;
+  --studio-danger-border: rgba(245, 124, 115, 0.35);
+  --studio-danger-bg: rgba(245, 124, 115, 0.14);
+  --studio-warn: #f3c969;
+  --studio-warn-border: rgba(243, 201, 105, 0.35);
+  --studio-warn-bg: rgba(243, 201, 105, 0.14);
+
+  box-shadow: var(--shadow-popover);
+}
+
+/* Explicit Studio light mode always wins over outer .dark or OS dark preference */
+.lisv2-studio-root[data-studio-theme='light'] .lisv2-anchored-popover {
+  color-scheme: only light;
+  --glass-popover: rgba(255, 255, 255, 0.9);
+  --hairline: rgba(28, 36, 33, 0.075);
+  --hairline-soft: rgba(28, 36, 33, 0.048);
+  --hairline-input: rgba(28, 36, 33, 0.13);
+  --sheet-subtle: rgba(28, 36, 33, 0.028);
+  --shadow-popover:
+    0 18px 44px rgba(28, 36, 33, 0.1),
+    0 2px 8px rgba(28, 36, 33, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --studio-accent: #0f766e;
+  --studio-accent-hover: #0d5e58;
+  --studio-accent-soft: rgba(15, 118, 110, 0.085);
+  --studio-accent-text: #0d6860;
+  --studio-bg: rgba(28, 36, 33, 0.028);
+  --studio-surface: #ffffff;
+  --studio-muted-bg: rgba(28, 36, 33, 0.036);
+  --studio-border: rgba(28, 36, 33, 0.075);
+  --studio-border-strong: rgba(28, 36, 33, 0.13);
+  --studio-fg: #1e2522;
+  --studio-muted: #626e68;
+  --studio-danger: #b83227;
+  --studio-danger-border: rgba(184, 50, 39, 0.28);
+  --studio-danger-bg: rgba(184, 50, 39, 0.09);
+  --studio-warn: #946200;
+  --studio-warn-border: rgba(180, 120, 12, 0.3);
+  --studio-warn-bg: rgba(180, 120, 12, 0.11);
+  box-shadow: var(--shadow-popover);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .lisv2-anchored-popover:not(.lisv2-studio-root[data-studio-theme='light'] *) {
+    color-scheme: dark;
+    --glass-popover: rgba(40, 44, 46, 0.92);
+    --hairline: rgba(255, 255, 255, 0.085);
+    --hairline-soft: rgba(255, 255, 255, 0.055);
+    --hairline-input: rgba(255, 255, 255, 0.15);
+    --sheet-subtle: rgba(255, 255, 255, 0.045);
+    --shadow-popover:
+      0 20px 48px rgba(0, 0, 0, 0.46),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    --studio-accent: #0f766e;
+    --studio-accent-hover: #115e59;
+    --studio-accent-soft: rgba(94, 234, 212, 0.11);
+    --studio-accent-text: #5eead4;
+    --studio-bg: rgba(255, 255, 255, 0.032);
+    --studio-surface: #222628;
+    --studio-muted-bg: rgba(255, 255, 255, 0.058);
+    --studio-border: rgba(255, 255, 255, 0.085);
+    --studio-border-strong: rgba(255, 255, 255, 0.15);
+    --studio-fg: #ecefe9;
+    --studio-muted: #9da8a1;
+    --studio-danger: #f57c73;
+    --studio-danger-border: rgba(245, 124, 115, 0.35);
+    --studio-danger-bg: rgba(245, 124, 115, 0.14);
+    --studio-warn: #f3c969;
+    --studio-warn-border: rgba(243, 201, 105, 0.35);
+    --studio-warn-bg: rgba(243, 201, 105, 0.14);
+
+    box-shadow: var(--shadow-popover);
+  }
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .lisv2-anchored-popover.lisv2-prim-popover {
+    --popover-header-height: 60px;
+  }
+
+  .lisv2-anchored-popover .lisv2-studio-btn,
+  .lisv2-anchored-popover .lisv2-prim-option-chip,
+  .lisv2-anchored-popover .lisv2-prim-strictness-summary,
+  .lisv2-anchored-popover .lisv2-prim-link-btn,
+  .lisv2-anchored-popover .lisv2-prim-chip-remove,
+  .lisv2-anchored-popover .lisv2-prim-checkbox {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+
+  .lisv2-anchored-popover .lisv2-prim-input {
+    min-block-size: 44px;
+    font-size: max(1rem, 16px);
+  }
+}

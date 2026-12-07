@@ -31,6 +31,7 @@ export interface HydratedDraftCallbacks {
     startedAt?: number;
     deadlineAt?: number;
     reviewDeadlineAt?: number | null;
+    pausedTiming?: ListeningV2DraftEnvelope['pausedTiming'];
   }) => void;
 }
 
@@ -47,6 +48,10 @@ export interface UseListeningV2DraftResult {
   readonly hydrated: boolean;
   readonly markInteractionDirty: (interactionId: string) => void;
   readonly markInteractionsDirty: (interactionIds: readonly string[]) => void;
+  readonly saveDraftNow: (
+    overrides: Pick<ListeningV2DraftEnvelope, 'audioPositionSeconds' | 'pausedTiming'>,
+  ) => Promise<void>;
+  readonly discardDraft: () => Promise<void>;
   readonly clearDraft: () => Promise<void>;
 }
 
@@ -100,12 +105,14 @@ function applyHydratedDraft(
   if (
     saved.startedAt !== undefined ||
     saved.deadlineAt !== undefined ||
-    saved.reviewDeadlineAt !== undefined
+    saved.reviewDeadlineAt !== undefined ||
+    saved.pausedTiming !== undefined
   ) {
     cb.onHydrateTiming({
       startedAt: saved.startedAt,
       deadlineAt: saved.deadlineAt,
       reviewDeadlineAt: saved.reviewDeadlineAt,
+      pausedTiming: saved.pausedTiming,
     });
   }
 }
@@ -131,6 +138,9 @@ export function useListeningV2Draft({
   const onHydrateSubIdRef = useRef(onHydrateDraftSubmissionId);
   onHydrateSubIdRef.current = onHydrateDraftSubmissionId;
   const draftSubmissionIdRef = useRef<string | undefined>(undefined);
+  const suppressPersistRef = useRef<boolean>(false);
+  const envelopeRef = useRef(envelope);
+  envelopeRef.current = envelope;
 
   const markInteractionDirty = useCallback((interactionId: string) => {
     dirtyIdsRef.current.add(interactionId);
@@ -142,8 +152,33 @@ export function useListeningV2Draft({
     }
   }, []);
 
+  const buildPayload = useCallback((): ListeningV2DraftEnvelope => {
+    const meta = courseDraftMetaRef.current;
+    if (meta && !draftSubmissionIdRef.current) {
+      const freshSubId = crypto.randomUUID();
+      draftSubmissionIdRef.current = freshSubId;
+      onHydrateSubIdRef.current?.(freshSubId);
+    }
+    return {
+      version: 1,
+      ...envelopeRef.current,
+      ...(meta
+        ? {
+            placementId: meta.placementId,
+            moduleId: meta.moduleId,
+            pinnedVersionId: meta.pinnedVersionId,
+            clientVersion: LISTENING_V2_CLIENT_VERSION,
+            draftSubmissionId: draftSubmissionIdRef.current,
+            ...(meta.courseAttemptId ? { courseAttemptId: meta.courseAttemptId } : {}),
+          }
+        : {}),
+      updatedAt: Date.now(),
+    };
+  }, []);
+
   // Hydrate once per draftStorageKey
   useEffect(() => {
+    suppressPersistRef.current = false;
     if (!draftStorageKey) {
       setHydrated(true);
       return;
@@ -200,32 +235,30 @@ export function useListeningV2Draft({
 
   // Persist changes after hydration completes
   useEffect(() => {
-    if (!draftStorageKey || !hydrated || !enabled) return;
-    const meta = courseDraftMetaRef.current;
-    if (meta && !draftSubmissionIdRef.current) {
-      const freshSubId = crypto.randomUUID();
-      draftSubmissionIdRef.current = freshSubId;
-      onHydrateSubIdRef.current?.(freshSubId);
+    if (!draftStorageKey || !hydrated || !enabled || suppressPersistRef.current) return;
+    void storage.set(draftStorageKey, buildPayload());
+  }, [draftStorageKey, hydrated, enabled, envelope, buildPayload]);
+
+  const saveDraftNow: UseListeningV2DraftResult['saveDraftNow'] = useCallback(async (overrides) => {
+    if (!draftStorageKey?.trim() || !hydrated || suppressPersistRef.current) {
+      throw new Error('This practice session has no available draft.');
     }
-    const payload: ListeningV2DraftEnvelope = {
-      version: 1,
-      ...envelope,
-      ...(meta
-        ? {
-            placementId: meta.placementId,
-            moduleId: meta.moduleId,
-            pinnedVersionId: meta.pinnedVersionId,
-            clientVersion: LISTENING_V2_CLIENT_VERSION,
-            draftSubmissionId: draftSubmissionIdRef.current,
-            ...(meta.courseAttemptId ? { courseAttemptId: meta.courseAttemptId } : {}),
-          }
-        : {}),
-      updatedAt: Date.now(),
-    };
-    void storage.set(draftStorageKey, payload);
-  }, [draftStorageKey, hydrated, enabled, envelope]);
+    await storage.set(draftStorageKey, { ...buildPayload(), ...overrides });
+  }, [draftStorageKey, hydrated, buildPayload]);
+
+  const discardDraft = useCallback(async () => {
+    suppressPersistRef.current = true;
+    if (!draftStorageKey) return;
+    try {
+      await storage.remove(draftStorageKey);
+    } catch (error) {
+      suppressPersistRef.current = false;
+      throw error;
+    }
+  }, [draftStorageKey]);
 
   const clearDraft = useCallback(async () => {
+    suppressPersistRef.current = true;
     if (!draftStorageKey) return;
     await storage.remove(draftStorageKey);
   }, [draftStorageKey]);
@@ -234,6 +267,8 @@ export function useListeningV2Draft({
     hydrated,
     markInteractionDirty,
     markInteractionsDirty,
+    saveDraftNow,
+    discardDraft,
     clearDraft,
   };
 }

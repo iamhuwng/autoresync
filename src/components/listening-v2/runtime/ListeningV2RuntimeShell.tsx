@@ -1,4 +1,5 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { toast } from '../../modern/ToastNotification';
 import { useScreenSize } from '../../../core/platform/hooks/useScreenSize';
 import { LISTENING_V2_WORD_LIMIT_SPECS } from '../../../types/listeningV2Taxonomy';
 import type {
@@ -8,6 +9,7 @@ import type {
 import type { ListeningV2RawAnswers } from '../../../services/listening-v2/listeningV2Grading.service';
 import type {
   ListeningV2ContrastMode,
+  ListeningV2ExitAction,
   ListeningV2Highlight,
   ListeningV2Note,
   ListeningV2RuntimeShellProps,
@@ -15,7 +17,12 @@ import type {
   ListeningV2TextSize,
   TapAssignRequest,
 } from './listeningV2Runtime.types';
-import { isInsperaStrictAudioPolicy, ListeningV2AudioBar } from './ListeningV2AudioBar';
+import {
+  isInsperaStrictAudioPolicy,
+  ListeningV2AudioBar,
+  type ListeningV2AudioBarHandle,
+  type ListeningV2SecondaryAudioState,
+} from './ListeningV2AudioBar';
 import { ListeningV2SoundCheck } from './ListeningV2SoundCheck';
 import {
   isSlotAnswered,
@@ -23,6 +30,7 @@ import {
   type QuestionSlotDescriptor,
 } from './ListeningV2BottomNav';
 import {
+  ListeningV2ExitDialog,
   ListeningV2OptionsDialog,
   ListeningV2SubmitReviewDialog,
   ListeningV2TapAssignSheet,
@@ -32,7 +40,8 @@ import { ListeningV2SessionReloadDialog } from './ListeningV2SessionReloadDialog
 import { isCourseSessionReloadError } from '../../../services/listening-v2/listeningV2CoursePlacement.service';
 import { useListeningV2Countdown } from './hooks/useListeningV2Countdown';
 import { useListeningV2Draft } from './hooks/useListeningV2Draft';
-import { mergeHighlightsForNode, useSelectionHighlights } from './hooks/useSelectionHighlights';
+import { getTextPopoverAnchor, mergeHighlightsForNode, useSelectionHighlights } from './hooks/useSelectionHighlights';
+import type { TextPopoverAnchor } from './hooks/useSelectionHighlights';
 import { CompletionRenderers } from './renderers/CompletionRenderers';
 import { ChoiceRenderers } from './renderers/ChoiceRenderers';
 import { MatchingRenderer } from './renderers/MatchingRenderer';
@@ -40,6 +49,9 @@ import { VisualLabellingRenderer } from './renderers/VisualLabellingRenderer';
 import { ShortAnswerRenderer } from './renderers/ShortAnswerRenderer';
 import { HighlightableText } from './renderers/InlineTemplateRenderer';
 import './listeningV2Runtime.css';
+import './listeningV2RuntimeEnhancements.css';
+
+type AnchoredNote = ListeningV2Note & { readonly textStart?: number };
 
 function formatClock(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -64,6 +76,7 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
   initialAnswers,
   onAnswersChange,
   onSubmit,
+  onExit,
   draftStorageKey,
   courseDraftMeta,
   onDraftSubmissionIdReady,
@@ -73,6 +86,7 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
   antiSelectClass,
   audioReplaced = false,
   resolvePartAudioUrl,
+  initialPartNumber,
   forceMobileLayout,
 }) => {
   const effectiveReviewWindowSeconds =
@@ -81,13 +95,20 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
   const isMobile = forceMobileLayout !== undefined ? forceMobileLayout : screen.isMobile;
   const firstPartNumber: ListeningV2PartNumber =
     (projection.parts.find((part) => part.taskGroupIds.length > 0) ?? projection.parts[0])?.partNumber ?? 1;
+  const resolvedInitialPartNumber: ListeningV2PartNumber =
+    initialPartNumber !== undefined &&
+    projection.parts.some((part) => part.partNumber === initialPartNumber)
+      ? initialPartNumber
+      : firstPartNumber;
 
   const [inSoundCheck, setInSoundCheck] = useState(!skipSoundCheck);
-  const [activePartNumber, setActivePartNumber] = useState<ListeningV2PartNumber>(firstPartNumber);
+  const [activePartNumber, setActivePartNumber] =
+    useState<ListeningV2PartNumber>(resolvedInitialPartNumber);
   const [playingPartNumber, setPlayingPartNumber] =
-    useState<ListeningV2PartNumber>(firstPartNumber);
+    useState<ListeningV2PartNumber>(resolvedInitialPartNumber);
   const [audioPositionSeconds, setAudioPositionSeconds] = useState<number>(0);
   const [restoredAudioPosition, setRestoredAudioPosition] = useState<number | undefined>(undefined);
+  const [restoredAudioCompleted, setRestoredAudioCompleted] = useState(false);
 
   const [answers, setAnswers] = useState<ListeningV2RawAnswers>(() => ({
     ...(initialAnswers ?? {}),
@@ -96,20 +117,40 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
   answersRef.current = answers;
 
   const [highlights, setHighlights] = useState<readonly ListeningV2Highlight[]>([]);
-  const [notes, setNotes] = useState<readonly ListeningV2Note[]>([]);
+  const [notes, setNotes] = useState<readonly AnchoredNote[]>([]);
   const [flaggedIds, setFlaggedIds] = useState<readonly string[]>([]);
   const [contrast, setContrast] = useState<ListeningV2ContrastMode>('black-on-white');
   const [textSize, setTextSize] = useState<ListeningV2TextSize>('regular');
   const [volume, setVolume] = useState<number>(0.85);
   const [activeInteractionId, setActiveInteractionId] = useState<string | null>(
-    projection.numbering.orderedInteractions[0]?.interactionId ?? null,
+    projection.numbering.orderedInteractions.find(
+      (item) => item.partNumber === resolvedInitialPartNumber,
+    )?.interactionId ??
+      projection.numbering.orderedInteractions[0]?.interactionId ??
+      null,
   );
 
   const [showOptions, setShowOptions] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
   const [showSubmitDialog, setShowSubmitDialog] = useState(false);
+  const [showExitDialog, setShowExitDialog] = useState(false);
+  const [isExiting, setIsExiting] = useState(false);
+  const [secondaryAudioControls, setSecondaryAudioControls] =
+    useState<ListeningV2SecondaryAudioState | null>(null);
   const [tapAssign, setTapAssign] = useState<TapAssignRequest | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [activeHighlightPopover, setActiveHighlightPopover] = useState<{
+    readonly highlightId: string;
+    readonly nodeId: string;
+    readonly quote: string;
+    readonly start: number;
+    readonly anchor: TextPopoverAnchor;
+  } | null>(null);
+  const [noteToReveal, setNoteToReveal] = useState<AnchoredNote | null>(null);
+  const textPopoverRef = useRef<HTMLDivElement | null>(null);
+  const pulseTimerRef = useRef<number | null>(null);
+  const pulsedElementRef = useRef<HTMLElement | null>(null);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [hasSubmitted, setHasSubmitted] = useState(false);
@@ -117,12 +158,17 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
   const [sessionReloadMessage, setSessionReloadMessage] = useState<string | null>(null);
 
   const mainRef = useRef<HTMLElement | null>(null);
+  const audioBarRef = useRef<ListeningV2AudioBarHandle | null>(null);
+  const exitBtnRef = useRef<HTMLButtonElement | null>(null);
   const optionsBtnRef = useRef<HTMLButtonElement | null>(null);
   const submitBtnRef = useRef<HTMLButtonElement | null>(null);
   const submittingRef = useRef(false);
   const submittedRef = useRef(false);
+  const exitingRef = useRef(false);
   const onSubmitRef = useRef(onSubmit);
   onSubmitRef.current = onSubmit;
+  const onExitRef = useRef(onExit);
+  onExitRef.current = onExit;
   const onAnswersChangeRef = useRef(onAnswersChange);
   onAnswersChangeRef.current = onAnswersChange;
 
@@ -171,7 +217,7 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
 
   const triggerSubmit = useCallback(
     async (autoSubmitted = false) => {
-      if (submittingRef.current || submittedRef.current) return;
+      if (submittingRef.current || submittedRef.current || exitingRef.current) return;
       submittingRef.current = true;
       setIsSubmitting(true);
       setSubmitError(null);
@@ -210,7 +256,8 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
     [activePartNumber],
   );
 
-  const examActive = !inSoundCheck && !hasSubmitted;
+  const examActive = !inSoundCheck && !hasSubmitted && !isExiting;
+  const canExit = deliveryMode !== 'homework' && deliveryMode !== 'preview' && Boolean(onExit);
 
   const countdown = useListeningV2Countdown({
     active: examActive,
@@ -257,7 +304,7 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
     draftStorageKey,
     courseDraftMeta,
     onHydrateDraftSubmissionId: onDraftSubmissionIdReady,
-    enabled: !hasSubmitted,
+    enabled: !inSoundCheck && !hasSubmitted && !isExiting,
     envelope: draftEnvelope,
     callbacks: {
       onHydrateAnswers: (savedAnswers, dirtyIds) => {
@@ -286,10 +333,44 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
       },
       onHydrateTiming: (timing) => {
         countdown.hydrateTiming(timing);
+        setRestoredAudioCompleted(
+          typeof timing.reviewDeadlineAt === 'number' ||
+          (deliveryMode !== 'homework' && deliveryMode !== 'preview' &&
+            typeof timing.pausedTiming?.reviewRemainingMs === 'number'),
+        );
       },
     },
   });
   clearDraftRef.current = draft.clearDraft;
+
+  const canSaveDraft = Boolean(draftStorageKey?.trim()) && draft.hydrated;
+  const handleExit = async (action: ListeningV2ExitAction) => {
+    const save = action === 'save-and-resume';
+    if (!canExit || exitingRef.current || submittingRef.current || submittedRef.current ||
+        (save && !canSaveDraft)) return;
+    exitingRef.current = true;
+    setIsExiting(true);
+    const liveAudioPosition = audioBarRef.current?.pause(true);
+    try {
+      if (save) {
+        await draft.saveDraftNow({
+          audioPositionSeconds: liveAudioPosition ?? audioPositionSeconds,
+          pausedTiming: countdown.snapshotPausedTiming(),
+        });
+      } else {
+        await draft.discardDraft();
+      }
+      await onExitRef.current?.(action);
+      setShowExitDialog(false);
+      toast.success(save ? 'Listening draft saved.' : 'Listening test closed without saving.');
+    } catch {
+      toast.error(save
+        ? 'Could not save and close the Listening test. Please try again.'
+        : 'Could not discard and close the Listening test. Please try again.');
+      exitingRef.current = false;
+      setIsExiting(false);
+    }
+  };
 
   const updateAnswersBatch = useCallback(
     (patch: Record<string, string | readonly string[]>) => {
@@ -311,35 +392,158 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
     [updateAnswersBatch],
   );
 
-  const selectionHighlights = useSelectionHighlights({
-    viewportWidth: screen.width || 1024,
-    onAddHighlight: (hl) => {
-      setHighlights((prev) => mergeHighlightsForNode(prev, hl));
-    },
-    onAddNoteFromQuote: (quote, nodeId, start, end) => {
-      setHighlights((prev) =>
-        mergeHighlightsForNode(prev, {
-          id: `hl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          nodeId,
-          start,
-          end,
-          text: quote,
-        }),
-      );
+  const createQuotedNote = useCallback(
+    (quote: string, nodeId: string, textStart: number) => {
+      const noteId = `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       setNotes((prev) => [
         {
-          id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          id: noteId,
           partNumber: activePartNumber,
           nodeId,
+          textStart,
           quote,
           content: '',
           createdAt: Date.now(),
         },
         ...prev,
       ]);
+      setEditingNoteId(noteId);
       setShowNotes(true);
     },
+    [activePartNumber],
+  );
+
+  const selectionHighlights = useSelectionHighlights({
+    onAddHighlight: (hl) => {
+      setHighlights((prev) => mergeHighlightsForNode(prev, hl));
+      setActiveHighlightPopover(null);
+    },
+    onAddNoteFromQuote: createQuotedNote,
   });
+  const { clearSelectionPopover } = selectionHighlights;
+
+  const dismissTextPopovers = useCallback(() => {
+    clearSelectionPopover();
+    setActiveHighlightPopover(null);
+  }, [clearSelectionPopover]);
+
+  useEffect(dismissTextPopovers, [activePartNumber, dismissTextPopovers]);
+
+  const textPopoverAnchor = selectionHighlights.selectionPopover?.anchor ?? activeHighlightPopover?.anchor;
+  useLayoutEffect(() => {
+    const popover = textPopoverRef.current;
+    const runtime = popover?.parentElement;
+    if (!popover || !runtime || !textPopoverAnchor) return;
+    const viewport = window.visualViewport;
+    const { left, top, right, bottom } = runtime.getBoundingClientRect();
+    const viewportX = viewport?.offsetLeft ?? 0;
+    const viewportY = viewport?.offsetTop ?? 0;
+    const bounds = {
+      left: Math.max(viewportX, left),
+      right: Math.min(viewportX + (viewport?.width ?? window.innerWidth), right),
+      top: Math.max(viewportY, top),
+      bottom: Math.min(viewportY + (viewport?.height ?? window.innerHeight), bottom),
+    };
+    const gap = 8;
+    popover.style.maxInlineSize = `${Math.max(0, bounds.right - bounds.left - gap * 2)}px`;
+    const { width, height } = popover.getBoundingClientRect();
+    const x = Math.max(bounds.left + gap, Math.min(
+      textPopoverAnchor.x - width / 2,
+      bounds.right - width - gap,
+    ));
+    const above = textPopoverAnchor.top - height - gap;
+    const y = above >= bounds.top + gap ? above : textPopoverAnchor.bottom + gap;
+    popover.style.left = `${x}px`;
+    popover.style.top = `${Math.max(bounds.top + gap, Math.min(y, bounds.bottom - height - gap))}px`;
+  }, [textPopoverAnchor, screen.width]);
+
+  useEffect(() => {
+    if (selectionHighlights.selectionPopover) {
+      setActiveHighlightPopover(null);
+    }
+  }, [selectionHighlights.selectionPopover]);
+
+  useEffect(() => {
+    if (!textPopoverAnchor) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && textPopoverRef.current?.contains(target)) return;
+      dismissTextPopovers();
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') dismissTextPopovers();
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', dismissTextPopovers, true);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', dismissTextPopovers, true);
+    };
+  }, [dismissTextPopovers, textPopoverAnchor]);
+
+  useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current !== null) {
+        window.clearTimeout(pulseTimerRef.current);
+      }
+      pulsedElementRef.current?.removeAttribute('data-highlight-pulse');
+    };
+  }, []);
+
+  const handlePaperClick = useCallback(
+    (event: React.MouseEvent<HTMLElement>) => {
+      const target = event.target;
+      if (!(target instanceof Element) || target.closest('input, textarea, select, button, [contenteditable]')) return;
+      const selection = window.getSelection?.();
+      if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) {
+        if (target.closest('label')) event.preventDefault();
+        return;
+      }
+      const mark = target.closest<HTMLElement>('mark[data-highlight-id]');
+      if (!mark) return;
+      const highlightId = mark.dataset.highlightId;
+      const nodeWrap = mark.closest<HTMLElement>('[data-highlight-node-id]');
+      const nodeId = nodeWrap?.dataset.highlightNodeId;
+      if (!highlightId || !nodeId) return;
+      const matched = highlightsByNode[nodeId]?.find((h) => h.id === highlightId);
+      if (!matched) return;
+      event.preventDefault();
+      setActiveHighlightPopover({
+        highlightId,
+        nodeId,
+        quote: matched.text,
+        start: matched.start,
+        anchor: getTextPopoverAnchor(mark.getBoundingClientRect()),
+      });
+    },
+    [highlightsByNode],
+  );
+
+  useLayoutEffect(() => {
+    if (!noteToReveal?.nodeId || noteToReveal.partNumber !== activePartNumber) return;
+    setNoteToReveal(null);
+    const nodes = mainRef.current?.querySelectorAll<HTMLElement>('[data-highlight-node-id]') ?? [];
+    const node = Array.from(nodes).find((el) => el.dataset.highlightNodeId === noteToReveal.nodeId);
+    if (!node) return;
+    const { textStart, quote } = noteToReveal;
+    const highlight = highlightsByNode[noteToReveal.nodeId]?.find((item) =>
+      textStart === undefined ? quote?.startsWith(item.text) : item.start <= textStart && textStart < item.end,
+    );
+    const marks = node.querySelectorAll<HTMLElement>('mark[data-highlight-id]');
+    const target = Array.from(marks).find((mark) => mark.dataset.highlightId === highlight?.id) ?? node;
+    target.scrollIntoView?.({ block: 'center' });
+    if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+    pulsedElementRef.current?.removeAttribute('data-highlight-pulse');
+    target.setAttribute('data-highlight-pulse', 'true');
+    pulsedElementRef.current = target;
+    pulseTimerRef.current = window.setTimeout(() => {
+      target.removeAttribute('data-highlight-pulse');
+      pulsedElementRef.current = null;
+      pulseTimerRef.current = null;
+    }, 1600);
+  }, [activePartNumber, highlightsByNode, noteToReveal]);
 
   const focusInteractionControl = useCallback((interactionId: string) => {
     const run = () => {
@@ -374,6 +578,12 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
     },
     [questionSlots],
   );
+
+  const handleJumpToNote = (note: AnchoredNote) => {
+    if (note.partNumber !== activePartNumber) handleSelectPart(note.partNumber);
+    if (isMobile) setShowNotes(false);
+    setNoteToReveal(note);
+  };
 
   const handleJumpToQuestion = useCallback(
     (slot: QuestionSlotDescriptor) => {
@@ -464,6 +674,33 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
     }
   };
 
+  const exitButton = canExit && (
+    <button
+      ref={exitBtnRef}
+      type="button"
+      className="lisv2-btn"
+      data-testid="lisv2-exit-btn"
+      aria-label="Exit test"
+      disabled={isExiting || isSubmitting || hasSubmitted}
+      onClick={() => setShowExitDialog(true)}
+    >
+      ← Exit
+    </button>
+  );
+  const exitDialog = canExit && (
+    <ListeningV2ExitDialog
+      open={showExitDialog}
+      isExiting={isExiting || isSubmitting || hasSubmitted}
+      canSaveDraft={canSaveDraft}
+      onSaveAndResume={() => void handleExit('save-and-resume')}
+      onDiscard={() => void handleExit('discard')}
+      onClose={() => {
+        if (!exitingRef.current) setShowExitDialog(false);
+      }}
+      restoreFocusTo={exitBtnRef.current}
+    />
+  );
+
   if (inSoundCheck) {
     return (
       <ListeningV2SoundCheck
@@ -474,7 +711,10 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
         onVolumeChange={setVolume}
         onContinue={() => setInSoundCheck(false)}
         antiSelectClass={antiSelectClass}
-      />
+        exitButton={exitButton}
+      >
+        {exitDialog}
+      </ListeningV2SoundCheck>
     );
   }
 
@@ -499,6 +739,7 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
     >
       <header className="lisv2-header">
         <div className="lisv2-header-left">
+          {exitButton}
           <span className="lisv2-wordmark">IELTS</span>
           {!isMobile && (
             <span className="lisv2-candidate">{candidateLabel ?? projection.title}</span>
@@ -507,12 +748,16 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
 
         <div className="lisv2-header-center">
           <ListeningV2AudioBar
+            ref={audioBarRef}
             parts={projection.parts}
             playingPartNumber={playingPartNumber}
             audioPolicy={audioPolicy}
             volume={volume}
             onVolumeChange={setVolume}
-            onPlayingPartChange={setPlayingPartNumber}
+            onPlayingPartChange={(partNumber) => {
+              setAudioPositionSeconds(0);
+              setPlayingPartNumber(partNumber);
+            }}
             onAllPartsCompleted={() => {
               if (effectiveReviewWindowSeconds > 0) {
                 countdown.startReviewWindow(effectiveReviewWindowSeconds);
@@ -520,9 +765,11 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
             }}
             resolvePartAudioUrl={resolvePartAudioUrl}
             onSessionReloadRequired={(message) => setSessionReloadMessage(message)}
-            isActive={examActive}
+            isActive={examActive && draft.hydrated}
+            initiallyCompleted={restoredAudioCompleted}
             initialPositionSeconds={restoredAudioPosition}
             onPositionChange={setAudioPositionSeconds}
+            onSecondaryControlsChange={setSecondaryAudioControls}
           />
           <span
             className="lisv2-timer"
@@ -605,6 +852,7 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
           ref={mainRef}
           className="lisv2-paper"
           data-testid="lisv2-question-paper"
+          onClick={handlePaperClick}
           onMouseUp={selectionHighlights.handleSelectionCapture}
           onTouchEnd={selectionHighlights.handleSelectionCapture}
         >
@@ -651,8 +899,11 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
 
         <ListeningV2NotesDrawer
           open={showNotes}
+          activePartNumber={activePartNumber}
           notes={notes}
+          highlightCount={highlights.length}
           noteDraft={noteDraft}
+          editingNoteId={editingNoteId}
           onNoteDraftChange={setNoteDraft}
           onAddNote={() => {
             const trimmed = noteDraft.trim();
@@ -668,10 +919,27 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
             ]);
             setNoteDraft('');
           }}
+          onStartEditNote={(noteId) => setEditingNoteId(noteId)}
+          onUpdateNote={(noteId, content) => {
+            setNotes((prev) =>
+              prev.map((n) => (n.id === noteId ? { ...n, content } : n)),
+            );
+            setEditingNoteId((prev) => (prev === noteId ? null : prev));
+          }}
+          onCancelEditNote={() => setEditingNoteId(null)}
           onDeleteNote={(noteId) => {
             setNotes((prev) => prev.filter((n) => n.id !== noteId));
+            setEditingNoteId((prev) => (prev === noteId ? null : prev));
           }}
-          onClose={() => setShowNotes(false)}
+          onJumpToNote={handleJumpToNote}
+          onClearAllHighlights={() => {
+            setHighlights([]);
+            setActiveHighlightPopover(null);
+          }}
+          onClose={() => {
+            setEditingNoteId(null);
+            setShowNotes(false);
+          }}
         />
       </div>
 
@@ -689,28 +957,40 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
         onToggleFlagActive={handleToggleFlagActive}
       />
 
-      {selectionHighlights.selectionPopover && (
+      {textPopoverAnchor && (
         <div
+          ref={textPopoverRef}
           className="lisv2-selection-popover"
-          data-testid="lisv2-selection-popover"
-          role="toolbar"
-          aria-label="Text selection actions"
-          style={{
-            left: `${selectionHighlights.selectionPopover.x}px`,
-            top: `${selectionHighlights.selectionPopover.y}px`,
-            transform: 'translate(-50%, -100%)',
-          }}
+          data-testid={selectionHighlights.selectionPopover ? 'lisv2-selection-popover' : 'lisv2-highlight-popover'}
+          role="group"
+          aria-label={selectionHighlights.selectionPopover ? 'Text selection actions' : 'Highlight actions'}
         >
-          <button type="button" className="lisv2-btn" onClick={selectionHighlights.applyHighlight}>
-            Highlight
-          </button>
-          <button
-            type="button"
-            className="lisv2-btn"
-            onClick={selectionHighlights.applyNoteFromSelection}
-          >
-            Add note
-          </button>
+          {selectionHighlights.selectionPopover ? (
+            <>
+              <button type="button" className="lisv2-btn" onClick={selectionHighlights.applyHighlight}>
+                Highlight
+              </button>
+              <button type="button" className="lisv2-btn" onClick={selectionHighlights.applyNoteFromSelection}>
+                Add note
+              </button>
+            </>
+          ) : activeHighlightPopover && (
+            <>
+              <button type="button" className="lisv2-btn" onClick={() => {
+                setHighlights((prev) => prev.filter((item) => item.id !== activeHighlightPopover.highlightId));
+                setActiveHighlightPopover(null);
+              }}>
+                Remove highlight
+              </button>
+              <button type="button" className="lisv2-btn" onClick={() => {
+                const { quote, nodeId, start } = activeHighlightPopover;
+                createQuotedNote(quote, nodeId, start);
+                setActiveHighlightPopover(null);
+              }}>
+                Add note
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -719,11 +999,14 @@ export const ListeningV2RuntimeShell: React.FC<ListeningV2RuntimeShellProps> = (
         contrast={contrast}
         textSize={textSize}
         isStrictAudio={isInsperaStrictAudioPolicy(audioPolicy)}
+        audioControls={secondaryAudioControls}
         onContrastChange={setContrast}
         onTextSizeChange={setTextSize}
         onClose={() => setShowOptions(false)}
         restoreFocusTo={optionsBtnRef.current}
       />
+
+      {exitDialog}
 
       <ListeningV2SubmitReviewDialog
         open={showSubmitDialog}

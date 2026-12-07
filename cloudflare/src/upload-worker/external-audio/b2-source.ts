@@ -125,7 +125,12 @@ function fileFromMetadata(value: unknown, scope: B2Scope): B2AudioFile {
 }
 
 export class BackblazeAudioSource {
-  constructor(private readonly fetchImpl: typeof fetch = globalThis.fetch) {}
+  private readonly scopeAuthCache = new Map<string, Promise<AuthorizedB2>>();
+
+  constructor(
+    private readonly fetchImpl: typeof fetch = globalThis.fetch,
+    private readonly options?: { readonly cacheScopeAuthorization?: boolean },
+  ) {}
 
   async verify(key: B2Key, bucketName: string, prefix: string): Promise<B2Scope> {
     const auth = await this.authorize(key, bucketName, prefix);
@@ -232,10 +237,31 @@ export class BackblazeAudioSource {
   }
 
   private async authorizeScope(key: B2Key, scope: B2Scope): Promise<AuthorizedB2> {
-    const auth = await this.authorize(key, scope.bucketName, scope.prefix);
-    if (!sameB2Scope(auth.scope, scope)) fail('wrong_bucket');
-    await this.assertPrivateBucket(auth);
-    return auth;
+    if (!this.options?.cacheScopeAuthorization) {
+      const auth = await this.authorize(key, scope.bucketName, scope.prefix);
+      if (!sameB2Scope(auth.scope, scope)) fail('wrong_bucket');
+      await this.assertPrivateBucket(auth);
+      return auth;
+    }
+    const cacheKey = [
+      key.applicationKeyId, key.applicationKey,
+      scope.accountId, scope.bucketId, scope.bucketName, scope.prefix,
+    ].join('\0');
+    const cached = this.scopeAuthCache.get(cacheKey);
+    if (cached) return cached;
+    const pending = (async () => {
+      const auth = await this.authorize(key, scope.bucketName, scope.prefix);
+      if (!sameB2Scope(auth.scope, scope)) fail('wrong_bucket');
+      await this.assertPrivateBucket(auth);
+      return auth;
+    })();
+    this.scopeAuthCache.set(cacheKey, pending);
+    try {
+      return await pending;
+    } catch (error) {
+      this.scopeAuthCache.delete(cacheKey);
+      throw error;
+    }
   }
 
   private async assertPrivateBucket(auth: AuthorizedB2): Promise<void> {

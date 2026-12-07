@@ -13,6 +13,7 @@ import type {
 } from '../../../types/listeningV2.types';
 import type { ListeningV2StudioTaskMeta } from './listeningV2Studio.types';
 import { extractTemplateInteractionIds } from '../../../services/listening-v2/listeningV2TextNormalization';
+import { removeRichTemplateBlanks } from '../../../services/listening-v2/listeningV2RichText';
 
 export const LISTENING_V2_STUDIO_TASK_CATALOG: readonly ListeningV2StudioTaskMeta[] = [
   {
@@ -296,7 +297,7 @@ export function createTaskGroupInDocument(
         taskGroupId,
         partId,
         optionSetId: optId,
-        scoringRule: { acceptedAnswers: ['A'] },
+        scoringRule: { acceptedAnswers: [] },
       };
       group = {
         taskGroupId,
@@ -658,6 +659,22 @@ export function duplicateTaskGroupInDocument(
   };
 }
 
+function resolveInteractionOptionSetId(
+  doc: ListeningV2Document,
+  interaction: ListeningV2Interaction,
+): string | undefined {
+  if (interaction.optionSetId) return interaction.optionSetId;
+  const parentGroup = doc.taskGroups[interaction.taskGroupId];
+  if (!parentGroup) return undefined;
+  if ('optionSetId' in parentGroup && typeof parentGroup.optionSetId === 'string' && parentGroup.optionSetId) {
+    return parentGroup.optionSetId;
+  }
+  if (parentGroup.taskType === 'multiple-choice') {
+    return parentGroup.items.find((item) => item.interactionId === interaction.interactionId)?.optionSetId;
+  }
+  return undefined;
+}
+
 export function updateOptionSetWithAnswerRemap(
   doc: ListeningV2Document,
   optionSetId: string,
@@ -669,17 +686,35 @@ export function updateOptionSetWithAnswerRemap(
     return { ...doc, optionSets: nextOptionSets };
   }
 
-  const validLabels = nextOptionSet.items.map((i) => i.label);
-  const fallbackLabel = validLabels[0] ?? 'A';
+  const canonicalByUpper = new Map<string, string>();
+  for (const item of nextOptionSet.items) {
+    const upper = item.label.trim().toUpperCase();
+    if (upper && !canonicalByUpper.has(upper)) {
+      canonicalByUpper.set(upper, item.label);
+    }
+  }
+  const normalizedRemap = new Map<string, string | null>();
+  for (const [oldLabel, newLabel] of Object.entries(labelRemap)) {
+    const oldUpper = oldLabel.trim().toUpperCase();
+    if (!oldUpper) continue;
+    normalizedRemap.set(oldUpper, newLabel ? newLabel.trim().toUpperCase() : null);
+  }
+
+  const fallbackLabel = nextOptionSet.items[0]?.label ?? 'A';
   const nextInteractions = { ...doc.interactions };
 
   for (const [intId, interaction] of Object.entries(doc.interactions)) {
-    if (interaction.optionSetId !== optionSetId) continue;
+    if (resolveInteractionOptionSetId(doc, interaction) !== optionSetId) continue;
     const remapped = Array.from(
       new Set(
         interaction.scoringRule.acceptedAnswers
-          .map((ans) => (ans in labelRemap ? labelRemap[ans] : ans))
-          .filter((ans): ans is string => Boolean(ans && validLabels.includes(ans))),
+          .map((ans) => {
+            const upper = ans.trim().toUpperCase();
+            if (!upper) return null;
+            const mappedUpper = normalizedRemap.has(upper) ? normalizedRemap.get(upper) : upper;
+            return mappedUpper ? (canonicalByUpper.get(mappedUpper) ?? null) : null;
+          })
+          .filter((ans): ans is string => Boolean(ans)),
       ),
     );
     const parentGroup = doc.taskGroups[interaction.taskGroupId];
@@ -688,6 +723,15 @@ export function updateOptionSetWithAnswerRemap(
       // Never auto-promote a distractor when a correct option is deleted;
       // keep surviving remapped answers only so incomplete keys remain visible and blocked at publish.
       finalAnswers = remapped.slice(0, parentGroup.selectionLimit);
+    } else if (
+      parentGroup?.taskType === 'flowchart-completion-list' ||
+      parentGroup?.taskType === 'summary-completion-list' ||
+      parentGroup?.taskType === 'matching' ||
+      parentGroup?.taskType === 'visual-labelling'
+    ) {
+      // Preserve empty/unkeyed option-list, matching, and visual-labelling keys and never
+      // auto-assign a fallback letter when options are reordered or the last accepted option is removed.
+      finalAnswers = remapped;
     } else if (finalAnswers.length === 0) {
       finalAnswers = [fallbackLabel];
     }
@@ -710,7 +754,7 @@ export function updateOptionSetWithAnswerRemap(
 function getGroupTemplates(group: ListeningV2TaskGroup): readonly string[] | null {
   switch (group.taskType) {
     case 'form-completion':
-      return group.rows.map((r) => r.template);
+      return group.rows.flatMap((r) => [r.label, r.template]);
     case 'note-completion':
       return group.blocks.map((b) => b.template);
     case 'table-completion':
@@ -751,7 +795,7 @@ export function pruneOrphanedTemplateInteractions(
 
   const nextInteractions = { ...doc.interactions };
   for (const id of group.interactionIds) {
-    if (!referencedIds.has(id)) {
+    if (!referencedIds.has(id) && nextInteractions[id]?.taskGroupId === taskGroupId) {
       delete nextInteractions[id];
     }
   }
@@ -777,15 +821,18 @@ export function removeTemplateBlankFromDocument(
   const group = doc.taskGroups[taskGroupId];
   if (!group) return doc;
 
-  const token = `{{${interactionId}}}`;
-  const stripToken = (text: string) => text.split(token).join('').replace(/\s{2,}/g, ' ').trim();
+  const stripToken = (text: string) => removeRichTemplateBlanks(text, interactionId, true);
 
   let updatedGroup: ListeningV2TaskGroup = group;
   switch (group.taskType) {
     case 'form-completion':
       updatedGroup = {
         ...group,
-        rows: group.rows.map((r) => ({ ...r, template: stripToken(r.template) })),
+        rows: group.rows.map((r) => ({
+          ...r,
+          label: stripToken(r.label),
+          template: stripToken(r.template),
+        })),
       };
       break;
     case 'note-completion':

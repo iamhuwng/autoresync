@@ -1,13 +1,23 @@
 import { useCallback, useState } from 'react';
+import type { SyntheticEvent } from 'react';
 import type { ListeningV2Highlight } from '../listeningV2Runtime.types';
 
-export interface SelectionPopoverState {
+export interface TextPopoverAnchor {
   readonly x: number;
-  readonly y: number;
-  readonly nodeId: string;
-  readonly start: number;
-  readonly end: number;
-  readonly text: string;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+export interface SelectionPopoverState {
+  readonly anchor: TextPopoverAnchor;
+  readonly quote: string;
+  readonly ranges: readonly Omit<ListeningV2Highlight, 'id'>[];
+}
+
+export function getTextPopoverAnchor(rect?: DOMRect): TextPopoverAnchor {
+  return rect
+    ? { x: rect.left + rect.width / 2, top: rect.top, bottom: rect.bottom }
+    : { x: document.documentElement.clientWidth / 2, top: 120, bottom: 120 };
 }
 
 /**
@@ -57,26 +67,54 @@ function findHighlightNode(node: Node | null): HTMLElement | null {
   return null;
 }
 
+function getSelectedHighlightRanges(range: Range): SelectionPopoverState['ranges'] {
+  const first = findHighlightNode(range.startContainer);
+  const last = findHighlightNode(range.endContainer);
+  if (!first || !last) return [];
+
+  const group = first.closest('.lisv2-task-group');
+  if (!group || group !== last.closest('.lisv2-task-group')) return [];
+  const common = range.commonAncestorContainer;
+  const nodes = first === last
+    ? [first]
+    : Array.from(common instanceof Element ? common.querySelectorAll<HTMLElement>('[data-highlight-node-id]') : []);
+
+  return nodes.flatMap((node) => {
+    if (!range.intersectsNode(node) || !node.dataset.highlightNodeId) return [];
+
+    const selected = node.ownerDocument.createRange();
+    selected.selectNodeContents(node);
+    if (node === first) selected.setStart(range.startContainer, range.startOffset);
+    if (node === last) selected.setEnd(range.endContainer, range.endOffset);
+    const raw = selected.toString();
+    const text = raw.trim();
+    if (!text) return [];
+
+    selected.setEnd(selected.startContainer, selected.startOffset);
+    selected.setStart(node, 0);
+    const start = selected.toString().length + raw.length - raw.trimStart().length;
+    return [{ nodeId: node.dataset.highlightNodeId, start, end: start + text.length, text }];
+  });
+}
+
 export interface UseSelectionHighlightsOptions {
-  readonly viewportWidth: number;
   readonly onAddHighlight: (highlight: ListeningV2Highlight) => void;
-  readonly onAddNoteFromQuote: (quote: string, nodeId: string, start: number, end: number) => void;
+  readonly onAddNoteFromQuote: (quote: string, nodeId: string, start: number) => void;
 }
 
 export interface UseSelectionHighlightsResult {
   readonly selectionPopover: SelectionPopoverState | null;
   readonly clearSelectionPopover: () => void;
-  readonly handleSelectionCapture: () => void;
+  readonly handleSelectionCapture: (event: SyntheticEvent<HTMLElement>) => void;
   readonly applyHighlight: () => void;
   readonly applyNoteFromSelection: () => void;
 }
 
 /**
- * Computes exact DOM Range offsets inside `[data-highlight-node]` elements
+ * Computes exact DOM Range offsets inside `[data-highlight-node-id]` elements
  * so repeated occurrences of a word highlight the exact occurrence selected.
  */
 export function useSelectionHighlights({
-  viewportWidth,
   onAddHighlight,
   onAddNoteFromQuote,
 }: UseSelectionHighlightsOptions): UseSelectionHighlightsResult {
@@ -86,114 +124,52 @@ export function useSelectionHighlights({
     setSelectionPopover(null);
   }, []);
 
-  const handleSelectionCapture = useCallback(() => {
+  const handleSelectionCapture = useCallback((event: SyntheticEvent<HTMLElement>) => {
+    if (event.target instanceof Element && event.target.closest('input, textarea, select, button, [contenteditable]')) return;
     const selection = window.getSelection?.();
     if (!selection || selection.isCollapsed) {
       setSelectionPopover(null);
       return;
     }
-    const text = selection.toString().trim();
-    if (!text) {
+    const quote = selection.toString().trim();
+    if (!quote || selection.rangeCount === 0) {
       setSelectionPopover(null);
       return;
     }
 
-    const range = selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
-    const anchorEl = findHighlightNode(range?.startContainer ?? selection.anchorNode);
-    const focusEl = findHighlightNode(range?.endContainer ?? selection.focusNode);
-
-    // Require both ends of the selection to be inside the same highlightable node
-    if (!anchorEl || (focusEl && focusEl !== anchorEl)) {
+    const range = selection.getRangeAt(0);
+    if (!event.currentTarget.contains(range.commonAncestorContainer)) {
       setSelectionPopover(null);
       return;
     }
-
-    const nodeId = anchorEl.dataset.highlightNodeId;
-    if (!nodeId) {
+    const ranges = getSelectedHighlightRanges(range);
+    if (ranges.length === 0) {
       setSelectionPopover(null);
       return;
     }
-
-    const fullText = anchorEl.textContent ?? '';
-    let start = -1;
-    let end = -1;
-
-    if (range) {
-      try {
-        const preRange = document.createRange();
-        preRange.selectNodeContents(anchorEl);
-        preRange.setEnd(range.startContainer, range.startOffset);
-        const rawStart = preRange.toString().length;
-        const rawSelected = selection.toString();
-        const leadingWhitespace = rawSelected.length - rawSelected.trimStart().length;
-        const candidateStart = rawStart + leadingWhitespace;
-        const candidateEnd = candidateStart + text.length;
-        if (
-          candidateStart >= 0 &&
-          candidateEnd <= fullText.length &&
-          fullText.slice(candidateStart, candidateEnd) === text
-        ) {
-          start = candidateStart;
-          end = candidateEnd;
-        }
-      } catch {
-        // Fallback below if Range API is unavailable in synthetic DOM
-      }
-    }
-
-    if (start < 0) {
-      const idx = fullText.indexOf(text);
-      if (idx < 0) {
-        setSelectionPopover(null);
-        return;
-      }
-      start = idx;
-      end = idx + text.length;
-    }
-
-    const rect =
-      typeof range?.getBoundingClientRect === 'function'
-        ? range.getBoundingClientRect()
-        : null;
-    const rawX = rect ? rect.left + rect.width / 2 : viewportWidth / 2;
-    const clampedX = Math.max(96, Math.min(Math.max(96, viewportWidth - 96), rawX));
-    const rawY = rect ? rect.top - 10 : 120;
-    const clampedY = Math.max(56, rawY);
 
     setSelectionPopover({
-      x: clampedX,
-      y: clampedY,
-      nodeId,
-      start,
-      end,
-      text,
+      anchor: getTextPopoverAnchor(range.getBoundingClientRect?.()),
+      quote,
+      ranges,
     });
-  }, [viewportWidth]);
+  }, []);
 
   const applyHighlight = useCallback(() => {
     if (!selectionPopover) return;
-    onAddHighlight({
-      id: `hl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      nodeId: selectionPopover.nodeId,
-      start: selectionPopover.start,
-      end: selectionPopover.end,
-      text: selectionPopover.text,
-    });
+    for (const range of selectionPopover.ranges) {
+      onAddHighlight({ ...range, id: `hl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` });
+    }
     setSelectionPopover(null);
     window.getSelection?.()?.removeAllRanges?.();
   }, [selectionPopover, onAddHighlight]);
 
   const applyNoteFromSelection = useCallback(() => {
-    if (!selectionPopover) return;
-    onAddNoteFromQuote(
-      selectionPopover.text,
-      selectionPopover.nodeId,
-      selectionPopover.start,
-      selectionPopover.end,
-    );
-    setSelectionPopover(null);
-    window.getSelection?.()?.removeAllRanges?.();
-  }, [selectionPopover, onAddNoteFromQuote]);
+    const first = selectionPopover?.ranges[0];
+    if (!selectionPopover || !first) return;
+    onAddNoteFromQuote(selectionPopover.quote, first.nodeId, first.start);
+    applyHighlight();
+  }, [selectionPopover, onAddNoteFromQuote, applyHighlight]);
 
   return {
     selectionPopover,

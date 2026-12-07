@@ -55,7 +55,7 @@ const TranscriptModeInput: React.FC<{
         value={plainScript} onChange={(e) => onPlainChange(e.target.value)}
       />
       {plainError && (
-        <div role="alert" data-testid="lisv2-transcript-import-errors" className="lisv2-studio-subcard" style={{ background: 'var(--studio-danger-bg)', borderColor: '#fecaca', color: 'var(--studio-danger)', fontSize: '0.75rem' }}>
+        <div role="alert" data-testid="lisv2-transcript-import-errors" className="lisv2-studio-subcard" style={{ background: 'var(--studio-danger-bg)', borderColor: 'var(--studio-danger-border)', color: 'var(--studio-danger)', fontSize: '0.75rem' }}>
           {plainError}
         </div>
       )}
@@ -137,13 +137,13 @@ export const ListeningV2TranscriptImportModal: React.FC<ListeningV2TranscriptImp
           onCopyPrompt={() => void handleCopyPrompt()} onRawJsonChange={setRawJson} onPlainChange={setPlainScript}
         />
         {parsed && !parsed.ok && (
-          <div role="alert" data-testid="lisv2-transcript-import-errors" className="lisv2-studio-subcard" style={{ background: 'var(--studio-danger-bg)', borderColor: '#fecaca', color: 'var(--studio-danger)', fontSize: '0.75rem' }}>
+          <div role="alert" data-testid="lisv2-transcript-import-errors" className="lisv2-studio-subcard" style={{ background: 'var(--studio-danger-bg)', borderColor: 'var(--studio-danger-border)', color: 'var(--studio-danger)', fontSize: '0.75rem' }}>
             <ul style={{ margin: 0, paddingLeft: '1.1rem' }}>
               {parsed.errors.slice(0, 6).map((err, idx) => <li key={`${err.path}-${idx}`}><code>{err.path}</code>: {err.message}</li>)}
             </ul>
           </div>
         )}
-        {parsed?.ok && <div style={{ fontSize: '0.8125rem', color: '#0f766e' }} data-testid="lisv2-transcript-import-preview">Ready: <strong>{parsed.data.segments.length}</strong> spoken segment(s) validated.</div>}
+        {parsed?.ok && <div style={{ fontSize: '0.8125rem', color: 'var(--accent-text)' }} data-testid="lisv2-transcript-import-preview">Ready: <strong>{parsed.data.segments.length}</strong> spoken segment(s) validated.</div>}
         {needsReplaceConfirm && (
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.8125rem' }}>
             <input type="checkbox" data-testid="lisv2-transcript-replace-confirm" checked={confirmReplace} onChange={(e) => setConfirmReplace(e.target.checked)} />

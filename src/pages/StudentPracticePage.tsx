@@ -1441,6 +1441,21 @@ const StudentPracticePageContent: React.FC = () => {
                         antiCheat: homeworkAntiCheatConfigState,
                     }}
                     audioReplaced={typeof listeningRecord.audioReplacedAt === 'number'}
+                    onExit={lisv2Mode === 'homework' ? undefined : () => {
+                        if (locationState.courseId) {
+                            navigateTo('STUDENT_COURSE_DETAIL', { courseId: locationState.courseId }, {
+                                reason: 'listening_v2_exit_course_material',
+                                force: true,
+                                replace: true,
+                            });
+                            return;
+                        }
+                        navigateTo('STUDENT_LIBRARY', undefined, {
+                            reason: 'listening_v2_exit_library',
+                            force: true,
+                            replace: true,
+                        });
+                    }}
                 />
             </Suspense>
         );

@@ -1388,7 +1388,7 @@ describeEmulator('Material Catalog Firebase rule emulator behavior', () => {
       });
       return result;
     });
-    const allowed = testEnv.authenticatedContext(ownerId, { lp: { id: testId, rev: revision, until: Date.now() + 120000 } }).database();
+    const allowed = testEnv.authenticatedContext(ownerId, { lp_op: 'publish', lp_id: testId, lp_rev: revision, lp_until: Date.now() + 120000 }).database();
     const resolveB2 = vi.fn(async () => ({
       assetId, ownerId, storageProvider: 'b2' as const, contentType: 'audio/mpeg', sizeBytes: 8,
       bucketId: 'bucket', connectionId: 'connection', objectKey: 'recording.mp3', providerVersionId: 'recording',
@@ -1467,7 +1467,7 @@ describeEmulator('Material Catalog Firebase rule emulator behavior', () => {
         },
       });
     });
-    const crossLp = testEnv.authenticatedContext(ownerId, { lp: { id: crossTestId, rev: 1, until: Date.now() + 120000 } }).database();
+    const crossLp = testEnv.authenticatedContext(ownerId, { lp_op: 'publish', lp_id: crossTestId, lp_rev: 1, lp_until: Date.now() + 120000 }).database();
     const crossPatch = {
       [LISTENING_V2_PATHS.draft(crossTestId)]: {
         testId: crossTestId, ownerId, revision: 2, publishedVersionId: crossVerId, publishedVersionNumber: 1, document: base, updatedAt: 2,

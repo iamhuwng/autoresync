@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ListeningV2DeliveryMode } from '../listeningV2Runtime.types';
+import type { ListeningV2DeliveryMode, ListeningV2PausedTiming } from '../listeningV2Runtime.types';
 
 export interface CountdownTimingSnapshot {
   readonly startedAt: number | null;
   readonly deadlineAt: number | null;
   readonly reviewDeadlineAt: number | null;
+  readonly pausedTiming?: ListeningV2PausedTiming;
 }
 
 export interface UseListeningV2CountdownOptions {
@@ -25,6 +26,7 @@ export interface UseListeningV2CountdownResult {
   readonly isPreviewExpired: boolean;
   readonly startReviewWindow: (seconds: number) => void;
   readonly hydrateTiming: (snapshot: Partial<CountdownTimingSnapshot>) => void;
+  readonly snapshotPausedTiming: () => ListeningV2PausedTiming | undefined;
 }
 
 function secondsUntil(deadlineAt: number | null, now: number, fallback: number): number {
@@ -52,15 +54,30 @@ export function useListeningV2Countdown({
   const onExpireRef = useRef(onExpire);
   onExpireRef.current = onExpire;
   const expiredFiredRef = useRef(false);
+  const pendingPausedTiming = useRef<ListeningV2PausedTiming | undefined>(undefined);
+
+  const restorePausedTiming = useCallback((paused: ListeningV2PausedTiming, current: number) => {
+    setStartedAt(current - Math.max(0, paused.elapsedMs));
+    setDeadlineAt(current + Math.max(1, paused.remainingMs));
+    const reviewMs = paused.reviewRemainingMs;
+    setReviewDeadlineAt(typeof reviewMs === 'number' && Number.isFinite(reviewMs)
+      ? current + Math.max(1, reviewMs)
+      : null);
+  }, []);
 
   // Initialize wall-clock deadlines when exam becomes active
   useEffect(() => {
     if (!active) return;
     const current = Date.now();
     setNow(current);
+    if (pendingPausedTiming.current) {
+      restorePausedTiming(pendingPausedTiming.current, current);
+      pendingPausedTiming.current = undefined;
+      return;
+    }
     setStartedAt((prev) => prev ?? current);
     setDeadlineAt((prev) => prev ?? current + safeDuration * 1000);
-  }, [active, safeDuration]);
+  }, [active, safeDuration, restorePausedTiming]);
 
   // 1-second wall-clock tick (pure state update, zero side effects)
   useEffect(() => {
@@ -82,6 +99,13 @@ export function useListeningV2Countdown({
     (snapshot: Partial<CountdownTimingSnapshot>) => {
       const current = Date.now();
       setNow(current);
+      const paused = snapshot.pausedTiming;
+      if (deliveryMode !== 'homework' && deliveryMode !== 'preview' && paused &&
+          Number.isFinite(paused.elapsedMs) && Number.isFinite(paused.remainingMs)) {
+        if (active) restorePausedTiming(paused, current);
+        else pendingPausedTiming.current = paused;
+        return;
+      }
       if (typeof snapshot.startedAt === 'number' && Number.isFinite(snapshot.startedAt)) {
         setStartedAt(snapshot.startedAt);
       }
@@ -96,8 +120,19 @@ export function useListeningV2Countdown({
         setReviewDeadlineAt(snapshot.reviewDeadlineAt);
       }
     },
-    [],
+    [active, deliveryMode, restorePausedTiming],
   );
+
+  const snapshotPausedTiming = useCallback((): ListeningV2PausedTiming | undefined => {
+    if (pendingPausedTiming.current) return pendingPausedTiming.current;
+    if (startedAt === null || deadlineAt === null) return;
+    const current = Date.now();
+    return {
+      elapsedMs: Math.max(0, current - startedAt),
+      remainingMs: Math.max(0, deadlineAt - current),
+      ...(reviewDeadlineAt !== null ? { reviewRemainingMs: Math.max(0, reviewDeadlineAt - current) } : {}),
+    };
+  }, [startedAt, deadlineAt, reviewDeadlineAt]);
 
   const mainRemainingSeconds = secondsUntil(deadlineAt, now, safeDuration);
   const reviewRemainingSeconds =
@@ -133,5 +168,6 @@ export function useListeningV2Countdown({
     isPreviewExpired,
     startReviewWindow,
     hydrateTiming,
+    snapshotPausedTiming,
   };
 }

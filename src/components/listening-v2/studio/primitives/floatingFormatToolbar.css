@@ -1,0 +1,168 @@
+/* Listening V2 Studio — Floating Selection Formatting Toolbar */
+/* Inherits --studio-* and --glass-* tokens from listeningV2Studio.css (light + dark) */
+
+.lisv2-float-toolbar {
+  position: fixed;
+  inset: auto;
+  z-index: 1200;
+  margin: 0;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  max-inline-size: calc(100vw - 24px);
+  padding: 4px 6px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--studio-border-strong, rgba(28, 36, 33, 0.14));
+  border-radius: 10px;
+  background: var(--glass-popover, var(--studio-surface, #ffffff));
+  color: var(--studio-fg, #1e2522);
+  box-shadow:
+    0 10px 28px rgba(15, 23, 42, 0.14),
+    0 2px 6px rgba(15, 23, 42, 0.08);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  overflow: visible;
+}
+
+.lisv2-float-toolbar:popover-open {
+  display: inline-flex;
+}
+
+.lisv2-float-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.lisv2-float-toolbar-sep {
+  display: inline-block;
+  inline-size: 0;
+  block-size: 18px;
+  margin-inline: 3px;
+  border-inline-start-width: 1px;
+  border-inline-start-style: solid;
+  border-inline-start-color: var(--studio-border, rgba(28, 36, 33, 0.14));
+}
+
+.lisv2-float-toolbar-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 28px;
+  min-block-size: 28px;
+  padding: 0 6px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--studio-fg, #1e2522);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+}
+
+.lisv2-float-toolbar-size-btn {
+  min-inline-size: 26px;
+  padding: 0 5px;
+  font-size: 0.72rem;
+  letter-spacing: 0.01em;
+}
+
+.lisv2-float-toolbar-btn[aria-pressed='true'] {
+  background: var(--accent-wash-hi, rgba(15, 118, 110, 0.16));
+  border-color: var(--studio-accent, #0f766e);
+  color: var(--studio-accent-text, #0d6860);
+  box-shadow: inset 0 0 0 1px rgba(15, 118, 110, 0.2);
+}
+
+.lisv2-float-toolbar-btn[aria-disabled='true'] {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.lisv2-float-toolbar-btn:focus-visible {
+  outline: 2px solid var(--studio-accent, #0f766e);
+  outline-offset: 1px;
+}
+
+.lisv2-float-toolbar-accent {
+  padding: 0 9px;
+  background: var(--studio-accent, #0f766e);
+  border-color: var(--studio-accent, #0f766e);
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lisv2-ft-glyph {
+  font-size: 0.84rem;
+  line-height: 1;
+}
+
+.lisv2-ft-glyph.is-bold {
+  font-weight: 800;
+}
+
+.lisv2-ft-glyph.is-italic {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  font-weight: 600;
+}
+
+.lisv2-ft-glyph.is-underline {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.lisv2-ft-glyph.is-strike {
+  text-decoration: line-through;
+}
+
+@media (hover: hover) {
+  .lisv2-float-toolbar-btn:hover:not([aria-disabled='true']):not([aria-pressed='true']):not(.lisv2-float-toolbar-accent) {
+    background: var(--sheet-subtle, rgba(28, 36, 33, 0.06));
+  }
+
+  .lisv2-float-toolbar-accent:hover {
+    filter: brightness(1.06);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lisv2-float-toolbar-btn {
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+}
+
+@media (pointer: coarse) {
+  .lisv2-float-toolbar-btn {
+    min-inline-size: 36px;
+    min-block-size: 36px;
+  }
+}
+
+@media (forced-colors: active) {
+  .lisv2-float-toolbar {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .lisv2-float-toolbar-btn[aria-pressed='true'] {
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+  }
+
+  .lisv2-float-toolbar-sep {
+    border-inline-start-color: ButtonText;
+  }
+}

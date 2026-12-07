@@ -191,7 +191,7 @@ export function remapListeningV2TaskGroup(
   };
   switch (base.taskType) {
     case 'form-completion':
-      return { ...base, rows: base.rows.map((r) => ({ ...r, template: replaceTemplateIds(r.template, intMap) })) };
+      return { ...base, rows: base.rows.map((r) => ({ ...r, label: replaceTemplateIds(r.label, intMap), template: replaceTemplateIds(r.template, intMap) })) };
     case 'note-completion':
       return { ...base, blocks: base.blocks.map((b) => ({ ...b, template: replaceTemplateIds(b.template, intMap) })) };
     case 'table-completion':

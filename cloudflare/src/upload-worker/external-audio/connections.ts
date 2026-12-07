@@ -283,22 +283,32 @@ export function createExternalAudioConnections({ store, source, now, proxy, read
     },
     async cleanup(ownerId: string, id: string, generation: number) {
       const previous = await readyToWrite(ownerId, generation);
-      const current = find(previous.value, id, false);
-      if (current.state !== 'archived') fail('invalid_request');
+      const map = previous.value.connections ?? {};
+      const current = Object.hasOwn(map, id) ? map[id] : undefined;
+      if (!current) fail('connection_not_found');
+      const removable = current.state === 'archived'
+        || current.state === 'revoked'
+        || (current.state === 'active' && current.health !== 'healthy');
+      if (!removable) fail('invalid_request');
       const linked = await this.impact(ownerId, id);
       if (!linked.cleanupEligible) fail('connection_in_use');
       const connections = { ...previous.value.connections };
       delete connections[id];
-      const next = { ...previous.value, generation: generation + 1, connections };
+      const next = {
+        ...previous.value,
+        generation: generation + 1,
+        activeConnectionId: previous.value.activeConnectionId === id ? undefined : previous.value.activeConnectionId,
+        connections,
+      };
       await store.replace(ownerId, previous, next);
       return summary(next);
     },
     async recheck(ownerId: string, id: string, generation: number) {
       const previous = await readyToWrite(ownerId, generation);
       const current = find(previous.value, id, false);
-      const key = await store.open(ownerId, current);
       let health: AudioConnection['health'] = 'healthy';
       try {
+        const key = await store.open(ownerId, current);
         const scope = await source.verify(key, current.scope.bucketName, current.scope.prefix);
         if (!sameB2Scope(scope, current.scope)) fail('wrong_bucket');
       } catch (error) {

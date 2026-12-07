@@ -148,7 +148,7 @@ describe('Listening V2 Phase 2H Lean Gold Harness Offline CI Gates (§9.2)', () 
       expect(truncated.errors[0]?.message).toMatch(/cut off/i);
     }
 
-    // 4. Impossible key (allowReuse: false duplicate) clears BOTH owners + emits answer-review + Studio blocker
+    // 4. allowReuse: false duplicate keeps AI keys + emits answer-review + duplicate-option-when-reuse-off blocker
     const f2WithDupMatch: ListeningV2ImportIRv1 = {
       ...f2.goldIr,
       answerKey: {
@@ -165,8 +165,8 @@ describe('Listening V2 Phase 2H Lean Gold Harness Offline CI Gates (§9.2)', () 
     expect(dupApplied.ok).toBe(true);
     if (dupApplied.ok) {
       expect(dupApplied.answerReviews.some((r) => r.code === 'duplicate_non_reusable_option_answer')).toBe(true);
-      expect(dupApplied.summary.missingAnswerCount).toBe(2);
-      expect(dupApplied.validation.blockers.filter((b) => b.code === 'missing-answer-key')).toHaveLength(2);
+      expect(dupApplied.summary.missingAnswerCount).toBe(0);
+      expect(dupApplied.validation.blockers.some((b) => b.code === 'duplicate-option-when-reuse-off')).toBe(true);
     }
   });
 

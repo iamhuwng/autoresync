@@ -1,0 +1,592 @@
+/* Listening V2 Runtime Enhancements (Visual/Radio Matrix, Audio Parity, Notes & Highlights)
+ * Imported right after listeningV2Runtime.css.
+ * Uses longhand border-width/border-style/border-color with var(...) for jsdom cssstyle compatibility.
+ */
+
+/* =====================================================================
+   Task 1: Full-width Visual Labelling Split-Matrix & Radio-Matrix Tables
+   ===================================================================== */
+.lisv2-visual-matrix-layout,
+.lisv2-matching-matrix-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.lisv2-visual-matrix-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 100%;
+  padding: 0.75rem;
+}
+
+.lisv2-visual-stage.lisv2-visual-matrix-stage img {
+  display: block;
+  inline-size: auto;
+  max-inline-size: 100%;
+  max-block-size: 28rem;
+  block-size: auto;
+  object-fit: contain;
+}
+
+.lisv2-matrix-legend {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--lisv2-fg);
+  overflow-wrap: anywhere;
+}
+
+.lisv2-matrix-wrap {
+  --lisv2-matrix-target: 1.875rem;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  max-block-size: min(34rem, 70vh);
+  overflow: auto;
+  container-type: inline-size;
+  border-radius: 0.375rem;
+}
+
+.lisv2-matrix-wrap:focus-visible {
+  outline: 2px solid var(--lisv2-accent);
+  outline-offset: 2px;
+}
+
+.lisv2-table.lisv2-matrix-table {
+  min-inline-size: 0;
+  inline-size: 100%;
+  table-layout: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: var(--lisv2-border);
+  border-left-width: 1px;
+  border-left-style: solid;
+  border-left-color: var(--lisv2-border);
+}
+
+.lisv2-table.lisv2-matrix-table th,
+.lisv2-table.lisv2-matrix-table td {
+  border-top: none;
+  border-left: none;
+  border-right-width: 1px;
+  border-right-style: solid;
+  border-right-color: var(--lisv2-border);
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--lisv2-border);
+}
+
+.lisv2-table.lisv2-matrix-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--lisv2-surface-alt);
+}
+
+.lisv2-table.lisv2-matrix-table .lisv2-matrix-corner-header {
+  text-align: left;
+  padding: 0.5rem 0.625rem;
+  min-inline-size: 9rem;
+  overflow-wrap: anywhere;
+}
+
+.lisv2-table.lisv2-matrix-table .lisv2-matrix-row-header {
+  text-align: left;
+  font-weight: 400;
+  background: var(--lisv2-surface);
+  color: var(--lisv2-fg);
+  padding: 0.5rem 0.625rem;
+  min-inline-size: 9rem;
+}
+
+.lisv2-table.lisv2-matrix-table .lisv2-matrix-opt-col {
+  text-align: center;
+  padding: 0.375rem 0.25rem;
+  inline-size: 2.35rem;
+  min-inline-size: calc(var(--lisv2-matrix-target) + 0.5rem);
+}
+
+.lisv2-table.lisv2-matrix-table .lisv2-matrix-cell-label {
+  min-inline-size: var(--lisv2-matrix-target);
+  min-block-size: var(--lisv2-matrix-target);
+  inline-size: 100%;
+}
+
+@container (inline-size < 36rem) {
+  .lisv2-table.lisv2-matrix-table .lisv2-matrix-corner-header,
+  .lisv2-table.lisv2-matrix-table .lisv2-matrix-row-header {
+    position: sticky;
+    inset-inline-start: 0;
+    inline-size: 9rem;
+  }
+
+  .lisv2-table.lisv2-matrix-table .lisv2-matrix-corner-header {
+    z-index: 3;
+  }
+
+  .lisv2-table.lisv2-matrix-table .lisv2-matrix-row-header {
+    z-index: 1;
+  }
+}
+
+.lisv2-runtime[data-mobile='true'] .lisv2-matrix-wrap {
+  --lisv2-matrix-target: 44px;
+}
+
+@media (any-pointer: coarse) {
+  .lisv2-matrix-wrap {
+    --lisv2-matrix-target: 44px;
+  }
+}
+
+/* =====================================================================
+   Task 3: Full Audio Control Bar Parity
+   ===================================================================== */
+.lisv2-audio-bar {
+  gap: 0.5rem;
+}
+
+.lisv2-audio-dot[data-state='loading'] {
+  background: var(--lisv2-accent);
+}
+
+.lisv2-audio-compact-btn {
+  padding: 0.3125rem 0.5625rem;
+  font-size: 0.8125rem;
+}
+
+.lisv2-audio-speed {
+  padding: 0.3125rem 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.lisv2-audio-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1875rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--lisv2-surface-alt);
+  color: var(--lisv2-muted);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border);
+  white-space: nowrap;
+}
+
+.lisv2-audio-timeline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-inline-size: 0;
+}
+
+.lisv2-audio-seek {
+  inline-size: 7.5rem;
+  max-inline-size: 100%;
+  accent-color: var(--lisv2-accent);
+  cursor: pointer;
+}
+
+.lisv2-audio-progress-track {
+  inline-size: 5.5rem;
+  block-size: 0.375rem;
+  border-radius: 999px;
+  background: var(--lisv2-surface-alt);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.lisv2-audio-progress-fill {
+  block-size: 100%;
+  background: var(--lisv2-accent);
+  border-radius: 999px;
+}
+
+.lisv2-audio-time {
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--lisv2-muted);
+  white-space: nowrap;
+}
+
+.lisv2-audio-mute-btn {
+  padding: 0.3125rem 0.4375rem;
+  min-inline-size: 2rem;
+  min-block-size: 2rem;
+}
+
+.lisv2-audio-mute-btn[data-muted='true'] {
+  background: var(--lisv2-surface-alt);
+  border-color: var(--lisv2-border-strong);
+}
+
+.lisv2-audio-volume-slider {
+  inline-size: 5rem;
+  accent-color: var(--lisv2-accent);
+  cursor: pointer;
+}
+
+.lisv2-audio-vol-pct {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--lisv2-muted);
+  min-inline-size: 2.25rem;
+}
+
+.lisv2-runtime[data-mobile='true'] .lisv2-audio-bar {
+  inline-size: 100%;
+}
+
+.lisv2-runtime[data-mobile='true'] .lisv2-audio-mute-btn {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+}
+
+.lisv2-runtime[data-mobile='true'] .lisv2-audio-seek,
+.lisv2-runtime[data-mobile='true'] .lisv2-audio-volume-slider {
+  min-block-size: 44px;
+}
+
+/* =====================================================================
+   Task 4: Candidate Notes Drawer & Interactive Highlighting
+   ===================================================================== */
+.lisv2-paper {
+  min-inline-size: 0;
+}
+
+.lisv2-highlight {
+  cursor: pointer;
+  border-bottom-width: 1px;
+  border-bottom-style: dashed;
+  border-bottom-color: var(--lisv2-border-strong);
+}
+
+.lisv2-selection-popover {
+  inline-size: max-content;
+  flex-wrap: wrap;
+}
+
+[data-highlight-pulse='true'] {
+  outline: 3px solid var(--lisv2-accent);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+
+.lisv2-notes-drawer {
+  flex-shrink: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.lisv2-notes-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.lisv2-notes-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.lisv2-notes-textarea {
+  inline-size: 100%;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.375rem;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border-strong);
+  background: var(--lisv2-bg);
+  color: var(--lisv2-fg);
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.lisv2-notes-textarea:focus-visible {
+  outline: 2px solid var(--lisv2-accent);
+  outline-offset: 1px;
+  border-color: var(--lisv2-accent);
+}
+
+.lisv2-notes-textarea::placeholder {
+  color: var(--lisv2-muted);
+  opacity: 0.9;
+}
+
+.lisv2-notes-add-btn:disabled {
+  opacity: 1;
+  background: var(--lisv2-surface-alt);
+  color: var(--lisv2-muted);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border);
+  cursor: not-allowed;
+}
+
+.lisv2-notes-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.lisv2-notes-filter-btn {
+  padding: 0.25rem 0.5625rem;
+  font-size: 0.75rem;
+}
+
+.lisv2-notes-filter-btn[aria-pressed='true'] {
+  background: var(--lisv2-accent-soft);
+  border-color: var(--lisv2-accent);
+  color: var(--lisv2-fg);
+}
+
+.lisv2-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.lisv2-notes-empty {
+  color: var(--lisv2-muted);
+  font-size: 0.875rem;
+  margin: 0;
+}
+
+.lisv2-note-card {
+  padding: 0.625rem;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border);
+  border-radius: 0.375rem;
+  background: var(--lisv2-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.lisv2-note-card[data-editing='true'] {
+  border-color: var(--lisv2-accent);
+  background: var(--lisv2-surface-alt);
+}
+
+.lisv2-note-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.375rem;
+  flex-wrap: wrap;
+  font-size: 0.75rem;
+  color: var(--lisv2-muted);
+}
+
+.lisv2-note-part-badge {
+  font-weight: 700;
+  color: var(--lisv2-fg);
+}
+
+.lisv2-note-card-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.lisv2-note-action-btn {
+  min-block-size: 28px;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+}
+
+.lisv2-note-quote-btn {
+  appearance: none;
+  display: block;
+  inline-size: 100%;
+  text-align: left;
+  border-top: none;
+  border-right: none;
+  border-bottom: none;
+  cursor: pointer;
+  color: var(--lisv2-fg);
+  font-family: inherit;
+  overflow-wrap: anywhere;
+}
+
+.lisv2-note-quote-btn:hover {
+  background: var(--lisv2-accent-soft);
+}
+
+.lisv2-note-quote-btn:focus-visible {
+  outline: 2px solid var(--lisv2-accent);
+  outline-offset: 2px;
+}
+
+.lisv2-note-body {
+  margin: 0;
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--lisv2-fg);
+}
+
+.lisv2-note-empty-body-btn {
+  appearance: none;
+  border-width: 1px;
+  border-style: dashed;
+  border-color: var(--lisv2-border-strong);
+  border-radius: 0.25rem;
+  background: var(--lisv2-surface-alt);
+  color: var(--lisv2-muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  padding: 0.375rem 0.5rem;
+  cursor: pointer;
+}
+
+.lisv2-note-empty-body-btn:hover {
+  color: var(--lisv2-fg);
+  border-color: var(--lisv2-accent);
+}
+
+.lisv2-note-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.lisv2-note-edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex-wrap: wrap;
+}
+
+.lisv2-note-shortcut-hint {
+  font-size: 0.75rem;
+  color: var(--lisv2-muted);
+  margin-inline-start: auto;
+}
+
+.lisv2-notes-highlights-footer {
+  margin-block-start: auto;
+  padding-block-start: 0.75rem;
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: var(--lisv2-border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.lisv2-notes-highlights-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--lisv2-fg);
+}
+
+.lisv2-notes-highlights-tip {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--lisv2-muted);
+}
+
+.lisv2-runtime[data-mobile='true'] :is(.lisv2-note-quote-btn, .lisv2-note-empty-body-btn, .lisv2-notes-drawer .lisv2-btn) {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-highlight-pulse='true'] {
+    animation: lisv2-highlight-pulse 550ms ease-in-out 2 alternate;
+  }
+
+  .lisv2-note-quote-btn,
+  .lisv2-note-empty-body-btn {
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+}
+
+@keyframes lisv2-highlight-pulse {
+  to { outline-offset: 5px; }
+}
+
+/* =====================================================================
+   Options Modal Secondary Audio Controls & Exit Confirmation Dialog
+   ===================================================================== */
+.lisv2-modal-backdrop {
+  overscroll-behavior: contain;
+}
+
+.lisv2-modal {
+  overscroll-behavior: contain;
+}
+
+.lisv2-options-audio-fieldset {
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--lisv2-border);
+  border-radius: 0.5rem;
+  padding: 0.75rem 0.875rem;
+  margin: 0 0 1rem;
+  background: var(--lisv2-surface-alt);
+}
+
+.lisv2-options-audio-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.lisv2-options-audio-speed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.lisv2-options-audio-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.lisv2-options-audio-note {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--lisv2-muted);
+}
+
+.lisv2-exit-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.lisv2-btn-danger {
+  border-color: var(--lisv2-review-border);
+  background: var(--lisv2-review-bg);
+  color: var(--lisv2-review-fg);
+}
+
+.lisv2-btn-danger:hover:not(:disabled) {
+  border-color: var(--lisv2-review-fg);
+}

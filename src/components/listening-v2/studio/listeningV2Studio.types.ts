@@ -32,6 +32,23 @@ export interface ListeningV2StudioTaskMeta {
   readonly keywords: readonly string[];
 }
 
+export interface ListeningV2PatchOptions {
+  readonly label?: string;
+  readonly coalesceKey?: string;
+  readonly barrier?: boolean;
+}
+
+export type ListeningV2PatchDocumentFn = (
+  updater: (current: ListeningV2Document) => ListeningV2Document,
+  options?: ListeningV2PatchOptions,
+) => boolean | void;
+
+export interface ListeningV2ExternalResyncPayload {
+  readonly token: number;
+  readonly draft: ListeningV2DraftRecord;
+  readonly dirtySincePublish: boolean;
+}
+
 export interface ListeningV2StudioEditorProps<
   TGroup extends ListeningV2TaskGroup = ListeningV2TaskGroup,
 > {
@@ -39,7 +56,10 @@ export interface ListeningV2StudioEditorProps<
   readonly doc: ListeningV2Document;
   readonly numbering: DerivedListeningV2Numbering;
   readonly localIssues: readonly ListeningV2ReviewIssue[];
-  readonly onPatchDocument: (updater: (current: ListeningV2Document) => ListeningV2Document) => void;
+  readonly onPatchDocument: ListeningV2PatchDocumentFn;
+  readonly editingLocked?: boolean;
+  readonly onFindInTranscript?: (query: string) => void;
+  readonly onTrackAction?: (action: string, metadata?: Record<string, unknown>) => void;
 }
 
 export interface ListeningV2StudioShellProps {
@@ -49,6 +69,8 @@ export interface ListeningV2StudioShellProps {
   readonly materialKind?: ListeningV2MaterialKind;
   readonly initialPartRefs?: readonly ListeningV2PartRef[];
   readonly initialDraft: ListeningV2DraftRecord;
+  readonly initialDirtySincePublish?: boolean;
+  readonly externalResync?: ListeningV2ExternalResyncPayload | null;
   readonly initialVisibility?: ListeningV2Visibility;
   readonly initialOpenImport?: 'external' | 'in-app' | false;
   readonly onBackToMaterials: () => void;
@@ -62,6 +84,7 @@ export interface ListeningV2StudioShellProps {
     expectedRevision: number,
     options?: { readonly publishDerivedPartsPublic?: boolean },
   ) => Promise<PublishListeningV2Result>;
+  readonly onPublishSuccess?: (result: PublishListeningV2Result) => void;
   readonly onListVersions?: () => Promise<readonly ListeningV2VersionIndexEntry[]>;
   readonly onTrackAction?: (action: string, metadata?: Record<string, unknown>) => void;
   readonly onBuildFullTestFromPart?: () => Promise<void> | void;
@@ -70,6 +93,7 @@ export interface ListeningV2StudioShellProps {
     partId: string;
     partNumber: ListeningV2PartNumber;
     value?: ListeningV2Document['parts'][number]['audio'];
+    openTriggerToken?: number;
     onChange: (audio: ListeningV2Document['parts'][number]['audio']) => void;
   }) => React.ReactNode;
 }
