@@ -1,5 +1,9 @@
 # Result View FR Closure Matrix
 
+## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
+
+The Listening V2 Master Collection Editor changes teacher authoring. Existing PRD-0040/PRD-0041 result rows retain their recorded status. Coverage includes `ListeningV2MasterEditModal.test.tsx` for validation, repair, refresh, discard, and numbering, `useListeningV2MasterModal.test.ts` for editor sessions and retries, `ListeningV2StudioPage.test.tsx` for Master handoffs, and `ListeningPartsPanel.m5a.test.tsx` for creation from selected Parts.
+
 ## 2026-11-27 Teacher Lobby Students Post-Merge Audit Hardening
 
 Follow-up audit fixes to PR #344 add `clearStudentSearch` and `clearStudentFilters` to `FEATURE_IDS.teacherStudents` (`/teacher/students`) in `src/config/featureRegistry.ts` and harden RTDB teacher isolation rules on `student_teacher_assignments`, `student_requests`, and `classes`. No PRD-0040/PRD-0041 FR closure status changes; all verified rows below remain verified. Coverage anchors include `TeacherStudentsPage.test.tsx`, `useTeacherStudentRoster.test.ts`, `assignmentManager.test.ts`, `assignmentManager.release.test.ts`, `ReleaseStudentModal.test.tsx`, `TeacherRequestModal.test.tsx`, `NativeDialog.test.tsx`, and `teacherRosterIsolation.emulator.test.ts`; result-view surface tests are N/A because no result surface or visibility policy changes.

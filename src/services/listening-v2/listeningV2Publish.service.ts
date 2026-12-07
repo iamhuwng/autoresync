@@ -4,7 +4,6 @@ import {
   hydrateListeningV2Document,
   hydrateListeningV2StudentProjection,
 } from './listeningV2Hydration';
-import { createLegacyTestMaterialSummary } from '../materialCatalog/legacyTestMaterialSummary.service';
 import { buildMaterialSummaryUpdatePayload } from '../materialCatalog/materialSummaryPort.service';
 import {
   createListeningV2PartSummary,
@@ -12,7 +11,6 @@ import {
 } from '../materialCatalog/listeningV2PartSummary.service';
 import {
   buildCanonicalDerivedPartTitle,
-  composeListeningV2PublishedPackage,
   extractListeningV2PartPackage,
   listeningV2PartContentFingerprint,
 } from './listeningV2PartPackages.service';
@@ -25,8 +23,8 @@ import {
   type ListeningV2StudentProjection,
 } from './listeningV2Projection.service';
 import { validateListeningV2Document } from './listeningV2Validation.service';
+import { buildFullTestPublishPayload } from './listeningV2MasterPublishPayload';
 import {
-  buildPartRefSummary,
   mergeEverPublicVersionIds,
   publishFirstTimeStandalonePartFromStore,
   resolvePublishedListeningV2Kind,
@@ -42,7 +40,6 @@ import {
   type ListeningV2MaterialMetadata,
   type ListeningV2PublishedVersionRecord,
   type ListeningV2RtdbAdapter,
-  type ListeningV2VersionIndexEntry,
   type ListeningV2Visibility,
   type PublishListeningV2DraftInput,
   type PublishListeningV2Result,
@@ -135,6 +132,10 @@ async function tryReuseLibraryPin(
   if (listeningV2PartContentFingerprint(pinnedVersion.document) !== listeningV2PartContentFingerprint(candidateDoc)) {
     return null;
   }
+  if (draft.compositionMode === 'collection') {
+    const projection = await getListeningV2StudentProjection(pinnedVersion.versionId, adapter);
+    if (projection?.testId !== pinnedVersion.testId || projection.versionId !== pinnedVersion.versionId) return null;
+  }
   return {
     ref: { slot: part.partNumber, partMaterialId: part.libraryPin.partMaterialId, versionId: pinnedVersion.versionId },
     document: candidateDoc,
@@ -217,6 +218,17 @@ function buildNewDerivedPartPlan(input: {
   return { ref: { slot: part.partNumber, partMaterialId, versionId: partVersionId }, document, updates };
 }
 
+function assertCanDerivePart(draft: ListeningV2DraftRecord, slot: ListeningV2DraftRecord['document']['parts'][number]['partNumber']) {
+  if (draft.compositionMode === 'collection') {
+    throw new ListeningV2PublishBlockedError([{
+      code: 'COLLECTION_PIN_UNAVAILABLE',
+      severity: 'publish-blocker',
+      partNumber: slot,
+      message: `Part ${slot} no longer matches an eligible library version. Update or replace this Part before publishing.`,
+    }]);
+  }
+}
+
 async function planSinglePopulatedPart(input: {
   draft: ListeningV2DraftRecord;
   part: ListeningV2DraftRecord['document']['parts'][number];
@@ -236,6 +248,7 @@ async function planSinglePopulatedPart(input: {
   const { testId, ownerId } = draft;
   const reused = await tryReuseLibraryPin(draft, part, basePins, readAnyPartMetadata, adapter);
   if (reused) return reused;
+  assertCanDerivePart(draft, part.partNumber);
   const sourceKey = encodeURIComponent(part.partId).replace(/[.!~*'()_]/gu, (character) =>
     `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
   const partMaterialId = `${testId}_part_${sourceKey}`;
@@ -378,6 +391,7 @@ async function planPopulatedParts(input: {
 type PlannedParts = Awaited<ReturnType<typeof planPopulatedParts>>;
 
 async function planRemovedListeningV2Parts(
+  masterId: string,
   parts: PlannedParts,
   basePins: ReadonlyMap<string, string>,
   readPartMetadata: ReadPartMetadata,
@@ -388,7 +402,8 @@ async function planRemovedListeningV2Parts(
   return Promise.all(
     [...basePins.keys()].filter((id) => !activePartIds.has(id)).map(async (id) => {
       const previous = await readPartMetadata(id);
-      if (!previous || previous.sourceSlot === undefined || !previous.latestVersionId) return {};
+      if (previous?.sourceFullTestId !== masterId || previous.state !== 'published' ||
+          previous.sourceSlot === undefined || !previous.latestVersionId) return {};
       const projection = await getListeningV2StudentProjection(previous.latestVersionId, adapter);
       const { sourceSlot: _oldSlot, ...metadata } = previous;
       const next = { ...metadata, updatedAt: now };
@@ -402,157 +417,19 @@ async function planRemovedListeningV2Parts(
   );
 }
 
-async function buildFullTestPublishPayload(
-  draft: ListeningV2DraftRecord,
-  existingMeta: ListeningV2MaterialMetadata | null,
-  parts: PlannedParts,
-  visibility: ListeningV2Visibility,
-  adapter: ListeningV2RtdbAdapter,
-  now: number,
-) {
-  const { testId, ownerId } = draft;
-  const nextVersionNumber = Math.max(draft.publishedVersionNumber ?? 0, existingMeta?.latestVersionNumber ?? 0) + 1;
-  const versionId = `${testId}_revision_${draft.revision}`;
-  const document = composeListeningV2PublishedPackage(
-    draft.document, new Map(parts.map(({ ref, document }) => [ref.slot, document])),
-  );
-  const composedValidation = validateListeningV2Document(document);
-  const composedAssembly = validateListeningV2CrossPartAssembly(document)
-    .filter((issue) => issue.severity === 'publish-blocker');
-  const composedBlockers = [...composedValidation.blockers, ...composedAssembly];
-  if (composedBlockers.length > 0) throw new ListeningV2PublishBlockedError(composedBlockers);
-
-  const partRefs = parts.map(({ ref }) => ref);
-  const version: ListeningV2PublishedVersionRecord = stripUndefinedDeep({
-    versionId,
-    versionNumber: nextVersionNumber,
-    testId: testId,
-    ownerId,
-    publishedAt: now,
-    document,
-    materialKind: 'listening-v2-full-test',
-    partRefs,
-    publishedFromRevision: draft.revision,
-    publishedVisibility: visibility,
-  });
-
-  const versionIndexEntry: ListeningV2VersionIndexEntry = stripUndefinedDeep({
-    versionId,
-    versionNumber: nextVersionNumber,
-    testId: testId,
-    ownerId,
-    publishedAt: now,
-  });
-
-  const projection = stripUndefinedDeep(
-    buildListeningV2StudentProjection(document, {
-      testId: testId,
-      versionId,
-      materialKind: 'listening-v2-full-test',
-      includeTranscript: false,
-    }),
-  );
-
-  const everPublicVersionIds = mergeEverPublicVersionIds(existingMeta, versionId, visibility);
-  const metadata: ListeningV2MaterialMetadata = stripUndefinedDeep({
-    engine: LISTENING_V2_ENGINE,
-    materialKind: 'listening-v2-full-test',
-    partRefSummary: buildPartRefSummary(partRefs),
-    testId: testId,
-    ownerId,
-    title: draft.document.title,
-    description: draft.document.description,
-    difficulty: draft.document.difficulty,
-    tags: draft.document.tags,
-    visibility,
-    state: 'published',
-    latestVersionId: versionId,
-    latestVersionNumber: nextVersionNumber,
-    totalQuestions: projection.totalQuestions,
-    durationMinutes: draft.document.durationMinutes,
-    ...(everPublicVersionIds ? { everPublicVersionIds } : {}),
-    updatedAt: now,
-  });
-
-  // Student-safe catalog discovery bridge under tests/{testId} — strictly ZERO answer keys!
-  const catalogBridge: ListeningV2CatalogBridgeRecord = stripUndefinedDeep({
-    id: testId,
-    engine: LISTENING_V2_ENGINE,
-    skill: 'Listening',
-    type: 'ielts',
-    testType: 'IELTS',
-    materialKind: 'listening-v2-full-test',
-    title: draft.document.title,
-    description: draft.document.description,
-    difficulty: draft.document.difficulty,
-    tags: draft.document.tags,
-    duration: draft.document.durationMinutes,
-    totalQuestions: projection.totalQuestions,
-    questionCount: projection.totalQuestions,
-    listeningV2VersionId: versionId,
-    listeningV2VersionNumber: nextVersionNumber,
-    ownerId,
-    createdBy: ownerId,
-    visibility,
-    isPublic: visibility === 'public',
-    isPublished: true,
-    updatedAt: now,
-  });
-
-  const updatedDraft: ListeningV2DraftRecord = stripUndefinedDeep({
-    ...draft,
-    revision: draft.revision + 1,
-    updatedAt: now,
-    publishedVersionId: versionId,
-    publishedVersionNumber: nextVersionNumber,
-  });
-
-  const existingBridge = await adapter.read<Record<string, unknown>>(
-    LISTENING_V2_PATHS.catalogBridge(testId),
-  );
-  const nextSummary = createLegacyTestMaterialSummary(testId, {
-    ...catalogBridge,
-    questionCount: projection.totalQuestions,
-    publishedSnapshotVersionId: versionId,
-    metadata: { tags: draft.document.tags },
-  });
-  const previousSummary =
-    existingBridge && existingBridge.title && (existingBridge.ownerId || existingBridge.createdBy)
-      ? createLegacyTestMaterialSummary(testId, existingBridge)
-      : null;
-
-  const updates = {
-      ...Object.assign({}, ...parts.map((part) => part.updates)),
-      [LISTENING_V2_PATHS.version(versionId)]: version,
-      [LISTENING_V2_PATHS.versionIndexEntry(testId, versionId)]: versionIndexEntry,
-      [LISTENING_V2_PATHS.studentProjection(versionId)]: projection,
-      [LISTENING_V2_PATHS.materialMetadata(testId)]: metadata,
-      [LISTENING_V2_PATHS.draft(testId)]: updatedDraft,
-      [LISTENING_V2_PATHS.catalogBridge(testId)]: catalogBridge,
-      ...buildMaterialSummaryUpdatePayload(nextSummary, previousSummary),
-    };
-  return {
-    updates,
-    result: {
-      materialKind: 'listening-v2-full-test' as const,
-      version,
-      projection,
-      metadata,
-      catalogBridge,
-    },
-  };
-}
-
 export async function publishListeningV2FromStore(
   input: PublishListeningV2DraftInput,
   adapter: ListeningV2RtdbAdapter,
 ): Promise<PublishListeningV2Result> {
   const visibility = input.visibility ?? 'private';
-  const [draft, existingMeta] = await Promise.all([
+  const [storedDraft, existingMeta] = await Promise.all([
     getListeningV2Draft(input.testId, adapter),
     getListeningV2MaterialMetadata(input.testId, adapter),
   ]);
-  if (!draft || draft.ownerId !== input.ownerId) throw new Error('Listening V2 draft is unavailable.');
+  if (!storedDraft || storedDraft.ownerId !== input.ownerId) throw new Error('Listening V2 draft is unavailable.');
+  const draft: ListeningV2DraftRecord = existingMeta?.state === 'draft' && existingMeta.materialKind === 'listening-v2-full-test'
+    ? { ...storedDraft, compositionMode: 'collection' }
+    : storedDraft;
 
   const readCommittedPublish = async (current: ListeningV2DraftRecord): Promise<PublishListeningV2Result> => {
     const versionId = current.publishedVersionId;
@@ -579,6 +456,10 @@ export async function publishListeningV2FromStore(
     throw new ListeningV2RevisionConflictError(input.expectedRevision, current.revision, current);
   };
   if (draft.revision !== input.expectedRevision) return readCommittedPublish(draft);
+  if (draft.compositionMode === 'collection' && existingMeta?.state === 'published' &&
+      (draft.publishedVersionId !== existingMeta.latestVersionId || draft.publishedVersionNumber !== existingMeta.latestVersionNumber)) {
+    throw new ListeningV2RevisionConflictError(input.expectedRevision, draft.revision, draft);
+  }
   const recoverConcurrentPublish = async (error: unknown): Promise<PublishListeningV2Result> => {
     const current = await getListeningV2Draft(input.testId, adapter).catch(() => null);
     if (current?.ownerId === draft.ownerId && current.revision !== draft.revision) return readCommittedPublish(current);
@@ -590,7 +471,7 @@ export async function publishListeningV2FromStore(
   const populatedCount = draft.document.parts.filter((p) => (numbering.byPartId[p.partId]?.count ?? 0) > 0).length;
   const now = Date.now();
 
-  if (existingPublishedKind === null && populatedCount === 1) {
+  if (existingPublishedKind === null && populatedCount === 1 && draft.compositionMode !== 'collection') {
     try {
       const { updates, result } = await publishFirstTimeStandalonePartFromStore({
         draft,
@@ -606,7 +487,7 @@ export async function publishListeningV2FromStore(
     }
   }
 
-  if (existingPublishedKind === 'listening-v2-full-test' && populatedCount < 2) {
+  if ((existingPublishedKind === 'listening-v2-full-test' || draft.compositionMode === 'collection') && populatedCount < 2) {
     throw new ListeningV2PublishBlockedError([{
       code: 'MASTER_MIN_PARTS_REQUIRED',
       severity: 'publish-blocker',
@@ -629,7 +510,7 @@ export async function publishListeningV2FromStore(
       visibility,
       input.publishDerivedPartsPublic === true,
     );
-    const removed = await planRemovedListeningV2Parts(parts, basePins, readPartMetadata, adapter, now);
+    const removed = await planRemovedListeningV2Parts(draft.testId, parts, basePins, readPartMetadata, adapter, now);
     const { updates, result } = await buildFullTestPublishPayload(draft, existingMeta, parts, visibility, adapter, now);
     // RTDB checks the draft revision as part of the atomic patch.
     await adapter.patch({ ...updates, ...Object.assign({}, ...removed) });

@@ -1,5 +1,9 @@
 # PRD-0040 Preflight Ledger
 
+## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor change record
+
+The Listening V2 Master Collection Editor changes teacher authoring. It stores collection intent and pending visibility in the owner draft and publishes through the Listening V2 Worker. Coverage includes draft reopen and Worker retries in `listeningV2MasterComposition.service.test.ts` and `useListeningV2MasterModal.test.ts`, pin reuse and provenance in `listeningV2Repository.service.test.ts`, both direct routes in `ListeningV2StudioPage.test.tsx`, and current RTDB draft write rules in `listeningV2M4Rules.emulator.test.ts`. Saved-result shells, routes, and storage paths are outside this change.
+
 ## 2026-11-27 Teacher Lobby Students Post-Merge Audit Hardening change record
 
 Follow-up audit fixes to PR #344 touch `src/config/featureRegistry.ts` only to add `clearStudentSearch` and `clearStudentFilters` to `FEATURE_IDS.teacherStudents` (`/teacher/students`), and tighten RTDB teacher-isolation rules on `student_teacher_assignments`, `student_requests`, and `classes`. Canonical saved-result shells (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), `TeacherStudentHistoryPage`, `ResultDetailPage` dispatch, `AcademicRecordPage`, RTDB `test_results/{resultId}` rules, and teacher/student result visibility boundaries remain unchanged. Verified by `TeacherStudentsPage.test.tsx`, `useTeacherStudentRoster.test.ts`, `assignmentManager.test.ts`, `assignmentManager.release.test.ts`, `ReleaseStudentModal.test.tsx`, `TeacherRequestModal.test.tsx`, `NativeDialog.test.tsx`, `AdminUserManagementPage.test.tsx`, `AdminUserManagementPage.decisions.test.tsx`, `teacherRosterIsolation.emulator.test.ts`, and `npm run build:spare`.

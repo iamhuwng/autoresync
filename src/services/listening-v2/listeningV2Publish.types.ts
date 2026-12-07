@@ -31,6 +31,8 @@ export interface ListeningV2DraftRecord {
   readonly updatedAt: number;
   readonly publishedVersionId?: string;
   readonly publishedVersionNumber?: number;
+  readonly compositionMode?: 'collection';
+  readonly pendingVisibility?: ListeningV2Visibility;
 }
 
 export interface ListeningV2PublishedVersionRecord {

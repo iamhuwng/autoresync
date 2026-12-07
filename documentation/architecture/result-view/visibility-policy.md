@@ -1,5 +1,9 @@
 # Result View Visibility Policy
 
+## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
+
+The Listening V2 Master Editor saves pending visibility with the owner draft. Publishing applies it to the catalog and Master metadata using the existing Worker rules. `listeningV2M4Rules.emulator.test.ts` exercises collection draft writes and verifies pending visibility leaves catalog metadata private. Saved-result visibility continues to use the result ownership and release rules below.
+
 ## 2026-11-27 Teacher Lobby Students Post-Merge Audit Hardening
 
 Follow-up audit fixes to PR #344 add `clearStudentSearch` and `clearStudentFilters` to `FEATURE_IDS.teacherStudents` (`/teacher/students`) in `src/config/featureRegistry.ts` and tighten RTDB teacher isolation rules on `student_teacher_assignments`, `student_requests`, and `classes` only. `TeacherStudentHistoryPage`, saved-result reads/writes, `test_results/{resultId}` RTDB rules, the two-step teacher visibility gate, release-state gating, and student result ownership remain unchanged.

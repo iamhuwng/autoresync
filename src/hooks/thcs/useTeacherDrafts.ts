@@ -149,6 +149,7 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
                 },
                 updatedAt: new Date(entry.updatedAt),
                 draftKind: 'listening-v2' as const,
+                listeningV2Collection: entry.materialKind === 'listening-v2-full-test',
               };
             })
             .sort(sortRecent);

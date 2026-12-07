@@ -113,11 +113,12 @@ function useListeningPartBulkActions(params: {
   setHwIntent: React.Dispatch<React.SetStateAction<HomeworkAssignmentIntent | null>>;
   setArchiveTargets: React.Dispatch<React.SetStateAction<readonly { materialId: string; title: string }[]>>;
   navigateTo: ReturnType<typeof useNavigation>['navigateTo'];
+  onOpenMasterDraftModal?: (testId: string) => void;
   trackAction: (action: string, meta?: Record<string, unknown>) => void;
 }) {
   const {
     ownerId, selectedRows, assignableSelected, ownedActiveSelected,
-    setSelectedIds, setHwIntent, setArchiveTargets, navigateTo, trackAction,
+    setSelectedIds, setHwIntent, setArchiveTargets, navigateTo, onOpenMasterDraftModal, trackAction,
   } = params;
   const [creatingFullTest, setCreatingFullTest] = useState(false);
 
@@ -146,7 +147,11 @@ function useListeningPartBulkActions(params: {
       });
       toast.success(`Created draft Full Test from ${selectedRows.length} Listening Parts.`);
       setSelectedIds([]);
-      navigateTo('TEACHER_LISTENING_V2_DRAFT', { testId }, { reason: 'create_full_test_from_parts' });
+      if (onOpenMasterDraftModal) {
+        onOpenMasterDraftModal(testId);
+      } else {
+        navigateTo('TEACHER_LISTENING_V2_DRAFT', { testId }, { reason: 'create_full_test_from_parts' });
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not create Full Test from selected Parts.');
     } finally {
@@ -203,11 +208,12 @@ export function useListeningPartsActions(params: {
   setRows: React.Dispatch<React.SetStateAction<readonly MaterialSummary[]>>;
   setArchivedRows: React.Dispatch<React.SetStateAction<readonly ArchivedListeningPartRow[]>>;
   setSelectedIds: React.Dispatch<React.SetStateAction<readonly string[]>>;
+  onOpenMasterDraftModal?: (testId: string) => void;
   trackAction: (action: string, meta?: Record<string, unknown>) => void;
 }) {
   const {
     ownerId, scope, selectedRows, assignableSelected, ownedActiveSelected,
-    setRows, setArchivedRows, setSelectedIds, trackAction,
+    setRows, setArchivedRows, setSelectedIds, onOpenMasterDraftModal, trackAction,
   } = params;
   const { navigateTo } = useNavigation('teacher');
   const [busyMaterialId, setBusyMaterialId] = useState<string | null>(null);
@@ -220,7 +226,7 @@ export function useListeningPartsActions(params: {
 
   const bulk = useListeningPartBulkActions({
     ownerId, selectedRows, assignableSelected, ownedActiveSelected,
-    setSelectedIds, setHwIntent, setArchiveTargets, navigateTo, trackAction,
+    setSelectedIds, setHwIntent, setArchiveTargets, navigateTo, onOpenMasterDraftModal, trackAction,
   });
 
   const handleToggleVisibility = async (row: MaterialSummary) => {
@@ -257,27 +263,17 @@ export function useListeningPartsActions(params: {
     setBusyMaterialId(row.materialId);
     try {
       const result = await clonePublicListeningV2PartViaWorker({
-        sourcePartId: row.materialId,
-        sourceVersionId: row.sourceSnapshotVersionId,
-        operationId,
+        sourcePartId: row.materialId, sourceVersionId: row.sourceSnapshotVersionId, operationId,
       });
       pendingCloneOpsRef.current.delete(opKey);
       trackAction('teacher_materials_listening_part_cloned', {
-        sourcePartId: row.materialId,
-        clonedPartId: result.partMaterialId,
-        replayed: result.replayed,
+        sourcePartId: row.materialId, clonedPartId: result.partMaterialId, replayed: result.replayed,
       });
       toast.success(`Cloned "${row.title}" to My Parts as a private copy.`);
     } catch (err) {
-      const isDefinitive4xx =
-        err instanceof ListeningV2CloneClientError &&
-        err.status >= 400 &&
-        err.status < 500 &&
-        err.status !== 408 &&
-        err.status !== 429;
-      if (isDefinitive4xx) {
-        pendingCloneOpsRef.current.delete(opKey);
-      }
+      const isDefinitive4xx = err instanceof ListeningV2CloneClientError
+        && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429;
+      if (isDefinitive4xx) pendingCloneOpsRef.current.delete(opKey);
       toast.error(err instanceof Error ? err.message : `Could not clone "${row.title}".`);
     } finally {
       setBusyMaterialId(null);

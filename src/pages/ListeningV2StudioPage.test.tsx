@@ -104,6 +104,9 @@ vi.mock('../services/listening-v2/listeningV2Repository.service', () => ({
 describe('ListeningV2StudioPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    getDraft.mockReset();
+    getMaterialMetadata.mockReset();
+    getPublishedVersion.mockReset();
     discoverOutdatedRefs.mockResolvedValue({
       partMaterialId: 'part_1',
       newVersionId: 'part_1_v2',
@@ -349,14 +352,71 @@ describe('ListeningV2StudioPage', () => {
     });
   });
 
-  it('derives initialDirtySincePublish accurately on reload for Masters (clean vs modified)', async () => {
-    const publishedDoc = createBlankListeningV2Document('Published Master');
-    const modifiedDoc = { ...publishedDoc, title: 'Modified Master Draft' };
-
-    // Case 1: Master draft matches published version -> false
+  it.each(['drafts/:testId', 'materials/:testId/revise'])('redirects a published Master from %s before reading its draft', async (route) => {
     getMaterialMetadata.mockResolvedValueOnce({
       materialKind: 'listening-v2-full-test',
       state: 'published',
+      latestVersionId: 'master_pub_v1',
+      visibility: 'private',
+    });
+    const path = '/teacher/listening-v2/' + route;
+
+    render(
+      <MemoryRouter initialEntries={[path.replace(':testId', 'master_pub_1')]}>
+        <Routes>
+          <Route path={path} element={<ListeningV2StudioPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(navigateTo).toHaveBeenCalledWith('LOBBY', {}, {
+        replace: true,
+        state: { editListeningV2MasterId: 'master_pub_1' },
+        reason: 'listening_v2_published_master_redirects_to_master_editor',
+      });
+    });
+    expect(shellMountSpy).not.toHaveBeenCalled();
+    expect(getDraft).not.toHaveBeenCalled();
+  });
+
+  it('retries metadata errors and redirects collection drafts without opening raw Studio', async () => {
+    getMaterialMetadata.mockRejectedValueOnce(new Error('Metadata unavailable'));
+    getMaterialMetadata.mockResolvedValueOnce({ materialKind: 'listening-v2-full-test', state: 'draft' });
+    render(
+      <MemoryRouter initialEntries={['/teacher/listening-v2/drafts/collection']}>
+        <Routes><Route path={ROUTES.TEACHER_LISTENING_V2_DRAFT} element={<ListeningV2StudioPage />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Metadata unavailable')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry loading' }));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('LOBBY', {}, expect.objectContaining({
+      state: { editListeningV2MasterId: 'collection', editListeningV2MasterMode: 'draft' },
+    })));
+    expect(getDraft).not.toHaveBeenCalled();
+    expect(shellMountSpy).not.toHaveBeenCalled();
+  });
+
+  it('shows an archived Master state without reading its draft', async () => {
+    getMaterialMetadata.mockResolvedValueOnce({ materialKind: 'listening-v2-full-test', state: 'archived' });
+    render(
+      <MemoryRouter initialEntries={['/teacher/listening-v2/materials/archived/revise']}>
+        <Routes><Route path={ROUTES.TEACHER_LISTENING_V2_REVISE} element={<ListeningV2StudioPage />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('heading', { name: 'This Listening V2 Master is archived' })).toBeInTheDocument();
+    expect(getDraft).not.toHaveBeenCalled();
+    expect(shellMountSpy).not.toHaveBeenCalled();
+  });
+
+  it('derives initialDirtySincePublish accurately on reload for non-published Master drafts (clean vs modified)', async () => {
+    const publishedDoc = createBlankListeningV2Document('Published Master');
+    const modifiedDoc = { ...publishedDoc, title: 'Modified Master Draft' };
+
+    // Case 1: Master draft matches base version -> false
+    getMaterialMetadata.mockResolvedValueOnce({
+      materialKind: 'listening-v2-draft',
+      state: 'draft',
       latestVersionId: 'master_v1',
       visibility: 'private',
     });
@@ -388,8 +448,8 @@ describe('ListeningV2StudioPage', () => {
 
     // Case 2: Master draft has unpublished edits -> true
     getMaterialMetadata.mockResolvedValueOnce({
-      materialKind: 'listening-v2-full-test',
-      state: 'published',
+      materialKind: 'listening-v2-draft',
+      state: 'draft',
       latestVersionId: 'master_v1',
       visibility: 'private',
     });
@@ -556,8 +616,8 @@ describe('ListeningV2StudioPage', () => {
     };
 
     getMaterialMetadata.mockResolvedValueOnce({
-      materialKind: 'listening-v2-full-test',
-      state: 'published',
+      materialKind: 'listening-v2-draft',
+      state: 'draft',
       latestVersionId: 'master_pinned_v1',
       visibility: 'private',
     });
@@ -607,7 +667,7 @@ describe('ListeningV2StudioPage', () => {
     getPublishedVersion.mockImplementationOnce(() => new Promise((r) => { resolvePublished = r; }));
 
     render(
-      <MemoryRouter initialEntries={['/teacher/listening-v2/drafts/master_fast']}>
+      <MemoryRouter initialEntries={[{ pathname: '/teacher/listening-v2/drafts/master_fast', state: { listeningV2StudioKind: 'scratch' } }]}>
         <Routes>
           <Route path="/teacher/listening-v2/drafts/:testId" element={<ListeningV2StudioPage />} />
         </Routes>
@@ -625,8 +685,8 @@ describe('ListeningV2StudioPage', () => {
     expect(getDraft).toHaveBeenCalledWith('master_fast');
 
     resolveMeta({
-      materialKind: 'listening-v2-full-test',
-      state: 'published',
+      materialKind: 'listening-v2-draft',
+      state: 'draft',
       latestVersionId: 'master_fast_v1',
       visibility: 'private',
     });
