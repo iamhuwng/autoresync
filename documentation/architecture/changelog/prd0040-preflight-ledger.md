@@ -996,3 +996,7 @@ The Google-student password setup correction preserves the assigned ID and adds 
 ## 2026-12-05 Notification content overhaul (StudentDashboardPage feed filters)
 
 `StudentDashboardPage` classifies metadata-free Worker notifications via registered `link` destinations and canonical titles (preserving legacy `metadata` fallback), and `notificationDestinationResolver` supports up to 280-byte Listening solo `resultId` values for `RESULT_DETAIL` -> `ResultSlidePanel`. Result shells, ownership rules, data paths, and PRD-0040 closure status remain unchanged. Regression coverage: `src/pages/StudentDashboardPage.feedFilters.test.jsx`, `src/services/notificationDestinationResolver.test.ts`, `cloudflare/test/ordinary-rtdb-notifications.test.ts`.
+
+## 2026-12-07 IELTS Listening V2 saved-result review adapter & Studio routes
+
+PR #363 adds `ListeningV2ReviewContentAdapter` inside `SharedSavedResultCore` for `deliveryEngine === 'listening-v2'` results, registers Listening V2 Studio routes and actions in `src/config/featureRegistry.ts` and `src/config/routeSecurity.ts`, and adds Worker-claim-scoped `listening-v2` clauses to `database.rules.json` while preserving existing `test_results` / `test_results_by_student` rules and shared result shells. Regression coverage: `src/components/results/ListeningV2ReviewContentAdapter.test.tsx`, `src/services/listening-v2/listeningV2M6.test.tsx`, `src/__tests__/security/listeningV2M5BRules.emulator.test.ts`, `src/__tests__/security/student-private-thcs-homework-current-rules.emulator.test.ts`.

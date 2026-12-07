@@ -162,3 +162,7 @@ Rendering a multi-slot Reading V2 result as one prompt with a question-number ra
 ## 2026-12-05 Notification content overhaul (StudentDashboardPage & `/events` result notices)
 
 Server-owned `result-completed`, `result-reviewed`, and `feedback-saved` notifications preserve the exact existing student-self and 3-branch teacher result authority rules without exposing scores, answers, or feedback bodies in inbox copy. `StudentDashboardPage` feed classification and `RESULT_DETAIL` destination resolution do not change any result visibility or ownership rule.
+
+## 2026-12-07 IELTS Listening V2 saved-result review adapter and RTDB result rules
+
+`ListeningV2ReviewContentAdapter` honors the existing `reviewState` release gate (withholding correct answers and grading explanations until released) and shared teacher/student ownership verdicts inside `SharedSavedResultCore`. Listening V2 RTDB rules (`database.rules.json`) preserve existing `test_results` and `test_results_by_student` ownership and teacher-discovery clauses verbatim while restricting `deliveryEngine === 'listening-v2'` result writes to Worker-minted custom-claim tokens (`auth.token.lcs_op`).

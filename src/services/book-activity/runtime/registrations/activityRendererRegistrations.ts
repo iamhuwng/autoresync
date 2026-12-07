@@ -197,12 +197,6 @@ const supportedRegistrationSpecs: readonly SupportedRegistrationSpec[] = [
     rendererId: 'text-entry-v1', codecId: TEXT_ENTRY_RESPONSE_CODEC_ID,
   },
   {
-    family: 'choice', variant: 'flow-dropdown-list',
-    profile: { taxonomyId: 'ielts-listening', typeId: 'listening-flowchart-completion', taxonomyVersion: 1 },
-    presentationMode: 'source-assisted', responseCodec: CHOICE_SINGLE_RESPONSE_CODEC_ID,
-    rendererId: 'choice-v1', codecId: CHOICE_SINGLE_RESPONSE_CODEC_ID,
-  },
-  {
     family: 'text-entry', variant: 'summary-blank',
     profile: { taxonomyId: 'ielts-listening', typeId: 'listening-summary-completion', taxonomyVersion: 1 },
     presentationMode: 'structured', responseCodec: TEXT_ENTRY_RESPONSE_CODEC_ID,
