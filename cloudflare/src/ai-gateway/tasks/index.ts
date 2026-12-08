@@ -1,0 +1,53 @@
+import type { TaskDefinition } from './types.ts';
+
+export type {
+  AiRunErrorCode,
+  AiRunErrorResponse,
+  AiRunMetaError,
+  AiRunMetaSuccess,
+  AiRunResponse,
+  AiRunSuccessResponse,
+  AiUserRole,
+  AttemptOutcome,
+  AttemptRecord,
+  RenderedPrompt,
+  ResponseFormat,
+  TaskDefinition,
+  TaskInputValidationResult,
+  TokenUsage,
+} from './types.ts';
+
+export {
+  INBOUND_MAX_BYTES,
+  MODEL_IDS,
+  RELAY_MAX_BYTES,
+  TOKENS_PER_BYTE,
+  isKnownModelId,
+  models,
+  routes,
+  utf8ByteLength,
+} from './routing.ts';
+
+export type {
+  DailyResetWindow,
+  ModelId,
+  ModelProfile,
+  ProviderName,
+  RouteName,
+} from './routing.ts';
+
+/**
+ * Named v1 task registry.
+ * Populated incrementally in Slices 3 (answerKey.*), 4 (thcs.*), and 5 (reading.*).
+ */
+export const TASK_REGISTRY: Readonly<Record<string, TaskDefinition<unknown>>> = Object.freeze({});
+
+export function getTask(
+  taskId: string,
+  registry: Readonly<Record<string, TaskDefinition<unknown>>> = TASK_REGISTRY,
+): TaskDefinition<unknown> | null {
+  if (!taskId || !Object.prototype.hasOwnProperty.call(registry, taskId)) {
+    return null;
+  }
+  return registry[taskId] ?? null;
+}

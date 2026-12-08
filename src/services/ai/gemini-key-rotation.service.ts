@@ -154,6 +154,22 @@ export async function executeGeminiWithKeyRotation<T>({
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown Gemini error';
+        const normalized = message.toLowerCase();
+
+        if (
+          normalized.includes('user_rate_limited')
+          || normalized.includes('user_unauthorized')
+          || normalized.includes('user_account_disabled')
+        ) {
+          return {
+            success: false,
+            error: message,
+            allKeysExhausted: false,
+            totalConfiguredKeys: configuredKeys.length,
+            totalAvailableKeys: availableKeys.length,
+            attemptedKeyCount: i + 1,
+          };
+        }
 
         if (shouldBenchGeminiKeyError(message)) {
           benchKey(currentKey.key, 'gemini', message);
