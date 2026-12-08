@@ -121,14 +121,28 @@ export const createFirebaseReadingV2DraftRepository = (
     }
   };
 
-  const assertSource = async (context: ReadingV2AuthoringContext | undefined, ownerId: string): Promise<void> => {
-    if (!context) return;
+  const collectSourceIds = (context: ReadingV2AuthoringContext | undefined): ReadonlySet<string> => {
     const sourceIds = new Set<string>();
+    if (!context) return sourceIds;
     if (context.origin.kind === 'import') sourceIds.add(context.origin.sourceId);
     context.requirements.forEach((requirement) => sourceIds.add(requirement.sourceId));
+    return sourceIds;
+  };
+
+  const assertSource = async (
+    context: ReadingV2AuthoringContext | undefined,
+    ownerId: string,
+    existingSourceIds?: ReadonlySet<string>,
+  ): Promise<void> => {
+    const sourceIds = collectSourceIds(context);
     for (const sourceId of sourceIds) {
       const source = await loadSource(sourceId);
-      if (!source || source.ownerId !== ownerId) throw new Error('Reading V2 draft requires its owned immutable source.');
+      if (source && source.ownerId !== ownerId) {
+        throw new Error('Reading V2 draft requires its owned immutable source.');
+      }
+      if (!source && !existingSourceIds?.has(sourceId)) {
+        throw new Error('Reading V2 draft requires its owned immutable source.');
+      }
     }
   };
 
@@ -163,14 +177,17 @@ export const createFirebaseReadingV2DraftRepository = (
       } } : {}),
     } as unknown as ReadingV2DraftRecord;
     assertValidReadingV2CanonicalDocument(draft.document);
-    await assertSource(draft.authoringContext, draft.ownerId);
+    await assertSource(draft.authoringContext, draft.ownerId, collectSourceIds(draft.authoringContext));
     return structuredClone(draft);
   };
 
-  const writeCapturedDraft = async (draft: ReadingV2DraftRecord): Promise<ReadingV2DraftRecord> => {
+  const writeCapturedDraft = async (
+    draft: ReadingV2DraftRecord,
+    existingSourceIds?: ReadonlySet<string>,
+  ): Promise<ReadingV2DraftRecord> => {
     const captured = serializable(draft);
     await assertActor();
-    await assertSource(captured.authoringContext, captured.ownerId);
+    await assertSource(captured.authoringContext, captured.ownerId, existingSourceIds);
     try {
       await transport.set(readingV2StoragePaths.drafts(captured.draftId), captured);
       return structuredClone(captured);
@@ -221,7 +238,7 @@ export const createFirebaseReadingV2DraftRepository = (
     }
     const planner = createReadingV2Repository();
     planner.store.drafts.set(current.draftId, current);
-    return writeCapturedDraft(planner.saveDraft(capturedInput));
+    return writeCapturedDraft(planner.saveDraft(capturedInput), collectSourceIds(current.authoringContext));
   };
 
   return { createDraft, loadDraft, saveDraft, storeSource, loadSource };

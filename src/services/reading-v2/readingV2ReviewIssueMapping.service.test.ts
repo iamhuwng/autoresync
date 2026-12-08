@@ -8,7 +8,7 @@ const group = Object.values(document.taskGroups)[0]!;
 const firstId = group.interactionIds[0]!;
 const secondId = group.interactionIds[1]!;
 const finding: ReadingV2AuthoringFinding = {
-  id: `answer:${secondId}`, code: 'answer-required', severity: 'error', blocking: true,
+  id: `answer:${secondId}`, code: 'answer-required', tier: 'blocker', severity: 'error', blocking: true,
   message: 'Question 40 needs an answer.', target: { interactionId: secondId }, action: 'edit',
 };
 
@@ -41,6 +41,7 @@ describe('current authoring finding presentation', () => {
     const [issue] = mapReadingV2AuthoringFindingsToReviewIssues([{
       id: 'source-bank-association-invalid:bank-1',
       code: 'source-bank-association-invalid',
+      tier: 'grading-blocker',
       severity: 'error',
       blocking: true,
       message: 'The supplied answer bank is linked to an incompatible question group.',
@@ -50,10 +51,42 @@ describe('current authoring finding presentation', () => {
 
     expect(issue).toMatchObject({
       type: 'source-bank-association-invalid',
+      tier: 'grading-blocker',
+      severity: 'publish-blocker',
       source: 'source-comparison',
       detail: 'Wrong answer bank association',
       action: 'link',
       target: { sourceRequirementId: 'bank-1', taskGroupId: group.taskGroupId },
     });
+  });
+
+  it('never suppresses a blocking Tier 2 source-answer-slot-missing finding behind an advisory source-question-missing finding', () => {
+    const mapped = mapReadingV2AuthoringFindingsToReviewIssues([
+      {
+        id: 'source-question-missing:src:question:1',
+        code: 'source-question-missing',
+        tier: 'advisory',
+        severity: 'warning',
+        blocking: false,
+        message: 'Required source question needs content.',
+        target: { sourceRequirementId: 'src:question:1' },
+        action: 'link',
+      },
+      {
+        id: 'source-answer-slot-missing:src:slot:1',
+        code: 'source-answer-slot-missing',
+        tier: 'grading-blocker',
+        severity: 'error',
+        blocking: true,
+        message: 'Required source answer slot needs content.',
+        target: { sourceRequirementId: 'src:slot:1' },
+        action: 'link',
+      },
+    ], document);
+
+    expect(mapped).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'source-answer-slot-missing', severity: 'publish-blocker', tier: 'grading-blocker' }),
+      expect.objectContaining({ type: 'source-question-missing', severity: 'needs-review', tier: 'advisory' }),
+    ]));
   });
 });

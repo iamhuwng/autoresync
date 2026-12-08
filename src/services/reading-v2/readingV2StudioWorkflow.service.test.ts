@@ -5,6 +5,7 @@ import { DEFAULT_MATERIAL_TEST_TYPES } from '../materialCatalog/testTypeConfig.s
 import { createReadingV2CanonicalFixture } from './fixtures/readingV2CanonicalFixtures';
 import { readingV2StoragePaths } from './readingV2StoragePaths.service';
 import {
+  openReadingV2StudioDraft,
   previewReadingV2StudioDraft,
   publishReadingV2StudioDraft as publishStudioDraft,
   duplicateReadingV2StudioDraft as duplicateStudioDraft,
@@ -1201,5 +1202,87 @@ describe('readingV2StudioWorkflow.service', () => {
     expect(unsupportedSchema.status).toBe('invalid');
     expect(unsupportedSchema.message).toMatch(/Unsupported Reading V2 schema version/);
     expect(unsupportedSchema.document.title).toContain('Invalid draft');
+  });
+
+  it('allows draft open and save with source-unavailable while blocking publish on Tier 2 and allowing Tier 3 advisories', async () => {
+    const doc = createReadingV2CanonicalFixture('sentence-completion');
+    const sectionId = doc.sectionIds[0]!;
+    const groupId = doc.sections[sectionId]!.taskGroupIds[0]!;
+    const interactionId = doc.taskGroups[groupId]!.interactionIds[0]!;
+    const commitAdapter = async (commitPlan: { materialId: string; snapshotVersionId: string; operations: readonly unknown[] }) => ({
+      status: 'committed' as const,
+      commitPath: `reading_v2/publishCommits/${commitPlan.materialId}/${commitPlan.snapshotVersionId}`,
+      operationKeys: commitPlan.operations.map((_, index) => `op-${index}`),
+      changedPaths: [],
+    });
+    const context = resolveReadingV2StudioWorkflowContext({
+      mode: 'create-blank',
+      draftId: 'studio-workflow-3tier-gate',
+      ownerId: 'teacher-1',
+    });
+
+    const gradingUnavailableContext = {
+      origin: { kind: 'import' as const, sourceId: 'missing-source-grading' },
+      scope: { kind: 'supplied' as const, requirementIds: ['req-key'] },
+      requirements: [{ requirementId: 'req-key', kind: 'answer-key' as const, sourceId: 'missing-source-grading', lineIds: ['l1'], sourceQuestionNumber: 1, target: { interactionId } }],
+      interpretations: [],
+      unboundTargets: [],
+    };
+
+    // Open, Save Draft, and Resume Draft succeed even when source-unavailable is present
+    const saved = saveReadingV2StudioDraft({
+      draftId: context.draftId,
+      materialId: context.materialId,
+      document: doc,
+      metadata: { ...context.metadata, title: 'Tier 2 Unavailable Draft', materialKind: 'task-group-material' },
+      authoringContext: gradingUnavailableContext,
+      revision: context.revision,
+    });
+    expect(saved.draft.revision).toBe(2);
+    const opened = await openReadingV2StudioDraft({
+      mode: 'resume-draft',
+      draftId: context.draftId,
+      ownerId: 'teacher-1',
+      actor: { uid: 'teacher-1', role: 'teacher' },
+    });
+    expect(opened.status).toBe('ready');
+    expect(opened.resolvedSourceEvidence).toEqual([]);
+    const resumed = resolveReadingV2StudioWorkflowContext({
+      mode: 'resume-draft',
+      draftId: context.draftId,
+      ownerId: 'teacher-1',
+    });
+    expect(resumed.status).toBe('ready');
+
+    // Publish is blocked by evaluateReadingV2AuthoringReadiness (not an early source-load throw)
+    // when source is unavailable for a grading requirement
+    await expect(publishReadingV2StudioDraft({
+      draftId: context.draftId,
+      materialId: context.materialId,
+      document: doc,
+      metadata: { ...context.metadata, title: 'Tier 2 Unavailable Draft', materialKind: 'task-group-material' },
+      authoringContext: gradingUnavailableContext,
+      revision: saved.draft.revision,
+    }, commitAdapter)).rejects.toThrow(/Review 1 issues before publishing/);
+
+    // Tier 3 provenance-only source-unavailable (no grading requirement depends on the missing source)
+    // allows Open, Save Draft, and Publish
+    const latestRevision = reloadLatestReadingV2StudioDraft({ draftId: context.draftId }).draft.revision;
+    const provenanceUnavailableContext = {
+      origin: { kind: 'manual' as const },
+      scope: { kind: 'supplied' as const, requirementIds: ['req-passage'] },
+      requirements: [{ requirementId: 'req-passage', kind: 'passage' as const, sourceId: 'missing-source-provenance', lineIds: ['l1'], target: { sectionId } }],
+      interpretations: [],
+      unboundTargets: [{ interactionId, taskGroupId: groupId, sectionId }],
+    };
+    const published = await publishReadingV2StudioDraft({
+      draftId: context.draftId,
+      materialId: context.materialId,
+      document: doc,
+      metadata: { ...context.metadata, title: 'Tier 3 Advisory Draft', materialKind: 'task-group-material' },
+      authoringContext: provenanceUnavailableContext,
+      revision: latestRevision,
+    }, commitAdapter);
+    expect(published.snapshotVersionId).toBeTruthy();
   });
 });

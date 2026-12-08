@@ -1207,4 +1207,72 @@ describe('structured passage edits', () => {
     expect(updateReadingV2PassageText(withForeign, 1, [first!, second!, { anchorId: foreign, text: 'Pasted' }])).toBeNull();
   });
 
+  it('blocks Publish in Studio on Tier 2 grading-blocker (source-unavailable) while allowing Save Draft, and allows Publish on Tier 3 advisory', async () => {
+    const document = createReadingV2CanonicalFixture('sentence-completion');
+    const sectionId = document.sectionIds[0]!;
+    const stimulusId = document.sections[sectionId]!.stimulusIds[0]!;
+    const groupId = document.sections[sectionId]!.taskGroupIds[0]!;
+    const interactionId = document.taskGroups[groupId]!.interactionIds[0]!;
+    const onSaveDraft = vi.fn().mockResolvedValue({ revision: 2 });
+    const onPublish = vi.fn().mockResolvedValue({ snapshotVersionId: 'snap-3tier' });
+
+    const { unmount } = render(
+      <ReadingV2StudioShell
+        mode="create-from-import"
+        document={document}
+        metadata={{ title: 'Tier 2 Studio Gate', materialKind: 'task-group-material' }}
+        authoringContext={{
+          origin: { kind: 'import', sourceId: 'missing-source-studio' },
+          scope: { kind: 'supplied', requirementIds: ['req-key'] },
+          requirements: [{ requirementId: 'req-key', kind: 'answer-key', sourceId: 'missing-source-studio', lineIds: ['l1'], sourceQuestionNumber: 1, target: { interactionId } }],
+          interpretations: [],
+          unboundTargets: [],
+        }}
+        resolvedSourceEvidence={[]}
+        onSaveDraft={onSaveDraft}
+        onPublish={onPublish}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: /^Publish$/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Review 1 issues/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Save Draft/i }));
+    await waitFor(() => expect(onSaveDraft).toHaveBeenCalledTimes(1));
+    expect(onPublish).not.toHaveBeenCalled();
+    unmount();
+
+    const sourceRecord = {
+      kind: 'reading-v2-import-source' as const,
+      schemaVersion: 1 as const,
+      sourceId: 'src-studio-advisory',
+      ownerId: 'teacher-1',
+      createdAt: '2026-06-01T00:00:00.000Z',
+      sourceKind: 'paste' as const,
+      rawText: 'Omitted passage text',
+      lineIndex: [{ lineId: 'l1', lineNumber: 1, rawText: 'Omitted passage text', normalizedText: 'omitted passage text' }],
+    };
+
+    render(
+      <ReadingV2StudioShell
+        mode="create-from-import"
+        document={document}
+        metadata={{ title: 'Tier 3 Studio Gate', materialKind: 'task-group-material' }}
+        authoringContext={{
+          origin: { kind: 'import', sourceId: sourceRecord.sourceId },
+          scope: { kind: 'supplied', requirementIds: ['req-passage-inc'] },
+          requirements: [{ requirementId: 'req-passage-inc', kind: 'passage', sourceId: sourceRecord.sourceId, lineIds: ['l1'], sourceText: 'Omitted passage text', passageNeedsComparison: true, target: { stimulusId, sectionId } }],
+          interpretations: [],
+          unboundTargets: [{ interactionId, taskGroupId: groupId, sectionId }],
+        }}
+        resolvedSourceEvidence={[sourceRecord]}
+        onPublish={onPublish}
+      />,
+    );
+
+    const advisoryPublishButton = screen.getByRole('button', { name: /^Publish$/i });
+    expect(advisoryPublishButton).not.toBeDisabled();
+    fireEvent.click(advisoryPublishButton);
+    await waitFor(() => expect(onPublish).toHaveBeenCalledTimes(1));
+  });
+
 });

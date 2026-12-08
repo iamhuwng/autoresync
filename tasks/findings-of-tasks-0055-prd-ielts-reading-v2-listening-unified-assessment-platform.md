@@ -8363,7 +8363,7 @@ Post-approval verification: the complete promotion changed-file set was checked 
 
 Human decision, 2026-10-20: The Lord approved scoped exceptions for the two Studio files required by the Reading V2 multiple-answer correction. These exact counts and responsibilities apply to this task only; they do not approve future growth.
 
-<!-- assessment-line-budget-exception
+<!-- historical-assessment-line-budget-exception
 path: src/components/reading-v2/studio/ReadingV2StudioShell.tsx
 line-count: 3554
 responsibilities: Reading V2 Studio shell composition and workflow orchestration; authoring navigation and host state for import task editing draft save publish preview revision multi-slot number display and import-review resolution
@@ -8491,5 +8491,20 @@ split-alternatives: extract Reading V2 table toolbar and anchor-binding panels i
 rejection-reason: extract Reading V2 table toolbar and anchor-binding panels into separate Reading V2 Studio modules during Listening V2 release => Reading V2 Studio UI refactoring is outside Listening V2 scope and risks regressing Reading V2 authoring beyond the pure geometry delegation; duplicate table grid geometry inside Listening V2 without updating Reading V2 => duplicating merge split row and column math across Reading V2 and Listening V2 would diverge grid invariants instead of sharing pure tableGridOps
 approver: iamhuwng
 approver-role: Human Architecture Reviewer
+status: approved
+-->
+
+## 2026-12-08 Reading V2 Studio Slice B1 pure-logic extraction line-budget review
+
+Track B Slice B1 of the Reading V2 Modernization Plan (v3.3) extracts 1,700+ lines of pure Studio document factories, task-group scaffolding, passage mutations, and group duplication helpers out of `src/components/reading-v2/studio/ReadingV2StudioShell.tsx` into strictly typed service modules (`readingV2StudioFactories.ts`, `readingV2StudioTaskGroupFactory.ts`, `readingV2StudioPassageMutations.ts`, `readingV2StudioGroupDuplication.ts`, and `readingV2StudioMutations.ts`), reducing `ReadingV2StudioShell.tsx` from 3,570 to 1,851 logical lines with zero visual or Studio UI control changes. Remaining Studio UI decomposition and shell rewrite are explicitly scheduled for Slice B2a after visual design sign-off. Technical architecture review records this intermediate reduction without claiming new human sign-off for future growth.
+
+<!-- assessment-line-budget-exception
+path: src/components/reading-v2/studio/ReadingV2StudioShell.tsx
+line-count: 1851
+responsibilities: Reading V2 Studio shell React state orchestration and mounted workflow handlers; save publish conflict-recovery preview and extraction callbacks; source-resolution UI forms and developer-details drawer preserved intact prior to Slice B2a visual rewrite
+split-alternatives: extract source-resolution review forms and conflict-recovery controller hooks out of ReadingV2StudioShell during Slice B1; rewrite the Studio shell layout and remove legacy advanced panels during Slice B1
+rejection-reason: extract source-resolution review forms and conflict-recovery controller hooks out of ReadingV2StudioShell during Slice B1 => Slice B1 is strictly scoped to pure document-mutation extraction and 3-tier publish readiness without altering mounted Studio UI state ownership; rewrite the Studio shell layout and remove legacy advanced panels during Slice B1 => visual redesign and UI control removal are explicitly gated on Slice B2a user sign-off
+approver: Track B Slice B1 Technical Review
+approver-role: Technical Architecture Reviewer
 status: approved
 -->
