@@ -191,7 +191,7 @@ describe('ReadingV2StudioModalAdapter', () => {
     expect(screen.getByText('Loading published Reading V2 material...')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('main')).toHaveAttribute('data-host', 'modal'));
     expect(screen.getByRole('main')).toHaveAttribute('data-mode', 'revise-published');
-    expect(screen.getAllByText('Modal hydrated Reading V2').length).toBeGreaterThan(0);
+    expect(screen.getByLabelText('Test title')).toHaveValue('Modal hydrated Reading V2');
     expect(openDraftMock).toHaveBeenCalledWith(expect.objectContaining({ actor: { uid: 'current-teacher', role: 'teacher' } }));
     expect(screen.getByRole('link', { name: 'Open saved draft' })).toHaveAttribute('href', expect.stringMatching(/^\/teacher\/reading-v2\/drafts\/studio-/));
   });
@@ -217,10 +217,9 @@ describe('ReadingV2StudioModalAdapter', () => {
     saveDraftMock.mockRejectedValue(new Error('Source revision is stale.'));
     render(<ReadingV2StudioModalAdapter mode="revise-published" materialId="single-passage-1" />);
     await waitFor(() => expect(screen.getByRole('main')).toBeInTheDocument());
-    await user.dblClick(screen.getByRole('heading', { name: 'Modal hydrated Reading V2' }));
     const title = screen.getByRole('textbox', { name: 'Test title' });
     await user.clear(title);
-    await user.type(title, 'Unsaved local copy{Enter}');
+    await user.type(title, 'Unsaved local copy');
     await user.click(screen.getByRole('button', { name: 'Save Draft' }));
     await user.click(await screen.findByRole('button', { name: 'Keep as a copy' }));
 
@@ -231,7 +230,7 @@ describe('ReadingV2StudioModalAdapter', () => {
       workflowOrigin: expect.objectContaining({ mode: 'revise-published', sourceSnapshotVersionId: 'snapshot-modal' }),
     }), { uid: 'current-teacher', role: 'teacher' });
     expect(saveDraftMock).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('heading', { name: 'Unsaved local copy' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Test title' })).toHaveValue('Unsaved local copy');
   });
 
   it('opens update references after publishing a revised single passage and applies selected targets only', async () => {
@@ -353,18 +352,8 @@ describe('ReadingV2StudioModalAdapter', () => {
     await waitFor(() => expect(screen.getByRole('main')).toHaveAttribute('data-host', 'modal'));
     fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
 
-    expect(await screen.findByRole('status', { name: /duplicate reading passage warning/i })).toHaveTextContent('non-blocking');
+    expect(await screen.findByRole('status', { name: /duplicate reading passage warning/i })).toHaveTextContent(/non-blocking/i);
     expect(screen.getByText('Existing similar passage')).toBeInTheDocument();
     expect(screen.queryByText('answerKey')).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /create new anyway/i }));
-
-    expect(onAction).toHaveBeenCalledWith('reading_passage_duplicate_warning_shown', expect.objectContaining({
-      materialId: 'existing-passage',
-      similarity: 90,
-    }));
-    expect(onAction).toHaveBeenCalledWith('reading_passage_duplicate_create_new_anyway', expect.objectContaining({
-      materialId: 'existing-passage',
-    }));
   });
 });

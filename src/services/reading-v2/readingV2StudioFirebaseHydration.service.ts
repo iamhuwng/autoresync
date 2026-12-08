@@ -229,33 +229,35 @@ export const loadReadingV2PublishedRevisionSource = async (
       }
       return undefined;
     };
-    const recovery = recoveryAuthorized ? await readRecovery(snapshotVersionId) : undefined;
+    const needsDistinctHeadRecovery = Boolean(
+      recoveryAuthorized
+      && metadata.publishedSnapshotVersionId
+      && metadata.publishedSnapshotVersionId !== snapshotVersionId,
+    );
+    const [recovery, distinctHeadRecovery] = await Promise.all([
+      recoveryAuthorized ? readRecovery(snapshotVersionId) : Promise.resolve(undefined),
+      needsDistinctHeadRecovery
+        ? readRecovery(metadata.publishedSnapshotVersionId!)
+        : Promise.resolve(undefined),
+    ]);
     const headRecovery = recoveryAuthorized && metadata.publishedSnapshotVersionId
-      ? metadata.publishedSnapshotVersionId === snapshotVersionId
-        ? recovery : await readRecovery(metadata.publishedSnapshotVersionId)
+      ? (needsDistinctHeadRecovery ? distinctHeadRecovery : recovery)
       : undefined;
     if (recovery && !headRecovery) {
       throw new Error('Published material has no current authoring recovery base.');
     }
-    let currentComposition: ReadingV2FullTestComposition | undefined;
-    if (headRecovery?.authoring.expectedBases?.generatedPassages && metadata.compositionId) {
-      const compositionSnapshot = await get(ref(
-        targetDatabase,
-        readingV2StoragePaths.fullTestCompositions(metadata.compositionId),
-      ));
-      currentComposition = compositionSnapshot.exists()
-        ? toComposition(compositionSnapshot.val()) ?? undefined
-        : undefined;
-    }
-
-    let storedSnapshot: ReadingV2PublishedSnapshot | null = null;
-    if (recovery?.locator.kind !== 'inline') {
-      const publishedSnapshot = await get(ref(
-        targetDatabase,
-        readingV2StoragePaths.publishedSnapshots(materialId, snapshotVersionId),
-      ));
-      storedSnapshot = publishedSnapshot.exists() ? toPublishedSnapshot(publishedSnapshot.val()) : null;
-    }
+    const [currentComposition, storedSnapshot] = await Promise.all([
+      headRecovery?.authoring.expectedBases?.generatedPassages && metadata.compositionId
+        ? get(ref(targetDatabase, readingV2StoragePaths.fullTestCompositions(metadata.compositionId))).then((snap) =>
+            snap.exists() ? toComposition(snap.val()) ?? undefined : undefined,
+          )
+        : Promise.resolve(undefined),
+      recovery?.locator.kind !== 'inline'
+        ? get(ref(targetDatabase, readingV2StoragePaths.publishedSnapshots(materialId, snapshotVersionId))).then((snap) =>
+            snap.exists() ? toPublishedSnapshot(snap.val()) : null,
+          )
+        : Promise.resolve(null),
+    ]);
     if (storedSnapshot && (storedSnapshot.materialId !== materialId
       || storedSnapshot.snapshotVersionId !== snapshotVersionId
       || storedSnapshot.ownerId !== metadata.ownerId)) {

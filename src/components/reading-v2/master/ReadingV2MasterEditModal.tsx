@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import './ReadingV2MasterEditModal.css';
+import { prefetchReadingV2Studio } from '../../../utils/prefetchReadingV2Studio';
 import {
   ReadingV2MasterRepairPanel,
   type ReadingV2BrokenRefEntry,
@@ -496,6 +497,8 @@ export const ReadingV2MasterEditModal: React.FC<ReadingV2MasterEditModalProps> =
                     <button
                       type="button"
                       disabled={!ownedByTeacher || !passageId}
+                      onMouseEnter={prefetchReadingV2Studio}
+                      onFocus={prefetchReadingV2Studio}
                       onClick={() => {
                         if (!passageId) {
                           return;

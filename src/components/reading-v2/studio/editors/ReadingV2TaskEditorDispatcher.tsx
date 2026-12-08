@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
 import { ChoiceEditor } from './ChoiceEditor';
+import { DiagramLabelingEditor } from './DiagramLabelingEditor';
+import { FlowchartCompletionEditor } from './FlowchartCompletionEditor';
 import { JudgementEditor } from './JudgementEditor';
 import { MatchingEditor } from './MatchingEditor';
 import { NoteCompletionEditor } from './NoteCompletionEditor';
@@ -7,19 +8,9 @@ import type { ReadingV2TaskEditorProps } from './readingV2EditorHelpers';
 import { SentenceCompletionEditor } from './SentenceCompletionEditor';
 import { ShortAnswerEditor } from './ShortAnswerEditor';
 import { SummaryCompletionEditor } from './SummaryCompletionEditor';
+import { TableCompletionEditor } from './TableCompletionEditor';
 
-export interface ReadingV2TaskEditorDispatcherProps extends ReadingV2TaskEditorProps {
-  /**
-   * Delegates the 3 structured task types (`table-completion`, `flowchart-completion`, `diagram-labeling`)
-   * to the legacy renderer in `ReadingV2BuildWorkspace.tsx` until Slice B2c extracts them.
-   */
-  readonly renderLegacyStructuredEditor: (props: ReadingV2TaskEditorProps) => ReactNode;
-}
-
-export function ReadingV2TaskEditorDispatcher({
-  renderLegacyStructuredEditor,
-  ...props
-}: ReadingV2TaskEditorDispatcherProps) {
+export function ReadingV2TaskEditorDispatcher(props: ReadingV2TaskEditorProps) {
   switch (props.taskGroup.officialTaskType) {
     case 'multiple-choice':
     case 'multiple-select':
@@ -42,8 +33,10 @@ export function ReadingV2TaskEditorDispatcher({
     case 'matching-sentence-endings':
       return <MatchingEditor {...props} />;
     case 'table-completion':
+      return <TableCompletionEditor {...props} />;
     case 'flowchart-completion':
+      return <FlowchartCompletionEditor {...props} />;
     case 'diagram-labeling':
-      return <>{renderLegacyStructuredEditor(props)}</>;
+      return <DiagramLabelingEditor {...props} />;
   }
 }

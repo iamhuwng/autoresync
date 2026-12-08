@@ -59,12 +59,12 @@ import {
   mapReadingV2AuthoringFindingsToReviewIssues,
   type ReadingV2ReviewIssue,
 } from '../../../services/reading-v2/readingV2ReviewIssueMapping.service';
+import { AddQuestionGroupModal } from './AddQuestionGroupModal';
 import {
-  AddQuestionGroupModal,
   getReadingV2BuildTaskTypeLabel,
   type ReadingV2BuildPassageSlot,
   type ReadingV2QuestionLinkTarget,
-} from './ReadingV2BuildWorkspace';
+} from './readingV2StudioTaskMeta';
 import type { ReadingV2StudioMetadata } from './ReadingV2MetadataPanel';
 import { ReadingV2PreviewOverlay } from './ReadingV2PreviewOverlay';
 import { ReadingV2DuplicateWarningPanel } from './ReadingV2DuplicateWarningPanel';
@@ -89,11 +89,11 @@ import type {
   ReadingV2StudioWorkflowSnapshot,
 } from './readingV2StudioShellTypes';
 import { toast } from '../../modern/ToastNotification';
-import './ReadingV2StudioShell.css';
 import './styles/readingV2StudioTokens.css';
 import './styles/readingV2StudioAmbient.css';
 import './styles/readingV2StudioSidebar.css';
 import './styles/readingV2StudioContent.css';
+import './styles/readingV2StudioOverlays.css';
 
 export type {
   ReadingV2ReturnContext,

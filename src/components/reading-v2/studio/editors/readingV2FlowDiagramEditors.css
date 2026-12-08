@@ -1,0 +1,134 @@
+/* Reading V2 Studio — Flowchart & Diagram Labelling Editors (Ambient Editorial, Light + Dark) */
+/* Longhand border-* with var() throughout for jsdom cssstyle compatibility. */
+
+.rv2-flow-stack { display: flex; flex-direction: column; gap: 6px; }
+.rv2-flow-step-wrap { display: flex; flex-direction: column; gap: 6px; }
+
+.rv2-flow-step {
+  padding: 10px 12px;
+  border-radius: 9px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline, rgba(28, 36, 33, 0.085));
+  background: var(--surface, #ffffff);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rv2-flow-step[data-blank='true'] { border-color: var(--accent, #0f766e); }
+.rv2-flow-step[data-linked-selected='true'] { box-shadow: 0 0 0 2px var(--accent-wash-hi, rgba(15, 118, 110, 0.16)); }
+.rv2-flow-step-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.rv2-flow-step-meta { display: inline-flex; align-items: center; gap: 6px; }
+.rv2-flow-arrow { text-align: center; font-size: 16px; line-height: 1; color: var(--ink-muted, #626e68); user-select: none; }
+.rv2-flow-answer-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 8px; border-width: 1px; border-style: solid; border-color: transparent; }
+.rv2-flow-answer-row[data-linked-selected='true'] { border-color: var(--accent, #0f766e); background: var(--accent-wash, rgba(15, 118, 110, 0.085)); }
+
+/* Diagram Labelling & Interactive Hotspot Stage */
+.rv2-diagram-source { display: flex; flex-direction: column; gap: 8px; }
+.rv2-diagram-canvas-wrap { display: flex; flex-direction: column; gap: 6px; }
+
+.rv2-diagram-stage {
+  position: relative;
+  display: inline-block;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin-inline: auto;
+  border-radius: 10px;
+  overflow: hidden;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline, rgba(28, 36, 33, 0.085));
+  background: var(--surface, #ffffff);
+  cursor: crosshair;
+  user-select: none;
+}
+
+.rv2-diagram-stage img {
+  display: block;
+  inline-size: auto;
+  max-inline-size: 100%;
+  max-block-size: 460px;
+  block-size: auto;
+  pointer-events: none;
+}
+
+.rv2-diagram-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 3px 8px;
+  border-radius: 999px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: var(--surface, #ffffff);
+  background: var(--ink, #1e2522);
+  color: var(--surface, #ffffff);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: grab;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  touch-action: none;
+}
+
+.rv2-diagram-pin[data-active='true'] { background: var(--accent, #0f766e); border-color: #ffffff; color: #ffffff; z-index: 2; }
+.rv2-diagram-pin:active { cursor: grabbing; }
+
+.rv2-diagram-empty {
+  padding: 28px 16px;
+  text-align: center;
+  border-radius: 10px;
+  border-width: 1px;
+  border-style: dashed;
+  border-color: var(--hairline-input, rgba(28, 36, 33, 0.14));
+  color: var(--ink-muted, #626e68);
+  font-size: 12.5px;
+}
+
+.rv2-diagram-row {
+  padding: 10px 12px;
+  border-radius: 9px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline, rgba(28, 36, 33, 0.085));
+  background: var(--surface, #ffffff);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rv2-diagram-row[data-active-pin='true'] { border-color: var(--accent, #0f766e); }
+.rv2-diagram-row[data-linked-selected='true'] { border-color: var(--accent, #0f766e); box-shadow: 0 0 0 2px var(--accent-wash, rgba(15, 118, 110, 0.085)); }
+.rv2-diagram-row[data-needs-attention='true'] { border-color: var(--amber-border, rgba(180, 120, 12, 0.3)); }
+.rv2-diagram-row-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.rv2-diagram-coords { display: inline-flex; align-items: center; gap: 8px; }
+
+.rv2-diagram-coord-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-sec, #48524d);
+}
+
+.rv2-diagram-coord-field input {
+  inline-size: 58px;
+  padding: 4px 6px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline-input, rgba(28, 36, 33, 0.14));
+  border-radius: 6px;
+  background: var(--surface, #ffffff);
+  color: var(--ink, #1e2522);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+  .rv2-diagram-pin {
+    min-block-size: 32px;
+    padding: 5px 10px;
+  }
+}

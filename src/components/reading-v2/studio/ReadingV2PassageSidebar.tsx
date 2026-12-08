@@ -8,7 +8,7 @@ import {
 } from '../../../types/readingV2.types';
 import { toast } from '../../modern/ToastNotification';
 import { ReadingV2PassageEditor } from './ReadingV2PassageEditor';
-import type { ReadingV2BuildPassageSlot } from './ReadingV2BuildWorkspace';
+import type { ReadingV2BuildPassageSlot } from './readingV2StudioTaskMeta';
 
 type MediaStimulus = ReadingV2StimulusNode & {
   readonly kind: 'media';

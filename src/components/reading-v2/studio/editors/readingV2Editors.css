@@ -181,7 +181,7 @@
   cursor: pointer;
 }
 
-/* Override legacy ReadingV2StudioShell.css hard-coded light surfaces in Ambient Editorial dark mode */
+/* Ensure Ambient Editorial tokens govern card surfaces in light & dark modes */
 .rv2-studio-root .rv2-ed-card,
 .rv2-studio-root .rv2-ed-card.reading-v2-choice-editor__question,
 .rv2-studio-root .rv2-ed-card.reading-v2-matching-editor__row,

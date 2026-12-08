@@ -91,6 +91,7 @@ import BookCardGrid from '../components/modern/BookCardGrid';
 import MaterialSelectionToolbar from '../components/modern/MaterialSelectionToolbar';
 import { buildTestMaterialListRow, isListeningV2Item, toReadingPassageRowModel } from '../components/modern/materialListAdapter';
 import { prefetchListeningV2Studio } from '../utils/prefetchListeningV2Studio';
+import { prefetchReadingV2Studio } from '../utils/prefetchReadingV2Studio';
 import SessionBanner from '../components/SessionBanner';
 import ClassSelectionModal from '../components/ClassSelectionModal';
 import UseAsIsModal from '../components/UseAsIsModal';
@@ -3806,11 +3807,16 @@ const TeacherLobbyPage = () => {
                         </p>
                       </Card>
                     ) : (
-                      <MaterialListView
-                        showLoadedCount={false}
-                        rows={readingPassageListRows}
-                        itemLabel="Reading Passages"
-                      />
+                      <div
+                        onMouseEnter={prefetchReadingV2Studio}
+                        onFocus={prefetchReadingV2Studio}
+                      >
+                        <MaterialListView
+                          showLoadedCount={false}
+                          rows={readingPassageListRows}
+                          itemLabel="Reading Passages"
+                        />
+                      </div>
                     )
                   ) : contentFilter === 'book' ? (
                     bookLoading ? (
@@ -3889,10 +3895,16 @@ const TeacherLobbyPage = () => {
                         if (visibleTests.some(isListeningV2Item)) {
                           prefetchListeningV2Studio();
                         }
+                        if (visibleTests.some((item) => item?.deliveryEngine === 'reading-v2')) {
+                          prefetchReadingV2Studio();
+                        }
                       }}
                       onFocus={() => {
                         if (visibleTests.some(isListeningV2Item)) {
                           prefetchListeningV2Studio();
+                        }
+                        if (visibleTests.some((item) => item?.deliveryEngine === 'reading-v2')) {
+                          prefetchReadingV2Studio();
                         }
                       }}
                     >

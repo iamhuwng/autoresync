@@ -9,7 +9,7 @@ import {
   type ReadingV2AuthoringSourceRecord,
 } from '../../../services/reading-v2/readingV2AuthoringQuality.service';
 import type { ReadingV2ReviewIssue } from '../../../services/reading-v2/readingV2ReviewIssueMapping.service';
-import { getReadingV2BuildTaskTypeLabel, type ReadingV2BuildPassageSlot } from './ReadingV2BuildWorkspace';
+import { getReadingV2BuildTaskTypeLabel, type ReadingV2BuildPassageSlot } from './readingV2StudioTaskMeta';
 
 export type ReadingV2SourceResolutionKind =
   | 'add'

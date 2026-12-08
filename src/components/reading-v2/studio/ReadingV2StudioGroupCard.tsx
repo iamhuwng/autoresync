@@ -3,19 +3,18 @@ import type { ReadingV2Document, ReadingV2Interaction, ReadingV2OptionSet, Readi
 import type { ReadingV2DerivedNumber } from '../../../services/reading-v2/readingV2Numbering.service';
 import type { ReadingV2ReviewIssue } from '../../../services/reading-v2/readingV2ReviewIssueMapping.service';
 import { ReadingV2TaskEditorDispatcher } from './editors/ReadingV2TaskEditorDispatcher';
+import { QuestionLinkPanel } from './QuestionLinkPanel';
 import {
   getDefaultWordLimitForTaskType,
   getInstructionWordLimitLabel,
   getReadingV2BuildTaskTypeLabel,
   IELTS_WORD_LIMIT_OPTIONS,
   normalizeWordLimit,
-  QuestionLinkPanel,
-  ReadingV2TaskEditorRegistry,
   showsInstructionWordLimit,
   withGroupWordLimit,
   withInteractionWordLimit,
   type ReadingV2QuestionLinkTarget,
-} from './ReadingV2BuildWorkspace';
+} from './readingV2StudioTaskMeta';
 
 export interface ReadingV2StudioGroupCardProps {
   readonly document: ReadingV2Document;
@@ -89,8 +88,6 @@ export function ReadingV2StudioGroupCard({
 
   const taskType = taskGroup.officialTaskType;
   const taskLabel = getReadingV2BuildTaskTypeLabel(taskType);
-  const taskEditor = ReadingV2TaskEditorRegistry[taskType];
-  const disabledReason = taskEditor.status === 'inactive' ? taskEditor.blocker : undefined;
 
   const keyedCount = interactions.filter(interactionHasKey).length;
   const totalCount = interactions.length;
@@ -224,72 +221,62 @@ export function ReadingV2StudioGroupCard({
         </div>
       ) : null}
 
-      {disabledReason ? (
-        <section className="rv2-studio-banner" data-tone="warn" role="note">
-          <strong>{taskLabel} is disabled for editing.</strong>
-          <span>{disabledReason}</span>
-        </section>
-      ) : (
-        <>
-          <section className="reading-v2-build-card__section" aria-label="Instructions">
-            {taskGroup.instructionBlocks.map((block, blockIndex) => (
-              <div className="reading-v2-build-card__instruction-row" key={block.id}>
-                <label className="reading-v2-build-card__instruction-field">
-                  Instruction {blockIndex + 1}
-                  <textarea
-                    aria-label={`${taskLabel} instruction ${blockIndex + 1}`}
-                    value={block.text}
-                    disabled={editingLocked}
-                    onChange={(event) =>
-                      onTaskGroupChange({
-                        ...taskGroup,
-                        instructionBlocks: taskGroup.instructionBlocks.map((c) =>
-                          c.id === block.id ? { ...c, text: event.currentTarget.value } : c,
-                        ),
-                      })
-                    }
-                  />
-                </label>
-                {showWordLimit && blockIndex === 0 ? (
-                  <label className="reading-v2-build-card__instruction-word-limit">
-                    Word limit
-                    <select
-                      aria-label={getInstructionWordLimitLabel(taskType)}
-                      value={wordLimitValue}
-                      disabled={editingLocked}
-                      onChange={(event) => handleWordLimitChange(Number(event.currentTarget.value))}
-                    >
-                      {IELTS_WORD_LIMIT_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
-                    </select>
-                  </label>
-                ) : null}
-              </div>
-            ))}
-          </section>
+      <section className="reading-v2-build-card__section" aria-label="Instructions">
+        {taskGroup.instructionBlocks.map((block, blockIndex) => (
+          <div className="reading-v2-build-card__instruction-row" key={block.id}>
+            <label className="reading-v2-build-card__instruction-field">
+              Instruction {blockIndex + 1}
+              <textarea
+                aria-label={`${taskLabel} instruction ${blockIndex + 1}`}
+                value={block.text}
+                disabled={editingLocked}
+                onChange={(event) =>
+                  onTaskGroupChange({
+                    ...taskGroup,
+                    instructionBlocks: taskGroup.instructionBlocks.map((c) =>
+                      c.id === block.id ? { ...c, text: event.currentTarget.value } : c,
+                    ),
+                  })
+                }
+              />
+            </label>
+            {showWordLimit && blockIndex === 0 ? (
+              <label className="reading-v2-build-card__instruction-word-limit">
+                Word limit
+                <select
+                  aria-label={getInstructionWordLimitLabel(taskType)}
+                  value={wordLimitValue}
+                  disabled={editingLocked}
+                  onChange={(event) => handleWordLimitChange(Number(event.currentTarget.value))}
+                >
+                  {IELTS_WORD_LIMIT_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+                </select>
+              </label>
+            ) : null}
+          </div>
+        ))}
+      </section>
 
-          <ReadingV2TaskEditorDispatcher
-            document={document}
-            taskGroup={taskGroup}
-            interactions={interactions}
-            optionSet={optionSet}
-            optionSets={optionSets}
-            numberByInteractionId={numberByInteractionId}
-            authoringNumbers={authoringNumbers}
-            selectedQuestionLink={selectedQuestionLink}
-            editingLocked={editingLocked}
-            onTaskGroupChange={onTaskGroupChange}
-            onInteractionChange={onInteractionChange}
-            onInteractionRemove={onInteractionRemove}
-            onOptionSetChange={onOptionSetChange}
-            onDocumentChange={onDocumentChange}
-            onTableCompletionAction={onTableCompletionAction}
-            onQuestionLinkNavigation={onQuestionLinkNavigation}
-            onQuestionLinkRepair={onQuestionLinkRepair}
-            onAddQuestion={onAddQuestion}
-            renderLegacyStructuredEditor={(editorProps) => taskEditor.render(editorProps)}
-          />
-        </>
-      )}
+      <ReadingV2TaskEditorDispatcher
+        document={document}
+        taskGroup={taskGroup}
+        interactions={interactions}
+        optionSet={optionSet}
+        optionSets={optionSets}
+        numberByInteractionId={numberByInteractionId}
+        authoringNumbers={authoringNumbers}
+        selectedQuestionLink={selectedQuestionLink}
+        editingLocked={editingLocked}
+        onTaskGroupChange={onTaskGroupChange}
+        onInteractionChange={onInteractionChange}
+        onInteractionRemove={onInteractionRemove}
+        onOptionSetChange={onOptionSetChange}
+        onDocumentChange={onDocumentChange}
+        onTableCompletionAction={onTableCompletionAction}
+        onQuestionLinkNavigation={onQuestionLinkNavigation}
+        onQuestionLinkRepair={onQuestionLinkRepair}
+        onAddQuestion={onAddQuestion}
+      />
     </article>
   );
 }

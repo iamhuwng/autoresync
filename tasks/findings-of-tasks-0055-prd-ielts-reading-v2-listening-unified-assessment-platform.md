@@ -8374,7 +8374,7 @@ approver-role: Task Scope Reviewer
 status: approved
 -->
 
-<!-- assessment-line-budget-exception
+<!-- historical-assessment-line-budget-exception
 path: src/components/reading-v2/studio/ReadingV2TaskGroupEditor.tsx
 line-count: 645
 responsibilities: Reading V2 task-group and interaction editing; prompt and answer-slot numbering; task configuration; option lists; and multi-select answer controls
@@ -8483,7 +8483,7 @@ approver-role: Human Architecture Reviewer
 status: approved
 -->
 
-<!-- assessment-line-budget-exception
+<!-- historical-assessment-line-budget-exception
 path: src/components/reading-v2/studio/ReadingV2TableCompletionBuilder.tsx
 line-count: 1462
 responsibilities: Reading V2 table-completion grid authoring UI and anchor binding; merged-cell toolbar selection and keyboard actions delegating pure geometry to shared tableGridOps; Reading V2 draft mutation emission and stimulus normalization
@@ -8539,7 +8539,7 @@ status: approved
 
 Track B Slice B2b of the Reading V2 Modernization Plan (v3.3) extracts 13 core text, choice, judgement, completion, and matching task-type editors into strictly bounded modules under `src/components/reading-v2/studio/editors/` (`ChoiceEditor.tsx`, `JudgementEditor.tsx`, `SentenceCompletionEditor.tsx`, `ShortAnswerEditor.tsx`, `SummaryCompletionEditor.tsx`, `NoteCompletionEditor.tsx`, `MatchingEditor.tsx`, `MatchingOptionBank.tsx`, `ReadingV2TaskEditorDispatcher.tsx`, `readingV2EditorHelpers.ts`, `readingV2LayoutHelpers.ts`, `readingV2Editors.css` — all strictly `<= 400` lines, zero new exceptions), shrinking `ReadingV2BuildWorkspace.tsx` from 5,628 to 2,594 logical lines. Only the 3 structured task types (`table-completion`, `flowchart-completion`, `diagram-labeling`) plus legacy `QuestionLinkPanel`, `AddQuestionGroupModal`, and `ReadingV2BuildWorkspace` remain until Slice B2c extracts them and retires `ReadingV2BuildWorkspace.tsx`.
 
-<!-- assessment-line-budget-exception
+<!-- historical-assessment-line-budget-exception
 path: src/components/reading-v2/studio/ReadingV2BuildWorkspace.tsx
 line-count: 2594
 responsibilities: Transitional host for the 3 structured task-type editors (table-completion, flowchart-completion, diagram-labeling) plus QuestionLinkPanel, AddQuestionGroupModal, and legacy ReadingV2BuildWorkspace wrapper until Slice B2c retires it
