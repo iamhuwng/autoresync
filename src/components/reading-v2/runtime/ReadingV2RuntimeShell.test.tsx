@@ -474,10 +474,6 @@ describe('ReadingV2RuntimeShell', () => {
     const projection = mixedImportedProjection();
     const onSubmit = vi.fn();
     const projectedInteractions = projection.content.taskGroups.flatMap((taskGroup) => taskGroup.interactions);
-    const matchingGroup = projection.content.taskGroups.find((taskGroup) => taskGroup.officialTaskType === 'matching-headings');
-    const matchingOption = projection.content.optionSets.find(
-      (optionSet) => optionSet.taskGroupId === matchingGroup?.taskGroupId,
-    )?.options[0];
 
     render(<ReadingV2RuntimeShell projection={projection} onSubmit={onSubmit} />);
 
@@ -488,9 +484,9 @@ describe('ReadingV2RuntimeShell', () => {
 
     fireEvent.click(within(screen.getByLabelText('Question 2')).getByRole('radio', { name: 'TRUE' }));
     fireEvent.click(within(screen.getByLabelText('Question 3')).getAllByRole('radio')[0]!);
-    fireEvent.change(screen.getByRole('combobox', { name: 'Question 4 answer' }), {
-      target: { value: matchingOption?.optionId },
-    });
+    const matchingBank = screen.getByLabelText('Matching headings reference list');
+    fireEvent.click(within(matchingBank).getAllByRole('button')[0]!);
+    fireEvent.click(screen.getByTestId('reading-v2-matching-slot-4'));
     fireEvent.change(screen.getByRole('textbox', { name: 'Question 5 structured answer' }), {
       target: { value: 'table' },
     });
@@ -918,9 +914,9 @@ describe('ReadingV2RuntimeShell', () => {
       />,
     );
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Question 1 answer' }), {
-      target: { value: 'matching-headings-option-i' },
-    });
+    const bank = screen.getByLabelText('Matching headings reference list');
+    fireEvent.click(within(bank).getByRole('button', { name: /^i\./i }));
+    fireEvent.click(screen.getByTestId('reading-v2-matching-slot-1'));
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm Submit' }));
 
@@ -1332,9 +1328,13 @@ describe('ReadingV2RuntimeShell', () => {
     expect(within(summary).getByLabelText('Summary completion option list')).toHaveTextContent('H Option H');
     expect(screen.queryByLabelText('Question 1')).not.toBeInTheDocument();
 
-    const firstSelect = within(summary).getByLabelText('Question 1 answer');
-    fireEvent.change(firstSelect, { target: { value: 'summary-completion-list-option-a' } });
-    expect(firstSelect).toHaveValue('summary-completion-list-option-a');
+    const summaryBank = within(summary).getByLabelText('Summary completion option list');
+    const firstSlot = within(summary).getByTestId('reading-v2-summary-slot-1');
+    expect(within(summary).queryByRole('combobox', { name: 'Question 1 answer' })).not.toBeInTheDocument();
+    fireEvent.click(within(summaryBank).getAllByRole('button')[0]!);
+    fireEvent.click(firstSlot);
+    expect(firstSlot).toHaveAttribute('data-filled', 'true');
+    expect(firstSlot).toHaveTextContent('A');
   });
 
   it('renders summary-completion-text as one grouped paragraph with inline answer inputs', () => {
@@ -1537,30 +1537,19 @@ describe('ReadingV2RuntimeShell', () => {
         : taskType === 'matching-features'
           ? 'A. Feature A'
           : 'A. Ending A';
-    if (taskType === 'matching-features') {
-      expect(screen.getByLabelText('Question 1 tap to assign choices')).toBeInTheDocument();
-      fireEvent.click(screen.getAllByRole('button', { name: 'A' })[0]!);
-      expect(screen.getAllByRole('button', { name: 'A' })[0]).toHaveAttribute('aria-pressed', 'true');
-    } else {
-      const select = screen.getByRole('combobox', { name: 'Question 1 answer' });
-      expect(within(select).getByRole('option', { name: firstChoiceName })).toBeInTheDocument();
-      fireEvent.change(select, {
-        target: {
-          value: taskType === 'matching-headings'
-            ? 'matching-headings-option-i'
-            : taskType === 'matching-information'
-              ? 'matching-information-option-a'
-              : 'matching-sentence-endings-option-a',
-        },
-      });
-      expect(select).toHaveValue(
-        taskType === 'matching-headings'
-          ? 'matching-headings-option-i'
-          : taskType === 'matching-information'
-            ? 'matching-information-option-a'
-            : 'matching-sentence-endings-option-a',
-      );
-    }
+    expect(screen.queryByTestId('reading-v2-matching-slot-1')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Question 1 tap to assign choices')).not.toBeInTheDocument();
+    const select = screen.getByRole('combobox', { name: 'Question 1 answer' });
+    expect(within(select).getByRole('option', { name: firstChoiceName })).toBeInTheDocument();
+    const expectedOptionId = taskType === 'matching-headings'
+      ? 'matching-headings-option-i'
+      : taskType === 'matching-information'
+        ? 'matching-information-option-a'
+        : taskType === 'matching-features'
+          ? 'matching-features-option-a'
+          : 'matching-sentence-endings-option-a';
+    fireEvent.change(select, { target: { value: expectedOptionId } });
+    expect(select).toHaveValue(expectedOptionId);
   });
 
   it.each([
