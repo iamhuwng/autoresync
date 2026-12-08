@@ -699,4 +699,19 @@ describe('ReadingV2StudioPage', () => {
     expect(durableRecords.size).toBe(0);
     expect(navigateToMock).not.toHaveBeenCalled();
   });
+
+  it('defaults primaryTestTypeId to ielts when entering /teacher/reading-v2/create directly without route state', async () => {
+    renderRoute('/teacher/reading-v2/create', '/teacher/reading-v2/create');
+    await waitFor(() => expect(screen.getByRole('main')).toHaveAttribute('data-mode', 'create-blank'));
+    await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith(
+      'TEACHER_READING_V2_DRAFT',
+      expect.objectContaining({ draftId: expect.any(String) }),
+      expect.anything(),
+    ));
+
+    const draftId = navigateToMock.mock.calls[0]?.[1]?.draftId as string;
+    const saved = durableRecords.get(readingV2StoragePaths.drafts(draftId)) as ReadingV2DraftRecord | undefined;
+    expect(saved?.studioMetadata?.primaryTestTypeId).toBe('ielts');
+    expect(saved?.studioMetadata?.testTypeIds).toEqual(['ielts']);
+  });
 });

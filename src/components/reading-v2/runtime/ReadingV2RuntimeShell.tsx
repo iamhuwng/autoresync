@@ -769,6 +769,7 @@ export function ReadingV2RuntimeShell({
 
   const activeSectionQuestionNumbers = activeSectionInteractions
     .flatMap((interaction) => getInteractionQuestionNumbers(interaction))
+    .filter((num) => Number.isFinite(num) && num > 0)
     .sort((a, b) => a - b);
   const partBannerInstruction = activeSectionQuestionNumbers.length === 0
     ? 'Read the text and answer the questions.'
