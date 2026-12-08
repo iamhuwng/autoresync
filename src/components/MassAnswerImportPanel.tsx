@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
-import { Text, Textarea, Stack } from '@mantine/core';
 import { Button } from './modern';
-// @ts-ignore - aiService has parseAnswerKeyOnly method
-import { aiService } from '../services/ai/router.service';
+import { formatAnswerKeyPortError, parseAnswerKeyViaPort, type ParsedAnswerKeyResult } from '../services/ai-port';
 
 interface Question {
   question: string;
@@ -13,7 +11,7 @@ interface Question {
 
 interface MassAnswerImportPanelProps {
   questions: Record<number, Question>;
-  onApplyAnswers: (answers: Record<number, string>) => void;
+  onApplyAnswers: (answers: ParsedAnswerKeyResult['answerKey']) => void;
   onClose: () => void;
   totalQuestions: number;
   readOnly?: boolean;
@@ -24,12 +22,12 @@ const MassAnswerImportPanel: React.FC<MassAnswerImportPanelProps> = ({
   onApplyAnswers,
   onClose,
   totalQuestions,
-  readOnly = false
+  readOnly = false,
 }) => {
   const [answerKeyText, setAnswerKeyText] = useState('');
   const [isParsing, setIsParsing] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
-  const [parsedPreview, setParsedPreview] = useState<Record<number, string> | null>(null);
+  const [parsedPreview, setParsedPreview] = useState<ParsedAnswerKeyResult['answerKey'] | null>(null);
 
   const handleParseAnswerKey = async () => {
     if (!answerKeyText.trim()) {
@@ -42,10 +40,14 @@ const MassAnswerImportPanel: React.FC<MassAnswerImportPanelProps> = ({
     setParsedPreview(null);
 
     try {
-      // Parse using AI
-      const result = await aiService.parseAnswerKeyOnly(answerKeyText, 1, totalQuestions);
+      const endQuestion = Math.max(1, totalQuestions || Object.keys(questions).length);
+      const result = await parseAnswerKeyViaPort({
+        answerKeyText,
+        startQuestion: 1,
+        endQuestion,
+      });
 
-      if (result.success && result.data) {
+      if (result.ok) {
         const parsedAnswers = result.data.answerKey;
         const foundCount = Object.keys(parsedAnswers).length;
 
@@ -55,11 +57,16 @@ const MassAnswerImportPanel: React.FC<MassAnswerImportPanelProps> = ({
           setParsedPreview(parsedAnswers);
         }
       } else {
-        setParseError(!result.success ? result.error : 'Failed to parse answers. Please check the format.');
+        setParseError(
+          formatAnswerKeyPortError(
+            result,
+            'Failed to parse answers. Please check the format or enter answers manually.',
+          ),
+        );
       }
     } catch (error) {
       console.error('Error parsing answer key:', error);
-      setParseError('An error occurred while parsing. Please try again.');
+      setParseError('An error occurred while parsing. Please enter answers manually or try again.');
     } finally {
       setIsParsing(false);
     }
@@ -85,7 +92,7 @@ const MassAnswerImportPanel: React.FC<MassAnswerImportPanelProps> = ({
       flexDirection: 'column',
       overflow: 'hidden',
       height: '100%',
-      minHeight: 0
+      minHeight: 0,
     }}>
       {/* Header */}
       <div style={{
@@ -94,18 +101,20 @@ const MassAnswerImportPanel: React.FC<MassAnswerImportPanelProps> = ({
         background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.08) 0%, rgba(5, 150, 105, 0.08) 100%)',
         display: 'flex',
         justifyContent: 'space-between',
-        alignItems: 'center'
+        alignItems: 'center',
       }}>
         <div>
-          <Text size="lg" fw={700} style={{ color: '#1e293b' }}>
+          <div style={{ fontSize: '1.125rem', fontWeight: 700, color: '#1e293b' }}>
             Mass Import Answers
-          </Text>
-          <Text size="xs" style={{ color: '#64748b', marginTop: '0.25rem' }}>
+          </div>
+          <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.25rem' }}>
             Paste answer key text and let AI parse it automatically
-          </Text>
+          </div>
         </div>
 
         <button
+          type="button"
+          aria-label="Close mass answer import panel"
           onClick={onClose}
           style={{
             background: 'transparent',
@@ -116,10 +125,10 @@ const MassAnswerImportPanel: React.FC<MassAnswerImportPanelProps> = ({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            transition: 'background 0.2s ease'
+            transition: 'background 0.2s ease',
           }}
-          onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(16, 185, 129, 0.1)'}
-          onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+          onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(16, 185, 129, 0.1)'; }}
+          onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2">
             <line x1="18" y1="6" x2="6" y2="18" />
@@ -130,59 +139,69 @@ const MassAnswerImportPanel: React.FC<MassAnswerImportPanelProps> = ({
 
       {/* Content */}
       <div style={{ flex: 1, overflowY: 'auto', padding: '1.5rem' }}>
-        <Stack gap="md">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           {/* Instructions */}
           <div style={{
             padding: '1rem',
             background: 'rgba(59, 130, 246, 0.05)',
             borderRadius: '0.5rem',
-            border: '1px solid rgba(59, 130, 246, 0.1)'
+            border: '1px solid rgba(59, 130, 246, 0.1)',
           }}>
-            <Text size="sm" fw={600} style={{ color: '#1e293b', marginBottom: '0.5rem' }}>
+            <div style={{ fontSize: '0.875rem', fontWeight: 600, color: '#1e293b', marginBottom: '0.5rem' }}>
               Supported Formats:
-            </Text>
-            <Text size="xs" style={{ color: '#64748b', lineHeight: 1.6 }}>
+            </div>
+            <div style={{ fontSize: '0.75rem', color: '#64748b', lineHeight: 1.6 }}>
               • <strong>Numbered:</strong> 1. A, 2. B, 3. TRUE<br />
               • <strong>Simple list:</strong> A, B, C, D, A, B<br />
               • <strong>Line by line:</strong> Each answer on a new line<br />
               • <strong>With question numbers:</strong> Q1: A, Q2: FALSE
-            </Text>
+            </div>
           </div>
 
           {/* Input Area */}
           <div>
-            <Text size="sm" fw={600} style={{ color: '#1e293b', marginBottom: '0.5rem' }}>
+            <label
+              htmlFor="mass-answer-key-textarea"
+              style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#1e293b', marginBottom: '0.5rem' }}
+            >
               Paste Answer Key Text
-            </Text>
-            <Textarea
+            </label>
+            <textarea
+              id="mass-answer-key-textarea"
               value={answerKeyText}
               onChange={(e) => !readOnly && setAnswerKeyText(e.target.value)}
               disabled={readOnly}
-              placeholder={`Example:\n1. A\n2. B\n3. TRUE\n4. NOT GIVEN\n5. C\n\nOr: A, B, TRUE, NOT GIVEN, C`}
-              minRows={8}
-              maxRows={12}
-              styles={{
-                input: {
-                  borderRadius: '0.5rem',
-                  border: '2px solid #cbd5e1',
-                  fontSize: '0.875rem',
-                  fontFamily: 'monospace'
-                }
+              placeholder={'Example:\n1. A\n2. B\n3. TRUE\n4. NOT GIVEN\n5. C\n\nOr: A, B, TRUE, NOT GIVEN, C'}
+              rows={8}
+              style={{
+                width: '100%',
+                padding: '0.75rem',
+                borderRadius: '0.5rem',
+                border: '2px solid #cbd5e1',
+                fontSize: '0.875rem',
+                fontFamily: 'monospace',
+                color: '#1e293b',
+                background: readOnly ? '#f8fafc' : '#ffffff',
+                resize: 'vertical',
+                boxSizing: 'border-box',
               }}
             />
           </div>
 
           {/* Error Message */}
           {parseError && (
-            <div style={{
-              padding: '0.75rem 1rem',
-              background: 'rgba(239, 68, 68, 0.1)',
-              borderRadius: '0.5rem',
-              border: '1px solid rgba(239, 68, 68, 0.2)'
-            }}>
-              <Text size="sm" style={{ color: '#ef4444' }}>
+            <div
+              role="alert"
+              style={{
+                padding: '0.75rem 1rem',
+                background: 'rgba(239, 68, 68, 0.1)',
+                borderRadius: '0.5rem',
+                border: '1px solid rgba(239, 68, 68, 0.2)',
+              }}
+            >
+              <div style={{ fontSize: '0.875rem', color: '#ef4444' }}>
                 ⚠️ {parseError}
-              </Text>
+              </div>
             </div>
           )}
 
@@ -191,13 +210,13 @@ const MassAnswerImportPanel: React.FC<MassAnswerImportPanelProps> = ({
             <div style={{ display: 'flex', gap: '0.75rem' }}>
               <Button
                 variant="primary"
-                onClick={() => !readOnly && handleParseAnswerKey()}
+                onClick={() => !readOnly && void handleParseAnswerKey()}
                 disabled={isParsing || !answerKeyText.trim() || readOnly}
                 style={{
                   flex: 1,
                   background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
                   opacity: readOnly ? 0.5 : 1,
-                  cursor: readOnly ? 'not-allowed' : undefined
+                  cursor: readOnly ? 'not-allowed' : undefined,
                 }}
               >
                 {isParsing ? (
@@ -231,16 +250,16 @@ const MassAnswerImportPanel: React.FC<MassAnswerImportPanelProps> = ({
                 padding: '1rem',
                 background: 'rgba(16, 185, 129, 0.1)',
                 borderRadius: '0.5rem',
-                border: '1px solid rgba(16, 185, 129, 0.2)'
+                border: '1px solid rgba(16, 185, 129, 0.2)',
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2">
                     <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
                     <polyline points="22 4 12 14.01 9 11.01" />
                   </svg>
-                  <Text size="sm" fw={700} style={{ color: '#059669' }}>
+                  <div style={{ fontSize: '0.875rem', fontWeight: 700, color: '#059669' }}>
                     Found {Object.keys(parsedPreview).length} answers
-                  </Text>
+                  </div>
                 </div>
 
                 <div style={{
@@ -248,9 +267,9 @@ const MassAnswerImportPanel: React.FC<MassAnswerImportPanelProps> = ({
                   overflowY: 'auto',
                   background: 'white',
                   borderRadius: '0.375rem',
-                  padding: '0.75rem'
+                  padding: '0.75rem',
                 }}>
-                  <Stack gap="xs">
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                     {Object.entries(parsedPreview).sort(([a], [b]) => Number(a) - Number(b)).map(([qNum, answer]) => (
                       <div key={qNum} style={{
                         display: 'flex',
@@ -258,7 +277,7 @@ const MassAnswerImportPanel: React.FC<MassAnswerImportPanelProps> = ({
                         gap: '0.75rem',
                         padding: '0.5rem',
                         background: 'rgba(16, 185, 129, 0.05)',
-                        borderRadius: '0.375rem'
+                        borderRadius: '0.375rem',
                       }}>
                         <div style={{
                           width: '24px',
@@ -270,16 +289,16 @@ const MassAnswerImportPanel: React.FC<MassAnswerImportPanelProps> = ({
                           justifyContent: 'center',
                           color: 'white',
                           fontSize: '0.6875rem',
-                          fontWeight: 700
+                          fontWeight: 700,
                         }}>
                           {qNum}
                         </div>
-                        <Text size="sm" fw={600} style={{ color: '#1e293b' }}>
-                          {answer}
-                        </Text>
+                        <span style={{ fontSize: '0.875rem', fontWeight: 600, color: '#1e293b' }}>
+                          {Array.isArray(answer) ? answer.join(', ') : answer}
+                        </span>
                       </div>
                     ))}
-                  </Stack>
+                  </div>
                 </div>
               </div>
 
@@ -292,7 +311,7 @@ const MassAnswerImportPanel: React.FC<MassAnswerImportPanelProps> = ({
                     flex: 1,
                     background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
                     opacity: readOnly ? 0.5 : 1,
-                    cursor: readOnly ? 'not-allowed' : undefined
+                    cursor: readOnly ? 'not-allowed' : undefined,
                   }}
                 >
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: '0.5rem' }}>
@@ -309,7 +328,7 @@ const MassAnswerImportPanel: React.FC<MassAnswerImportPanelProps> = ({
               </div>
             </>
           )}
-        </Stack>
+        </div>
       </div>
 
       {/* Footer */}
@@ -319,11 +338,11 @@ const MassAnswerImportPanel: React.FC<MassAnswerImportPanelProps> = ({
         background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.03) 0%, rgba(5, 150, 105, 0.03) 100%)',
         display: 'flex',
         justifyContent: 'space-between',
-        alignItems: 'center'
+        alignItems: 'center',
       }}>
-        <Text size="xs" style={{ color: '#64748b' }}>
+        <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
           AI will automatically match answers to question numbers
-        </Text>
+        </span>
         <Button variant="glass" size="sm" onClick={onClose}>
           Cancel
         </Button>

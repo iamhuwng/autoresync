@@ -1,4 +1,24 @@
 import type { TaskDefinition } from './types.ts';
+import {
+  answerKeyInferTask,
+  answerKeyParseTask,
+  answerKeySuggestAlternativesTask,
+} from './answer-key.ts';
+
+export {
+  answerKeyInferTask,
+  answerKeyParseTask,
+  answerKeySuggestAlternativesTask,
+} from './answer-key.ts';
+
+export type {
+  AnswerKeyInferInput,
+  AnswerKeyInferQuestion,
+  AnswerKeyParseInput,
+  SuggestAlternativesContext,
+  SuggestAlternativesInput,
+  SuggestAlternativesQuestionType,
+} from './answer-key.ts';
 
 export type {
   AiRunErrorCode,
@@ -40,7 +60,11 @@ export type {
  * Named v1 task registry.
  * Populated incrementally in Slices 3 (answerKey.*), 4 (thcs.*), and 5 (reading.*).
  */
-export const TASK_REGISTRY: Readonly<Record<string, TaskDefinition<unknown>>> = Object.freeze({});
+export const TASK_REGISTRY: Readonly<Record<string, TaskDefinition<unknown>>> = Object.freeze({
+  [answerKeyParseTask.id]: answerKeyParseTask as TaskDefinition<unknown>,
+  [answerKeyInferTask.id]: answerKeyInferTask as TaskDefinition<unknown>,
+  [answerKeySuggestAlternativesTask.id]: answerKeySuggestAlternativesTask as TaskDefinition<unknown>,
+});
 
 export function getTask(
   taskId: string,
