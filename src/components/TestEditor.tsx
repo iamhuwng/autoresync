@@ -18,6 +18,7 @@ import { toast } from './modern/ToastNotification';
 import { QuestionList } from './test/editor/QuestionList';
 import { Button } from './modern';
 import type { TestData, ContextResource } from '../services/testStorage';
+import type { ParsedAnswerKeyResult } from '../services/ai-port';
 import { ResourceManager } from './test/editor/ResourceManager';
 import { adaptTestToResources, linkQuestionsToResources } from './test/editor/resourceAdapters';
 import { useAuth } from '../hooks/useAuth';
@@ -470,7 +471,7 @@ const LegacyTestEditor: React.FC<TestEditorProps> = ({ test, show, handleClose }
   };
 
   // Handle mass import apply
-  const handleApplyMassImport = (answers: Record<number, string>) => {
+  const handleApplyMassImport = (answers: ParsedAnswerKeyResult['answerKey']) => {
     const updatedQuestions = { ...editedQuestions };
     const modifiedIndices: number[] = [];
 
