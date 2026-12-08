@@ -12,6 +12,8 @@ import {
   ReadingV2MobileUtilities,
   type ReadingV2MobileUtilityPanel,
 } from './ReadingV2MobileUtilities';
+import { ReadingV2HighlightProvider } from './components/ReadingV2HighlightContext';
+import { ReadingV2NotesDrawer } from './components/ReadingV2NotesDrawer';
 import {
   PassageControls,
   PassageTabs,
@@ -28,11 +30,14 @@ import {
 } from './components/ReadingV2RuntimeDialogs';
 import { ReadingV2RuntimeHeader } from './components/ReadingV2RuntimeHeader';
 import { ReadingV2RuntimeStateView } from './components/ReadingV2RuntimeStateView';
+import { ReadingV2SelectionPopovers } from './components/ReadingV2SelectionPopovers';
 import { useReadingV2DraftSync } from './hooks/useReadingV2DraftSync';
 import { useReadingV2RuntimeNavigation } from './hooks/useReadingV2RuntimeNavigation';
+import { useReadingV2SelectionHighlights } from './hooks/useReadingV2SelectionHighlights';
 import { useReadingV2TimerAndSubmit } from './hooks/useReadingV2TimerAndSubmit';
 import type {
   ReadingV2ProjectedSection,
+  ReadingV2RuntimeNote,
   ReadingV2RuntimeShellProps,
 } from './readingV2Runtime.types';
 import {
@@ -95,17 +100,25 @@ export function ReadingV2RuntimeShell({
   const [isExiting, setIsExiting] = useState(false);
   const [highlighterActive, setHighlighterActive] = useState(false);
   const [highlightColor, setHighlightColor] = useState('#fff59d');
+  const [isNotesOpen, setIsNotesOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [jumpVersion, setJumpVersion] = useState(0);
 
   const questionsFabRef = useRef<HTMLButtonElement | null>(null);
   const questionSheetCloseRef = useRef<HTMLButtonElement | null>(null);
   const mobileOverflowButtonRef = useRef<HTMLButtonElement | null>(null);
   const mobileMenuFirstItemRef = useRef<HTMLButtonElement | null>(null);
+  const notesButtonRef = useRef<HTMLButtonElement | null>(null);
   const helpButtonRef = useRef<HTMLButtonElement | null>(null);
   const optionsButtonRef = useRef<HTMLButtonElement | null>(null);
   const exitButtonRef = useRef<HTMLButtonElement | null>(null);
+  const pendingJumpNoteRef = useRef<ReadingV2RuntimeNote | null>(null);
+  const jumpPulseTimeoutRef = useRef<number | null>(null);
   const questionSheetWasOpenBeforeReviewRef = useRef(false);
   const reviewBackButtonRef = useRef<HTMLButtonElement | null>(null);
   const reviewReturnFocusRef = useRef<HTMLElement | null>(null);
+  const notesReturnFocusRef = useRef<HTMLElement | null>(null);
 
   const runtimeProjection = useMemo(() => {
     if (!projection) {
@@ -151,6 +164,7 @@ export function ReadingV2RuntimeShell({
   const {
     answers,
     highlights,
+    notes,
     flaggedIds,
     contrastTheme,
     hideTimer,
@@ -163,9 +177,14 @@ export function ReadingV2RuntimeShell({
     updateHideTimer,
     toggleFlagInteraction,
     recordAnswer,
+    recordAnswersBatch,
     clearAnswer,
     addHighlight,
+    removeHighlight,
     clearHighlights,
+    addNote,
+    updateNote,
+    deleteNote,
     saveDraftNow,
     discardDraft,
   } = useReadingV2DraftSync({
@@ -236,6 +255,64 @@ export function ReadingV2RuntimeShell({
     setActiveInteractionId,
   });
 
+  const captureNotesReturnFocus = () => {
+    const activeElement = typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    if (isMobile && isQuestionSheetOpen) {
+      notesReturnFocusRef.current =
+        activeElement && phoneQuestionSheetRef.current?.contains(activeElement)
+          ? activeElement
+          : questionSheetCloseRef.current;
+      return;
+    }
+    notesReturnFocusRef.current = isMobile ? mobileOverflowButtonRef.current : notesButtonRef.current;
+  };
+
+  const {
+    selectionPopover,
+    markPopover,
+    handleSelectionCapture,
+    handleMarkClick,
+    handleMarkKeyDown,
+    applySelectionHighlight,
+    applyNoteFromSelection,
+    removeSelectedMark,
+    openNoteForSelectedMark,
+  } = useReadingV2SelectionHighlights({
+    stimulusId: activeStimulus?.stimulusId ?? '',
+    highlightColor,
+    highlights,
+    notes,
+    highlighterActive,
+    isMobile,
+    onAddHighlight: addHighlight,
+    onRemoveHighlight: removeHighlight,
+    onAddNoteFromQuote: ({ quote, stimulusId, paragraphAnchorId, nodeId, startOffset, endOffset }) => {
+      captureNotesReturnFocus();
+      const id = `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      addNote({
+        id,
+        quote,
+        content: '',
+        stimulusId,
+        paragraphAnchorId,
+        nodeId,
+        ...(typeof startOffset === 'number' && typeof endOffset === 'number'
+          ? { startOffset, endOffset }
+          : {}),
+        createdAt: Date.now(),
+      });
+      setEditingNoteId(id);
+      setIsNotesOpen(true);
+    },
+    onEditExistingNote: (noteId) => {
+      captureNotesReturnFocus();
+      setEditingNoteId(noteId);
+      setIsNotesOpen(true);
+    },
+  });
+
   const flaggedSet = useMemo(() => new Set(flaggedIds), [flaggedIds]);
   const textSizePreset = fontSizeToTextSizePreset(passageFontSize);
   const lineSpacingPreset = lineHeightToSpacingPreset(passageLineHeight);
@@ -258,7 +335,70 @@ export function ReadingV2RuntimeShell({
   const lifecycleStatus = lifecycle?.status;
 
   const anyModalOpen = isQuestionSheetOpen || showReviewSummary || Boolean(mobileUtilityPanel)
-    || showOptionsDialog || showHelpDialog || showExitDialog;
+    || showOptionsDialog || showHelpDialog || showExitDialog || isNotesOpen;
+
+  useEffect(() => {
+    const note = pendingJumpNoteRef.current;
+    if (!note) {
+      return;
+    }
+
+    const targetKey = note.nodeId ?? note.paragraphAnchorId;
+    if (!targetKey) {
+      pendingJumpNoteRef.current = null;
+      return;
+    }
+
+    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(targetKey)
+      : targetKey.replace(/"/g, '\\"');
+    const container = document.querySelector<HTMLElement>(
+      `[data-highlight-node-id="${escaped}"], [data-reading-v2-text-anchor="${escaped}"]`,
+    );
+    if (!container) {
+      return;
+    }
+
+    pendingJumpNoteRef.current = null;
+    const marks = Array.from(container.querySelectorAll<HTMLElement>('mark[data-highlight-id]'));
+    const normalizedQuote = note.quote?.trim();
+    const matchedMarkByRange = typeof note.startOffset === 'number' && typeof note.endOffset === 'number'
+      ? marks.find((mark) => {
+          const highlight = highlights.find((entry) => entry.id === mark.dataset.highlightId);
+          return Boolean(
+            highlight
+            && note.startOffset! < highlight.endOffset
+            && highlight.startOffset < note.endOffset!,
+          );
+        })
+      : undefined;
+    const matchedMarkByQuote = normalizedQuote
+      ? marks.find((mark) => mark.textContent?.trim() === normalizedQuote)
+        ?? marks.find((mark) => {
+          const markText = mark.textContent?.trim() ?? '';
+          return Boolean(markText) && (markText.includes(normalizedQuote) || normalizedQuote.includes(markText));
+        })
+      : undefined;
+    const matchedMark = matchedMarkByRange ?? matchedMarkByQuote;
+    const targetMark = matchedMark ?? marks[0] ?? container;
+    targetMark.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    targetMark.classList.remove('reading-v2-runtime__jump-pulse');
+    targetMark.classList.add('reading-v2-runtime__jump-pulse');
+
+    if (jumpPulseTimeoutRef.current !== null) {
+      window.clearTimeout(jumpPulseTimeoutRef.current);
+    }
+    jumpPulseTimeoutRef.current = window.setTimeout(() => {
+      targetMark.classList.remove('reading-v2-runtime__jump-pulse');
+      jumpPulseTimeoutRef.current = null;
+    }, 1400);
+  }, [activeSectionId, isQuestionSheetOpen, jumpVersion]);
+
+  useEffect(() => () => {
+    if (jumpPulseTimeoutRef.current !== null) {
+      window.clearTimeout(jumpPulseTimeoutRef.current);
+    }
+  }, []);
 
   useEffect(() => {
     if (!isMobile || !anyModalOpen) {
@@ -442,6 +582,53 @@ export function ReadingV2RuntimeShell({
     onExit?.('confirm');
   };
 
+  const getNotePassageIndex = (note: ReadingV2RuntimeNote): number => {
+    if (note.stimulusId) {
+      const byStimulus = sections.findIndex((section) => section.stimulusIds.includes(note.stimulusId!));
+      if (byStimulus >= 0) {
+        return byStimulus;
+      }
+    }
+    if (note.nodeId) {
+      const byGroup = sections.findIndex((section) =>
+        section.taskGroupIds.some((tgId) => note.nodeId?.includes(tgId)),
+      );
+      if (byGroup >= 0) {
+        return byGroup;
+      }
+    }
+    return 0;
+  };
+
+  const handleAddManualNote = () => {
+    const trimmed = noteDraft.trim();
+    if (!trimmed) {
+      return;
+    }
+    addNote({
+      id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      content: trimmed,
+      stimulusId: activeStimulus?.stimulusId,
+      createdAt: Date.now(),
+    });
+    setNoteDraft('');
+  };
+
+  const handleJumpToNote = (note: ReadingV2RuntimeNote) => {
+    const targetIndex = getNotePassageIndex(note);
+    const targetSection = sections[targetIndex];
+    if (targetSection && targetSection.sectionId !== activeSection.sectionId) {
+      selectSection(targetSection);
+    }
+    const isQuestionNote = Boolean(note.nodeId?.startsWith('rv2-q-'));
+    if (isMobile) {
+      setIsNotesOpen(false);
+      setIsQuestionSheetOpen(isQuestionNote);
+    }
+    pendingJumpNoteRef.current = note;
+    setJumpVersion((current) => current + 1);
+  };
+
   const stimulusView = (
     <StimulusView
       stimulus={activeStimulus}
@@ -453,6 +640,9 @@ export function ReadingV2RuntimeShell({
       activeAnchorId={activeInteraction?.primaryAnchorId ?? null}
       anchorQuestionNumbers={anchorQuestionNumbers}
       onAddHighlight={addHighlight}
+      onSelectionCapture={(event) => handleSelectionCapture(event, 'passage')}
+      onMarkClick={handleMarkClick}
+      onMarkKeyDown={handleMarkKeyDown}
     />
   );
 
@@ -463,10 +653,29 @@ export function ReadingV2RuntimeShell({
       optionSets={runtimeProjection.content.optionSets}
       answers={answers}
       disabled={inputsDisabled}
+      isMobile={isMobile}
+      activeInteractionId={activeInteractionId}
       onAnswer={recordAnswer}
+      onAnswersBatchChange={recordAnswersBatch}
       onClear={clearAnswer}
       onFocusInteraction={focusInteraction}
       registerQuestionAnchor={registerQuestionAnchor}
+      onSelectionCapture={(event) => handleSelectionCapture(event, 'questions')}
+      onMarkClick={handleMarkClick}
+      onMarkKeyDown={handleMarkKeyDown}
+    />
+  );
+
+  const selectionPopovers = (
+    <ReadingV2SelectionPopovers
+      selectionPopover={selectionPopover}
+      markPopover={markPopover}
+      activeColor={highlightColor}
+      onSelectColor={setHighlightColor}
+      onApplyHighlight={applySelectionHighlight}
+      onApplyNote={applyNoteFromSelection}
+      onEditOrAddMarkNote={openNoteForSelectedMark}
+      onRemoveMark={removeSelectedMark}
     />
   );
 
@@ -477,37 +686,47 @@ export function ReadingV2RuntimeShell({
   }));
 
   return (
-    <main
-      className="reading-v2-runtime"
-      data-layout={isMobile ? 'phone' : 'desktop-tablet'}
-      data-contrast={contrastTheme}
-      data-text-size={textSizePreset}
-      data-line-spacing={lineSpacingPreset}
-      aria-label="Reading V2 Runtime Shell"
-      style={{ '--reading-v2-runtime-mobile-content-size': `${passageFontSize}px` } as CSSProperties}
-    >
-      <ReadingV2RuntimeHeader
-        isMobile={isMobile}
-        candidateLabel={candidateLabel}
-        testTitle={runtimeProjection.content.title}
-        headerTimerLabel={headerTimerLabel}
-        exactTimerLabel={exactTimerLabel}
-        isTimerCountdownActive={isTimerCountdownActive}
-        hideTimer={hideTimer}
-        isTimerWarning={isTimerWarning}
-        isTimerUrgent={isTimerUrgent}
-        isTimerLow={isTimerLow}
-        canSubmit={canSubmit}
-        manualSubmitDisabled={manualSubmitDisabled}
-        answeredCount={answeredCount}
-        totalInteractions={totalSlots}
-        isMobileOverflowOpen={isMobileOverflowOpen}
-        mobileOverflowButtonRef={mobileOverflowButtonRef}
-        mobileMenuFirstItemRef={mobileMenuFirstItemRef}
-        helpButtonRef={helpButtonRef}
-        optionsButtonRef={optionsButtonRef}
-        exitButtonRef={exitButtonRef}
-        onOpenHelp={() => setShowHelpDialog(true)}
+    <ReadingV2HighlightProvider highlights={highlights}>
+      <main
+        className="reading-v2-runtime"
+        data-layout={isMobile ? 'phone' : 'desktop-tablet'}
+        data-contrast={contrastTheme}
+        data-text-size={textSizePreset}
+        data-line-spacing={lineSpacingPreset}
+        aria-label="Reading V2 Runtime Shell"
+        style={{ '--reading-v2-runtime-mobile-content-size': `${passageFontSize}px` } as CSSProperties}
+      >
+        <ReadingV2RuntimeHeader
+          isMobile={isMobile}
+          candidateLabel={candidateLabel}
+          testTitle={runtimeProjection.content.title}
+          headerTimerLabel={headerTimerLabel}
+          exactTimerLabel={exactTimerLabel}
+          isTimerCountdownActive={isTimerCountdownActive}
+          hideTimer={hideTimer}
+          isTimerWarning={isTimerWarning}
+          isTimerUrgent={isTimerUrgent}
+          isTimerLow={isTimerLow}
+          canSubmit={canSubmit}
+          manualSubmitDisabled={manualSubmitDisabled}
+          answeredCount={answeredCount}
+          totalInteractions={totalSlots}
+          notesCount={notes.length}
+          isNotesOpen={isNotesOpen}
+          isMobileOverflowOpen={isMobileOverflowOpen}
+          mobileOverflowButtonRef={mobileOverflowButtonRef}
+          mobileMenuFirstItemRef={mobileMenuFirstItemRef}
+          notesButtonRef={notesButtonRef}
+          helpButtonRef={helpButtonRef}
+          optionsButtonRef={optionsButtonRef}
+          exitButtonRef={exitButtonRef}
+          onOpenNotes={() => {
+            if (!isNotesOpen) {
+              captureNotesReturnFocus();
+            }
+            setIsNotesOpen((current) => !current);
+          }}
+          onOpenHelp={() => setShowHelpDialog(true)}
         onOpenOptions={() => setShowOptionsDialog(true)}
         onOpenExit={onExit ? () => setShowExitDialog(true) : undefined}
         onOpenReviewSummary={openReviewSummary}
@@ -596,6 +815,7 @@ export function ReadingV2RuntimeShell({
               onAction={onAction}
             >
               {sectionQuestionPanel}
+              {selectionPopovers}
             </ReadingV2PhoneQuestionSheet>
           ) : null}
         </section>
@@ -716,6 +936,43 @@ export function ReadingV2RuntimeShell({
         restoreFocusTo={isMobile ? mobileOverflowButtonRef.current : helpButtonRef.current}
       />
 
+      {!(isMobile && isQuestionSheetOpen) ? selectionPopovers : null}
+
+      <ReadingV2NotesDrawer
+        open={isNotesOpen}
+        activeSectionIndex={activeSectionIndex}
+        notes={notes}
+        highlightCount={highlights.length}
+        noteDraft={noteDraft}
+        editingNoteId={editingNoteId}
+        getNotePassageIndex={getNotePassageIndex}
+        onNoteDraftChange={setNoteDraft}
+        onAddNote={handleAddManualNote}
+        onStartEditNote={setEditingNoteId}
+        onUpdateNote={(noteId, content) => {
+          updateNote(noteId, content);
+          setEditingNoteId(null);
+        }}
+        onCancelEditNote={() => setEditingNoteId(null)}
+        onDeleteNote={(noteId) => {
+          deleteNote(noteId);
+          if (editingNoteId === noteId) {
+            setEditingNoteId(null);
+          }
+        }}
+        onJumpToNote={handleJumpToNote}
+        onClearAllHighlights={clearHighlights}
+        onClose={() => {
+          setIsNotesOpen(false);
+          setEditingNoteId(null);
+        }}
+        restoreFocusTo={
+          isMobile && isQuestionSheetOpen
+            ? (notesReturnFocusRef.current ?? questionSheetCloseRef.current)
+            : (notesReturnFocusRef.current ?? (isMobile ? mobileOverflowButtonRef.current : notesButtonRef.current))
+        }
+      />
+
       {onExit ? (
         <ReadingV2ExitDialog
           open={showExitDialog}
@@ -728,6 +985,7 @@ export function ReadingV2RuntimeShell({
           restoreFocusTo={exitButtonRef.current}
         />
       ) : null}
-    </main>
+      </main>
+    </ReadingV2HighlightProvider>
   );
 }

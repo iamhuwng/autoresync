@@ -1,28 +1,34 @@
 import type { ReadingV2ProjectedInteraction } from '../../../../services/reading-v2/readingV2Projection.service';
 import { ReadingV2FormattedText } from '../../shared/ReadingV2FormattedText';
+import { HighlightableRuntimeText } from '../components/ReadingV2HighlightContext';
 import type { ReadingV2AnswerValue } from '../readingV2Runtime.types';
 import { splitProjectedSummaryPrompt } from '../readingV2RuntimeHelpers';
 
 export interface FreeTextAnswerControlProps {
   readonly label: string;
   readonly prompt: string;
+  readonly nodeIdPrefix?: string;
   readonly value: ReadingV2AnswerValue | undefined;
   readonly interaction: ReadingV2ProjectedInteraction;
   readonly disabled: boolean;
   readonly inlineAfterPrompt?: boolean;
   readonly onAnswer: (interaction: ReadingV2ProjectedInteraction, value: ReadingV2AnswerValue) => void;
+  readonly onClear?: (interaction: ReadingV2ProjectedInteraction) => void;
 }
 
 export function FreeTextAnswerControl({
   label,
   prompt,
+  nodeIdPrefix,
   value,
   interaction,
   disabled,
   inlineAfterPrompt = false,
   onAnswer,
+  onClear,
 }: FreeTextAnswerControlProps) {
   const inputValue = typeof value === 'string' ? value : '';
+  const hasValue = inputValue.trim().length > 0;
   const input = (
     <span className="reading-v2-runtime__text-input-shell">
       <input
@@ -32,22 +38,41 @@ export function FreeTextAnswerControl({
         value={inputValue}
         onChange={(event) => onAnswer(interaction, event.currentTarget.value)}
       />
+      {hasValue && !disabled && onClear ? (
+        <button
+          type="button"
+          className="reading-v2-runtime__inline-clear"
+          aria-label={`Clear Question ${interaction.displayNumber}`}
+          title={`Clear Question ${interaction.displayNumber}`}
+          onClick={() => onClear(interaction)}
+        >
+          ×
+        </button>
+      ) : null}
     </span>
   );
   const blankIndex = prompt.search(/_{3,}/);
+
+  const renderText = (text: string, suffix: string) => (
+    nodeIdPrefix ? (
+      <HighlightableRuntimeText nodeId={`${nodeIdPrefix}-${suffix}`} text={text} />
+    ) : (
+      <ReadingV2FormattedText text={text} />
+    )
+  );
 
   if (blankIndex < 0) {
     if (inlineAfterPrompt) {
       return (
         <p className="reading-v2-runtime__completion-line reading-v2-runtime__completion-line--short-answer">
-          <span><ReadingV2FormattedText text={prompt} /></span>
+          <span>{renderText(prompt, 'prompt')}</span>
           {input}
         </p>
       );
     }
     return (
       <>
-        <p className="reading-v2-runtime__prompt"><ReadingV2FormattedText text={prompt} /></p>
+        <p className="reading-v2-runtime__prompt">{renderText(prompt, 'prompt')}</p>
         {input}
       </>
     );
@@ -58,9 +83,9 @@ export function FreeTextAnswerControl({
 
   return (
     <p className="reading-v2-runtime__completion-line">
-      {beforeBlank ? <span>{beforeBlank}</span> : null}
+      {beforeBlank ? <span>{renderText(beforeBlank, 'before')}</span> : null}
       {input}
-      {afterBlank ? <span>{afterBlank}</span> : null}
+      {afterBlank ? <span>{renderText(afterBlank, 'after')}</span> : null}
     </p>
   );
 }
@@ -72,6 +97,7 @@ export interface InlineAnswerInputProps {
   readonly ariaSuffix?: string;
   readonly showNumber?: boolean;
   readonly onAnswer: (interaction: ReadingV2ProjectedInteraction, value: ReadingV2AnswerValue) => void;
+  readonly onClear?: (interaction: ReadingV2ProjectedInteraction) => void;
   readonly onFocusInteraction: (interaction: ReadingV2ProjectedInteraction) => void;
 }
 
@@ -82,10 +108,13 @@ export function InlineAnswerInput({
   ariaSuffix = 'answer',
   showNumber = true,
   onAnswer,
+  onClear,
   onFocusInteraction,
 }: InlineAnswerInputProps) {
+  const inputValue = typeof value === 'string' ? value : '';
+  const hasValue = inputValue.trim().length > 0;
   return (
-    <label className="reading-v2-runtime__inline-answer">
+    <span className="reading-v2-runtime__inline-answer">
       {showNumber ? (
         <span className="reading-v2-runtime__inline-answer-number">{interaction.displayNumber}</span>
       ) : null}
@@ -93,29 +122,43 @@ export function InlineAnswerInput({
         className="reading-v2-runtime__text-input"
         aria-label={`Question ${interaction.displayNumber} ${ariaSuffix}`}
         disabled={disabled}
-        value={typeof value === 'string' ? value : ''}
+        value={inputValue}
         onFocus={() => onFocusInteraction(interaction)}
         onChange={(event) => {
           onFocusInteraction(interaction);
           onAnswer(interaction, event.currentTarget.value);
         }}
       />
-    </label>
+      {hasValue && !disabled && onClear ? (
+        <button
+          type="button"
+          className="reading-v2-runtime__inline-clear"
+          aria-label={`Clear Question ${interaction.displayNumber}`}
+          title={`Clear Question ${interaction.displayNumber}`}
+          onClick={() => onClear(interaction)}
+        >
+          ×
+        </button>
+      ) : null}
+    </span>
   );
 }
 
 export interface InlineAnswerTextProps extends InlineAnswerInputProps {
   readonly text: string;
+  readonly nodeIdPrefix?: string;
 }
 
 export function InlineAnswerText({
   text,
+  nodeIdPrefix,
   interaction,
   value,
   disabled,
   ariaSuffix,
   showNumber,
   onAnswer,
+  onClear,
   onFocusInteraction,
 }: InlineAnswerTextProps) {
   const parts = splitProjectedSummaryPrompt(text);
@@ -127,8 +170,17 @@ export function InlineAnswerText({
       ariaSuffix={ariaSuffix}
       showNumber={showNumber}
       onAnswer={onAnswer}
+      onClear={onClear}
       onFocusInteraction={onFocusInteraction}
     />
+  );
+
+  const renderText = (segmentText: string, suffix: string) => (
+    nodeIdPrefix ? (
+      <HighlightableRuntimeText nodeId={`${nodeIdPrefix}-${suffix}`} text={segmentText} />
+    ) : (
+      <ReadingV2FormattedText text={segmentText} />
+    )
   );
 
   if (!parts.before && !parts.after) {
@@ -138,7 +190,7 @@ export function InlineAnswerText({
   if (!/(\[blank\]|_{3,})/i.test(text)) {
     return (
       <>
-        <span><ReadingV2FormattedText text={text} /></span>
+        <span>{renderText(text, 'body')}</span>
         {input}
       </>
     );
@@ -146,9 +198,9 @@ export function InlineAnswerText({
 
   return (
     <>
-      {parts.before ? <span><ReadingV2FormattedText text={`${parts.before} `} /></span> : null}
+      {parts.before ? <span>{renderText(`${parts.before} `, 'before')}</span> : null}
       {input}
-      {parts.after ? <span><ReadingV2FormattedText text={` ${parts.after}`} /></span> : null}
+      {parts.after ? <span>{renderText(` ${parts.after}`, 'after')}</span> : null}
     </>
   );
 }

@@ -1,4 +1,5 @@
-import { ReadingV2FormattedText } from '../../shared/ReadingV2FormattedText';
+import { useState } from 'react';
+import { HighlightableRuntimeText } from '../components/ReadingV2HighlightContext';
 import {
   ReadingV2ChoiceOption,
   ReadingV2QuestionBadge,
@@ -24,69 +25,41 @@ import {
   SummaryTextRuntime,
 } from './SummaryAndNoteRenderers';
 
-export function RuntimeInteractionControls({
-  taskGroup,
-  stimulus,
-  optionSets,
-  answers,
-  disabled,
-  onAnswer,
-  onClear,
-  onFocusInteraction,
-  registerQuestionAnchor,
-}: FamilyRendererProps) {
+export function RuntimeInteractionControls(props: FamilyRendererProps) {
+  const {
+    taskGroup,
+    stimulus,
+    optionSets,
+    answers,
+    disabled,
+    onAnswer,
+    onClear,
+    onFocusInteraction,
+    registerQuestionAnchor,
+  } = props;
+  const [eliminatedOptions, setEliminatedOptions] = useState<Readonly<Record<string, boolean>>>({});
+
+  const toggleEliminatedOption = (interactionId: string, optionId: string) => {
+    const key = `${interactionId}:${optionId}`;
+    setEliminatedOptions((current) => ({
+      ...current,
+      [key]: !current[key],
+    }));
+  };
+
   const summaryTextLayout = parseProjectedSummaryTextLayout(taskGroup);
   if (summaryTextLayout) {
-    return (
-      <SummaryTextRuntime
-        taskGroup={taskGroup}
-        stimulus={stimulus}
-        optionSets={optionSets}
-        answers={answers}
-        disabled={disabled}
-        onAnswer={onAnswer}
-        onClear={onClear}
-        onFocusInteraction={onFocusInteraction}
-        registerQuestionAnchor={registerQuestionAnchor}
-        layout={summaryTextLayout}
-      />
-    );
+    return <SummaryTextRuntime {...props} layout={summaryTextLayout} />;
   }
 
   const summaryListLayout = parseProjectedSummaryListLayout(taskGroup);
   if (summaryListLayout) {
-    return (
-      <SummaryListRuntime
-        taskGroup={taskGroup}
-        stimulus={stimulus}
-        optionSets={optionSets}
-        answers={answers}
-        disabled={disabled}
-        onAnswer={onAnswer}
-        onClear={onClear}
-        onFocusInteraction={onFocusInteraction}
-        registerQuestionAnchor={registerQuestionAnchor}
-        layout={summaryListLayout}
-      />
-    );
+    return <SummaryListRuntime {...props} layout={summaryListLayout} />;
   }
 
   const noteLayout = parseProjectedNoteCompletionLayout(taskGroup);
   if (noteLayout) {
-    return (
-      <NoteCompletionRuntime
-        taskGroup={taskGroup}
-        stimulus={stimulus}
-        optionSets={optionSets}
-        answers={answers}
-        disabled={disabled}
-        onAnswer={onAnswer}
-        onClear={onClear}
-        onFocusInteraction={onFocusInteraction}
-        registerQuestionAnchor={registerQuestionAnchor}
-        layout={noteLayout}
-      />
-    );
+    return <NoteCompletionRuntime {...props} layout={noteLayout} />;
   }
 
   if (
@@ -94,43 +67,22 @@ export function RuntimeInteractionControls({
     || taskGroup.officialTaskType === 'flowchart-completion'
     || taskGroup.officialTaskType === 'diagram-labeling'
   ) {
-    return (
-      <StructuredEntryRuntime
-        taskGroup={taskGroup}
-        stimulus={stimulus}
-        optionSets={optionSets}
-        answers={answers}
-        disabled={disabled}
-        onAnswer={onAnswer}
-        onClear={onClear}
-        onFocusInteraction={onFocusInteraction}
-        registerQuestionAnchor={registerQuestionAnchor}
-      />
-    );
+    return <StructuredEntryRuntime {...props} />;
   }
 
   if (taskGroup.engineeringFamily === 'matching') {
-    return (
-      <MatchingRuntime
-        taskGroup={taskGroup}
-        stimulus={stimulus}
-        optionSets={optionSets}
-        answers={answers}
-        disabled={disabled}
-        onAnswer={onAnswer}
-        onClear={onClear}
-        onFocusInteraction={onFocusInteraction}
-        registerQuestionAnchor={registerQuestionAnchor}
-      />
-    );
+    return <MatchingRuntime {...props} />;
   }
 
   return (
     <div className="reading-v2-runtime__interactions">
       {taskGroup.interactions.map((interaction) => {
         const value = answers[interaction.interactionId];
+        const answered = isAnswered(value);
         const prompt = getPromptText(interaction, taskGroup, stimulus);
         const label = getInteractionQuestionLabel(interaction);
+        const promptNodeId = `rv2-q-prompt-${interaction.interactionId}`;
+
         if (interaction.responseShape.kind === 'free-text') {
           const isShortAnswer = taskGroup.officialTaskType === 'short-answer';
           return (
@@ -147,11 +99,12 @@ export function RuntimeInteractionControls({
                 number={interaction.displayNumberEnd && interaction.displayNumberEnd > interaction.displayNumber
                   ? `${interaction.displayNumber}-${interaction.displayNumberEnd}`
                   : interaction.displayNumber}
-                state={isAnswered(value) ? 'answered' : 'empty'}
+                state={answered ? 'answered' : 'empty'}
               />
               <FreeTextAnswerControl
                 label={label}
                 prompt={prompt}
+                nodeIdPrefix={promptNodeId}
                 value={value}
                 interaction={interaction}
                 disabled={disabled}
@@ -159,6 +112,7 @@ export function RuntimeInteractionControls({
                   onFocusInteraction(currentInteraction);
                   onAnswer(currentInteraction, nextValue);
                 }}
+                onClear={onClear}
                 inlineAfterPrompt={isShortAnswer}
               />
             </section>
@@ -180,16 +134,20 @@ export function RuntimeInteractionControls({
                 number={interaction.displayNumberEnd && interaction.displayNumberEnd > interaction.displayNumber
                   ? `${interaction.displayNumber}-${interaction.displayNumberEnd}`
                   : interaction.displayNumber}
-                state={isAnswered(value) ? 'answered' : 'empty'}
+                state={answered ? 'answered' : 'empty'}
               />
-              <p className="reading-v2-runtime__prompt"><ReadingV2FormattedText text={prompt} /></p>
+              <p className="reading-v2-runtime__prompt">
+                <HighlightableRuntimeText nodeId={promptNodeId} text={prompt} />
+              </p>
               <div className="reading-v2-runtime__option-stack">
                 {optionSet?.options.map((option) => (
                   <ReadingV2ChoiceOption
                     key={option.optionId}
                     label={option.label}
                     text={option.text}
+                    nodeId={`rv2-q-opt-${interaction.interactionId}-${option.optionId}`}
                     selected={value === option.optionId}
+                    eliminated={Boolean(eliminatedOptions[`${interaction.interactionId}:${option.optionId}`])}
                     disabled={disabled}
                     name={interaction.interactionId}
                     variant="radio"
@@ -197,9 +155,20 @@ export function RuntimeInteractionControls({
                       onFocusInteraction(interaction);
                       onAnswer(interaction, option.optionId);
                     }}
+                    onToggleEliminated={() => toggleEliminatedOption(interaction.interactionId, option.optionId)}
                   />
                 ))}
               </div>
+              {answered && !disabled ? (
+                <button
+                  type="button"
+                  className="reading-v2-runtime__link-button reading-v2-runtime__clear-answer-btn"
+                  aria-label={`Clear Question ${interaction.displayNumber}`}
+                  onClick={() => onClear(interaction)}
+                >
+                  Clear
+                </button>
+              ) : null}
             </section>
           );
         }
@@ -217,14 +186,16 @@ export function RuntimeInteractionControls({
               ref={(element) => registerQuestionAnchor?.(interaction, element)}
               aria-label={label}
             >
-              {!spansMultipleQuestions && (
+              {!spansMultipleQuestions ? (
                 <ReadingV2QuestionBadge
                   className="reading-v2-runtime__question-number"
                   number={interaction.displayNumber}
-                  state={isAnswered(value) ? 'answered' : 'empty'}
+                  state={answered ? 'answered' : 'empty'}
                 />
-              )}
-              <p className="reading-v2-runtime__prompt"><ReadingV2FormattedText text={prompt} /></p>
+              ) : null}
+              <p className="reading-v2-runtime__prompt">
+                <HighlightableRuntimeText nodeId={promptNodeId} text={prompt} />
+              </p>
               <p className="reading-v2-runtime__selection-count">
                 Selected {selected.length} of {selectionLimit}
               </p>
@@ -234,7 +205,9 @@ export function RuntimeInteractionControls({
                     key={option.optionId}
                     label={option.label}
                     text={option.text}
+                    nodeId={`rv2-q-opt-${interaction.interactionId}-${option.optionId}`}
                     selected={selected.includes(option.optionId)}
+                    eliminated={Boolean(eliminatedOptions[`${interaction.interactionId}:${option.optionId}`])}
                     disabled={disabled || (!selected.includes(option.optionId) && selected.length >= selectionLimit)}
                     variant="checkbox"
                     title={!selected.includes(option.optionId) && selected.length >= selectionLimit ? `Deselect another answer first. Choose ${selectionLimit}.` : undefined}
@@ -245,9 +218,20 @@ export function RuntimeInteractionControls({
                       onFocusInteraction(interaction);
                       onAnswer(interaction, next);
                     }}
+                    onToggleEliminated={() => toggleEliminatedOption(interaction.interactionId, option.optionId)}
                   />
                 ))}
               </div>
+              {answered && !disabled ? (
+                <button
+                  type="button"
+                  className="reading-v2-runtime__link-button reading-v2-runtime__clear-answer-btn"
+                  aria-label={`Clear Question ${interaction.displayNumber}`}
+                  onClick={() => onClear(interaction)}
+                >
+                  Clear
+                </button>
+              ) : null}
             </section>
           );
         }
@@ -275,9 +259,11 @@ export function RuntimeInteractionControls({
               <ReadingV2QuestionBadge
                 className="reading-v2-runtime__question-number"
                 number={interaction.displayNumber}
-                state={isAnswered(value) ? 'answered' : 'empty'}
+                state={answered ? 'answered' : 'empty'}
               />
-              <p className="reading-v2-runtime__prompt"><ReadingV2FormattedText text={prompt} /></p>
+              <p className="reading-v2-runtime__prompt">
+                <HighlightableRuntimeText nodeId={promptNodeId} text={prompt} />
+              </p>
               <div className="reading-v2-runtime__segmented reading-v2-runtime__segmented--judgement" aria-label={`${label} locked vocabulary`}>
                 {vocabulary.map((item) => (
                   <label
@@ -299,6 +285,16 @@ export function RuntimeInteractionControls({
                   </label>
                 ))}
               </div>
+              {answered && !disabled ? (
+                <button
+                  type="button"
+                  className="reading-v2-runtime__link-button reading-v2-runtime__clear-answer-btn"
+                  aria-label={`Clear Question ${interaction.displayNumber}`}
+                  onClick={() => onClear(interaction)}
+                >
+                  Clear
+                </button>
+              ) : null}
             </section>
           );
         }
@@ -317,9 +313,11 @@ export function RuntimeInteractionControls({
               <ReadingV2QuestionBadge
                 className="reading-v2-runtime__question-number"
                 number={interaction.displayNumber}
-                state={isAnswered(value) ? 'answered' : 'empty'}
+                state={answered ? 'answered' : 'empty'}
               />
-              <p className="reading-v2-runtime__prompt"><ReadingV2FormattedText text={prompt} /></p>
+              <p className="reading-v2-runtime__prompt">
+                <HighlightableRuntimeText nodeId={promptNodeId} text={prompt} />
+              </p>
               <p className="reading-v2-runtime__selection-count">Option reuse: {responseShape.optionReuse}</p>
               <div className="reading-v2-runtime__matching-options" aria-label={`${label} tap to assign choices`}>
                 {optionSet?.options.map((option) => {
@@ -346,6 +344,16 @@ export function RuntimeInteractionControls({
                   );
                 })}
               </div>
+              {answered && !disabled ? (
+                <button
+                  type="button"
+                  className="reading-v2-runtime__link-button reading-v2-runtime__clear-answer-btn"
+                  aria-label={`Clear Question ${interaction.displayNumber}`}
+                  onClick={() => onClear(interaction)}
+                >
+                  Clear
+                </button>
+              ) : null}
             </section>
           );
         }
@@ -361,9 +369,11 @@ export function RuntimeInteractionControls({
             <ReadingV2QuestionBadge
               className="reading-v2-runtime__question-number"
               number={interaction.displayNumber}
-              state={isAnswered(value) ? 'answered' : 'empty'}
+              state={answered ? 'answered' : 'empty'}
             />
-            <p className="reading-v2-runtime__prompt"><ReadingV2FormattedText text={prompt} /></p>
+            <p className="reading-v2-runtime__prompt">
+              <HighlightableRuntimeText nodeId={promptNodeId} text={prompt} />
+            </p>
             <p className="reading-v2-runtime__selection-count">
               {interaction.responseShape.structure === 'table'
                 ? 'Use the table overview and focused answer entry.'
@@ -381,6 +391,16 @@ export function RuntimeInteractionControls({
                 onAnswer(interaction, event.currentTarget.value);
               }}
             />
+            {answered && !disabled ? (
+              <button
+                type="button"
+                className="reading-v2-runtime__link-button reading-v2-runtime__clear-answer-btn"
+                aria-label={`Clear Question ${interaction.displayNumber}`}
+                onClick={() => onClear(interaction)}
+              >
+                Clear
+              </button>
+            ) : null}
           </section>
         );
       })}

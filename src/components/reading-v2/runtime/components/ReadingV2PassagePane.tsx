@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode, SyntheticEvent } from 'react';
 import type { ReadingV2ProjectedStimulus } from '../../../../services/reading-v2/readingV2Projection.service';
 import { ReadingV2FormattedText } from '../../shared/ReadingV2FormattedText';
 import type {
@@ -21,6 +21,9 @@ export interface StimulusViewProps {
   readonly activeAnchorId?: string | null;
   readonly anchorQuestionNumbers: ReadonlyMap<string, number>;
   readonly onAddHighlight: (highlight: PassageHighlight) => void;
+  readonly onSelectionCapture?: (event: SyntheticEvent<HTMLElement>) => void;
+  readonly onMarkClick?: (event: MouseEvent<HTMLElement>) => void;
+  readonly onMarkKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
 }
 
 export function StimulusView({
@@ -33,8 +36,15 @@ export function StimulusView({
   activeAnchorId,
   anchorQuestionNumbers,
   onAddHighlight,
+  onSelectionCapture,
+  onMarkClick,
+  onMarkKeyDown,
 }: StimulusViewProps) {
-  const captureHighlight = () => {
+  const handlePassageSelection = (event: SyntheticEvent<HTMLElement>) => {
+    if (onSelectionCapture) {
+      onSelectionCapture(event);
+      return;
+    }
     if (!highlighterActive) {
       return;
     }
@@ -56,7 +66,10 @@ export function StimulusView({
       <article
         className="reading-v2-runtime__passage"
         aria-label="Reading passage"
-        onMouseUp={captureHighlight}
+        onMouseUp={handlePassageSelection}
+        onTouchEnd={handlePassageSelection}
+        onClick={onMarkClick}
+        onKeyDown={onMarkKeyDown}
         style={{
           '--reading-v2-passage-font-size': `${fontSize}px`,
           '--reading-v2-passage-line-height': String(lineHeight),
@@ -77,10 +90,14 @@ export function StimulusView({
               return (
                 <>
                   {displayLabel ? <strong className="reading-v2-runtime__passage-label">{displayLabel} </strong> : null}
-                  <span data-reading-v2-text-anchor={paragraphAnchorId}>
+                  <span
+                    data-reading-v2-text-anchor={paragraphAnchorId}
+                    data-highlight-node-id={paragraphAnchorId}
+                  >
                     <ReadingV2FormattedText
                       text={entry.text}
-                      highlights={highlights.filter((highlight) => highlight.paragraphAnchorId === paragraphAnchorId)}
+                      highlights={highlights.filter((highlight) =>
+                        (highlight.nodeId ?? highlight.paragraphAnchorId) === paragraphAnchorId)}
                       preserveLineBreaks
                     />
                   </span>

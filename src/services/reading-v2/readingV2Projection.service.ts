@@ -40,6 +40,7 @@ export interface ReadingV2ProjectedTaskGroup {
   readonly groupTitle?: string;
   readonly layoutHint?: string;
   readonly wordLimit?: number;
+  readonly optionReuse?: 'allowed' | 'disallowed';
   readonly instructionBlocks: readonly { readonly id: string; readonly text: string }[];
   readonly stimulusRefs: readonly { readonly stimulusId: string; readonly anchorIds?: readonly string[] }[];
   readonly interactions: readonly ReadingV2ProjectedInteraction[];
@@ -182,6 +183,7 @@ const createProjectionContent = (
       groupTitle: taskGroup.groupTitle,
       layoutHint: taskGroup.layoutHint,
       wordLimit: taskGroup.answerRule.wordLimit,
+      ...(taskGroup.answerRule.optionReuse ? { optionReuse: taskGroup.answerRule.optionReuse } : {}),
       instructionBlocks: taskGroup.instructionBlocks.map((block) => ({
         id: block.id,
         text: block.text,

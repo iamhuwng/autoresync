@@ -26,6 +26,8 @@ export interface ReadingV2RuntimeDraftNote {
   readonly stimulusId?: string;
   readonly paragraphAnchorId?: string;
   readonly nodeId?: string;
+  readonly startOffset?: number;
+  readonly endOffset?: number;
   readonly createdAt: number;
 }
 

@@ -527,12 +527,26 @@ export const getTaskGroupOptionReuse = (
     return matching.optionReuse;
   }
 
+  if (taskGroup.optionReuse) {
+    return taskGroup.optionReuse;
+  }
+
   const legacyGroup = taskGroup as {
     readonly optionReuse?: 'allowed' | 'disallowed';
     readonly answerRule?: { readonly optionReuse?: 'allowed' | 'disallowed' };
   };
-  return legacyGroup.optionReuse ?? legacyGroup.answerRule?.optionReuse;
+  const legacyReuse = legacyGroup.optionReuse ?? legacyGroup.answerRule?.optionReuse;
+  if (legacyReuse) {
+    return legacyReuse;
+  }
+
+  const instructionText = taskGroup.instructionBlocks.map((block) => block.text).join('\n');
+  return readReadingV2InstructionFacts(instructionText).optionReuse;
 };
+
+export const isTaskGroupOptionReuseAllowed = (
+  taskGroup: ReadingV2ProjectedTaskGroup,
+): boolean => getTaskGroupOptionReuse(taskGroup) === 'allowed';
 
 export const getTaskGroupSelectionLimit = (taskGroup: ReadingV2ProjectedTaskGroup): number | undefined => {
   const multiSelectInteraction = taskGroup.interactions.find(

@@ -17,12 +17,16 @@ interface ReadingV2RuntimeHeaderProps {
   readonly manualSubmitDisabled: boolean;
   readonly answeredCount: number;
   readonly totalInteractions: number;
+  readonly notesCount?: number;
+  readonly isNotesOpen?: boolean;
   readonly isMobileOverflowOpen: boolean;
   readonly mobileOverflowButtonRef: RefObject<HTMLButtonElement | null>;
   readonly mobileMenuFirstItemRef: RefObject<HTMLButtonElement | null>;
+  readonly notesButtonRef?: RefObject<HTMLButtonElement | null>;
   readonly helpButtonRef: RefObject<HTMLButtonElement | null>;
   readonly optionsButtonRef: RefObject<HTMLButtonElement | null>;
   readonly exitButtonRef: RefObject<HTMLButtonElement | null>;
+  readonly onOpenNotes?: () => void;
   readonly onOpenHelp: () => void;
   readonly onOpenOptions: () => void;
   readonly onOpenExit?: () => void;
@@ -51,12 +55,16 @@ export function ReadingV2RuntimeHeader({
   manualSubmitDisabled,
   answeredCount,
   totalInteractions,
+  notesCount = 0,
+  isNotesOpen = false,
   isMobileOverflowOpen,
   mobileOverflowButtonRef,
   mobileMenuFirstItemRef,
+  notesButtonRef,
   helpButtonRef,
   optionsButtonRef,
   exitButtonRef,
+  onOpenNotes,
   onOpenHelp,
   onOpenOptions,
   onOpenExit,
@@ -145,6 +153,13 @@ export function ReadingV2RuntimeHeader({
             <circle cx="10" cy="10" r="1.5" />
             <circle cx="10" cy="16" r="1.5" />
           </svg>
+          {notesCount > 0 ? (
+            <span
+              className="reading-v2-runtime__mobile-overflow-dot"
+              data-testid="reading-v2-mobile-notes-dot"
+              aria-hidden="true"
+            />
+          ) : null}
         </button>
         {exitButton}
         {isMobileOverflowOpen ? (
@@ -171,6 +186,19 @@ export function ReadingV2RuntimeHeader({
             >
               Review answers
             </button>
+            {onOpenNotes ? (
+              <button
+                className="reading-v2-runtime__mobile-menu-action"
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onCloseMobileOverflow();
+                  onOpenNotes();
+                }}
+              >
+                {notesCount > 0 ? `Notes (${notesCount})` : 'Notes'}
+              </button>
+            ) : null}
             <button
               className="reading-v2-runtime__mobile-menu-action"
               type="button"
@@ -247,6 +275,23 @@ export function ReadingV2RuntimeHeader({
           <p className="reading-v2-runtime__status" role="status">
             Submission is not available for this Reading V2 launch yet.
           </p>
+        ) : null}
+        {onOpenNotes ? (
+          <button
+            ref={notesButtonRef}
+            className="reading-v2-runtime__header-tool reading-v2-runtime__notes-trigger"
+            type="button"
+            aria-label={notesCount > 0 ? `Notes (${notesCount})` : 'Notes'}
+            aria-pressed={isNotesOpen}
+            onClick={onOpenNotes}
+          >
+            <span>Notes</span>
+            {notesCount > 0 ? (
+              <span className="reading-v2-runtime__notes-count-badge" data-testid="reading-v2-notes-count">
+                {notesCount}
+              </span>
+            ) : null}
+          </button>
         ) : null}
         <button
           ref={helpButtonRef}

@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode, type RefObject, type TouchEvent } from 'react';
 import type {
   ReadingV2ProjectedInteraction,
   ReadingV2ProjectedTaskGroup,
@@ -62,22 +62,69 @@ export function ReadingV2PhoneQuestionSheet({
   onAction,
   children,
 }: ReadingV2PhoneQuestionSheetProps) {
+  const [sheetSnap, setSheetSnap] = useState<'full' | 'half'>('full');
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const dragStartYRef = useRef<number | null>(null);
+  const SWIPE_CLOSE_THRESHOLD_PX = 72;
+
   useReadingV2FocusTrap({
     active: true,
     containerRef: phoneQuestionSheetRef,
     onClose,
   });
 
+  const handleDragTouchStart = (event: TouchEvent<HTMLElement>) => {
+    if (event.touches.length !== 1) {
+      return;
+    }
+    dragStartYRef.current = event.touches[0]?.clientY ?? null;
+    setDragOffsetY(0);
+  };
+
+  const handleDragTouchMove = (event: TouchEvent<HTMLElement>) => {
+    const startY = dragStartYRef.current;
+    const currentY = event.touches[0]?.clientY;
+    if (startY === null || typeof currentY !== 'number') {
+      return;
+    }
+    const deltaY = Math.max(0, currentY - startY);
+    setDragOffsetY(deltaY);
+  };
+
+  const handleDragTouchEnd = (event: TouchEvent<HTMLElement>) => {
+    const startY = dragStartYRef.current;
+    const endY = event.changedTouches?.[0]?.clientY;
+    const finalOffset = startY !== null && typeof endY === 'number'
+      ? Math.max(0, endY - startY)
+      : dragOffsetY;
+    dragStartYRef.current = null;
+    setDragOffsetY(0);
+    if (finalOffset >= SWIPE_CLOSE_THRESHOLD_PX) {
+      onClose();
+    }
+  };
+
+  const handleDragTouchCancel = () => {
+    dragStartYRef.current = null;
+    setDragOffsetY(0);
+  };
+
   const { answeredSlots, totalSlots } = countReadingV2AnsweredSlots(activeSectionInteractions, answers);
   const activeInteraction = activeSectionInteractions.find(
     (interaction) => interaction.interactionId === activeInteractionId,
   ) ?? activeSectionInteractions[0] ?? null;
   const isActiveFlagged = Boolean(activeInteraction && flaggedSet.has(activeInteraction.interactionId));
+  const isHalfSnap = sheetSnap === 'half';
+
+  const sheetDragStyle: CSSProperties | undefined = dragOffsetY > 0
+    ? { transform: `translateY(${dragOffsetY}px)`, transition: 'none' }
+    : undefined;
 
   return (
     <>
       <button
         className="reading-v2-runtime__sheet-backdrop"
+        data-snap={sheetSnap}
         type="button"
         tabIndex={-1}
         aria-label="Close question sheet backdrop"
@@ -86,40 +133,61 @@ export function ReadingV2PhoneQuestionSheet({
       <aside
         ref={phoneQuestionSheetRef}
         className="reading-v2-runtime__bottom-sheet"
+        data-snap={sheetSnap}
+        data-dragging={dragOffsetY > 0 ? 'true' : 'false'}
         aria-label="Bottom-sheet question surface"
         role="dialog"
         aria-modal="true"
         tabIndex={-1}
+        style={sheetDragStyle}
       >
-        <div className="reading-v2-runtime__sheet-handle" aria-hidden="true" />
-        <header className="reading-v2-runtime__sheet-header">
-          <div>
-            <p>{getPassageLabel(activeSectionIndex)}</p>
-            <h2>{getSectionRange(activeSectionTaskGroups)}</h2>
-            <span>{answeredSlots}/{totalSlots} answered</span>
-          </div>
-          <div className="reading-v2-runtime__sheet-header-actions">
-            {onToggleFlagActive && activeInteraction ? (
+        <div
+          className="reading-v2-runtime__sheet-drag-zone"
+          data-testid="reading-v2-sheet-drag-zone"
+          onTouchStart={handleDragTouchStart}
+          onTouchMove={handleDragTouchMove}
+          onTouchEnd={handleDragTouchEnd}
+          onTouchCancel={handleDragTouchCancel}
+        >
+          <div className="reading-v2-runtime__sheet-handle" aria-hidden="true" />
+          <header className="reading-v2-runtime__sheet-header">
+            <div>
+              <p>{getPassageLabel(activeSectionIndex)}</p>
+              <h2>{getSectionRange(activeSectionTaskGroups)}</h2>
+              <span>{answeredSlots}/{totalSlots} answered</span>
+            </div>
+            <div className="reading-v2-runtime__sheet-header-actions">
               <button
-                className="reading-v2-runtime__sheet-flag-btn"
+                className="reading-v2-runtime__sheet-snap-btn"
                 type="button"
-                aria-pressed={isActiveFlagged}
-                aria-label={isActiveFlagged ? 'Remove flag from current question' : 'Flag current question for review'}
-                onClick={onToggleFlagActive}
+                aria-pressed={isHalfSnap}
+                aria-label={isHalfSnap ? 'Expand questions to full height' : 'Peek passage in half-height view'}
+                onClick={() => setSheetSnap((current) => (current === 'full' ? 'half' : 'full'))}
               >
-                {isActiveFlagged ? 'Flagged' : 'Flag'}
+                {isHalfSnap ? 'Full View' : 'Peek Passage'}
               </button>
-            ) : null}
-            <button
-              ref={questionSheetCloseRef}
-              className="reading-v2-runtime__link-button"
-              type="button"
-              onClick={onClose}
-            >
-              Close Questions
-            </button>
-          </div>
-        </header>
+              {onToggleFlagActive && activeInteraction ? (
+                <button
+                  className="reading-v2-runtime__sheet-flag-btn"
+                  type="button"
+                  aria-pressed={isActiveFlagged}
+                  aria-label={isActiveFlagged ? 'Remove flag from current question' : 'Flag current question for review'}
+                  onClick={onToggleFlagActive}
+                >
+                  {isActiveFlagged ? 'Flagged' : 'Flag'}
+                </button>
+              ) : null}
+              <button
+                ref={questionSheetCloseRef}
+                className="reading-v2-runtime__link-button"
+                type="button"
+                onClick={onClose}
+              >
+                Close Questions
+              </button>
+            </div>
+          </header>
+        </div>
         <PassageTabs
           sections={sections}
           activeSectionId={activeSection.sectionId}

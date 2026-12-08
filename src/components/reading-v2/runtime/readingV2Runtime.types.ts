@@ -9,12 +9,14 @@ import type {
   ReadingV2ContrastTheme,
   ReadingV2LineSpacingPreset,
   ReadingV2RuntimeDraftHighlight,
+  ReadingV2RuntimeDraftNote,
   ReadingV2TextSizePreset,
 } from '../../../services/reading-v2/readingV2RuntimeDraft.service';
 
 export type {
   ReadingV2ContrastTheme,
   ReadingV2LineSpacingPreset,
+  ReadingV2RuntimeDraftNote,
   ReadingV2TextSizePreset,
 };
 
@@ -102,6 +104,12 @@ export interface ReadingV2RuntimeShellProps {
 export type ReadingV2ProjectedSection = ReadingV2DerivedProjection['content']['sections'][number];
 
 export type PassageHighlight = ReadingV2RuntimeDraftHighlight;
+export type ReadingV2RuntimeNote = ReadingV2RuntimeDraftNote;
+
+export interface ReadingV2AnswerPatchEntry {
+  readonly interaction: ReadingV2ProjectedInteraction;
+  readonly value: ReadingV2AnswerValue | null;
+}
 
 export interface ProjectedSummaryListLayout {
   readonly kind: 'summary-list';
@@ -132,7 +140,10 @@ export interface FamilyRendererProps {
   readonly optionSets: readonly ReadingV2ProjectedOptionSet[];
   readonly answers: Readonly<Record<string, ReadingV2AnswerValue>>;
   readonly disabled: boolean;
+  readonly isMobile?: boolean;
+  readonly activeInteractionId?: string | null;
   readonly onAnswer: (interaction: ReadingV2ProjectedInteraction, value: ReadingV2AnswerValue) => void;
+  readonly onAnswersBatchChange?: (entries: readonly ReadingV2AnswerPatchEntry[]) => void;
   readonly onClear: (interaction: ReadingV2ProjectedInteraction) => void;
   readonly onFocusInteraction: (interaction: ReadingV2ProjectedInteraction) => void;
   readonly registerQuestionAnchor?: (interaction: ReadingV2ProjectedInteraction, element: HTMLElement | null) => void;
