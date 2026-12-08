@@ -1,64 +1,61 @@
-import { describe, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {
-    ZALO_DISPOSABLE_PROJECT_ID, assertDisposableProject, createExternalNotificationHttpHandler,
-    createExternalNotificationService, createFirebaseRtdbExternalNotificationStore, createPilotEmailAdapter,
-    createZaloDeliveryAdapter, type StoredStudentConnection,
+    createExternalNotificationHttpHandler,
+    createExternalNotificationService, createPilotEmailAdapter,
 } from '../external-notifications/index';
-import { createMemoryStore, OTHER_TEACHER, STUDENT_1, SUPER_ADMIN, TEACHER, TEST_ALLOWLIST } from './external-notifications.testHelpers';
+import {
+    createMemoryCredentialStore, createMemoryStore, OTHER_TEACHER, seedActiveTeacherBot,
+    STUDENT_1, SUPER_ADMIN, TEACHER, TEST_ALLOWLIST, TEST_WEBHOOK_BASE_URL,
+} from './external-notifications.testHelpers';
 
-it('forbids super_admin from force-confirming student consent and audits admin group edits with teacher notice', async () => {
+it('forbids raw destination linking and super_admin student consent bypass, and audits admin group revokes with teacher notice', async () => {
     const mem = createMemoryStore({ entityOwners: { class_cls1: 'teacher-1' } });
-    const zaloAdapter = createZaloDeliveryAdapter({ token: 'tok', allowlist: TEST_ALLOWLIST });
+    const credStore = createMemoryCredentialStore();
+    await seedActiveTeacherBot(credStore, { teacherId: 'teacher-1', now: 5000 });
     const emailAdapter = createPilotEmailAdapter({
         allowlist: TEST_ALLOWLIST,
         writeOutbox: (id, rec) => mem.store.writePilotEmailOutbox(id, rec),
     });
     const service = createExternalNotificationService({
         store: mem.store,
-        zaloAdapter,
+        credentialStore: credStore,
+        webhookBaseUrl: TEST_WEBHOOK_BASE_URL,
+        runtimeMode: 'disposable-spare',
+        allowlist: TEST_ALLOWLIST,
         emailAdapter,
         now: () => 5000,
     });
 
+    // Raw destination linking is disallowed for all roles
     await expect(
-        service.upsertConnection(SUPER_ADMIN, {
+        service.upsertConnection(STUDENT_1, {
             targetKind: 'student',
             studentId: 'stu-1',
             destinationId: 'zalo-stu-1',
             status: 'verified',
-            confirmedByStudentAt: 5000,
         }),
-    ).rejects.toMatchObject({ statusCode: 403, code: 'FORBIDDEN_STUDENT_CONSENT_BYPASS' });
+    ).rejects.toMatchObject({ statusCode: 400, code: 'RAW_DESTINATION_ID_DISALLOWED' });
+
+    // Non-student cannot issue student_dm link code
     for (const caller of [TEACHER, SUPER_ADMIN]) {
-        await expect(service.upsertConnection(caller, {
-            targetKind: 'student', studentId: caller.uid, destinationId: 'zalo-stu-1', status: 'verified',
+        await expect(service.issueLinkCode(caller, {
+            targetType: 'student_dm', teacherId: TEACHER.uid,
         })).rejects.toMatchObject({ statusCode: 403, code: 'FORBIDDEN_STUDENT_CONSENT_BYPASS' });
     }
 
-    // Student self-confirms -> stamps confirmedByStudentAt
-    const selfConfirm = await service.upsertConnection(STUDENT_1, {
-        targetKind: 'student',
-        studentId: 'stu-1',
-        destinationId: 'zalo-stu-1',
-        status: 'verified',
-    });
-    expect((selfConfirm.connection as StoredStudentConnection).confirmedByStudentAt).toBe(5000);
-
-    // Other teacher cannot edit teacher-1's class connection
+    // Other teacher cannot disconnect teacher-1's class connection
     await expect(
-        service.upsertConnection(OTHER_TEACHER, {
+        service.disconnectConnection(OTHER_TEACHER, {
             targetKind: 'class',
             entityId: 'cls1',
-            destinationId: 'zgr-class-1',
-            status: 'verified',
+            status: 'revoked',
         }),
     ).rejects.toMatchObject({ statusCode: 403 });
 
-    // super_admin editing teacher-1's class writes audit + owning teacher notice
-    const adminEdit = await service.upsertConnection(SUPER_ADMIN, {
+    // super_admin revoking teacher-1's class writes audit + owning teacher notice
+    const adminEdit = await service.disconnectConnection(SUPER_ADMIN, {
         targetKind: 'class',
         entityId: 'cls1',
-        destinationId: 'zgr-class-1',
         status: 'revoked',
     });
     expect(adminEdit.teacherNotice).toBeDefined();
@@ -66,22 +63,31 @@ it('forbids super_admin from force-confirming student consent and audits admin g
     expect(mem.audits.some((a) => a.actorUid === 'admin-1' && a.ownerTeacherId === 'teacher-1')).toBe(true);
 });
 
-it('reports bell write failure after an audited edit and omits the notice for an admin-owned class', async () => {
+it('reports bell write failure after an audited revoke and omits the notice for an admin-owned class', async () => {
     const mem = createMemoryStore({ entityOwners: { class_cls1: TEACHER.uid, class_adminClass: SUPER_ADMIN.uid } });
+    const credStore = createMemoryCredentialStore();
+    const bot1 = await seedActiveTeacherBot(credStore, { teacherId: TEACHER.uid, connectionId: 'zbot_t1', providerBotId: 'pbot-1' });
+    const botAdmin = await seedActiveTeacherBot(credStore, { teacherId: SUPER_ADMIN.uid, connectionId: 'zbot_admin', providerBotId: 'pbot-admin' });
     const writeBell = vi.fn(async () => { throw new Error('RTDB unavailable'); });
     const service = createExternalNotificationService({
         store: { ...mem.store, writeTeacherBellNotification: writeBell },
-        zaloAdapter: createZaloDeliveryAdapter({ token: 'tok', allowlist: TEST_ALLOWLIST }),
+        credentialStore: credStore,
+        webhookBaseUrl: TEST_WEBHOOK_BASE_URL,
+        runtimeMode: 'disposable-spare',
+        allowlist: TEST_ALLOWLIST,
         emailAdapter: createPilotEmailAdapter({ allowlist: TEST_ALLOWLIST, writeOutbox: mem.store.writePilotEmailOutbox }),
     });
-    const edit = { targetKind: 'class', destinationId: 'zgr-class-1', status: 'revoked' } as const;
-    const result = await service.upsertConnection(SUPER_ADMIN, { ...edit, entityId: 'cls1' });
+    const result = await service.disconnectConnection(SUPER_ADMIN, {
+        targetKind: 'class', entityId: 'cls1', teacherBotConnectionId: bot1.connectionId, status: 'revoked',
+    });
     expect(result.teacherNoticeStatus).toBe('failed');
     expect(result.teacherNotice).toBeUndefined();
-    expect(await mem.store.getGroupConnection('class', 'cls1')).toMatchObject({ status: 'revoked' });
+    expect(await mem.store.getGroupConnection(bot1.connectionId, 'class', 'cls1')).toMatchObject({ status: 'revoked' });
     expect(mem.audits).toContainEqual(expect.objectContaining({ auditId: result.auditId, ownerTeacherId: TEACHER.uid }));
 
-    const own = await service.upsertConnection(SUPER_ADMIN, { ...edit, entityId: 'adminClass' });
+    const own = await service.disconnectConnection(SUPER_ADMIN, {
+        targetKind: 'class', entityId: 'adminClass', teacherBotConnectionId: botAdmin.connectionId, status: 'revoked',
+    });
     expect(own.teacherNoticeStatus).toBeUndefined();
     expect(writeBell).toHaveBeenCalledTimes(1);
 });
@@ -100,26 +106,36 @@ it('handles Zalo success, runtime Zalo failure -> email fallback, group failure 
             'stu-2': { displayName: 'Bob', verifiedEmail: 'sky5@hocthem.net' },
         },
     });
-    await mem.store.saveStudentConnection('stu-1', {
+    const credStore = createMemoryCredentialStore();
+    const bot = await seedActiveTeacherBot(credStore, { teacherId: 'teacher-1', now: 1000 });
+    await mem.store.saveStudentConnection(bot.connectionId, 'stu-1', {
         studentId: 'stu-1',
+        teacherId: 'teacher-1',
+        teacherBotConnectionId: bot.connectionId,
+        destinationRevision: 1,
         destinationId: 'zalo-stu-1',
         status: 'verified',
         confirmedByStudentAt: 1000,
         updatedAt: 1000,
         updatedBy: 'stu-1',
     });
-    await mem.store.saveStudentConnection('stu-2', {
+    await mem.store.saveStudentConnection(bot.connectionId, 'stu-2', {
         studentId: 'stu-2',
+        teacherId: 'teacher-1',
+        teacherBotConnectionId: bot.connectionId,
+        destinationRevision: 1,
         destinationId: 'zalo-stu-2',
         status: 'verified',
         confirmedByStudentAt: 1000,
         updatedAt: 1000,
         updatedBy: 'stu-2',
     });
-    await mem.store.saveGroupConnection('class', 'cls1', {
+    await mem.store.saveGroupConnection(bot.connectionId, 'class', 'cls1', {
         entityKind: 'class',
         entityId: 'cls1',
         ownerTeacherId: 'teacher-1',
+        teacherBotConnectionId: bot.connectionId,
+        destinationRevision: 1,
         destinationId: 'zgr-class-1',
         status: 'verified',
         updatedAt: 1000,
@@ -142,11 +158,11 @@ it('handles Zalo success, runtime Zalo failure -> email fallback, group failure 
 
     const service = createExternalNotificationService({
         store: mem.store,
-        zaloAdapter: createZaloDeliveryAdapter({
-            token: 'bot-tok',
-            allowlist: TEST_ALLOWLIST,
-            fetchImpl: mockFetch as unknown as typeof fetch,
-        }),
+        credentialStore: credStore,
+        webhookBaseUrl: TEST_WEBHOOK_BASE_URL,
+        runtimeMode: 'disposable-spare',
+        allowlist: TEST_ALLOWLIST,
+        fetchImpl: mockFetch as unknown as typeof fetch,
         emailAdapter: createPilotEmailAdapter({
             allowlist: TEST_ALLOWLIST,
             writeOutbox: (id, rec) => mem.store.writePilotEmailOutbox(id, rec),
@@ -206,16 +222,24 @@ it('prevents double-send on concurrent dispatch and retries ONLY failed/skipped 
             'stu-2': { displayName: 'Bob' },
         },
     });
-    await mem.store.saveStudentConnection('stu-1', {
+    const credStore = createMemoryCredentialStore();
+    const bot = await seedActiveTeacherBot(credStore, { teacherId: 'teacher-1', now: 1000 });
+    await mem.store.saveStudentConnection(bot.connectionId, 'stu-1', {
         studentId: 'stu-1',
+        teacherId: 'teacher-1',
+        teacherBotConnectionId: bot.connectionId,
+        destinationRevision: 1,
         destinationId: 'zalo-stu-1',
         status: 'verified',
         confirmedByStudentAt: 1000,
         updatedAt: 1000,
         updatedBy: 'stu-1',
     });
-    await mem.store.saveStudentConnection('stu-2', {
+    await mem.store.saveStudentConnection(bot.connectionId, 'stu-2', {
         studentId: 'stu-2',
+        teacherId: 'teacher-1',
+        teacherBotConnectionId: bot.connectionId,
+        destinationRevision: 1,
         destinationId: 'zalo-stu-2',
         status: 'verified',
         confirmedByStudentAt: 1000,
@@ -239,11 +263,11 @@ it('prevents double-send on concurrent dispatch and retries ONLY failed/skipped 
 
     const service = createExternalNotificationService({
         store: mem.store,
-        zaloAdapter: createZaloDeliveryAdapter({
-            token: 'bot-tok',
-            allowlist: TEST_ALLOWLIST,
-            fetchImpl: mockFetch as unknown as typeof fetch,
-        }),
+        credentialStore: credStore,
+        webhookBaseUrl: TEST_WEBHOOK_BASE_URL,
+        runtimeMode: 'disposable-spare',
+        allowlist: TEST_ALLOWLIST,
+        fetchImpl: mockFetch as unknown as typeof fetch,
         emailAdapter: createPilotEmailAdapter({
             allowlist: TEST_ALLOWLIST,
             writeOutbox: (id, rec) => mem.store.writePilotEmailOutbox(id, rec),
@@ -296,7 +320,10 @@ it('fails closed on unknown ownership, blocks super_admin clearing student opt-o
     });
     const service = createExternalNotificationService({
         store: mem.store,
-        zaloAdapter: createZaloDeliveryAdapter({ token: 'tok', allowlist: TEST_ALLOWLIST }),
+        credentialStore: createMemoryCredentialStore(),
+        webhookBaseUrl: TEST_WEBHOOK_BASE_URL,
+        runtimeMode: 'disposable-spare',
+        allowlist: TEST_ALLOWLIST,
         emailAdapter: createPilotEmailAdapter({
             allowlist: TEST_ALLOWLIST,
             writeOutbox: (id, rec) => mem.store.writePilotEmailOutbox(id, rec),
@@ -441,16 +468,21 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
         teacherStudents: { [TEACHER.uid]: ['stu-1', 'stu-2'] },
     });
 
-    await mem.store.saveStudentConnection('stu-1', {
-        studentId: 'stu-1', destinationId: 'zalo-stu-1', status: 'verified',
+    const credStore = createMemoryCredentialStore();
+    const bot = await seedActiveTeacherBot(credStore, { teacherId: TEACHER.uid, now: 1000 });
+    await mem.store.saveStudentConnection(bot.connectionId, 'stu-1', {
+        studentId: 'stu-1', teacherId: TEACHER.uid, teacherBotConnectionId: bot.connectionId,
+        destinationRevision: 1, destinationId: 'zalo-stu-1', status: 'verified',
         confirmedByStudentAt: 1000, updatedAt: 1000, updatedBy: 'stu-1',
     });
-    await mem.store.saveStudentConnection('stu-2', {
-        studentId: 'stu-2', destinationId: 'zalo-stu-2', status: 'verified',
+    await mem.store.saveStudentConnection(bot.connectionId, 'stu-2', {
+        studentId: 'stu-2', teacherId: TEACHER.uid, teacherBotConnectionId: bot.connectionId,
+        destinationRevision: 1, destinationId: 'zalo-stu-2', status: 'verified',
         confirmedByStudentAt: 1000, updatedAt: 1000, updatedBy: 'stu-2',
     });
-    await mem.store.saveGroupConnection('class', 'cls1', {
+    await mem.store.saveGroupConnection(bot.connectionId, 'class', 'cls1', {
         entityKind: 'class', entityId: 'cls1', ownerTeacherId: TEACHER.uid,
+        teacherBotConnectionId: bot.connectionId, destinationRevision: 1,
         destinationId: 'zgr-class-1', status: 'verified', updatedAt: 1000, updatedBy: TEACHER.uid,
     });
 
@@ -467,7 +499,11 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
 
     const service = createExternalNotificationService({
         store: mem.store,
-        zaloAdapter: createZaloDeliveryAdapter({ token: 'tok', allowlist: TEST_ALLOWLIST, fetchImpl: mockFetch as unknown as typeof fetch }),
+        credentialStore: credStore,
+        webhookBaseUrl: TEST_WEBHOOK_BASE_URL,
+        runtimeMode: 'disposable-spare',
+        allowlist: TEST_ALLOWLIST,
+        fetchImpl: mockFetch as unknown as typeof fetch,
         emailAdapter: createPilotEmailAdapter({ allowlist: TEST_ALLOWLIST, writeOutbox: mem.store.writePilotEmailOutbox }),
         now: () => 10_000,
     });
@@ -514,8 +550,11 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
     })).rejects.toMatchObject({ statusCode: 409, code: 'HOMEWORK_DEADLINE_UNKNOWN' });
 
     // 5. Saved-group connection records verifiedMemberIds; editing saved group detaches Zalo group delivery!
-    await service.upsertConnection(TEACHER, {
-        targetKind: 'saved_group', entityId: 'grp1', destinationId: 'zgr-class-1', status: 'verified',
+    await mem.store.saveGroupConnection(bot.connectionId, 'saved_group', 'grp1', {
+        entityKind: 'saved_group', entityId: 'grp1', ownerTeacherId: TEACHER.uid,
+        teacherBotConnectionId: bot.connectionId, destinationRevision: 1,
+        destinationId: 'zgr-class-1', status: 'verified', verifiedMemberIds: ['stu-1', 'stu-2'],
+        updatedAt: 1000, updatedBy: TEACHER.uid,
     });
     savedGroupStudents.grp1 = ['stu-1']; // stu-2 removed from Firestore saved group!
     sentChats.length = 0;
@@ -549,8 +588,9 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
     })).rejects.toMatchObject({ statusCode: 409, code: 'NOT_YET_AVAILABLE' });
 
     // 8. Legacy saved-group connection without verifiedMemberIds snapshot forces detachment
-    await mem.store.saveGroupConnection('saved_group', 'grp1', {
+    await mem.store.saveGroupConnection(bot.connectionId, 'saved_group', 'grp1', {
         entityKind: 'saved_group', entityId: 'grp1', ownerTeacherId: TEACHER.uid,
+        teacherBotConnectionId: bot.connectionId, destinationRevision: 2,
         destinationId: 'zgr-class-1', status: 'verified', updatedAt: 1000, updatedBy: TEACHER.uid,
     });
     sentChats.length = 0;
@@ -590,8 +630,11 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
         homeworkTimes: deadlineTimes,
         teacherStudents: { [TEACHER.uid]: ['stu-1'] },
     });
-    await dlMem.store.saveStudentConnection('stu-1', {
-        studentId: 'stu-1', destinationId: 'zalo-stu-1', status: 'verified',
+    const dlCredStore = createMemoryCredentialStore();
+    const dlBot = await seedActiveTeacherBot(dlCredStore, { teacherId: TEACHER.uid, now: baseNow });
+    await dlMem.store.saveStudentConnection(dlBot.connectionId, 'stu-1', {
+        studentId: 'stu-1', teacherId: TEACHER.uid, teacherBotConnectionId: dlBot.connectionId,
+        destinationRevision: 1, destinationId: 'zalo-stu-1', status: 'verified',
         confirmedByStudentAt: 1000, updatedAt: 1000, updatedBy: 'stu-1',
     });
     const deliveredTexts: string[] = [];
@@ -599,18 +642,18 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
     let dlNow = baseNow;
     const dlService = createExternalNotificationService({
         store: dlMem.store,
-        zaloAdapter: createZaloDeliveryAdapter({
-            token: 'tok',
-            allowlist: TEST_ALLOWLIST,
-            fetchImpl: (async (_u: RequestInfo | URL, init?: RequestInit) => {
-                deliveredTexts.push(String(JSON.parse(String(init?.body ?? '{}')).text));
-                if (failCount > 0) {
-                    failCount -= 1;
-                    return Response.json({ ok: false, error_code: 500 }, { status: 500 });
-                }
-                return Response.json({ ok: true, result: { message_id: `dl-msg-${deliveredTexts.length}` } });
-            }) as typeof fetch,
-        }),
+        credentialStore: dlCredStore,
+        webhookBaseUrl: TEST_WEBHOOK_BASE_URL,
+        runtimeMode: 'disposable-spare',
+        allowlist: TEST_ALLOWLIST,
+        fetchImpl: (async (_u: RequestInfo | URL, init?: RequestInit) => {
+            deliveredTexts.push(String(JSON.parse(String(init?.body ?? '{}')).text));
+            if (failCount > 0) {
+                failCount -= 1;
+                return Response.json({ ok: false, error_code: 500 }, { status: 500 });
+            }
+            return Response.json({ ok: true, result: { message_id: `dl-msg-${deliveredTexts.length}` } });
+        }) as typeof fetch,
         emailAdapter: createPilotEmailAdapter({ allowlist: TEST_ALLOWLIST, writeOutbox: dlMem.store.writePilotEmailOutbox }),
         now: () => dlNow,
     });
@@ -685,21 +728,24 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
         homeworkTimes: { hwClsFallback: { assignedAt, dueAt: initialDueAt } },
         classStudents: { cls1: ['stu-1'] },
     });
-    await clsMem.store.saveStudentConnection('stu-1', {
-        studentId: 'stu-1', destinationId: 'zalo-stu-1', status: 'verified',
+    const clsCredStore = createMemoryCredentialStore();
+    const clsBot = await seedActiveTeacherBot(clsCredStore, { teacherId: TEACHER.uid, now: baseNow });
+    await clsMem.store.saveStudentConnection(clsBot.connectionId, 'stu-1', {
+        studentId: 'stu-1', teacherId: TEACHER.uid, teacherBotConnectionId: clsBot.connectionId,
+        destinationRevision: 1, destinationId: 'zalo-stu-1', status: 'verified',
         confirmedByStudentAt: 1000, updatedAt: 1000, updatedBy: 'stu-1',
     });
     const clsTexts: string[] = [];
     const clsService = createExternalNotificationService({
         store: clsMem.store,
-        zaloAdapter: createZaloDeliveryAdapter({
-            token: 'tok',
-            allowlist: TEST_ALLOWLIST,
-            fetchImpl: (async (_u: RequestInfo | URL, init?: RequestInit) => {
-                clsTexts.push(String(JSON.parse(String(init?.body ?? '{}')).text));
-                return Response.json({ ok: true, result: { message_id: 'cls-msg-1' } });
-            }) as typeof fetch,
-        }),
+        credentialStore: clsCredStore,
+        webhookBaseUrl: TEST_WEBHOOK_BASE_URL,
+        runtimeMode: 'disposable-spare',
+        allowlist: TEST_ALLOWLIST,
+        fetchImpl: (async (_u: RequestInfo | URL, init?: RequestInit) => {
+            clsTexts.push(String(JSON.parse(String(init?.body ?? '{}')).text));
+            return Response.json({ ok: true, result: { message_id: 'cls-msg-1' } });
+        }) as typeof fetch,
         emailAdapter: createPilotEmailAdapter({ allowlist: TEST_ALLOWLIST, writeOutbox: clsMem.store.writePilotEmailOutbox }),
         now: () => baseNow,
     });

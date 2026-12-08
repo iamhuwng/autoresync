@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import {
   externalNotificationClient,
   resolveNotificationPlan,
 } from '@/services/externalNotifications';
 import { toast } from '@/components/modern/ToastNotification';
+import { ROUTES } from '@/constants/routes';
 import { ExternalConnectionManagePanel } from '../ExternalConnectionManagePanel';
 import { ExternalNotificationReadinessSection } from '../ExternalNotificationReadinessSection';
 
@@ -23,19 +24,25 @@ describe('ExternalConnectionManagePanel & Teacher Async Invite', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it('allows super_admin to inspect and revoke connections without any student consent bypass control', async () => {
+  it.each([
+    { status: 'empty' } as const,
+    { status: 'error', error: 'Student links are temporarily unavailable.' } as const,
+  ])('falls back to single student connection inspection when the list is $status', async (listResult) => {
     vi.spyOn(externalNotificationClient, 'isEnabled').mockReturnValue(true);
+    vi.spyOn(externalNotificationClient, 'listStudentTeacherLinks').mockResolvedValue(listResult);
     const toastSuccessSpy = vi.spyOn(toast, 'success').mockReturnValue('ok-revoke');
 
     vi.spyOn(externalNotificationClient, 'getConnectionResult').mockResolvedValue({
       status: 'ok',
       data: {
         status: 'verified',
+        teacherBotConnectionId: 'zbot-1',
+        destinationRevision: 3,
         destinationId: 'zalo-stu-1',
         confirmedByStudentAt: Date.now() - 5000,
       },
     });
-    const upsertSpy = vi.spyOn(externalNotificationClient, 'upsertConnection').mockResolvedValue({
+    const disconnectSpy = vi.spyOn(externalNotificationClient, 'disconnectConnection').mockResolvedValue({
       ok: true,
       connection: { status: 'revoked' },
     });
@@ -50,7 +57,10 @@ describe('ExternalConnectionManagePanel & Teacher Async Invite', () => {
     fireEvent.change(screen.getByLabelText('Student ID'), { target: { value: 'stu-1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check connection' }));
 
-    expect(await screen.findByTestId('managed-connection-details')).toHaveTextContent('zalo-stu-1');
+    const details = await screen.findByTestId('managed-connection-details');
+    expect(details).toHaveTextContent('Revision #3');
+    expect(details).not.toHaveTextContent('zalo-stu-1');
+    expect(details).not.toHaveTextContent('Destination ID');
     // Must NEVER expose any verify/confirm button for student consent
     expect(screen.queryByRole('button', { name: /confirm.*student|verify/i })).not.toBeInTheDocument();
 
@@ -58,13 +68,66 @@ describe('ExternalConnectionManagePanel & Teacher Async Invite', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm revoke' }));
 
     await waitFor(() => {
-      expect(upsertSpy).toHaveBeenCalledWith({
+      expect(disconnectSpy).toHaveBeenCalledWith({
         targetKind: 'student',
         studentId: 'stu-1',
+        teacherBotConnectionId: 'zbot-1',
         status: 'revoked',
       });
     });
     expect(toastSuccessSpy).toHaveBeenCalledWith('Revoked Zalo connection.');
+  });
+
+  it('lets super_admin inspect every student link and revoke just the selected teacher bot', async () => {
+    vi.spyOn(externalNotificationClient, 'isEnabled').mockReturnValue(true);
+    const first = {
+      teacherId: 'teacher-lan', teacherDisplayName: 'Ms. Lan', botDisplayName: 'Lan Bot',
+      teacherBotConnectionId: 'zbot-1', classNames: ['Class 10A'], status: 'verified',
+      botConnected: true, currentlyEnrolled: true, destinationId: 'raw-zalo-chat-1',
+      confirmedByStudentAt: 1_800_000_000_000, updatedAt: 1_800_000_000_100,
+    } as const;
+    const second = {
+      ...first, teacherId: 'teacher-minh', teacherDisplayName: 'Mr. Minh', botDisplayName: 'Minh Bot',
+      teacherBotConnectionId: 'zbot-2', classNames: ['Class 10B'],
+    } as const;
+    const unlinked = {
+      teacherId: 'teacher-ha', teacherDisplayName: 'Ms. Ha', classNames: ['Class 10C'],
+      status: 'unlinked', botConnected: false, currentlyEnrolled: true,
+    } as const;
+    const list = vi.spyOn(externalNotificationClient, 'listStudentTeacherLinks')
+      .mockResolvedValue({ status: 'ok', data: [first, second, unlinked] });
+    const single = vi.spyOn(externalNotificationClient, 'getConnectionResult');
+    const revoke = vi.spyOn(externalNotificationClient, 'disconnectConnection')
+      .mockResolvedValue({ ok: true, connection: { status: 'revoked', teacherBotConnectionId: 'zbot-2' } });
+
+    render(<ExternalConnectionManagePanel mode="super_admin" />);
+    fireEvent.change(screen.getByLabelText('Target type'), { target: { value: 'student' } });
+    fireEvent.change(screen.getByLabelText('Student ID'), { target: { value: ' stu-1 ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check connection' }));
+
+    const lan = await screen.findByRole('group', { name: /Ms. Lan.*Lan Bot/i });
+    const minh = screen.getByRole('group', { name: /Mr. Minh.*Minh Bot/i });
+    const ha = screen.getByRole('group', { name: /Ms. Ha/i });
+    expect(list).toHaveBeenCalledExactlyOnceWith('stu-1');
+    expect(single).not.toHaveBeenCalled();
+    expect(lan).toHaveTextContent('Class 10A');
+    expect(lan).toHaveTextContent('Confirmed by student:');
+    expect(lan).toHaveTextContent('Updated:');
+    expect(lan).not.toHaveTextContent('raw-zalo-chat-1');
+    expect(minh).toHaveTextContent('Class 10B');
+    expect(within(ha).queryByRole('button', { name: 'Revoke connection' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /confirm.*student|verify/i })).not.toBeInTheDocument();
+
+    fireEvent.click(within(minh).getByRole('button', { name: 'Revoke connection' }));
+    expect(revoke).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Student ID'), { target: { value: 'stu-2' } });
+    fireEvent.click(within(minh).getByRole('button', { name: 'Confirm revoke' }));
+
+    expect(await within(minh).findByText('Disconnected')).toBeInTheDocument();
+    expect(within(lan).getByText('Verified')).toBeInTheDocument();
+    expect(revoke).toHaveBeenCalledExactlyOnceWith({
+      targetKind: 'student', studentId: 'stu-1', teacherBotConnectionId: 'zbot-2', status: 'revoked',
+    });
   });
 
   it('restricts teacher mode to class and saved_group targets', () => {
@@ -79,9 +142,16 @@ describe('ExternalConnectionManagePanel & Teacher Async Invite', () => {
   it('keeps the displayed and revoked target bound to the inspected ID', async () => {
     vi.spyOn(externalNotificationClient, 'isEnabled').mockReturnValue(true);
     vi.spyOn(externalNotificationClient, 'getConnectionResult').mockResolvedValue({
-      status: 'ok', data: { status: 'verified', destinationId: 'group-a', expiresAt: Date.now() - 1 },
+      status: 'ok',
+      data: {
+        status: 'verified',
+        displayName: 'Class A Zalo',
+        teacherBotConnectionId: 'zbot-1',
+        destinationRevision: 2,
+        expiresAt: Date.now() - 1,
+      },
     });
-    const revoke = vi.spyOn(externalNotificationClient, 'upsertConnection').mockResolvedValue({
+    const revoke = vi.spyOn(externalNotificationClient, 'disconnectConnection').mockResolvedValue({
       ok: true, connection: { status: 'revoked' }, teacherNoticeStatus: 'failed',
     });
     const warning = vi.spyOn(toast, 'warning');
@@ -95,9 +165,12 @@ describe('ExternalConnectionManagePanel & Teacher Async Invite', () => {
     expect(screen.getByTestId('managed-connection-details')).toHaveTextContent('Class: class-a');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm revoke' }));
     await waitFor(() => expect(warning).toHaveBeenCalledWith(expect.stringContaining('could not be notified')));
-    expect(revoke).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      targetKind: 'class', entityId: 'class-a', destinationId: 'group-a', status: 'revoked',
-    }));
+    expect(revoke).toHaveBeenCalledExactlyOnceWith({
+      targetKind: 'class',
+      entityId: 'class-a',
+      teacherBotConnectionId: 'zbot-1',
+      status: 'revoked',
+    });
   });
 
   it('discards a lookup that finishes after a new target type has been inspected', async () => {
@@ -107,7 +180,7 @@ describe('ExternalConnectionManagePanel & Teacher Async Invite', () => {
     const pending = new Promise<LookupResult>((resolve) => { resolvePending = resolve; });
     vi.spyOn(externalNotificationClient, 'getConnectionResult')
       .mockReturnValueOnce(pending)
-      .mockResolvedValueOnce({ status: 'ok', data: { status: 'verified', destinationId: 'group-b' } });
+      .mockResolvedValueOnce({ status: 'ok', data: { status: 'verified', displayName: 'Saved Group B' } });
 
     render(<ExternalConnectionManagePanel mode="super_admin" />);
     fireEvent.change(screen.getByLabelText('Class ID'), { target: { value: 'class-a' } });
@@ -116,10 +189,72 @@ describe('ExternalConnectionManagePanel & Teacher Async Invite', () => {
     fireEvent.change(screen.getByLabelText('Saved group ID'), { target: { value: 'saved-b' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check connection' }));
     const card = await screen.findByTestId('managed-connection-details');
-    await act(async () => resolvePending({ status: 'ok', data: { status: 'verified', destinationId: 'group-a' } }));
+    await act(async () => resolvePending({ status: 'ok', data: { status: 'verified', displayName: 'Group A' } }));
     expect(card).toHaveTextContent('Saved group: saved-b');
-    expect(card).toHaveTextContent('group-b');
-    expect(card).not.toHaveTextContent('group-a');
+    expect(card).toHaveTextContent('Saved Group B');
+    expect(card).not.toHaveTextContent('Group A');
+  });
+
+  it('shows non-blocking Zalo setup required callout and hides group repair CTA when teacher_bot_required warning is present', () => {
+    const audience = {
+      kind: 'class' as const,
+      classId: 'class-10a',
+      className: 'Class 10A',
+      studentIds: ['stu-1'],
+    };
+    const plan = resolveNotificationPlan({
+      eventKind: 'homework_assigned',
+      audience,
+      homeworkFlow: 'standard',
+      now: Date.now(),
+    });
+
+    const onRetry = vi.fn();
+    const onSubmit = vi.fn((event) => event.preventDefault());
+    render(<form onSubmit={onSubmit}>
+      <ExternalNotificationReadinessSection
+        audience={audience}
+        plan={plan}
+        loading={false}
+        error={null}
+        onRetry={onRetry}
+        onRepaired={vi.fn()}
+        readiness={{
+          ready: false,
+          compactSummary: 'Connect your Zalo Bot in settings before sending Zalo notifications.',
+          warnings: [
+            {
+              code: 'teacher_bot_required',
+              severity: 'warning',
+              message: 'Connect your Zalo Bot in settings before sending Zalo notifications.',
+            },
+            {
+              code: 'missing_group_connection',
+              severity: 'warning',
+              message: 'No Zalo group is linked to Class 10A yet.',
+            },
+          ],
+          groupReady: false,
+          readyPrivateCount: 0,
+          emailFallbackCount: 0,
+          optedOutCount: 0,
+          unreachableCount: 1,
+          requiresGroupVisibilityNotice: false,
+        }}
+      />
+    </form>,
+    );
+
+    const callout = screen.getByTestId('teacher-bot-setup-callout');
+    expect(callout).toHaveTextContent('Zalo setup required');
+    expect(screen.getByRole('link', { name: 'Open Profile to set up Zalo Bot' })).toHaveAttribute(
+      'href',
+      ROUTES.PROFILE,
+    );
+    expect(screen.queryByRole('button', { name: 'Connect Zalo group now' })).not.toBeInTheDocument();
+    fireEvent.click(within(callout).getByRole('button', { name: 'Recheck readiness' }));
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it('provides in-context Copy student setup link with clipboard fallback for unconfirmed students', async () => {

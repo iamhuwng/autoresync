@@ -27,7 +27,8 @@
   "secrets": {
     "required": [
       "EXTERNAL_NOTIFICATIONS_GOOGLE_SA_KEY",
-      "ZALO_BOT_TOKEN"
+      "ZALO_CREDENTIAL_STORE_SERVICE_ACCOUNT",
+      "ZALO_BOT_ENCRYPTION_KEYRING"
     ]
   },
   "vars": {
@@ -35,6 +36,10 @@
     "FIREBASE_PROJECT_ID": "temp-a1437",
     "FIREBASE_DB_URL": "https://temp-a1437-default-rtdb.firebaseio.com",
     "APP_BASE_URL": "https://hocthem.net",
-    "EXTERNAL_NOTIFICATIONS_SERVICE_IDENTITY": "external-notifications-runtime@temp-a1437.iam.gserviceaccount.com"
+    "EXTERNAL_NOTIFICATIONS_SERVICE_IDENTITY": "external-notifications-runtime@temp-a1437.iam.gserviceaccount.com",
+    "ZALO_CREDENTIAL_ENVIRONMENT": "production",
+    "ZALO_CREDENTIAL_STORE_PROJECT_ID": "luyentap-zalo-prod",
+    "ZALO_CREDENTIAL_STORE_DATABASE_URL": "https://luyentap-zalo-prod-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "ZALO_WEBHOOK_BASE_URL": "https://notifications.hocthem.net"
   }
 }

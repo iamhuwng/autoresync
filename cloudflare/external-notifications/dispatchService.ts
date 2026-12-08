@@ -7,7 +7,11 @@ import type { ResolvedNotificationPlan } from '../../src/services/externalNotifi
 import { ZALO_DISPOSABLE_PROJECT_ID } from './allowlist';
 import { assignmentTargets, completeDeliveryRun, processDeliveryTargets, readRunOutcomes } from './deliveryRuns';
 import { assertSafeId, ServiceHttpError } from './serviceErrors';
-import { isTeacherOrAdmin } from './serviceHelpers';
+import {
+    getPlannedStudentIds,
+    isTeacherOrAdmin,
+    loadAuthoritativeGroupConnection,
+} from './serviceHelpers';
 import {
     assertCommittedTimingReady,
     assertHomeworkAudienceAuthorized,
@@ -93,6 +97,7 @@ async function loadOrCreateRun(
     homeworkId: string,
     runId: string,
     teacherId: string,
+    teacherBotConnectionId: string | null,
     homework: HomeworkAuthorityRecord,
     now: number,
 ): Promise<{ readonly run: StoredDeliveryRun; readonly created: boolean }> {
@@ -128,8 +133,11 @@ async function loadOrCreateRun(
         },
         now,
         assignedAt,
+        teacherBotConnectionId,
     );
-    await assertHomeworkAudienceAuthorized(store, caller, homework, plan.audience);
+    await assertHomeworkAudienceAuthorized(store, caller, homework, plan.audience, undefined, {
+        teacherBotConnectionId,
+    });
 
     const skipped = plan.effectiveDeliveryMode === 'none' || (plan.eventKind === 'homework_assigned' && !plan.sendOnAssignment);
     if (!skipped || plan.eventKind === 'homework_assigned') {
@@ -157,10 +165,40 @@ async function loadOrCreateRun(
         ...(titleVal !== undefined ? { homeworkTitle: titleVal } : {}),
     };
     const hasTemplateValues = Object.keys(sanitizedTemplateValues).length > 0;
+    let pinnedGroupRevision: number | undefined;
+    let pinnedStudentRevisions: Record<string, number> | undefined;
+    if (!skipped) {
+        const usesGroup = plan.effectiveDeliveryMode === 'group' || plan.effectiveDeliveryMode === 'both';
+        const usesIndividual = plan.effectiveDeliveryMode === 'individual' || plan.effectiveDeliveryMode === 'both';
+        if (usesGroup) {
+            const grp = teacherBotConnectionId
+                ? await loadAuthoritativeGroupConnection(store, teacherBotConnectionId, plan.audience)
+                : null;
+            // Pin 0 explicitly when unlinked at run creation so retries/replays cannot silently retarget a newly linked group.
+            pinnedGroupRevision = typeof grp?.destinationRevision === 'number' ? grp.destinationRevision : 0;
+        }
+        if (usesIndividual) {
+            const studentIds = getPlannedStudentIds(plan.audience);
+            const entries = await Promise.all(
+                studentIds.map(async (sid) => {
+                    const conn = teacherBotConnectionId
+                        ? await store.getStudentConnection(teacherBotConnectionId, sid)
+                        : null;
+                    return [sid, typeof conn?.destinationRevision === 'number' ? conn.destinationRevision : 0] as const;
+                }),
+            );
+            if (entries.length > 0) pinnedStudentRevisions = Object.fromEntries(entries);
+        }
+    }
+
     const run: StoredDeliveryRun = {
         runId, eventId: runId, eventKind: plan.eventKind,
         runType: input.runType ?? (plan.eventKind === 'homework_deadline_reminder' ? 'deadline_reminder' : 'assignment'),
-        homeworkId, homeworkTitle: nonEmptyTemplateText(input.homeworkTitle) || homeworkId, teacherId, plan,
+        homeworkId, homeworkTitle: nonEmptyTemplateText(input.homeworkTitle) || homeworkId, teacherId,
+        teacherBotConnectionId: teacherBotConnectionId ?? null,
+        ...(pinnedGroupRevision !== undefined ? { pinnedGroupRevision } : {}),
+        ...(pinnedStudentRevisions ? { pinnedStudentRevisions } : {}),
+        plan,
         templateValuesCaptured: true,
         ...(hasTemplateValues ? { templateValues: sanitizedTemplateValues } : {}),
         ...(skipped ? {} : renderMessages(plan, input, homeworkId, appOrigin)),
@@ -246,7 +284,24 @@ export async function dispatch(
         throw new ServiceHttpError(409, 'RESTORE_IN_PROGRESS', 'External notification dispatch is blocked during database restore.');
     }
     const now = deps.nowFn();
-    const { run: loadedRun, created } = await loadOrCreateRun(deps, caller, input, homeworkId, runId, teacherId, homework!, now);
+    const activeBot = await deps.teacherBotService.getActiveTeacherBotAdapter(teacherId);
+    const { run: loadedRun, created } = await loadOrCreateRun(
+        deps,
+        caller,
+        input,
+        homeworkId,
+        runId,
+        teacherId,
+        activeBot?.connectionId ?? null,
+        homework!,
+        now,
+    );
+    const runBotConnId = loadedRun.teacherBotConnectionId ?? null;
+    const runtimeBot = runBotConnId
+        ? runBotConnId === activeBot?.connectionId
+            ? activeBot
+            : await deps.teacherBotService.getActiveTeacherBotAdapter(teacherId, runBotConnId)
+        : null;
     const existingOutcomes = await readRunOutcomes(deps, loadedRun);
     const pendingBeforeRefresh = assignmentTargets(loadedRun, existingOutcomes);
     const run = !created && pendingBeforeRefresh.length > 0
@@ -269,9 +324,14 @@ export async function dispatch(
             homework,
             run.plan.audience,
             pendingStudentIds,
-            { requireGroupSendAuthority },
+            { requireGroupSendAuthority, teacherBotConnectionId: runBotConnId },
         );
     }
-    const recordedAny = await processDeliveryTargets(deps, caller, run, targets, now, authResult);
+    const recordedAny = await processDeliveryTargets(deps, caller, run, targets, now, {
+        ...authResult,
+        teacherBotConnectionId: runBotConnId,
+        zaloAdapter: runtimeBot?.adapter ?? null,
+        enforcePinnedRevisions: !created,
+    });
     return completeDeliveryRun(deps, run, recordedAny, now);
 }

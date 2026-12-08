@@ -1,6 +1,16 @@
-import type { NotificationAudience, StudentRecipientProfile } from '../../src/services/externalNotifications/types';
+import type {
+    DeliveryOutcomeRecord,
+    NotificationAudience,
+    StudentRecipientProfile,
+} from '../../src/services/externalNotifications/types';
 import { assertSafeId, ServiceHttpError } from './serviceErrors';
-import type { AuthenticatedCaller, ExternalNotificationStore, GroupEntityKind, StoredGroupConnection } from './storeTypes';
+import type {
+    AuthenticatedCaller,
+    ExternalNotificationStore,
+    GroupEntityKind,
+    StoredDeliveryRun,
+    StoredGroupConnection,
+} from './storeTypes';
 
 export function isSuperAdmin(caller: AuthenticatedCaller): boolean {
     return caller.role === 'super_admin';
@@ -23,8 +33,24 @@ export function defaultGenerateId(prefix: string): string {
     return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+export function sanitizeDeliveryOutcome(outcome: DeliveryOutcomeRecord): DeliveryOutcomeRecord {
+    if (outcome.destinationKind === 'zalo_group' || outcome.destinationKind === 'zalo_private') {
+        const { destinationId: _stripped, ...rest } = outcome;
+        return rest;
+    }
+    return outcome;
+}
+
+export function sanitizeDeliveryRun(run: StoredDeliveryRun): StoredDeliveryRun {
+    return {
+        ...run,
+        outcomes: run.outcomes.map(sanitizeDeliveryOutcome),
+    };
+}
+
 export async function loadAuthoritativeStudentProfiles(
     store: ExternalNotificationStore,
+    teacherBotConnectionId: string | null | undefined,
     studentIds: readonly string[],
     options?: { readonly includeUserInfo?: boolean },
 ): Promise<StudentRecipientProfile[]> {
@@ -33,7 +59,9 @@ export async function loadAuthoritativeStudentProfiles(
     return Promise.all(
         uniqueIds.map(async (studentId): Promise<StudentRecipientProfile> => {
             const [conn, prefs, userInfo] = await Promise.all([
-                store.getStudentConnection(studentId),
+                teacherBotConnectionId
+                    ? store.getStudentConnection(teacherBotConnectionId, studentId)
+                    : Promise.resolve(null),
                 store.getStudentPreference(studentId),
                 includeUserInfo ? store.readStudentUserInfo(studentId) : Promise.resolve(null),
             ]);
@@ -70,13 +98,15 @@ export function isSavedGroupMembershipStale(
 
 export async function loadAuthoritativeGroupConnection(
     store: ExternalNotificationStore,
+    teacherBotConnectionId: string | null | undefined,
     audience: NotificationAudience,
 ): Promise<StoredGroupConnection | null> {
+    if (!teacherBotConnectionId) return null;
     if (audience.kind === 'class') {
-        return store.getGroupConnection('class', audience.classId);
+        return store.getGroupConnection(teacherBotConnectionId, 'class', audience.classId);
     }
     if (audience.kind === 'saved_group') {
-        return store.getGroupConnection('saved_group', audience.groupId);
+        return store.getGroupConnection(teacherBotConnectionId, 'saved_group', audience.groupId);
     }
     return null;
 }
@@ -92,7 +122,6 @@ export function getAudienceEntityRef(
     }
     return null;
 }
-
 
 export function validateStudentIds(ids: readonly string[]): string[] {
     if (!Array.isArray(ids)) {

@@ -18,6 +18,8 @@ import type {
     HomeworkAuthorityRecord,
     StoredGroupConnection,
 } from './storeTypes';
+import type { TeacherBotService } from './teacherBotService';
+import type { ZaloSendKind } from './zaloAdapter';
 
 function finiteTimestamp(value: unknown): number | undefined {
     return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
@@ -92,7 +94,10 @@ export async function assertHomeworkAudienceAuthorized(
     homework: HomeworkAuthorityRecord | null | undefined,
     audience: NotificationAudience,
     explicitStudentIds?: readonly string[],
-    options?: { readonly requireGroupSendAuthority?: boolean },
+    options?: {
+        readonly requireGroupSendAuthority?: boolean;
+        readonly teacherBotConnectionId?: string | null;
+    },
 ): Promise<{ readonly authorizedGroupConnection?: StoredGroupConnection | null }> {
     const target = homework?.target;
     if (!target) {
@@ -163,7 +168,13 @@ export async function assertHomeworkAudienceAuthorized(
             }
             await assertTeacherAuthorityOverStudents(store, caller, homework.ownerTeacherId, livePersisted);
             if (options?.requireGroupSendAuthority) {
-                const groupConn = await store.getGroupConnection('saved_group', audience.groupId);
+                const groupConn = options.teacherBotConnectionId
+                    ? await store.getGroupConnection(
+                          options.teacherBotConnectionId,
+                          'saved_group',
+                          audience.groupId,
+                      )
+                    : null;
                 authorizedGroupConnection = isSavedGroupMembershipStale(groupConn, livePersisted) ? null : groupConn;
             }
         }
@@ -235,6 +246,7 @@ export async function resolvePlanServerSide(
     input: CheckReadinessServiceInput,
     now: number,
     assignedAt?: number,
+    teacherBotConnectionId?: string | null,
 ) {
     if (!isTeacherOrAdmin(caller)) {
         throw new ServiceHttpError(403, 'FORBIDDEN', 'Only teachers or super admins may plan homework notifications.');
@@ -249,7 +261,9 @@ export async function resolvePlanServerSide(
     } else if (audience.kind === 'saved_group') {
         const [persistedStudentIds, groupConnection] = await Promise.all([
             store.readSavedGroupStudentIds(audience.groupId),
-            store.getGroupConnection('saved_group', audience.groupId),
+            teacherBotConnectionId
+                ? store.getGroupConnection(teacherBotConnectionId, 'saved_group', audience.groupId)
+                : Promise.resolve(null),
         ]);
         const staleConnection = persistedStudentIds !== null && isSavedGroupMembershipStale(groupConnection, persistedStudentIds);
         audience = {
@@ -268,4 +282,8 @@ export async function resolvePlanServerSide(
     }
 }
 
-export type ServiceDependencies = CreateExternalNotificationServiceOptions & { readonly nowFn: () => number };
+export type ServiceDependencies = CreateExternalNotificationServiceOptions & {
+    readonly nowFn: () => number;
+    readonly teacherBotService: TeacherBotService;
+    readonly isDestinationAllowed: (kind: ZaloSendKind, chatId: string) => boolean;
+};

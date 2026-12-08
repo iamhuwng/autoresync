@@ -47,10 +47,32 @@ export interface ZaloGetMeResult {
     readonly error?: string;
 }
 
+export interface ZaloWebhookInfo {
+    readonly url?: string;
+    readonly updatedAt?: number;
+    readonly raw?: Record<string, unknown>;
+}
+
+export type ZaloWebhookInfoResult =
+    | { readonly ok: true; readonly webhook: ZaloWebhookInfo }
+    | { readonly ok: false; readonly errorCode: string | number; readonly error: string };
+
+export interface ZaloSetWebhookInput {
+    readonly url: string;
+    readonly secretToken: string;
+}
+
+export type ZaloWebhookMutationResult =
+    | { readonly ok: true; readonly raw?: Record<string, unknown> }
+    | { readonly ok: false; readonly errorCode: string | number; readonly error: string };
+
 export interface ZaloDeliveryAdapter {
     isConfigured(): boolean;
     isDestinationAllowed(kind: ZaloSendKind, chatId: string): boolean;
     getMe(): Promise<ZaloGetMeResult>;
+    getWebhookInfo(): Promise<ZaloWebhookInfoResult>;
+    setWebhook(input: ZaloSetWebhookInput): Promise<ZaloWebhookMutationResult>;
+    deleteWebhook(): Promise<ZaloWebhookMutationResult>;
     sendMessage(input: ZaloSendInput): Promise<ZaloSendResult>;
 }
 
@@ -62,10 +84,21 @@ export interface CreateZaloDeliveryAdapterOptions {
     readonly apiBase?: string;
 }
 
+export function redactZaloSecrets(
+    value: unknown,
+    secrets: readonly (string | null | undefined)[],
+): string {
+    let out = String(value ?? '');
+    for (const secret of secrets) {
+        if (secret) {
+            out = out.split(secret).join('<redacted>');
+        }
+    }
+    return out;
+}
+
 export function redactZaloToken(value: unknown, token: string | null | undefined): string {
-    const raw = String(value ?? '');
-    if (!token) return raw;
-    return raw.split(token).join('<redacted>');
+    return redactZaloSecrets(value, [token]);
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -74,12 +107,27 @@ function asRecord(value: unknown): Record<string, unknown> | null {
         : null;
 }
 
+function validateHttpsWebhookUrl(rawUrl: string): string | null {
+    const trimmed = String(rawUrl ?? '').trim();
+    if (!trimmed || trimmed.length > 2048) return null;
+    try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+        return parsed.toString();
+    } catch {
+        return null;
+    }
+}
+
+type ZaloBotApiMethod = 'getMe' | 'getWebhookInfo' | 'setWebhook' | 'deleteWebhook' | 'sendMessage';
+
 async function callBotApi(
     fetchImpl: typeof fetch,
     apiBase: string,
     token: string,
-    method: 'getMe' | 'sendMessage',
+    method: ZaloBotApiMethod,
     body: Record<string, unknown>,
+    extraSecrets: readonly (string | null | undefined)[] = [],
 ): Promise<
     | { readonly ok: true; readonly result: Record<string, unknown> | null }
     | { readonly ok: false; readonly errorCode: string | number; readonly message: string }
@@ -92,11 +140,13 @@ async function callBotApi(
         };
     }
 
+    const secrets = [token, ...extraSecrets];
     let response: Response;
     try {
         response = await fetchImpl(`${apiBase}/bot${token}/${method}`, {
             method: 'POST',
             redirect: 'manual',
+            signal: method === 'setWebhook' ? AbortSignal.timeout(15_000) : undefined,
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
         });
@@ -105,7 +155,7 @@ async function callBotApi(
         return {
             ok: false,
             errorCode: 'NETWORK_ERROR',
-            message: `Zalo Bot ${method} request failed: ${redactZaloToken(rawMessage, token)}`,
+            message: `Zalo Bot ${method} request failed: ${redactZaloSecrets(rawMessage, secrets)}`,
         };
     }
 
@@ -121,13 +171,13 @@ async function callBotApi(
             typeof payload?.error_code === 'number'
                 ? payload.error_code
                 : typeof payload?.error_code === 'string'
-                  ? redactZaloToken(payload.error_code, token).slice(0, 64)
+                  ? redactZaloSecrets(payload.error_code, secrets).slice(0, 64)
                   : response.status;
         const detail = payload ? JSON.stringify(payload) : `HTTP ${response.status}`;
         return {
             ok: false,
             errorCode: rawCode,
-            message: `Zalo Bot ${method} rejected (${rawCode}): ${redactZaloToken(detail, token)}`,
+            message: `Zalo Bot ${method} rejected (${rawCode}): ${redactZaloSecrets(detail, secrets)}`,
         };
     }
 
@@ -158,6 +208,65 @@ export function createZaloDeliveryAdapter(
                 return { ok: false, error: res.message };
             }
             return { ok: true, bot: res.result ?? undefined };
+        },
+
+        async getWebhookInfo(): Promise<ZaloWebhookInfoResult> {
+            const res = await callBotApi(fetchImpl, apiBase, token, 'getWebhookInfo', {});
+            if (!res.ok) {
+                return { ok: false, errorCode: res.errorCode, error: res.message };
+            }
+            const rawUrl = typeof res.result?.url === 'string' ? res.result.url.trim() : '';
+            const updatedAt =
+                typeof res.result?.updated_at === 'number' && Number.isFinite(res.result.updated_at)
+                    ? res.result.updated_at
+                    : undefined;
+            return {
+                ok: true,
+                webhook: {
+                    url: rawUrl || undefined,
+                    updatedAt,
+                    raw: res.result ?? undefined,
+                },
+            };
+        },
+
+        async setWebhook(input: ZaloSetWebhookInput): Promise<ZaloWebhookMutationResult> {
+            const normalizedUrl = validateHttpsWebhookUrl(input.url);
+            if (!normalizedUrl) {
+                return {
+                    ok: false,
+                    errorCode: 'INVALID_WEBHOOK_URL',
+                    error: 'Webhook URL must be a valid https:// URL without embedded credentials.',
+                };
+            }
+            const secretToken = String(input.secretToken ?? '').trim();
+            if (secretToken.length < 8 || secretToken.length > 256) {
+                return {
+                    ok: false,
+                    errorCode: 'INVALID_WEBHOOK_SECRET',
+                    error: 'Webhook secret token must be 8-256 characters.',
+                };
+            }
+            const res = await callBotApi(
+                fetchImpl,
+                apiBase,
+                token,
+                'setWebhook',
+                { url: normalizedUrl, secret_token: secretToken },
+                [secretToken],
+            );
+            if (!res.ok) {
+                return { ok: false, errorCode: res.errorCode, error: res.message };
+            }
+            return { ok: true, raw: res.result ?? undefined };
+        },
+
+        async deleteWebhook(): Promise<ZaloWebhookMutationResult> {
+            const res = await callBotApi(fetchImpl, apiBase, token, 'deleteWebhook', {});
+            if (!res.ok) {
+                return { ok: false, errorCode: res.errorCode, error: res.message };
+            }
+            return { ok: true, raw: res.result ?? undefined };
         },
 
         async sendMessage(input: ZaloSendInput): Promise<ZaloSendResult> {

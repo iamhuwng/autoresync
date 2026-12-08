@@ -1,8 +1,10 @@
 import { createClientTransport } from './clientTransport';
 import { createDeliveryClient } from './deliveryClient';
 import type {
-    ClientDeliveryRun, ClientEvaluateRemindersRequest, ClientGroupEntityKind, ClientLookupResult, ClientReadinessRequest,
-    ClientUpsertConnectionInput, CreateExternalNotificationClientOptions, ExternalNotificationCapabilities,
+    ClientConnectTeacherBotInput, ClientDeliveryRun, ClientDisconnectConnectionInput, ClientEvaluateRemindersRequest,
+    ClientGroupEntityKind, ClientIssuedLinkCode, ClientIssueLinkCodeInput, ClientLinkCodeSession, ClientLookupResult,
+    ClientReadinessRequest, ClientRotateTeacherBotTokenInput, ClientStudentTeacherLink, ClientTeacherBotStatus,
+    CreateExternalNotificationClientOptions, ExternalNotificationCapabilities,
 } from './clientTypes';
 import type {
     ConnectionStatus, DeadlineReminderEvaluation, ExternalNotificationPort, GroupConnection, NotificationPreference,
@@ -94,13 +96,13 @@ export function createExternalNotificationClient(options: CreateExternalNotifica
         getConnection,
         getConnectionResult,
 
-        async upsertConnection(input: ClientUpsertConnectionInput) {
+        async disconnectConnection(input: ClientDisconnectConnectionInput) {
             const res = await requestJson<{
                 connection: Connection;
                 teacherNoticeStatus?: 'recorded' | 'failed';
             }>(
-                'PUT',
-                '/external-notifications/connections',
+                'POST',
+                '/external-notifications/connections/disconnect',
                 input,
             );
             if (!res.ok) return { ok: false as const, error: res.error, code: res.code };
@@ -109,6 +111,117 @@ export function createExternalNotificationClient(options: CreateExternalNotifica
                 connection: res.data.connection,
                 ...(res.data.teacherNoticeStatus ? { teacherNoticeStatus: res.data.teacherNoticeStatus } : {}),
             };
+        },
+
+        async getTeacherBotStatus(teacherId?: string): Promise<ClientLookupResult<ClientTeacherBotStatus>> {
+            const qs = teacherId ? `?${new URLSearchParams({ teacherId })}` : '';
+            const res = await requestJson<{ bot: ClientTeacherBotStatus | null }>(
+                'GET',
+                `/external-notifications/teacher-bot${qs}`,
+            );
+            if (!res.ok) return { status: res.status, error: res.error, ...(res.code ? { code: res.code } : {}) };
+            if (res.data.bot === null) return { status: 'empty' };
+            return { status: 'ok', data: res.data.bot };
+        },
+
+        async connectTeacherBot(input: ClientConnectTeacherBotInput) {
+            const res = await requestJson<{ bot: ClientTeacherBotStatus }>(
+                'POST',
+                '/external-notifications/teacher-bot',
+                input,
+            );
+            if (!res.ok) return { ok: false as const, error: res.error, code: res.code };
+            return { ok: true as const, bot: res.data.bot };
+        },
+
+        async recheckTeacherBot() {
+            const res = await requestJson<{ bot: ClientTeacherBotStatus }>(
+                'POST',
+                '/external-notifications/teacher-bot/recheck',
+                {},
+            );
+            if (!res.ok) return { ok: false as const, error: res.error, code: res.code };
+            return { ok: true as const, bot: res.data.bot };
+        },
+
+        async rotateTeacherBotToken(input: ClientRotateTeacherBotTokenInput) {
+            const res = await requestJson<{ bot: ClientTeacherBotStatus }>(
+                'POST',
+                '/external-notifications/teacher-bot/rotate-token',
+                input,
+            );
+            if (!res.ok) return { ok: false as const, error: res.error, code: res.code };
+            return { ok: true as const, bot: res.data.bot };
+        },
+
+        async disconnectTeacherBot(teacherId?: string) {
+            const qs = teacherId ? `?${new URLSearchParams({ teacherId })}` : '';
+            const res = await requestJson<{ bot: ClientTeacherBotStatus }>(
+                'DELETE',
+                `/external-notifications/teacher-bot${qs}`,
+            );
+            if (!res.ok) return { ok: false as const, error: res.error, code: res.code };
+            return { ok: true as const, bot: res.data.bot };
+        },
+
+        async issueLinkCode(input: ClientIssueLinkCodeInput) {
+            const res = await requestJson<ClientIssuedLinkCode>(
+                'POST',
+                '/external-notifications/link-codes',
+                input,
+            );
+            if (!res.ok) return { ok: false as const, error: res.error, code: res.code };
+            return { ok: true as const, ...res.data };
+        },
+
+        async getLinkCodeSession(codeSessionId: string): Promise<ClientLookupResult<ClientLinkCodeSession>> {
+            const res = await requestJson<{ session: ClientLinkCodeSession }>(
+                'GET',
+                `/external-notifications/link-codes/${encodeURIComponent(codeSessionId)}`,
+            );
+            if (!res.ok) return { status: res.status, error: res.error, ...(res.code ? { code: res.code } : {}) };
+            return { status: 'ok', data: res.data.session };
+        },
+
+        async confirmLinkCodeSession(codeSessionId: string) {
+            const res = await requestJson<{
+                session: ClientLinkCodeSession;
+                connection: Connection;
+                teacherNoticeStatus?: 'recorded' | 'failed';
+            }>(
+                'POST',
+                `/external-notifications/link-codes/${encodeURIComponent(codeSessionId)}/confirm`,
+                {},
+            );
+            if (!res.ok) return { ok: false as const, error: res.error, code: res.code };
+            return {
+                ok: true as const,
+                session: res.data.session,
+                connection: res.data.connection,
+                ...(res.data.teacherNoticeStatus ? { teacherNoticeStatus: res.data.teacherNoticeStatus } : {}),
+            };
+        },
+
+        async cancelLinkCodeSession(codeSessionId: string) {
+            const res = await requestJson<{ session: ClientLinkCodeSession }>(
+                'DELETE',
+                `/external-notifications/link-codes/${encodeURIComponent(codeSessionId)}`,
+            );
+            if (!res.ok) return { ok: false as const, error: res.error, code: res.code };
+            return { ok: true as const, session: res.data.session };
+        },
+
+        async listStudentTeacherLinks(studentId?: string): Promise<ClientLookupResult<ClientStudentTeacherLink[]>> {
+            const qs = studentId ? `?${new URLSearchParams({ studentId })}` : '';
+            const res = await requestJson<{ links: ClientStudentTeacherLink[] }>(
+                'GET',
+                `/external-notifications/student-teacher-links${qs}`,
+            );
+            if (!res.ok) return { status: res.status, error: res.error, ...(res.code ? { code: res.code } : {}) };
+            if (!Array.isArray(res.data.links)) {
+                return { status: 'error', error: 'External notification worker returned invalid student teacher links.' };
+            }
+            return res.data.links.length ? { status: 'ok', data: res.data.links } : { status: 'empty' };
         },
 
         getTeacherPreferenceResult,

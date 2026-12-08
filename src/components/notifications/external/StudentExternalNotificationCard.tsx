@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   externalNotificationClient,
-  isConnectionExpired,
+  type ClientStudentTeacherLink,
   type ConnectionStatus,
   type StudentPrivateConnection,
 } from '@/services/externalNotifications';
@@ -12,6 +12,7 @@ import {
   getConnectionStatusLabel,
   STUDENT_EXTERNAL_NOTIFICATIONS_SECTION_ID,
 } from './externalNotificationUiHelpers';
+import { StudentDmLinkFlow } from './StudentDmLinkFlow';
 import {
   useStudentExternalNotifications,
   type StudentPrefsFormState,
@@ -23,64 +24,124 @@ export interface StudentExternalNotificationCardProps {
   readonly studentId: string;
 }
 
-function StudentConnectionStatusBox({
-  connection,
-  saving,
-  onRevoke,
+function StudentTeacherLinkRow({
+  row,
+  disconnecting,
+  onLinked,
+  onDisconnect,
 }: {
-  readonly connection: StudentPrivateConnection | null;
-  readonly saving: boolean;
-  readonly onRevoke: () => Promise<boolean>;
+  readonly row: ClientStudentTeacherLink;
+  readonly disconnecting: boolean;
+  readonly onLinked: (teacherId: string, connection: StudentPrivateConnection) => void;
+  readonly onDisconnect: (teacherBotConnectionId: string, teacherLabel: string) => Promise<boolean>;
 }) {
   const [confirmingRevoke, setConfirmingRevoke] = useState(false);
-  const status: ConnectionStatus = isConnectionExpired(connection ?? undefined, Date.now())
-    ? 'expired'
-    : connection?.status ?? 'unlinked';
-  const canDisconnect = status === 'verified' || status === 'pending_confirmation' || status === 'expired';
+  const [flowBusy, setFlowBusy] = useState(false);
+
+  const effectiveStatus: ConnectionStatus = row.status ?? 'unlinked';
+  const teacherLabel =
+    row.teacherDisplayName ||
+    row.botDisplayName ||
+    (row.currentlyEnrolled === false ? 'Former teacher' : 'Teacher');
+  const canLink = row.botConnected && row.currentlyEnrolled && effectiveStatus !== 'verified';
+  const effectiveFlowBusy = canLink && flowBusy;
+  const canDisconnect =
+    Boolean(row.teacherBotConnectionId) &&
+    (effectiveStatus === 'verified' ||
+      effectiveStatus === 'pending_confirmation' ||
+      effectiveStatus === 'expired');
+
+  useEffect(() => {
+    if (!canDisconnect || effectiveFlowBusy) {
+      setConfirmingRevoke(false);
+    }
+  }, [canDisconnect, effectiveFlowBusy]);
+
   return (
-    <div className="stu-ext-status-box" data-testid="student-zalo-status-box">
+    <article
+      className="stu-ext-teacher-row"
+      data-testid={`student-teacher-link-row-${row.teacherId}`}
+      data-bot-connection-id={row.teacherBotConnectionId ?? undefined}
+    >
       <div className="stu-ext-status-row">
-        <span className="stu-ext-label-caps">Private Zalo Status</span>
-        <span className={`ext-notif-pill ext-notif-pill--${status}`} data-testid="student-zalo-status-badge">
-          {getConnectionStatusLabel(status)}
-        </span>
-      </div>
-      {status === 'verified' && connection?.destinationId ? (
-        <div className="stu-ext-status-meta">
-          <div><strong>Connected destination:</strong> {connection.destinationId}</div>
-          {connection.confirmedByStudentAt ? (
-            <div className="stu-ext-muted">Confirmed on {formatDeliveryTimestamp(connection.confirmedByStudentAt)}</div>
+        <div className="stu-ext-teacher-title-group">
+          <strong className="stu-ext-teacher-name">{teacherLabel}</strong>
+          {row.currentlyEnrolled === false ? (
+            <span className="stu-ext-badge stu-ext-badge--past">Past enrollment</span>
           ) : null}
         </div>
-      ) : null}
-      <p className="stu-ext-muted">
-        Each student account supports one private Zalo destination. Private homework notices, reminders, and future grade updates are sent only to your confirmed destination — never to a class group.
-      </p>
+        <span
+          className={`ext-notif-pill ext-notif-pill--${effectiveStatus}`}
+          data-testid={`student-teacher-status-${row.teacherId}`}
+        >
+          {getConnectionStatusLabel(effectiveStatus)}
+        </span>
+      </div>
 
-      {canDisconnect ? (
+      <div className="stu-ext-status-meta">
+        {row.currentlyEnrolled && row.classNames.length > 0 ? (
+          <div className="stu-ext-muted">Classes: {row.classNames.join(', ')}</div>
+        ) : null}
+        {row.botConnected && row.botDisplayName ? (
+          <div className="stu-ext-muted">Zalo Bot: {row.botDisplayName}</div>
+        ) : null}
+        {effectiveStatus === 'verified' && row.confirmedByStudentAt ? (
+          <div className="stu-ext-muted">
+            Confirmed on {formatDeliveryTimestamp(row.confirmedByStudentAt)}
+          </div>
+        ) : null}
+      </div>
+
+      {!row.botConnected ? (
+        <p className="stu-ext-muted">
+          This teacher has not connected a Zalo Bot yet. In-app notifications remain active.
+        </p>
+      ) : null}
+
+      {canLink ? (
+        <StudentDmLinkFlow
+          teacherId={row.teacherId}
+          teacherLabel={teacherLabel}
+          botDisplayName={row.botDisplayName}
+          botLink={row.botLink}
+          teacherBotConnectionId={row.teacherBotConnectionId}
+          initialStatus={effectiveStatus}
+          disabled={disconnecting}
+          onBusyChange={setFlowBusy}
+          onLinked={(connection) => onLinked(row.teacherId, connection)}
+        />
+      ) : null}
+
+      {canDisconnect && row.teacherBotConnectionId ? (
         confirmingRevoke ? (
-          <div className="stu-ext-confirm-box" role="group" aria-label="Confirm disconnect Zalo">
+          <div
+            className="stu-ext-confirm-box"
+            role="group"
+            aria-label={`Confirm disconnect Zalo for ${teacherLabel}`}
+          >
             <p className="stu-ext-confirm-text">
-              Disconnect your private Zalo destination? You will stop receiving private Zalo
-              notifications until you confirm a connection again.
+              Disconnect private Zalo notifications for {teacherLabel}? You will stop receiving
+              private Zalo notifications from this teacher until you link again.
             </p>
             <div className="stu-ext-actions">
               <button
                 type="button"
                 className="stu-ext-btn stu-ext-btn--outline"
-                disabled={saving}
+                disabled={disconnecting || effectiveFlowBusy}
                 onClick={() => setConfirmingRevoke(false)}
-              >Keep connected</button>
+              >
+                Keep connected
+              </button>
               <button
                 type="button"
                 className="stu-ext-btn stu-ext-btn--danger"
-                disabled={saving}
+                disabled={disconnecting || effectiveFlowBusy}
                 onClick={async () => {
-                  const ok = await onRevoke();
+                  const ok = await onDisconnect(row.teacherBotConnectionId!, teacherLabel);
                   if (ok) setConfirmingRevoke(false);
                 }}
               >
-                {saving ? 'Disconnecting...' : 'Confirm disconnect'}
+                {disconnecting ? 'Disconnecting...' : 'Confirm disconnect'}
               </button>
             </div>
           </div>
@@ -89,106 +150,64 @@ function StudentConnectionStatusBox({
             <button
               type="button"
               className="stu-ext-btn stu-ext-btn--outline"
-              disabled={saving}
+              disabled={disconnecting || effectiveFlowBusy}
               onClick={() => setConfirmingRevoke(true)}
-            >Disconnect Zalo</button>
+            >
+              Disconnect Zalo
+            </button>
           </div>
         )
       ) : null}
-    </div>
+    </article>
   );
 }
 
-function StudentConsentForm({
-  saving,
-  onConfirm,
+function StudentTeacherLinksSection({
+  links,
+  disconnectingBotIds,
+  onLinked,
+  onDisconnect,
 }: {
-  readonly saving: boolean;
-  readonly onConfirm: (
-    destinationId: string,
-  ) => Promise<{ ok: boolean; error?: string; code?: string }>;
+  readonly links: readonly ClientStudentTeacherLink[];
+  readonly disconnectingBotIds: ReadonlySet<string>;
+  readonly onLinked: (teacherId: string, connection: StudentPrivateConnection) => void;
+  readonly onDisconnect: (teacherBotConnectionId: string, teacherLabel: string) => Promise<boolean>;
 }) {
-  const inputId = useId();
-  const [destinationId, setDestinationId] = useState('');
-  const [consented, setConsented] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [pilotDeniedHint, setPilotDeniedHint] = useState(false);
-
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setFormError(null);
-    setPilotDeniedHint(false);
-
-    if (!consented) {
-      setFormError('Please confirm your consent checkbox before linking your private Zalo destination.');
-      return;
-    }
-    if (!destinationId.trim()) {
-      setFormError('Enter your Zalo chat destination ID from the LuyenTap Zalo Bot.');
-      return;
-    }
-
-    const res = await onConfirm(destinationId);
-    if (!res.ok) {
-      setFormError(res.error || 'Could not confirm your private Zalo connection.');
-      if (res.code === 'PILOT_DESTINATION_DENIED') {
-        setPilotDeniedHint(true);
-      }
-      return;
-    }
-    setDestinationId('');
-    setConsented(false);
-  };
-
   return (
-    <form className="stu-ext-form" onSubmit={(e) => void handleSubmit(e)} noValidate>
-      <div className="stu-ext-form__title">Connect &amp; confirm private Zalo</div>
+    <div className="stu-ext-status-box" data-testid="student-teacher-links-section">
+      <div className="stu-ext-form__title">Private Zalo Connections by Teacher</div>
       <p className="stu-ext-muted">
-        Start a private chat with the official LuyenTap Zalo Bot, copy your Zalo chat destination ID, and confirm below.
+        Linking once with a teacher covers all classes taught by that teacher. Private homework
+        notices, reminders, and future grade updates are sent only to your confirmed private chat
+        — never to a class group.
       </p>
-      <div className="stu-ext-field">
-        <label htmlFor={inputId} className="stu-ext-label-caps">Private Zalo chat ID</label>
-        <input
-          id={inputId}
-          type="text"
-          className="stu-ext-input"
-          placeholder="e.g. zalo-user-123"
-          value={destinationId}
-          onChange={(e) => {
-            setDestinationId(e.target.value);
-            if (formError) setFormError(null);
-          }}
-          disabled={saving}
-        />
-      </div>
-      <label className="stu-ext-check-label">
-        <input
-          type="checkbox"
-          checked={consented}
-          onChange={(e) => {
-            setConsented(e.currentTarget.checked);
-            if (formError) setFormError(null);
-          }}
-          disabled={saving}
-        />
-        <span>I confirm this private Zalo chat belongs to me and consent to receiving LuyenTap notifications here.</span>
-      </label>
-      {formError ? (
-        <div role="alert" className="ext-notif-notice ext-notif-notice--error">
-          <div>{formError}</div>
-          {pilotDeniedHint ? (
-            <div className="stu-ext-hint-extra">
-              During the controlled pilot, ask your teacher to add this test Zalo destination to the pilot allowlist before retrying.
-            </div>
-          ) : null}
+
+      {links.length === 0 ? (
+        <p className="stu-ext-muted" data-testid="student-teacher-links-empty">
+          Once you join a class whose teacher has enabled Zalo notifications, you can link private
+          Zalo messages here.
+        </p>
+      ) : (
+        <div className="stu-ext-teacher-list">
+          {links.map((row) => (
+            <StudentTeacherLinkRow
+              key={
+                row.teacherBotConnectionId
+                  ? `${row.teacherId}:${row.teacherBotConnectionId}`
+                  : `${row.teacherId}:${row.currentlyEnrolled ? 'current' : 'past'}`
+              }
+              row={row}
+              disconnecting={
+                Boolean(row.teacherBotConnectionId) &&
+                disconnectingBotIds.has(row.teacherBotConnectionId!)
+              }
+              onLinked={onLinked}
+              onDisconnect={onDisconnect}
+            />
+          ))}
         </div>
-      ) : null}
-      <div className="stu-ext-actions">
-        <button type="submit" className="stu-ext-btn stu-ext-btn--primary" disabled={saving}>
-          {saving ? 'Confirming...' : 'Confirm private Zalo'}
-        </button>
-      </div>
-    </form>
+      )}
+    </div>
   );
 }
 
@@ -268,13 +287,50 @@ function StudentPreferencesForm({
   );
 }
 
+function StudentSettingsLoadError({
+  error,
+  denied,
+  section,
+  onRetry,
+}: {
+  readonly error: string;
+  readonly denied: boolean;
+  readonly section?: string;
+  readonly onRetry: () => void;
+}) {
+  return (
+    <div role="alert" className={`ext-notif-notice ext-notif-notice--${denied ? 'error' : 'warning'}`}>
+      <div className="stu-ext-error-row">
+        <span>
+          {section ? `${section}: ` : ''}
+          {denied ? 'Access denied: ' : ''}
+          {error}
+        </span>
+        <button type="button" className="stu-ext-btn stu-ext-btn--outline" onClick={onRetry}>
+          Retry
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function StudentExternalNotificationCardInner({ studentId }: StudentExternalNotificationCardProps) {
   const { trackAction } = useFeatureTracking(FEATURE_IDS.profile, { trackPageView: false });
   const state = useStudentExternalNotifications(studentId);
+  const { links, preferences, retryLinks, retryPreferences } = state;
   const sectionRef = useRef<HTMLElement>(null);
 
+  const retry = (section: 'links' | 'preferences' | 'all') => {
+    trackAction('studentExternalNotificationReload', { section });
+    if (section !== 'preferences') retryLinks();
+    if (section !== 'links') retryPreferences();
+  };
+
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.location.hash === `#${STUDENT_EXTERNAL_NOTIFICATIONS_SECTION_ID}`) {
+    if (
+      typeof window !== 'undefined' &&
+      window.location.hash === `#${STUDENT_EXTERNAL_NOTIFICATIONS_SECTION_ID}`
+    ) {
       sectionRef.current?.scrollIntoView?.();
       sectionRef.current?.focus({ preventScroll: true });
     }
@@ -289,54 +345,56 @@ function StudentExternalNotificationCardInner({ studentId }: StudentExternalNoti
       aria-label="External notifications and Zalo consent"
       data-testid="student-external-notification-card"
     >
-      <div className="stu-ext-header"><h4 className="stu-ext-section-label">External Notifications (Zalo &amp; Email)</h4></div>
-      {state.loading ? (
-        <p role="status" className="stu-ext-muted">Loading external notification settings...</p>
-      ) : state.loadError ? (
-        <div role="alert" className={`ext-notif-notice ext-notif-notice--${state.accessDenied ? 'error' : 'warning'}`}>
-          <div className="stu-ext-error-row">
-            <span>{state.accessDenied ? 'Access denied: ' : ''}{state.loadError}</span>
-            <button
-              type="button"
-              className="stu-ext-btn stu-ext-btn--outline"
-              onClick={() => {
-                trackAction('studentExternalNotificationReload');
-                state.reload();
-              }}
-            >
-              Retry
-            </button>
-          </div>
-        </div>
+      <div className="stu-ext-header">
+        <h4 className="stu-ext-section-label">External Notifications (Zalo &amp; Email)</h4>
+      </div>
+      {links.status === 'denied' && preferences.status === 'denied' ? (
+        <StudentSettingsLoadError error={links.error} denied onRetry={() => retry('all')} />
       ) : (
         <div className="stu-ext-stack">
-          <StudentConnectionStatusBox
-            connection={state.connection}
-            saving={state.savingConnection}
-            onRevoke={async () => {
-              trackAction('studentExternalNotificationRevoke');
-              return state.revokeConnection();
-            }}
-          />
-          <StudentConsentForm
-            saving={state.savingConnection}
-            onConfirm={async (destinationId) => {
-              trackAction('studentExternalNotificationConfirm');
-              return state.confirmConnection(destinationId);
-            }}
-          />
-          <StudentPreferencesForm
-            initialPrefs={state.prefs}
-            saving={state.savingPrefs}
-            onSave={async (next) => {
-              trackAction('studentExternalNotificationSavePreferences', {
-                zaloOptOut: next.zaloOptOut,
-                emailOptOut: next.emailOptOut,
-                muted: next.muted,
-              });
-              return state.savePreferences(next);
-            }}
-          />
+          {links.status === 'loading' ? (
+            <p role="status" className="stu-ext-muted">Loading private Zalo connections...</p>
+          ) : links.status === 'ready' ? (
+            <StudentTeacherLinksSection
+              links={links.data}
+              disconnectingBotIds={state.disconnectingBotIds}
+              onLinked={state.markTeacherLinked}
+              onDisconnect={async (teacherBotConnectionId, teacherLabel) => {
+                trackAction('studentExternalNotificationRevoke', { teacherBotConnectionId });
+                return state.disconnectTeacherLink(teacherBotConnectionId, teacherLabel);
+              }}
+            />
+          ) : (
+            <StudentSettingsLoadError
+              section="Private Zalo connections"
+              error={links.error}
+              denied={links.status === 'denied'}
+              onRetry={() => retry('links')}
+            />
+          )}
+          {preferences.status === 'loading' ? (
+            <p role="status" className="stu-ext-muted">Loading personal notification preferences...</p>
+          ) : preferences.status === 'ready' ? (
+            <StudentPreferencesForm
+              initialPrefs={state.prefs}
+              saving={state.savingPrefs}
+              onSave={async (next) => {
+                trackAction('studentExternalNotificationSavePreferences', {
+                  zaloOptOut: next.zaloOptOut,
+                  emailOptOut: next.emailOptOut,
+                  muted: next.muted,
+                });
+                return state.savePreferences(next);
+              }}
+            />
+          ) : (
+            <StudentSettingsLoadError
+              section="Personal opt-out & mute settings"
+              error={preferences.error}
+              denied={preferences.status === 'denied'}
+              onRetry={() => retry('preferences')}
+            />
+          )}
         </div>
       )}
     </section>

@@ -1,6 +1,8 @@
 import { evaluateReadiness } from '../../src/services/externalNotifications/policy';
 import type { ReadinessWarning } from '../../src/services/externalNotifications/types';
+import { assertEntityAccess } from './connectionService';
 import {
+    getAudienceEntityRef,
     getPlannedStudentIds,
     loadAuthoritativeGroupConnection,
     loadAuthoritativeStudentProfiles,
@@ -9,14 +11,36 @@ import { assertTeacherAuthorityOverStudents, resolvePlanServerSide, type Service
 import type { CheckReadinessServiceInput } from './serviceTypes';
 import type { AuthenticatedCaller } from './storeTypes';
 
-export async function checkReadiness(deps: ServiceDependencies, caller: AuthenticatedCaller, input: CheckReadinessServiceInput) {
-    const { store, zaloAdapter, emailAdapter, nowFn } = deps;
+function sanitizeWarning(warning: ReadinessWarning): ReadinessWarning {
+    if (!('destinationId' in warning) || warning.destinationId === undefined) return warning;
+    const { destinationId: _stripped, ...rest } = warning;
+    return rest;
+}
+
+export async function checkReadiness(
+    deps: ServiceDependencies,
+    caller: AuthenticatedCaller,
+    input: CheckReadinessServiceInput,
+) {
+    const { store, teacherBotService, isDestinationAllowed, emailAdapter, nowFn } = deps;
     const now = nowFn();
-    const plan = await resolvePlanServerSide(store, caller, input, now);
+
+    // Resolve the authoritative teacher owner for BYO bot lookup before evaluating saved-group staleness.
+    let ownerTeacherId = caller.uid;
+    if (input.audience?.kind === 'class' || input.audience?.kind === 'saved_group') {
+        const ref = getAudienceEntityRef(input.audience);
+        if (ref) {
+            ownerTeacherId = await assertEntityAccess(store, caller, ref.entityKind, ref.entityId);
+        }
+    }
+    const activeBot = await teacherBotService.getActiveTeacherBotMetadata(ownerTeacherId);
+    const botConnId = activeBot?.connectionId ?? null;
+
+    const plan = await resolvePlanServerSide(store, caller, input, now, undefined, botConnId);
     const plannedStudentIds = getPlannedStudentIds(plan.audience);
 
     if (plan.audience.kind !== 'class' && plannedStudentIds.length > 0) {
-        await assertTeacherAuthorityOverStudents(store, caller, caller.uid, plannedStudentIds);
+        await assertTeacherAuthorityOverStudents(store, caller, ownerTeacherId, plannedStudentIds);
     }
 
     const emailFallbackConfigured = emailAdapter.isConfigured ? emailAdapter.isConfigured() : true;
@@ -28,19 +52,21 @@ export async function checkReadiness(deps: ServiceDependencies, caller: Authenti
     const usesGroup = effectivePlan.effectiveDeliveryMode === 'group' || effectivePlan.effectiveDeliveryMode === 'both';
     const usesPrivate = effectivePlan.effectiveDeliveryMode === 'individual' || effectivePlan.effectiveDeliveryMode === 'both';
     const [group, students] = await Promise.all([
-        usesGroup ? loadAuthoritativeGroupConnection(store, effectivePlan.audience) : null,
+        usesGroup ? loadAuthoritativeGroupConnection(store, botConnId, effectivePlan.audience) : null,
         usesPrivate
-            ? loadAuthoritativeStudentProfiles(store, plannedStudentIds, {
+            ? loadAuthoritativeStudentProfiles(store, botConnId, plannedStudentIds, {
                 includeUserInfo: emailFallbackConfigured && effectivePlan.emailFallbackEnabled,
             })
             : [],
     ]);
-    const zaloConfigured = zaloAdapter.isConfigured();
-    const deniedGroup = group?.destinationId && !zaloAdapter.isDestinationAllowed('zalo-group', group.destinationId);
+    const zaloConfigured = Boolean(activeBot && activeBot.health !== 'invalid_token');
+    const deniedGroup = Boolean(
+        zaloConfigured && group?.destinationId && !isDestinationAllowed('zalo-group', group.destinationId),
+    );
     const deniedStudents: string[] = [];
     const profiles = students.map(student => {
         const chat = student.privateConnection?.destinationId;
-        const denied = chat && !zaloAdapter.isDestinationAllowed('zalo-user', chat);
+        const denied = Boolean(zaloConfigured && chat && !isDestinationAllowed('zalo-user', chat));
         if (denied) deniedStudents.push(student.studentId);
         const cleaned = emailFallbackConfigured ? student : { ...student, verifiedEmail: undefined };
         return denied || !zaloConfigured ? { ...cleaned, privateConnection: undefined } : cleaned;
@@ -53,23 +79,49 @@ export async function checkReadiness(deps: ServiceDependencies, caller: Authenti
     });
 
     const warnings: ReadinessWarning[] = [];
-    if ((usesGroup || usesPrivate) && !zaloConfigured) warnings.push({
-        code: 'zalo_unconfigured', severity: 'warning', message: 'The Zalo Bot token is not configured.',
-    });
-    if (deniedGroup) warnings.push({
-        code: 'pilot_destination_denied', severity: 'warning', message: 'The linked Zalo group is blocked by the pilot allowlist.',
-    });
-    if (deniedStudents.length) warnings.push({
-        code: 'pilot_destination_denied', severity: 'warning',
-        message: 'Some linked student Zalo destinations are blocked by the pilot allowlist.', studentIds: deniedStudents,
-    });
+    if ((usesGroup || usesPrivate) && !zaloConfigured) {
+        warnings.push({
+            code: 'teacher_bot_required',
+            severity: 'warning',
+            message: activeBot
+                ? 'Update your Zalo Bot token in settings before sending Zalo notifications.'
+                : 'Connect your Zalo Bot in settings before sending Zalo notifications.',
+        });
+    }
+    if (deniedGroup) {
+        warnings.push({
+            code: 'pilot_destination_denied',
+            severity: 'warning',
+            message: 'The linked Zalo group is blocked by the pilot allowlist.',
+        });
+    }
+    if (deniedStudents.length) {
+        warnings.push({
+            code: 'pilot_destination_denied',
+            severity: 'warning',
+            message: 'Some linked student Zalo destinations are blocked by the pilot allowlist.',
+            studentIds: deniedStudents,
+        });
+    }
+
+    const combinedWarnings = [...warnings, ...readiness.warnings].map(sanitizeWarning);
     return {
         plan: effectivePlan,
         zaloConfigured,
+        teacherBotConnected: Boolean(activeBot),
+        ...(activeBot ? { teacherBotConnectionId: activeBot.connectionId } : {}),
         emailFallbackConfigured,
         automatedRemindersConfigured,
         readiness: warnings.length
-            ? { ...readiness, ready: false, compactSummary: warnings[0].message, warnings: [...warnings, ...readiness.warnings] }
-            : readiness,
+            ? {
+                  ...readiness,
+                  ready: false,
+                  compactSummary: warnings[0].message,
+                  warnings: combinedWarnings,
+              }
+            : {
+                  ...readiness,
+                  warnings: combinedWarnings,
+              },
     };
 }

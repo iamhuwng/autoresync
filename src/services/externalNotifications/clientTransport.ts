@@ -63,7 +63,7 @@ export function createClientTransport(
     }
 
     async function requestJson<T>(
-        method: 'GET' | 'POST' | 'PUT',
+        method: 'GET' | 'POST' | 'PUT' | 'DELETE',
         path: string,
         body?: unknown,
     ): Promise<{ ok: true; data: T } | ({ ok: false } & ClientLookupFailure)> {

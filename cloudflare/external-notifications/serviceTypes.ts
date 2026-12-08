@@ -3,9 +3,10 @@ import type {
     AssignmentNotificationSummary, DeliveryOutcomeRecord, ExternalNotificationEventKind, HomeworkFlowKind,
     NotificationAudienceInput, NotificationPlanOverride, NotificationPrivacyClass, ReminderStudentState, TeacherFailureAlert,
 } from '../../src/services/externalNotifications/types';
+import type { ExternalNotificationRuntimeMode, PilotDestinationAllowlist } from './allowlist';
 import type { EmailFallbackAdapter } from './emailAdapter';
 import type { ExternalNotificationStore } from './storeTypes';
-import type { ZaloDeliveryAdapter } from './zaloAdapter';
+import type { ZaloCredentialStore } from './zaloCredentialStore';
 
 export interface CheckReadinessServiceInput {
     readonly eventKind: ExternalNotificationEventKind;
@@ -51,8 +52,13 @@ export interface DispatchServiceResult {
 
 export interface CreateExternalNotificationServiceOptions {
     readonly store: ExternalNotificationStore;
-    readonly zaloAdapter: ZaloDeliveryAdapter;
+    readonly credentialStore: ZaloCredentialStore;
+    readonly webhookBaseUrl: string;
     readonly emailAdapter: EmailFallbackAdapter;
+    readonly runtimeMode?: ExternalNotificationRuntimeMode;
+    readonly allowlist?: PilotDestinationAllowlist;
+    readonly fetchImpl?: typeof fetch;
+    readonly zaloApiBase?: string;
     readonly appOrigin?: string;
     readonly automatedRemindersConfigured?: boolean;
     readonly now?: () => number;

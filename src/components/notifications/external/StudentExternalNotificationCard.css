@@ -41,6 +41,58 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.stu-ext-teacher-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.stu-ext-teacher-row {
+  background: #ffffff;
+  border: 1px solid rgba(171, 179, 183, 0.32);
+  border-radius: 8px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.stu-ext-teacher-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.stu-ext-teacher-name {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: #2b3437;
+  overflow-wrap: anywhere;
+}
+
+.stu-ext-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.stu-ext-badge--past {
+  background: #e2e8f0;
+  color: #475569;
 }
 
 .stu-ext-status-row,
@@ -48,17 +100,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
-}
-
-.stu-ext-label-caps {
-  display: block;
-  font-size: 0.6875rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #586064;
+  min-width: 0;
 }
 
 .stu-ext-form__title {
@@ -74,6 +118,7 @@
   font-size: 0.875rem;
   color: #2b3437;
   overflow-wrap: anywhere;
+  min-width: 0;
 }
 
 .stu-ext-muted {
@@ -84,24 +129,51 @@
   overflow-wrap: anywhere;
 }
 
-.stu-ext-field {
+.stu-ext-dm-flow,
+.stu-ext-flow-box {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
   min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
-.stu-ext-input {
-  width: 100%;
-  min-height: 44px;
-  box-sizing: border-box;
-  padding: 10px 12px;
+.stu-ext-flow-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
   border-radius: 8px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #2b3437;
-  font-size: 0.875rem;
-  font-family: inherit;
+  padding: 12px;
+}
+
+.stu-ext-code-box {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.stu-ext-code-value {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.stu-ext-inline-status {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.stu-ext-consent-copy {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: #1e293b;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  border-radius: 8px;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
 }
 
 .stu-ext-check-label {
@@ -126,9 +198,13 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+  min-width: 0;
 }
 
 .stu-ext-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 44px;
   min-width: 44px;
   padding: 10px 16px;
@@ -138,6 +214,12 @@
   cursor: pointer;
   border: 1px solid transparent;
   font-family: inherit;
+  text-decoration: none;
+  text-align: center;
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .stu-ext-btn:disabled {
@@ -170,6 +252,8 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .stu-ext-confirm-text {
@@ -177,15 +261,13 @@
   font-size: 0.84rem;
   line-height: 1.45;
   color: #78350f;
-}
-
-.stu-ext-hint-extra {
-  margin-top: 6px;
-  font-size: 0.8rem;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 768px) {
-  .stu-ext-actions .stu-ext-btn {
+  .stu-ext-actions .stu-ext-btn,
+  .stu-ext-code-box .stu-ext-btn,
+  .stu-ext-error-row .stu-ext-btn {
     width: 100%;
   }
 }

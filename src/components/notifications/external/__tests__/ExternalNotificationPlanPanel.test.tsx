@@ -155,12 +155,49 @@ describe('ExternalNotificationPlanPanel', () => {
         zaloConfigured: true,
       });
 
-    const upsertSpy = vi
-      .spyOn(externalNotificationClient, 'upsertConnection')
+    const expiresAt = Date.now() + 300_000;
+    const issueSpy = vi
+      .spyOn(externalNotificationClient, 'issueLinkCode')
       .mockResolvedValue({
         ok: true,
+        codeSessionId: 'lcode-repair-1',
+        displayCode: 'HT-ABCD-EFGH-JKLM',
+        expiresAt,
+        botDisplayName: 'MsLanBot',
+        targetType: 'class_group',
+        targetId: 'class-10a',
+        teacherBotConnectionId: 'zbot-1',
+      });
+    vi.spyOn(externalNotificationClient, 'getLinkCodeSession').mockResolvedValue({
+      status: 'ok',
+      data: {
+        codeSessionId: 'lcode-repair-1',
+        targetType: 'class_group',
+        targetId: 'class-10a',
+        teacherBotConnectionId: 'zbot-1',
+        status: 'awaiting_confirmation',
+        expiresAt,
+        botDisplayName: 'MsLanBot',
+        receiptSentAt: Date.now(),
+        candidateLabel: 'Group message received from Teacher Lan',
+      },
+    });
+    const confirmSpy = vi
+      .spyOn(externalNotificationClient, 'confirmLinkCodeSession')
+      .mockResolvedValue({
+        ok: true,
+        session: {
+          codeSessionId: 'lcode-repair-1',
+          targetType: 'class_group',
+          targetId: 'class-10a',
+          teacherBotConnectionId: 'zbot-1',
+          status: 'confirmed',
+          expiresAt,
+          botDisplayName: 'MsLanBot',
+        },
         connection: {
-          destinationId: 'zalo-grp-10a',
+          teacherBotConnectionId: 'zbot-1',
+          destinationRevision: 1,
           status: 'verified',
           displayName: 'Class 10A Zalo',
         },
@@ -188,23 +225,26 @@ describe('ExternalNotificationPlanPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Connect Zalo group now' }));
     const repairForm = screen.getByTestId('group-connection-repair-form');
     expect(repairForm).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Zalo group chat ID/i)).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText(/Zalo group chat ID/i), {
-      target: { value: 'zalo-grp-10a' },
-    });
-    fireEvent.change(screen.getByLabelText(/Group display name/i), {
+    fireEvent.change(screen.getByLabelText(/Group label/i), {
       target: { value: 'Class 10A Zalo' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save Zalo group' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Generate group link code' }));
+
+    expect(await screen.findByTestId('group-link-code-value')).toHaveTextContent('HT-ABCD-EFGH-JKLM');
+    expect(issueSpy).toHaveBeenCalledWith({
+      targetType: 'class_group',
+      targetId: 'class-10a',
+      displayName: 'Class 10A Zalo',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
+    expect(await screen.findByTestId('group-link-receipt-card')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm group link' }));
 
     await waitFor(() => {
-      expect(upsertSpy).toHaveBeenCalledWith({
-        targetKind: 'class',
-        entityId: 'class-10a',
-        destinationId: 'zalo-grp-10a',
-        displayName: 'Class 10A Zalo',
-        status: 'verified',
-      });
+      expect(confirmSpy).toHaveBeenCalledWith('lcode-repair-1');
     });
 
     expect(toastSuccessSpy).toHaveBeenCalledWith(

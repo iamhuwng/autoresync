@@ -1,7 +1,7 @@
 import { ProfileCompletionForm } from './ProfileCompletionForm';
 import { TeacherHeader } from '@/components/navigation/TeacherHeader';
 import { ExternalAudioStorage } from '@/components/external-audio/ExternalAudioStorage';
-import { ExternalConnectionManagePanel } from '@/components/notifications/external';
+import { ExternalConnectionManagePanel, TeacherZaloBotCard } from '@/components/notifications/external';
 import { COUNTRY_CODES } from '@/types/profile.types';
 import type { UserProfile } from '@/types/user.types';
 import './TeacherProfileView.css';
@@ -218,6 +218,7 @@ export function TeacherProfileView({
                             </dl>
                         </section>
 
+                        {userRole === 'teacher' ? <TeacherZaloBotCard /> : null}
                         <ExternalConnectionManagePanel mode={userRole} />
 
                         <section className="teacher-profile-card teacher-profile-danger-row" aria-label="Account deletion">

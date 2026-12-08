@@ -11,7 +11,7 @@ import type { StoredGroupConnection } from './storeTypes';
 import type { ZaloDeliveryAdapter } from './zaloAdapter';
 
 export interface ExecuteGroupTargetInput {
-    readonly zaloAdapter: ZaloDeliveryAdapter;
+    readonly zaloAdapter: ZaloDeliveryAdapter | null;
     readonly plan: ResolvedNotificationPlan;
     readonly groupConnection: StoredGroupConnection | null;
     readonly message: string;
@@ -25,11 +25,20 @@ export async function executeGroupDeliveryTarget(
 ): Promise<DeliveryOutcomeRecord> {
     const { zaloAdapter, plan, groupConnection, message, textStyles, now, destinationKey } = input;
 
-    if (!groupConnection || !isGroupConnectionUsable(groupConnection, now)) {
+    if (!zaloAdapter) {
         return {
             destinationKey,
             destinationKind: 'zalo_group',
-            destinationId: groupConnection?.destinationId,
+            status: 'unavailable',
+            reason: 'Teacher Zalo Bot is not connected.',
+            attemptedAt: now,
+        };
+    }
+
+    if (!groupConnection || !isGroupConnectionUsable(groupConnection, now) || !groupConnection.destinationId) {
+        return {
+            destinationKey,
+            destinationKind: 'zalo_group',
             status: 'unavailable',
             reason: 'No usable verified Zalo group connection is linked.',
             attemptedAt: now,
@@ -46,7 +55,6 @@ export async function executeGroupDeliveryTarget(
         return {
             destinationKey,
             destinationKind: 'zalo_group',
-            destinationId: groupConnection.destinationId,
             status: 'accepted',
             attemptedAt: now,
             providerMessageId: sendResult.providerMessageId,
@@ -63,7 +71,6 @@ export async function executeGroupDeliveryTarget(
     return {
         destinationKey,
         destinationKind: 'zalo_group',
-        destinationId: groupConnection.destinationId,
         status: 'failed',
         reason: `${sendResult.message} (${fallback.reason})`,
         attemptedAt: now,
@@ -110,7 +117,7 @@ async function sendEmail(
 }
 
 export interface ExecuteStudentTargetInput {
-    readonly zaloAdapter: ZaloDeliveryAdapter;
+    readonly zaloAdapter: ZaloDeliveryAdapter | null;
     readonly emailAdapter: EmailFallbackAdapter;
     readonly plan: ResolvedNotificationPlan;
     readonly student: StudentRecipientProfile;
@@ -158,7 +165,7 @@ export async function executeStudentDeliveryTarget(
         };
     }
 
-    if (isPrivateConnectionUsable(student.privateConnection, now)) {
+    if (zaloAdapter && isPrivateConnectionUsable(student.privateConnection, now)) {
         const chatId = student.privateConnection!.destinationId!;
         const zaloResult = await zaloAdapter.sendMessage({
             kind: 'zalo-user',
@@ -170,7 +177,6 @@ export async function executeStudentDeliveryTarget(
             return {
                 destinationKey,
                 destinationKind: 'zalo_private',
-                destinationId: chatId,
                 studentId: student.studentId,
                 status: 'accepted',
                 attemptedAt: now,
@@ -195,7 +201,6 @@ export async function executeStudentDeliveryTarget(
         return {
             destinationKey,
             destinationKind: 'zalo_private',
-            destinationId: chatId,
             studentId: student.studentId,
             status: 'failed',
             reason: zaloResult.message,
@@ -207,7 +212,9 @@ export async function executeStudentDeliveryTarget(
         return sendEmail(
             input, subject,
             student.verifiedEmail!.trim(),
-            'Private Zalo connection unavailable; used verified email fallback.',
+            zaloAdapter
+                ? 'Private Zalo connection unavailable; used verified email fallback.'
+                : 'Teacher Zalo Bot not connected; used verified email fallback.',
         );
     }
 
@@ -216,7 +223,9 @@ export async function executeStudentDeliveryTarget(
         destinationKind: 'zalo_private',
         studentId: student.studentId,
         status: 'unavailable',
-        reason: 'No reachable verified Zalo connection or verified email.',
+        reason: zaloAdapter
+            ? 'No reachable verified Zalo connection or verified email.'
+            : 'Teacher Zalo Bot is not connected and no verified email fallback is available.',
         attemptedAt: now,
     };
 }

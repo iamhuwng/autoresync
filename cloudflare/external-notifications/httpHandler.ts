@@ -1,19 +1,30 @@
 /**
  * Pure Request/Response HTTP Router for External Notifications
  *
- * Works in both the local Node isolated worker (`localhost:8791`) and future
- * Cloudflare Worker deployments without Node-specific HTTP dependencies.
+ * Works in both the local Node isolated worker and Cloudflare Worker deployments
+ * without Node-specific HTTP dependencies.
+ *
+ * Route namespaces:
+ * - `POST /zalo/webhook/:connectionId` — unauthenticated by Firebase JWT;
+ *   authenticated strictly by `X-Bot-Api-Secret-Token` BEFORE JSON parsing.
+ * - `/external-notifications/*` — authenticated by Firebase Auth JWT.
  */
 
 import { ZALO_DISPOSABLE_PROJECT_ID } from './allowlist';
 import type {
     CheckReadinessServiceInput,
+    ConnectTeacherBotInput,
+    DisconnectConnectionInput,
     DispatchServiceInput,
     EvaluateRemindersServiceInput,
     ExternalNotificationService,
+    IssueLinkCodeInput,
+    RotateTeacherBotTokenInput,
     UpsertConnectionInput,
 } from './service';
 import { assertSafeId, ServiceHttpError } from './serviceErrors';
+import { ZaloCredentialStoreError } from './zaloCredentialStore';
+import { MAX_ZALO_WEBHOOK_BODY_BYTES } from './zaloWebhookParser';
 import type { AuthenticatedCaller, GroupEntityKind } from './storeTypes';
 import type {
     NotificationPreference,
@@ -34,7 +45,7 @@ function corsHeadersForOrigin(origin: string | null, pattern: RegExp): Record<st
     const headers: Record<string, string> = { Vary: 'Origin' };
     if (origin && pattern.test(origin)) {
         headers['Access-Control-Allow-Origin'] = origin;
-        headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, OPTIONS';
+        headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, DELETE, OPTIONS';
         headers['Access-Control-Allow-Headers'] = 'Authorization, Content-Type';
     }
     return headers;
@@ -55,6 +66,46 @@ function jsonResponse(
     });
 }
 
+async function readBoundedTextStream(
+    request: Request,
+    maxBytes: number,
+): Promise<{ readonly ok: true; readonly text: string } | { readonly ok: false }> {
+    const contentLengthHeader = request.headers.get('content-length');
+    if (contentLengthHeader) {
+        const declared = Number(contentLengthHeader);
+        if (Number.isFinite(declared) && declared > maxBytes) {
+            await request.body?.cancel().catch(() => undefined);
+            return { ok: false };
+        }
+    }
+    if (!request.body) return { ok: true, text: '' };
+    const reader = request.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (!value) continue;
+            totalBytes += value.byteLength;
+            if (totalBytes > maxBytes) {
+                await reader.cancel().catch(() => undefined);
+                return { ok: false };
+            }
+            chunks.push(value);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    const combined = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+        combined.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return { ok: true, text: new TextDecoder().decode(combined) };
+}
+
 async function readJsonBody<T>(request: Request): Promise<T> {
     const rawText = await request.text();
     if (new TextEncoder().encode(rawText).byteLength > MAX_REQUEST_BODY_BYTES) {
@@ -71,14 +122,83 @@ async function readJsonBody<T>(request: Request): Promise<T> {
     }
 }
 
-function decodeRouteId(segment: string) {
+function decodeRouteId(segment: string, label = 'id') {
     let decoded: string;
     try {
         decoded = decodeURIComponent(segment);
     } catch {
-        throw new ServiceHttpError(400, 'INVALID_ID', 'Invalid homeworkId.');
+        throw new ServiceHttpError(400, 'INVALID_ID', `Invalid ${label}.`);
     }
-    return assertSafeId(decoded, 'homeworkId');
+    return assertSafeId(decoded, label);
+}
+
+async function handleTeacherBotAndLinkRoutes(
+    request: Request,
+    url: URL,
+    caller: AuthenticatedCaller,
+    service: ExternalNotificationService,
+    corsHeaders: Record<string, string>,
+): Promise<Response | undefined> {
+    if (url.pathname === '/external-notifications/teacher-bot' && request.method === 'GET') {
+        const teacherId = url.searchParams.get('teacherId') ?? undefined;
+        const bot = await service.getTeacherBotStatus(caller, teacherId);
+        return jsonResponse(200, { bot }, corsHeaders);
+    }
+
+    if (url.pathname === '/external-notifications/teacher-bot' && request.method === 'POST') {
+        const body = await readJsonBody<ConnectTeacherBotInput>(request);
+        const bot = await service.connectTeacherBot(caller, body);
+        return jsonResponse(200, { bot }, corsHeaders);
+    }
+
+    if (url.pathname === '/external-notifications/teacher-bot/recheck' && request.method === 'POST') {
+        const bot = await service.recheckTeacherBot(caller);
+        return jsonResponse(200, { bot }, corsHeaders);
+    }
+
+    if (url.pathname === '/external-notifications/teacher-bot/rotate-token' && request.method === 'POST') {
+        const body = await readJsonBody<RotateTeacherBotTokenInput>(request);
+        const bot = await service.rotateTeacherBotToken(caller, body);
+        return jsonResponse(200, { bot }, corsHeaders);
+    }
+
+    if (url.pathname === '/external-notifications/teacher-bot' && request.method === 'DELETE') {
+        const teacherId = url.searchParams.get('teacherId') ?? undefined;
+        const bot = await service.disconnectTeacherBot(caller, teacherId);
+        return jsonResponse(200, { bot }, corsHeaders);
+    }
+
+    if (url.pathname === '/external-notifications/link-codes' && request.method === 'POST') {
+        const body = await readJsonBody<IssueLinkCodeInput>(request);
+        const issued = await service.issueLinkCode(caller, body);
+        return jsonResponse(200, issued, corsHeaders);
+    }
+
+    const confirmMatch = /^\/external-notifications\/link-codes\/([^/]+)\/confirm$/u.exec(url.pathname);
+    if (confirmMatch && request.method === 'POST') {
+        const codeSessionId = decodeRouteId(confirmMatch[1], 'codeSessionId');
+        const result = await service.confirmLinkCodeSession(caller, codeSessionId);
+        return jsonResponse(200, result, corsHeaders);
+    }
+
+    const sessionMatch = /^\/external-notifications\/link-codes\/([^/]+)$/u.exec(url.pathname);
+    if (sessionMatch && request.method === 'GET') {
+        const codeSessionId = decodeRouteId(sessionMatch[1], 'codeSessionId');
+        const session = await service.getLinkCodeSession(caller, codeSessionId);
+        return jsonResponse(200, { session }, corsHeaders);
+    }
+
+    if (sessionMatch && request.method === 'DELETE') {
+        const codeSessionId = decodeRouteId(sessionMatch[1], 'codeSessionId');
+        const session = await service.cancelLinkCodeSession(caller, codeSessionId);
+        return jsonResponse(200, { session }, corsHeaders);
+    }
+
+    if (url.pathname === '/external-notifications/student-teacher-links' && request.method === 'GET') {
+        const studentId = url.searchParams.get('studentId') ?? undefined;
+        const links = await service.listStudentTeacherLinks(caller, studentId);
+        return jsonResponse(200, { links }, corsHeaders);
+    }
 }
 
 async function handleSettingsRoute(
@@ -95,11 +215,33 @@ async function handleSettingsRoute(
             | 'student'
             | null;
         const entityId = url.searchParams.get('entityId') ?? '';
+        const teacherBotConnectionId = url.searchParams.get('teacherBotConnectionId') ?? undefined;
         if (!entityKind || !['class', 'saved_group', 'student'].includes(entityKind)) {
             throw new ServiceHttpError(400, 'INVALID_ENTITY_KIND', 'entityKind must be class, saved_group, or student.');
         }
-        const connection = await service.getConnection(caller, { entityKind, entityId });
+        const connection = await service.getConnection(caller, {
+            entityKind,
+            entityId,
+            ...(teacherBotConnectionId ? { teacherBotConnectionId } : {}),
+        });
         return jsonResponse(200, { connection }, corsHeaders);
+    }
+
+    if (url.pathname === '/external-notifications/connections/disconnect' && request.method === 'POST') {
+        const body = await readJsonBody<DisconnectConnectionInput>(request);
+        if (
+            body.targetKind !== 'class' &&
+            body.targetKind !== 'saved_group' &&
+            body.targetKind !== 'student'
+        ) {
+            throw new ServiceHttpError(
+                400,
+                'INVALID_TARGET_KIND',
+                'targetKind must be class, saved_group, or student.',
+            );
+        }
+        const result = await service.disconnectConnection(caller, body);
+        return jsonResponse(200, result, corsHeaders);
     }
 
     if (url.pathname === '/external-notifications/connections' && request.method === 'PUT') {
@@ -202,7 +344,7 @@ async function handleDeliveryRoute(
         url.pathname,
     );
     if (deliveriesMatch && request.method === 'GET') {
-        const homeworkId = decodeRouteId(deliveriesMatch[1]);
+        const homeworkId = decodeRouteId(deliveriesMatch[1], 'homeworkId');
         const runs = await service.getDeliveries(caller, homeworkId);
         return jsonResponse(200, { homeworkId, runs }, corsHeaders);
     }
@@ -244,9 +386,41 @@ export function createExternalNotificationHttpHandler(options: HttpHandlerOption
                     service: 'external-notifications',
                     project: projectId,
                     zaloConfigured: service.isZaloConfigured(),
+                    mode: 'byo_teacher_bot',
                 },
                 corsHeaders,
             );
+        }
+
+        // Inbound Zalo Bot webhook — authenticated by X-Bot-Api-Secret-Token BEFORE reading body, NOT Firebase JWT.
+        const webhookMatch = /^\/zalo\/webhook\/([^/]+)$/u.exec(url.pathname);
+        if (webhookMatch && request.method === 'POST') {
+            let connectionId: string;
+            try {
+                connectionId = decodeURIComponent(webhookMatch[1]);
+            } catch {
+                return jsonResponse(404, { ok: false, code: 'BOT_CONNECTION_NOT_FOUND' }, {});
+            }
+            const secretHeader = request.headers.get('X-Bot-Api-Secret-Token');
+            try {
+                const auth = await service.verifyZaloWebhookAuth(connectionId, secretHeader);
+                if (!auth.ok) {
+                    await request.body?.cancel().catch(() => undefined);
+                    return jsonResponse(auth.status, { ok: false, code: auth.code }, {});
+                }
+                if (auth.pendingProbe) {
+                    await request.body?.cancel().catch(() => undefined);
+                    return jsonResponse(200, { ok: true, probe: true }, {});
+                }
+                const bounded = await readBoundedTextStream(request, MAX_ZALO_WEBHOOK_BODY_BYTES);
+                if (!bounded.ok) {
+                    return jsonResponse(413, { ok: false, code: 'BODY_TOO_LARGE' }, {});
+                }
+                const result = await service.handleZaloWebhook(connectionId, secretHeader, bounded.text);
+                return jsonResponse(result.status, result.body, {});
+            } catch {
+                return jsonResponse(500, { ok: false, code: 'INTERNAL_ERROR' }, {});
+            }
         }
 
         const isKnownNamespace =
@@ -292,8 +466,10 @@ export function createExternalNotificationHttpHandler(options: HttpHandlerOption
         }
 
         try {
-            const response = await handleSettingsRoute(request, url, caller, service, corsHeaders)
-                ?? await handleDeliveryRoute(request, url, caller, service, corsHeaders);
+            const response =
+                (await handleTeacherBotAndLinkRoutes(request, url, caller, service, corsHeaders)) ??
+                (await handleSettingsRoute(request, url, caller, service, corsHeaders)) ??
+                (await handleDeliveryRoute(request, url, caller, service, corsHeaders));
             if (response) return response;
 
             return jsonResponse(
@@ -306,6 +482,20 @@ export function createExternalNotificationHttpHandler(options: HttpHandlerOption
                 return jsonResponse(
                     error.statusCode,
                     { status: 'error', code: error.code, error: error.message },
+                    corsHeaders,
+                );
+            }
+            if (error instanceof ZaloCredentialStoreError) {
+                const status =
+                    error.code === 'ZALO_CREDENTIAL_INVALID_REQUEST'
+                        ? 400
+                        : error.code === 'ZALO_CREDENTIAL_GENERATION_CONFLICT' ||
+                            error.code === 'ZALO_BOT_ALREADY_CLAIMED'
+                          ? 409
+                          : 503;
+                return jsonResponse(
+                    status,
+                    { status: 'error', code: error.code, error: 'Zalo credential store request could not be completed.' },
                     corsHeaders,
                 );
             }

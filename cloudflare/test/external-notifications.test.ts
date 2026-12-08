@@ -4,7 +4,10 @@ import {
     createExternalNotificationService, createFirebaseRtdbExternalNotificationStore, createPilotEmailAdapter,
     createZaloDeliveryAdapter, redactZaloToken, type PilotEmailOutboxRecord,
 } from '../external-notifications/index';
-import { createMemoryStore, OTHER_TEACHER, STUDENT_1, SUPER_ADMIN, TEACHER, TEST_ALLOWLIST } from './external-notifications.testHelpers';
+import {
+    createMemoryCredentialStore, createMemoryStore, OTHER_TEACHER, STUDENT_1, TEACHER, TEST_ALLOWLIST,
+    TEST_WEBHOOK_BASE_URL,
+} from './external-notifications.testHelpers';
 
 describe('External Notification Engine — Project & Allowlist Safety', () => {
     it('hard-refuses production and shared spare projects in store and project guard', () => {
@@ -106,7 +109,10 @@ describe('External Notification HTTP routing', () => {
         const mem = createMemoryStore();
         const service = createExternalNotificationService({
             store: mem.store,
-            zaloAdapter: createZaloDeliveryAdapter({ token: '', allowlist: TEST_ALLOWLIST }),
+            credentialStore: createMemoryCredentialStore(),
+            webhookBaseUrl: TEST_WEBHOOK_BASE_URL,
+            runtimeMode: 'disposable-spare',
+            allowlist: TEST_ALLOWLIST,
             emailAdapter: createPilotEmailAdapter({
                 allowlist: TEST_ALLOWLIST,
                 writeOutbox: (id, rec) => mem.store.writePilotEmailOutbox(id, rec),
@@ -145,7 +151,10 @@ it('rejects malformed nested IDs and sanitizes unexpected errors', async () => {
     const studentLookup = vi.spyOn(mem.store, 'getStudentConnection');
     const service = createExternalNotificationService({
         store: mem.store,
-        zaloAdapter: createZaloDeliveryAdapter({ allowlist: TEST_ALLOWLIST }),
+        credentialStore: createMemoryCredentialStore(),
+        webhookBaseUrl: TEST_WEBHOOK_BASE_URL,
+        runtimeMode: 'disposable-spare',
+        allowlist: TEST_ALLOWLIST,
         emailAdapter: createPilotEmailAdapter({ allowlist: TEST_ALLOWLIST, writeOutbox: mem.store.writePilotEmailOutbox }),
     });
     const handler = createExternalNotificationHttpHandler({ service, authenticate: async () => TEACHER });
@@ -162,11 +171,14 @@ it('rejects malformed nested IDs and sanitizes unexpected errors', async () => {
     expect(await failed.json()).toEqual({ status: 'error', code: 'INTERNAL_ERROR', error: 'Unexpected server error.' });
 });
 
-it('rejects foreign teacher preference access and unallowlisted student verification', async () => {
+it('rejects foreign teacher preference access and raw destination ID linking', async () => {
     const mem = createMemoryStore({ entityOwners: { class_cls1: OTHER_TEACHER.uid } });
     const service = createExternalNotificationService({
         store: mem.store,
-        zaloAdapter: createZaloDeliveryAdapter({ allowlist: TEST_ALLOWLIST }),
+        credentialStore: createMemoryCredentialStore(),
+        webhookBaseUrl: TEST_WEBHOOK_BASE_URL,
+        runtimeMode: 'disposable-spare',
+        allowlist: TEST_ALLOWLIST,
         emailAdapter: createPilotEmailAdapter({ allowlist: TEST_ALLOWLIST, writeOutbox: mem.store.writePilotEmailOutbox }),
     });
     const query = { teacherId: TEACHER.uid, entityKind: 'class' as const, entityId: 'cls1' };
@@ -176,6 +188,6 @@ it('rejects foreign teacher preference access and unallowlisted student verifica
     })).rejects.toMatchObject({ statusCode: 403 });
     await expect(service.upsertConnection(STUDENT_1, {
         targetKind: 'student', studentId: STUDENT_1.uid, status: 'verified', destinationId: 'blocked-user',
-    })).rejects.toMatchObject({ code: 'PILOT_DESTINATION_DENIED' });
-    expect(await mem.store.getStudentConnection(STUDENT_1.uid)).toBeNull();
+    })).rejects.toMatchObject({ code: 'RAW_DESTINATION_ID_DISALLOWED' });
+    expect(await mem.store.listStudentConnections(STUDENT_1.uid)).toEqual([]);
 });

@@ -5072,23 +5072,19 @@
       ".write": false,
       "connections": {
         ".read": false,
-        ".write": false,
-        "groups": {
-          ".read": false,
-          ".write": false,
-          "$groupKey": {
-            ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (root.child('users').child(auth.uid).child('role').val() === 'teacher' && (!data.exists() || data.child('ownerTeacherId').val() === auth.uid)))",
-            ".write": false
-          }
-        },
-        "students": {
-          ".read": false,
-          ".write": false,
-          "$studentId": {
-            ".read": "auth != null && ($studentId === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'super_admin')",
-            ".write": false
-          }
-        }
+        ".write": false
+      },
+      "link_sessions": {
+        ".read": false,
+        ".write": false
+      },
+      "webhook_dedupe": {
+        ".read": false,
+        ".write": false
+      },
+      "rate_limits": {
+        ".read": false,
+        ".write": false
       },
       "preferences": {
         ".read": false,

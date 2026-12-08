@@ -7,10 +7,15 @@ const mocks = vi.hoisted(() => ({
   isEnabled: vi.fn(() => true),
   getConnectionResult: vi.fn(),
   getTeacherPreferenceResult: vi.fn(),
-  upsertConnection: vi.fn(),
+  issueLinkCode: vi.fn(),
+  getLinkCodeSession: vi.fn(),
+  confirmLinkCodeSession: vi.fn(),
+  cancelLinkCodeSession: vi.fn(),
+  disconnectConnection: vi.fn(),
   saveTeacherPreference: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  toastInfo: vi.fn(),
   trackAction: vi.fn(),
 }));
 
@@ -23,7 +28,11 @@ vi.mock('@/services/externalNotifications', async (importOriginal) => {
       isEnabled: mocks.isEnabled,
       getConnectionResult: mocks.getConnectionResult,
       getTeacherPreferenceResult: mocks.getTeacherPreferenceResult,
-      upsertConnection: mocks.upsertConnection,
+      issueLinkCode: mocks.issueLinkCode,
+      getLinkCodeSession: mocks.getLinkCodeSession,
+      confirmLinkCodeSession: mocks.confirmLinkCodeSession,
+      cancelLinkCodeSession: mocks.cancelLinkCodeSession,
+      disconnectConnection: mocks.disconnectConnection,
       saveTeacherPreference: mocks.saveTeacherPreference,
     },
   };
@@ -34,7 +43,7 @@ vi.mock('@/components/modern/ToastNotification', () => ({
     success: mocks.toastSuccess,
     error: mocks.toastError,
     warning: vi.fn(),
-    info: vi.fn(),
+    info: mocks.toastInfo,
   },
 }));
 
@@ -75,30 +84,53 @@ describe('ClassExternalNotificationSettings', () => {
     expect(screen.getByLabelText('Use verified email fallback for individual delivery')).not.toBeChecked();
   });
 
-  it('saves and disconnects class Zalo group connection and default notification preferences', async () => {
+  it('links via 2-step code without any raw chat ID input, saves defaults, and disconnects via disconnectConnection', async () => {
     const user = userEvent.setup();
-    mocks.upsertConnection
-      .mockResolvedValueOnce({
-        ok: true,
-        connection: {
-          entityKind: 'class',
-          entityId: 'UVKBXP',
-          destinationId: 'zgr-class-1',
-          displayName: 'Test Zalo',
-          status: 'verified',
-          verifiedAt: Date.UTC(2026, 11, 7, 12, 0, 0),
-        },
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        connection: {
-          entityKind: 'class',
-          entityId: 'UVKBXP',
-          destinationId: 'zgr-class-1',
-          displayName: 'Test Zalo',
-          status: 'revoked',
-        },
-      });
+    const expiresAt = Date.now() + 300_000;
+    mocks.issueLinkCode.mockResolvedValueOnce({
+      ok: true,
+      codeSessionId: 'lcode-class-1',
+      displayCode: 'HT-ABCD-EFGH-JKLM',
+      expiresAt,
+      botDisplayName: 'MsLanBot',
+      targetType: 'class_group',
+      targetId: 'UVKBXP',
+      teacherBotConnectionId: 'zbot-1',
+    });
+    mocks.getLinkCodeSession.mockResolvedValueOnce({
+      status: 'ok',
+      data: {
+        codeSessionId: 'lcode-class-1',
+        targetType: 'class_group',
+        targetId: 'UVKBXP',
+        teacherBotConnectionId: 'zbot-1',
+        status: 'awaiting_confirmation',
+        expiresAt,
+        botDisplayName: 'MsLanBot',
+        receiptSentAt: Date.now(),
+        candidateLabel: 'Group message received from Teacher Lan',
+      },
+    });
+    mocks.confirmLinkCodeSession.mockResolvedValueOnce({
+      ok: true,
+      session: { codeSessionId: 'lcode-class-1', status: 'confirmed' },
+      connection: {
+        teacherBotConnectionId: 'zbot-1',
+        destinationRevision: 1,
+        displayName: 'Test Zalo',
+        status: 'verified',
+        verifiedAt: Date.UTC(2026, 11, 7, 12, 0, 0),
+      },
+    });
+    mocks.disconnectConnection.mockResolvedValueOnce({
+      ok: true,
+      connection: {
+        teacherBotConnectionId: 'zbot-1',
+        destinationRevision: 2,
+        displayName: 'Test Zalo',
+        status: 'revoked',
+      },
+    });
     mocks.saveTeacherPreference.mockResolvedValueOnce({
       ok: true,
       preference: {
@@ -112,19 +144,20 @@ describe('ClassExternalNotificationSettings', () => {
     render(<ClassExternalNotificationSettings classId="UVKBXP" className="Test" teacherId="t-1" />);
     await waitFor(() => expect(screen.getByTestId('class-zalo-status-pill')).toHaveTextContent('Not connected'));
 
-    await user.type(screen.getByLabelText('Zalo group chat ID'), 'zgr-class-1');
-    await user.clear(screen.getByLabelText('Group label'));
-    await user.type(screen.getByLabelText('Group label'), 'Test Zalo');
-    await user.click(screen.getByRole('button', { name: 'Save Zalo group' }));
+    // Zero raw Zalo group chat ID inputs
+    expect(screen.queryByLabelText(/Zalo group chat ID/i)).not.toBeInTheDocument();
 
+    await user.clear(screen.getByLabelText(/Group label/i));
+    await user.type(screen.getByLabelText(/Group label/i), 'Test Zalo');
+    await user.click(screen.getByRole('button', { name: 'Generate group link code' }));
+
+    expect(await screen.findByTestId('group-link-code-value')).toHaveTextContent('HT-ABCD-EFGH-JKLM');
+    await user.click(screen.getByRole('button', { name: 'Check now' }));
+    expect(await screen.findByTestId('group-link-receipt-card')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Confirm group link' }));
     await waitFor(() => expect(screen.getByTestId('class-zalo-status-pill')).toHaveTextContent('Verified'));
-    expect(mocks.upsertConnection).toHaveBeenCalledWith(expect.objectContaining({
-      targetKind: 'class',
-      entityId: 'UVKBXP',
-      destinationId: 'zgr-class-1',
-      displayName: 'Test Zalo',
-      status: 'verified',
-    }));
+    expect(screen.getByTestId('class-zalo-connection-settings')).toHaveTextContent('Test Zalo');
 
     await user.selectOptions(screen.getByLabelText('Default delivery mode'), 'both');
     await user.click(screen.getByRole('button', { name: 'Save class defaults' }));
@@ -138,6 +171,12 @@ describe('ClassExternalNotificationSettings', () => {
     await user.click(screen.getByRole('button', { name: 'Disconnect group' }));
     await user.click(screen.getByRole('button', { name: 'Confirm disconnect' }));
     await waitFor(() => expect(screen.getByTestId('class-zalo-status-pill')).toHaveTextContent('Disconnected'));
+    expect(mocks.disconnectConnection).toHaveBeenCalledWith({
+      targetKind: 'class',
+      entityId: 'UVKBXP',
+      teacherBotConnectionId: 'zbot-1',
+      status: 'revoked',
+    });
   });
 
   it('keeps email fallback and automated reminder controls disabled when capabilities are omitted or false', async () => {

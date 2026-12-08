@@ -26,7 +26,7 @@ export async function evaluateReminders(deps: ServiceDependencies, caller: Authe
     const homeworkId = assertSafeId(input.homeworkId, 'homeworkId');
     if (!isTeacherOrAdmin(caller)) assertHomeworkOwner(caller);
     const homework = await store.readHomework(homeworkId);
-    assertHomeworkOwner(caller, homework?.ownerTeacherId);
+    const ownerTeacherId = assertHomeworkOwner(caller, homework?.ownerTeacherId);
     const assignedAt = homework?.assignedAt ?? homework?.scheduledAvailableFrom;
     if (assignedAt === undefined) {
         throw new ServiceHttpError(409, 'HOMEWORK_TIMING_UNKNOWN', 'The committed homework assignment time is unavailable.');
@@ -37,6 +37,8 @@ export async function evaluateReminders(deps: ServiceDependencies, caller: Authe
     }
     const students = input.students.map(student => ({ ...student, studentId: assertSafeId(student?.studentId, 'studentId') }));
     const now = nowFn();
+    const activeBot = await deps.teacherBotService.getActiveTeacherBotMetadata(ownerTeacherId);
+    const botConnId = activeBot?.connectionId ?? null;
     const emailFallbackConfigured = deps.emailAdapter.isConfigured ? deps.emailAdapter.isConfigured() : true;
     const committedDueAt = homework?.dueAt ?? null;
     const deadlineOverride =
@@ -45,12 +47,14 @@ export async function evaluateReminders(deps: ServiceDependencies, caller: Authe
             : { dueAt: committedDueAt, finalDueAt: undefined };
     const rawPlan = await resolvePlanServerSide(store, caller, {
         ...input, ...deadlineOverride, scheduledAvailableFrom: homework?.scheduledAvailableFrom,
-    }, now, assignedAt);
+    }, now, assignedAt, botConnId);
     const plan = emailFallbackConfigured ? rawPlan : { ...rawPlan, emailFallbackEnabled: false };
-    await assertHomeworkAudienceAuthorized(store, caller, homework, plan.audience, students.map(student => student.studentId));
+    await assertHomeworkAudienceAuthorized(store, caller, homework, plan.audience, students.map(student => student.studentId), {
+        teacherBotConnectionId: botConnId,
+    });
     const [connection, profiles] = await Promise.all([
-        loadAuthoritativeGroupConnection(store, plan.audience),
-        loadAuthoritativeStudentProfiles(store, students.map(student => student.studentId), {
+        loadAuthoritativeGroupConnection(store, botConnId, plan.audience),
+        loadAuthoritativeStudentProfiles(store, botConnId, students.map(student => student.studentId), {
             includeUserInfo: emailFallbackConfigured && plan.emailFallbackEnabled,
         }),
     ]);

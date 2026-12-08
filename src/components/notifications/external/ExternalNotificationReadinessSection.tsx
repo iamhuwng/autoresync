@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { FEATURE_IDS } from '@/config/featureRegistry';
+import { ROUTES } from '@/constants/routes';
 import { useClipboard } from '@/core/platform/hooks/useClipboard';
 import { useFeatureTracking } from '@/hooks/useFeatureTracking';
 import { toast } from '@/components/modern/ToastNotification';
@@ -30,6 +31,7 @@ function getRepairTarget(
   warnings: readonly ReadinessWarning[],
 ): { kind: 'class' | 'saved_group'; entityId: string; displayName?: string } | null {
   if (plan.savedGroupDetached) return null;
+  if (warnings.some((w) => w.code === 'teacher_bot_required')) return null;
   const needsGroupRepair = warnings.some(
     (w) => w.code === 'missing_group_connection' || w.code === 'expired_group_connection',
   );
@@ -103,6 +105,7 @@ export function ExternalNotificationReadinessSection({
   const actionableWarnings = (readiness?.warnings ?? []).filter(
     (w) => w.code !== 'group_visibility_notice',
   );
+  const teacherBotWarning = actionableWarnings.find((w) => w.code === 'teacher_bot_required') ?? null;
   const repairTarget = getRepairTarget(audience, plan, actionableWarnings);
   const showsStudentInvite =
     (plan.effectiveDeliveryMode === 'individual' || plan.effectiveDeliveryMode === 'both') &&
@@ -175,6 +178,33 @@ export function ExternalNotificationReadinessSection({
                     </li>
                   ))}
                 </ul>
+
+                {teacherBotWarning ? (
+                  <div
+                    className="ext-notif-notice ext-notif-notice--info"
+                    role="note"
+                    data-testid="teacher-bot-setup-callout"
+                  >
+                    <strong>Zalo setup required</strong>
+                    <p className="ext-notif-muted" style={{ margin: '0.25rem 0 0.5rem' }}>
+                      {teacherBotWarning.message} You can still assign homework normally without Zalo notifications.
+                    </p>
+                    <div className="ext-notif-repair__actions" style={{ flexWrap: 'wrap', justifyContent: 'flex-start' }}>
+                      <a
+                        href={ROUTES.PROFILE}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="ext-notif-btn ext-notif-btn--secondary"
+                        onClick={() => trackAction('externalNotificationOpenTeacherBotSetup')}
+                      >
+                        Open Profile to set up Zalo Bot
+                      </a>
+                      <button type="button" className="ext-notif-btn ext-notif-btn--secondary" onClick={onRetry}>
+                        Recheck readiness
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
 
                 {repairTarget ? (
                   showRepairForm ? (
