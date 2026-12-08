@@ -1,0 +1,745 @@
+import { env } from 'cloudflare:test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createThcsGemmaWorker } from '../thcs-gemma-worker.js';
+import {
+  classifyGeminiHttpError,
+  classifyGroqHttpError,
+  classifyWorkersAiError,
+  createProviderInvoker,
+} from '../src/ai-gateway/adapters.ts';
+import { INBOUND_MAX_BYTES, models } from '../src/ai-gateway/tasks/routing.ts';
+import type { TaskDefinition } from '../src/ai-gateway/tasks/types.ts';
+
+interface WorkerTestEnv {
+  AI_KEYS: {
+    list(options?: { prefix?: string; limit?: number }): Promise<{ keys: Array<{ name: string }> }>;
+    get(key: string, type?: 'json'): Promise<unknown>;
+    put(key: string, value: string, options?: { metadata?: Record<string, unknown> }): Promise<void>;
+    delete(key: string): Promise<void>;
+  };
+  AI_QUOTA_LEDGER: {
+    idFromName(name: string): unknown;
+    get(id: unknown): {
+      createKey(input: unknown): Promise<{ created: boolean; key: { id: string } }>;
+      updateKey(id: string, input: { isActive: boolean }): Promise<unknown>;
+      report(pool: unknown, outcome: string, retryAfter?: number): Promise<unknown>;
+      acquire(provider: string, model: string, limits?: unknown, keyId?: string): Promise<unknown>;
+      getHealth(): Promise<{ pools: Array<Record<string, unknown>> }>;
+    };
+  };
+}
+
+const cfEnv = env as unknown as WorkerTestEnv;
+
+const sampleTask: TaskDefinition<{ text: string }> = {
+  id: 'demo.echo',
+  version: 2,
+  roles: ['teacher', 'super_admin'],
+  route: 'light',
+  responseFormat: 'json',
+  minOutputTokens: 256,
+  requestedOutputTokens: 1_024,
+  validateInput: (raw) => {
+    if (raw && typeof raw === 'object' && typeof (raw as { text?: unknown }).text === 'string') {
+      return { ok: true, value: { text: (raw as { text: string }).text } };
+    }
+    return { ok: false, message: 'text required' };
+  },
+  buildPrompt: (input) => ({ system: 'Return JSON.', user: input.text }),
+};
+
+let ledgerSeq = 0;
+function makeIsolatedLedgerBinding() {
+  ledgerSeq += 1;
+  const uniqueName = `routes-test-${Date.now()}-${ledgerSeq}`;
+  return {
+    idFromName: () => cfEnv.AI_QUOTA_LEDGER.idFromName(uniqueName),
+    get: (id: unknown) => cfEnv.AI_QUOTA_LEDGER.get(id),
+    stub: () => cfEnv.AI_QUOTA_LEDGER.get(cfEnv.AI_QUOTA_LEDGER.idFromName(uniqueName)),
+  };
+}
+
+beforeEach(async () => {
+  const list = await cfEnv.AI_KEYS.list({ prefix: 'ai-key:', limit: 100 });
+  for (const item of list.keys) {
+    await cfEnv.AI_KEYS.delete(item.name);
+  }
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('Provider adapters (§5.4)', () => {
+  it('blocks Workers AI text when the response has no stop finish marker', async () => {
+    const invoke = createProviderInvoker({
+      aiBinding: { run: async () => ({ response: 'Unfinished text' }) },
+    });
+    const result = await invoke({
+      model: models['cf/gemma-4-26b-a4b-it'],
+      apiKey: null,
+      prompt: { system: '', user: 'Test' },
+      responseFormat: 'text',
+      maxOutputTokens: 256,
+    });
+    expect(result).toEqual({ ok: true, finish: 'blocked', text: 'Unfinished text' });
+  });
+
+  it('classifies Gemini 400 API_KEY_INVALID as auth BEFORE generic 400 -> config_error, and distinguishes relay errors', () => {
+    expect(
+      classifyGeminiHttpError(
+        400,
+        new Headers(),
+        JSON.stringify({
+          error: {
+            code: 400,
+            message: 'API key not valid.',
+            status: 'INVALID_ARGUMENT',
+            details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_INVALID' }],
+          },
+        }),
+        true,
+      ),
+    ).toEqual({ kind: 'auth' });
+
+    expect(
+      classifyGeminiHttpError(
+        400,
+        new Headers(),
+        JSON.stringify({
+          error: {
+            code: 400,
+            message: 'The input token count exceeds the maximum number of tokens allowed (1048576).',
+            status: 'INVALID_ARGUMENT',
+          },
+        }),
+        true,
+      ),
+    ).toEqual({ kind: 'too_large' });
+
+    expect(
+      classifyGeminiHttpError(
+        400,
+        new Headers(),
+        JSON.stringify({ error: { code: 400, message: 'Unknown field foo', status: 'INVALID_ARGUMENT' } }),
+        true,
+      ),
+    ).toEqual({ kind: 'config_error' });
+
+    // Relay 401/400/404 -> config_error (NOT auth!)
+    expect(classifyGeminiHttpError(401, new Headers(), JSON.stringify({ error: 'unauthorized' }), true)).toEqual({
+      kind: 'config_error',
+    });
+    expect(classifyGeminiHttpError(404, new Headers(), JSON.stringify({ error: 'not_found' }), true)).toEqual({
+      kind: 'config_error',
+    });
+    expect(classifyGeminiHttpError(413, new Headers(), JSON.stringify({ error: 'request_too_large' }), true)).toEqual({
+      kind: 'too_large',
+    });
+    expect(classifyGeminiHttpError(504, new Headers(), JSON.stringify({ error: 'provider_timeout' }), true)).toEqual({
+      kind: 'timeout',
+    });
+
+    // Gemini 429 RetryInfo vs daily PerDay
+    expect(
+      classifyGeminiHttpError(
+        429,
+        new Headers(),
+        JSON.stringify({
+          error: {
+            code: 429,
+            status: 'RESOURCE_EXHAUSTED',
+            details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '42.2s' }],
+          },
+        }),
+        true,
+      ),
+    ).toEqual({ kind: 'rate_limited', retryAfter: 43 });
+
+    expect(
+      classifyGeminiHttpError(
+        429,
+        new Headers(),
+        JSON.stringify({
+          error: {
+            code: 429,
+            status: 'RESOURCE_EXHAUSTED',
+            details: [{
+              '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+              violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }],
+            }],
+          },
+        }),
+        true,
+      ),
+    ).toEqual({ kind: 'daily_exhausted' });
+  });
+
+  it('uses the structured Gemini quota window even when the error message says limit: 0', () => {
+    const body = JSON.stringify({ error: {
+      status: 'RESOURCE_EXHAUSTED',
+      message: 'Quota exceeded, limit: 0',
+      details: [
+        { '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [
+          { quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier' },
+        ] },
+        { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '35s' },
+      ],
+    } });
+    expect(classifyGeminiHttpError(429, new Headers(), body, true)).toEqual({
+      kind: 'rate_limited', retryAfter: 35,
+    });
+  });
+
+  it('treats an invalid Gemini output token setting as configuration failure', () => {
+    const body = JSON.stringify({ error: {
+      status: 'INVALID_ARGUMENT',
+      message: 'For this prompt, the requested maxOutputTokens exceeds the maximum allowed value of 8192.',
+    } });
+    expect(classifyGeminiHttpError(400, new Headers(), body, true)).toEqual({ kind: 'config_error' });
+  });
+
+  it('classifies Workers AI request-too-large errors from structured codes and thrown messages', () => {
+    expect(classifyWorkersAiError({ code: 3006 })).toEqual({ kind: 'too_large' });
+    expect(classifyWorkersAiError(new Error('AiError: 3006: Request is too large'))).toEqual({ kind: 'too_large' });
+  });
+
+  it('classifies Groq and Workers AI errors accurately and sends X-Gemini-Model header on Gemini relay', async () => {
+    expect(
+      classifyGroqHttpError(400, new Headers(), JSON.stringify({ error: { code: 'json_validate_failed' } })),
+    ).toEqual({ kind: 'invalid_provider_output' });
+    expect(classifyGroqHttpError(413, new Headers(), '{}')).toEqual({ kind: 'too_large' });
+    expect(classifyGroqHttpError(401, new Headers(), '{}')).toEqual({ kind: 'auth' });
+    expect(
+      classifyGroqHttpError(
+        429,
+        new Headers({ 'retry-after': '18', 'x-ratelimit-remaining-requests': '0' }),
+        '{}',
+      ),
+    ).toEqual({ kind: 'daily_exhausted', retryAfter: 18 });
+    expect(
+      classifyGroqHttpError(429, new Headers({ 'retry-after': '12' }), '{}'),
+    ).toEqual({ kind: 'rate_limited', retryAfter: 12 });
+
+    expect(classifyWorkersAiError(new Error('AiError: 3036 daily free allocation exceeded'))).toEqual({
+      kind: 'daily_exhausted',
+    });
+
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.headers).toEqual(
+        expect.objectContaining({
+          Authorization: 'Bearer relay-secret',
+          'X-Provider-Key': 'gemini-key',
+          'X-Gemini-Model': 'gemini-3.5-flash-lite',
+        }),
+      );
+      return Response.json({
+        candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"ok":true}' }] } }],
+      });
+    });
+
+    const invoke = createProviderInvoker({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      geminiRelayToken: 'relay-secret',
+    });
+    const res = await invoke({
+      model: models['gemini/gemini-3.5-flash-lite'],
+      apiKey: 'gemini-key',
+      prompt: { system: 'sys', user: 'hi' },
+      responseFormat: 'json',
+      maxOutputTokens: 2048,
+    });
+    expect(res).toEqual({ ok: true, finish: 'stop', text: '{"ok":true}' });
+  });
+});
+
+describe('Worker shell boundaries, /ai/run, admin routes, and legacy ledger wiring', () => {
+  const makeWorker = () =>
+    createThcsGemmaWorker({
+      firebaseVerifier: {
+        verifyAuthorizationHeader: async (header: string | null) =>
+          header === 'Bearer valid-token' ? { valid: true, uid: 'user-1' } : { valid: false },
+      },
+      taskRegistry: { [sampleTask.id]: sampleTask },
+    });
+
+  const baseHeaders = {
+    Origin: 'http://localhost:5173',
+    Authorization: 'Bearer valid-token',
+    'Content-Type': 'application/json',
+  };
+
+  it('returns 503 without changing ledger metadata when PATCH cannot read the KV secret', async () => {
+    const ledgerBinding = makeIsolatedLedgerBinding();
+    const stub = ledgerBinding.stub();
+    const { key } = await stub.createKey({
+      provider: 'gemini', label: 'Propagation check', key: 'fixture-propagation-key', createdBy: 'admin',
+    });
+    await cfEnv.AI_KEYS.delete(`ai-key:${key.id}`);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ role: 'super_admin' })));
+    const worker = makeWorker();
+    const workerEnv = {
+      FIREBASE_DB_URL: 'https://firebase.example',
+      THCS_RATE_LIMITER: { limit: async () => ({ success: true }) },
+      AI_KEYS: cfEnv.AI_KEYS,
+      AI_QUOTA_LEDGER: ledgerBinding,
+    };
+    const response = await worker.fetch(new Request(`https://worker.example/ai/keys/${key.id}`, {
+      method: 'PATCH', headers: baseHeaders, body: JSON.stringify({ isActive: false }),
+    }), workerEnv);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'ai_unavailable' });
+
+    const list = await worker.fetch(new Request('https://worker.example/ai/keys', { headers: baseHeaders }), workerEnv);
+    expect(await list.json()).toMatchObject({ keys: [{ id: key.id, isActive: true }] });
+  });
+
+  it('envelopes wrong methods and dependency rejections on /ai/run', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ role: 'teacher' })));
+    const worker = makeWorker();
+    const getSwitches = vi.fn(async () => { throw new Error('Fixture ledger is not available'); });
+    const workerEnv = {
+      FIREBASE_DB_URL: 'https://firebase.example',
+      THCS_RATE_LIMITER: { limit: async () => ({ success: true }) },
+      AI_KEYS: cfEnv.AI_KEYS,
+      AI_QUOTA_LEDGER: { idFromName: () => 'fixture', get: () => ({ getSwitches }) },
+    };
+    const wrongMethod = await worker.fetch(new Request('https://worker.example/ai/run', { headers: baseHeaders }), workerEnv);
+    expect(wrongMethod.status).toBe(405);
+    expect(await wrongMethod.json()).toEqual({ error: 'invalid_request', meta: { attempts: [] } });
+
+    const call = new Request('https://worker.example/ai/run', {
+      method: 'POST', headers: baseHeaders, body: JSON.stringify({ taskId: sampleTask.id, input: { text: 'Test' } }),
+    });
+    const unavailable = { error: 'unavailable', meta: { attempts: [] } };
+    const rpcFailure = await worker.fetch(call.clone(), workerEnv);
+    expect(rpcFailure.status).toBe(503);
+    expect(await rpcFailure.json()).toEqual(unavailable);
+    expect(getSwitches).toHaveBeenCalledOnce();
+
+    const unavailableAuth = createThcsGemmaWorker({
+      firebaseVerifier: { verifyAuthorizationHeader: async () => { throw new Error('Fixture verifier is not available'); } },
+    });
+    const authFailure = await unavailableAuth.fetch(call, workerEnv);
+    expect(authFailure.status).toBe(503);
+    expect(await authFailure.json()).toEqual(unavailable);
+  });
+
+  it('preserves a recorded attempt in the response when a post-dispatch ledger RPC rejects', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.startsWith('https://firebase.example')
+      ? Response.json({ role: 'teacher' })
+      : Response.json({ error: { status: 'RESOURCE_EXHAUSTED' } }, { status: 429 })));
+    const worker = makeWorker();
+    const workerEnv = {
+      FIREBASE_DB_URL: 'https://firebase.example',
+      THCS_RATE_LIMITER: { limit: async () => ({ success: true }) },
+      GEMINI_RELAY_TOKEN: 'fixture-relay-token',
+      AI_KEYS: { get: async () => ({ provider: 'gemini', key: 'fixture-gemini-key' }) },
+      AI_QUOTA_LEDGER: { idFromName: () => 'fixture', get: () => ({
+        acquire: async () => ({ keyId: 'fixture' }),
+        getSwitches: async () => ({
+          'groq/qwen3.8-27b': { disabled: true }, 'cf/gemma-4-26b-a4b-it': { disabled: true },
+        }),
+        report: async () => { throw new Error('Fixture ledger is not available'); },
+      }) },
+    };
+    const response = await worker.fetch(new Request('https://worker.example/ai/run', {
+      method: 'POST', headers: baseHeaders, body: JSON.stringify({ taskId: sampleTask.id, input: { text: 'Test' } }),
+    }), workerEnv);
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error: 'unavailable',
+      meta: { attempts: [{ model: 'gemini/gemini-3.5-flash-lite', outcome: 'rate_limited' }] },
+    });
+  });
+
+  it.each(['missing_project_id', 'jwks_unavailable', 'invalid_token'])(
+    'handles Firebase verifier result %s on /ai/run and legacy routes', async (reason) => {
+      const worker = createThcsGemmaWorker({
+        firebaseVerifier: { verifyAuthorizationHeader: async () => ({ valid: false, reason }) },
+      });
+      const request = (path: string) => new Request(`https://worker.example${path}`, {
+        method: 'POST', headers: baseHeaders, body: '{}',
+      });
+      const invalidToken = reason === 'invalid_token';
+      const result = await worker.fetch(request('/ai/run'), {});
+      expect(result.status).toBe(invalidToken ? 401 : 503);
+      expect(await result.json()).toEqual({ error: invalidToken ? 'denied' : 'unavailable', meta: { attempts: [] } });
+
+      const legacy = await worker.fetch(request('/ai/gemini'), {});
+      expect(legacy.status).toBe(401);
+      expect(await legacy.json()).toEqual({ error: 'Unauthorized' });
+    },
+  );
+
+  it('preserves legacy verbatim shell errors on /ai/gemini while emitting /ai/run envelopes strictly on /ai/run', async () => {
+    const worker = makeWorker();
+    const ledgerBinding = makeIsolatedLedgerBinding();
+    const baseEnv = {
+      FIREBASE_DB_URL: 'https://example.firebaseio.test',
+      THCS_RATE_LIMITER: { limit: async () => ({ success: true }) },
+      AI_KEYS: cfEnv.AI_KEYS,
+      AI_QUOTA_LEDGER: ledgerBinding,
+    };
+
+    // 1. Unauthenticated -> /ai/run gets { error: 'denied', meta: { attempts: [] } }, legacy gets { error: 'Unauthorized' }.
+    const runUnauth = await worker.fetch(
+      new Request('https://worker.example/ai/run', { method: 'POST', headers: { Origin: 'http://localhost:5173' } }),
+      baseEnv,
+    );
+    expect(runUnauth.status).toBe(401);
+    expect(await runUnauth.json()).toEqual({ error: 'denied', meta: { attempts: [] } });
+
+    const legacyUnauth = await worker.fetch(
+      new Request('https://worker.example/ai/gemini', { method: 'POST', headers: { Origin: 'http://localhost:5173' } }),
+      baseEnv,
+    );
+    expect(legacyUnauth.status).toBe(401);
+    expect(await legacyUnauth.json()).toEqual({ error: 'Unauthorized' });
+
+    // 2. Profile unavailable
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('err', { status: 500 })));
+    const runProf = await worker.fetch(
+      new Request('https://worker.example/ai/run', { method: 'POST', headers: baseHeaders, body: '{}' }),
+      baseEnv,
+    );
+    expect(runProf.status).toBe(503);
+    expect(await runProf.json()).toEqual({ error: 'unavailable', meta: { attempts: [] } });
+
+    const legacyProf = await worker.fetch(
+      new Request('https://worker.example/ai/gemini', { method: 'POST', headers: baseHeaders, body: '{}' }),
+      baseEnv,
+    );
+    expect(legacyProf.status).toBe(503);
+    expect(await legacyProf.json()).toEqual({ error: 'profile_unavailable' });
+
+    // 3. Account disabled
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ role: 'teacher', disabled: true })));
+    const runDisabled = await worker.fetch(
+      new Request('https://worker.example/ai/run', { method: 'POST', headers: baseHeaders, body: '{}' }),
+      baseEnv,
+    );
+    expect(runDisabled.status).toBe(403);
+    expect(await runDisabled.json()).toEqual({ error: 'denied', meta: { attempts: [] } });
+
+    const legacyDisabled = await worker.fetch(
+      new Request('https://worker.example/ai/groq', { method: 'POST', headers: baseHeaders, body: '{}' }),
+      baseEnv,
+    );
+    expect(legacyDisabled.status).toBe(403);
+    expect(await legacyDisabled.json()).toEqual({ error: 'account_disabled' });
+
+    // 4. Missing AI_KEYS / AI_QUOTA_LEDGER in routes.js guard
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ role: 'teacher', status: 'active' })));
+    const runUnavail = await worker.fetch(
+      new Request('https://worker.example/ai/run', { method: 'POST', headers: baseHeaders, body: '{}' }),
+      { ...baseEnv, AI_QUOTA_LEDGER: undefined },
+    );
+    expect(runUnavail.status).toBe(503);
+    expect(await runUnavail.json()).toEqual({ error: 'unavailable', meta: { attempts: [] } });
+
+    const legacyUnavail = await worker.fetch(
+      new Request('https://worker.example/ai/keys', { method: 'GET', headers: baseHeaders }),
+      { ...baseEnv, AI_QUOTA_LEDGER: undefined },
+    );
+    expect(legacyUnavail.status).toBe(503);
+    expect(await legacyUnavail.json()).toEqual({ error: 'ai_unavailable' });
+  });
+
+  it('dispatches /ai/health, /ai/switches, and /ai/keys/reconcile before 405 and :id guards, enforcing super_admin', async () => {
+    const worker = makeWorker();
+    const ledgerBinding = makeIsolatedLedgerBinding();
+    const baseEnv = {
+      FIREBASE_DB_URL: 'https://example.firebaseio.test',
+      THCS_RATE_LIMITER: { limit: async () => ({ success: true }) },
+      AI_KEYS: cfEnv.AI_KEYS,
+      AI_QUOTA_LEDGER: ledgerBinding,
+    };
+
+    // Teacher is denied admin endpoints with 403.
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ role: 'teacher', status: 'active' })));
+    expect(
+      (await worker.fetch(new Request('https://worker.example/ai/health', { method: 'GET', headers: baseHeaders }), baseEnv)).status,
+    ).toBe(403);
+    expect(
+      (await worker.fetch(new Request('https://worker.example/ai/switches', { method: 'GET', headers: baseHeaders }), baseEnv)).status,
+    ).toBe(403);
+    expect(
+      (await worker.fetch(new Request('https://worker.example/ai/keys/reconcile', { method: 'POST', headers: baseHeaders }), baseEnv)).status,
+    ).toBe(403);
+
+    // Super admin accesses all three cleanly.
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ role: 'super_admin', status: 'active' })));
+    const getSw = await worker.fetch(new Request('https://worker.example/ai/switches', { method: 'GET', headers: baseHeaders }), baseEnv);
+    expect(getSw.status).toBe(200);
+    expect(await getSw.json()).toEqual({
+      switches: {
+        'groq/qwen3.8-27b': { disabled: false },
+        'cf/gemma-4-26b-a4b-it': { disabled: false },
+        'gemini/gemini-3.5-flash-lite': { disabled: false },
+      },
+    });
+
+    const patchSw = await worker.fetch(
+      new Request('https://worker.example/ai/switches', {
+        method: 'PATCH',
+        headers: baseHeaders,
+        body: JSON.stringify({ modelId: 'groq/qwen3.8-27b', disabled: true }),
+      }),
+      baseEnv,
+    );
+    expect(patchSw.status).toBe(200);
+    expect((await patchSw.json() as { switches: Record<string, { disabled: boolean }> }).switches['groq/qwen3.8-27b']).toEqual({
+      disabled: true,
+    });
+
+    const health = await worker.fetch(new Request('https://worker.example/ai/health', { method: 'GET', headers: baseHeaders }), baseEnv);
+    expect(health.status).toBe(200);
+    const healthJson = await health.json() as { switches: Record<string, { disabled: boolean }> };
+    expect(healthJson.switches['groq/qwen3.8-27b']).toEqual({ disabled: true });
+
+    const rec = await worker.fetch(
+      new Request('https://worker.example/ai/keys/reconcile', { method: 'POST', headers: baseHeaders }),
+      baseEnv,
+    );
+    expect(rec.status).toBe(200);
+    expect(await rec.json()).toEqual({ reconciled: true, added: 0, updated: 0, removed: 0, total: 0 });
+  });
+
+  it('enforces /ai/run rate limit, 180 KB inbound cap before JSON.parse, validation, role check, and structured log without source text', async () => {
+    const worker = makeWorker();
+    const ledgerBinding = makeIsolatedLedgerBinding();
+    const stub = ledgerBinding.stub();
+    await stub.createKey({
+      provider: 'groq',
+      label: 'Groq Run Key',
+      key: 'gsk_run_endpoint_test_secret_1234',
+      createdBy: 'admin',
+    });
+
+    const baseEnv = {
+      FIREBASE_DB_URL: 'https://example.firebaseio.test',
+      THCS_RATE_LIMITER: { limit: async () => ({ success: true }) },
+      AI_KEYS: cfEnv.AI_KEYS,
+      AI_QUOTA_LEDGER: ledgerBinding,
+    };
+
+    // 1. User rate limited -> 429 rate_limited, retryAfter: 60, attempts: []
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ role: 'teacher', status: 'active' })));
+    const rl = await worker.fetch(
+      new Request('https://worker.example/ai/run', { method: 'POST', headers: baseHeaders, body: '{}' }),
+      { ...baseEnv, THCS_RATE_LIMITER: { limit: async () => ({ success: false }) } },
+    );
+    expect(rl.status).toBe(429);
+    expect(await rl.json()).toEqual({ error: 'rate_limited', retryAfter: 60, meta: { attempts: [] } });
+
+    // 2. Inbound >180 KB (even with invalid JSON!) -> 413 too_large BEFORE JSON.parse
+    const huge = await worker.fetch(
+      new Request('https://worker.example/ai/run', {
+        method: 'POST',
+        headers: baseHeaders,
+        body: '{not-valid-json' + 'x'.repeat(INBOUND_MAX_BYTES),
+      }),
+      baseEnv,
+    );
+    expect(huge.status).toBe(413);
+    expect(await huge.json()).toEqual({ error: 'too_large', meta: { attempts: [] } });
+
+    // 3. Unknown taskId -> 403 denied
+    const unknown = await worker.fetch(
+      new Request('https://worker.example/ai/run', {
+        method: 'POST',
+        headers: baseHeaders,
+        body: JSON.stringify({ taskId: 'missing.task', input: {} }),
+      }),
+      baseEnv,
+    );
+    expect(unknown.status).toBe(403);
+    expect(await unknown.json()).toEqual({ error: 'denied', meta: { attempts: [] } });
+
+    // 4. Disallowed role (student) -> 403 denied
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ role: 'student', status: 'active' })));
+    const deniedRole = await worker.fetch(
+      new Request('https://worker.example/ai/run', {
+        method: 'POST',
+        headers: baseHeaders,
+        body: JSON.stringify({ taskId: 'demo.echo', input: { text: 'hi' } }),
+      }),
+      baseEnv,
+    );
+    expect(deniedRole.status).toBe(403);
+    expect(await deniedRole.json()).toEqual({ error: 'denied', meta: { attempts: [] } });
+
+    // 5. Invalid task input -> 400 invalid_request
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ role: 'teacher', status: 'active' })));
+    const badInput = await worker.fetch(
+      new Request('https://worker.example/ai/run', {
+        method: 'POST',
+        headers: baseHeaders,
+        body: JSON.stringify({ taskId: 'demo.echo', input: { wrong: 123 } }),
+      }),
+      baseEnv,
+    );
+    expect(badInput.status).toBe(400);
+    expect(await badInput.json()).toEqual({ error: 'invalid_request', meta: { attempts: [] } });
+
+    // 6. Happy path + structured log without leaking source text
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const secretSourceText = 'CONFIDENTIAL_STUDENT_ESSAY_TEXT_999';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: RequestInfo | URL) => {
+        if (String(url).includes('firebase')) return Response.json({ role: 'teacher', status: 'active' });
+        return Response.json({
+          choices: [{ finish_reason: 'stop', message: { content: '{"ok":true}' } }],
+          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+        });
+      }),
+    );
+
+    const okRes = await worker.fetch(
+      new Request('https://worker.example/ai/run', {
+        method: 'POST',
+        headers: baseHeaders,
+        body: JSON.stringify({ taskId: 'demo.echo', input: { text: secretSourceText } }),
+      }),
+      baseEnv,
+    );
+    expect(okRes.status).toBe(200);
+    expect(await okRes.json()).toEqual({
+      text: '{"ok":true}',
+      meta: {
+        provider: 'groq',
+        model: 'groq/qwen3.8-27b',
+        taskVersion: 2,
+        usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+        attempts: [{ model: 'groq/qwen3.8-27b', outcome: 'ok' }],
+      },
+    });
+    expect(logSpy).toHaveBeenCalledTimes(1);
+    const loggedRaw = String(logSpy.mock.calls[0]?.[0] ?? '');
+    expect(loggedRaw).not.toContain(secretSourceText);
+    expect(JSON.parse(loggedRaw)).toMatchObject({
+      event: 'ai_gateway_run',
+      taskId: 'demo.echo',
+      taskVersion: 2,
+      role: 'teacher',
+      outcome: 'ok',
+      model: 'groq/qwen3.8-27b',
+    });
+  });
+
+  it('wires legacy /ai/gemini through AiQuotaLedger (key_rate_limited, DO isActive over stale KV, acquire per 503 retry, no retry on throw, report on 400 API_KEY_INVALID)', async () => {
+    const worker = makeWorker();
+    const ledgerBinding = makeIsolatedLedgerBinding();
+    const stub = ledgerBinding.stub();
+    const created = await stub.createKey({
+      provider: 'gemini',
+      label: 'Legacy Test Key',
+      key: 'AIzaSyLegacyGeminiKeySecret9999',
+      createdBy: 'admin',
+    });
+    const keyId = created.key.id;
+
+    // Make KV entry look stale (isActive: false) while DO has isActive: true -> MUST STILL SUCCEED!
+    await cfEnv.AI_KEYS.put(
+      `ai-key:${keyId}`,
+      JSON.stringify({
+        id: keyId,
+        provider: 'gemini',
+        label: 'Legacy Test Key',
+        key: 'AIzaSyLegacyGeminiKeySecret9999',
+        isActive: false,
+      }),
+    );
+
+    const baseEnv = {
+      FIREBASE_DB_URL: 'https://example.firebaseio.test',
+      THCS_RATE_LIMITER: { limit: async () => ({ success: true }) },
+      GEMINI_RELAY_TOKEN: 'relay-token-xyz',
+      AI_KEYS: cfEnv.AI_KEYS,
+      AI_QUOTA_LEDGER: ledgerBinding,
+    };
+
+    // 1. Thrown error (e.g. TimeoutError) MUST NOT be retried!
+    let upstreamCalls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: RequestInfo | URL) => {
+        if (String(url).includes('firebase')) return Response.json({ role: 'teacher', status: 'active' });
+        upstreamCalls += 1;
+        const err = new Error('timed out');
+        err.name = 'TimeoutError';
+        throw err;
+      }),
+    );
+    const timeoutResp = await worker.fetch(
+      new Request('https://worker.example/ai/gemini', {
+        method: 'POST',
+        headers: baseHeaders,
+        body: JSON.stringify({ keyId, model: 'gemini-2.5-flash', prompt: 'Hello' }),
+      }),
+      baseEnv,
+    );
+    expect(timeoutResp.status).toBe(503);
+    expect(await timeoutResp.json()).toEqual({ error: 'provider_unavailable' });
+    expect(upstreamCalls).toBe(1);
+
+    // 2. Gemini 400 API_KEY_INVALID calls report(..., 'auth'), so next call gets 429 key_rate_limited!
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: RequestInfo | URL) => {
+        if (String(url).includes('firebase')) return Response.json({ role: 'teacher', status: 'active' });
+        return Response.json(
+          {
+            error: {
+              code: 400,
+              status: 'INVALID_ARGUMENT',
+              details: [{ reason: 'API_KEY_INVALID' }],
+            },
+          },
+          { status: 400 },
+        );
+      }),
+    );
+    const invalidKeyResp = await worker.fetch(
+      new Request('https://worker.example/ai/gemini', {
+        method: 'POST',
+        headers: baseHeaders,
+        body: JSON.stringify({ keyId, model: 'gemini-2.5-flash', prompt: 'Hello' }),
+      }),
+      baseEnv,
+    );
+    expect(invalidKeyResp.status).toBe(400);
+
+    // Next legacy call hits ledger cooldown -> distinct 429 key_rate_limited!
+    const deniedResp = await worker.fetch(
+      new Request('https://worker.example/ai/gemini', {
+        method: 'POST',
+        headers: baseHeaders,
+        body: JSON.stringify({ keyId, model: 'gemini-2.5-flash', prompt: 'Hello' }),
+      }),
+      baseEnv,
+    );
+    expect(deniedResp.status).toBe(429);
+    const deniedJson = await deniedResp.json() as { error: string; retryAfter?: number };
+    expect(deniedJson.error).toBe('key_rate_limited');
+    expect(deniedJson.retryAfter).toBeGreaterThan(0);
+
+    // 3. Deactivating key in DO -> 404 key_unavailable
+    await stub.updateKey(keyId, { isActive: false });
+    const inactiveResp = await worker.fetch(
+      new Request('https://worker.example/ai/gemini', {
+        method: 'POST',
+        headers: baseHeaders,
+        body: JSON.stringify({ keyId, model: 'gemini-2.5-flash', prompt: 'Hello' }),
+      }),
+      baseEnv,
+    );
+    expect(inactiveResp.status).toBe(404);
+    expect(await inactiveResp.json()).toEqual({ error: 'key_unavailable' });
+  });
+});

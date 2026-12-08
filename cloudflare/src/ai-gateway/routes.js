@@ -1,10 +1,29 @@
+import {
+  INBOUND_MAX_BYTES,
+  RELAY_MAX_BYTES,
+  TASK_REGISTRY,
+  getTask,
+  isKnownModelId,
+  models,
+} from './tasks/index.ts';
+import { routeAiTask } from './router.ts';
+import {
+  DEFAULT_GEMINI_RELAY_URL,
+  DEFAULT_GROQ_URL,
+  DEFAULT_UPSTREAM_TIMEOUT_MS,
+  classifyGeminiHttpError,
+  classifyGroqHttpError,
+  createProviderInvoker,
+  redactSecrets,
+} from './adapters.ts';
+
 const KEY_PREFIX = 'ai-key:';
-const MAX_REQUEST_BYTES = 180_000;
-const GEMINI_RELAY_URL = 'https://gemini-us-relay.hocthem.deno.net/generateContent';
+const MAX_REQUEST_BYTES = INBOUND_MAX_BYTES;
 const GEMINI_RETRY_DELAYS_MS = [1_000, 2_000];
-const MODELS = {
+const USER_RATE_LIMIT_RETRY_AFTER = 60;
+const LEGACY_MODELS = {
   groq: new Set(['qwen/qwen3.8-27b']),
-  gemini: new Set(['gemini-2.5-flash']),
+  gemini: new Set(['gemini-2.5-flash', 'gemini-3.5-flash-lite']),
 };
 
 const json = (body, status = 200) => Response.json(body, {
@@ -12,38 +31,78 @@ const json = (body, status = 200) => Response.json(body, {
   headers: { 'Cache-Control': 'no-store' },
 });
 
-async function readJson(request) {
-  if (Number(request.headers.get('Content-Length')) > MAX_REQUEST_BYTES) return null;
-  const raw = await request.text();
-  if (new TextEncoder().encode(raw).byteLength > MAX_REQUEST_BYTES) return null;
-  try { return JSON.parse(raw); } catch { return null; }
+const aiRunError = (error, status, retryAfter = undefined) => json(
+  {
+    error,
+    ...(retryAfter !== undefined ? { retryAfter } : {}),
+    meta: { attempts: [] },
+  },
+  status,
+);
+
+function getLedgerStub(env) {
+  const id = env.AI_QUOTA_LEDGER.idFromName('global');
+  return env.AI_QUOTA_LEDGER.get(id);
 }
 
-async function listKeys(env) {
-  const result = await env.AI_KEYS.list({ prefix: KEY_PREFIX, limit: 100 });
-  if (!result.list_complete) throw new Error('key_limit_exceeded');
-  return result.keys.map(({ metadata }) => metadata).filter(Boolean);
+async function readBoundedJson(request) {
+  const contentLength = request.headers.get('Content-Length');
+  if (contentLength !== null && Number(contentLength) > MAX_REQUEST_BYTES) {
+    return { status: 'too_large', bytes: Number(contentLength) };
+  }
+  const raw = await request.text();
+  const bytes = new TextEncoder().encode(raw).byteLength;
+  if (bytes > MAX_REQUEST_BYTES) {
+    return { status: 'too_large', bytes };
+  }
+  try {
+    return { status: 'ok', value: JSON.parse(raw), bytes };
+  } catch {
+    return { status: 'invalid_json', bytes };
+  }
+}
+
+async function readJson(request) {
+  const result = await readBoundedJson(request);
+  return result.status === 'ok' ? result.value : null;
 }
 
 function validProvider(provider) {
   return provider === 'gemini' || provider === 'groq';
 }
 
-function validModel(provider, model) {
-  return MODELS[provider]?.has(model) === true;
+function validLegacyModel(provider, model) {
+  return LEGACY_MODELS[provider]?.has(model) === true;
 }
 
-function safeMetadata(entry) {
-  const { key: _key, ...metadata } = entry;
-  return metadata;
+function legacyLimitsFor(provider) {
+  if (provider === 'groq') {
+    const profile = models['groq/qwen3.8-27b'];
+    return {
+      requestsPerMinute: profile.requestsPerMinute,
+      requestsPerDay: profile.requestsPerDay,
+    };
+  }
+  const profile = models['gemini/gemini-3.5-flash-lite'];
+  return {
+    requestsPerMinute: profile.requestsPerMinute,
+    requestsPerDay: profile.requestsPerDay,
+  };
 }
 
-async function manageKeys(request, env, auth, isAdmin, path) {
+async function manageKeys(request, env, auth, isAdmin, path, ledger) {
   if (request.method === 'GET' && path === '/ai/keys') {
-    const keys = await listKeys(env);
-    return json({ keys: isAdmin ? keys : keys.filter((entry) => entry.isActive).map(({ id, provider }) => ({ id, provider })) });
+    const keys = await ledger.listKeys(isAdmin);
+    return json({ keys });
   }
   if (!isAdmin) return json({ error: 'admin_required' }, 403);
+
+  // Match POST /ai/keys/reconcile BEFORE the :id UUID regex.
+  if (path === '/ai/keys/reconcile') {
+    if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+    const summary = await ledger.reconcileKeys();
+    return json(summary, 200);
+  }
 
   if (request.method === 'POST' && path === '/ai/keys') {
     const body = await readJson(request);
@@ -52,33 +111,57 @@ async function manageKeys(request, env, auth, isAdmin, path) {
         || body.key.length > 256 || /\s/.test(body.key)) {
       return json({ error: 'invalid_key' }, 400);
     }
-    const id = crypto.randomUUID();
-    const entry = {
-      id, provider: body.provider, label: body.label.trim(), key: body.key,
-      keyPreview: `...${body.key.slice(-4)}`, isActive: true,
-      createdAt: Date.now(), createdBy: auth.uid,
-    };
-    await env.AI_KEYS.put(`${KEY_PREFIX}${id}`, JSON.stringify(entry), { metadata: safeMetadata(entry) });
-    return json({ key: safeMetadata(entry) }, 201);
+    const result = await ledger.createKey({
+      provider: body.provider,
+      label: body.label.trim(),
+      key: body.key,
+      createdBy: auth.uid,
+    });
+    return json({ key: result.key }, result.created ? 201 : 200);
   }
 
   const id = path.match(/^\/ai\/keys\/([0-9a-f-]{36})$/)?.[1];
   if (!id) return json({ error: 'not_found' }, 404);
-  const storageKey = `${KEY_PREFIX}${id}`;
-  const entry = await env.AI_KEYS.get(storageKey, 'json');
-  if (!entry) return json({ error: 'not_found' }, 404);
+
   if (request.method === 'DELETE') {
-    await env.AI_KEYS.delete(storageKey);
+    const result = await ledger.deleteKey(id);
+    if (!result.found) return json({ error: 'not_found' }, 404);
     return json({ removed: true });
   }
   if (request.method === 'PATCH') {
     const body = await readJson(request);
     if (typeof body?.isActive !== 'boolean') return json({ error: 'invalid_request' }, 400);
-    const updated = { ...entry, isActive: body.isActive };
-    await env.AI_KEYS.put(storageKey, JSON.stringify(updated), { metadata: safeMetadata(updated) });
-    return json({ key: safeMetadata(updated) });
+    const result = await ledger.updateKey(id, { isActive: body.isActive });
+    if (!result.found) return json({ error: 'not_found' }, 404);
+    if (result.kvUnavailable) return json({ error: 'ai_unavailable' }, 503);
+    return json({ key: result.key });
   }
   return json({ error: 'method_not_allowed' }, 405);
+}
+
+async function handleSwitches(request, isAdmin, ledger) {
+  if (!isAdmin) return json({ error: 'admin_required' }, 403);
+  if (request.method === 'GET') {
+    const switches = await ledger.getSwitches();
+    return json({ switches });
+  }
+  if (request.method === 'PATCH') {
+    const body = await readJson(request);
+    if (typeof body?.modelId !== 'string' || !isKnownModelId(body.modelId)
+        || typeof body?.disabled !== 'boolean') {
+      return json({ error: 'invalid_request' }, 400);
+    }
+    const switches = await ledger.setSwitch(body.modelId, body.disabled);
+    return json({ switches });
+  }
+  return json({ error: 'method_not_allowed' }, 405);
+}
+
+async function handleHealth(request, isAdmin, ledger) {
+  if (!isAdmin) return json({ error: 'admin_required' }, 403);
+  if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405);
+  const health = await ledger.getHealth();
+  return json(health);
 }
 
 function normalizeGeminiRequest(body) {
@@ -115,70 +198,255 @@ function normalizeGroqRequest(body) {
   };
 }
 
-async function fetchProvider(provider, url, init) {
-  const retryDelays = provider === 'gemini' ? GEMINI_RETRY_DELAYS_MS : [];
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      const response = await fetch(url, init);
-      if (response.status !== 503 || attempt === retryDelays.length) return response;
-      await response.body?.cancel();
-    } catch (error) {
-      if (attempt === retryDelays.length) throw error;
-    }
-    await new Promise((resolve) => setTimeout(
-      resolve,
-      retryDelays[attempt] + Math.floor(Math.random() * 250),
-    ));
-  }
-}
-
-async function proxyProvider(request, env, auth, provider) {
+async function proxyProvider(request, env, auth, provider, ledger) {
   const limited = await env.THCS_RATE_LIMITER.limit({ key: `ai:${auth.uid}` });
   if (!limited?.success) return json({ error: 'rate_limited' }, 429);
+
   const body = await readJson(request);
   if (!body || typeof body.keyId !== 'string' || !/^[0-9a-f-]{36}$/.test(body.keyId)) {
     return json({ error: 'invalid_request' }, 400);
   }
   const model = provider === 'groq' ? body.request?.model : body.model;
-  if (!validModel(provider, model)) return json({ error: 'model_not_allowed' }, 400);
+  if (!validLegacyModel(provider, model)) return json({ error: 'model_not_allowed' }, 400);
   const payload = provider === 'groq' ? normalizeGroqRequest(body) : normalizeGeminiRequest(body);
   if (!payload) return json({ error: 'invalid_request' }, 400);
-  const entry = await env.AI_KEYS.get(`${KEY_PREFIX}${body.keyId}`, 'json');
-  if (!entry || entry.provider !== provider || !entry.isActive) return json({ error: 'key_unavailable' }, 404);
-  if (provider === 'gemini' && !env.GEMINI_RELAY_TOKEN) return json({ error: 'ai_unavailable' }, 503);
 
-  const url = provider === 'groq'
-    ? 'https://api.groq.com/openai/v1/chat/completions'
-    : GEMINI_RELAY_URL;
-  const headers = provider === 'groq'
-    ? { Authorization: `Bearer ${entry.key}`, 'Content-Type': 'application/json' }
-    : { Authorization: `Bearer ${env.GEMINI_RELAY_TOKEN}`, 'X-Provider-Key': entry.key, 'Content-Type': 'application/json' };
-  try {
-    const upstream = await fetchProvider(provider, url, {
-      method: 'POST', headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(120_000),
+  const limits = legacyLimitsFor(provider);
+  const pool = { provider, keyId: body.keyId, model };
+  const retryDelays = provider === 'gemini' ? GEMINI_RETRY_DELAYS_MS : [];
+
+  let secretKey = null;
+  const url = provider === 'groq' ? DEFAULT_GROQ_URL : DEFAULT_GEMINI_RELAY_URL;
+  const payloadJson = JSON.stringify(payload);
+
+  for (let attempt = 0; ; attempt += 1) {
+    // Acquire before EVERY upstream attempt (including each Gemini 503 retry).
+    const grant = await ledger.acquire(provider, model, limits, body.keyId);
+    if (grant?.error === 'key_unavailable') {
+      return json({ error: 'key_unavailable' }, 404);
+    }
+    if (grant?.error === 'rate_limited') {
+      return json(
+        {
+          error: 'key_rate_limited',
+          ...(grant.retryAfter !== undefined ? { retryAfter: grant.retryAfter } : {}),
+        },
+        429,
+      );
+    }
+
+    if (secretKey === null) {
+      const entry = await env.AI_KEYS.get(`${KEY_PREFIX}${body.keyId}`, 'json');
+      // DO isActive is authoritative; ignore stale KV entry.isActive === false while keeping !entry?.key 404.
+      if (!entry || entry.provider !== provider || typeof entry.key !== 'string' || !entry.key) {
+        await ledger.report(pool, 'key_unavailable');
+        return json({ error: 'key_unavailable' }, 404);
+      }
+      secretKey = entry.key;
+    }
+
+    if (provider === 'gemini' && !env.GEMINI_RELAY_TOKEN) {
+      return json({ error: 'ai_unavailable' }, 503);
+    }
+
+    const headers = provider === 'groq'
+      ? { Authorization: `Bearer ${secretKey}`, 'Content-Type': 'application/json' }
+      : {
+          Authorization: `Bearer ${env.GEMINI_RELAY_TOKEN}`,
+          'X-Provider-Key': secretKey,
+          ...(model !== 'gemini-2.5-flash' ? { 'X-Gemini-Model': model } : {}),
+          'Content-Type': 'application/json',
+        };
+
+    let upstream;
+    try {
+      upstream = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: payloadJson,
+        signal: AbortSignal.timeout(DEFAULT_UPSTREAM_TIMEOUT_MS),
+      });
+    } catch {
+      // Thrown errors (including timeouts) are NEVER retried on legacy routes.
+      return json({ error: 'provider_unavailable' }, 503);
+    }
+
+    if (provider === 'gemini' && upstream.status === 503 && attempt < retryDelays.length) {
+      await upstream.body?.cancel();
+      await new Promise((resolve) => setTimeout(
+        resolve,
+        retryDelays[attempt] + Math.floor(Math.random() * 250),
+      ));
+      continue;
+    }
+
+    let rawText;
+    try {
+      rawText = await upstream.text();
+    } catch {
+      return json({ error: 'provider_unavailable' }, 503);
+    }
+
+    if (!upstream.ok) {
+      const redacted = redactSecrets(rawText, [
+        secretKey,
+        provider === 'gemini' ? env.GEMINI_RELAY_TOKEN : undefined,
+      ]);
+      const classified = provider === 'gemini'
+        ? classifyGeminiHttpError(upstream.status, upstream.headers, redacted, true)
+        : classifyGroqHttpError(upstream.status, upstream.headers, redacted);
+
+      if (
+        classified.kind === 'rate_limited'
+        || classified.kind === 'daily_exhausted'
+        || classified.kind === 'auth'
+      ) {
+        await ledger.report(pool, classified.kind, classified.retryAfter);
+      }
+      return json({ error: redacted.slice(0, 1000) }, upstream.status);
+    }
+
+    // Success bodies are not parsed on legacy routes.
+    return new Response(rawText, {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
     });
-    let result = (await upstream.text()).replaceAll(entry.key, '[redacted]');
-    if (provider === 'gemini') result = result.replaceAll(env.GEMINI_RELAY_TOKEN, '[redacted]');
-    if (!upstream.ok) return json({ error: result.slice(0, 1000) }, upstream.status);
-    return new Response(result, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
-  } catch {
-    return json({ error: 'provider_unavailable' }, 503);
   }
 }
 
-export async function handleAiGatewayRequest(request, env, auth, profile) {
-  if (!env.AI_KEYS || !env.THCS_RATE_LIMITER) return json({ error: 'ai_unavailable' }, 503);
+async function handleAiRun(request, env, auth, profile, ledger, options = {}) {
+  const limited = await env.THCS_RATE_LIMITER.limit({ key: `ai:${auth.uid}` });
+  if (!limited?.success) {
+    return aiRunError('rate_limited', 429, USER_RATE_LIMIT_RETRY_AFTER);
+  }
+
+  const parsedBody = await readBoundedJson(request);
+  if (parsedBody.status === 'too_large') {
+    return aiRunError('too_large', 413);
+  }
+  if (parsedBody.status !== 'ok' || !parsedBody.value || typeof parsedBody.value !== 'object' || Array.isArray(parsedBody.value)) {
+    return aiRunError('invalid_request', 400);
+  }
+
+  const body = parsedBody.value;
+  if (typeof body.taskId !== 'string' || !body.taskId.trim()) {
+    return aiRunError('invalid_request', 400);
+  }
+  if (body.exclude !== undefined && (!Array.isArray(body.exclude) || body.exclude.some((item) => typeof item !== 'string'))) {
+    return aiRunError('invalid_request', 400);
+  }
+
+  const registry = options.taskRegistry ?? TASK_REGISTRY;
+  const task = getTask(body.taskId, registry);
+  if (!task || !task.roles.includes(profile.role)) {
+    return aiRunError('denied', 403);
+  }
+
+  const validation = task.validateInput(body.input);
+  if (!validation.ok) {
+    return aiRunError('invalid_request', 400);
+  }
+
+  const prompt = task.buildPrompt(validation.value);
+  const exclude = body.exclude ?? [];
+  const switches = await ledger.getSwitches();
+  const disabledModels = new Set(
+    Object.entries(switches)
+      .filter(([, state]) => state?.disabled === true)
+      .map(([modelId]) => modelId),
+  );
+
+  const resolveKey = async (provider, keyId) => {
+    const entry = await env.AI_KEYS.get(`${KEY_PREFIX}${keyId}`, 'json');
+    // DO is the sole authority for isActive: ignore stale KV entry.isActive === false.
+    if (!entry || entry.provider !== provider || typeof entry.key !== 'string' || !entry.key) {
+      return null;
+    }
+    return entry.key;
+  };
+
+  const invokeProvider = createProviderInvoker({
+    geminiRelayToken: env.GEMINI_RELAY_TOKEN,
+    aiBinding: env.AI,
+  });
+
+  const execution = await routeAiTask({
+    task,
+    prompt,
+    exclude,
+    disabledModels,
+    ledger,
+    resolveKey,
+    invokeProvider,
+    transportMaxBytes: RELAY_MAX_BYTES,
+  });
+
+  // One structured JSON log line per /ai/run call (no source text).
+  console.log(JSON.stringify({
+    event: 'ai_gateway_run',
+    taskId: task.id,
+    taskVersion: task.version,
+    role: profile.role,
+    inputBytes: parsedBody.bytes,
+    renderedBytes: execution.renderedBytes,
+    estimatedInputTokens: execution.estimatedInputTokens,
+    excludedModels: exclude,
+    attempts: execution.body.meta.attempts,
+    outcome: 'error' in execution.body ? execution.body.error : 'ok',
+    ...('text' in execution.body
+      ? {
+          provider: execution.body.meta.provider,
+          model: execution.body.meta.model,
+          ...(execution.body.meta.usage ? { usage: execution.body.meta.usage } : {}),
+        }
+      : {}),
+  }));
+
+  return json(execution.body, execution.status);
+}
+
+export async function handleAiGatewayRequest(request, env, auth, profile, options = {}) {
+  const path = new URL(request.url).pathname;
+
+  if (!env.AI_KEYS || !env.THCS_RATE_LIMITER || !env.AI_QUOTA_LEDGER) {
+    return path === '/ai/run'
+      ? aiRunError('unavailable', 503)
+      : json({ error: 'ai_unavailable' }, 503);
+  }
   if (profile?.forceReauth === true || profile?.disabled === true
       || ['blocked', 'inactive', 'suspended'].includes(profile?.status)) {
-    return json({ error: 'account_disabled' }, 403);
+    return path === '/ai/run'
+      ? aiRunError('denied', 403)
+      : json({ error: 'account_disabled' }, 403);
   }
-  const path = new URL(request.url).pathname;
+
+  if (path === '/ai/run') {
+    if (request.method !== 'POST') return aiRunError('invalid_request', 405);
+    try {
+      const ledger = getLedgerStub(env);
+      return await handleAiRun(request, env, auth, profile, ledger, options);
+    } catch {
+      return aiRunError('unavailable', 503);
+    }
+  }
+
   const isAdmin = profile?.role === 'super_admin';
-  if (path === '/ai/keys' || path.startsWith('/ai/keys/')) {
-    return manageKeys(request, env, auth, isAdmin, path);
+  const ledger = getLedgerStub(env);
+
+  // Dispatch GET/PATCH/DELETE admin & key routes BEFORE the non-POST 405 guard.
+  if (path === '/ai/health') {
+    return handleHealth(request, isAdmin, ledger);
   }
+  if (path === '/ai/switches') {
+    return handleSwitches(request, isAdmin, ledger);
+  }
+  if (path === '/ai/keys' || path.startsWith('/ai/keys/')) {
+    return manageKeys(request, env, auth, isAdmin, path, ledger);
+  }
+
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
-  if (path === '/ai/groq') return proxyProvider(request, env, auth, 'groq');
-  if (path === '/ai/gemini') return proxyProvider(request, env, auth, 'gemini');
+
+  if (path === '/ai/groq') return proxyProvider(request, env, auth, 'groq', ledger);
+  if (path === '/ai/gemini') return proxyProvider(request, env, auth, 'gemini', ledger);
   return json({ error: 'not_found' }, 404);
 }

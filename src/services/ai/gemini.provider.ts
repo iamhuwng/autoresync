@@ -1697,6 +1697,10 @@ Before classifying individual questions, IDENTIFY QUESTION GROUPS that share opt
         lastError = errorMessage;
         this.status.lastError = errorMessage;
 
+        if (/\buser_(?:rate_limited|unauthorized|account_disabled)\b/i.test(errorMessage)) {
+          return { success: false, error: errorMessage };
+        }
+
         // Check if rate limited or 403 - mark key exhausted and try next
         if (this.isRateLimitError(errorMessage)) {
           console.warn(`⚠️ Key ${keyIndex + 1} rate limited, trying next key...`);

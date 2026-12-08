@@ -2359,6 +2359,9 @@ async function callGroqForFeedback(
                 };
             } catch (keyError) {
                 const msg = keyError instanceof Error ? keyError.message : 'Unknown error';
+                if (/\buser_(?:rate_limited|unauthorized|account_disabled)\b/i.test(msg)) {
+                    return { success: false, error: msg };
+                }
                 if (msg.includes('429') || msg.includes('rate limit')) {
                     benchKey(keys[i]!, 'groq', msg);
                     continue;

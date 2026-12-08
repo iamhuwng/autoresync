@@ -11,6 +11,7 @@ import { promisify } from 'node:util';
 import { assess, classifyPaths, collectSourceState, compatibilityReviewBindingsMatch, hostingImpactPaths, main, STATUS } from '../release-check.mjs';
 import { prepareHotfix } from '../hotfix-prepare.mjs';
 import { isObserved, observeHosting, parseHostingChannelEvidence, readLocalProductionBuild, writeHostingManifest } from '../release-evidence.mjs';
+import { selectHostingDependencyScope } from '../release-hosting-dependencies.mjs';
 
 const git = (cwd, ...args) => { const r = spawnSync('git', args, { cwd, encoding:'utf8', windowsHide:true }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -653,3 +654,77 @@ test('receipt generation never overwrites an existing generated file', async () 
 test('hotfix preparation isolates verified source from dirty development files', async () => { const cwd=await fixture(); const destination = await mkdtemp(path.join(os.tmpdir(),'hotfix-destination-')); await rm(destination,{recursive:true,force:true}); try { await writeFile(path.join(cwd,'unfinished.txt'),'development-only'); const source = git(cwd,'rev-parse','HEAD^'); const tree = git(cwd,'rev-parse',`${source}^{tree}`); const contentHash=crypto.createHash('sha256').update('x').digest('hex'); const observation = await observeHosting({fetchImpl:async url => { if (url.endsWith('luyentap-release.json')) return {ok:true,url, arrayBuffer:async()=>Buffer.from(JSON.stringify({schemaVersion:1,environment:'production',project:'temp-a1437',site:'kahut1',revision:source,tree,files:[{path:'/index.html',sha256:contentHash}]}))}; return {ok:true,url,arrayBuffer:async()=>Buffer.from('x')}; }}); const result = await prepareHotfix({cwd,source,destination,hostingObservation:observation}); assert.equal(result.isolated,true); await access(path.join(destination,'src','App.jsx')); await assert.rejects(() => access(path.join(destination,'unfinished.txt'))); } finally { try { if (await access(destination).then(()=>true).catch(()=>false)) spawnSync('git',['worktree','remove','--force',destination],{cwd,encoding:'utf8',windowsHide:true}); } finally { await rm(cwd,{recursive:true,force:true}); await rm(destination,{recursive:true,force:true}); } } });
 
 test('verified frontend hotfix returns a reconciliation obligation', async () => { const cwd=await fixture(); const destination=path.join(os.tmpdir(),`hotfix-positive-${crypto.randomUUID()}`); const reviewPath=path.join(os.tmpdir(),`hotfix-review-${crypto.randomUUID()}.json`); try { const source=git(cwd,'rev-parse','HEAD^'); const tree=git(cwd,'rev-parse',`${source}^{tree}`); const contentHash=crypto.createHash('sha256').update('x').digest('hex'); const observation=await observeHosting({fetchImpl:async url=>({ok:true,url,arrayBuffer:async()=>Buffer.from(url.endsWith('luyentap-release.json')?JSON.stringify({schemaVersion:1,environment:'production',project:'temp-a1437',site:'kahut1',revision:source,tree,files:[{path:'/index.html',sha256:contentHash}]}):'x')})}); await prepareHotfix({cwd,source,destination,hostingObservation:observation}); await writeFile(path.join(destination,'src','App.jsx'),'export default 2;'); git(destination,'add','.'); git(destination,'-c','user.email=test@example.invalid','-c','user.name=Release Test','commit','-qm','hotfix'); const candidate=await collectSourceState(destination,source); await writeFile(reviewPath,JSON.stringify({schemaVersion:1,decision:'verified',reviewer:'fixture-reviewer',reviewedAt:new Date().toISOString(),sourceRevision:candidate.revision,baseRevision:candidate.baseRevision,observedFingerprint:observation.fingerprint,scope:['frontend-worker-contract']})); const result=await assess({cwd:destination,mode:'hotfix',base:source,hostingObservation:observation,productionEnvFingerprint:'env',compatibilityReviewPath:reviewPath}); assert.equal(result.decision,STATUS.PASS); assert.equal(result.hotfixes.length,1); assert.equal(result.hotfixes[0].baseRevision,source); } finally { spawnSync('git',['worktree','remove','--force',destination],{cwd,encoding:'utf8',windowsHide:true}); await rm(cwd,{recursive:true,force:true}); await rm(reviewPath,{force:true}); } });
+
+test('shared AI gateway task and routing diffs classify as Hosting + Worker + applicationFrontendChange', async () => {
+  assert.deepEqual(
+    classifyPaths(['cloudflare/src/ai-gateway/tasks/index.ts']),
+    ['hosting', 'worker'],
+  );
+  assert.deepEqual(
+    classifyPaths(['cloudflare/src/ai-gateway/tasks/routing.ts']),
+    ['hosting', 'worker'],
+  );
+  assert.deepEqual(
+    classifyPaths(['cloudflare/src/ai-gateway/router.ts']),
+    ['worker'],
+  );
+
+  for (const relPath of [
+    'cloudflare/src/ai-gateway/tasks/index.ts',
+    'cloudflare/src/ai-gateway/tasks/routing.ts',
+  ]) {
+    const cwd = await fixture();
+    try {
+      const base = git(cwd, 'rev-parse', 'HEAD');
+      const fullPath = path.join(cwd, relPath);
+      await mkdir(path.dirname(fullPath), { recursive: true });
+      await writeFile(fullPath, 'export const updated = true;\n');
+      git(cwd, 'add', '.');
+      git(cwd, 'commit', '-qm', `update ${relPath}`);
+
+      const allResult = await assess({ cwd, base, productionEnvFingerprint: 'env' });
+      assert.deepEqual(allResult.source.services, ['hosting', 'worker']);
+      assert.ok(
+        allResult.findings.some(
+          finding => finding.status === STATUS.REVIEW_REQUIRED
+            && /Explicit compatibility review is required for frontend dependence/u.test(finding.message),
+        ),
+        `Expected applicationFrontendChange compatibility review finding for ${relPath}`,
+      );
+      assert.ok(
+        allResult.findings.some(
+          finding => finding.status === STATUS.REVIEW_REQUIRED
+            && /Frontend and Worker changed together/u.test(finding.message),
+        ),
+        `Expected coordinated frontend+worker finding for ${relPath}`,
+      );
+      assert.ok(
+        allResult.deploymentOrder.some(step => /Deploy and verify Worker before Hosting/u.test(step)),
+        `Expected Worker-before-Hosting deployment order for ${relPath}`,
+      );
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  }
+});
+
+test('caller-only /ai/run migration requires separate Worker compatibility evidence', async () => {
+  const cwd = await fixture();
+  try {
+    const base = git(cwd, 'rev-parse', 'HEAD');
+    const callerPath = 'src/answer-key-caller.js';
+    await writeFile(path.join(cwd, callerPath), 'export const parseAnswerKey = (input) => fetch("/ai/run", { method: "POST", body: JSON.stringify({ taskId: "answerKey.parse", input }) });\n');
+    git(cwd, 'add', callerPath);
+    git(cwd, 'commit', '-qm', 'migrate frontend caller to /ai/run');
+
+    const result = await assess({ cwd, base, target: 'all', productionEnvFingerprint: 'env' });
+    assert.deepEqual(result.source.files, [callerPath]);
+    assert.deepEqual(classifyPaths(result.source.files), ['hosting']);
+    assert.deepEqual(result.source.services, ['hosting']);
+    assert.deepEqual(selectHostingDependencyScope(result.source.files).workers, []);
+    assert.ok(result.findings.some(finding => finding.status === STATUS.REVIEW_REQUIRED
+      && /Explicit compatibility review is required for frontend dependence on deployed Worker endpoints/u.test(finding.message)));
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
