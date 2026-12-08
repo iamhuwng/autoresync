@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import test from 'node:test';
+import { createLocalAiGatewayServer } from '../local-ai-gateway.mjs';
+
+const projectId = 'demo-luyentap-local';
+
+async function listen(t, server) {
+  server.listen(0, 'localhost');
+  await once(server, 'listening');
+  t.after(async () => {
+    const closed = once(server, 'close');
+    server.close();
+    server.closeAllConnections();
+    await closed;
+  });
+  return `localhost:${server.address().port}`;
+}
+
+function emulatorAuthorization(uid, role) {
+  const header = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url');
+  const claims = Buffer.from(JSON.stringify({
+    aud: projectId,
+    iss: `https://securetoken.google.com/${projectId}`,
+    sub: uid,
+    exp: Math.floor(Date.now() / 1_000) + 60,
+    role,
+  })).toString('base64url');
+  return `Bearer ${header}.${claims}.`;
+}
+
+test('local gateway resolves emulator profiles and enforces super-admin access', async (t) => {
+  const profiles = {
+    student: { role: 'student' },
+    teacher: { role: 'teacher' },
+    admin: { role: 'super_admin' },
+    disabled: { role: 'super_admin', disabled: true },
+    reauth: { role: 'super_admin', forceReauth: true },
+    blocked: { role: 'super_admin', status: 'blocked' },
+    inactive: { role: 'super_admin', status: 'inactive' },
+    suspended: { role: 'super_admin', status: 'suspended' },
+  };
+  const rtdb = createServer((request, response) => {
+    const url = new URL(request.url, 'http://localhost');
+    const uid = url.pathname.match(/^\/users\/([a-z]+)\.json$/u)?.[1];
+    if (request.headers.authorization !== 'Bearer owner' || url.searchParams.get('ns') !== projectId || !uid) {
+      response.writeHead(400).end();
+      return;
+    }
+    response.writeHead(200, { 'Content-Type': 'application/json' });
+    response.end(JSON.stringify(profiles[uid] ?? null));
+  });
+  const previousHost = process.env.FIREBASE_DATABASE_EMULATOR_HOST;
+  process.env.FIREBASE_DATABASE_EMULATOR_HOST = await listen(t, rtdb);
+  t.after(() => {
+    if (previousHost === undefined) delete process.env.FIREBASE_DATABASE_EMULATOR_HOST;
+    else process.env.FIREBASE_DATABASE_EMULATOR_HOST = previousHost;
+  });
+  const { server } = createLocalAiGatewayServer({ keys: [] });
+  const gateway = `http://${await listen(t, server)}`;
+  const request = (path, uid, { method = 'GET', body, role } = {}) => fetch(`${gateway}${path}`, {
+    method,
+    headers: { Authorization: emulatorAuthorization(uid, role), 'Content-Type': 'application/json' },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+
+  const modelId = 'groq/qwen3.8-27b';
+  for (const [path, options] of [
+    ['/ai/health', {}],
+    ['/ai/switches', {}],
+    ['/ai/switches', { method: 'PATCH', body: { modelId, disabled: true } }],
+    ['/ai/keys/reconcile', { method: 'POST' }],
+  ]) {
+    for (const uid of ['student', 'teacher']) {
+      const denied = await request(path, uid, options);
+      assert.equal(denied.status, 403);
+      assert.deepEqual(await denied.json(), { error: 'admin_required' });
+    }
+    const allowed = await request(path, 'admin', options);
+    assert.equal(allowed.status, 200);
+    await allowed.json();
+  }
+
+  for (const uid of ['disabled', 'reauth', 'blocked', 'inactive', 'suspended']) {
+    const denied = await request('/ai/health', uid, { role: 'super_admin' });
+    assert.equal(denied.status, 403);
+    assert.deepEqual(await denied.json(), { error: 'account_disabled' });
+  }
+
+  const missing = await request('/ai/health', 'missing');
+  assert.equal(missing.status, 401);
+  await missing.json();
+  const fallback = await request('/ai/health', 'missing', { role: 'super_admin' });
+  assert.equal(fallback.status, 200);
+  await fallback.json();
+});
+
+test('local gateway returns a 503 for legacy Gemini and Groq timeouts', async (t) => {
+  const geminiId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const groqId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const { server } = createLocalAiGatewayServer({
+    keys: [
+      { id: geminiId, provider: 'gemini', key: 'fixture-gemini-key' },
+      { id: groqId, provider: 'groq', key: 'fixture-groq-key' },
+    ],
+    authenticateFn: async () => ({ uid: 'teacher', role: 'teacher' }),
+    fetchImpl: async () => { throw new DOMException('Fixture upstream timed out', 'TimeoutError'); },
+  });
+  const gateway = `http://${await listen(t, server)}`;
+  for (const [provider, body] of [
+    ['gemini', { keyId: geminiId, model: 'gemini-2.5-flash', prompt: 'Test' }],
+    ['groq', { keyId: groqId, request: { model: 'qwen/qwen3.8-27b', messages: [{ role: 'user', content: 'Test' }] } }],
+  ]) {
+    const response = await fetch(`${gateway}/ai/${provider}`, {
+      method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(2_000),
+    });
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: 'provider_unavailable' });
+  }
+});

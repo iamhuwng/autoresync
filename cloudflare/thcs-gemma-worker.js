@@ -23,7 +23,14 @@ function aiPreflight(request) {
   return new Response(null, { status: 204, headers: aiCorsHeaders(request) });
 }
 
-export function createThcsGemmaWorker({ firebaseVerifier = createFirebaseVerifier() } = {}) {
+function shellErrorResponse(json, path, legacyError, aiRunError, status) {
+  if (path === '/ai/run') {
+    return json({ error: aiRunError, meta: { attempts: [] } }, status);
+  }
+  return json({ error: legacyError }, status);
+}
+
+export function createThcsGemmaWorker({ firebaseVerifier = createFirebaseVerifier(), taskRegistry } = {}) {
   return {
     async fetch(request, env) {
       const path = new URL(request.url).pathname;
@@ -31,17 +38,26 @@ export function createThcsGemmaWorker({ firebaseVerifier = createFirebaseVerifie
       const rejectedOrigin = rejectDisallowedActualOrigin(request);
       if (rejectedOrigin) return rejectedOrigin;
 
-      const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsResponseHeaders(request) };
+      const baseCors = path.startsWith('/ai/') ? aiCorsHeaders(request) : corsResponseHeaders(request);
+      const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...baseCors };
       const json = (body, status = 200) => Response.json(body, { status, headers });
       if ((path !== '/thcs/gemma' || request.method !== 'POST') && !path.startsWith('/ai/')) {
         return json({ error: 'not_found' }, 404);
       }
 
       const authorization = request.headers.get('Authorization');
-      const auth = await firebaseVerifier.verifyAuthorizationHeader(authorization, env);
-      if (!auth.valid) return json({ error: 'Unauthorized' }, 401);
+      let auth;
+      try {
+        auth = await firebaseVerifier.verifyAuthorizationHeader(authorization, env);
+      } catch (error) {
+        if (path !== '/ai/run') throw error;
+        return shellErrorResponse(json, path, 'ai_unavailable', 'unavailable', 503);
+      }
+      if (!auth.valid) {
+        return shellErrorResponse(json, path, 'Unauthorized', 'denied', 401);
+      }
       if (!env.FIREBASE_DB_URL || !env.THCS_RATE_LIMITER) {
-        return json({ error: 'ai_unavailable' }, 503);
+        return shellErrorResponse(json, path, 'ai_unavailable', 'unavailable', 503);
       }
 
       const token = authorization.slice('Bearer '.length);
@@ -49,20 +65,24 @@ export function createThcsGemmaWorker({ firebaseVerifier = createFirebaseVerifie
       let profile;
       try {
         const response = await fetch(profileUrl);
-        if (!response.ok) return json({ error: 'profile_unavailable' }, 503);
+        if (!response.ok) {
+          return shellErrorResponse(json, path, 'profile_unavailable', 'unavailable', 503);
+        }
         profile = await response.json();
-      } catch { return json({ error: 'profile_unavailable' }, 503); }
+      } catch {
+        return shellErrorResponse(json, path, 'profile_unavailable', 'unavailable', 503);
+      }
       if (!profile || !['student', 'teacher', 'super_admin'].includes(profile.role)
           || profile.forceReauth === true || profile.disabled === true
           || ['blocked', 'inactive', 'suspended'].includes(profile.status)) {
-        return json({ error: 'account_disabled' }, 403);
+        return shellErrorResponse(json, path, 'account_disabled', 'denied', 403);
       }
       if (path === '/thcs/gemma' && profile.role === 'student') {
         return json({ error: 'teacher_required' }, 403);
       }
 
       if (path.startsWith('/ai/')) {
-        const result = await handleAiGatewayRequest(request, env, auth, profile);
+        const result = await handleAiGatewayRequest(request, env, auth, profile, { taskRegistry });
         const responseHeaders = new Headers(result.headers);
         for (const [key, value] of Object.entries(aiCorsHeaders(request))) responseHeaders.set(key, value);
         return new Response(result.body, { status: result.status, headers: responseHeaders });

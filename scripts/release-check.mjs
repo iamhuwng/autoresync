@@ -35,7 +35,7 @@ export const sharedHomeworkInputs = Object.freeze([
   'src/types/readingV2Taxonomy.ts',
 ]);
 const rules = [
-  ['hosting', p => /^(?:src|public|index\.html|vite\.config|postcss\.config\.cjs|tailwind\.config\.js|tsconfig[^/]*\.json|firebase\.json|\.firebaserc|scripts\/deploy-live\.mjs|package(?:\.json|-lock\.json))/.test(p)],
+  ['hosting', p => /^(?:src|public|index\.html|vite\.config|postcss\.config\.cjs|tailwind\.config\.js|tsconfig[^/]*\.json|firebase\.json|\.firebaserc|scripts\/deploy-live\.mjs|package(?:\.json|-lock\.json)|cloudflare\/src\/ai-gateway\/tasks\/)/.test(p)],
   ['firebase-rules', p => /^(database\.rules\.json|firestore\.rules|firestore\.indexes\.json|functions\/|scripts\/(?:import-live-firebase|local-firebase)\.mjs)/.test(p)],
   ['worker', p => /^(cloudflare\/|scripts\/local-book-source-worker\.mjs)/.test(p)],
   ['backup-worker', p => /^r2-backup-worker\//u.test(p) || sharedHomeworkInputs.includes(p)],
@@ -254,7 +254,7 @@ export async function assess({ cwd = repoRoot, mode = 'release', target = 'all',
     findings.push({ status: STATUS.PASS, message: 'Active backend dependencies independently observed for Hosting compatibility review; candidate backend deployment readiness is not granted.' });
   } catch (error) { findings.push({ status: STATUS.UNVERIFIED, message: `Hosting dependencies: ${error.message}` }); }
   if (hostingDependenciesObservation && !hostingDependencies) findings.push({ status: STATUS.BLOCKED, message: 'Caller-supplied Hosting dependency observation was not independently trusted.' });
-  const applicationFrontendChange = source.files.some(file => /^(src\/|vite\.config|index\.html)/u.test(file));
+  const applicationFrontendChange = source.files.some(file => /^(src\/|vite\.config|index\.html|cloudflare\/src\/ai-gateway\/tasks\/)/u.test(file));
   let compatibilityReview = null;
   // target === 'hosting' runs on protected main, where backend changes are verified by scoped
   // observeHostingDependencies() and live hotfixes by hotfixComparison without a separate review-card file.
