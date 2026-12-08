@@ -5,7 +5,20 @@ import type {
   ReadingV2ProjectedStimulus,
   ReadingV2ProjectedTaskGroup,
 } from '../../../services/reading-v2/readingV2Projection.service';
-import type { ReadingV2RuntimeDraftHighlight } from '../../../services/reading-v2/readingV2RuntimeDraft.service';
+import type {
+  ReadingV2ContrastTheme,
+  ReadingV2LineSpacingPreset,
+  ReadingV2RuntimeDraftHighlight,
+  ReadingV2TextSizePreset,
+} from '../../../services/reading-v2/readingV2RuntimeDraft.service';
+
+export type {
+  ReadingV2ContrastTheme,
+  ReadingV2LineSpacingPreset,
+  ReadingV2TextSizePreset,
+};
+
+export type ReadingV2RuntimeExitAction = 'save-and-resume' | 'discard' | 'confirm';
 
 export type ReadingV2RuntimeState =
   | 'ready'
@@ -70,8 +83,10 @@ export type ReadingV2RuntimeAction =
 export interface ReadingV2RuntimeShellProps {
   readonly projection?: ReadingV2DerivedProjection;
   readonly state?: ReadingV2RuntimeState;
+  readonly candidateLabel?: string;
+  readonly canSaveAndResumeOnExit?: boolean;
   readonly onSubmit?: ReadingV2RuntimeSubmitHandler;
-  readonly onExit?: () => void;
+  readonly onExit?: (action?: ReadingV2RuntimeExitAction) => void;
   readonly onAction?: (
     action: ReadingV2RuntimeAction,
     metadata?: Readonly<Record<string, unknown>>,

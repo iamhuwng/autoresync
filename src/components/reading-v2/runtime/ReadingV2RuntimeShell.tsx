@@ -20,6 +20,9 @@ import {
 import { SectionQuestionPanel } from './components/ReadingV2QuestionsPane';
 import { RuntimeFooterNav } from './components/ReadingV2RuntimeBottomNav';
 import {
+  ReadingV2ExitDialog,
+  ReadingV2HelpDialog,
+  ReadingV2OptionsDialog,
   ReadingV2PhoneQuestionSheet,
   ReadingV2ReviewSummaryDialog,
 } from './components/ReadingV2RuntimeDialogs';
@@ -33,13 +36,18 @@ import type {
   ReadingV2RuntimeShellProps,
 } from './readingV2Runtime.types';
 import {
+  countReadingV2AnsweredSlots,
+  fontSizeToTextSizePreset,
   getPrimaryStimulus,
   getRuntimeInstructionText,
   getSectionStimulus,
   getSectionTaskGroups,
   getTaskGroupRange,
   isInteractionComplete,
+  lineHeightToSpacingPreset,
   logRuntimeDiagnostic,
+  spacingPresetToLineHeight,
+  textSizePresetToFontSize,
 } from './readingV2RuntimeHelpers';
 import './ReadingV2RuntimeShell.css';
 
@@ -58,6 +66,8 @@ export type {
 export function ReadingV2RuntimeShell({
   projection,
   state = 'ready',
+  candidateLabel,
+  canSaveAndResumeOnExit,
   onSubmit,
   onExit,
   onAction,
@@ -79,7 +89,10 @@ export function ReadingV2RuntimeShell({
   const [isMobileOverflowOpen, setIsMobileOverflowOpen] = useState(false);
   const [mobileUtilityPanel, setMobileUtilityPanel] = useState<ReadingV2MobileUtilityPanel | null>(null);
   const [showReviewSummary, setShowReviewSummary] = useState(false);
-  const [passageLineHeight, setPassageLineHeight] = useState(1.5);
+  const [showOptionsDialog, setShowOptionsDialog] = useState(false);
+  const [showHelpDialog, setShowHelpDialog] = useState(false);
+  const [showExitDialog, setShowExitDialog] = useState(false);
+  const [isExiting, setIsExiting] = useState(false);
   const [highlighterActive, setHighlighterActive] = useState(false);
   const [highlightColor, setHighlightColor] = useState('#fff59d');
 
@@ -87,6 +100,9 @@ export function ReadingV2RuntimeShell({
   const questionSheetCloseRef = useRef<HTMLButtonElement | null>(null);
   const mobileOverflowButtonRef = useRef<HTMLButtonElement | null>(null);
   const mobileMenuFirstItemRef = useRef<HTMLButtonElement | null>(null);
+  const helpButtonRef = useRef<HTMLButtonElement | null>(null);
+  const optionsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const exitButtonRef = useRef<HTMLButtonElement | null>(null);
   const questionSheetWasOpenBeforeReviewRef = useRef(false);
   const reviewBackButtonRef = useRef<HTMLButtonElement | null>(null);
   const reviewReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -135,13 +151,23 @@ export function ReadingV2RuntimeShell({
   const {
     answers,
     highlights,
+    flaggedIds,
+    contrastTheme,
+    hideTimer,
     persistedTimerStartedAt,
     passageFontSize,
+    passageLineHeight,
     updatePassageFontSize,
+    updatePassageLineHeight,
+    updateContrastTheme,
+    updateHideTimer,
+    toggleFlagInteraction,
     recordAnswer,
     clearAnswer,
     addHighlight,
     clearHighlights,
+    saveDraftNow,
+    discardDraft,
   } = useReadingV2DraftSync({
     runtimeProjection,
     initialAnswers,
@@ -163,6 +189,10 @@ export function ReadingV2RuntimeShell({
     inputsDisabled,
     manualSubmitDisabled,
     headerTimerLabel,
+    exactTimerLabel,
+    isTimerCountdownActive,
+    isTimerWarning,
+    isTimerUrgent,
     isTimerLow,
     confirmSubmit,
   } = useReadingV2TimerAndSubmit({
@@ -206,16 +236,32 @@ export function ReadingV2RuntimeShell({
     setActiveInteractionId,
   });
 
+  const flaggedSet = useMemo(() => new Set(flaggedIds), [flaggedIds]);
+  const textSizePreset = fontSizeToTextSizePreset(passageFontSize);
+  const lineSpacingPreset = lineHeightToSpacingPreset(passageLineHeight);
+  const effectiveCanSaveAndResume = canSaveAndResumeOnExit ?? (Boolean(persistenceKey) && !lifecycle);
+
   const isRuntimeInteractionComplete = (interaction: ReadingV2ProjectedInteraction): boolean =>
     isInteractionComplete(interaction, answers[interaction.interactionId]);
-  const answeredCount = allInteractions.filter(isRuntimeInteractionComplete).length;
-  const activeSectionAnsweredCount = activeSectionInteractions.filter(isRuntimeInteractionComplete).length;
+  const { answeredSlots: answeredCount, totalSlots } = countReadingV2AnsweredSlots(allInteractions, answers);
+  const { answeredSlots: activeSectionAnsweredCount, totalSlots: activeSectionTotalSlots } = countReadingV2AnsweredSlots(
+    activeSectionInteractions,
+    answers,
+  );
+  const activeInteractionIndex = allInteractions.findIndex(
+    (interaction) => interaction.interactionId === (activeInteraction?.interactionId ?? null),
+  );
+  const canStepPrev = activeInteractionIndex > 0;
+  const canStepNext = activeInteractionIndex >= 0 && activeInteractionIndex < allInteractions.length - 1;
   const runtimeProjectionId = runtimeProjection?.projectionId;
   const runtimeProjectionKind = runtimeProjection?.projectionKind;
   const lifecycleStatus = lifecycle?.status;
 
+  const anyModalOpen = isQuestionSheetOpen || showReviewSummary || Boolean(mobileUtilityPanel)
+    || showOptionsDialog || showHelpDialog || showExitDialog;
+
   useEffect(() => {
-    if (!isMobile || (!isQuestionSheetOpen && !showReviewSummary && !mobileUtilityPanel)) {
+    if (!isMobile || !anyModalOpen) {
       return;
     }
 
@@ -224,19 +270,13 @@ export function ReadingV2RuntimeShell({
     return () => {
       document.body.style.overflow = previousOverflow;
     };
-  }, [isMobile, isQuestionSheetOpen, mobileUtilityPanel, showReviewSummary]);
+  }, [anyModalOpen, isMobile]);
 
   useEffect(() => {
     if (isQuestionSheetOpen && !pendingNavigationScrollRef.current) {
       questionSheetCloseRef.current?.focus();
     }
   }, [isQuestionSheetOpen, pendingNavigationScrollRef]);
-
-  useEffect(() => {
-    if (showReviewSummary) {
-      reviewBackButtonRef.current?.focus();
-    }
-  }, [showReviewSummary]);
 
   useEffect(() => {
     if (isMobileOverflowOpen) {
@@ -307,8 +347,8 @@ export function ReadingV2RuntimeShell({
 
   const getSectionProgress = (section: ReadingV2ProjectedSection) => {
     const interactions = taskGroupsBySection(section).flatMap((taskGroup) => taskGroup.interactions);
-    const answered = interactions.filter(isRuntimeInteractionComplete).length;
-    return `${answered}/${interactions.length || 0}`;
+    const { answeredSlots, totalSlots: sectionTotal } = countReadingV2AnsweredSlots(interactions, answers);
+    return `${answeredSlots}/${sectionTotal}`;
   };
 
   const openQuestionSheet = () => {
@@ -372,6 +412,36 @@ export function ReadingV2RuntimeShell({
     mobileOverflowButtonRef.current?.focus();
   };
 
+  const handleExitSaveAndResume = async () => {
+    if (isExiting) return;
+    setIsExiting(true);
+    try {
+      await saveDraftNow();
+      setShowExitDialog(false);
+      onExit?.('save-and-resume');
+    } finally {
+      setIsExiting(false);
+    }
+  };
+
+  const handleExitDiscard = async () => {
+    if (isExiting) return;
+    setIsExiting(true);
+    try {
+      await discardDraft();
+      setShowExitDialog(false);
+      onExit?.('discard');
+    } finally {
+      setIsExiting(false);
+    }
+  };
+
+  const handleExitConfirm = () => {
+    if (isExiting) return;
+    setShowExitDialog(false);
+    onExit?.('confirm');
+  };
+
   const stimulusView = (
     <StimulusView
       stimulus={activeStimulus}
@@ -410,21 +480,36 @@ export function ReadingV2RuntimeShell({
     <main
       className="reading-v2-runtime"
       data-layout={isMobile ? 'phone' : 'desktop-tablet'}
+      data-contrast={contrastTheme}
+      data-text-size={textSizePreset}
+      data-line-spacing={lineSpacingPreset}
       aria-label="Reading V2 Runtime Shell"
       style={{ '--reading-v2-runtime-mobile-content-size': `${passageFontSize}px` } as CSSProperties}
     >
       <ReadingV2RuntimeHeader
         isMobile={isMobile}
+        candidateLabel={candidateLabel}
+        testTitle={runtimeProjection.content.title}
         headerTimerLabel={headerTimerLabel}
+        exactTimerLabel={exactTimerLabel}
+        isTimerCountdownActive={isTimerCountdownActive}
+        hideTimer={hideTimer}
+        isTimerWarning={isTimerWarning}
+        isTimerUrgent={isTimerUrgent}
         isTimerLow={isTimerLow}
         canSubmit={canSubmit}
         manualSubmitDisabled={manualSubmitDisabled}
         answeredCount={answeredCount}
-        totalInteractions={allInteractions.length}
+        totalInteractions={totalSlots}
         isMobileOverflowOpen={isMobileOverflowOpen}
         mobileOverflowButtonRef={mobileOverflowButtonRef}
         mobileMenuFirstItemRef={mobileMenuFirstItemRef}
-        onExit={onExit}
+        helpButtonRef={helpButtonRef}
+        optionsButtonRef={optionsButtonRef}
+        exitButtonRef={exitButtonRef}
+        onOpenHelp={() => setShowHelpDialog(true)}
+        onOpenOptions={() => setShowOptionsDialog(true)}
+        onOpenExit={onExit ? () => setShowExitDialog(true) : undefined}
         onOpenReviewSummary={openReviewSummary}
         onToggleMobileOverflow={() => setIsMobileOverflowOpen((current) => {
           const next = !current;
@@ -484,7 +569,7 @@ export function ReadingV2RuntimeShell({
             onClick={openQuestionSheet}
           >
             <span>Questions</span>
-            <small>{activeSectionAnsweredCount}/{activeSectionInteractions.length}</small>
+            <small>{activeSectionAnsweredCount}/{activeSectionTotalSlots}</small>
           </button>
           {isQuestionSheetOpen ? (
             <ReadingV2PhoneQuestionSheet
@@ -493,14 +578,20 @@ export function ReadingV2RuntimeShell({
               activeSectionIndex={activeSectionIndex}
               activeSectionTaskGroups={activeSectionTaskGroups}
               activeSectionInteractions={activeSectionInteractions}
-              activeSectionAnsweredCount={activeSectionAnsweredCount}
               activeInteractionId={activeInteractionId}
+              answers={answers}
+              flaggedSet={flaggedSet}
               phoneQuestionSheetRef={phoneQuestionSheetRef}
               questionSheetCloseRef={questionSheetCloseRef}
               getSectionProgress={getSectionProgress}
               isInteractionComplete={isRuntimeInteractionComplete}
               onSelectSection={selectSection}
               onSelectInteraction={(interaction) => focusInteraction(interaction, { scrollIntoView: true })}
+              onToggleFlagActive={() => {
+                if (activeInteraction) {
+                  toggleFlagInteraction(activeInteraction.interactionId);
+                }
+              }}
               onClose={() => closeQuestionSheet()}
               onAction={onAction}
             >
@@ -520,7 +611,7 @@ export function ReadingV2RuntimeShell({
                     highlighterActive={highlighterActive}
                     highlightColor={highlightColor}
                     onFontSizeChange={updatePassageFontSize}
-                    onLineHeightChange={setPassageLineHeight}
+                    onLineHeightChange={updatePassageLineHeight}
                     onHighlighterActiveChange={setHighlighterActive}
                     onHighlightColorChange={setHighlightColor}
                     onClearHighlights={clearHighlights}
@@ -546,20 +637,26 @@ export function ReadingV2RuntimeShell({
               </Panel>
             </PanelGroup>
           </section>
-          <div className="reading-v2-runtime__floating-arrows" aria-label="Previous and next question controls">
-            <button type="button" aria-label="Previous question" onClick={() => moveInteraction(-1)}>{'<'}</button>
-            <button type="button" aria-label="Next question" onClick={() => moveInteraction(1)}>{'>'}</button>
-          </div>
           <RuntimeFooterNav
             sections={sections}
             activeSectionId={activeSection.sectionId}
-            activeInteractionId={activeInteractionId}
+            activeInteractionId={activeInteraction?.interactionId ?? null}
+            answers={answers}
+            flaggedSet={flaggedSet}
             taskGroupsBySection={taskGroupsBySection}
             isInteractionComplete={isRuntimeInteractionComplete}
+            canStepPrev={canStepPrev}
+            canStepNext={canStepNext}
             canSubmit={canSubmit}
             submitDisabled={manualSubmitDisabled}
             onSelectSection={(section) => selectSection(section, { scrollToTop: true })}
             onSelectInteraction={(interaction) => focusInteraction(interaction, { scrollIntoView: true })}
+            onToggleFlagActive={() => {
+              if (activeInteraction) {
+                toggleFlagInteraction(activeInteraction.interactionId);
+              }
+            }}
+            onStepInteraction={moveInteraction}
             onSubmit={openReviewSummary}
           />
         </>
@@ -568,12 +665,15 @@ export function ReadingV2RuntimeShell({
       {showReviewSummary ? (
         <ReadingV2ReviewSummaryDialog
           sections={sections}
+          answers={answers}
           answeredCount={answeredCount}
-          totalInteractions={allInteractions.length}
+          totalInteractions={totalSlots}
+          flaggedSet={flaggedSet}
           submitPhase={submitPhase}
           canSubmit={canSubmit}
           manualSubmitDisabled={manualSubmitDisabled}
           reviewBackButtonRef={reviewBackButtonRef}
+          restoreFocusTo={reviewReturnFocusRef.current}
           taskGroupsBySection={taskGroupsBySection}
           isInteractionComplete={isRuntimeInteractionComplete}
           onSelectInteractionFromReview={(interaction) => {
@@ -588,6 +688,44 @@ export function ReadingV2RuntimeShell({
           onConfirmSubmit={() => {
             void confirmSubmit();
           }}
+        />
+      ) : null}
+
+      <ReadingV2OptionsDialog
+        open={showOptionsDialog}
+        contrastTheme={contrastTheme}
+        textSizePreset={textSizePreset}
+        lineSpacingPreset={lineSpacingPreset}
+        hideTimer={hideTimer}
+        onContrastChange={updateContrastTheme}
+        onTextSizePresetChange={(preset) => {
+          const nextSize = textSizePresetToFontSize(preset);
+          updatePassageFontSize(nextSize);
+          onAction?.('adjustTextSize', { size: nextSize });
+        }}
+        onLineSpacingChange={(preset) => updatePassageLineHeight(spacingPresetToLineHeight(preset))}
+        onHideTimerChange={updateHideTimer}
+        onClose={() => setShowOptionsDialog(false)}
+        restoreFocusTo={isMobile ? mobileOverflowButtonRef.current : optionsButtonRef.current}
+      />
+
+      <ReadingV2HelpDialog
+        open={showHelpDialog}
+        instructionGroups={activeInstructionGroups}
+        onClose={() => setShowHelpDialog(false)}
+        restoreFocusTo={isMobile ? mobileOverflowButtonRef.current : helpButtonRef.current}
+      />
+
+      {onExit ? (
+        <ReadingV2ExitDialog
+          open={showExitDialog}
+          canSaveAndResume={effectiveCanSaveAndResume}
+          isExiting={isExiting}
+          onSaveAndResume={() => void handleExitSaveAndResume()}
+          onDiscardAndExit={() => void handleExitDiscard()}
+          onConfirmLeave={handleExitConfirm}
+          onClose={() => setShowExitDialog(false)}
+          restoreFocusTo={exitButtonRef.current}
         />
       ) : null}
     </main>

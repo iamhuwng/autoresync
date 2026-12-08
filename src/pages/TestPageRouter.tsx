@@ -793,11 +793,15 @@ const TestPageRouter: React.FC<TestPageRouterProps> = () => {
           autoSubmitOnExpiry: true,
         };
         const liveStudentId = sessionService.getPlayerId();
+        const liveCandidateLabel = sessionService.getPlayerName?.() || undefined;
 
         return (
           <div ref={readingV2RuntimeContainerRef}>
             <ReadingV2RuntimeShell
               projection={readingV2Projection}
+              candidateLabel={liveCandidateLabel}
+              canSaveAndResumeOnExit={false}
+              onExit={() => navigateTo('STUDENT_DASHBOARD')}
               onSubmit={readingV2SubmitHandler}
               onAction={(action, metadata) => trackAction(action, metadata)}
               initialAnswers={readingV2Answers}

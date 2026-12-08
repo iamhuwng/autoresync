@@ -12,7 +12,8 @@ import type {
 } from '../readingV2Runtime.types';
 import {
   buildReadingV2SubmitPayload,
-  formatRuntimeSeconds,
+  formatInsperaClock,
+  formatInsperaHeaderTimer,
   logRuntimeDiagnostic,
 } from '../readingV2RuntimeHelpers';
 
@@ -63,18 +64,22 @@ export function useReadingV2TimerAndSubmit({
     typeof timer?.durationMinutes === 'number' && timer.durationMinutes > 0
       ? Math.round(timer.durationMinutes * 60)
       : null;
-  const formattedTimeRemaining = timeRemaining === null
-    ? null
-    : formatRuntimeSeconds(timeRemaining);
-  const configuredTimerLabel = timerDurationSeconds === null
-    ? 'Untimed'
-    : formatRuntimeSeconds(timerDurationSeconds);
+  const activeSeconds = timeRemaining ?? timerDurationSeconds;
+  const isTimerCountdownActive =
+    lifecycleStatus !== 'paused' && submitPhase !== 'success' && activeSeconds !== null;
   const headerTimerLabel = lifecycleStatus === 'paused'
     ? 'Paused'
     : submitPhase === 'success'
       ? 'Done'
-      : formattedTimeRemaining ?? configuredTimerLabel;
-  const isTimerLow = timeRemaining !== null && timeRemaining > 0 && timeRemaining <= 300;
+      : activeSeconds === null
+        ? 'Untimed'
+        : formatInsperaHeaderTimer(activeSeconds, false);
+  const exactTimerLabel = isTimerCountdownActive && activeSeconds !== null
+    ? formatInsperaClock(activeSeconds)
+    : headerTimerLabel;
+  const isTimerWarning = timeRemaining !== null && timeRemaining > 0 && timeRemaining <= 600;
+  const isTimerUrgent = timeRemaining !== null && timeRemaining > 0 && timeRemaining <= 300;
+  const isTimerLow = isTimerUrgent;
 
   useEffect(() => {
     if (!persistenceKey || submitPhase !== 'success') {
@@ -225,6 +230,10 @@ export function useReadingV2TimerAndSubmit({
     inputsDisabled,
     manualSubmitDisabled,
     headerTimerLabel,
+    exactTimerLabel,
+    isTimerCountdownActive,
+    isTimerWarning,
+    isTimerUrgent,
     isTimerLow,
     confirmSubmit,
   };

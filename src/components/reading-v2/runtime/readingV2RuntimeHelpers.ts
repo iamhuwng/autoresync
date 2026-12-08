@@ -210,6 +210,29 @@ export const getInteractionQuestionLabel = (interaction: ReadingV2ProjectedInter
     ? `Questions ${interaction.displayNumber}-${interaction.displayNumberEnd}`
     : `Question ${interaction.displayNumber}`;
 
+export const getInteractionQuestionNumbers = (
+  interaction: ReadingV2ProjectedInteraction,
+): readonly number[] => {
+  const start = interaction.displayNumber;
+  const end = interaction.displayNumberEnd;
+  if (typeof end === 'number' && Number.isFinite(end) && end > start) {
+    return Array.from({ length: end - start + 1 }, (_, index) => start + index);
+  }
+  return [start];
+};
+
+export const isInteractionSlotAnswered = (
+  interaction: ReadingV2ProjectedInteraction,
+  value: ReadingV2AnswerValue | undefined,
+  slotIndex: number,
+): boolean => {
+  if (interaction.responseShape.kind === 'multi-select') {
+    const selected = asArray(value).filter((entry) => entry.trim().length > 0);
+    return slotIndex < selected.length;
+  }
+  return isInteractionComplete(interaction, value);
+};
+
 export const getQuestionAnchorId = (displayNumber: number): string => `reading-v2-question-${displayNumber}`;
 
 export const getPassageLabel = (index: number): string => `Passage ${index + 1}`;
@@ -478,6 +501,13 @@ export const getTaskGroupWordLimit = (taskGroup: ReadingV2ProjectedTaskGroup): n
     return taskGroup.wordLimit;
   }
 
+  const legacyAnswerRuleWordLimit = (
+    taskGroup as { readonly answerRule?: { readonly wordLimit?: number } }
+  ).answerRule?.wordLimit;
+  if (typeof legacyAnswerRuleWordLimit === 'number') {
+    return legacyAnswerRuleWordLimit;
+  }
+
   const freeTextInteraction = taskGroup.interactions.find(
     (interaction) => interaction.responseShape.kind === 'free-text',
   );
@@ -485,6 +515,23 @@ export const getTaskGroupWordLimit = (taskGroup: ReadingV2ProjectedTaskGroup): n
   return freeTextInteraction?.responseShape.kind === 'free-text'
     ? freeTextInteraction.responseShape.wordLimit
     : undefined;
+};
+
+export const getTaskGroupOptionReuse = (
+  taskGroup: ReadingV2ProjectedTaskGroup,
+): 'allowed' | 'disallowed' | undefined => {
+  const matching = taskGroup.interactions.find(
+    (interaction) => interaction.responseShape.kind === 'matching',
+  )?.responseShape;
+  if (matching?.kind === 'matching' && matching.optionReuse) {
+    return matching.optionReuse;
+  }
+
+  const legacyGroup = taskGroup as {
+    readonly optionReuse?: 'allowed' | 'disallowed';
+    readonly answerRule?: { readonly optionReuse?: 'allowed' | 'disallowed' };
+  };
+  return legacyGroup.optionReuse ?? legacyGroup.answerRule?.optionReuse;
 };
 
 export const getTaskGroupSelectionLimit = (taskGroup: ReadingV2ProjectedTaskGroup): number | undefined => {
@@ -526,7 +573,7 @@ export const getRuntimeInstructionSemantics = (
   const rangePattern = /\b([A-Z]|[ivxlcdm]+)\s*[-–—]\s*([A-Z]|[ivxlcdm]+)\b/i;
   const labels = sourceText?.match(rangePattern) ?? authored.match(rangePattern);
   const labelRange = labels ? `${labels[1]}-${labels[2]}` : undefined;
-  const matching = taskGroup.interactions.find((interaction) => interaction.responseShape.kind === 'matching')?.responseShape;
+  const optionReuse = getTaskGroupOptionReuse(taskGroup);
   return {
     questionRange: getTaskGroupQuestionRange(taskGroup),
     wordLimit: getTaskGroupWordLimit(taskGroup),
@@ -534,7 +581,11 @@ export const getRuntimeInstructionSemantics = (
     selectionLimit: facts.selectionLimit ?? getTaskGroupSelectionLimit(taskGroup),
     optionLabelRange: labelRange,
     referenceLabelRange: labelRange,
-    reuseAllowed: facts.optionReuse ? facts.optionReuse === 'allowed' : matching?.kind === 'matching' ? matching.optionReuse === 'allowed' : undefined,
+    reuseAllowed: facts.optionReuse
+      ? facts.optionReuse === 'allowed'
+      : optionReuse
+        ? optionReuse === 'allowed'
+        : undefined,
   };
 };
 
@@ -585,3 +636,73 @@ export const getMatchingSelectPlaceholder = (taskType: string): string => {
 
 export const formatRuntimeSeconds = (seconds: number): string =>
   `${Math.floor(seconds / 60)}:${(seconds % 60).toString().padStart(2, '0')}`;
+
+export const formatInsperaClock = (seconds: number): string => {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+};
+
+export const formatInsperaHeaderTimer = (seconds: number, revealExact = false): string => {
+  const safe = Math.max(0, Math.floor(seconds));
+  if (revealExact || safe <= 120) {
+    return formatInsperaClock(safe);
+  }
+  const mins = Math.ceil(safe / 60);
+  return `${mins} ${mins === 1 ? 'minute' : 'minutes'} left`;
+};
+
+export const fontSizeToTextSizePreset = (fontSize: number): 'regular' | 'large' | 'xlarge' => {
+  if (fontSize >= 20) return 'xlarge';
+  if (fontSize >= 17) return 'large';
+  return 'regular';
+};
+
+export const textSizePresetToFontSize = (preset: 'regular' | 'large' | 'xlarge'): number => {
+  if (preset === 'xlarge') return 21;
+  if (preset === 'large') return 18;
+  return 16;
+};
+
+export const lineHeightToSpacingPreset = (lineHeight: number): 'compact' | 'normal' | 'relaxed' => {
+  if (lineHeight <= 1.45) return 'compact';
+  if (lineHeight >= 1.8) return 'relaxed';
+  return 'normal';
+};
+
+export const spacingPresetToLineHeight = (preset: 'compact' | 'normal' | 'relaxed'): number => {
+  if (preset === 'compact') return 1.4;
+  if (preset === 'relaxed') return 1.9;
+  return 1.6;
+};
+
+export interface ReadingV2SlotProgress {
+  readonly answeredSlots: number;
+  readonly totalSlots: number;
+}
+
+export const countReadingV2AnsweredSlots = (
+  interactions: readonly ReadingV2ProjectedInteraction[],
+  answers: Readonly<Record<string, ReadingV2AnswerValue>>,
+): ReadingV2SlotProgress => {
+  let answeredSlots = 0;
+  let totalSlots = 0;
+
+  for (const interaction of interactions) {
+    const numbers = getInteractionQuestionNumbers(interaction);
+    const isMultiSlot = numbers.length > 1;
+    const value = answers[interaction.interactionId];
+    totalSlots += numbers.length;
+    for (let slotIndex = 0; slotIndex < numbers.length; slotIndex += 1) {
+      const answered = isMultiSlot && interaction.responseShape.kind === 'multi-select'
+        ? isInteractionSlotAnswered(interaction, value, slotIndex)
+        : isInteractionComplete(interaction, value);
+      if (answered) {
+        answeredSlots += 1;
+      }
+    }
+  }
+
+  return { answeredSlots, totalSlots };
+};

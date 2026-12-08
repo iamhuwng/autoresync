@@ -10,6 +10,7 @@ import {
   getOptionSet,
   getPromptText,
   getQuestionAnchorId,
+  getTaskGroupOptionReuse,
   isAnswered,
 } from '../readingV2RuntimeHelpers';
 
@@ -32,7 +33,7 @@ export function MatchingRuntime({
     return null;
   }
 
-  const optionReuse = firstMatchingInteraction.responseShape.optionReuse;
+  const optionReuse = getTaskGroupOptionReuse(taskGroup) ?? firstMatchingInteraction.responseShape.optionReuse;
   const selectedOptionIds = new Set(
     taskGroup.interactions
       .map((interaction) => answers[interaction.interactionId])

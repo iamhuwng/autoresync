@@ -345,6 +345,10 @@ describe('ReadingV2RuntimeShell', () => {
 
     await user.click(exitButton);
 
+    const exitDialog = screen.getByRole('dialog', { name: 'Exit Reading test' });
+    expect(exitDialog).toBeInTheDocument();
+    await user.click(within(exitDialog).getByRole('button', { name: 'Leave Test' }));
+
     expect(onExit).toHaveBeenCalledTimes(1);
   });
 

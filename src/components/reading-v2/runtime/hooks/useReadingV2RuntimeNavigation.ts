@@ -198,7 +198,7 @@ export function useReadingV2RuntimeNavigation({
     const baseIndex = currentIndex >= 0 ? currentIndex : fallbackIndex;
     const nextInteraction = allInteractions[Math.min(Math.max(baseIndex + direction, 0), allInteractions.length - 1)];
     if (nextInteraction) {
-      focusInteraction(nextInteraction);
+      focusInteraction(nextInteraction, { scrollIntoView: true });
       if (isMobile) {
         setIsQuestionSheetOpen(true);
       }

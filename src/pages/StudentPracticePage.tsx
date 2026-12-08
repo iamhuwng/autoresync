@@ -43,6 +43,8 @@ import {
     type ReadingV2RuntimeLifecycle,
     type ReadingV2RuntimeSubmitPayload,
 } from '../components/reading-v2/runtime/ReadingV2RuntimeShell';
+import { ReadingV2LoadingSpinner } from '../components/reading-v2/runtime/components/ReadingV2RuntimeStateView';
+import type { ReadingV2RuntimeExitAction } from '../components/reading-v2/runtime/readingV2Runtime.types';
 import type { PracticeContext } from '../types/practice.types';
 import type { HomeworkWritingContext } from '../components/writing-practice/WritingPracticeView';
 import type { IELTSWritingTest } from '../types/ielts-writing.types';
@@ -1217,10 +1219,12 @@ const StudentPracticePageContent: React.FC = () => {
         ? handleReadingV2Submit
         : undefined;
 
-    const handleReadingV2Exit = useCallback(() => {
+    const handleReadingV2Exit = useCallback((action?: ReadingV2RuntimeExitAction) => {
         const launchSurface = getReadingV2LaunchSurface(locationState);
 
-        if (user?.uid && materialId && readingV2Projection?.projectionId) {
+        if (action === 'discard') {
+            void studentResumeService.clearResume();
+        } else if (user?.uid && materialId && readingV2Projection?.projectionId) {
             void studentResumeService.savePracticeResume({
                 studentId: user.uid,
                 materialId,
@@ -1267,14 +1271,7 @@ const StudentPracticePageContent: React.FC = () => {
 
     // ── Loading ────────────────────────────────────────────────────────────────
     if (loading) {
-        return (
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', background: '#f8fafc' }}>
-                <div style={{ textAlign: 'center' }}>
-                    <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>⏳</div>
-                    <div style={{ fontSize: '1.25rem', fontWeight: 600, color: '#1e293b' }}>Loading test...</div>
-                </div>
-            </div>
-        );
+        return <ReadingV2LoadingSpinner label="Loading test..." />;
     }
 
     // ── Error ──────────────────────────────────────────────────────────────────
@@ -1320,6 +1317,8 @@ const StudentPracticePageContent: React.FC = () => {
             <div ref={readingV2RuntimeContainerRef}>
                 <ReadingV2RuntimeShell
                     projection={readingV2Projection}
+                    candidateLabel={user?.displayName || user?.email || undefined}
+                    canSaveAndResumeOnExit={!locationState.isHomework}
                     onSubmit={readingV2SubmitHandler}
                     onExit={handleReadingV2Exit}
                     onAction={(action, metadata) => trackAction(action, metadata)}
