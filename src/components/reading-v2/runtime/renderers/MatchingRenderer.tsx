@@ -67,7 +67,7 @@ export function MatchingRuntime({
   } = inlineHeadingsController ?? localController;
 
   const isPassageInline = Boolean(inlineHeadingsController);
-  const isPhoneInlineReferenceOnly = isPassageInline && isMobile;
+  const isReferenceOnlyBank = isMobile;
 
   if (!firstMatchingInteraction || firstMatchingInteraction.responseShape.kind !== 'matching' || !optionSet) {
     return null;
@@ -75,7 +75,6 @@ export function MatchingRuntime({
 
   const bankTitle = getMatchingReferenceLabel(taskGroup.officialTaskType).replace(' reference list', '');
   const bankAriaLabel = getMatchingReferenceLabel(taskGroup.officialTaskType);
-  const isFeatureTask = taskGroup.officialTaskType === 'matching-features';
 
   return (
     <section className="reading-v2-runtime__matching-task" aria-label="Matching answer task">
@@ -101,7 +100,7 @@ export function MatchingRuntime({
                 data-used={isUsed ? 'true' : 'false'}
                 data-picked={isPicked ? 'true' : 'false'}
               >
-                {isPhoneInlineReferenceOnly ? (
+                {isReferenceOnlyBank ? (
                   <span
                     className="reading-v2-runtime__bank-chip"
                     data-option-id={option.optionId}
@@ -130,7 +129,7 @@ export function MatchingRuntime({
                 {option.text ? (
                   <span
                     className="reading-v2-runtime__bank-text"
-                    onClick={isPhoneInlineReferenceOnly ? undefined : () => {
+                    onClick={isReferenceOnlyBank ? undefined : () => {
                       if (disabled) {
                         return;
                       }
@@ -155,7 +154,7 @@ export function MatchingRuntime({
 
       {isPassageInline ? (
         <p className="reading-v2-runtime__inline-headings-hint" data-testid="reading-v2-inline-headings-hint">
-          {isPhoneInlineReferenceOnly
+          {isReferenceOnlyBank
             ? 'Use the heading picker above each paragraph in the passage to choose your answers.'
             : 'Drag or select a heading from the list above, then place it into the boxes above each paragraph in the passage.'}
         </p>
@@ -193,67 +192,7 @@ export function MatchingRuntime({
               </p>
 
               <div className="reading-v2-runtime__matching-controls">
-                <div className="reading-v2-runtime__drop-slot-wrap">
-                  <button
-                    type="button"
-                    className="reading-v2-runtime__drop-slot"
-                    data-testid={`reading-v2-matching-slot-${interaction.displayNumber}`}
-                    data-filled={value ? 'true' : 'false'}
-                    data-selected={isSelectedSlot ? 'true' : 'false'}
-                    data-drag-over={isDragOver ? 'true' : 'false'}
-                    draggable={!disabled && Boolean(value)}
-                    disabled={disabled}
-                    aria-pressed={isSelectedSlot}
-                    aria-label={`Question ${interaction.displayNumber} drop slot${slotDisplay ? `: ${slotDisplay}` : ' (empty)'}`}
-                    onClick={() => handleSlotClick(interaction)}
-                    onKeyDown={(event) => {
-                      if ((event.key === 'Backspace' || event.key === 'Delete') && value && !disabled) {
-                        event.preventDefault();
-                        clearSlot(interaction);
-                      }
-                    }}
-                    onDragStart={(event) => handleSlotDragStart(event, interaction, value)}
-                    onDragOver={(event) => handleSlotDragOver(event, interaction.interactionId)}
-                    onDragLeave={() => handleSlotDragLeave(interaction.interactionId)}
-                    onDrop={(event) => handleSlotDrop(event, interaction)}
-                  >
-                    {slotDisplay || `Drop or tap (${interaction.displayNumber})`}
-                  </button>
-                  {value && !disabled ? (
-                    <button
-                      type="button"
-                      className="reading-v2-runtime__slot-clear"
-                      aria-label={`Clear Question ${interaction.displayNumber}`}
-                      onClick={() => clearSlot(interaction)}
-                    >
-                      ×
-                    </button>
-                  ) : null}
-                </div>
-
-                {isFeatureTask ? (
-                  <div className="reading-v2-runtime__matching-options" aria-label={`Question ${interaction.displayNumber} tap to assign choices`}>
-                    {optionSet.options.map((option) => {
-                      const usedElsewhere = !allowReuse
-                        && usedOptionIds.has(option.optionId)
-                        && value !== option.optionId;
-                      return (
-                        <button
-                          className="reading-v2-runtime__choice-button"
-                          key={option.optionId}
-                          type="button"
-                          disabled={disabled}
-                          data-used-elsewhere={usedElsewhere ? 'true' : 'false'}
-                          aria-pressed={value === option.optionId}
-                          title={usedElsewhere ? 'Assigned to another question — click to move here' : undefined}
-                          onClick={() => assignOption(interaction, option.optionId)}
-                        >
-                          {option.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : (
+                {isMobile ? (
                   <label className="reading-v2-runtime__matching-select">
                     <span>Answer</span>
                     <select
@@ -269,14 +208,53 @@ export function MatchingRuntime({
                             otherInteraction.interactionId !== interaction.interactionId
                             && answers[otherInteraction.interactionId] === option.optionId,
                           );
+                        const optionLabel = option.text ? `${option.label}. ${option.text}` : option.label;
                         return (
                           <option key={option.optionId} value={option.optionId} disabled={usedElsewhere}>
-                            {option.text ? `${option.label}. ${option.text}` : option.label}
+                            {usedElsewhere ? `${optionLabel} (used)` : optionLabel}
                           </option>
                         );
                       })}
                     </select>
                   </label>
+                ) : (
+                  <div className="reading-v2-runtime__drop-slot-wrap">
+                    <button
+                      type="button"
+                      className="reading-v2-runtime__drop-slot"
+                      data-testid={`reading-v2-matching-slot-${interaction.displayNumber}`}
+                      data-filled={value ? 'true' : 'false'}
+                      data-selected={isSelectedSlot ? 'true' : 'false'}
+                      data-drag-over={isDragOver ? 'true' : 'false'}
+                      draggable={!disabled && Boolean(value)}
+                      disabled={disabled}
+                      aria-pressed={isSelectedSlot}
+                      aria-label={`Question ${interaction.displayNumber} drop slot${slotDisplay ? `: ${slotDisplay}` : ' (empty)'}`}
+                      onClick={() => handleSlotClick(interaction)}
+                      onKeyDown={(event) => {
+                        if ((event.key === 'Backspace' || event.key === 'Delete') && value && !disabled) {
+                          event.preventDefault();
+                          clearSlot(interaction);
+                        }
+                      }}
+                      onDragStart={(event) => handleSlotDragStart(event, interaction, value)}
+                      onDragOver={(event) => handleSlotDragOver(event, interaction.interactionId)}
+                      onDragLeave={() => handleSlotDragLeave(interaction.interactionId)}
+                      onDrop={(event) => handleSlotDrop(event, interaction)}
+                    >
+                      {slotDisplay || `Drop or tap (${interaction.displayNumber})`}
+                    </button>
+                    {value && !disabled ? (
+                      <button
+                        type="button"
+                        className="reading-v2-runtime__slot-clear"
+                        aria-label={`Clear Question ${interaction.displayNumber}`}
+                        onClick={() => clearSlot(interaction)}
+                      >
+                        ×
+                      </button>
+                    ) : null}
+                  </div>
                 )}
               </div>
             </section>

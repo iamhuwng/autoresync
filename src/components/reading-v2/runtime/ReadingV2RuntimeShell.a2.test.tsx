@@ -277,16 +277,19 @@ describe('ReadingV2RuntimeShell Slice A2 (Notes, Highlights, DnD, Sheet Ergonomi
     fireEvent.dragOver(slot1, { dataTransfer: dt2 });
     fireEvent.drop(slot1, { dataTransfer: dt2 });
     expect(slot1).toHaveAttribute('data-filled', 'true');
-    expect(screen.getByRole('combobox', { name: 'Question 1 answer' })).toHaveValue('matching-headings-option-i');
+    expect(slot1).toHaveTextContent(/i\./i);
+    // Desktop must render ONLY the Inspera drag/tap slot (no duplicate <select> dropdown)
+    expect(screen.queryByRole('combobox', { name: 'Question 1 answer' })).not.toBeInTheDocument();
 
     unmount();
 
-    // Summary-from-List tap-to-assign + 1-tap clear
+    // Summary-from-List tap-to-assign + 1-tap clear (desktop: slot only, no duplicate <select>)
     const summaryFixture = READING_V2_PROJECTION_FIXTURES_BY_TASK_TYPE['summary-completion-list'].studentSafe;
     render(<ReadingV2RuntimeShell projection={summaryFixture} />);
     const wordBank = screen.getByLabelText('Summary completion option list');
     const firstWordBtn = within(wordBank).getAllByRole('button')[0]!;
     const summarySlot1 = screen.getByTestId('reading-v2-summary-slot-1');
+    expect(screen.queryByRole('combobox', { name: 'Question 1 answer' })).not.toBeInTheDocument();
 
     fireEvent.click(summarySlot1);
     fireEvent.click(firstWordBtn);
@@ -298,7 +301,7 @@ describe('ReadingV2RuntimeShell Slice A2 (Notes, Highlights, DnD, Sheet Ergonomi
     expect(firstWordBtn).toHaveAttribute('data-used', 'false');
   });
 
-  it('enforces optionReuse across matching-features (disallowed auto-moves vs allowed permits reuse)', () => {
+  it('enforces optionReuse across matching-features via the single desktop drop slot (no duplicate A/B/C buttons)', () => {
     setViewport(1366, 900);
     const baseFeatures = READING_V2_PROJECTION_FIXTURES_BY_TASK_TYPE['matching-features'].studentSafe;
     const baseGroup = baseFeatures.content.taskGroups[0]!;
@@ -338,15 +341,48 @@ describe('ReadingV2RuntimeShell Slice A2 (Notes, Highlights, DnD, Sheet Ergonomi
     const onAnswersChange = vi.fn();
     render(<ReadingV2RuntimeShell projection={disallowedFeatures} onAnswersChange={onAnswersChange} />);
 
-    const q1Choices = screen.getByLabelText('Question 1 tap to assign choices');
-    const q2Choices = screen.getByLabelText('Question 2 tap to assign choices');
-    fireEvent.click(within(q1Choices).getByRole('button', { name: 'A' }));
-    expect(within(q2Choices).getByRole('button', { name: 'A' })).toHaveAttribute('data-used-elsewhere', 'true');
+    // Single desktop control invariant: no legacy duplicate button row or dropdown
+    expect(screen.queryByLabelText('Question 1 tap to assign choices')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Question 1 answer' })).not.toBeInTheDocument();
+
+    const bank = screen.getByLabelText('Matching features reference list');
+    const chipA = within(bank).getByRole('button', { name: /^A\./i });
+    const slot1 = screen.getByTestId('reading-v2-matching-slot-1');
+    const slot2 = screen.getByTestId('reading-v2-matching-slot-2');
+
+    fireEvent.click(chipA);
+    fireEvent.click(slot1);
+    expect(slot1).toHaveAttribute('data-filled', 'true');
+    expect(chipA).toHaveAttribute('data-used', 'true');
 
     // Assigning A to Q2 atomically moves it from Q1 so no duplicate exists
-    fireEvent.click(within(q2Choices).getByRole('button', { name: 'A' }));
-    expect(within(q1Choices).getByRole('button', { name: 'A' })).toHaveAttribute('aria-pressed', 'false');
-    expect(within(q2Choices).getByRole('button', { name: 'A' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(chipA);
+    fireEvent.click(slot2);
+    expect(slot1).toHaveAttribute('data-filled', 'false');
+    expect(slot2).toHaveAttribute('data-filled', 'true');
+    expect(slot2).toHaveTextContent(/^A\./i);
+  });
+
+  it('renders only a clean dropdown picker (no drop slot) on mobile for Matching and Summary-from-List', () => {
+    setViewport(390, 844);
+    const { unmount } = render(
+      <ReadingV2RuntimeShell projection={READING_V2_PROJECTION_FIXTURES_BY_TASK_TYPE['matching-headings'].studentSafe} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Open Questions' }));
+    expect(screen.getByRole('combobox', { name: 'Question 1 answer' })).toBeInTheDocument();
+    expect(screen.queryByTestId('reading-v2-matching-slot-1')).not.toBeInTheDocument();
+    const mobileBank = screen.getByLabelText('Matching headings reference list');
+    expect(within(mobileBank).queryAllByRole('button')).toHaveLength(0);
+    unmount();
+
+    render(
+      <ReadingV2RuntimeShell projection={READING_V2_PROJECTION_FIXTURES_BY_TASK_TYPE['summary-completion-list'].studentSafe} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Open Questions' }));
+    expect(screen.getByRole('combobox', { name: 'Question 1 answer' })).toBeInTheDocument();
+    expect(screen.queryByTestId('reading-v2-summary-slot-1')).not.toBeInTheDocument();
+    const mobileSummaryBank = screen.getByLabelText('Summary completion option list');
+    expect(within(mobileSummaryBank).queryAllByRole('button')).toHaveLength(0);
   });
 
   it('supports Clear Answer, MCQ option strikethrough, mobile table scroll hint, and diagram zoom + overlapping pin fallback', () => {

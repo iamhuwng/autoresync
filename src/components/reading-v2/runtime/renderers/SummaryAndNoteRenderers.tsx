@@ -24,6 +24,7 @@ export function SummaryListRuntime({
   optionSets,
   answers,
   disabled,
+  isMobile = false,
   onAnswer,
   onAnswersBatchChange,
   onClear,
@@ -91,25 +92,35 @@ export function SummaryListRuntime({
                   data-used={isUsed ? 'true' : 'false'}
                   data-picked={isPicked ? 'true' : 'false'}
                 >
-                  <button
-                    type="button"
-                    className="reading-v2-runtime__bank-chip"
-                    draggable={!disabled}
-                    disabled={disabled}
-                    data-option-id={option.optionId}
-                    data-used={isUsed ? 'true' : 'false'}
-                    data-picked={isPicked ? 'true' : 'false'}
-                    aria-pressed={isPicked}
-                    aria-label={`${option.label}. ${option.text}${isUsed ? ' (used)' : ''}`}
-                    onClick={() => handleBankOptionClick(option.optionId)}
-                    onDragStart={(event) => handleBankOptionDragStart(event, option.optionId)}
-                  >
-                    <strong>{option.label}</strong>
-                  </button>
+                  {isMobile ? (
+                    <span
+                      className="reading-v2-runtime__bank-chip"
+                      data-option-id={option.optionId}
+                      data-used={isUsed ? 'true' : 'false'}
+                    >
+                      <strong>{option.label}</strong>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="reading-v2-runtime__bank-chip"
+                      draggable={!disabled}
+                      disabled={disabled}
+                      data-option-id={option.optionId}
+                      data-used={isUsed ? 'true' : 'false'}
+                      data-picked={isPicked ? 'true' : 'false'}
+                      aria-pressed={isPicked}
+                      aria-label={`${option.label}. ${option.text}${isUsed ? ' (used)' : ''}`}
+                      onClick={() => handleBankOptionClick(option.optionId)}
+                      onDragStart={(event) => handleBankOptionDragStart(event, option.optionId)}
+                    >
+                      <strong>{option.label}</strong>
+                    </button>
+                  )}
                   {' '}
                   <span
                     className="reading-v2-runtime__bank-text"
-                    onClick={() => {
+                    onClick={isMobile ? undefined : () => {
                       if (disabled) {
                         return;
                       }
@@ -159,51 +170,54 @@ export function SummaryListRuntime({
                   ref={(element) => registerQuestionAnchor?.(interaction, element)}
                 >
                   <span className="reading-v2-runtime__summary-number">{interaction.displayNumber}</span>
-                  <button
-                    type="button"
-                    className="reading-v2-runtime__drop-slot reading-v2-runtime__drop-slot--inline"
-                    data-testid={`reading-v2-summary-slot-${interaction.displayNumber}`}
-                    data-filled={value ? 'true' : 'false'}
-                    data-selected={isSelectedSlot ? 'true' : 'false'}
-                    data-drag-over={isDragOver ? 'true' : 'false'}
-                    draggable={!disabled && Boolean(value)}
-                    disabled={disabled}
-                    aria-pressed={isSelectedSlot}
-                    aria-label={`Question ${interaction.displayNumber} drop slot${slotDisplay ? `: ${slotDisplay}` : ' (empty)'}`}
-                    onClick={() => handleSlotClick(interaction)}
-                    onKeyDown={(event) => {
-                      if ((event.key === 'Backspace' || event.key === 'Delete') && value && !disabled) {
-                        event.preventDefault();
-                        clearSlot(interaction);
-                      }
-                    }}
-                    onDragStart={(event) => handleSlotDragStart(event, interaction, value)}
-                    onDragOver={(event) => handleSlotDragOver(event, interaction.interactionId)}
-                    onDragLeave={() => handleSlotDragLeave(interaction.interactionId)}
-                    onDrop={(event) => handleSlotDrop(event, interaction)}
-                  >
-                    {matchedOption ? matchedOption.label : `Drop ${interaction.displayNumber}`}
-                  </button>
-                  <select
-                    aria-label={`Question ${interaction.displayNumber} answer`}
-                    disabled={disabled}
-                    value={value}
-                    onChange={(event) => assignOption(interaction, event.currentTarget.value)}
-                  >
-                    <option value="">Select</option>
-                    {optionSet.options.map((option) => {
-                      const usedElsewhere = !allowReuse
-                        && taskGroup.interactions.some((otherInteraction) =>
-                          otherInteraction.interactionId !== interaction.interactionId
-                          && answers[otherInteraction.interactionId] === option.optionId,
+                  {isMobile ? (
+                    <select
+                      aria-label={`Question ${interaction.displayNumber} answer`}
+                      disabled={disabled}
+                      value={value}
+                      onChange={(event) => assignOption(interaction, event.currentTarget.value)}
+                    >
+                      <option value="">Select</option>
+                      {optionSet.options.map((option) => {
+                        const usedElsewhere = !allowReuse
+                          && taskGroup.interactions.some((otherInteraction) =>
+                            otherInteraction.interactionId !== interaction.interactionId
+                            && answers[otherInteraction.interactionId] === option.optionId,
+                          );
+                        return (
+                          <option key={option.optionId} value={option.optionId} disabled={usedElsewhere}>
+                            {usedElsewhere ? `${option.label} (used)` : option.label}
+                          </option>
                         );
-                      return (
-                        <option key={option.optionId} value={option.optionId} disabled={usedElsewhere}>
-                          {usedElsewhere ? `${option.label} (used)` : option.label}
-                        </option>
-                      );
-                    })}
-                  </select>
+                      })}
+                    </select>
+                  ) : (
+                    <button
+                      type="button"
+                      className="reading-v2-runtime__drop-slot reading-v2-runtime__drop-slot--inline"
+                      data-testid={`reading-v2-summary-slot-${interaction.displayNumber}`}
+                      data-filled={value ? 'true' : 'false'}
+                      data-selected={isSelectedSlot ? 'true' : 'false'}
+                      data-drag-over={isDragOver ? 'true' : 'false'}
+                      draggable={!disabled && Boolean(value)}
+                      disabled={disabled}
+                      aria-pressed={isSelectedSlot}
+                      aria-label={`Question ${interaction.displayNumber} drop slot${slotDisplay ? `: ${slotDisplay}` : ' (empty)'}`}
+                      onClick={() => handleSlotClick(interaction)}
+                      onKeyDown={(event) => {
+                        if ((event.key === 'Backspace' || event.key === 'Delete') && value && !disabled) {
+                          event.preventDefault();
+                          clearSlot(interaction);
+                        }
+                      }}
+                      onDragStart={(event) => handleSlotDragStart(event, interaction, value)}
+                      onDragOver={(event) => handleSlotDragOver(event, interaction.interactionId)}
+                      onDragLeave={() => handleSlotDragLeave(interaction.interactionId)}
+                      onDrop={(event) => handleSlotDrop(event, interaction)}
+                    >
+                      {matchedOption ? matchedOption.label : `Drop ${interaction.displayNumber}`}
+                    </button>
+                  )}
                   {value && !disabled ? (
                     <button
                       type="button"
