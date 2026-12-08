@@ -3,24 +3,16 @@ export type JsonParseOutcome =
   | { readonly ok: false; readonly truncatedJson: boolean; readonly reason: string };
 
 /**
- * Strip surrounding markdown code fences without mutating inner JSON content.
- * Handles both complete fences (```json ... ```) and truncated opening fences (```json\n{...).
+ * Extract a JSON or unlabelled Markdown fence, including one after leading prose.
+ * An unfinished fence keeps its contents available for truncation detection.
  */
 export function stripCodeFences(rawText: string): string {
-  const trimmed = rawText.trim();
-  if (!trimmed.startsWith('```')) {
-    return trimmed;
-  }
-  const firstNewline = trimmed.indexOf('\n');
-  if (firstNewline === -1) {
-    return trimmed;
-  }
-  let inner = trimmed.slice(firstNewline + 1);
-  const closingFence = inner.lastIndexOf('```');
-  if (closingFence !== -1 && inner.slice(closingFence + 3).trim() === '') {
-    inner = inner.slice(0, closingFence);
-  }
-  return inner.trim();
+  const openingFence = /(?<!`)```(?:json)?[ \t]*\r?\n/iu.exec(rawText);
+  if (!openingFence) return rawText.trim();
+
+  const inner = rawText.slice(openingFence.index + openingFence[0].length);
+  const closingFence = /^[ \t]*```[ \t]*\r?$/mu.exec(inner);
+  return (closingFence ? inner.slice(0, closingFence.index) : inner).trim();
 }
 
 interface StructuralScanResult {
@@ -105,6 +97,7 @@ export function parseStrictJsonOutput(rawText: string): JsonParseOutcome {
 
   const openers = /[[{]/gu;
   let numericReference: JsonParseOutcome | undefined;
+  let outerArray: JsonParseOutcome | undefined;
   for (let opener = openers.exec(unfenced); opener; opener = openers.exec(unfenced)) {
     const scan = scanOuterJsonStructure(unfenced, opener.index);
     if (scan.truncated) {
@@ -117,20 +110,20 @@ export function parseStrictJsonOutput(rawText: string): JsonParseOutcome {
 
     const candidate = unfenced.slice(opener.index, scan.endIndex + 1);
     try {
-      const parsed: JsonParseOutcome = { ok: true, value: JSON.parse(candidate) };
-      // A citation such as [1] can precede the result. Keep it only if no other value follows.
-      if (/^\[\s*\d+\s*\]$/u.test(candidate)) {
-        numericReference ??= parsed;
-        openers.lastIndex = scan.endIndex + 1;
-        continue;
-      }
-      return parsed;
+      const value: unknown = JSON.parse(candidate);
+      const parsed: JsonParseOutcome = { ok: true, value };
+      if (!Array.isArray(value)) return parsed;
+
+      // A prose citation can look like an array. Scan for a later payload before accepting it.
+      if (/^\[\s*\d+\s*\]$/u.test(candidate)) numericReference ??= parsed;
+      else outerArray ??= parsed;
     } catch {
-      return { ok: false, truncatedJson: false, reason: 'Malformed JSON output' };
+      if (!outerArray) return { ok: false, truncatedJson: false, reason: 'Malformed JSON output' };
     }
+    openers.lastIndex = scan.endIndex + 1;
   }
 
-  return numericReference ?? {
+  return outerArray ?? numericReference ?? {
     ok: false,
     truncatedJson: false,
     reason: 'No outer JSON value found',

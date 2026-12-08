@@ -135,7 +135,7 @@ export function createInMemoryLedger(initialKeys = []) {
       switches[modelId] = { disabled };
       return this.getSwitches();
     },
-    async acquire(provider, model, limits = {}, keyId = undefined, nowMs = Date.now()) {
+    async acquire(provider, model, limits = {}, keyId = undefined, nowMs = Date.now(), options = {}) {
       const curMin = minuteBucket(nowMs);
       const curDay = dayBucketForProvider(provider, nowMs);
 
@@ -224,7 +224,10 @@ export function createInMemoryLedger(initialKeys = []) {
       }
 
       usable.sort((a, b) => a.reqDay - b.reqDay || a.reqMin - b.reqMin || a.idx - b.idx);
-      const chosen = usable[0];
+      const failedKeyIds = options.serverFailedKeyIds ?? [];
+      const chosen = usable.find(({ id }) => !failedKeyIds.includes(id))
+        ?? usable.find(({ id }) => id === failedKeyIds.at(-1))
+        ?? usable[0];
       charge(provider, chosen.id, model, nowMs);
       return { keyId: chosen.id };
     },

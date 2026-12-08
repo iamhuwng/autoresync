@@ -54,6 +54,9 @@ export function createThcsGemmaWorker({ firebaseVerifier = createFirebaseVerifie
         return shellErrorResponse(json, path, 'ai_unavailable', 'unavailable', 503);
       }
       if (!auth.valid) {
+        if (path === '/ai/run' && (auth.reason === 'missing_project_id' || auth.reason === 'jwks_unavailable')) {
+          return shellErrorResponse(json, path, 'ai_unavailable', 'unavailable', 503);
+        }
         return shellErrorResponse(json, path, 'Unauthorized', 'denied', 401);
       }
       if (!env.FIREBASE_DB_URL || !env.THCS_RATE_LIMITER) {

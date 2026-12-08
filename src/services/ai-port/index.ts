@@ -141,22 +141,15 @@ export async function run<TOutput = string>(
   input: unknown,
   opts: AiPortRunOptions<TOutput> = {},
 ): Promise<AiPortResult<TOutput>> {
-  const auth = await getBearerToken();
-  if (!auth) {
-    return {
-      ok: false,
-      error: 'unavailable',
-      meta: { attempts: [] },
-    };
-  }
-
-  const requestBody: Record<string, unknown> = { taskId, input };
-  if (opts.exclude && opts.exclude.length > 0) {
-    requestBody.exclude = [...opts.exclude];
-  }
-
   let response: Response;
   try {
+    const auth = await getBearerToken();
+    if (!auth) return { ok: false, error: 'unavailable', meta: { attempts: [] } };
+
+    const requestBody: Record<string, unknown> = { taskId, input };
+    if (opts.exclude && opts.exclude.length > 0) {
+      requestBody.exclude = [...opts.exclude];
+    }
     response = await fetch(`${auth.baseUrl}/ai/run`, {
       method: 'POST',
       headers: {

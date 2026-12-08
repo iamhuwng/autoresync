@@ -10,11 +10,13 @@ import {
   setAiModelSwitch,
 } from './index';
 
+const { getIdToken } = vi.hoisted(() => ({ getIdToken: vi.fn<() => Promise<string>>() }));
+
 vi.mock('firebase/auth', () => ({
   getAuth: () => ({
     currentUser: {
       uid: 'admin-1',
-      getIdToken: async () => 'firebase-id-token',
+      getIdToken,
     },
   }),
 }));
@@ -22,6 +24,7 @@ vi.mock('firebase/auth', () => ({
 const fetchMock = vi.fn();
 
 beforeEach(() => {
+  getIdToken.mockReset().mockResolvedValue('firebase-id-token');
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
   vi.stubEnv('VITE_THCS_GEMMA_WORKER_URL', 'https://worker.example/');
@@ -96,9 +99,40 @@ describe('parseStrictJsonOutput', () => {
       truncatedJson: false,
     });
   });
+
+  it.each([
+    'References [1, 2].\n```json\n{"questions":[',
+    'References [1, 2].\n```\n{"questions":[',
+    'References [1, 2]. Here is the output: {"questions":[',
+    'References [1, 2]. Here is the output: [{"number":',
+  ])('keeps truncation after a citation in %j', (output) => {
+    expect(parseStrictJsonOutput(output)).toMatchObject({ ok: false, truncatedJson: true });
+  });
+
+  it('uses a complete fenced payload after bracketed prose', () => {
+    expect(parseStrictJsonOutput('References [1, 2].\n```json\n{"questions":[]}\n```\nDone.')).toEqual({
+      ok: true,
+      value: { questions: [] },
+    });
+    expect(parseStrictJsonOutput('References [1, 2]. ```json\n[{"id":1}]\n```')).toEqual({
+      ok: true,
+      value: [{ id: 1 }],
+    });
+  });
 });
 
 describe('aiPort client', () => {
+  it('returns a typed failure when Firebase cannot refresh the token', async () => {
+    getIdToken.mockRejectedValueOnce(new Error('Token refresh failed'));
+
+    await expect(run('answerKey.parse', { text: 'fixture' })).resolves.toEqual({
+      ok: false,
+      error: 'unavailable',
+      meta: { attempts: [] },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('calls POST /ai/run with Firebase ID token and returns text mode untouched', async () => {
     const rawText = '  ```markdown\nQuestion 1. Leave untouched\n```  ';
     fetchMock.mockResolvedValue(

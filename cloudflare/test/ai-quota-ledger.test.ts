@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { AcquireOptions } from '../src/ai-gateway/router.ts';
 
 interface KvBinding {
   list(options?: { prefix?: string; limit?: number; cursor?: string }): Promise<{
@@ -41,6 +42,7 @@ interface LedgerStub {
     limits?: { requestsPerMinute?: number | null; requestsPerDay?: number | null },
     keyId?: string,
     nowMs?: number,
+    options?: AcquireOptions,
   ): Promise<{ keyId: string } | { error: string; retryAfter?: number }>;
   report(
     pool: { provider: 'gemini' | 'groq' | 'workers-ai'; keyId: string; model: string },
@@ -192,6 +194,43 @@ describe('AiQuotaLedger SQLite Durable Object', () => {
     expect(await stub.deleteKey(id)).toEqual({ found: true, removed: true });
     expect(await typedEnv.AI_KEYS.get(`ai-key:${id}`, 'json')).toBeNull();
     expect(await stub.deleteKey(id)).toEqual({ found: false });
+  });
+
+  it('rejects PATCH after DELETE even if KV still has the deleted record', async () => {
+    const stub = freshStub('patch-deleted-key');
+    const { key } = await stub.createKey({
+      provider: 'gemini', label: 'Retired', key: 'fixture-retired-secret', createdBy: 'admin',
+    });
+    const id = String(key.id);
+    const storageKey = `ai-key:${id}`;
+    const oldEntry = await typedEnv.AI_KEYS.get(storageKey, 'json');
+    expect(await stub.deleteKey(id)).toEqual({ found: true, removed: true });
+    await typedEnv.AI_KEYS.put(storageKey, JSON.stringify(oldEntry));
+
+    expect(await stub.updateKey(id, { isActive: true })).toEqual({ found: false });
+    expect(await stub.listKeys(true)).toEqual([]);
+    expect(await typedEnv.AI_KEYS.get(storageKey, 'json')).toEqual(oldEntry);
+  });
+
+  it('prefers an eligible key that has not failed even when it has more requests', async () => {
+    const stub = freshStub('server-retry');
+    const [a, b] = await Promise.all(['a', 'b'].map(async (label) => {
+      const { key } = await stub.createKey({
+        provider: 'gemini', label, key: `fixture-provider-secret-${label}`, createdBy: 'admin',
+      });
+      return String(key.id);
+    }));
+    const model = 'gemini-3.5-flash-lite';
+    const limits = { requestsPerMinute: 15, requestsPerDay: 500 };
+    const now = Date.UTC(2026, 11, 9, 12);
+    for (let i = 0; i < 8; i += 1) {
+      expect(await stub.acquire('gemini', model, limits, b, now)).toEqual({ keyId: b });
+    }
+    expect(await stub.acquire('gemini', model, limits, undefined, now)).toEqual({ keyId: a });
+    const options = { serverFailedKeyIds: [a] };
+    expect(await stub.acquire('gemini', model, limits, undefined, now, options)).toEqual({ keyId: b });
+    await stub.report({ provider: 'gemini', model, keyId: b }, 'auth', undefined, now);
+    expect(await stub.acquire('gemini', model, limits, undefined, now, options)).toEqual({ keyId: a });
   });
 
   it('retires duplicate legacy KV records before a later reconcile can restore a deleted credential', async () => {

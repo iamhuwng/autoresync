@@ -323,48 +323,19 @@ export class AiQuotaLedger extends DurableObject {
           id,
         )
         .toArray();
+      if (existingRows.length === 0) return { found: false };
+
       const storageKey = `${KEY_PREFIX}${id}`;
       const kvEntry = await this.env.AI_KEYS.get(storageKey, 'json');
-
-      if (!kvEntry) {
-        return existingRows.length > 0 ? { found: true, kvUnavailable: true } : { found: false };
-      }
+      if (!kvEntry) return { found: true, kvUnavailable: true };
 
       const updatedKv = { ...kvEntry, isActive };
       await this.env.AI_KEYS.put(storageKey, JSON.stringify(updatedKv), {
         metadata: kvSafeMetadata(updatedKv),
       });
 
-      if (existingRows.length > 0) {
-        sql.exec('UPDATE api_keys SET is_active = ? WHERE id = ?', isActive ? 1 : 0, id);
-        const updated = { ...existingRows[0], is_active: isActive ? 1 : 0 };
-        return { found: true, key: rowToPublicKey(updated) };
-      }
-
-      const keyHash = await sha256Hex(`${kvEntry.provider}:${kvEntry.key}`);
-      const label = typeof kvEntry.label === 'string' && kvEntry.label.trim() ? kvEntry.label.trim() : 'Unnamed key';
-      const keyPreview = kvEntry.keyPreview || `...${kvEntry.key.slice(-4)}`;
-      const createdAt = typeof kvEntry.createdAt === 'number' ? kvEntry.createdAt : Date.now();
-      const createdBy = typeof kvEntry.createdBy === 'string' ? kvEntry.createdBy : 'legacy';
-
-      sql.exec(
-        `INSERT OR REPLACE INTO api_keys
-          (id, provider, label, key_preview, key_hash, is_active, created_at, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        id,
-        kvEntry.provider,
-        label,
-        keyPreview,
-        keyHash,
-        isActive ? 1 : 0,
-        createdAt,
-        createdBy,
-      );
-
-      return {
-        found: true,
-        key: { id, provider: kvEntry.provider, label, keyPreview, isActive, createdAt, createdBy },
-      };
+      sql.exec('UPDATE api_keys SET is_active = ? WHERE id = ?', isActive ? 1 : 0, id);
+      return { found: true, key: rowToPublicKey({ ...existingRows[0], is_active: isActive ? 1 : 0 }) };
     });
   }
 
@@ -519,7 +490,7 @@ export class AiQuotaLedger extends DurableObject {
     );
   }
 
-  async acquire(provider, model, limits = {}, keyId = undefined, nowMs = Date.now()) {
+  async acquire(provider, model, limits = {}, keyId = undefined, nowMs = Date.now(), options = {}) {
     const curMin = minuteBucket(nowMs);
     const curDay = dayBucketForProvider(provider, nowMs);
     const sql = this.ctx.storage.sql;
@@ -655,7 +626,10 @@ export class AiQuotaLedger extends DurableObject {
     }
 
     usable.sort((a, b) => a.reqDay - b.reqDay || a.reqMin - b.reqMin || a.idx - b.idx);
-    const chosen = usable[0];
+    const failedKeyIds = options.serverFailedKeyIds ?? [];
+    const chosen = usable.find(({ id }) => !failedKeyIds.includes(id))
+      ?? usable.find(({ id }) => id === failedKeyIds.at(-1))
+      ?? usable[0];
     this._chargePool(provider, chosen.id, model, nowMs);
     return { keyId: chosen.id };
   }
