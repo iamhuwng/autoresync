@@ -438,7 +438,6 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
       'passageEditorAction',
       'preview',
       'publish',
-      'toolbarMoreMenu',
       'discard',
       'operationalStateAction',
       'inspectProvenance',

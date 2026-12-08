@@ -1016,3 +1016,7 @@ Registers feature-flagged Zalo external notification actions in `src/config/feat
 ## 2026-12-08 Reading V2 Slice A3 internal copy/paste observability actions
 
 Registers `internalCopy` and `internalPaste` under `FEATURE_IDS.testTaking` in `src/config/featureRegistry.ts` with zero changes to result views, visibility policies, ownership rules, or stored result schemas. Regression coverage: `src/components/reading-v2/runtime/ReadingV2RuntimeShell.a3-copy-paste.test.tsx`, `src/hooks/test/useAntiCopyPaste.test.ts`.
+
+## 2026-12-08 Reading V2 Modernization Phase 0c orphan Studio cleanup
+
+Removes the dead `toolbarMoreMenu` Reading V2 Studio action from `src/config/featureRegistry.ts` alongside orphaned Studio files with zero changes to result views, visibility policies, ownership rules, or stored result schemas. Regression coverage: `src/config/featureRegistry.test.ts`, `src/components/reading-v2/studio/ReadingV2StudioShell.test.tsx`, `src/components/reading-v2/studio/ReadingV2BuildWorkspace.test.tsx`.

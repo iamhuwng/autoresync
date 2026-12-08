@@ -9,9 +9,9 @@ import type { ReadingV2DerivedProjection } from '../../../services/reading-v2/re
 import type { ReadingV2AutoSplitDuplicateWarning } from '../../../services/reading-v2/readingV2PublishPipeline.service';
 import type { ReadingV2StudioWorkflowOrigin } from '../../../services/reading-v2/readingV2StudioWorkflow.service';
 import type { ReadingV2AuthoringSourceRecord } from '../../../services/reading-v2/readingV2AuthoringQuality.service';
-import type { ReadingV2ImportCandidate } from './ReadingV2ImportReviewPanel';
+import type { ReadingV2ImportCandidate } from '../../../services/reading-v2/readingV2ImportNormalization.service';
 import type { ReadingV2StudioMetadata } from './ReadingV2MetadataPanel';
-import type { ReadingV2TeacherStudioStep } from './ReadingV2TeacherStudioPanels';
+import type { ReadingV2TeacherStudioStep } from './readingV2Studio.types';
 import type { ReadingV2StudioOperationalStateId } from './ReadingV2StudioOperationalStates';
 
 export type ReadingV2StudioMode =

@@ -196,3 +196,7 @@ See [the dated remaining-work record](../../release-audits/2026-10-18-remaining-
 ## 2026-12-08 Reading V2 Slice A3 internal copy/paste action registration
 
 `src/config/featureRegistry.ts` registers `internalCopy` and `internalPaste` under `FEATURE_IDS.testTaking`. No result shell or PRD-0040 FR closure status changed.
+
+## 2026-12-08 Reading V2 Modernization Phase 0c orphan Studio cleanup
+
+`src/config/featureRegistry.ts` removes the unused `toolbarMoreMenu` action under Teacher Reading V2 Studio observability. No result shell or PRD-0040 FR closure status changed.
