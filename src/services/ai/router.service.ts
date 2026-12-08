@@ -1,5 +1,5 @@
 // @ts-nocheck
-import type { Chunk, ReadingLabeledOption } from '../../types/document.types';
+import type { Chunk } from '../../types/document.types';
 import type { Result } from '../../types/result.types';
 import type {
   IAIService,
@@ -112,105 +112,6 @@ class AIRouterService implements IAIService {
     return {
       success: false,
       error: `All AI providers failed to parse questions and answers. ${providerFailures.join(' | ')}`,
-    };
-  }
-
-  /**
-   * Generate answers from test content (passages + questions)
-   * This asks AI to actually solve the questions based on passage content
-   * Used for missing answer key dialog auto-suggestions
-   */
-  async generateAnswersFromContent(
-    passagesText: string,
-    questions: Array<{
-      number: number;
-      questionText: string;
-      type?: string;
-      options?: Array<string | ReadingLabeledOption>;
-      labeledOptions?: ReadingLabeledOption[];
-    }>
-  ): Promise<Result<{ answerKey: Record<number, string>; confidence: number }>> {
-    const providerOrder = this.getProviderOrder();
-
-    for (const providerName of providerOrder) {
-      const provider = this.providers[providerName];
-
-      // Only gemini has this method currently
-      if (providerName === 'gemini' && 'generateAnswersFromContent' in provider) {
-        const result = await (provider as any).generateAnswersFromContent(passagesText, questions);
-
-        if (result.success) {
-          console.log(`✅ Answers generated with ${providerName}`);
-          return result;
-        }
-
-        console.error(`❌ ${providerName} answer generation failed: ${result.error}`);
-
-        if (!this.config.enableFallback) {
-          return result;
-        }
-      }
-    }
-
-    return {
-      success: false,
-      error: 'Could not generate answers from content',
-    };
-  }
-
-  /**
-   * Parse answer key only from raw text
-   * Used for missing answer key dialog manual paste
-   */
-  async parseAnswerKeyOnly(
-    text: string,
-    startQuestion: number,
-    endQuestion: number
-  ): Promise<Result<{ answerKey: Record<number, string>; confidence: number }>> {
-    // Create a fake chunk with the answer key text for parsing
-    const chunk = {
-      id: 'answer-key-only',
-      number: 1,
-      text: `ANSWER KEY (Questions ${startQuestion}-${endQuestion}):\n${text}`,
-      wordCount: text.split(/\s+/).length,
-      startIndex: 0,
-      endIndex: text.length,
-      isLast: true,
-    };
-
-    const providerOrder = this.getProviderOrder();
-
-    for (const providerName of providerOrder) {
-      const provider = this.providers[providerName];
-      const result = await provider.parseChunk(chunk);
-
-      if (result.success && result.data) {
-        // Extract just the answer key
-        const answerKey = result.data.answerKey || {};
-        const answerCount = Object.keys(answerKey).length;
-
-        if (answerCount > 0) {
-          console.log(`✅ Answer key parsed with ${providerName}: ${answerCount} answers`);
-          return {
-            success: true,
-            data: {
-              answerKey: answerKey as Record<number, string>,
-              confidence: result.data.confidence || 80,
-            },
-          };
-        }
-      }
-
-      console.error(`❌ ${providerName} answer key parsing failed`);
-
-      if (!this.config.enableFallback) {
-        break;
-      }
-    }
-
-    return {
-      success: false,
-      error: 'Could not parse answer key from the provided text',
     };
   }
 
@@ -358,39 +259,6 @@ class AIRouterService implements IAIService {
     return {
       success: false,
       error: 'All AI providers failed to grade writing answer',
-    };
-  }
-
-  /**
-   * Suggest alternative answers with provider fallback (Phase 2 — Task 6.6d)
-   */
-  async suggestAlternativeAnswers(
-    originalSentence: string,
-    existingAnswers: string[],
-    questionType: 'fill-in' | 'writing',
-    context?: { sentenceStarter?: string; keyword?: string }
-  ): Promise<Result<Array<{ answer: string; confidence: number }>>> {
-    const providerOrder = this.getProviderOrder();
-
-    for (const providerName of providerOrder) {
-      const provider = this.providers[providerName];
-      const result = await provider.suggestAlternativeAnswers(originalSentence, existingAnswers, questionType, context);
-
-      if (result.success) {
-        console.log(`✅ Alternatives suggested with ${providerName}`);
-        return result;
-      }
-
-      console.error(`❌ ${providerName} suggestion failed: ${result.error}`);
-
-      if (!this.config.enableFallback) {
-        return result;
-      }
-    }
-
-    return {
-      success: false,
-      error: 'All AI providers failed to suggest alternatives',
     };
   }
 

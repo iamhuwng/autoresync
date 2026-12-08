@@ -4,6 +4,8 @@
  */
 import React, { useState } from 'react';
 import type { THCSQuestion } from '../../types/thcs-test.types';
+import { formatAnswerKeyPortError, suggestAlternativesViaPort } from '../../services/ai-port';
+import { toast } from '../modern';
 import './THCSStudio.css';
 
 interface THCSWritingBlockProps {
@@ -35,31 +37,43 @@ const THCSWritingBlock: React.FC<THCSWritingBlockProps> = ({ question, readOnly 
 
     const handleSuggestAlternatives = async () => {
         if (readOnly || isGeneratingSuggestions) return;
+        const originalSentence = (question.originalSentence || '').trim();
+        if (!originalSentence) {
+            toast.error('Enter an original sentence before requesting AI suggestions.');
+            return;
+        }
         setIsGeneratingSuggestions(true);
         try {
-            const { aiService } = await import('../../services/ai/router.service');
-            if ('suggestAlternativeAnswers' in aiService) {
-                const result = await (aiService as any).suggestAlternativeAnswers(
-                    question.originalSentence || '',
-                    modelAnswers,
-                    'writing',
-                    {
-                        sentenceStarter: question.sentenceStarter,
-                        keyword: question.keyword,
-                    },
+            const result = await suggestAlternativesViaPort({
+                originalSentence,
+                existingAnswers: modelAnswers,
+                questionType: 'writing',
+                context: {
+                    ...(question.sentenceStarter ? { sentenceStarter: question.sentenceStarter } : {}),
+                    ...(question.keyword ? { keyword: question.keyword } : {}),
+                },
+            });
+            if (!result.ok) {
+                toast.error(
+                    formatAnswerKeyPortError(
+                        result,
+                        'Could not generate alternative answers. You can enter model answers manually.',
+                    ),
                 );
-                if (result?.success && result.data) {
-                    const suggestions = result.data as Array<{ answer: string; confidence: number }>;
-                    const newAnswers = suggestions
-                        .map((s) => s.answer)
-                        .filter((a) => !modelAnswers.includes(a));
-                    if (newAnswers.length > 0) {
-                        onUpdate({ ...question, modelAnswers: [...modelAnswers, ...newAnswers] });
-                    }
-                }
+                return;
+            }
+            const existingLower = new Set(modelAnswers.map((a) => a.trim().toLowerCase()));
+            const newAnswers = result.data
+                .map((s) => s.answer)
+                .filter((a) => !existingLower.has(a.trim().toLowerCase()));
+            if (newAnswers.length > 0) {
+                onUpdate({ ...question, modelAnswers: [...modelAnswers, ...newAnswers] });
+            } else {
+                toast.info('No new alternative answers suggested. You can add model answers manually.');
             }
         } catch (err) {
             console.warn('AI suggestion failed:', err);
+            toast.error('Could not generate alternative answers. You can enter model answers manually.');
         } finally {
             setIsGeneratingSuggestions(false);
         }
