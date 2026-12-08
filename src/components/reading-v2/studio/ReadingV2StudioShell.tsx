@@ -71,7 +71,7 @@ import {
   type ReadingV2QuestionLinkTarget,
 } from './ReadingV2BuildWorkspace';
 import { ReadingV2DeveloperDetailsModal } from './ReadingV2DeveloperDetailsModal';
-import type { ReadingV2ImportCandidate } from './ReadingV2ImportReviewPanel';
+import type { ReadingV2ImportCandidate } from '../../../services/reading-v2/readingV2ImportNormalization.service';
 import { ReadingV2MetadataPanel, type ReadingV2StudioMetadata } from './ReadingV2MetadataPanel';
 import { ReadingV2PassageAssetPanel } from './ReadingV2PassageAssetPanel';
 import { ReadingV2PreviewOverlay } from './ReadingV2PreviewOverlay';
@@ -79,7 +79,7 @@ import { ReadingV2DuplicateWarningPanel } from './ReadingV2DuplicateWarningPanel
 import {
   type ReadingV2TeacherPassageBlockKind,
   type ReadingV2TeacherStudioStep,
-} from './ReadingV2TeacherStudioPanels';
+} from './readingV2Studio.types';
 import {
   READING_V2_STUDIO_OPERATIONAL_STATES,
   type ReadingV2StudioOperationalStateId,
@@ -3325,7 +3325,6 @@ export function ReadingV2StudioShell({
         onPublish={() => void handlePublish()}
         onExit={handleExitWorkspace}
         onOperationalAction={handleOperationalStateAction}
-        onToolbarMoreToggle={(outcome) => emitAction('toolbarMoreMenu', { outcome })}
         onSelectPassage={handleSelectPassage}
         onAddPassage={canEditPassageCollection ? handleAddPassage : undefined}
         onRemovePassage={canEditPassageCollection ? handleRemovePassage : undefined}

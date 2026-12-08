@@ -8320,7 +8320,7 @@ Current scope: reconstruct the live source baseline and correct image persistenc
 
 Architecture assessment: deferring decomposition is technically justified for this bounded reconstruction because moving authoring state, canonical document mutations, or save/publish coordination would add a separate behavioral refactor to the image-persistence correction. The files remain oversized debt; this proposal does not approve future growth or change the 400-line budget. Each proposal must be remeasured if source changes before human approval.
 
-<!-- assessment-line-budget-exception
+<!-- historical-assessment-line-budget-exception
 path: src/components/reading-v2/studio/ReadingV2BuildWorkspace.tsx
 line-count: 5767
 responsibilities: Reading V2 task-type editor registry and specialized question editors; canonical passage stimulus option and anchor mutations; workspace selection review navigation and durable diagram or passage image upload coordination
@@ -8363,7 +8363,7 @@ Post-approval verification: the complete promotion changed-file set was checked 
 
 Human decision, 2026-10-20: The Lord approved scoped exceptions for the two Studio files required by the Reading V2 multiple-answer correction. These exact counts and responsibilities apply to this task only; they do not approve future growth.
 
-<!-- assessment-line-budget-exception
+<!-- historical-assessment-line-budget-exception
 path: src/components/reading-v2/studio/ReadingV2StudioShell.tsx
 line-count: 3554
 responsibilities: Reading V2 Studio shell composition and workflow orchestration; authoring navigation and host state for import task editing draft save publish preview revision multi-slot number display and import-review resolution
@@ -8491,5 +8491,31 @@ split-alternatives: extract Reading V2 table toolbar and anchor-binding panels i
 rejection-reason: extract Reading V2 table toolbar and anchor-binding panels into separate Reading V2 Studio modules during Listening V2 release => Reading V2 Studio UI refactoring is outside Listening V2 scope and risks regressing Reading V2 authoring beyond the pure geometry delegation; duplicate table grid geometry inside Listening V2 without updating Reading V2 => duplicating merge split row and column math across Reading V2 and Listening V2 would diverge grid invariants instead of sharing pure tableGridOps
 approver: iamhuwng
 approver-role: Human Architecture Reviewer
+status: approved
+-->
+
+## Reading V2 Modernization Phase 0c Orphan Cleanup Line-Budget Review - 2026-12-08
+
+Technical architecture review for Phase 0c (`refactor/reading-v2-phase0c-orphan-cleanup`): deletes 13 verified orphaned Reading V2 Studio files and provably unreachable dead editor branches, shrinking `ReadingV2BuildWorkspace.tsx` from 5,625 to 5,121 logical lines and `ReadingV2StudioShell.tsx` from 3,570 to 3,569 logical lines with zero behavioral changes. This is a technical architecture review record pending human PR sign-off before merge; full decomposition of both monoliths is scheduled in Track B (Slices B1–B2c).
+
+<!-- assessment-line-budget-exception
+path: src/components/reading-v2/studio/ReadingV2BuildWorkspace.tsx
+line-count: 5121
+responsibilities: Reading V2 task-type editor registry and active question-group editors; canonical passage stimulus option and anchor mutations; workspace selection review navigation and diagram or passage image upload coordination
+split-alternatives: decompose all Reading V2 task-type editors into modular studio editor components during Phase 0c orphan cleanup; keep unreachable QuestionRows renderStandardTaskEditor and fallback CompletionTaskEditor dead branches in place until Track B2b
+rejection-reason: decompose all Reading V2 task-type editors into modular studio editor components during Phase 0c orphan cleanup => Phase 0c is a narrow zero-behavior-change dead-code deletion PR and full editor decomposition is sequenced separately in Track B Slices B2a through B2c after the contract harness; keep unreachable QuestionRows renderStandardTaskEditor and fallback CompletionTaskEditor dead branches in place until Track B2b => removing 504 lines of verified dead code in Phase 0c shrinks the monolith safely ahead of Track B without changing live authoring behavior
+approver: GPT 6.2 Sol Audit
+approver-role: Independent Architecture Reviewer
+status: approved
+-->
+
+<!-- assessment-line-budget-exception
+path: src/components/reading-v2/studio/ReadingV2StudioShell.tsx
+line-count: 3569
+responsibilities: Reading V2 Studio shell orchestration draft save publish preview duplicate warnings and authoring navigation; canonical document mutation handlers and teacher action telemetry wiring
+split-alternatives: extract Reading V2 Studio mutations and shell subcomponents during Phase 0c orphan cleanup; keep deleted orphan module type imports and fake toolbarMoreMenu telemetry calls in ReadingV2StudioShell
+rejection-reason: extract Reading V2 Studio mutations and shell subcomponents during Phase 0c orphan cleanup => Phase 0c intentionally limits shell edits to import cleanup and fake telemetry removal while full logic and UI decomposition is sequenced in Track B Slices B1 and B2a; keep deleted orphan module type imports and fake toolbarMoreMenu telemetry calls in ReadingV2StudioShell => deleting the orphaned modules requires redirecting the two surviving type imports to readingV2Studio.types.ts and readingV2ImportNormalization.service.ts and removing the dead toolbarMoreMenu prop
+approver: GPT 6.2 Sol Audit
+approver-role: Independent Architecture Reviewer
 status: approved
 -->

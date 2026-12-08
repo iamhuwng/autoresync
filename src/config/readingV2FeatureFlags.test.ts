@@ -230,9 +230,6 @@ describe('readingV2FeatureFlags', () => {
     expect(
       existsSync(join(REPO_ROOT, 'src/components/reading-v2/studio/ReadingV2StudioShell.tsx')),
     ).toBe(true);
-    expect(
-      existsSync(join(REPO_ROOT, 'src/components/reading-v2/studio/ReadingV2StudioModalAdapter.tsx')),
-    ).toBe(true);
     expect(existsSync(join(REPO_ROOT, READING_V2_RESULT_ADAPTER_COMPONENT_PATH))).toBe(true);
     expect(
       existsSync(join(REPO_ROOT, 'src/components/results/ReadingV2ReviewContentAdapter.test.tsx')),
