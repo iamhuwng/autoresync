@@ -42,10 +42,10 @@ This pack does not replace the broader result-storage or visibility docs. It def
 ## Source Documents
 
 Primary references:
-- `../../../.knowns/docs/architecture/academic-record/academic-record-page-architecture.md`
-- `../../../.knowns/docs/architecture/academic-record/academic-record-progression-model.md`
-- `../../../.knowns/docs/architecture/academic-record/academic-record-analytics-readiness.md`
-- `../../../.knowns/docs/prd/prd-academic-record.md`
+- `../../../documentation/legacy-reference/architecture/academic-record/academic-record-page-architecture.md`
+- `../../../documentation/legacy-reference/architecture/academic-record/academic-record-progression-model.md`
+- `../../../documentation/legacy-reference/architecture/academic-record/academic-record-analytics-readiness.md`
+- `../../../documentation/legacy-reference/prd/prd-academic-record.md`
 
 Related shared architecture docs:
 - `../results-academic-record.md`
