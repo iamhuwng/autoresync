@@ -15,6 +15,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Groq, { GoogleGenerativeAI } from './browser-provider-clients';
 import { isKeyBenched, shouldBenchGeminiKeyError } from '../key-cooldown.service';
+import { generateFormativeFeedbackSnapshot } from '../formativeFeedback.service';
 import { executeGeminiWithKeyRotation } from './gemini-key-rotation.service';
 import { GeminiProvider } from './gemini.provider';
 import { GroqProvider } from './groq.provider';
@@ -82,6 +83,29 @@ afterEach(() => {
 });
 
 describe('§10 Item 2: Legacy 429 key_rate_limited vs user_rate_limited acceptance', () => {
+  it.each([
+    [429, 'rate_limited', false],
+    [401, 'Unauthorized', false],
+    [403, 'account_disabled', false],
+    [429, 'key_rate_limited', true],
+  ] as const)('formative feedback handles Groq %s %s at the key boundary', async (status, error, rotates) => {
+    const first = `formative-first-${error}`;
+    const second = `formative-second-${error}`;
+    mockActiveKeys.mockResolvedValueOnce([]).mockResolvedValueOnce([first, second]);
+    fetchMock.mockResolvedValueOnce(Response.json({ error }, { status }));
+    fetchMock.mockResolvedValueOnce(Response.json({ choices: [] }));
+
+    const feedback = await generateFormativeFeedbackSnapshot({
+      testId: 'test', studentId: 'student', totalPoints: 0, maxPoints: 1, scaledScore: 0,
+      sectionResults: [], questionResults: {}, gradedAt: 0, gradingStatus: 'fully-graded',
+    }, [], { title: 'Practice', gradeLevel: 8 }, 'result');
+
+    expect(feedback.mode).toBe('deterministic');
+    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body).keyId)).toEqual(rotates ? [first, second] : [first]);
+    expect(isKeyBenched(first)).toBe(rotates);
+    expect(isKeyBenched(second)).toBe(false);
+  });
+
   it.each([
     [429, 'rate_limited', 'user_rate_limited'],
     [401, 'Unauthorized', 'user_unauthorized'],

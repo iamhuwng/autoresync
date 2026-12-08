@@ -177,6 +177,35 @@ describe('Provider adapters (§5.4)', () => {
     ).toEqual({ kind: 'daily_exhausted' });
   });
 
+  it('uses the structured Gemini quota window even when the error message says limit: 0', () => {
+    const body = JSON.stringify({ error: {
+      status: 'RESOURCE_EXHAUSTED',
+      message: 'Quota exceeded, limit: 0',
+      details: [
+        { '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [
+          { quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier' },
+        ] },
+        { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '35s' },
+      ],
+    } });
+    expect(classifyGeminiHttpError(429, new Headers(), body, true)).toEqual({
+      kind: 'rate_limited', retryAfter: 35,
+    });
+  });
+
+  it('treats an invalid Gemini output token setting as configuration failure', () => {
+    const body = JSON.stringify({ error: {
+      status: 'INVALID_ARGUMENT',
+      message: 'For this prompt, the requested maxOutputTokens exceeds the maximum allowed value of 8192.',
+    } });
+    expect(classifyGeminiHttpError(400, new Headers(), body, true)).toEqual({ kind: 'config_error' });
+  });
+
+  it('classifies Workers AI request-too-large errors from structured codes and thrown messages', () => {
+    expect(classifyWorkersAiError({ code: 3006 })).toEqual({ kind: 'too_large' });
+    expect(classifyWorkersAiError(new Error('AiError: 3006: Request is too large'))).toEqual({ kind: 'too_large' });
+  });
+
   it('classifies Groq and Workers AI errors accurately and sends X-Gemini-Model header on Gemini relay', async () => {
     expect(
       classifyGroqHttpError(400, new Headers(), JSON.stringify({ error: { code: 'json_validate_failed' } })),
@@ -297,6 +326,54 @@ describe('Worker shell boundaries, /ai/run, admin routes, and legacy ledger wiri
     expect(authFailure.status).toBe(503);
     expect(await authFailure.json()).toEqual(unavailable);
   });
+
+  it('preserves a recorded attempt in the response when a post-dispatch ledger RPC rejects', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.startsWith('https://firebase.example')
+      ? Response.json({ role: 'teacher' })
+      : Response.json({ error: { status: 'RESOURCE_EXHAUSTED' } }, { status: 429 })));
+    const worker = makeWorker();
+    const workerEnv = {
+      FIREBASE_DB_URL: 'https://firebase.example',
+      THCS_RATE_LIMITER: { limit: async () => ({ success: true }) },
+      GEMINI_RELAY_TOKEN: 'fixture-relay-token',
+      AI_KEYS: { get: async () => ({ provider: 'gemini', key: 'fixture-gemini-key' }) },
+      AI_QUOTA_LEDGER: { idFromName: () => 'fixture', get: () => ({
+        acquire: async () => ({ keyId: 'fixture' }),
+        getSwitches: async () => ({
+          'groq/qwen3.8-27b': { disabled: true }, 'cf/gemma-4-26b-a4b-it': { disabled: true },
+        }),
+        report: async () => { throw new Error('Fixture ledger is not available'); },
+      }) },
+    };
+    const response = await worker.fetch(new Request('https://worker.example/ai/run', {
+      method: 'POST', headers: baseHeaders, body: JSON.stringify({ taskId: sampleTask.id, input: { text: 'Test' } }),
+    }), workerEnv);
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error: 'unavailable',
+      meta: { attempts: [{ model: 'gemini/gemini-3.5-flash-lite', outcome: 'rate_limited' }] },
+    });
+  });
+
+  it.each(['missing_project_id', 'jwks_unavailable', 'invalid_token'])(
+    'handles Firebase verifier result %s on /ai/run and legacy routes', async (reason) => {
+      const worker = createThcsGemmaWorker({
+        firebaseVerifier: { verifyAuthorizationHeader: async () => ({ valid: false, reason }) },
+      });
+      const request = (path: string) => new Request(`https://worker.example${path}`, {
+        method: 'POST', headers: baseHeaders, body: '{}',
+      });
+      const invalidToken = reason === 'invalid_token';
+      const result = await worker.fetch(request('/ai/run'), {});
+      expect(result.status).toBe(invalidToken ? 401 : 503);
+      expect(await result.json()).toEqual({ error: invalidToken ? 'denied' : 'unavailable', meta: { attempts: [] } });
+
+      const legacy = await worker.fetch(request('/ai/gemini'), {});
+      expect(legacy.status).toBe(401);
+      expect(await legacy.json()).toEqual({ error: 'Unauthorized' });
+    },
+  );
 
   it('preserves legacy verbatim shell errors on /ai/gemini while emitting /ai/run envelopes strictly on /ai/run', async () => {
     const worker = makeWorker();

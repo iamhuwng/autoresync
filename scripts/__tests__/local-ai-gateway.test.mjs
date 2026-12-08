@@ -119,3 +119,33 @@ test('local gateway returns a 503 for legacy Gemini and Groq timeouts', async (t
     assert.deepEqual(await response.json(), { error: 'provider_unavailable' });
   }
 });
+
+test('local /ai/run rejects a serialized Gemini body over the relay cap before fetching', async (t) => {
+  const task = {
+    id: 'fixture.large', version: 1, roles: ['teacher'], route: 'heavy', responseFormat: 'json',
+    minOutputTokens: 256, requestedOutputTokens: 1_024,
+    validateInput: (value) => ({ ok: true, value }),
+    buildPrompt: (input) => ({ system: 'Return JSON.', user: JSON.stringify(input) }),
+  };
+  let upstreamCalls = 0;
+  const { server } = createLocalAiGatewayServer({
+    keys: [{ id: 'fixture', provider: 'gemini', key: 'fixture-gemini-key' }],
+    taskRegistry: { [task.id]: task },
+    authenticateFn: async () => ({ uid: 'teacher', role: 'teacher' }),
+    fetchImpl: async () => {
+      upstreamCalls += 1;
+      return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{}' }] } }] });
+    },
+  });
+  const gateway = `http://${await listen(t, server)}`;
+  const body = JSON.stringify({ taskId: task.id, input: { text: '"'.repeat(81_000) } });
+  assert.ok(Buffer.byteLength(body) < 180_000);
+
+  const response = await fetch(`${gateway}/ai/run`, { method: 'POST', body });
+
+  assert.equal(response.status, 413);
+  assert.deepEqual(await response.json(), {
+    error: 'too_large', meta: { attempts: [{ model: 'gemini/gemini-3.5-flash-lite', outcome: 'too_large' }] },
+  });
+  assert.equal(upstreamCalls, 0);
+});

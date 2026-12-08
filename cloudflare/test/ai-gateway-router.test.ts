@@ -251,6 +251,50 @@ describe('Pure AI Gateway router (§5.3)', () => {
     expect(sleeps).toEqual([1500, 1500]);
   });
 
+  it.each([true, false])('retries another key when available (%s) and backs off on reuse', async (hasOtherKey) => {
+    const acquire = vi.fn<RouterLedger['acquire']>(async (_provider, _model, _limits, _keyId, _now, options) => ({
+      keyId: options?.serverFailedKeyIds?.includes('a') && hasOtherKey ? 'b' : 'a',
+    }));
+    const report = vi.fn<RouterLedger['report']>();
+    const sleep = vi.fn(async () => {});
+    const invokeProvider = vi.fn<(args: InvokeProviderArgs) => Promise<AdapterResult>>()
+      .mockResolvedValueOnce({ ok: false, kind: 'server' })
+      .mockResolvedValueOnce({ ok: true, finish: 'stop', text: '{}' });
+
+    const result = await routeAiTask({
+      task: makeTask({ route: 'heavy' }), prompt: { system: '', user: 'Test' },
+      ledger: { acquire, report }, resolveKey: async (_provider, keyId) => keyId,
+      invokeProvider, sleep, random: () => 0.5,
+    });
+
+    expect(result.status).toBe(200);
+    expect(invokeProvider.mock.calls.map(([request]) => request.apiKey)).toEqual(['a', hasOtherKey ? 'b' : 'a']);
+    expect(sleep.mock.calls).toEqual(hasOtherKey ? [] : [[1_500]]);
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it.each(['report', 'acquire'] as const)('preserves provider attempts when ledger.%s rejects', async (failingRpc) => {
+    const { ledger, acquire, report } = makeSimpleLedger(() => ({ keyId: 'a' }));
+    if (failingRpc === 'report') {
+      report.mockRejectedValueOnce(new Error('Ledger unavailable'));
+    } else {
+      acquire.mockResolvedValueOnce({ keyId: 'a' }).mockRejectedValueOnce(new Error('Ledger unavailable'));
+    }
+    const invokeProvider = vi.fn(async () => ({ ok: false as const, kind: 'rate_limited' as const, retryAfter: 30 }));
+
+    const result = await routeAiTask({
+      task: makeTask({ route: 'heavy' }), prompt: { system: '', user: 'Test' },
+      ledger, resolveKey: async () => 'fixture-key', invokeProvider,
+    });
+
+    expect(invokeProvider).toHaveBeenCalledOnce();
+    expect(result.status).toBe(503);
+    expect(result.body).toEqual({
+      error: 'unavailable',
+      meta: { attempts: [{ model: 'gemini/gemini-3.5-flash-lite', outcome: 'rate_limited' }] },
+    });
+  });
+
   it('stops immediately on truncated (422) and timeout (504) without retrying', async () => {
     const { ledger } = makeSimpleLedger(() => ({ keyId: 'k1' }));
 

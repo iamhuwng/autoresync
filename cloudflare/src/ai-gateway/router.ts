@@ -45,12 +45,18 @@ export type ReportOutcome =
   | 'auth'
   | 'key_unavailable';
 
+export interface AcquireOptions {
+  readonly serverFailedKeyIds?: readonly string[];
+}
+
 export interface RouterLedger {
   acquire(
     provider: ProviderName,
     model: string,
     limits: PoolLimits,
     keyId?: string,
+    nowMs?: number,
+    options?: AcquireOptions,
   ): Promise<AcquireResult>;
   report(
     pool: PoolRef,
@@ -279,6 +285,12 @@ export async function routeAiTask<TInput = unknown>(
   let upstreamAttempts = 0;
   let lastUpstreamOutcome: AttemptOutcome | undefined;
   let soonestRetryAfter: number | undefined;
+  const ledgerUnavailable = (): RouteExecutionResult => ({
+    status: 503,
+    body: { error: 'unavailable', meta: { attempts } },
+    estimatedInputTokens,
+    renderedBytes,
+  });
 
   const trackRetryAfter = (seconds?: number): void => {
     if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0) {
@@ -300,14 +312,19 @@ export async function routeAiTask<TInput = unknown>(
 
     let modelUpstreamAttempts = 0;
     let kvSkipCount = 0;
-    let lastServerKeyId: string | null = null;
+    const serverFailedKeyIds: string[] = [];
     const maxOutputTokens = computeOutputTokenLimit(model, task, estimatedInputTokens);
+    const limits = { requestsPerMinute: model.requestsPerMinute, requestsPerDay: model.requestsPerDay };
 
     while (upstreamAttempts < MAX_UPSTREAM_ATTEMPTS && modelUpstreamAttempts < perModelCap) {
-      const grant = await ledger.acquire(model.provider, model.providerModel, {
-        requestsPerMinute: model.requestsPerMinute,
-        requestsPerDay: model.requestsPerDay,
-      });
+      let grant: AcquireResult;
+      try {
+        grant = serverFailedKeyIds.length > 0
+          ? await ledger.acquire(model.provider, model.providerModel, limits, undefined, undefined, { serverFailedKeyIds })
+          : await ledger.acquire(model.provider, model.providerModel, limits);
+      } catch {
+        return ledgerUnavailable();
+      }
 
       if ('error' in grant) {
         if (grant.error === 'no_keys' || grant.error === 'key_unavailable') {
@@ -323,11 +340,15 @@ export async function routeAiTask<TInput = unknown>(
       if (model.provider !== 'workers-ai') {
         apiKey = await resolveKey(model.provider, grant.keyId);
         if (!apiKey) {
-          await ledger.report(
-            { provider: model.provider, keyId: grant.keyId, model: model.providerModel },
-            'key_unavailable',
-          );
           attempts.push({ model: model.id, outcome: 'key_unavailable' });
+          try {
+            await ledger.report(
+              { provider: model.provider, keyId: grant.keyId, model: model.providerModel },
+              'key_unavailable',
+            );
+          } catch {
+            return ledgerUnavailable();
+          }
           kvSkipCount += 1;
           if (kvSkipCount >= MAX_KEY_UNAVAILABLE_SKIPS_PER_MODEL) {
             break;
@@ -337,11 +358,10 @@ export async function routeAiTask<TInput = unknown>(
       }
 
       // If retrying the same model after a server error with the same key, apply 1-2s jittered backoff.
-      if (lastServerKeyId !== null && lastServerKeyId === grant.keyId) {
+      if (serverFailedKeyIds.includes(grant.keyId)) {
         const delayMs = 1_000 + Math.floor(random() * 1_000);
         await sleep(delayMs);
       }
-      lastServerKeyId = null;
 
       upstreamAttempts += 1;
       modelUpstreamAttempts += 1;
@@ -413,32 +433,19 @@ export async function routeAiTask<TInput = unknown>(
         };
       }
 
-      if (result.kind === 'rate_limited') {
-        const reported = await ledger.report(pool, 'rate_limited', result.retryAfter);
-        attempts.push({ model: model.id, outcome: 'rate_limited' });
-        lastUpstreamOutcome = 'rate_limited';
-        trackRetryAfter(reported?.retryAfter ?? result.retryAfter);
-        if (model.provider === 'workers-ai') {
-          break;
+      if (result.kind === 'rate_limited' || result.kind === 'auth' || result.kind === 'daily_exhausted') {
+        attempts.push({ model: model.id, outcome: result.kind });
+        lastUpstreamOutcome = result.kind;
+        try {
+          if (result.kind === 'auth') {
+            await ledger.report(pool, 'auth');
+          } else {
+            const reported = await ledger.report(pool, result.kind, result.retryAfter);
+            trackRetryAfter(reported?.retryAfter ?? result.retryAfter);
+          }
+        } catch {
+          return ledgerUnavailable();
         }
-        continue;
-      }
-
-      if (result.kind === 'auth') {
-        await ledger.report(pool, 'auth');
-        attempts.push({ model: model.id, outcome: 'auth' });
-        lastUpstreamOutcome = 'auth';
-        if (model.provider === 'workers-ai') {
-          break;
-        }
-        continue;
-      }
-
-      if (result.kind === 'daily_exhausted') {
-        const reported = await ledger.report(pool, 'daily_exhausted', result.retryAfter);
-        attempts.push({ model: model.id, outcome: 'daily_exhausted' });
-        lastUpstreamOutcome = 'daily_exhausted';
-        trackRetryAfter(reported?.retryAfter ?? result.retryAfter);
         if (model.provider === 'workers-ai') {
           break;
         }
@@ -487,7 +494,7 @@ export async function routeAiTask<TInput = unknown>(
       if (hasUnvisitedAhead) {
         break;
       }
-      lastServerKeyId = grant.keyId;
+      serverFailedKeyIds.push(grant.keyId);
     }
   }
 

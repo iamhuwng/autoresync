@@ -1,3 +1,4 @@
+import { RELAY_MAX_BYTES, utf8ByteLength } from './tasks/routing.ts';
 import type { AdapterErrorKind, AdapterResult, InvokeProviderArgs } from './router.ts';
 import type { TokenUsage } from './tasks/types.ts';
 
@@ -108,12 +109,14 @@ function isGeminiDailyQuotaExhausted(parsed: Record<string, unknown> | null): bo
   if (!errorObj || typeof errorObj !== 'object') return false;
   const rec = errorObj as Record<string, unknown>;
   const details = rec.details;
+  let hasStructuredViolations = false;
   if (Array.isArray(details)) {
     for (const item of details) {
       if (!item || typeof item !== 'object') continue;
       const detail = item as Record<string, unknown>;
       const violations = detail.violations;
       if (Array.isArray(violations)) {
+        hasStructuredViolations ||= violations.length > 0;
         for (const v of violations) {
           if (!v || typeof v !== 'object') continue;
           const vRec = v as Record<string, unknown>;
@@ -126,6 +129,7 @@ function isGeminiDailyQuotaExhausted(parsed: Record<string, unknown> | null): bo
       }
     }
   }
+  if (hasStructuredViolations) return false;
   const message = typeof rec.message === 'string' ? rec.message : '';
   return /\bPerDay\b|per\s+day|daily\s+quota|limit:\s*0\b/i.test(message);
 }
@@ -139,9 +143,9 @@ function isGeminiContextTooLarge(parsed: Record<string, unknown> | null, rawBody
   if (status !== 'INVALID_ARGUMENT' && !/INVALID_ARGUMENT/i.test(rawBody)) {
     return false;
   }
-  return /token count exceeds|exceeds the maximum number of tokens|maximum context length|input.*too long|payload size exceeds|exceeds the maximum allowed/i.test(
-    message,
-  );
+  return /\b(?:input|prompt|context|payload|request body)\s+(?:token count|tokens|size|length|window)\b.*\bexceeds?\b/is.test(message)
+    || /\b(?:input(?: text)?|prompt|context|payload|request body) (?:is )?too (?:long|large)\b/i.test(message)
+    || /\bmaximum (?:input token count|context length|prompt length|payload size)\b/i.test(message);
 }
 
 export function classifyGeminiHttpError(
@@ -303,6 +307,9 @@ export function classifyWorkersAiError(error: unknown): {
   if (codes.has(3036) || /\b3036\b|daily\s+free\s+allocation|neuron.*quota/i.test(msg)) {
     return { kind: 'daily_exhausted' };
   }
+  if (codes.has(3006) || /\b3006\b/u.test(msg)) {
+    return { kind: 'too_large' };
+  }
   if (
     errName === 'TimeoutError'
     || errName === 'AbortError'
@@ -383,13 +390,17 @@ async function invokeGemini(
         : {}),
     },
   };
+  const serializedBody = JSON.stringify(payload);
+  if (!viaRelay && utf8ByteLength(serializedBody) > RELAY_MAX_BYTES) {
+    return { ok: false, kind: 'too_large' };
+  }
 
   let response: Response;
   try {
     response = await fetchImpl(url, {
       method: 'POST',
       headers,
-      body: JSON.stringify(payload),
+      body: serializedBody,
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
