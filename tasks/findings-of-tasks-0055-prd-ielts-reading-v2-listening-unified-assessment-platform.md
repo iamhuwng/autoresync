@@ -8515,11 +8515,11 @@ Track B Slice B2a of the Reading V2 Modernization Plan (v3.3) replaces the legac
 
 <!-- assessment-line-budget-exception
 path: src/components/reading-v2/studio/ReadingV2StudioShell.tsx
-line-count: 1016
-responsibilities: Reading V2 Studio Ambient Editorial shell orchestration and workflow callbacks; keyboard J next-issue navigation and exact option focus routing; save publish conflict-recovery preview and 1-click source resolution coordination
-split-alternatives: extract save publish and conflict-recovery workflow controller hook into Slice B2a; extract keyboard J navigation and DOM focus resolver into a separate hook during Slice B2a
-rejection-reason: extract save publish and conflict-recovery workflow controller hook into Slice B2a => autosave rewrite undo history and tab-lease controller extraction are explicitly scheduled for Slice B3 so B2a keeps save/publish/conflict behavior unchanged; extract keyboard J navigation and DOM focus resolver into a separate hook during Slice B2a => focus routing depends directly on passage expansion and accordion state transitions owned by the shell during B2a transition
-approver: Track B Slice B2a Technical Review
+line-count: 1214
+responsibilities: Reading V2 Studio Ambient Editorial shell orchestration and workflow callbacks; keyboard J next-issue navigation and exact option focus routing; save publish conflict-recovery preview 40-step undo/redo tab-lease lock/banner in-Studio import modal and 1-click source resolution coordination
+split-alternatives: extract save publish and conflict-recovery workflow controller hook into Slice B3; extract keyboard J navigation and DOM focus resolver into a separate hook during Slice B3
+rejection-reason: extract save publish and conflict-recovery workflow controller hook into Slice B3 => Slice B3 focused on bounded hook extraction (useReadingV2StudioAutosave, useReadingV2UndoHistory, useReadingV2TabLease, ReadingV2ImportModal all strictly <= 400 lines) while keeping save/publish/conflict wiring in the shell to avoid destabilizing active publish/conflict contracts; extract keyboard J navigation and DOM focus resolver into a separate hook during Slice B3 => focus routing depends directly on passage expansion and accordion state transitions owned by the shell
+approver: GPT 6.2 Sol (High) Manager Audit / Track B Slice B3
 approver-role: Technical Architecture Reviewer
 status: approved
 -->

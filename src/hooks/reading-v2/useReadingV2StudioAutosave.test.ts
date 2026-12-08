@@ -249,4 +249,243 @@ describe('useReadingV2StudioAutosave', () => {
     }));
     expect(result.current.saveState).toBe('saved');
   });
+
+  it('debounces rapid edits by 2.5s by default and coalesces them into one save of the newest snapshot', async () => {
+    vi.useFakeTimers();
+    const saveDraft = vi.fn(async () => ({ revision: 2 }));
+    const { result, unmount } = renderHook(() =>
+      useReadingV2StudioAutosave({
+        autosaveKey: 'debounce-draft',
+        enabled: true,
+        saveDraft,
+      }),
+    );
+
+    act(() => {
+      result.current.queueAutosave(createSnapshot('Edit 1'));
+    });
+    expect(result.current.saveState).toBe('dirty');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(saveDraft).not.toHaveBeenCalled();
+
+    // Another edit resets the 2.5s debounce timer
+    act(() => {
+      result.current.queueAutosave(createSnapshot('Edit 2'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2400);
+    });
+    expect(saveDraft).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(saveDraft).toHaveBeenCalledTimes(1);
+    expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({
+      document: expect.objectContaining({ title: 'Edit 2' }),
+    }));
+    expect(result.current.saveState).toBe('saved');
+    unmount();
+  });
+
+  it('coalesces multiple edits queued while a save is in flight into a single trailing save', async () => {
+    vi.useFakeTimers();
+    let resolveFirst: ((value: { revision: number }) => void) | undefined;
+    const saveDraft = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<{ revision: number }>((resolve) => { resolveFirst = resolve; }))
+      .mockResolvedValueOnce({ revision: 3 });
+
+    const { result, unmount } = renderHook(() =>
+      useReadingV2StudioAutosave({
+        autosaveKey: 'in-flight-coalesce',
+        enabled: true,
+        debounceMs: 2500,
+        saveDraft,
+      }),
+    );
+
+    act(() => {
+      result.current.queueAutosave(createSnapshot('First'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+    });
+    expect(saveDraft).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      result.current.queueAutosave(createSnapshot('Mid 1'));
+      result.current.queueAutosave(createSnapshot('Mid 2'));
+      result.current.queueAutosave(createSnapshot('Newest'));
+      resolveFirst?.({ revision: 2 });
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(saveDraft).toHaveBeenCalledTimes(2);
+    expect(saveDraft).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      document: expect.objectContaining({ title: 'Newest' }),
+      revision: 2,
+    }));
+    expect(result.current.saveState).toBe('saved');
+    unmount();
+  });
+
+  it('flushes a pending debounced edit immediately on flush() without firing a duplicate timer save', async () => {
+    vi.useFakeTimers();
+    const saveDraft = vi.fn(async () => ({ revision: 2 }));
+    const { result, unmount } = renderHook(() =>
+      useReadingV2StudioAutosave({
+        autosaveKey: 'flush-draft',
+        enabled: true,
+        debounceMs: 2500,
+        saveDraft,
+      }),
+    );
+
+    act(() => {
+      result.current.queueAutosave(createSnapshot('Exit edit'));
+    });
+
+    await act(async () => {
+      await result.current.flush();
+    });
+    expect(saveDraft).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(saveDraft).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it('sets conflict state and stops auto-retrying on stale-revision payload conflicts', async () => {
+    vi.useFakeTimers();
+    const conflictError = Object.assign(new Error('Draft revision conflict'), { payload: { serverRevision: 4 } });
+    const saveDraft = vi.fn().mockRejectedValueOnce(conflictError);
+    const { result, unmount } = renderHook(() =>
+      useReadingV2StudioAutosave({
+        autosaveKey: 'conflict-stop',
+        enabled: true,
+        debounceMs: 2500,
+        saveDraft,
+      }),
+    );
+
+    act(() => {
+      result.current.queueAutosave(createSnapshot('Conflicting edit'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+    });
+    expect(result.current.saveState).toBe('conflict');
+    expect(result.current.saveError).toBe('Draft revision conflict');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10000);
+    });
+    expect(saveDraft).toHaveBeenCalledTimes(1);
+
+    // Subsequent edits after conflict stay in conflict without re-arming autosave or lifecycle flush
+    act(() => {
+      result.current.queueAutosave(createSnapshot('Edit after conflict'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+      await result.current.flush();
+    });
+    expect(saveDraft).toHaveBeenCalledTimes(1);
+    expect(result.current.saveState).toBe('conflict');
+    unmount();
+  });
+
+  it('drains edits queued during save settlement before flush() resolves', async () => {
+    vi.useFakeTimers();
+    let resolveFirst: ((value: { revision: number }) => void) | undefined;
+    const saveDraft = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<{ revision: number }>((resolve) => { resolveFirst = resolve; }))
+      .mockResolvedValueOnce({ revision: 3 });
+
+    const { result, unmount } = renderHook(() =>
+      useReadingV2StudioAutosave({
+        autosaveKey: 'flush-settlement-drain',
+        enabled: true,
+        debounceMs: 2500,
+        saveDraft,
+        onResult: (res) => {
+          if (res.status === 'saved' && res.revision === 2) {
+            result.current.queueAutosave(createSnapshot('Late exit edit'));
+          }
+        },
+      }),
+    );
+
+    act(() => {
+      result.current.queueAutosave(createSnapshot('First edit'));
+    });
+
+    let flushPromise: Promise<unknown> | undefined;
+    await act(async () => {
+      flushPromise = result.current.flush();
+      await Promise.resolve();
+      resolveFirst?.({ revision: 2 });
+      await flushPromise;
+    });
+
+    expect(saveDraft).toHaveBeenCalledTimes(2);
+    expect(saveDraft).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      document: expect.objectContaining({ title: 'Late exit edit' }),
+      revision: 2,
+    }));
+    expect(result.current.saveState).toBe('saved');
+    unmount();
+  });
+
+  it('schedules a trailing debounced save if an edit arrives while the previous save is settling', async () => {
+    vi.useFakeTimers();
+    const saveDraft = vi
+      .fn()
+      .mockResolvedValueOnce({ revision: 2 })
+      .mockResolvedValueOnce({ revision: 3 });
+
+    const { result, unmount } = renderHook(() =>
+      useReadingV2StudioAutosave({
+        autosaveKey: 'settling-window',
+        enabled: true,
+        debounceMs: 2500,
+        saveDraft,
+        onResult: (res) => {
+          if (res.status === 'saved' && res.revision === 2) {
+            // Queue an edit inside onResult while the outer promise is settling before .finally()
+            result.current.queueAutosave(createSnapshot('Edit during settle'));
+          }
+        },
+      }),
+    );
+
+    act(() => {
+      result.current.queueAutosave(createSnapshot('Initial edit'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+    });
+
+    expect(saveDraft).toHaveBeenCalledTimes(2);
+    expect(saveDraft).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      document: expect.objectContaining({ title: 'Edit during settle' }),
+      revision: 2,
+    }));
+    expect(result.current.saveState).toBe('saved');
+    unmount();
+  });
 });

@@ -33,6 +33,13 @@ export interface ReadingV2StudioTopBarProps {
   readonly onPreview: () => void;
   readonly onPublish: () => void;
   readonly onSettingsToggle?: (open: boolean) => void;
+  readonly canUndo?: boolean;
+  readonly canRedo?: boolean;
+  readonly lastUndoLabel?: string | null;
+  readonly lastRedoLabel?: string | null;
+  readonly onUndo?: () => void;
+  readonly onRedo?: () => void;
+  readonly onOpenImport?: () => void;
 }
 
 const visibilityLabel = (visibility: ReadingV2Visibility): string => {
@@ -65,6 +72,13 @@ export function ReadingV2StudioTopBar({
   onPreview,
   onPublish,
   onSettingsToggle,
+  canUndo = false,
+  canRedo = false,
+  lastUndoLabel = null,
+  lastRedoLabel = null,
+  onUndo,
+  onRedo,
+  onOpenImport,
 }: ReadingV2StudioTopBarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsWrapRef = useRef<HTMLDivElement | null>(null);
@@ -184,6 +198,45 @@ export function ReadingV2StudioTopBar({
       </div>
 
       <div className="rv2-amb-toolbar-actions">
+        {onUndo && onRedo ? (
+          <div className="rv2-amb-review-group" role="group" aria-label="Undo and redo">
+            <button
+              type="button"
+              className="rv2-soft-btn is-xs is-outlined"
+              data-testid="rv2-studio-undo-btn"
+              aria-label={lastUndoLabel ? `Undo: ${lastUndoLabel}` : 'Undo'}
+              title={lastUndoLabel ? `Undo: ${lastUndoLabel} (Ctrl/Cmd+Z)` : 'Undo (Ctrl/Cmd+Z)'}
+              disabled={!canUndo || editingLocked}
+              onClick={onUndo}
+            >
+              ↶
+            </button>
+            <button
+              type="button"
+              className="rv2-soft-btn is-xs is-outlined"
+              data-testid="rv2-studio-redo-btn"
+              aria-label={lastRedoLabel ? `Redo: ${lastRedoLabel}` : 'Redo'}
+              title={lastRedoLabel ? `Redo: ${lastRedoLabel} (Ctrl/Cmd+Shift+Z)` : 'Redo (Ctrl/Cmd+Shift+Z)'}
+              disabled={!canRedo || editingLocked}
+              onClick={onRedo}
+            >
+              ↷
+            </button>
+          </div>
+        ) : null}
+
+        {onOpenImport ? (
+          <button
+            type="button"
+            className="rv2-soft-btn is-xs is-outlined"
+            data-testid="rv2-studio-import-btn"
+            disabled={editingLocked}
+            onClick={onOpenImport}
+          >
+            Import
+          </button>
+        ) : null}
+
         <div className="rv2-amb-review-group" role="group" aria-label="Review issues">
           <button
             type="button"
