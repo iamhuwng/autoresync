@@ -104,6 +104,7 @@ export default function ReadingV2StudioPage() {
   const [opening, setOpening] = useState<OpeningState>({ key: '' });
   const [saveEpoch, setSaveEpoch] = useState(0);
   const [revision, setRevision] = useState(0);
+  const [leaseLocked, setLeaseLocked] = useState(false);
   const [referenceSummary, setReferenceSummary] = useState<ReadingV2ReferenceUpdateSummary | null>(null);
   const [updatingReferences, setUpdatingReferences] = useState(false);
   const referenceRepository = useMemo(() => createFirebaseReadingV2ReferenceUpdateRepository(), []);
@@ -176,7 +177,7 @@ export default function ReadingV2StudioPage() {
   const context = opening.key === openingKey ? opening.context : undefined;
   const { queueAutosave, saveNow, flush, saveState, saveError } = useReadingV2StudioAutosave({
     autosaveKey: `${actor?.uid}:${context?.draftId}:${saveEpoch}`,
-    enabled: Boolean(actor && context?.status === 'ready'),
+    enabled: Boolean(actor && context?.status === 'ready' && !leaseLocked),
     saveDraft: async (snapshot) => {
       if (!actor) throw new Error('Sign in as a teacher to save this draft.');
       const result = await saveReadingV2StudioDraft(snapshot, actor);
@@ -190,6 +191,7 @@ export default function ReadingV2StudioPage() {
   useAppLifecycle({
     onBeforeUnload: () => saveState !== 'saved' ? 'Your draft still has unsaved changes.' : undefined,
     onBackground: () => { void flush().catch(() => undefined); },
+    onPageHide: () => { void flush().catch(() => undefined); },
   });
 
   const replaceDraft = (result: Awaited<ReturnType<typeof duplicateReadingV2StudioDraft>>) => {
@@ -228,6 +230,7 @@ export default function ReadingV2StudioPage() {
       saveState={saveState}
       saveError={saveError}
       onAction={(action, metadata) => trackAction(action, metadata ? { ...metadata } : undefined)}
+      onLeaseChange={setLeaseLocked}
       onSaveDraft={saveNow}
       onDraftChange={queueAutosave}
       onReloadLatest={async (snapshot) => {

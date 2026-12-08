@@ -54,6 +54,8 @@ export interface ReadingV2StudioWorkflowSnapshot {
   readonly document: ReadingV2Document;
   readonly metadata: ReadingV2StudioMetadata;
   readonly authoringContext?: ReadingV2DraftRecord['authoringContext'];
+  readonly sourceRecords?: readonly ReadingV2AuthoringSourceRecord[];
+  readonly replaceImportSource?: boolean;
   readonly workflowOrigin?: ReadingV2StudioWorkflowOrigin;
   readonly revision: number;
   readonly returnContext?: string;
@@ -134,6 +136,7 @@ export interface ReadingV2StudioShellProps {
   readonly saveState?: 'idle' | 'dirty' | 'saving' | 'saved' | 'error' | 'conflict';
   readonly saveError?: string | null;
   readonly onAction?: ReadingV2StudioActionHandler;
+  readonly onLeaseChange?: (locked: boolean) => void;
   readonly onSaveDraft?: (snapshot: ReadingV2StudioWorkflowSnapshot) => ReadingV2StudioSaveResult | Promise<ReadingV2StudioSaveResult>;
   readonly onDraftChange?: (snapshot: ReadingV2StudioWorkflowSnapshot) => void;
   readonly onReloadLatest?: (snapshot: ReadingV2StudioWorkflowSnapshot) => ReadingV2StudioConflictReloadResult | Promise<ReadingV2StudioConflictReloadResult>;

@@ -29,6 +29,7 @@
   --hairline: rgba(28, 36, 33, 0.085);
   --hairline-soft: rgba(28, 36, 33, 0.055);
   --hairline-input: rgba(28, 36, 33, 0.14);
+  --import-field-border: #76827c;
 
   /* Editorial Ink Hierarchy */
   --ink: #1e2522;
@@ -107,6 +108,7 @@
   --hairline: rgba(255, 255, 255, 0.095);
   --hairline-soft: rgba(255, 255, 255, 0.06);
   --hairline-input: rgba(255, 255, 255, 0.16);
+  --import-field-border: #808b85;
 
   --ink: #ecefe9;
   --ink-sec: #b9c0bc;

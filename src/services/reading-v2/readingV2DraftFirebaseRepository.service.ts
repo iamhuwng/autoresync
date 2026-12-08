@@ -215,15 +215,16 @@ export const createFirebaseReadingV2DraftRepository = (
     return writeCapturedDraft(captured);
   };
 
-  const saveDraft = async (input: ReadingV2DraftSaveInput & { readonly operationId: string }): Promise<ReadingV2DraftRecord> => {
+  const saveDraft = async (input: ReadingV2DraftSaveInput & { readonly operationId: string; readonly replaceImportSource?: boolean }): Promise<ReadingV2DraftRecord> => {
     assertKey(input.operationId);
     const capturedInput = serializable(input);
     const current = await loadDraft(capturedInput.draftId);
     if (!current) throw new Error(`Reading V2 draft does not exist: ${capturedInput.draftId}`);
     if (current.authoringContext?.origin.kind === 'import') {
       const nextContext = capturedInput.authoringContext ?? current.authoringContext;
-      if (nextContext.origin.kind !== 'import' || nextContext.origin.sourceId !== current.authoringContext.origin.sourceId
-        || current.authoringContext.requirements.some((requirement) => !nextContext.requirements.some((entry) => entry.requirementId === requirement.requirementId))) {
+      const isAuthorizedImportReplace = capturedInput.replaceImportSource === true;
+      if (!isAuthorizedImportReplace && (nextContext.origin.kind !== 'import' || nextContext.origin.sourceId !== current.authoringContext.origin.sourceId
+        || current.authoringContext.requirements.some((requirement) => !nextContext.requirements.some((entry) => entry.requirementId === requirement.requirementId)))) {
         throw new Error('Keep the imported source and its requirements. Correct the affected content or its source interpretation.');
       }
     }

@@ -139,6 +139,7 @@ export function ReadingV2StudioModalAdapter({
 
   const studioContext = openingState.session === openingSession ? openingState.context : undefined;
   const [autosaveRevision, setAutosaveRevision] = useState<number | undefined>();
+  const [leaseLocked, setLeaseLocked] = useState(false);
   const saveStudioSnapshot = async (snapshot: Parameters<typeof saveReadingV2StudioDraft>[0]) => {
     if (!actor) throw new Error('Sign in with a teacher account to save this draft.');
     const result = await saveReadingV2StudioDraft(snapshot, actor);
@@ -146,7 +147,7 @@ export function ReadingV2StudioModalAdapter({
   };
   const { queueAutosave, saveNow, flush, saveState, saveError } = useReadingV2StudioAutosave({
     autosaveKey: `${actor?.uid}:${studioContext?.draftId}:${saveSession}`,
-    enabled: Boolean(actor && studioContext?.status === 'ready'),
+    enabled: Boolean(actor && studioContext?.status === 'ready' && !leaseLocked),
     saveDraft: saveStudioSnapshot,
     onResult: (result) => {
       onAction?.('autosaveDraft', {
@@ -211,6 +212,7 @@ export function ReadingV2StudioModalAdapter({
           saveState={saveState}
           saveError={saveError}
           onAction={onAction}
+          onLeaseChange={setLeaseLocked}
           onSaveDraft={saveNow}
           onDraftChange={queueAutosave}
           onReloadLatest={async (snapshot) => {

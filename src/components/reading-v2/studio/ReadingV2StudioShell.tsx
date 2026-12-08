@@ -81,6 +81,9 @@ import { applyReadingV2SourceResolution } from './readingV2SourceResolution';
 import { ReadingV2StudioTopBar } from './ReadingV2StudioTopBar';
 import { ReadingV2PassageSidebar } from './ReadingV2PassageSidebar';
 import { ReadingV2StudioGroupCard } from './ReadingV2StudioGroupCard';
+import { ReadingV2ImportModal, type ReadingV2StudioImportApplyPayload } from './ReadingV2ImportModal';
+import { useReadingV2TabLease } from './useReadingV2TabLease';
+import { useReadingV2UndoHistory, useReadingV2UndoShortcuts } from './useReadingV2UndoHistory';
 import { READING_V2_STUDIO_OPERATIONAL_STATES } from './ReadingV2StudioOperationalStates';
 import type {
   ReadingV2StudioActionMetadata,
@@ -144,6 +147,21 @@ const isTypingElement = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
   (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
 
+const getChangedFieldSignature = (
+  prev: Record<string, unknown> | undefined,
+  next: Record<string, unknown>,
+): string => {
+  if (!prev) return 'new';
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
+  const changed: string[] = [];
+  keys.forEach((key) => {
+    if (prev[key] !== next[key] && JSON.stringify(prev[key]) !== JSON.stringify(next[key])) {
+      changed.push(key);
+    }
+  });
+  return changed.sort().join(',') || 'same';
+};
+
 interface PendingJumpFocus {
   readonly jump: ReadingV2IssueJumpTarget;
   readonly action?: ReadingV2ReviewIssue['action'];
@@ -167,6 +185,7 @@ export function ReadingV2StudioShell({
   saveState = 'idle',
   saveError,
   onAction,
+  onLeaseChange,
   onSaveDraft,
   onDraftChange,
   onReloadLatest,
@@ -201,6 +220,8 @@ export function ReadingV2StudioShell({
   const [duplicateWarnings, setDuplicateWarnings] = useState<readonly ReadingV2AutoSplitDuplicateWarning[]>([]);
   const [exitPending, setExitPending] = useState(false);
   const [addGroupModalOpen, setAddGroupModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importReplaced, setImportReplaced] = useState(false);
   const [reviewIssuesOpen, setReviewIssuesOpen] = useState(false);
   const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null);
   const [lastSteppedFindingId, setLastSteppedFindingId] = useState<string | null>(null);
@@ -210,23 +231,36 @@ export function ReadingV2StudioShell({
   const [passageFocusRequest, setPassageFocusRequest] = useState(0);
   const draftChangeHydratedRef = useRef(false);
   const draftPropsSyncRef = useRef(false);
+  const latestDocumentRef = useRef(draftDocument);
+  latestDocumentRef.current = draftDocument;
+  const latestMetaRef = useRef({
+    title: metadata.title,
+    authoringContext,
+    sourceEvidence,
+    selectedPassageId: null as ReadingV2StimulusId | null,
+    selectedTaskGroupId: null as string | null,
+    selectedQuestionLink: null as ReadingV2QuestionLinkTarget | null,
+  });
+  const undoHistory = useReadingV2UndoHistory();
+  const tabLease = useReadingV2TabLease(currentDraftId);
   const [selectedTaskGroupId, setSelectedTaskGroupId] = useState<string | null | undefined>(() => getFirstTaskGroupId(initialDocument));
   const [selectedPassageId, setSelectedPassageId] = useState<ReadingV2StimulusId | null>(() => getFirstPassageStimulusId(initialDocument));
   const [selectedQuestionLink, setSelectedQuestionLink] = useState<ReadingV2QuestionLinkTarget | null>(null);
+  latestMetaRef.current = {
+    title: metadata.title,
+    authoringContext,
+    sourceEvidence,
+    selectedPassageId,
+    selectedTaskGroupId: selectedTaskGroupId ?? null,
+    selectedQuestionLink,
+  };
 
   useEffect(() => {
     let active = true;
     void storage.get<'light' | 'dark'>(THEME_STORAGE_KEY).then((stored) => {
       if (active && (stored === 'light' || stored === 'dark')) setTheme(stored);
     });
-    const selectedAnchor = selectedQuestionLink?.anchorId
-    ? draftDocument.anchors[readingV2Ids.anchorId(selectedQuestionLink.anchorId)]
-    : undefined;
-  const selectedAnchorLabel = selectedAnchor && selectedAnchor.stimulusId === selectedPassageId
-    ? selectedAnchor.label || selectedAnchor.anchorId
-    : undefined;
-
-  return () => { active = false; };
+    return () => { active = false; };
   }, []);
 
   const handleToggleTheme = () => {
@@ -314,6 +348,12 @@ export function ReadingV2StudioShell({
   );
 
   const totalQuestions = useMemo(() => passageSlots.reduce((sum, s) => sum + s.questionCount, 0), [passageSlots]);
+  const hasExistingContent = useMemo(
+    () =>
+      totalQuestions > 0 ||
+      passageSlots.some((slot) => slot.hasText || (slot.hasTitle && !/^passage\s+\d+$/i.test(slot.title.trim()))),
+    [totalQuestions, passageSlots],
+  );
   const selectedPassageTaskGroups = selectedPassageSectionId
     ? orderedTaskGroups.filter((group) => group.sectionId === selectedPassageSectionId)
     : [];
@@ -342,16 +382,26 @@ export function ReadingV2StudioShell({
   const saveBlocked = Boolean(
     operationalState === 'conflict' || saveState === 'conflict' || saveState === 'error' || saveError || localSaveError,
   );
-  const editingLocked = workflowBusy || publishState === 'pending';
+  const leaseLocked = !tabLease.hasLease;
+  const leaseLockedRef = useRef(leaseLocked);
+  leaseLockedRef.current = leaseLocked;
+  const editingLocked = workflowBusy || publishState === 'pending' || leaseLocked;
+
+  useEffect(() => {
+    onLeaseChange?.(leaseLocked);
+  }, [leaseLocked, onLeaseChange]);
 
   useEffect(() => {
     draftPropsSyncRef.current = true;
+    latestDocumentRef.current = initialDocument;
     setDraftDocument(initialDocument);
     setCurrentDraftId(draftId ?? initialDocument.documentId);
     setSelectedTaskGroupId(getFirstTaskGroupId(initialDocument));
     setSelectedPassageId(getFirstPassageStimulusId(initialDocument));
     setSelectedQuestionLink(null);
-  }, [draftId, initialDocument]);
+    setImportReplaced(false);
+    undoHistory.resetHistory();
+  }, [draftId, initialDocument, undoHistory.resetHistory]);
 
   useEffect(() => { setCurrentMaterialId(materialId); }, [materialId]);
   useEffect(() => { setMetadata(initialMetadata); }, [initialMetadata]);
@@ -382,6 +432,8 @@ export function ReadingV2StudioShell({
     document: draftDocument,
     metadata,
     authoringContext,
+    ...(sourceEvidence.length > 0 ? { sourceRecords: sourceEvidence } : {}),
+    ...(importReplaced ? { replaceImportSource: true } : {}),
     workflowOrigin,
     revision: currentRevision,
     returnContext: returnContext.surface,
@@ -397,6 +449,7 @@ export function ReadingV2StudioShell({
       draftChangeHydratedRef.current = true;
       return;
     }
+    if (leaseLockedRef.current) return;
     onDraftChange?.(workflowSnapshot());
   }, [draftDocument, metadata, authoringContext]);
 
@@ -450,8 +503,83 @@ export function ReadingV2StudioShell({
     emitAction('reviewIssueNavigate', { issueId: nextFinding.id, issueType: nextFinding.code });
   }, [orderedFindings, lastSteppedFindingId, draftDocument, jumpToTarget, emitAction]);
 
+  const commitDocumentChange = useCallback(
+    (
+      updater: ReadingV2Document | ((current: ReadingV2Document) => ReadingV2Document),
+      options: { readonly label: string; readonly coalesceKey?: string },
+    ): ReadingV2Document => {
+      if (leaseLocked) return latestDocumentRef.current;
+      const prev = latestDocumentRef.current;
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      if (next === prev) return prev;
+      undoHistory.recordSnapshot(prev, { ...options, meta: latestMetaRef.current });
+      latestDocumentRef.current = next;
+      setDraftDocument(next);
+      return next;
+    },
+    [leaseLocked, undoHistory.recordSnapshot],
+  );
+
+  const applyRestoredDocument = useCallback((restored: { readonly doc: ReadingV2Document; readonly meta?: typeof latestMetaRef.current }) => {
+    const { doc, meta } = restored;
+    latestDocumentRef.current = doc;
+    setDraftDocument(doc);
+    if (meta) {
+      if (meta.title !== undefined) {
+        setMetadata((current) => (meta.title !== current.title ? { ...current, title: meta.title! } : current));
+      }
+      if (meta.authoringContext !== latestMetaRef.current.authoringContext) {
+        setImportReplaced(true);
+      }
+      setAuthoringContext(meta.authoringContext);
+      if (meta.sourceEvidence !== undefined) setSourceEvidence(meta.sourceEvidence);
+      setSelectedPassageId(meta.selectedPassageId && doc.stimuli[meta.selectedPassageId] ? meta.selectedPassageId : getFirstPassageStimulusId(doc));
+      if (meta.selectedTaskGroupId === null) {
+        setSelectedTaskGroupId(null);
+      } else {
+        setSelectedTaskGroupId(meta.selectedTaskGroupId && doc.taskGroups[meta.selectedTaskGroupId] ? meta.selectedTaskGroupId : getFirstTaskGroupId(doc));
+      }
+      const link = meta.selectedQuestionLink ?? null;
+      const validLink = link && (!link.taskGroupId || doc.taskGroups[link.taskGroupId]) ? link : null;
+      setSelectedQuestionLink(validLink);
+    } else {
+      setMetadata((current) => (doc.title !== current.title ? { ...current, title: doc.title } : current));
+      setSelectedPassageId((current) => (current && doc.stimuli[current] ? current : getFirstPassageStimulusId(doc)));
+      setSelectedTaskGroupId((current) => (current === null ? null : current && doc.taskGroups[current] ? current : getFirstTaskGroupId(doc)));
+      setSelectedQuestionLink(null);
+    }
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    if (editingLocked) return;
+    const restored = undoHistory.undo(latestDocumentRef.current, latestMetaRef.current);
+    if (!restored) return;
+    applyRestoredDocument(restored);
+    emitAction('answerKeyEdit', { outcome: 'undo', label: restored.label });
+    toast.info(`Undid: ${restored.label}`);
+  }, [applyRestoredDocument, editingLocked, emitAction, undoHistory]);
+
+  const handleRedo = useCallback(() => {
+    if (editingLocked) return;
+    const restored = undoHistory.redo(latestDocumentRef.current, latestMetaRef.current);
+    if (!restored) return;
+    applyRestoredDocument(restored);
+    emitAction('answerKeyEdit', { outcome: 'redo', label: restored.label });
+    toast.info(`Redid: ${restored.label}`);
+  }, [applyRestoredDocument, editingLocked, emitAction, undoHistory]);
+
+  useReadingV2UndoShortcuts({
+    enabled: !editingLocked && !addGroupModalOpen && !importModalOpen && !reviewIssuesOpen && !previewProjection,
+    canUndo: undoHistory.canUndo,
+    canRedo: undoHistory.canRedo,
+    onUndo: handleUndo,
+    onRedo: handleRedo,
+  });
+
   useEffect(() => {
+    let active = true;
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (!active) return;
       if (
         (event.key === 'j' || event.key === 'J') &&
         !event.metaKey &&
@@ -459,6 +587,7 @@ export function ReadingV2StudioShell({
         !event.altKey &&
         !isTypingElement(event.target) &&
         !addGroupModalOpen &&
+        !importModalOpen &&
         !previewProjection &&
         orderedFindings.length > 0
       ) {
@@ -467,15 +596,11 @@ export function ReadingV2StudioShell({
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    const selectedAnchor = selectedQuestionLink?.anchorId
-    ? draftDocument.anchors[readingV2Ids.anchorId(selectedQuestionLink.anchorId)]
-    : undefined;
-  const selectedAnchorLabel = selectedAnchor && selectedAnchor.stimulusId === selectedPassageId
-    ? selectedAnchor.label || selectedAnchor.anchorId
-    : undefined;
-
-  return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [orderedFindings.length, handleNextReviewIssue, addGroupModalOpen, previewProjection]);
+    return () => {
+      active = false;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [orderedFindings.length, handleNextReviewIssue, addGroupModalOpen, importModalOpen, previewProjection]);
 
   useEffect(() => {
     if (!pendingJumpFocus) return;
@@ -514,6 +639,7 @@ export function ReadingV2StudioShell({
   }, [pendingJumpFocus, selectedPassageNumber, activeExpandedGroupId, numberByInteractionId]);
 
   const handleSaveDraft = async () => {
+    if (leaseLocked) return;
     emitAction('saveDraft', { outcome: 'requested', revision: currentRevision });
     if (!onSaveDraft) return;
     setSaving(true);
@@ -540,13 +666,17 @@ export function ReadingV2StudioShell({
     setWorkflowBusy(true);
     try {
       const result = await onReloadLatest(workflowSnapshot());
+      draftPropsSyncRef.current = true;
+      latestDocumentRef.current = result.document;
       setDraftDocument(result.document);
       setMetadata(result.metadata);
       setAuthoringContext(result.authoringContext);
       setSourceEvidence(result.resolvedSourceEvidence ?? []);
       setWorkflowOrigin(result.workflowOrigin ?? { mode });
       setCurrentRevision(result.revision);
+      setImportReplaced(false);
       setLocalSaveError(null);
+      undoHistory.resetHistory();
       toast.success('Reloaded the latest saved draft.');
       emitAction('conflictRecovery', { outcome: 'reload-latest-success', revision: result.revision });
     } catch {
@@ -569,6 +699,7 @@ export function ReadingV2StudioShell({
       const result = await onDuplicateDraft(snapshot);
       setCurrentDraftId(result.draftId);
       setCurrentMaterialId(result.materialId);
+      latestDocumentRef.current = result.document;
       setDraftDocument(result.document);
       setMetadata(result.metadata);
       setAuthoringContext(result.authoringContext);
@@ -576,6 +707,7 @@ export function ReadingV2StudioShell({
       setWorkflowOrigin(result.workflowOrigin ?? { mode: 'duplicate-material' });
       setCurrentRevision(result.revision);
       setLocalSaveError(null);
+      undoHistory.resetHistory();
       toast.success('Saved your edits as a new draft.');
       emitAction('conflictRecovery', { outcome: 'duplicate-draft-success', draftId: result.draftId, revision: result.revision });
     } catch {
@@ -601,7 +733,7 @@ export function ReadingV2StudioShell({
   };
 
   const handlePublish = async () => {
-    if (workflowBusyRef.current || publishState === 'pending') return;
+    if (workflowBusyRef.current || publishState === 'pending' || leaseLocked) return;
     emitAction('publish', { outcome: publishBlocked ? 'blocked' : 'requested' });
     if (saveBlocked) { setPublishState('retry'); emitAction('publish', { outcome: 'blocked-by-save-state' }); return; }
     if (publishBlocked) { setPublishState('failure'); return; }
@@ -640,7 +772,7 @@ export function ReadingV2StudioShell({
   };
 
   const handleSourceResolution = async (issue: ReadingV2ReviewIssue, kind: ReadingV2SourceResolutionKind, selection: string | readonly string[]) => {
-    if (!authoringContext || saving) return;
+    if (!authoringContext || saving || editingLocked) return;
     let nextContextChanged = false;
     try {
       const resolved = applyReadingV2SourceResolution({
@@ -655,7 +787,7 @@ export function ReadingV2StudioShell({
       });
       if (!resolved) return;
       nextContextChanged = resolved.nextContext !== authoringContext;
-      setDraftDocument(resolved.nextDocument);
+      commitDocumentChange(resolved.nextDocument, { label: 'Resolved source issue' });
       setAuthoringContext(resolved.nextContext);
       if (resolved.focusTaskGroupId) setSelectedTaskGroupId(resolved.focusTaskGroupId);
       if (resolved.focusStimulusId) setSelectedPassageId(readingV2Ids.stimulusId(resolved.focusStimulusId));
@@ -687,7 +819,7 @@ export function ReadingV2StudioShell({
   const handleAddPassage = () => {
     const passageNumber = Math.max(1, draftDocument.sectionIds.length) + 1;
     const ensured = ensurePassageDocument(draftDocument, passageNumber);
-    setDraftDocument(ensured.document);
+    commitDocumentChange(ensured.document, { label: `Added Passage ${passageNumber}` });
     setSelectedPassageId(ensured.stimulusId ?? getFirstPassageStimulusId(ensured.document));
     setSelectedTaskGroupId(undefined);
     toast.info(`Passage ${passageNumber} added.`);
@@ -701,7 +833,7 @@ export function ReadingV2StudioShell({
       return;
     }
     const ids = getPassageIdsByNumber(result.document, Math.min(passageNumber, Math.max(1, result.document.sectionIds.length)));
-    setDraftDocument(result.document);
+    commitDocumentChange(result.document, { label: `Removed Passage ${passageNumber}` });
     setSelectedPassageId(ids.stimulusId ?? getFirstPassageStimulusId(result.document));
     setSelectedTaskGroupId(ids.sectionId ? result.document.sections[ids.sectionId]?.taskGroupIds[0] ?? undefined : undefined);
     toast.info(`Passage ${passageNumber} removed.`);
@@ -716,14 +848,14 @@ export function ReadingV2StudioShell({
     const [moved] = nextSectionIds.splice(from, 1);
     if (!moved) return;
     nextSectionIds.splice(to, 0, moved);
-    setDraftDocument((current) => ({ ...current, sectionIds: nextSectionIds }));
+    commitDocumentChange((current) => ({ ...current, sectionIds: nextSectionIds }), { label: `Moved Passage ${passageNumber}` });
     emitAction('metadataEdit', { outcome: `passage-moved-${direction}` });
   };
 
   const handleAddTaskGroup = (taskType: ReadingV2CanonicalTaskType) => {
     const nextDocument = createManualReadingV2TaskGroup(draftDocument, taskType, getSectionIdForStimulus(draftDocument, selectedPassageId));
     const nextGroupId = Object.keys(nextDocument.taskGroups).find((id) => !draftDocument.taskGroups[id]);
-    setDraftDocument(nextDocument);
+    commitDocumentChange(nextDocument, { label: `Added ${getReadingV2BuildTaskTypeLabel(taskType)} group` });
     setSelectedTaskGroupId(nextGroupId ?? selectedTaskGroupId);
     setAddGroupModalOpen(false);
     toast.info(`${getReadingV2BuildTaskTypeLabel(taskType)} question group added.`);
@@ -737,8 +869,32 @@ export function ReadingV2StudioShell({
     const cur = section.taskGroupIds.indexOf(readingV2Ids.taskGroupId(taskGroupId));
     const next = direction === 'up' ? cur - 1 : cur + 1;
     if (cur < 0 || next < 0 || next >= section.taskGroupIds.length) return;
-    setDraftDocument(reorderReadingV2TopLevelTaskGroups(draftDocument, selectedPassageSectionId, cur, next));
+    commitDocumentChange(reorderReadingV2TopLevelTaskGroups(draftDocument, selectedPassageSectionId, cur, next), { label: 'Reordered question groups' });
     emitAction('answerKeyEdit', { outcome: `task-group-moved-${direction}` });
+  };
+
+  const handleApplyImport = (payload: ReadingV2StudioImportApplyPayload) => {
+    if (leaseLocked) return;
+    const importedTitle = payload.document.title.trim();
+    const keepTitle = metadata.title.trim() && !/^untitled/i.test(metadata.title.trim());
+    const nextDocument = keepTitle ? { ...payload.document, title: metadata.title } : payload.document;
+    commitDocumentChange(nextDocument, { label: 'Imported reading content' });
+    setAuthoringContext(payload.authoringContext);
+    setSourceEvidence((prev) => [...prev, payload.sourceRecord]);
+    setImportReplaced(true);
+    if (!keepTitle && importedTitle) {
+      setMetadata((prev) => ({ ...prev, title: importedTitle }));
+    }
+    setSelectedPassageId(getFirstPassageStimulusId(nextDocument));
+    setSelectedTaskGroupId(getFirstTaskGroupId(nextDocument));
+    setSelectedQuestionLink(null);
+    setImportModalOpen(false);
+    emitAction('importMaterial', {
+      outcome: payload.importMode,
+      passageCount: payload.passageCount,
+      questionCount: payload.questionCount,
+    });
+    toast.success(`Imported ${payload.questionCount} question(s) across ${payload.passageCount} passage(s).`);
   };
 
   const getGroupRange = (taskGroup: ReadingV2TaskGroup): string => {
@@ -756,7 +912,7 @@ export function ReadingV2StudioShell({
 
   return (
     <main className="rv2-studio-root reading-v2-studio reading-v2-studio--build" data-host={host} data-mode={mode} data-theme={theme} data-studio-theme={theme}>
-      <div className="rv2-amb-grid" data-sidebar-hidden={sidebarCollapsed ? 'true' : 'false'}>
+      <div className="rv2-amb-grid" data-sidebar-hidden={sidebarCollapsed ? 'true' : 'false'} inert={importModalOpen ? true : undefined}>
         <ReadingV2StudioTopBar
           metadata={metadata}
           totalQuestions={totalQuestions}
@@ -764,8 +920,8 @@ export function ReadingV2StudioShell({
           publishState={publishState}
           saveState={saving ? 'saving' : saveState}
           saveBlocked={saveBlocked}
-          publishBlocked={publishBlocked}
-          workflowBusy={workflowBusy}
+          publishBlocked={publishBlocked || leaseLocked}
+          workflowBusy={workflowBusy || leaseLocked}
           blockerCount={triageBuckets.blockers.length}
           suggestionCount={triageBuckets.suggestions.length}
           importNoteCount={triageBuckets.importNotes.length}
@@ -776,7 +932,9 @@ export function ReadingV2StudioShell({
           onBack={() => setExitPending(true)}
           onMetadataChange={(nextMetadata) => {
             setMetadata(nextMetadata);
-            if (nextMetadata.title !== metadata.title) setDraftDocument((c) => ({ ...c, title: nextMetadata.title }));
+            if (nextMetadata.title !== metadata.title) {
+              commitDocumentChange((c) => ({ ...c, title: nextMetadata.title }), { label: 'Edited title', coalesceKey: 'doc:title' });
+            }
             emitAction('metadataEdit', { outcome: nextMetadata.title !== metadata.title ? 'workspaceTitleChange' : 'workspaceMetadataChange', visibility: nextMetadata.visibility });
           }}
           onOpenReviewIssues={() => { setReviewIssuesOpen(true); emitAction('reviewIssuesOpen', { issueCount: reviewIssues.length }); }}
@@ -785,6 +943,13 @@ export function ReadingV2StudioShell({
           onPreview={() => void handlePreview()}
           onPublish={() => void handlePublish()}
           onSettingsToggle={(open) => emitAction('settingsEdit', { outcome: open ? 'opened' : 'closed' })}
+          canUndo={undoHistory.canUndo}
+          canRedo={undoHistory.canRedo}
+          lastUndoLabel={undoHistory.lastUndoLabel}
+          lastRedoLabel={undoHistory.lastRedoLabel}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onOpenImport={() => { setImportModalOpen(true); emitAction('openModal', { outcome: 'import-modal-opened' }); }}
         />
 
         <ReadingV2PassageSidebar
@@ -802,7 +967,7 @@ export function ReadingV2StudioShell({
           onMovePassage={handleMovePassage}
           onPassageTitleChange={(num, title) => {
             const next = updateReadingV2PassageTitle(draftDocument, num, title);
-            setDraftDocument(next);
+            commitDocumentChange(next, { label: `Edited Passage ${num} title`, coalesceKey: `passage:${num}:title` });
             setSelectedPassageId(getPassageIdsByNumber(next, num).stimulusId ?? selectedPassageId);
             emitAction('metadataEdit', { outcome: `passage-${num}-title-updated` });
           }}
@@ -812,16 +977,40 @@ export function ReadingV2StudioShell({
               toast.error('Could not edit this passage. Keep blocks linked to questions and try again.');
               return false;
             }
-            setDraftDocument(next);
+            commitDocumentChange(next, { label: `Edited Passage ${num} text`, coalesceKey: `passage:${num}:text` });
             setSelectedPassageId(getPassageIdsByNumber(next, num).stimulusId ?? selectedPassageId);
             emitAction('metadataEdit', { outcome: `passage-${num}-text-updated` });
             return true;
           }}
-          onDocumentChange={(nextDoc) => setDraftDocument(normalizeStructuredDocumentThroughEditorBlocks(nextDoc).document)}
+          onDocumentChange={(nextDoc) => commitDocumentChange(normalizeStructuredDocumentThroughEditorBlocks(nextDoc).document, { label: 'Edited passage content' })}
           onPassageEditorAction={(action, meta) => emitAction('passageEditorAction', { outcome: action, ...meta })}
         />
 
         <div className="rv2-amb-main">
+          {tabLease.otherTabActive ? (
+            <section className="rv2-studio-banner" data-tone="warn" role="status" data-testid="rv2-tab-lease-banner" aria-label="Another tab active">
+              <span>Another browser tab currently holds the editing lease for this draft. Take over before saving to avoid overwriting edits.</span>
+              <div className="rv2-studio-banner-actions">
+                <button
+                  type="button"
+                  className="rv2-soft-btn is-xs is-primary"
+                  data-testid="rv2-tab-lease-takeover-btn"
+                  onClick={() => {
+                    tabLease.takeOver();
+                    emitAction('operationalStateAction', { outcome: 'tab-lease-take-over' });
+                    if (onReloadLatest) {
+                      void handleReloadLatest();
+                    } else {
+                      toast.info('Took over editing in this tab.');
+                    }
+                  }}
+                >
+                  Take over editing
+                </button>
+              </div>
+            </section>
+          ) : null}
+
           {exitPending ? (
             <section className="rv2-studio-banner" data-tone="warn" aria-label="Exit confirmation">
               <span>Leave Reading V2 Studio? Save your draft first if you want to keep recent changes.</span>
@@ -891,14 +1080,7 @@ export function ReadingV2StudioShell({
                       (issue.target.interactionId && taskGroup.interactionIds.includes(readingV2Ids.interactionId(issue.target.interactionId))),
                   );
 
-                  const selectedAnchor = selectedQuestionLink?.anchorId
-    ? draftDocument.anchors[readingV2Ids.anchorId(selectedQuestionLink.anchorId)]
-    : undefined;
-  const selectedAnchorLabel = selectedAnchor && selectedAnchor.stimulusId === selectedPassageId
-    ? selectedAnchor.label || selectedAnchor.anchorId
-    : undefined;
-
-  return (
+                  return (
                     <ReadingV2StudioGroupCard
                       key={taskGroup.taskGroupId}
                       document={draftDocument}
@@ -923,18 +1105,22 @@ export function ReadingV2StudioShell({
                       }
                       onMoveGroup={(dir) => handleMoveGroupInPassage(taskGroup.taskGroupId, dir)}
                       onTaskGroupChange={(tg) => {
+                        const prevGroup = latestDocumentRef.current.taskGroups[tg.taskGroupId] as unknown as Record<string, unknown> | undefined;
+                        const fieldSig = getChangedFieldSignature(prevGroup, tg as unknown as Record<string, unknown>);
                         const nextDoc = updateTaskGroup(draftDocument, tg);
                         if (authoringContext) setAuthoringContext(recordReadingV2AuthoredInstructionEdit(authoringContext, draftDocument, nextDoc, tg.taskGroupId, actorId ?? metadata.ownerId ?? 'teacher', new Date().toISOString()));
-                        setDraftDocument((c) => updateTaskGroup(c, tg));
+                        commitDocumentChange((c) => updateTaskGroup(c, tg), { label: 'Edited question group', coalesceKey: `tg:${tg.taskGroupId}:${fieldSig}` });
                         emitAction('answerKeyEdit', { outcome: 'task-group-updated' });
                       }}
                       onInteractionChange={(interaction) => {
-                        setDraftDocument((c) => updateInteractionWithAnswerKeyCleanup(c, interaction));
+                        const prevItem = latestDocumentRef.current.interactions[interaction.interactionId] as unknown as Record<string, unknown> | undefined;
+                        const fieldSig = getChangedFieldSignature(prevItem, interaction as unknown as Record<string, unknown>);
+                        commitDocumentChange((c) => updateInteractionWithAnswerKeyCleanup(c, interaction), { label: 'Edited question', coalesceKey: `q:${interaction.interactionId}:${fieldSig}` });
                         emitAction('answerKeyEdit', { outcome: 'interaction-updated' });
                       }}
-                      onInteractionRemove={(id, group) => setDraftDocument((c) => removeInteraction(c, id, group))}
-                      onOptionSetChange={(os) => setDraftDocument((c) => updateOptionSet(c, os))}
-                      onDocumentChange={(nextDoc) => setDraftDocument(normalizeStructuredDocumentThroughEditorBlocks(nextDoc).document)}
+                      onInteractionRemove={(id, group) => commitDocumentChange((c) => removeInteraction(c, id, group), { label: 'Removed question' })}
+                      onOptionSetChange={(os) => commitDocumentChange((c) => updateOptionSet(c, os), { label: 'Edited options', coalesceKey: `opt:${os.optionSetId}` })}
+                      onDocumentChange={(nextDoc) => commitDocumentChange(normalizeStructuredDocumentThroughEditorBlocks(nextDoc).document, { label: 'Edited structured task', coalesceKey: `struct:${taskGroup.taskGroupId}` })}
                       onTableCompletionAction={(outcome, meta) => emitAction('tableCompletionEdit', { outcome, ...meta })}
                       onReviewIssueActivate={(issue) => { setSelectedIssueId(issue.id); setReviewIssuesOpen(true); emitAction('reviewIssuesOpen', { issueId: issue.id, issueCount: reviewIssues.length }); }}
                       onQuestionLinkNavigation={(target) => {
@@ -949,13 +1135,13 @@ export function ReadingV2StudioShell({
                       }}
                       onQuestionLinkRepair={(outcome, meta) => emitAction('questionLinkRepair', { outcome, ...meta })}
                       onAddQuestion={(group) => {
-                        setDraftDocument(createQuestionForTaskGroup(draftDocument, group).document);
+                        commitDocumentChange(createQuestionForTaskGroup(draftDocument, group).document, { label: 'Added question' });
                         setSelectedTaskGroupId(group.taskGroupId);
                         emitAction('answerKeyEdit', { outcome: 'question-added' });
                       }}
                       onDuplicateQuestionGroup={(group) => {
                         const res = duplicateTaskGroup(draftDocument, group, getReadingV2BuildTaskTypeLabel(group.officialTaskType));
-                        setDraftDocument(res.document);
+                        commitDocumentChange(res.document, { label: 'Duplicated question group' });
                         setSelectedTaskGroupId(res.taskGroupId);
                         toast.info(`${getReadingV2BuildTaskTypeLabel(group.officialTaskType)} question group duplicated.`);
                         emitAction('answerKeyEdit', { outcome: 'question-group-duplicated', taskType: group.officialTaskType });
@@ -965,7 +1151,7 @@ export function ReadingV2StudioShell({
                         const remainingInPassage = selectedPassageSectionId
                           ? nextDoc.sections[selectedPassageSectionId]?.taskGroupIds[0]
                           : undefined;
-                        setDraftDocument(nextDoc);
+                        commitDocumentChange(nextDoc, { label: 'Deleted question group' });
                         setSelectedTaskGroupId(remainingInPassage ?? getFirstTaskGroupId(nextDoc));
                         toast.info(`${getReadingV2BuildTaskTypeLabel(group.officialTaskType)} question group deleted.`);
                         emitAction('answerKeyEdit', { outcome: 'question-group-deleted', taskType: group.officialTaskType });
@@ -996,7 +1182,7 @@ export function ReadingV2StudioShell({
               authoringNumbers={authoringNumbers}
               passageSlots={passageSlots}
               canEditPassageCollection={canEditPassageCollection}
-              saving={saving}
+              saving={saving || editingLocked}
               onResolve={(targetIssue, kind, selection) => void handleSourceResolution(targetIssue, kind, selection)}
             />
           ) : undefined
@@ -1009,6 +1195,18 @@ export function ReadingV2StudioShell({
           onContinue={handleAddTaskGroup}
         />
       ) : null}
+
+      <ReadingV2ImportModal
+        open={importModalOpen}
+        existingQuestionCount={totalQuestions}
+        hasExistingContent={hasExistingContent}
+        materialKind={metadata.materialKind}
+        ownerId={metadata.ownerId || actorId || 'teacher'}
+        currentDocumentId={draftDocument.documentId}
+        onApplyImport={handleApplyImport}
+        onTrackAction={(action, meta) => emitAction(action, meta)}
+        onClose={() => setImportModalOpen(false)}
+      />
 
       {previewProjection ? <ReadingV2PreviewOverlay projection={previewProjection} onClose={() => setPreviewProjection(null)} /> : null}
     </main>
