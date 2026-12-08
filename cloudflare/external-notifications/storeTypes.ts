@@ -34,6 +34,7 @@ export interface StoredGroupConnection extends GroupConnection {
     readonly entityKind: GroupEntityKind;
     readonly entityId: string;
     readonly ownerTeacherId: string;
+    readonly verifiedMemberIds?: readonly string[];
     readonly updatedAt: number;
     readonly updatedBy: string;
 }
@@ -58,6 +59,12 @@ export interface StoredDeliveryRun {
     readonly renderedIndividualMessage?: string;
     readonly renderedIndividualStyles?: readonly ZaloTextStyleRun[];
     readonly renderedIndividualMessagesByStudent?: Readonly<Record<string, string>>;
+    readonly templateValuesCaptured?: boolean;
+    readonly templateValues?: {
+        readonly className?: string;
+        readonly groupName?: string;
+        readonly homeworkTitle?: string;
+    };
     readonly outcomes: readonly DeliveryOutcomeRecord[];
     readonly summary: AssignmentNotificationSummary;
     readonly createdAt: number;
@@ -107,10 +114,18 @@ export interface PersistedStudentUserInfo {
     readonly verifiedEmail?: string;
 }
 
+export type HomeworkAuthorityTarget =
+    | { readonly type: 'class'; readonly classId: string }
+    | { readonly type: 'group'; readonly groupId?: string; readonly studentIds: readonly string[] }
+    | { readonly type: 'students'; readonly studentIds: readonly string[] };
+
 export interface HomeworkAuthorityRecord {
     readonly ownerTeacherId?: string;
     readonly assignedAt?: number;
     readonly scheduledAvailableFrom?: number;
+    readonly dueAt?: number | null;
+    readonly target?: HomeworkAuthorityTarget;
+    readonly isBookHomework?: boolean;
 }
 
 export interface ExternalNotificationStore {
@@ -170,6 +185,7 @@ export interface ExternalNotificationStore {
     readEntityOwner(entityKind: GroupEntityKind, entityId: string): Promise<string | null>;
     readClassStudentIds(classId: string): Promise<readonly string[] | null>;
     readSavedGroupStudentIds(groupId: string): Promise<readonly string[] | null>;
+    readTeacherStudentIds?(teacherId: string): Promise<readonly string[] | null>;
     readHomework(homeworkId: string): Promise<HomeworkAuthorityRecord | null>;
     readHomeworkOwner(homeworkId: string): Promise<string | null>;
     readStudentUserInfo(studentId: string): Promise<PersistedStudentUserInfo | null>;

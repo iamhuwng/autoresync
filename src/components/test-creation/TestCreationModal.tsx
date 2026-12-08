@@ -15,6 +15,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '../modern';
+import { prefetchReadingV2Studio } from '../../utils/prefetchReadingV2Studio';
 import MetadataStep from './MetadataStep';
 import {
     WritingMetadataStep,
@@ -2762,7 +2763,11 @@ const ReadingV2StartStep: React.FC<ReadingV2StartStepProps> = ({
                                 gap: '1rem',
                                 transition: 'all 0.2s ease',
                             }}
+                            onFocus={() => {
+                                prefetchReadingV2Studio();
+                            }}
                             onMouseEnter={(event) => {
+                                prefetchReadingV2Studio();
                                 event.currentTarget.style.background = 'rgba(20, 184, 166, 0.08)';
                                 event.currentTarget.style.transform = 'translateY(-2px)';
                                 event.currentTarget.style.boxShadow = '0 8px 20px rgba(15, 118, 110, 0.14)';

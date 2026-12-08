@@ -206,4 +206,38 @@ describe('readingV2PassageClone.service', () => {
       repository,
     })).rejects.toThrow('source material was not found');
   });
+
+  it('blocks cloning when the source passage violates Tier 1 structural publish readiness checks', async () => {
+    const firstStimulusId = Object.keys(sourceDocument.stimuli)[0]!;
+    const brokenDocument = {
+      ...sourceDocument,
+      stimuli: {
+        ...sourceDocument.stimuli,
+        [firstStimulusId]: {
+          ...sourceDocument.stimuli[firstStimulusId]!,
+          title: '   ',
+        },
+      },
+    };
+    const repository = {
+      read: vi.fn(async (path: string) => {
+        if (path === readingV2StoragePaths.readingPassageMaterials('public-passage-1')) {
+          return sourceMaterial;
+        }
+        if (path === readingV2StoragePaths.publishedSnapshots('public-passage-1', 'snapshot-source-1')) {
+          return { ...sourceSnapshot, document: brokenDocument };
+        }
+        return null;
+      }),
+      update: vi.fn(),
+    };
+
+    await expect(cloneReadingV2PublicPassageToTeacherLibrary({
+      sourceMaterialId: 'public-passage-1',
+      sourceSnapshotVersionId: 'snapshot-source-1',
+      actorTeacherId: 'teacher-target',
+      repository,
+    })).rejects.toThrow(/needs correction before it can be copied|validation errors/);
+    expect(repository.update).not.toHaveBeenCalled();
+  });
 });

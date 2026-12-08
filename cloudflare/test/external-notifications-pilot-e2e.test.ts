@@ -32,6 +32,22 @@ function createPilotHarness(options?: { now?: number; zaloFetch?: typeof fetch }
   const mem = createMemoryStore({
     entityOwners: { class_cls1: TEACHER.uid, saved_group_grp1: TEACHER.uid },
     homeworkOwners: Object.fromEntries(hwIds.map((id) => [id, TEACHER.uid])),
+    homeworkTargets: {
+      'hw-std': { type: 'class', classId: 'cls1' },
+      'hw-thcs': { type: 'class', classId: 'cls1' },
+      'hw-book': { type: 'class', classId: 'cls1' },
+      'hw-grp': { type: 'group', groupId: 'grp1', studentIds: [STU_EARLY.uid, STU_UNSUB.uid] },
+      'hw-grp-detached': { type: 'students', studentIds: [STU_EARLY.uid] },
+      'hw-indiv': { type: 'students', studentIds: [STU_EARLY.uid, STU_UNSUB.uid, STU_EMAIL.uid] },
+      'hw-both': { type: 'class', classId: 'cls1' },
+      'hw-skip': { type: 'students', studentIds: [STU_EMAIL.uid] },
+      'hw-runtime-fb': { type: 'students', studentIds: [STU_UNSUB.uid] },
+      'hw-retry': { type: 'students', studentIds: [STU_EARLY.uid, STU_UNSUB.uid, STU_EMAIL.uid] },
+      'hw-reminder': { type: 'class', classId: 'cls1' },
+    },
+    homeworkTimes: {
+      'hw-reminder': { assignedAt: now - 48 * 60 * 60 * 1000, dueAt: now + 24 * 60 * 60 * 1000 },
+    },
     classStudents: { cls1: [STU_EARLY.uid, STU_UNSUB.uid, STU_EMAIL.uid] },
     savedGroupStudents: { grp1: [STU_EARLY.uid, STU_UNSUB.uid] },
     users: {

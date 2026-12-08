@@ -174,6 +174,28 @@ describe('readingV2DraftFirebaseRepository.service', () => {
       draftId: created.draftId, expectedRevision: 1, operationId: 'missing-source-operation', document: created.document,
       authoringContext: { ...context, requirements: [{ ...context.requirements[0], sourceId: 'missing' }] },
     })).rejects.toThrow(/owned immutable source/);
+
+    // Existing source reference becoming temporarily unavailable still allows Open & Save Draft,
+    // while introducing any new missing source reference remains rejected.
+    values.delete(`reading_v2/provenance/${source.sourceId}`);
+    const loadedDuringOutage = await repository.loadDraft(created.draftId);
+    expect(loadedDuringOutage?.authoringContext).toEqual(context);
+    const savedDuringOutage = await repository.saveDraft({
+      draftId: created.draftId,
+      expectedRevision: 1,
+      operationId: 'save-during-source-outage',
+      document: { ...created.document, title: 'Saved while source unavailable' },
+      authoringContext: context,
+    });
+    expect(savedDuringOutage.revision).toBe(2);
+    expect(savedDuringOutage.document.title).toBe('Saved while source unavailable');
+    await expect(repository.saveDraft({
+      draftId: created.draftId,
+      expectedRevision: 2,
+      operationId: 'introduce-new-missing-source',
+      document: savedDuringOutage.document,
+      authoringContext: { ...context, requirements: [{ ...context.requirements[0], sourceId: 'brand-new-missing' }] },
+    })).rejects.toThrow(/owned immutable source/);
   });
 
   it('preserves caller edits when an uncommitted save fails and rejects a changed auth session', async () => {

@@ -655,11 +655,8 @@ const loadSourceEvidence = async (
   const sourceIds = new Set(context?.requirements.map((item) => item.sourceId) ?? []);
   if (context?.origin.kind === 'import') sourceIds.add(context.origin.sourceId);
   const repository = draftRepositoryFor(actor);
-  return Promise.all([...sourceIds].map(async (sourceId) => {
-    const source = await repository.loadSource(sourceId);
-    if (!source) throw new Error('The supplied source for this draft is unavailable. Your draft is retained.');
-    return source;
-  }));
+  const resolved = await Promise.all([...sourceIds].map((sourceId) => repository.loadSource(sourceId)));
+  return resolved.filter((source): source is ReadingV2AuthoringSourceRecord => source !== null);
 };
 
 const assertSnapshotActor = (snapshot: ReadingV2StudioWorkflowSnapshot, actor: ReadingV2StudioActor) => {
