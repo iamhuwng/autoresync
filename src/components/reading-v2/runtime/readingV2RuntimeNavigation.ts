@@ -60,7 +60,9 @@ export const scrollNestedContainersToRevealQuestion = (
 
   while (container && container !== panel) {
     const scrollableElement = container;
-    if (scrollableElement.scrollWidth > scrollableElement.clientWidth) {
+    const isStickyMatrixRow = questionElement.tagName === 'TR'
+      && scrollableElement.classList.contains('reading-v2-runtime__matrix-wrap');
+    if (!isStickyMatrixRow && scrollableElement.scrollWidth > scrollableElement.clientWidth) {
       const containerRect = scrollableElement.getBoundingClientRect();
       const questionRect = questionElement.getBoundingClientRect();
       const leftBoundary = containerRect.left + 16;

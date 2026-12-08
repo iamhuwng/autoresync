@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createReadingV2CanonicalFixture } from '../../../../services/reading-v2/fixtures/readingV2CanonicalFixtures';
 import { readReadingV2InstructionFacts } from '../../../../services/reading-v2/readingV2InstructionTemplates.service';
 import { serializeMatchingHeadingsLayout } from '../../../../services/reading-v2/readingV2MatchingHeadingsLayout';
+import { serializeReadingV2MatchingLayout } from '../../../../services/reading-v2/readingV2MatchingLayout';
 import { validateReadingV2Draft } from '../../../../services/reading-v2/readingV2Validation.service';
 import type { ReadingV2AnchorId, ReadingV2Document } from '../../../../types/readingV2.types';
 import type { ReadingV2CanonicalTaskType } from '../../../../types/readingV2Taxonomy';
@@ -235,5 +236,40 @@ describe('MatchingEditor', () => {
     const invalidResult = validateReadingV2Draft(invalidInlineDoc);
     expect(invalidResult.canPublish).toBe(false);
     expect(invalidResult.blockingIssues.some((item) => item.code === 'invalid-matching-headings-inline-layout')).toBe(true);
+  });
+
+  it('renders Answer layout toggle (Drag and drop vs Radio matrix) for matching-information and matching-features', () => {
+    for (const taskType of ['matching-information', 'matching-features', 'matching-sentence-endings'] as const) {
+      const doc = createReadingV2CanonicalFixture(taskType);
+      const taskGroup = Object.values(doc.taskGroups)[0]!;
+      const interactions = taskGroup.interactionIds.map((id) => doc.interactions[id]!);
+      const optionSet = Object.values(doc.optionSets)[0];
+      const onTaskGroupChange = vi.fn();
+
+      const { unmount } = render(
+        <MatchingEditor
+          document={doc}
+          taskGroup={taskGroup}
+          interactions={interactions}
+          optionSet={optionSet}
+          numberByInteractionId={new Map(interactions.map((item, idx) => [item.interactionId, idx + 1]))}
+          onTaskGroupChange={onTaskGroupChange}
+          onInteractionChange={vi.fn()}
+          onInteractionRemove={vi.fn()}
+          onOptionSetChange={vi.fn()}
+          onAddQuestion={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByTestId('matching-display-mode-control')).toBeInTheDocument();
+      expect(screen.queryByTestId('matching-headings-placement-control')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Drag and drop (default)' })).toHaveAttribute('aria-pressed', 'true');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Radio matrix (grid)' }));
+      expect(onTaskGroupChange).toHaveBeenCalledWith(expect.objectContaining({
+        layoutHint: serializeReadingV2MatchingLayout('radio-matrix'),
+      }));
+      unmount();
+    }
   });
 });
