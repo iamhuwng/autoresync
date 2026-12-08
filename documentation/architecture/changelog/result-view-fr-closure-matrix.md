@@ -192,3 +192,7 @@ See [the dated remaining-work record](../../release-audits/2026-10-18-remaining-
 ## 2026-12-08 Zalo external homework notifications action registration
 
 `src/config/featureRegistry.ts` registers feature-flagged Zalo external notification actions under `homework`, `classes`, `admin`, and `profile`. No result shell or PRD-0040 FR closure status changed.
+
+## 2026-12-08 Reading V2 Slice A3 internal copy/paste action registration
+
+`src/config/featureRegistry.ts` registers `internalCopy` and `internalPaste` under `FEATURE_IDS.testTaking`. No result shell or PRD-0040 FR closure status changed.

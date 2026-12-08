@@ -160,6 +160,60 @@
   height: 44px;
 }
 
+/* Scoped anti-select exemption: preserve passage & question text highlighting when detectCopyPaste is ON */
+.anti-select .reading-v2-runtime [data-allow-select="true"],
+.anti-select .reading-v2-runtime [data-allow-select="true"] * {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Slice A3: 1-tap internal paste affordance for active completion input */
+.reading-v2-runtime__internal-paste-btn {
+  -webkit-appearance: none;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  max-width: min(240px, 75vw);
+  min-height: 30px;
+  margin-left: 6px;
+  padding: 4px 10px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--rv2-accent, #1f5f99);
+  border-radius: 6px;
+  background: var(--rv2-surface, #ffffff);
+  color: var(--rv2-accent, #1f5f99);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+.reading-v2-runtime__internal-paste-btn:hover,
+.reading-v2-runtime__internal-paste-btn:focus-visible {
+  background: var(--rv2-accent, #1f5f99);
+  color: var(--rv2-accent-fg, #ffffff);
+}
+
+.reading-v2-runtime[data-layout="phone"] .reading-v2-runtime__text-input-shell,
+.reading-v2-runtime[data-layout="phone"] .reading-v2-runtime__inline-answer {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.reading-v2-runtime[data-layout="phone"] .reading-v2-runtime__internal-paste-btn {
+  min-height: 44px;
+  max-width: 100%;
+  margin-left: 0;
+  margin-top: 4px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
 .reading-v2-runtime__notes-backdrop {
   position: fixed;
   inset: 0;

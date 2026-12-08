@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { HighlightableRuntimeText } from '../components/ReadingV2HighlightContext';
+import { ReadingV2InternalPasteChip } from '../components/ReadingV2InternalPasteContext';
 import {
   ReadingV2ChoiceOption,
   ReadingV2QuestionBadge,
@@ -384,6 +385,8 @@ export function RuntimeInteractionControls(props: FamilyRendererProps) {
             <input
               className="reading-v2-runtime__text-input"
               aria-label={`${label} structured answer`}
+              data-reading-v2-completion-input="true"
+              data-reading-v2-interaction-id={interaction.interactionId}
               disabled={disabled}
               value={typeof value === 'string' ? value : ''}
               onChange={(event) => {
@@ -391,6 +394,7 @@ export function RuntimeInteractionControls(props: FamilyRendererProps) {
                 onAnswer(interaction, event.currentTarget.value);
               }}
             />
+            <ReadingV2InternalPasteChip interactionId={interaction.interactionId} disabled={disabled} />
             {answered && !disabled ? (
               <button
                 type="button"

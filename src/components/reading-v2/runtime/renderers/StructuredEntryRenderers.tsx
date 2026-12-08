@@ -3,6 +3,7 @@ import type { ReadingV2ProjectedInteraction } from '../../../../services/reading
 import type { ReadingV2TableCellContent } from '../../../../types/readingV2.types';
 import { ReadingV2FormattedText } from '../../shared/ReadingV2FormattedText';
 import { HighlightableRuntimeText } from '../components/ReadingV2HighlightContext';
+import { ReadingV2InternalPasteChip } from '../components/ReadingV2InternalPasteContext';
 import { ReadingV2QuestionBadge } from '../task-type-components/ReadingV2TaskTypeComponents';
 import type { FamilyRendererProps } from '../readingV2Runtime.types';
 import {
@@ -140,6 +141,8 @@ function TableCompletionRuntime({
                     className="reading-v2-runtime__text-input"
                     type="text"
                     aria-label={`Question ${interaction.displayNumber} structured answer`}
+                    data-reading-v2-completion-input="true"
+                    data-reading-v2-interaction-id={interaction.interactionId}
                     disabled={disabled}
                     value={answerValue}
                     onFocus={() => onFocusInteraction(interaction)}
@@ -148,6 +151,7 @@ function TableCompletionRuntime({
                       onAnswer(interaction, event.currentTarget.value);
                     }}
                   />
+                  <ReadingV2InternalPasteChip interactionId={interaction.interactionId} disabled={disabled} />
                   {answered && !disabled ? (
                     <button
                       type="button"

@@ -66,6 +66,8 @@ export function StimulusView({
       <article
         className="reading-v2-runtime__passage"
         aria-label="Reading passage"
+        data-reading-v2-passage-surface="true"
+        data-allow-select="true"
         onMouseUp={handlePassageSelection}
         onTouchEnd={handlePassageSelection}
         onClick={onMarkClick}

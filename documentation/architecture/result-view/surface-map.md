@@ -173,3 +173,7 @@ Reading V2 saved-result review displays one prompt spanning multiple answer slot
 ## 2026-12-08 Zalo external homework notifications action registration
 
 `src/config/featureRegistry.ts` registers feature-flagged Zalo external notification actions under `homework`, `classes`, `admin`, and `profile`. No result surface, shell owner, or result data path changed.
+
+## 2026-12-08 Reading V2 Slice A3 internal copy/paste action registration
+
+`src/config/featureRegistry.ts` registers `internalCopy` and `internalPaste` under `FEATURE_IDS.testTaking` for Reading V2's attempt-local <= 5-word passage transfer telemetry. No result surface, shell owner, or result data path changed.

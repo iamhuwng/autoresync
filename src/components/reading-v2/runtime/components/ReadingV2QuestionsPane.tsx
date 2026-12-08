@@ -87,6 +87,7 @@ export function SectionQuestionPanel({
   return (
     <div
       className="reading-v2-runtime__section-questions"
+      data-allow-select="true"
       onMouseUp={onSelectionCapture}
       onTouchEnd={onSelectionCapture}
       onClick={onMarkClick}

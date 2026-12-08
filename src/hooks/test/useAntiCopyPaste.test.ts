@@ -281,4 +281,180 @@ describe('useAntiCopyPaste', () => {
     fireKeyEvent(container, 'F12');
     expect(onEvent).not.toHaveBeenCalled();
   });
+
+  // ── (g) Case-insensitive shortcuts & Reading V2 internal copy/paste exemptions ──
+
+  it('detects keyboard shortcuts case-insensitively (CapsLock / uppercase key values)', () => {
+    renderHook(() =>
+      useAntiCopyPaste({
+        enabled: true,
+        containerRef,
+        onEvent,
+        detectKeyboardShortcuts: true,
+      }),
+    );
+
+    const copyEvent = fireKeyEvent(container, 'C', { ctrlKey: true });
+    const pasteEvent = fireKeyEvent(container, 'V', { metaKey: true });
+    const cutEvent = fireKeyEvent(container, 'X', { ctrlKey: true });
+    const devToolsEvent = fireKeyEvent(container, 'i', { ctrlKey: true, shiftKey: true });
+    const viewSourceEvent = fireKeyEvent(container, 'U', { ctrlKey: true });
+
+    expect(copyEvent.defaultPrevented).toBe(true);
+    expect(pasteEvent.defaultPrevented).toBe(true);
+    expect(cutEvent.defaultPrevented).toBe(true);
+    expect(devToolsEvent.defaultPrevented).toBe(true);
+    expect(viewSourceEvent.defaultPrevented).toBe(true);
+    expect(onEvent).toHaveBeenCalledTimes(5);
+    expect(onEvent.mock.calls.map((call) => (call[0] as IntegrityEvent).details)).toEqual([
+      'Ctrl+C',
+      'Ctrl+V',
+      'Ctrl+X',
+      'Ctrl+Shift+I',
+      'Ctrl+U',
+    ]);
+  });
+
+  it('skips counting copy and Ctrl+C when shouldAllowInternalCopy returns true, while still blocking cut and other shortcuts', () => {
+    const shouldAllowInternalCopy = vi.fn().mockReturnValue(true);
+
+    renderHook(() =>
+      useAntiCopyPaste({
+        enabled: true,
+        containerRef,
+        onEvent,
+        detectKeyboardShortcuts: true,
+        shouldAllowInternalCopy,
+      }),
+    );
+
+    const copyEvent = fireEvent(container, 'copy');
+    const keyCopyEvent = fireKeyEvent(container, 'C', { ctrlKey: true });
+    expect(shouldAllowInternalCopy).toHaveBeenCalledTimes(2);
+    expect(copyEvent.defaultPrevented).toBe(false);
+    expect(keyCopyEvent.defaultPrevented).toBe(false);
+    expect(onEvent).not.toHaveBeenCalled();
+
+    // Cut, Ctrl+X, and F12 remain blocked & counted
+    const cutEvent = fireEvent(container, 'cut');
+    const keyCutEvent = fireKeyEvent(container, 'x', { ctrlKey: true });
+    const f12Event = fireKeyEvent(container, 'F12');
+    expect(cutEvent.defaultPrevented).toBe(true);
+    expect(keyCutEvent.defaultPrevented).toBe(true);
+    expect(f12Event.defaultPrevented).toBe(true);
+    expect(onEvent).toHaveBeenCalledTimes(3);
+  });
+
+  it('skips counting paste and Ctrl+V when shouldAllowInternalPaste returns true, and blocks when false', () => {
+    let allowPaste = true;
+    const shouldAllowInternalPaste = vi.fn(() => allowPaste);
+
+    renderHook(() =>
+      useAntiCopyPaste({
+        enabled: true,
+        containerRef,
+        onEvent,
+        detectKeyboardShortcuts: true,
+        shouldAllowInternalPaste,
+      }),
+    );
+
+    const allowedPaste = fireEvent(container, 'paste');
+    const allowedKeyPaste = fireKeyEvent(container, 'V', { ctrlKey: true });
+    expect(allowedPaste.defaultPrevented).toBe(false);
+    expect(allowedKeyPaste.defaultPrevented).toBe(false);
+    expect(onEvent).not.toHaveBeenCalled();
+
+    allowPaste = false;
+    const blockedPaste = fireEvent(container, 'paste');
+    const blockedKeyPaste = fireKeyEvent(container, 'v', { ctrlKey: true });
+    expect(blockedPaste.defaultPrevented).toBe(true);
+    expect(blockedKeyPaste.defaultPrevented).toBe(true);
+    expect(onEvent).toHaveBeenCalledTimes(2);
+    expect(onEvent).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ type: 'paste_attempt', counted: true }),
+    );
+    expect(onEvent).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ type: 'keyboard_shortcut', details: 'Ctrl+V', counted: true }),
+    );
+  });
+
+  it('blocks and classifies Ctrl+Shift+C without calling shouldAllowInternalCopy', () => {
+    const shouldAllowInternalCopy = vi.fn().mockReturnValue(true);
+
+    renderHook(() =>
+      useAntiCopyPaste({
+        enabled: true,
+        containerRef,
+        onEvent,
+        detectKeyboardShortcuts: true,
+        shouldAllowInternalCopy,
+      }),
+    );
+
+    const devToolsInspect = fireKeyEvent(container, 'C', { ctrlKey: true, shiftKey: true });
+    expect(devToolsInspect.defaultPrevented).toBe(true);
+    expect(shouldAllowInternalCopy).not.toHaveBeenCalled();
+    expect(onEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'keyboard_shortcut',
+        details: 'Ctrl+Shift+C',
+        counted: true,
+      }),
+    );
+  });
+
+  it('attaches listeners and anti-select when containerElement mounts asynchronously', () => {
+    const emptyRef = { current: null } as unknown as React.RefObject<HTMLElement>;
+    const { rerender } = renderHook(
+      ({ el }: { el: HTMLElement | null }) =>
+        useAntiCopyPaste({
+          enabled: true,
+          containerRef: emptyRef,
+          containerElement: el,
+          onEvent,
+          detectKeyboardShortcuts: true,
+        }),
+      { initialProps: { el: null as HTMLElement | null } },
+    );
+
+    expect(container.classList.contains('anti-select')).toBe(false);
+
+    rerender({ el: container });
+    expect(container.classList.contains('anti-select')).toBe(true);
+
+    const copyEvent = fireEvent(container, 'copy');
+    expect(copyEvent.defaultPrevented).toBe(true);
+    expect(onEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'copy_attempt', counted: true }),
+    );
+  });
+
+  it('intercepts document.body copy and shortcut events when listenOnDocument is true and stops on unmount', () => {
+    const { unmount } = renderHook(() =>
+      useAntiCopyPaste({
+        enabled: true,
+        containerRef,
+        listenOnDocument: true,
+        onEvent,
+        detectKeyboardShortcuts: true,
+      }),
+    );
+
+    const bodyCopy = fireEvent(document.body, 'copy');
+    const bodyF12 = fireKeyEvent(document.body, 'F12');
+    const bodyCut = fireKeyEvent(document.body, 'x', { ctrlKey: true });
+    expect(bodyCopy.defaultPrevented).toBe(true);
+    expect(bodyF12.defaultPrevented).toBe(true);
+    expect(bodyCut.defaultPrevented).toBe(true);
+    expect(onEvent).toHaveBeenCalledTimes(3);
+
+    unmount();
+    onEvent.mockClear();
+    const afterUnmountCopy = fireEvent(document.body, 'copy');
+    expect(afterUnmountCopy.defaultPrevented).toBe(false);
+    expect(onEvent).not.toHaveBeenCalled();
+  });
 });

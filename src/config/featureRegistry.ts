@@ -87,6 +87,8 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
       'closeInstructions',
       'leaveTest',
       'jumpToQuestion',
+      'internalCopy',
+      'internalPaste',
       'switchListeningPart',
       'switchListeningImage',
       'openListeningVolume',

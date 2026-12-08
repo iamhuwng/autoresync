@@ -13,6 +13,7 @@ import {
   type ReadingV2MobileUtilityPanel,
 } from './ReadingV2MobileUtilities';
 import { ReadingV2HighlightProvider } from './components/ReadingV2HighlightContext';
+import { ReadingV2InternalPasteProvider } from './components/ReadingV2InternalPasteContext';
 import { ReadingV2NotesDrawer } from './components/ReadingV2NotesDrawer';
 import {
   PassageControls,
@@ -32,6 +33,7 @@ import { ReadingV2RuntimeHeader } from './components/ReadingV2RuntimeHeader';
 import { ReadingV2RuntimeStateView } from './components/ReadingV2RuntimeStateView';
 import { ReadingV2SelectionPopovers } from './components/ReadingV2SelectionPopovers';
 import { useReadingV2DraftSync } from './hooks/useReadingV2DraftSync';
+import { useReadingV2InternalCopyPaste } from './hooks/useReadingV2InternalCopyPaste';
 import { useReadingV2RuntimeNavigation } from './hooks/useReadingV2RuntimeNavigation';
 import { useReadingV2SelectionHighlights } from './hooks/useReadingV2SelectionHighlights';
 import { useReadingV2TimerAndSubmit } from './hooks/useReadingV2TimerAndSubmit';
@@ -59,6 +61,7 @@ import './ReadingV2RuntimeShell.css';
 export type {
   PassageHighlight,
   ReadingV2AnswerValue,
+  ReadingV2InternalCopyPasteBridge,
   ReadingV2RuntimeAction,
   ReadingV2RuntimeAnswerRecord,
   ReadingV2RuntimeLifecycle,
@@ -82,10 +85,13 @@ export function ReadingV2RuntimeShell({
   textSizeStorageKey,
   lifecycle,
   timer,
+  restrictCopyPaste = false,
+  internalCopyPasteBridgeRef,
 }: ReadingV2RuntimeShellProps) {
   const { isMobile: isNarrowViewport } = useScreenSize();
   const { isMobileExamMode } = useMobileExamMode();
   const isMobile = isNarrowViewport || isMobileExamMode;
+  const [runtimeRootEl, setRuntimeRootEl] = useState<HTMLElement | null>(null);
 
   const [activeSectionId, setActiveSectionId] = useState<string | null>(null);
   const [activeTaskGroupId, setActiveTaskGroupId] = useState<string | null>(null);
@@ -272,6 +278,7 @@ export function ReadingV2RuntimeShell({
   const {
     selectionPopover,
     markPopover,
+    clearPopovers,
     handleSelectionCapture,
     handleMarkClick,
     handleMarkKeyDown,
@@ -333,6 +340,37 @@ export function ReadingV2RuntimeShell({
   const runtimeProjectionId = runtimeProjection?.projectionId;
   const runtimeProjectionKind = runtimeProjection?.projectionKind;
   const lifecycleStatus = lifecycle?.status;
+  const attemptScopeKey = `${runtimeProjectionId ?? ''}::${persistenceKey ?? ''}`;
+
+  useEffect(() => {
+    clearPopovers();
+  }, [attemptScopeKey, clearPopovers]);
+
+  const {
+    activeBuffer: internalCopyBuffer,
+    focusedCompletionInteractionId,
+    copyFromSelectionPopover,
+    pasteIntoInteractionByButton,
+  } = useReadingV2InternalCopyPaste({
+    runtimeRootEl,
+    restrictCopyPaste,
+    disabled: inputsDisabled,
+    attemptScopeKey,
+    allInteractions,
+    onAnswer: recordAnswer,
+    onFocusInteraction: focusInteraction,
+    onAction,
+    bridgeRef: internalCopyPasteBridgeRef,
+  });
+
+  const internalPasteContextValue = useMemo(
+    () => ({
+      activeBuffer: internalCopyBuffer,
+      focusedCompletionInteractionId,
+      onPasteIntoInteraction: pasteIntoInteractionByButton,
+    }),
+    [focusedCompletionInteractionId, internalCopyBuffer, pasteIntoInteractionByButton],
+  );
 
   const anyModalOpen = isQuestionSheetOpen || showReviewSummary || Boolean(mobileUtilityPanel)
     || showOptionsDialog || showHelpDialog || showExitDialog || isNotesOpen;
@@ -674,6 +712,16 @@ export function ReadingV2RuntimeShell({
       onSelectColor={setHighlightColor}
       onApplyHighlight={applySelectionHighlight}
       onApplyNote={applyNoteFromSelection}
+      onCopySelection={
+        restrictCopyPaste || isMobile
+          ? (quote) => {
+              if (copyFromSelectionPopover(quote)) {
+                clearPopovers();
+                window.getSelection?.()?.removeAllRanges?.();
+              }
+            }
+          : undefined
+      }
       onEditOrAddMarkNote={openNoteForSelectedMark}
       onRemoveMark={removeSelectedMark}
     />
@@ -687,8 +735,10 @@ export function ReadingV2RuntimeShell({
 
   return (
     <ReadingV2HighlightProvider highlights={highlights}>
-      <main
-        className="reading-v2-runtime"
+      <ReadingV2InternalPasteProvider value={internalPasteContextValue}>
+        <main
+          ref={setRuntimeRootEl}
+          className="reading-v2-runtime"
         data-layout={isMobile ? 'phone' : 'desktop-tablet'}
         data-contrast={contrastTheme}
         data-text-size={textSizePreset}
@@ -985,7 +1035,8 @@ export function ReadingV2RuntimeShell({
           restoreFocusTo={exitButtonRef.current}
         />
       ) : null}
-      </main>
+        </main>
+      </ReadingV2InternalPasteProvider>
     </ReadingV2HighlightProvider>
   );
 }

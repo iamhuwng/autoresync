@@ -1,3 +1,4 @@
+import type { MutableRefObject } from 'react';
 import type {
   ReadingV2DerivedProjection,
   ReadingV2ProjectedInteraction,
@@ -80,7 +81,14 @@ export type ReadingV2RuntimeAction =
   | 'adjustTextSize'
   | 'closeTextSizeControl'
   | 'openInstructions'
-  | 'closeInstructions';
+  | 'closeInstructions'
+  | 'internalCopy'
+  | 'internalPaste';
+
+export interface ReadingV2InternalCopyPasteBridge {
+  readonly shouldAllowInternalCopy: (event: Event) => boolean;
+  readonly shouldAllowInternalPaste: (event: Event) => boolean;
+}
 
 export interface ReadingV2RuntimeShellProps {
   readonly projection?: ReadingV2DerivedProjection;
@@ -99,6 +107,10 @@ export interface ReadingV2RuntimeShellProps {
   readonly textSizeStorageKey?: string;
   readonly lifecycle?: ReadingV2RuntimeLifecycle;
   readonly timer?: ReadingV2RuntimeTimer;
+  /** True when host enforces detectCopyPaste or detectKeyboardShortcuts */
+  readonly restrictCopyPaste?: boolean;
+  /** Bridge ref registered by ReadingV2RuntimeShell so host useAntiCopyPaste can exempt approved <=5w transfers */
+  readonly internalCopyPasteBridgeRef?: MutableRefObject<ReadingV2InternalCopyPasteBridge | null>;
 }
 
 export type ReadingV2ProjectedSection = ReadingV2DerivedProjection['content']['sections'][number];

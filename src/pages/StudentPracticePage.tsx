@@ -40,6 +40,7 @@ import { THCSPracticeView } from '../components/practice/THCSPracticeView';
 import {
     ReadingV2RuntimeShell,
     type ReadingV2AnswerValue,
+    type ReadingV2InternalCopyPasteBridge,
     type ReadingV2RuntimeLifecycle,
     type ReadingV2RuntimeSubmitPayload,
 } from '../components/reading-v2/runtime/ReadingV2RuntimeShell';
@@ -1073,12 +1074,38 @@ const StudentPracticePageContent: React.FC = () => {
         submissionId: locationState.submissionId,
     });
 
+    const [readingV2ContainerEl, setReadingV2ContainerEl] = useState<HTMLDivElement | null>(null);
+    const readingV2InternalCopyPasteBridgeRef = useRef<ReadingV2InternalCopyPasteBridge | null>(null);
+
+    const handleReadingV2ContainerRef = useCallback((node: HTMLDivElement | null) => {
+        readingV2RuntimeContainerRef.current = node;
+        setReadingV2ContainerEl(node);
+    }, []);
+
+    const shouldAllowReadingV2InternalCopy = useCallback(
+        (event: Event) => readingV2InternalCopyPasteBridgeRef.current?.shouldAllowInternalCopy(event) ?? false,
+        [],
+    );
+
+    const shouldAllowReadingV2InternalPaste = useCallback(
+        (event: Event) => readingV2InternalCopyPasteBridgeRef.current?.shouldAllowInternalPaste(event) ?? false,
+        [],
+    );
+
+    const restrictReadingV2CopyPaste = Boolean(
+        readingV2AntiCheatConfig?.detectCopyPaste || readingV2AntiCheatConfig?.detectKeyboardShortcuts,
+    );
+
     useAntiCopyPaste({
-        enabled: readingV2AntiCheatConfig?.detectCopyPaste || false,
+        enabled: restrictReadingV2CopyPaste,
         containerRef: readingV2RuntimeContainerRef as React.RefObject<HTMLElement>,
+        containerElement: readingV2ContainerEl,
+        listenOnDocument: true,
         onEvent: addReadingV2IntegrityEvent,
         detectRightClick: readingV2AntiCheatConfig?.detectRightClick || false,
-        detectKeyboardShortcuts: readingV2AntiCheatConfig?.detectKeyboardShortcuts || false,
+        detectKeyboardShortcuts: restrictReadingV2CopyPaste,
+        shouldAllowInternalCopy: shouldAllowReadingV2InternalCopy,
+        shouldAllowInternalPaste: shouldAllowReadingV2InternalPaste,
     });
 
     useFullscreenMode({
@@ -1314,7 +1341,7 @@ const StudentPracticePageContent: React.FC = () => {
             : undefined;
 
         return (
-            <div ref={readingV2RuntimeContainerRef}>
+            <div ref={handleReadingV2ContainerRef}>
                 <ReadingV2RuntimeShell
                     projection={readingV2Projection}
                     candidateLabel={user?.displayName || user?.email || undefined}
@@ -1338,6 +1365,8 @@ const StudentPracticePageContent: React.FC = () => {
                         running: true,
                         autoSubmitOnExpiry: true,
                     }}
+                    restrictCopyPaste={restrictReadingV2CopyPaste}
+                    internalCopyPasteBridgeRef={readingV2InternalCopyPasteBridgeRef}
                 />
             </div>
         );

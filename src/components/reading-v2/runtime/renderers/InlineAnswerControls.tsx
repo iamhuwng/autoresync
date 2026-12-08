@@ -1,6 +1,7 @@
 import type { ReadingV2ProjectedInteraction } from '../../../../services/reading-v2/readingV2Projection.service';
 import { ReadingV2FormattedText } from '../../shared/ReadingV2FormattedText';
 import { HighlightableRuntimeText } from '../components/ReadingV2HighlightContext';
+import { ReadingV2InternalPasteChip } from '../components/ReadingV2InternalPasteContext';
 import type { ReadingV2AnswerValue } from '../readingV2Runtime.types';
 import { splitProjectedSummaryPrompt } from '../readingV2RuntimeHelpers';
 
@@ -34,10 +35,13 @@ export function FreeTextAnswerControl({
       <input
         className="reading-v2-runtime__text-input"
         aria-label={`${label} answer`}
+        data-reading-v2-completion-input="true"
+        data-reading-v2-interaction-id={interaction.interactionId}
         disabled={disabled}
         value={inputValue}
         onChange={(event) => onAnswer(interaction, event.currentTarget.value)}
       />
+      <ReadingV2InternalPasteChip interactionId={interaction.interactionId} disabled={disabled} />
       {hasValue && !disabled && onClear ? (
         <button
           type="button"
@@ -121,6 +125,8 @@ export function InlineAnswerInput({
       <input
         className="reading-v2-runtime__text-input"
         aria-label={`Question ${interaction.displayNumber} ${ariaSuffix}`}
+        data-reading-v2-completion-input="true"
+        data-reading-v2-interaction-id={interaction.interactionId}
         disabled={disabled}
         value={inputValue}
         onFocus={() => onFocusInteraction(interaction)}
@@ -129,6 +135,7 @@ export function InlineAnswerInput({
           onAnswer(interaction, event.currentTarget.value);
         }}
       />
+      <ReadingV2InternalPasteChip interactionId={interaction.interactionId} disabled={disabled} />
       {hasValue && !disabled && onClear ? (
         <button
           type="button"

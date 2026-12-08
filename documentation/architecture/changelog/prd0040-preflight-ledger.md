@@ -1012,3 +1012,7 @@ PR #365 registers two additive Listening V2 Studio authoring actions (`listening
 ## 2026-12-08 Zalo external homework notifications (dark-launched behind VITE_EXTERNAL_NOTIFICATIONS_ENABLED)
 
 Registers feature-flagged Zalo external notification actions in `src/config/featureRegistry.ts` and adds a separate deny-by-default `/external_notifications` subtree in `database.rules.json` with zero changes to result views, visibility policies, ownership rules, or stored result schemas. Regression coverage: `src/components/notifications/external/__tests__/`, `src/services/externalNotifications/__tests__/`, `cloudflare/vitest.external-notifications.config.mjs`.
+
+## 2026-12-08 Reading V2 Slice A3 internal copy/paste observability actions
+
+Registers `internalCopy` and `internalPaste` under `FEATURE_IDS.testTaking` in `src/config/featureRegistry.ts` with zero changes to result views, visibility policies, ownership rules, or stored result schemas. Regression coverage: `src/components/reading-v2/runtime/ReadingV2RuntimeShell.a3-copy-paste.test.tsx`, `src/hooks/test/useAntiCopyPaste.test.ts`.
