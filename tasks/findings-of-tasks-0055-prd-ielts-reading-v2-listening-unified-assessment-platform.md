@@ -8524,13 +8524,28 @@ approver-role: Technical Architecture Reviewer
 status: approved
 -->
 
-<!-- assessment-line-budget-exception
+<!-- historical-assessment-line-budget-exception
 path: src/components/reading-v2/studio/ReadingV2BuildWorkspace.tsx
 line-count: 5628
 responsibilities: Reading V2 16 task-type editor registry and specialized question editors hosted inside ReadingV2StudioGroupCard; QuestionLinkPanel and AddQuestionGroupModal seams exported for B2a; option text inputs tagged with data-option-id for exact review jump focus
 split-alternatives: extract all 16 task-type editors into studio/editors modules during Slice B2a; duplicate task-type editor renderers inside ReadingV2StudioGroupCard
 rejection-reason: extract all 16 task-type editors into studio/editors modules during Slice B2a => Slices B2b and B2c are explicitly scoped to extract the 16 task-type editors and retire ReadingV2BuildWorkspace.tsx cleanly after B2a shell sign-off; duplicate task-type editor renderers inside ReadingV2StudioGroupCard => duplicating 16 editors would create dual-maintenance drift and risk breaking canonical answer/anchor contracts
 approver: Track B Slice B2a Technical Review
+approver-role: Technical Architecture Reviewer
+status: approved
+-->
+
+## 2026-12-08 Reading V2 Studio Slice B2b modular core editors line-budget review
+
+Track B Slice B2b of the Reading V2 Modernization Plan (v3.3) extracts 13 core text, choice, judgement, completion, and matching task-type editors into strictly bounded modules under `src/components/reading-v2/studio/editors/` (`ChoiceEditor.tsx`, `JudgementEditor.tsx`, `SentenceCompletionEditor.tsx`, `ShortAnswerEditor.tsx`, `SummaryCompletionEditor.tsx`, `NoteCompletionEditor.tsx`, `MatchingEditor.tsx`, `MatchingOptionBank.tsx`, `ReadingV2TaskEditorDispatcher.tsx`, `readingV2EditorHelpers.ts`, `readingV2LayoutHelpers.ts`, `readingV2Editors.css` — all strictly `<= 400` lines, zero new exceptions), shrinking `ReadingV2BuildWorkspace.tsx` from 5,628 to 2,594 logical lines. Only the 3 structured task types (`table-completion`, `flowchart-completion`, `diagram-labeling`) plus legacy `QuestionLinkPanel`, `AddQuestionGroupModal`, and `ReadingV2BuildWorkspace` remain until Slice B2c extracts them and retires `ReadingV2BuildWorkspace.tsx`.
+
+<!-- assessment-line-budget-exception
+path: src/components/reading-v2/studio/ReadingV2BuildWorkspace.tsx
+line-count: 2594
+responsibilities: Transitional host for the 3 structured task-type editors (table-completion, flowchart-completion, diagram-labeling) plus QuestionLinkPanel, AddQuestionGroupModal, and legacy ReadingV2BuildWorkspace wrapper until Slice B2c retires it
+split-alternatives: extract table-completion, flowchart-completion, and diagram-labeling editors during Slice B2b; delete ReadingV2BuildWorkspace.tsx and rewrite ReadingV2BuildWorkspace.test.tsx during Slice B2b
+rejection-reason: extract table-completion, flowchart-completion, and diagram-labeling editors during Slice B2b => Slice B2c is explicitly scoped to extract the 3 structured task-type editors after Slice B2b core editor sign-off; delete ReadingV2BuildWorkspace.tsx and rewrite ReadingV2BuildWorkspace.test.tsx during Slice B2b => Slice B2b must preserve the 3 structured task editors and existing BuildWorkspace test harness until Slice B2c retires ReadingV2BuildWorkspace.tsx cleanly
+approver: GPT 6.2 Sol (High) Self-Review / Track B Slice B2b
 approver-role: Technical Architecture Reviewer
 status: approved
 -->

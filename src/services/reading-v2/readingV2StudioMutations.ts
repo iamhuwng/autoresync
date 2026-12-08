@@ -328,9 +328,21 @@ export const createQuestionForTaskGroup = (
   const optionSetId = usesPerQuestionChoiceOptions
     ? readingV2Ids.optionSetId(`${interactionId}-options`)
     : undefined;
-  const responseShape = optionSetId
+  const baseResponseShape = optionSetId
     ? createResponseShapeForTaskType(taskGroup.officialTaskType, optionSetId)
     : taskGroup.answerRule.responseShape;
+  const existingMultiSelectLimit =
+    taskGroup.answerRule.responseShape.kind === 'multi-select'
+      ? taskGroup.answerRule.responseShape.selectionLimit
+      : taskGroup.interactionIds
+          .map((id) => document.interactions[id]?.responseShape)
+          .find((shape): shape is Extract<ReadingV2Interaction['responseShape'], { readonly kind: 'multi-select' }> =>
+            shape?.kind === 'multi-select',
+          )?.selectionLimit;
+  const responseShape =
+    baseResponseShape.kind === 'multi-select' && typeof existingMultiSelectLimit === 'number' && existingMultiSelectLimit >= 1
+      ? { ...baseResponseShape, selectionLimit: existingMultiSelectLimit }
+      : baseResponseShape;
   const structured = appendStructuredQuestionAnchor(document, taskGroup, interactionId);
   const interaction: ReadingV2Interaction = {
     interactionId,

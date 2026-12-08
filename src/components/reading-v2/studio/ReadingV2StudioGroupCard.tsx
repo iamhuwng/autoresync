@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ReadingV2Document, ReadingV2Interaction, ReadingV2OptionSet, ReadingV2TaskGroup } from '../../../types/readingV2.types';
 import type { ReadingV2DerivedNumber } from '../../../services/reading-v2/readingV2Numbering.service';
 import type { ReadingV2ReviewIssue } from '../../../services/reading-v2/readingV2ReviewIssueMapping.service';
+import { ReadingV2TaskEditorDispatcher } from './editors/ReadingV2TaskEditorDispatcher';
 import {
   getDefaultWordLimitForTaskType,
   getInstructionWordLimitLabel,
@@ -266,25 +267,27 @@ export function ReadingV2StudioGroupCard({
             ))}
           </section>
 
-          {taskEditor.render({
-            document,
-            taskGroup,
-            interactions,
-            optionSet,
-            optionSets,
-            numberByInteractionId,
-            authoringNumbers,
-            selectedQuestionLink,
-            onTaskGroupChange,
-            onInteractionChange,
-            onInteractionRemove,
-            onOptionSetChange,
-            onDocumentChange,
-            onTableCompletionAction,
-            onQuestionLinkNavigation,
-            onQuestionLinkRepair,
-            onAddQuestion,
-          })}
+          <ReadingV2TaskEditorDispatcher
+            document={document}
+            taskGroup={taskGroup}
+            interactions={interactions}
+            optionSet={optionSet}
+            optionSets={optionSets}
+            numberByInteractionId={numberByInteractionId}
+            authoringNumbers={authoringNumbers}
+            selectedQuestionLink={selectedQuestionLink}
+            editingLocked={editingLocked}
+            onTaskGroupChange={onTaskGroupChange}
+            onInteractionChange={onInteractionChange}
+            onInteractionRemove={onInteractionRemove}
+            onOptionSetChange={onOptionSetChange}
+            onDocumentChange={onDocumentChange}
+            onTableCompletionAction={onTableCompletionAction}
+            onQuestionLinkNavigation={onQuestionLinkNavigation}
+            onQuestionLinkRepair={onQuestionLinkRepair}
+            onAddQuestion={onAddQuestion}
+            renderLegacyStructuredEditor={(editorProps) => taskEditor.render(editorProps)}
+          />
         </>
       )}
     </article>

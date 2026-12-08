@@ -674,8 +674,8 @@ describe('ReadingV2BuildWorkspace task-type editors', () => {
     }));
   });
 
-  it('uses option-bank source fields for matching-headings', () => {
-    const { onDocumentChange } = renderWorkspace('matching-headings');
+  it('uses split heading bank and paragraph rows for matching-headings', () => {
+    const { onInteractionChange } = renderWorkspace('matching-headings');
 
     const editor = screen.getByLabelText('Matching Headings dedicated editor');
     const headingBank = within(editor).getByLabelText('Roman numeral heading list for Matching Headings');
@@ -683,26 +683,27 @@ describe('ReadingV2BuildWorkspace task-type editors', () => {
     expect(headingBank.querySelector('table')).toBeInTheDocument();
     expect(headingBank.querySelector('tbody td.reading-v2-build-options__label')).toHaveTextContent('i');
     expect(within(headingBank).getByText('Heading text')).toBeInTheDocument();
-    expect(within(editor).queryByRole('combobox', { name: 'Answer key for option i' })).not.toBeInTheDocument();
-    expect(within(editor).queryByRole('combobox', { name: /Correct match/ })).not.toBeInTheDocument();
-    expect(within(editor).getByLabelText('Paragraph or section for option i')).toBeInTheDocument();
-    expect(within(editor).getByLabelText('Paragraph or section for option iii')).toBeInTheDocument();
     expect(within(editor).getByRole('button', { name: 'Remove option iii' })).toBeInTheDocument();
+    expect(within(editor).getByLabelText('Paragraph or section for Question 1')).toBeInTheDocument();
+    expect(within(editor).getByRole('combobox', { name: 'Correct match for Question 1' })).toBeInTheDocument();
 
-    fireEvent.change(within(editor).getByLabelText('Paragraph or section for option iii'), {
+    fireEvent.change(within(editor).getByLabelText('Paragraph or section for Question 1'), {
       target: { value: 'Paragraph C introduces the main heading.' },
     });
-    const nextDocument = onDocumentChange.mock.calls.at(-1)?.[0];
-    expect(Object.values(nextDocument.interactions)).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        promptText: 'Paragraph C introduces the main heading.',
-        scoringRule: expect.objectContaining({ acceptableAnswers: ['iii'] }),
-      }),
-    ]));
+    expect(onInteractionChange).toHaveBeenCalledWith(expect.objectContaining({
+      promptText: 'Paragraph C introduces the main heading.',
+    }));
+
+    fireEvent.change(within(editor).getByRole('combobox', { name: 'Correct match for Question 1' }), {
+      target: { value: 'iii' },
+    });
+    expect(onInteractionChange).toHaveBeenCalledWith(expect.objectContaining({
+      scoringRule: expect.objectContaining({ acceptableAnswers: ['iii'] }),
+    }));
   });
 
-  it('uses paragraph-bank statement mapping for matching-information', () => {
-    const { onDocumentChange } = renderWorkspace('matching-information');
+  it('uses split paragraph bank and statement mapping for matching-information', () => {
+    const { onInteractionChange } = renderWorkspace('matching-information');
 
     const editor = screen.getByLabelText('Matching Information dedicated editor');
     const paragraphBank = within(editor).getByLabelText('Paragraph choices for Matching Information');
@@ -712,18 +713,16 @@ describe('ReadingV2BuildWorkspace task-type editors', () => {
     expect(paragraphBank.querySelector('tbody td.reading-v2-build-options__label')).toHaveTextContent('A');
     expect(within(editor).getByText('Reuse paragraphs')).toBeInTheDocument();
     expect(within(editor).getByLabelText('Option H text')).toBeInTheDocument();
-    expect(within(editor).getByLabelText('Information statements for option C')).toBeInTheDocument();
+    expect(within(editor).getByLabelText('Information statement for Question 1')).toBeInTheDocument();
     expect(within(editor).getByRole('button', { name: 'Add paragraph' })).toBeInTheDocument();
-    expect(within(editor).queryByRole('button', { name: 'Add statement' })).not.toBeInTheDocument();
+    expect(within(editor).getByRole('button', { name: 'Add statement' })).toBeInTheDocument();
 
-    fireEvent.change(within(editor).getByLabelText('Information statements for option C'), {
-      target: { value: 'The paragraph mentions a training method.\nThe paragraph names a reviewer.' },
+    fireEvent.change(within(editor).getByRole('combobox', { name: 'Correct match for Question 1' }), {
+      target: { value: 'C' },
     });
-    const nextDocument = onDocumentChange.mock.calls.at(-1)?.[0];
-    const cMatches = Object.values(nextDocument.interactions).filter((interaction) =>
-      interaction.scoringRule.acceptableAnswers?.includes('C'),
-    );
-    expect(cMatches).toHaveLength(2);
+    expect(onInteractionChange).toHaveBeenCalledWith(expect.objectContaining({
+      scoringRule: expect.objectContaining({ acceptableAnswers: ['C'] }),
+    }));
   });
 
   it('uses feature-bank statement mapping for matching-features', () => {
@@ -869,10 +868,6 @@ describe('ReadingV2BuildWorkspace task-type editors', () => {
     expect(screen.getByLabelText('Short Answer Questions word limit')).toHaveValue('2');
     expect(within(editor).queryByLabelText(/Word limit for Question \d+/)).not.toBeInTheDocument();
     expect(within(editor).getByLabelText('Question 1 short answer prompt').closest('.reading-v2-short-answer-editor__prompt')).toBeInTheDocument();
-    const question = within(editor).getByText('Question 1').closest('fieldset') as HTMLElement;
-    const addAcceptedButton = within(question).getByRole('button', { name: 'Add accepted answer' });
-    expect(addAcceptedButton.closest('.reading-v2-short-answer-editor__primary-row')).toBeInTheDocument();
-    expect(question.querySelector('.reading-v2-task-editor__error')).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Short Answer Questions word limit'), {
       target: { value: '3' },
@@ -884,11 +879,11 @@ describe('ReadingV2BuildWorkspace task-type editors', () => {
       responseShape: expect.objectContaining({ wordLimit: 3 }),
     }));
 
-    fireEvent.change(screen.getByLabelText('Primary answer for Question 1'), {
-      target: { value: 'navigation' },
+    fireEvent.change(screen.getByLabelText('Accepted answers for Question 1'), {
+      target: { value: 'navigation | stars' },
     });
     expect(onInteractionChange).toHaveBeenCalledWith(expect.objectContaining({
-      scoringRule: expect.objectContaining({ acceptableAnswers: ['navigation'] }),
+      scoringRule: expect.objectContaining({ acceptableAnswers: ['navigation', 'stars'] }),
     }));
   });
 

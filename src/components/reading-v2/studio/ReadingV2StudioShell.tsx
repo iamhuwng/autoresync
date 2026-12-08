@@ -495,11 +495,11 @@ export function ReadingV2StudioShell({
           ? Array.from(card.querySelectorAll<HTMLElement>('[data-option-id]')).find((el) => el.dataset.optionId === jump.optionId)
           : undefined;
         if (!targetEl) {
-          const fields = Array.from(card.querySelectorAll<HTMLElement>('input, textarea, select, [contenteditable="true"]'));
+          const fields = Array.from(card.querySelectorAll<HTMLElement>('input, textarea, select, [contenteditable="true"], [data-answer-target]'));
           const qNum = jump.interactionId ? numberByInteractionId.get(readingV2Ids.interactionId(jump.interactionId)) : undefined;
           targetEl =
             fields.find((element) => {
-              const label = element.getAttribute('aria-label') ?? '';
+              const label = element.getAttribute('aria-label') ?? element.getAttribute('data-answer-target') ?? '';
               if (jump.targetKind === 'task-group-instructions') return /instruction/i.test(label);
               if (jump.targetKind === 'option-set') return /^Option .+ text$|option /i.test(label);
               const matchesQ = qNum === undefined || new RegExp(`(?:Question|Statement) ${qNum}(?:\\D|$)`).test(label);
