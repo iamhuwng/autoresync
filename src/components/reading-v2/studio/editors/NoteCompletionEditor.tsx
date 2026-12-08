@@ -1,15 +1,14 @@
 import { IconBold, IconItalic, IconUnderline, IconX } from '@tabler/icons-react';
 import { Fragment, useRef, useState } from 'react';
 import { readingV2CompletionAnswerViolatesRule } from '../../../../services/reading-v2/readingV2Validation.service';
-import type { ReadingV2Interaction, ReadingV2TaskGroup } from '../../../../types/readingV2.types';
-import { AcceptedAnswersInput } from './AcceptedAnswersInput';
+import type { ReadingV2Document, ReadingV2Interaction, ReadingV2TaskGroup } from '../../../../types/readingV2.types';
+import { ReadingV2TextAnswerKeyEditor } from './ReadingV2TextAnswerKeyEditor';
 import {
   applyNoteTextFormat,
   hasBlankMarker,
   insertInlineBlankMarker,
   normalizeVisibleBlankMarkers,
   removeInlineBlankMarker,
-  setInteractionAnswerKey,
   type ReadingV2TaskEditorProps,
 } from './readingV2EditorHelpers';
 import { parseNoteCompletionLayout, stringifyNoteCompletionLayout } from './readingV2LayoutHelpers';
@@ -51,6 +50,7 @@ function NoteFormatToolbar({ qNum, blankPresent, editingLocked, onFormat, onInse
 }
 
 interface NoteBlankRowProps {
+  readonly document: ReadingV2Document;
   readonly taskGroup: ReadingV2TaskGroup;
   readonly interaction: ReadingV2Interaction;
   readonly qNum: number;
@@ -62,9 +62,11 @@ interface NoteBlankRowProps {
   readonly onCancelDelete: () => void;
   readonly onConfirmDelete: () => void;
   readonly onInteractionChange: (interaction: ReadingV2Interaction) => void;
+  readonly onDocumentChange: (document: ReadingV2Document) => void;
 }
 
 function NoteBlankRow({
+  document,
   taskGroup,
   interaction,
   qNum,
@@ -76,6 +78,7 @@ function NoteBlankRow({
   onCancelDelete,
   onConfirmDelete,
   onInteractionChange,
+  onDocumentChange,
 }: NoteBlankRowProps) {
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const noteText = normalizeVisibleBlankMarkers(interaction.promptText);
@@ -134,22 +137,21 @@ function NoteBlankRow({
 
         {!blankPresent ? <p className="rv2-ed-error">Insert the blank into this note.</p> : null}
 
-        <label className="rv2-ed-field">
-          Accepted answers
-          <AcceptedAnswersInput
+        <div className="rv2-ed-field">
+          <span>Accepted answers</span>
+          <ReadingV2TextAnswerKeyEditor
+            document={document}
+            taskGroup={taskGroup}
+            interaction={interaction}
+            questionNumber={qNum}
             ariaLabel={`Accepted answers for Question ${qNum}`}
-            answers={answers}
-            answerState={answerComplete && !wordLimitExceeded ? 'complete' : 'missing'}
+            wordLimit={defaultWordLimit}
+            variant="inline"
             disabled={editingLocked}
-            onChangeAnswers={(nextAnswers) => onInteractionChange(setInteractionAnswerKey(interaction, nextAnswers))}
+            onInteractionChange={onInteractionChange}
+            onDocumentChange={onDocumentChange}
           />
-        </label>
-
-        {wordLimitExceeded ? (
-          <p className="rv2-ed-error">Answer does not meet the word limit or number rule.</p>
-        ) : !answerComplete ? (
-          <p className="rv2-ed-error">Add the answer for this blank.</p>
-        ) : null}
+        </div>
 
         {pendingDelete ? (
           <section className="rv2-ed-confirm" role="alert">
@@ -166,6 +168,7 @@ function NoteBlankRow({
 }
 
 export function NoteCompletionEditor({
+  document,
   taskGroup,
   interactions,
   numberByInteractionId,
@@ -173,6 +176,7 @@ export function NoteCompletionEditor({
   onTaskGroupChange,
   onInteractionChange,
   onInteractionRemove,
+  onDocumentChange,
   onAddQuestion,
 }: ReadingV2TaskEditorProps) {
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
@@ -210,6 +214,7 @@ export function NoteCompletionEditor({
           return (
             <NoteBlankRow
               key={interaction.interactionId}
+              document={document}
               taskGroup={taskGroup}
               interaction={interaction}
               qNum={qNum}
@@ -225,6 +230,7 @@ export function NoteCompletionEditor({
                 onInteractionRemove(interaction.interactionId, taskGroup);
               }}
               onInteractionChange={onInteractionChange}
+              onDocumentChange={onDocumentChange}
             />
           );
         })}

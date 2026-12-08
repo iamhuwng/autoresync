@@ -1120,7 +1120,22 @@ export function ReadingV2StudioShell({
                       }}
                       onInteractionRemove={(id, group) => commitDocumentChange((c) => removeInteraction(c, id, group), { label: 'Removed question' })}
                       onOptionSetChange={(os) => commitDocumentChange((c) => updateOptionSet(c, os), { label: 'Edited options', coalesceKey: `opt:${os.optionSetId}` })}
-                      onDocumentChange={(nextDoc) => commitDocumentChange(normalizeStructuredDocumentThroughEditorBlocks(nextDoc).document, { label: 'Edited structured task', coalesceKey: `struct:${taskGroup.taskGroupId}` })}
+                      onDocumentChange={(nextDoc) => {
+                        const normalizedDoc = normalizeStructuredDocumentThroughEditorBlocks(nextDoc).document;
+                        if (authoringContext) {
+                          setAuthoringContext(
+                            recordReadingV2AuthoredInstructionEdit(
+                              authoringContext,
+                              draftDocument,
+                              normalizedDoc,
+                              taskGroup.taskGroupId,
+                              actorId ?? metadata.ownerId ?? 'teacher',
+                              new Date().toISOString(),
+                            ),
+                          );
+                        }
+                        commitDocumentChange(normalizedDoc, { label: 'Edited structured task', coalesceKey: `struct:${taskGroup.taskGroupId}` });
+                      }}
                       onTableCompletionAction={(outcome, meta) => emitAction('tableCompletionEdit', { outcome, ...meta })}
                       onReviewIssueActivate={(issue) => { setSelectedIssueId(issue.id); setReviewIssuesOpen(true); emitAction('reviewIssuesOpen', { issueId: issue.id, issueCount: reviewIssues.length }); }}
                       onQuestionLinkNavigation={(target) => {

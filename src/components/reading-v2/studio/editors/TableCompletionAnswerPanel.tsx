@@ -1,9 +1,9 @@
 import { IconEye } from '@tabler/icons-react';
-import type { ReadingV2Interaction, ReadingV2TaskGroup } from '../../../../types/readingV2.types';
+import type { ReadingV2Document, ReadingV2Interaction, ReadingV2TaskGroup } from '../../../../types/readingV2.types';
 import { getReadingV2InstructionText } from '../../../../services/reading-v2/readingV2InstructionTemplates.service';
 import { ReadingV2InstructionText } from '../../shared/ReadingV2InstructionText';
 import { IELTS_WORD_LIMIT_OPTIONS, normalizeWordLimit } from '../readingV2StudioTaskMeta';
-import { AcceptedAnswersInput } from './AcceptedAnswersInput';
+import { ReadingV2TextAnswerKeyEditor } from './ReadingV2TextAnswerKeyEditor';
 import type { ReadingV2EditorQuestionLinkTarget } from './readingV2EditorHelpers';
 import { findWordLimitExceededAnswers } from './structuredEditorHelpers';
 import {
@@ -16,6 +16,7 @@ import {
 } from './tableCompletionHelpers';
 
 export interface TableCompletionAnswerPanelProps {
+  readonly document: ReadingV2Document;
   readonly taskGroup: ReadingV2TaskGroup;
   readonly tableStimulus: TableStimulus;
   readonly rows: readonly (readonly NormalizedTableCell[])[];
@@ -29,12 +30,14 @@ export interface TableCompletionAnswerPanelProps {
   readonly questionNumberByAnchorId: ReadonlyMap<string, number>;
   readonly onTogglePreview: () => void;
   readonly onWordLimitChange: (nextWordLimit: number) => void;
-  readonly onAnswersChange: (interaction: ReadingV2Interaction, acceptableAnswers: readonly string[]) => void;
+  readonly onInteractionChange: (interaction: ReadingV2Interaction) => void;
+  readonly onDocumentChange: (document: ReadingV2Document) => void;
   readonly onRepairBlankLink: (entry: BlankCellEntry) => void;
   readonly onQuestionLinkNavigation?: (target: ReadingV2EditorQuestionLinkTarget) => void;
 }
 
 export function TableCompletionAnswerPanel({
+  document,
   taskGroup,
   tableStimulus,
   rows,
@@ -48,7 +51,8 @@ export function TableCompletionAnswerPanel({
   questionNumberByAnchorId,
   onTogglePreview,
   onWordLimitChange,
-  onAnswersChange,
+  onInteractionChange,
+  onDocumentChange,
   onRepairBlankLink,
   onQuestionLinkNavigation,
 }: TableCompletionAnswerPanelProps) {
@@ -120,17 +124,23 @@ export function TableCompletionAnswerPanel({
               </span>
               {interaction ? (
                 <div className="rv2-table-answer-field">
-                  <AcceptedAnswersInput
+                  <ReadingV2TextAnswerKeyEditor
+                    document={document}
+                    taskGroup={taskGroup}
+                    interaction={interaction}
+                    questionNumber={qNum ?? blankIndex + 1}
                     ariaLabel={`Correct answers for ${qLabel}`}
-                    answers={answers}
-                    answerState={complete ? 'complete' : 'missing'}
-                    placeholder="Enter answer... (use | for alternatives)"
+                    wordLimit={wordLimit}
+                    variant="compact"
                     disabled={editingLocked}
-                    onChangeAnswers={(nextAnswers) => onAnswersChange(interaction, nextAnswers)}
+                    wordLimitExceededMessage={
+                      overLimit.length > 0
+                        ? `Exceeds ${wordLimit}-word limit: ${overLimit.join(', ')}`
+                        : undefined
+                    }
+                    onInteractionChange={onInteractionChange}
+                    onDocumentChange={onDocumentChange}
                   />
-                  {overLimit.length > 0 ? (
-                    <p className="rv2-ed-error" role="status">Exceeds {wordLimit}-word limit: {overLimit.join(', ')}</p>
-                  ) : null}
                 </div>
               ) : (
                 <button

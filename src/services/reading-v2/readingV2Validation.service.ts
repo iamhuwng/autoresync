@@ -16,6 +16,10 @@ import { canonicalizeReadingV2JudgementAnswer } from './readingV2JudgementAnswer
 import { resolveDocumentMatchingHeadingsInlineLayout } from './readingV2MatchingHeadingsLayout';
 import { deriveReadingV2VisibleNumbers } from './readingV2Numbering.service';
 import { readReadingV2InstructionFacts } from './readingV2InstructionTemplates.service';
+import {
+  expandOptionalParentheticals,
+  satisfiesReadingWordLimit,
+} from './readingV2TextNormalization';
 
 export interface ReadingV2ValidationResult {
   readonly issues: readonly ReadingV2ValidationIssue[];
@@ -85,115 +89,23 @@ const structuredEntryKindFor = (
   }
 };
 
-const NUMERIC_WORD_TOKENS = new Set([
-  'zero',
-  'one',
-  'two',
-  'three',
-  'four',
-  'five',
-  'six',
-  'seven',
-  'eight',
-  'nine',
-  'ten',
-  'eleven',
-  'twelve',
-  'thirteen',
-  'fourteen',
-  'fifteen',
-  'sixteen',
-  'seventeen',
-  'eighteen',
-  'nineteen',
-  'twenty',
-  'thirty',
-  'forty',
-  'fifty',
-  'sixty',
-  'seventy',
-  'eighty',
-  'ninety',
-  'hundred',
-  'thousand',
-  'million',
-  'billion',
-  'first',
-  'second',
-  'third',
-  'fourth',
-  'fifth',
-  'sixth',
-  'seventh',
-  'eighth',
-  'ninth',
-  'tenth',
-  'eleventh',
-  'twelfth',
-]);
-
-const answerTokens = (answer: string): readonly string[] =>
-  answer
-    .trim()
-    .split(/\s+/)
-    .map((token) => token.replace(/^[^a-z0-9-]+|[^a-z0-9-]+$/gi, '').toLowerCase())
-    .filter(Boolean);
-
-const looksLikeNumericToken = (token: string): boolean => {
-  if (!token) {
-    return false;
-  }
-
-  if (/^\d+(?:[.,:/-]\d+)*(?:st|nd|rd|th)?$/i.test(token)) {
-    return true;
-  }
-
-  const parts = token.split('-').filter(Boolean);
-  return parts.length > 0 && parts.every((part) => NUMERIC_WORD_TOKENS.has(part));
-};
-
-const completionAnswerTokenProfile = (answer: string): {
-  readonly wordCount: number;
-  readonly numberExpressionCount: number;
-  readonly tokenCount: number;
-} => {
-  const tokens = answerTokens(answer);
-  let wordCount = 0;
-  let numberExpressionCount = 0;
-
-  for (let index = 0; index < tokens.length; index += 1) {
-    if (!looksLikeNumericToken(tokens[index]!)) {
-      wordCount += 1;
-      continue;
-    }
-
-    numberExpressionCount += 1;
-    while (index + 1 < tokens.length && looksLikeNumericToken(tokens[index + 1]!)) {
-      index += 1;
-    }
-  }
-
-  return {
-    wordCount,
-    numberExpressionCount,
-    tokenCount: tokens.length,
-  };
-};
-
 export const readingV2CompletionAnswerViolatesRule = (
   answer: string,
   wordLimit: number,
   taskGroup: ReadingV2TaskGroup | undefined,
 ): boolean => {
-  const profile = completionAnswerTokenProfile(answer);
-  const allowance = readReadingV2InstructionFacts(taskGroup?.instructionBlocks.map((block) => block.text).join('\n') ?? '').numberAllowance;
-  if (!allowance || allowance === 'none') {
-    return profile.tokenCount > wordLimit;
+  if (!answer.trim()) {
+    return false;
   }
-
-  return profile.wordCount > wordLimit || profile.numberExpressionCount > 1
-    || allowance === 'required' && profile.numberExpressionCount !== 1
-    || allowance === 'alternative' && profile.numberExpressionCount > 0 && profile.wordCount > 0;
+  const allowance = readReadingV2InstructionFacts(
+    taskGroup?.instructionBlocks.map((block) => block.text).join('\n') ?? '',
+  ).numberAllowance;
+  const context = { wordLimit, numberAllowance: allowance ?? 'none' } as const;
+  const { variants } = expandOptionalParentheticals(answer);
+  if (variants.length === 0) {
+    return true;
+  }
+  return variants.some((variant) => !satisfiesReadingWordLimit(variant, context));
 };
 
 const COMPLETION_TASK_TYPES = new Set([

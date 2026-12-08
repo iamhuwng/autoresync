@@ -385,6 +385,7 @@ export function RuntimeInteractionControls(props: FamilyRendererProps) {
             <input
               className="reading-v2-runtime__text-input"
               aria-label={`${label} structured answer`}
+              placeholder={String(interaction.displayNumber)}
               data-reading-v2-completion-input="true"
               data-reading-v2-interaction-id={interaction.interactionId}
               disabled={disabled}

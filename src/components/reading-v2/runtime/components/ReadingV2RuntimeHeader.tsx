@@ -248,8 +248,15 @@ export function ReadingV2RuntimeHeader({
     <header className="reading-v2-runtime__topbar" aria-label="Student Reading runtime header">
       <div className="reading-v2-runtime__brand">
         <strong>IELTS</strong>
-        <span aria-hidden="true" className="reading-v2-runtime__brand-divider" />
-        <span className="reading-v2-runtime__brand-label">Reading Test</span>
+        <p
+          className="reading-v2-runtime__candidate"
+          data-testid="reading-v2-candidate"
+          title={`Test taker ID: ${displayCandidate}`}
+          aria-label={`Test taker ID: ${displayCandidate}`}
+          tabIndex={0}
+        >
+          Test taker ID: <strong>{displayCandidate}</strong>
+        </p>
         {testTitle ? (
           <span className="reading-v2-runtime__brand-title" title={testTitle}>
             {testTitle}
@@ -258,13 +265,10 @@ export function ReadingV2RuntimeHeader({
       </div>
 
       <div className="reading-v2-runtime__test-meta">
-        <p className="reading-v2-runtime__candidate" data-testid="reading-v2-candidate">
-          Test taker ID: <strong>{displayCandidate}</strong>
-        </p>
         <div className="reading-v2-runtime__timer" {...timerProps}>
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5" />
-            <path d="M8 4v4l3 2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="8" cy="8" r="6.75" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M8 4.25v4l2.75 1.75" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           </svg>
           <span>{displayedTimerText}</span>
         </div>
@@ -309,7 +313,12 @@ export function ReadingV2RuntimeHeader({
           aria-label="Options"
           onClick={onOpenOptions}
         >
-          Options
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
+            <path d="M2.5 4h11" />
+            <path d="M2.5 8h11" />
+            <path d="M2.5 12h11" />
+          </svg>
+          <span>Options</span>
         </button>
         {exitButton}
       </div>

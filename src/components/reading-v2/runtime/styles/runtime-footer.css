@@ -2,6 +2,7 @@
   position: sticky;
   bottom: 0;
   z-index: 45;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -90,24 +91,23 @@
   position: relative;
   min-width: 28px;
   min-height: 28px;
+  height: 28px;
   padding: 0 6px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--rv2-fg, #333333);
-  font-size: 14px;
-  font-weight: 500;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--rv2-border, #d1d5db);
+  border-radius: 3px;
+  background: var(--rv2-surface, #ffffff);
+  color: var(--rv2-fg, #111827);
+  font-size: 13px;
+  font-weight: 600;
 }
 
-.reading-v2-runtime__footer-question[data-answered="true"]::after {
-  content: "";
-  position: absolute;
-  bottom: 2px;
-  left: 50%;
-  width: 14px;
-  height: 2px;
-  background: var(--rv2-answered-underline, #418fc6);
-  transform: translateX(-50%);
+.reading-v2-runtime__footer-question[data-answered="true"] {
+  border-color: var(--rv2-answered-bg, #111827);
+  background: var(--rv2-answered-bg, #111827);
+  color: var(--rv2-answered-fg, #ffffff);
+  font-weight: 700;
 }
 
 .reading-v2-runtime__footer-question[data-flagged="true"] {
@@ -117,27 +117,38 @@
   font-weight: 700;
 }
 
+.reading-v2-runtime__footer-question[data-answered="true"][data-flagged="true"] {
+  background: var(--rv2-answered-bg, #111827);
+  color: var(--rv2-answered-fg, #ffffff);
+  border-width: 2px;
+  border-color: var(--rv2-flagged-border, #d97706);
+  box-shadow: inset 0 0 0 1px var(--rv2-answered-fg, #ffffff);
+  font-weight: 700;
+}
+
 .reading-v2-runtime__footer-question[data-flagged="true"]::before {
   content: "";
   position: absolute;
   top: 2px;
   right: 2px;
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
   border-radius: 999px;
   background: var(--rv2-flagged-border, #d97706);
+}
+
+.reading-v2-runtime__footer-question[data-answered="true"][data-flagged="true"]::before {
+  box-shadow: 0 0 0 1px var(--rv2-answered-fg, #ffffff);
 }
 
 .reading-v2-runtime__footer-question[aria-pressed="true"] {
   border-width: 2px;
   border-style: solid;
-  border-color: var(--rv2-accent, #1f5f99);
+  border-color: var(--rv2-accent, #1d4ed8);
+  outline: 2px solid var(--rv2-accent, #1d4ed8);
+  outline-offset: 1px;
   font-weight: 700;
   box-shadow: none;
-}
-
-.reading-v2-runtime__footer-question[aria-pressed="true"]::after {
-  display: none;
 }
 
 .reading-v2-runtime__footer-actions {
@@ -147,21 +158,20 @@
   flex-shrink: 0;
 }
 
-.reading-v2-runtime__footer-flag,
-.reading-v2-runtime__footer-arrow {
+.reading-v2-runtime__footer-flag {
   -webkit-appearance: none;
   appearance: none;
   min-height: 36px;
   padding: 0 10px;
   border-width: 1px;
   border-style: solid;
-  border-color: var(--rv2-border-strong, #9ca3af);
+  border-color: var(--rv2-border-strong, #374151);
   border-radius: 4px;
   background: var(--rv2-surface, #ffffff);
   color: var(--rv2-fg, #111827);
   font: inherit;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -169,6 +179,7 @@
   background: var(--rv2-flagged-bg, #fef3c7);
   color: var(--rv2-flagged-fg, #92400e);
   border-color: var(--rv2-flagged-border, #d97706);
+  font-weight: 700;
 }
 
 .reading-v2-runtime__footer-arrows {
@@ -177,14 +188,29 @@
 }
 
 .reading-v2-runtime__footer-arrow {
+  -webkit-appearance: none;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
   padding: 0;
-  font-size: 16px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--rv2-nav-btn-bg, #111827);
+  border-radius: 4px;
+  background: var(--rv2-nav-btn-bg, #111827);
+  color: var(--rv2-nav-btn-fg, #ffffff);
+  font: inherit;
+  cursor: pointer;
 }
 
 .reading-v2-runtime__footer-flag:disabled,
 .reading-v2-runtime__footer-arrow:disabled {
-  opacity: 0.45;
+  opacity: 0.35;
   cursor: not-allowed;
 }
 
@@ -200,7 +226,7 @@
   padding: 0;
   border: 0;
   border-radius: 4px;
-  background: var(--rv2-accent, #1f5f99);
-  color: var(--rv2-accent-fg, #ffffff);
-  box-shadow: 0 2px 4px rgb(0 0 0 / 10%);
+  background: var(--rv2-nav-btn-bg, #111827);
+  color: var(--rv2-nav-btn-fg, #ffffff);
+  box-shadow: none;
 }

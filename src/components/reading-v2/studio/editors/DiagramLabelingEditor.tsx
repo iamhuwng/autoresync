@@ -4,7 +4,7 @@ import type { ReadingV2Anchor } from '../../../../types/readingV2.types';
 import { toast } from '../../../modern/ToastNotification';
 import { clampHotspotPercent, VisualHotspotStage } from '../../../shared/VisualHotspotStage';
 import { DiagramLabelingItemRow } from './DiagramLabelingItemRow';
-import { setInteractionAnswerKey, type ReadingV2TaskEditorProps } from './readingV2EditorHelpers';
+import type { ReadingV2TaskEditorProps } from './readingV2EditorHelpers';
 import {
   addStructuredInteractionToDocument,
   computeNextHotspotPosition,
@@ -323,6 +323,7 @@ export function DiagramLabelingEditor({
             <DiagramLabelingItemRow
               key={hotspot.anchorId}
               anchorId={hotspot.anchorId}
+              document={document}
               taskGroup={taskGroup}
               xPercent={hotspot.xPercent}
               yPercent={hotspot.yPercent}
@@ -347,9 +348,8 @@ export function DiagramLabelingEditor({
                 });
               }}
               onDelete={() => removeLabel(hotspot.anchorId)}
-              onChangeAnswers={(nextAnswers) => {
-                if (interaction) onInteractionChange(setInteractionAnswerKey(interaction, nextAnswers));
-              }}
+              onInteractionChange={onInteractionChange}
+              onDocumentChange={onDocumentChange}
               onCreateAnswerKey={() => {
                 const anchor: ReadingV2Anchor = document.anchors[hotspot.anchorId] ?? {
                   anchorId: hotspot.anchorId,

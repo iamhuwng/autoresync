@@ -1,10 +1,11 @@
-import type { ReadingV2Interaction, ReadingV2TaskGroup } from '../../../../types/readingV2.types';
+import type { ReadingV2Document, ReadingV2Interaction, ReadingV2TaskGroup } from '../../../../types/readingV2.types';
 import { clampHotspotPercent } from '../../../shared/VisualHotspotStage';
-import { AcceptedAnswersInput } from './AcceptedAnswersInput';
+import { ReadingV2TextAnswerKeyEditor } from './ReadingV2TextAnswerKeyEditor';
 import { findWordLimitExceededAnswers } from './structuredEditorHelpers';
 
 export interface DiagramLabelingItemRowProps {
   readonly anchorId: string;
+  readonly document: ReadingV2Document;
   readonly taskGroup: ReadingV2TaskGroup;
   readonly xPercent: number;
   readonly yPercent: number;
@@ -18,11 +19,13 @@ export interface DiagramLabelingItemRowProps {
   readonly onArmPin: () => void;
   readonly onReveal: () => void;
   readonly onDelete: () => void;
-  readonly onChangeAnswers: (nextAnswers: readonly string[]) => void;
+  readonly onInteractionChange: (interaction: ReadingV2Interaction) => void;
+  readonly onDocumentChange: (document: ReadingV2Document) => void;
   readonly onCreateAnswerKey: () => void;
 }
 
 export function DiagramLabelingItemRow({
+  document,
   taskGroup,
   xPercent,
   yPercent,
@@ -36,7 +39,8 @@ export function DiagramLabelingItemRow({
   onArmPin,
   onReveal,
   onDelete,
-  onChangeAnswers,
+  onInteractionChange,
+  onDocumentChange,
   onCreateAnswerKey,
 }: DiagramLabelingItemRowProps) {
   const answers = interaction?.scoringRule.acceptableAnswers ?? [];
@@ -108,19 +112,23 @@ export function DiagramLabelingItemRow({
         {interaction ? (
           <>
             <span>Accepted answers</span>
-            <AcceptedAnswersInput
+            <ReadingV2TextAnswerKeyEditor
+              document={document}
+              taskGroup={taskGroup}
+              interaction={interaction}
+              questionNumber={questionNumber}
               ariaLabel={`Diagram answer for Question ${questionNumber}`}
-              answers={answers}
-              answerState={answerComplete ? 'complete' : 'missing'}
-              placeholder="Correct answer (use | for alternatives)"
+              wordLimit={wordLimit}
+              variant="compact"
               disabled={editingLocked}
-              onChangeAnswers={onChangeAnswers}
+              wordLimitExceededMessage={
+                overLimit.length > 0
+                  ? `Exceeds ${wordLimit}-word limit: ${overLimit.join(', ')}`
+                  : undefined
+              }
+              onInteractionChange={onInteractionChange}
+              onDocumentChange={onDocumentChange}
             />
-            {overLimit.length > 0 ? (
-              <p className="rv2-ed-error" role="status">
-                Exceeds {wordLimit}-word limit: {overLimit.join(', ')}
-              </p>
-            ) : null}
           </>
         ) : (
           <button className="rv2-soft-btn is-xs is-outlined" type="button" disabled={editingLocked} onClick={onCreateAnswerKey}>

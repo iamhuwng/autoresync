@@ -138,7 +138,10 @@ export function RuntimeFooterNav({
             disabled={!canStepPrev}
             onClick={() => onStepInteraction(-1)}
           >
-            {'<'}
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12.5 8h-9" />
+              <path d="M7 4.5L3.5 8 7 11.5" />
+            </svg>
           </button>
           <button
             className="reading-v2-runtime__footer-arrow"
@@ -147,7 +150,10 @@ export function RuntimeFooterNav({
             disabled={!canStepNext}
             onClick={() => onStepInteraction(1)}
           >
-            {'>'}
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3.5 8h9" />
+              <path d="M9 4.5L12.5 8 9 11.5" />
+            </svg>
           </button>
         </div>
         <button

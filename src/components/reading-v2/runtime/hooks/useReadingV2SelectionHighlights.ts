@@ -41,8 +41,6 @@ export interface UseReadingV2SelectionHighlightsOptions {
   readonly highlightColor: string;
   readonly highlights: readonly PassageHighlight[];
   readonly notes: readonly ReadingV2RuntimeNote[];
-  readonly highlighterActive: boolean;
-  readonly isMobile: boolean;
   readonly onAddHighlight: (highlight: PassageHighlight) => void;
   readonly onRemoveHighlight: (highlightId: string) => void;
   readonly onAddNoteFromQuote: (input: {
@@ -61,8 +59,6 @@ export function useReadingV2SelectionHighlights({
   highlightColor,
   highlights,
   notes,
-  highlighterActive,
-  isMobile,
   onAddHighlight,
   onRemoveHighlight,
   onAddNoteFromQuote,
@@ -144,15 +140,6 @@ export function useReadingV2SelectionHighlights({
         return;
       }
 
-      // Preserve instant-highlight mode when desktop Passage highlighter toggle is ON.
-      if (surface === 'passage' && highlighterActive && !isMobile) {
-        ranges.forEach(onAddHighlight);
-        selection.removeAllRanges?.();
-        setSelectionPopover(null);
-        setMarkPopover(null);
-        return;
-      }
-
       const range = selection.getRangeAt(0);
       setMarkPopover(null);
       setSelectionPopover({
@@ -162,7 +149,7 @@ export function useReadingV2SelectionHighlights({
         surface,
       });
     },
-    [highlightColor, highlighterActive, isMobile, onAddHighlight, stimulusId],
+    [highlightColor, stimulusId],
   );
 
   const openPopoverForMarkElement = useCallback(

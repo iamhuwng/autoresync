@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createReadingV2CanonicalFixture } from './fixtures/readingV2CanonicalFixtures';
-import { scoreReadingV2Answer } from './readingV2AnswerScoring';
+import { explainReadingV2AnswerMatch, scoreReadingV2Answer } from './readingV2AnswerScoring';
 
 const interactionFor = (acceptableAnswers: readonly string[]) => {
   const interaction = Object.values(createReadingV2CanonicalFixture('sentence-completion').interactions)[0];
@@ -61,5 +61,87 @@ describe('readingV2AnswerScoring', () => {
     const result = scoreReadingV2Answer(student, groupedMultiSelectInteraction());
     expect(result.score).toBe(score);
     expect(result.answerSlotScores).toHaveLength(3);
+  });
+
+  it('supports Cambridge (optional) parentheticals, hyphenated words, and abbreviations', () => {
+    expect(scoreReadingV2Answer('library', interactionFor(['(the) library'])).score).toBe(1);
+    expect(scoreReadingV2Answer('the library', interactionFor(['(the) library'])).score).toBe(1);
+    expect(scoreReadingV2Answer('bikes', interactionFor(['bike(s)'])).score).toBe(1);
+    expect(scoreReadingV2Answer('part time', interactionFor(['part-time'])).score).toBe(1);
+    expect(scoreReadingV2Answer('parttime', interactionFor(['part-time'])).score).toBe(0);
+    expect(scoreReadingV2Answer('UK', interactionFor(['U.K.'])).score).toBe(1);
+    expect(scoreReadingV2Answer('Mr Smith', interactionFor(['Mr. Smith'])).score).toBe(1);
+  });
+
+  it('supports key-driven auto-variants, exclusions, strictness flags, and explainReadingV2AnswerMatch', () => {
+    const colourRule = { maxScore: 1, acceptableAnswers: ['colour'] };
+    expect(explainReadingV2AnswerMatch('color', colourRule)).toMatchObject({
+      matched: true,
+      autoVariantCategory: 'spelling',
+      reasonLabel: 'Accepted · UK / US spelling format',
+    });
+
+    const excludedColour = { ...colourRule, excludedAutoVariants: ['color'] };
+    expect(explainReadingV2AnswerMatch('color', excludedColour)).toMatchObject({
+      matched: false,
+      matchedRule: 'mismatch',
+    });
+
+    const pctRule = { maxScore: 1, acceptableAnswers: ['50%'] };
+    expect(
+      explainReadingV2AnswerMatch('50 percent', pctRule, { wordLimit: 1, numberAllowance: 'optional' }),
+    ).toMatchObject({
+      matched: true,
+      autoVariantCategory: 'percentage',
+    });
+    expect(
+      explainReadingV2AnswerMatch('50 per cent', pctRule, { wordLimit: 1, numberAllowance: 'optional' }),
+    ).toMatchObject({
+      matched: false,
+      matchedRule: 'word-limit-exceeded',
+      wordLimitViolated: true,
+    });
+
+    const exactCommas = { maxScore: 1, acceptableAnswers: ['1,500'], allowThousandsNormalization: false };
+    expect(explainReadingV2AnswerMatch('1500', exactCommas).matched).toBe(false);
+    expect(explainReadingV2AnswerMatch('1,500', exactCommas).matched).toBe(true);
+
+    // Normalized match must not bypass word limit (part-time is 1 word, part time is 2 words)
+    const hyphenRule = { maxScore: 1, acceptableAnswers: ['part-time'] };
+    expect(
+      explainReadingV2AnswerMatch('part time', hyphenRule, { wordLimit: 1, numberAllowance: 'none' }),
+    ).toMatchObject({ matched: false, matchedRule: 'word-limit-exceeded', wordLimitViolated: true });
+    expect(
+      explainReadingV2AnswerMatch('part-time', hyphenRule, { wordLimit: 1, numberAllowance: 'none' }),
+    ).toMatchObject({ matched: true });
+    expect(
+      explainReadingV2AnswerMatch('part time', hyphenRule, { wordLimit: 2, numberAllowance: 'none' }),
+    ).toMatchObject({ matched: true });
+
+    // Internal punctuation compatibility (e.g. Washington, D.C. <-> Washington DC)
+    expect(scoreReadingV2Answer('Washington DC', interactionFor(['Washington, D.C.'])).score).toBe(1);
+
+    // Case sensitivity respected for unit-bearing answers
+    const caseSensitiveUnit = { maxScore: 1, acceptableAnswers: ['5 kg'], caseSensitive: true };
+    expect(explainReadingV2AnswerMatch('5 KG', caseSensitiveUnit).matched).toBe(false);
+    expect(explainReadingV2AnswerMatch('5 kg', caseSensitiveUnit).matched).toBe(true);
+
+    // Ordinal words like "second" do NOT bypass ONE WORD AND/OR A NUMBER for hyphenated keys
+    const secondHandRule = { maxScore: 1, acceptableAnswers: ['second-hand'] };
+    expect(
+      explainReadingV2AnswerMatch('second hand', secondHandRule, { wordLimit: 1, numberAllowance: 'optional' }),
+    ).toMatchObject({ matched: false, matchedRule: 'word-limit-exceeded', wordLimitViolated: true });
+    expect(
+      explainReadingV2AnswerMatch('second-hand', secondHandRule, { wordLimit: 1, numberAllowance: 'optional' }),
+    ).toMatchObject({ matched: true });
+
+    // Strictness flags preserved on auto-variants
+    const upperPct = { maxScore: 1, acceptableAnswers: ['50 PER CENT'], caseSensitive: true };
+    expect(explainReadingV2AnswerMatch('50 per cent', upperPct).matched).toBe(false);
+    expect(explainReadingV2AnswerMatch('50 PERCENT', upperPct).matched).toBe(true);
+
+    const strictPunctTime = { maxScore: 1, acceptableAnswers: ['9:30'], punctuationSensitive: true };
+    expect(explainReadingV2AnswerMatch('9.30', strictPunctTime).matched).toBe(false);
+    expect(explainReadingV2AnswerMatch('9:30', strictPunctTime).matched).toBe(true);
   });
 });

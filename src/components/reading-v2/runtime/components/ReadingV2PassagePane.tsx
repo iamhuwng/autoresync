@@ -13,7 +13,6 @@ import {
   getParagraphDisplayLabel,
   getPassageLabel,
 } from '../readingV2RuntimeHelpers';
-import { capturePassageSelectionHighlights } from '../readingV2RuntimeHighlights';
 import { ReadingV2InlineHeadingSlot } from './ReadingV2InlineHeadingSlot';
 
 export interface StimulusViewProps {
@@ -21,11 +20,8 @@ export interface StimulusViewProps {
   readonly fontSize: number;
   readonly lineHeight: number;
   readonly highlights: readonly PassageHighlight[];
-  readonly highlighterActive: boolean;
-  readonly highlightColor: string;
   readonly activeAnchorId?: string | null;
   readonly anchorQuestionNumbers: ReadonlyMap<string, number>;
-  readonly onAddHighlight: (highlight: PassageHighlight) => void;
   readonly onSelectionCapture?: (event: SyntheticEvent<HTMLElement>) => void;
   readonly onMarkClick?: (event: MouseEvent<HTMLElement>) => void;
   readonly onMarkKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
@@ -40,11 +36,8 @@ export function StimulusView({
   fontSize,
   lineHeight,
   highlights,
-  highlighterActive,
-  highlightColor,
   activeAnchorId,
   anchorQuestionNumbers,
-  onAddHighlight,
   onSelectionCapture,
   onMarkClick,
   onMarkKeyDown,
@@ -54,20 +47,7 @@ export function StimulusView({
   inlineHeadingsLiveAnnouncement,
 }: StimulusViewProps) {
   const handlePassageSelection = (event: SyntheticEvent<HTMLElement>) => {
-    if (onSelectionCapture) {
-      onSelectionCapture(event);
-      return;
-    }
-    if (!highlighterActive) {
-      return;
-    }
-
-    const captured = capturePassageSelectionHighlights(
-      window.getSelection(),
-      stimulus?.stimulusId ?? '',
-      highlightColor,
-    );
-    captured.forEach(onAddHighlight);
+    onSelectionCapture?.(event);
   };
 
   if (!stimulus) {
@@ -294,69 +274,5 @@ export function PassageTabs({
         </button>
       ))}
     </nav>
-  );
-}
-
-export interface PassageControlsProps {
-  readonly fontSize: number;
-  readonly lineHeight: number;
-  readonly highlighterActive: boolean;
-  readonly highlightColor: string;
-  readonly onFontSizeChange: (fontSize: number) => void;
-  readonly onLineHeightChange: (lineHeight: number) => void;
-  readonly onHighlighterActiveChange: (active: boolean) => void;
-  readonly onHighlightColorChange: (color: string) => void;
-  readonly onClearHighlights: () => void;
-}
-
-export function PassageControls({
-  fontSize,
-  lineHeight,
-  highlighterActive,
-  highlightColor,
-  onFontSizeChange,
-  onLineHeightChange,
-  onHighlighterActiveChange,
-  onHighlightColorChange,
-  onClearHighlights,
-}: PassageControlsProps) {
-  const colors = ['#fff59d', '#b7f7c4', '#bfe8ff'];
-
-  return (
-    <div className="reading-v2-runtime__passage-controls" aria-label="Passage controls">
-      <div className="reading-v2-runtime__control-group" aria-label="Font size controls">
-        <span>Font:</span>
-        <button type="button" onClick={() => onFontSizeChange(Math.max(14, fontSize - 1))}>A-</button>
-        <span className="reading-v2-runtime__control-value">{fontSize}px</span>
-        <button type="button" onClick={() => onFontSizeChange(Math.min(20, fontSize + 1))}>A+</button>
-      </div>
-      <div className="reading-v2-runtime__control-group" aria-label="Line spacing controls">
-        <span>Line:</span>
-        <button type="button" onClick={() => onLineHeightChange(Math.max(1.4, Number((lineHeight - 0.1).toFixed(1))))}>-</button>
-        <span className="reading-v2-runtime__control-value">{lineHeight.toFixed(2)}</span>
-        <button type="button" onClick={() => onLineHeightChange(Math.min(2, Number((lineHeight + 0.1).toFixed(1))))}>+</button>
-      </div>
-      <div className="reading-v2-runtime__control-group" aria-label="Highlighter controls">
-        <button
-          type="button"
-          aria-pressed={highlighterActive}
-          onClick={() => onHighlighterActiveChange(!highlighterActive)}
-        >
-          Highlighter {highlighterActive ? 'ON' : 'OFF'}
-        </button>
-        {colors.map((color) => (
-          <button
-            className="reading-v2-runtime__swatch"
-            key={color}
-            type="button"
-            aria-label={`Highlight color ${color}`}
-            aria-pressed={highlightColor === color}
-            style={{ backgroundColor: color }}
-            onClick={() => onHighlightColorChange(color)}
-          />
-        ))}
-        <button type="button" onClick={onClearHighlights}>Clear all</button>
-      </div>
-    </div>
   );
 }

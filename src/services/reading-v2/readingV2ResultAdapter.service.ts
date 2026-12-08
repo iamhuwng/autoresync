@@ -19,6 +19,7 @@ import type {
   ReadingV2ProjectedTaskGroup,
 } from './readingV2Projection.service';
 import { correctAnswerForInteraction, optionSetIdForInteraction, scoreReadingV2Answer } from './readingV2AnswerScoring';
+import { readTaskGroupWordLimitContext } from './readingV2WordLimitRepair';
 import { readingV2StoragePaths } from './readingV2StoragePaths.service';
 
 export type ReadingV2SubmittedAnswerValue = string | readonly string[];
@@ -448,7 +449,14 @@ export const scoreReadingV2Attempt = (input: {
       );
       const optionSetId = optionSetIdForInteraction(interaction);
       const optionSet = optionSetId ? input.snapshot.document.optionSets[optionSetId] : undefined;
-      const answerScore = scoreReadingV2Answer(answer?.value, interaction, optionSet);
+      const wordLimitContext =
+        interaction.responseShape.kind === 'free-text' || interaction.responseShape.kind === 'structured-entry'
+          ? (readTaskGroupWordLimitContext(
+              taskGroup,
+              interaction.responseShape.kind === 'free-text' ? interaction.responseShape.wordLimit : undefined,
+            ) ?? undefined)
+          : undefined;
+      const answerScore = scoreReadingV2Answer(answer?.value, interaction, optionSet, wordLimitContext);
 
       return {
         interactionId: interaction.interactionId,

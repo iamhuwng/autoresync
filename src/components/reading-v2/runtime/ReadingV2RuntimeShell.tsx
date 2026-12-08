@@ -16,7 +16,6 @@ import { ReadingV2HighlightProvider } from './components/ReadingV2HighlightConte
 import { ReadingV2InternalPasteProvider } from './components/ReadingV2InternalPasteContext';
 import { ReadingV2NotesDrawer } from './components/ReadingV2NotesDrawer';
 import {
-  PassageControls,
   PassageTabs,
   StimulusView,
 } from './components/ReadingV2PassagePane';
@@ -49,6 +48,7 @@ import type {
 import {
   countReadingV2AnsweredSlots,
   fontSizeToTextSizePreset,
+  getInteractionQuestionNumbers,
   getPrimaryStimulus,
   getRuntimeInstructionText,
   getSectionStimulus,
@@ -108,7 +108,6 @@ export function ReadingV2RuntimeShell({
   const [showHelpDialog, setShowHelpDialog] = useState(false);
   const [showExitDialog, setShowExitDialog] = useState(false);
   const [isExiting, setIsExiting] = useState(false);
-  const [highlighterActive, setHighlighterActive] = useState(false);
   const [highlightColor, setHighlightColor] = useState('#fff59d');
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState('');
@@ -326,8 +325,6 @@ export function ReadingV2RuntimeShell({
     highlightColor,
     highlights,
     notes,
-    highlighterActive,
-    isMobile,
     onAddHighlight: addHighlight,
     onRemoveHighlight: removeHighlight,
     onAddNoteFromQuote: ({ quote, stimulusId, paragraphAnchorId, nodeId, startOffset, endOffset }) => {
@@ -708,11 +705,8 @@ export function ReadingV2RuntimeShell({
       fontSize={passageFontSize}
       lineHeight={passageLineHeight}
       highlights={highlights}
-      highlighterActive={highlighterActive && !isMobile}
-      highlightColor={highlightColor}
       activeAnchorId={activeInteraction?.primaryAnchorId ?? null}
       anchorQuestionNumbers={anchorQuestionNumbers}
-      onAddHighlight={addHighlight}
       onSelectionCapture={(event) => handleSelectionCapture(event, 'passage')}
       onMarkClick={handleMarkClick}
       onMarkKeyDown={handleMarkKeyDown}
@@ -773,6 +767,15 @@ export function ReadingV2RuntimeShell({
     texts: taskGroup.instructionBlocks.map((block) => getRuntimeInstructionText(taskGroup, block.text)),
   }));
 
+  const activeSectionQuestionNumbers = activeSectionInteractions
+    .flatMap((interaction) => getInteractionQuestionNumbers(interaction))
+    .sort((a, b) => a - b);
+  const partBannerInstruction = activeSectionQuestionNumbers.length === 0
+    ? 'Read the text and answer the questions.'
+    : activeSectionQuestionNumbers[0] === activeSectionQuestionNumbers[activeSectionQuestionNumbers.length - 1]
+      ? `Read the text and answer question ${activeSectionQuestionNumbers[0]}.`
+      : `Read the text and answer questions ${activeSectionQuestionNumbers[0]}–${activeSectionQuestionNumbers[activeSectionQuestionNumbers.length - 1]}.`;
+
   return (
     <ReadingV2HighlightProvider highlights={highlights}>
       <ReadingV2InternalPasteProvider value={internalPasteContextValue}>
@@ -784,7 +787,11 @@ export function ReadingV2RuntimeShell({
         data-text-size={textSizePreset}
         data-line-spacing={lineSpacingPreset}
         aria-label="Reading V2 Runtime Shell"
-        style={{ '--reading-v2-runtime-mobile-content-size': `${passageFontSize}px` } as CSSProperties}
+        style={{
+          '--reading-v2-runtime-mobile-content-size': `${passageFontSize}px`,
+          '--rv2-font-size': `${passageFontSize}px`,
+          '--rv2-line-height': String(passageLineHeight),
+        } as CSSProperties}
       >
         <ReadingV2RuntimeHeader
           isMobile={isMobile}
@@ -916,25 +923,22 @@ export function ReadingV2RuntimeShell({
         </section>
       ) : (
         <>
+          <section
+            className="reading-v2-runtime__part-banner"
+            data-testid="reading-v2-part-banner"
+            aria-label={`Part ${activeSectionIndex + 1} instructions`}
+          >
+            <h2>Part {activeSectionIndex + 1}</h2>
+            <p>{partBannerInstruction}</p>
+          </section>
           <section className="reading-v2-runtime__desktop" aria-label="Desktop and tablet two-column runtime">
             <PanelGroup className="reading-v2-runtime__panel-group" direction="horizontal" id="reading-v2-runtime-panels">
-              <Panel defaultSize={50} minSize={30} maxSize={70} id="reading-v2-runtime-passage" style={{ overflow: 'auto' }}>
+              <Panel defaultSize={50} minSize={30} maxSize={70} id="reading-v2-runtime-passage" style={{ overflow: 'hidden' }}>
                 <section
                   className="reading-v2-runtime__left-column"
                   ref={desktopPassagePanelRef}
                   aria-label="Left passage and stimulus column"
                 >
-                  <PassageControls
-                    fontSize={passageFontSize}
-                    lineHeight={passageLineHeight}
-                    highlighterActive={highlighterActive}
-                    highlightColor={highlightColor}
-                    onFontSizeChange={updatePassageFontSize}
-                    onLineHeightChange={updatePassageLineHeight}
-                    onHighlighterActiveChange={setHighlighterActive}
-                    onHighlightColorChange={setHighlightColor}
-                    onClearHighlights={clearHighlights}
-                  />
                   {stimulusView}
                 </section>
               </Panel>
@@ -944,8 +948,25 @@ export function ReadingV2RuntimeShell({
                 aria-label="Resize passage and questions columns"
                 aria-orientation="vertical"
                 hitAreaMargins={{ coarse: 15, fine: 10 }}
-              />
-              <Panel defaultSize={50} minSize={30} maxSize={70} id="reading-v2-runtime-questions" style={{ overflow: 'auto' }}>
+              >
+                <span className="reading-v2-runtime__divider-handle" aria-hidden="true">
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M5 5L2 8l3 3" />
+                    <path d="M11 5l3 3-3 3" />
+                    <path d="M2.5 8h11" />
+                  </svg>
+                </span>
+              </PanelResizeHandle>
+              <Panel defaultSize={50} minSize={30} maxSize={70} id="reading-v2-runtime-questions" style={{ overflow: 'hidden' }}>
                 <section
                   className="reading-v2-runtime__right-column"
                   ref={desktopQuestionPanelRef}

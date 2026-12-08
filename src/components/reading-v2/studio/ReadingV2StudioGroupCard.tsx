@@ -4,6 +4,7 @@ import type { ReadingV2DerivedNumber } from '../../../services/reading-v2/readin
 import type { ReadingV2ReviewIssue } from '../../../services/reading-v2/readingV2ReviewIssueMapping.service';
 import { ReadingV2TaskEditorDispatcher } from './editors/ReadingV2TaskEditorDispatcher';
 import { QuestionLinkPanel } from './QuestionLinkPanel';
+import { ReadingV2GroupKeysAuditTable } from './ReadingV2GroupKeysAuditTable';
 import {
   getDefaultWordLimitForTaskType,
   getInstructionWordLimitLabel,
@@ -185,23 +186,15 @@ export function ReadingV2StudioGroupCard({
       ) : null}
 
       {keysOpen ? (
-        <div className="rv2-keys-table-wrap" data-testid={`rv2-group-keys-table-${taskGroup.taskGroupId}`}>
-          <table className="rv2-keys-table">
-            <thead><tr><th scope="col">Question</th><th scope="col">Accepted Answers</th></tr></thead>
-            <tbody>
-              {interactions.map((interaction, idx) => {
-                const qNum = numberByInteractionId.get(interaction.interactionId) ?? idx + 1;
-                const answers = (interaction.scoringRule.acceptableAnswers ?? []).filter((a) => a.trim());
-                return (
-                  <tr key={interaction.interactionId}>
-                    <td>Q{qNum}</td>
-                    <td>{answers.length > 0 ? answers.join(' / ') : 'Missing'}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <ReadingV2GroupKeysAuditTable
+          taskGroup={taskGroup}
+          interactions={interactions}
+          optionSet={optionSet}
+          optionSets={optionSets}
+          numberByInteractionId={numberByInteractionId}
+          disabled={editingLocked}
+          onInteractionChange={onInteractionChange}
+        />
       ) : null}
 
       {linksOpen ? (

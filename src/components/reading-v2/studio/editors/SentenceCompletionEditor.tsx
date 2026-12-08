@@ -1,19 +1,19 @@
 import { useRef, useState } from 'react';
 import { readingV2CompletionAnswerViolatesRule } from '../../../../services/reading-v2/readingV2Validation.service';
-import type { ReadingV2Interaction, ReadingV2TaskGroup } from '../../../../types/readingV2.types';
-import { AcceptedAnswersInput } from './AcceptedAnswersInput';
+import type { ReadingV2Document, ReadingV2Interaction, ReadingV2TaskGroup } from '../../../../types/readingV2.types';
+import { ReadingV2TextAnswerKeyEditor } from './ReadingV2TextAnswerKeyEditor';
 import {
   getDefaultWordLimitForEditor,
   hasBlankMarker,
   insertInlineBlankMarker,
   normalizeVisibleBlankMarkers,
   removeInlineBlankMarker,
-  setInteractionAnswerKey,
   type ReadingV2TaskEditorProps,
 } from './readingV2EditorHelpers';
 import './readingV2Editors.css';
 
 interface SentenceBlankRowProps {
+  readonly document: ReadingV2Document;
   readonly taskGroup: ReadingV2TaskGroup;
   readonly interaction: ReadingV2Interaction;
   readonly qNum: number;
@@ -24,9 +24,11 @@ interface SentenceBlankRowProps {
   readonly onCancelDelete: () => void;
   readonly onConfirmDelete: () => void;
   readonly onInteractionChange: (interaction: ReadingV2Interaction) => void;
+  readonly onDocumentChange: (document: ReadingV2Document) => void;
 }
 
 function SentenceBlankRow({
+  document,
   taskGroup,
   interaction,
   qNum,
@@ -37,6 +39,7 @@ function SentenceBlankRow({
   onCancelDelete,
   onConfirmDelete,
   onInteractionChange,
+  onDocumentChange,
 }: SentenceBlankRowProps) {
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const sentenceText = normalizeVisibleBlankMarkers(interaction.promptText);
@@ -101,22 +104,21 @@ function SentenceBlankRow({
 
       {!blankPresent ? <p className="rv2-ed-error">Insert the blank into this sentence.</p> : null}
 
-      <label className="rv2-ed-field">
-        Accepted answers
-        <AcceptedAnswersInput
+      <div className="rv2-ed-field">
+        <span>Accepted answers</span>
+        <ReadingV2TextAnswerKeyEditor
+          document={document}
+          taskGroup={taskGroup}
+          interaction={interaction}
+          questionNumber={qNum}
           ariaLabel={`Accepted answers for Question ${qNum}`}
-          answers={answers}
-          answerState={answerComplete && !wordLimitExceeded ? 'complete' : 'missing'}
+          wordLimit={defaultWordLimit}
+          variant="inline"
           disabled={editingLocked}
-          onChangeAnswers={(nextAnswers) => onInteractionChange(setInteractionAnswerKey(interaction, nextAnswers))}
+          onInteractionChange={onInteractionChange}
+          onDocumentChange={onDocumentChange}
         />
-      </label>
-
-      {wordLimitExceeded ? (
-        <p className="rv2-ed-error">Answer does not meet the word limit or number rule.</p>
-      ) : !answerComplete ? (
-        <p className="rv2-ed-error">Add the answer for this blank.</p>
-      ) : null}
+      </div>
 
       {pendingDelete ? (
         <section className="rv2-ed-confirm" role="alert">
@@ -132,12 +134,14 @@ function SentenceBlankRow({
 }
 
 export function SentenceCompletionEditor({
+  document,
   taskGroup,
   interactions,
   numberByInteractionId,
   editingLocked = false,
   onInteractionChange,
   onInteractionRemove,
+  onDocumentChange,
   onAddQuestion,
 }: ReadingV2TaskEditorProps) {
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
@@ -149,6 +153,7 @@ export function SentenceCompletionEditor({
         {interactions.map((interaction, idx) => (
           <SentenceBlankRow
             key={interaction.interactionId}
+            document={document}
             taskGroup={taskGroup}
             interaction={interaction}
             qNum={numberByInteractionId.get(interaction.interactionId) ?? idx + 1}
@@ -163,6 +168,7 @@ export function SentenceCompletionEditor({
               onInteractionRemove(interaction.interactionId, taskGroup);
             }}
             onInteractionChange={onInteractionChange}
+            onDocumentChange={onDocumentChange}
           />
         ))}
       </div>

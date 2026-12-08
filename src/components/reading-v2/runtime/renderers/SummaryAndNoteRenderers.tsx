@@ -1,6 +1,5 @@
 import { HighlightableRuntimeText } from '../components/ReadingV2HighlightContext';
 import { useReadingV2OptionAssignment } from '../hooks/useReadingV2OptionAssignment';
-import { ReadingV2QuestionBadge } from '../task-type-components/ReadingV2TaskTypeComponents';
 import type {
   FamilyRendererProps,
   ProjectedNoteCompletionLayout,
@@ -11,7 +10,6 @@ import {
   getOptionSet,
   getPromptText,
   getQuestionAnchorId,
-  isAnswered,
   isTaskGroupOptionReuseAllowed,
   noteCompletionSections,
 } from '../readingV2RuntimeHelpers';
@@ -336,10 +334,7 @@ export function NoteCompletionRuntime({
                   ref={(element) => registerQuestionAnchor?.(interaction, element)}
                 >
                   <span className="reading-v2-runtime__note-line">
-                    <ReadingV2QuestionBadge
-                      number={interaction.displayNumber}
-                      state={isAnswered(answers[interaction.interactionId]) ? 'answered' : 'empty'}
-                    />
+                    <span className="reading-v2-runtime__note-bullet" aria-hidden="true">•</span>
                     <span className="reading-v2-runtime__note-text">
                       <InlineAnswerText
                         nodeIdPrefix={`rv2-q-note-${interaction.interactionId}`}

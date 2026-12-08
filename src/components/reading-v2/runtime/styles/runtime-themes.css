@@ -1,24 +1,29 @@
 /* Reading V2 Inspera Theme Tokens (3 Contrast Themes, 3 Text Sizes, Line Spacing, macOS Loading Spinner) */
 
 .reading-v2-runtime {
-  --rv2-bg: #f3f4f6;
+  --rv2-bg: #ffffff;
   --rv2-fg: #111827;
   --rv2-muted: #4b5563;
   --rv2-surface: #ffffff;
-  --rv2-surface-alt: #f8fafc;
+  --rv2-surface-alt: #f5f5f4;
+  --rv2-banner-bg: #f1f2ec;
   --rv2-border: #d1d5db;
   --rv2-border-strong: #374151;
-  --rv2-accent: #1f5f99;
+  --rv2-accent: #1d4ed8;
   --rv2-accent-fg: #ffffff;
-  --rv2-accent-soft: #e7f0fb;
+  --rv2-accent-soft: #eff6ff;
   --rv2-ielts-red: #dc2626;
-  --rv2-timer-bg: #f1f5f9;
-  --rv2-timer-fg: #1f2937;
+  --rv2-timer-bg: #f1f2ec;
+  --rv2-timer-fg: #111827;
   --rv2-timer-warn-bg: #fef3c7;
   --rv2-timer-warn-fg: #92400e;
   --rv2-timer-urgent-bg: #dc2626;
   --rv2-timer-urgent-fg: #ffffff;
-  --rv2-answered-underline: #418fc6;
+  --rv2-answered-bg: #111827;
+  --rv2-answered-fg: #ffffff;
+  --rv2-answered-underline: #111827;
+  --rv2-nav-btn-bg: #111827;
+  --rv2-nav-btn-fg: #ffffff;
   --rv2-flagged-bg: #fef3c7;
   --rv2-flagged-fg: #92400e;
   --rv2-flagged-border: #d97706;
@@ -34,6 +39,7 @@
   --rv2-muted: #cbd5e1;
   --rv2-surface: #171a21;
   --rv2-surface-alt: #1f242d;
+  --rv2-banner-bg: #1f242d;
   --rv2-border: #374151;
   --rv2-border-strong: #9ca3af;
   --rv2-accent: #60a5fa;
@@ -46,7 +52,11 @@
   --rv2-timer-warn-fg: #fde68a;
   --rv2-timer-urgent-bg: #dc2626;
   --rv2-timer-urgent-fg: #ffffff;
-  --rv2-answered-underline: #60a5fa;
+  --rv2-answered-bg: #f9fafb;
+  --rv2-answered-fg: #0f1115;
+  --rv2-answered-underline: #f9fafb;
+  --rv2-nav-btn-bg: #f9fafb;
+  --rv2-nav-btn-fg: #0f1115;
   --rv2-flagged-bg: #451a03;
   --rv2-flagged-fg: #fde68a;
   --rv2-flagged-border: #f59e0b;
@@ -60,6 +70,7 @@
   --rv2-muted: #facc15;
   --rv2-surface: #0a0a0a;
   --rv2-surface-alt: #171717;
+  --rv2-banner-bg: #171717;
   --rv2-border: #ca8a04;
   --rv2-border-strong: #fde047;
   --rv2-accent: #fde047;
@@ -72,7 +83,11 @@
   --rv2-timer-warn-fg: #fde047;
   --rv2-timer-urgent-bg: #fde047;
   --rv2-timer-urgent-fg: #000000;
+  --rv2-answered-bg: #fde047;
+  --rv2-answered-fg: #000000;
   --rv2-answered-underline: #fde047;
+  --rv2-nav-btn-bg: #fde047;
+  --rv2-nav-btn-fg: #000000;
   --rv2-flagged-bg: #262200;
   --rv2-flagged-fg: #fde047;
   --rv2-flagged-border: #fde047;
@@ -114,21 +129,21 @@
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__left-column,
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__right-column,
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__question-panel,
-.reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__passage-controls,
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__phone-passage,
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__bottom-sheet,
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__passage-tabs,
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__passage-tab,
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__sheet-question-strip,
+.reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__mobile-menu,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__left-column,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__right-column,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__question-panel,
-.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__passage-controls,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__phone-passage,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__bottom-sheet,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__passage-tabs,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__passage-tab,
-.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__sheet-question-strip {
+.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__sheet-question-strip,
+.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__mobile-menu {
   background: var(--rv2-surface);
   color: var(--rv2-fg);
   border-color: var(--rv2-border);
@@ -140,36 +155,45 @@
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__summary-body,
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__note-section h4,
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__reference-bank li,
+.reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__mobile-menu p,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__passage-title,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__passage-label,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__instructions p,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__summary-body,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__note-section h4,
-.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__reference-bank li {
+.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__reference-bank li,
+.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__mobile-menu p {
   color: var(--rv2-fg);
 }
 
-.reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__instructions,
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__summary-word-bank,
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__answer-frame,
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__reference-bank,
-.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__instructions,
+.reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__mobile-menu-action,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__summary-word-bank,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__answer-frame,
-.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__reference-bank {
+.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__reference-bank,
+.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__mobile-menu-action {
   background: var(--rv2-surface-alt);
   border-color: var(--rv2-border);
   color: var(--rv2-fg);
 }
 
-.reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__option,
-.reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__segmented-button,
+.reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__mobile-menu-action:hover,
+.reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__mobile-menu-action:focus-visible,
+.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__mobile-menu-action:hover,
+.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__mobile-menu-action:focus-visible {
+  background: var(--rv2-accent-soft);
+  border-color: var(--rv2-accent);
+  color: var(--rv2-fg);
+  outline: 2px solid var(--rv2-accent);
+  outline-offset: 2px;
+}
+
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__choice-button,
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__summary-blank select,
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__matching-select select,
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__inline-heading-select,
-.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__option,
-.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__segmented-button,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__choice-button,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__summary-blank select,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__matching-select select,
@@ -190,23 +214,26 @@
 
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__text-input,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__text-input {
+  background: var(--rv2-surface);
   color: var(--rv2-fg);
-  border-bottom-color: var(--rv2-border-strong);
+  border-color: var(--rv2-border-strong);
+}
+
+.reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__text-input::placeholder,
+.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__text-input::placeholder {
+  color: var(--rv2-muted);
+  opacity: 0.9;
 }
 
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__text-input:focus,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__text-input:focus {
-  border-bottom-color: var(--rv2-accent);
-}
-
-.reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__divider,
-.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__divider {
-  background: var(--rv2-border);
+  border-color: var(--rv2-accent);
+  outline: 2px solid var(--rv2-accent);
 }
 
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__option-label,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__option-label {
-  color: var(--rv2-accent);
+  color: var(--rv2-fg);
 }
 
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__selection-count,

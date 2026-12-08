@@ -463,4 +463,22 @@ describe('ReadingV2RuntimeShell Inspera Core Chrome (Slice A1)', () => {
     expect(screen.getByText('Answered 0 of 2')).toBeInTheDocument();
     expect(screen.getByText('2 questions are still unanswered.')).toBeInTheDocument();
   });
+
+  it('renders the Inspera Part banner, centered divider handle, Q# input placeholders, and omits legacy desktop PassageControls', () => {
+    setDesktopViewport();
+    render(<ReadingV2RuntimeShell projection={READING_V2_PROJECTION_FIXTURES.studentSafe} />);
+
+    const banner = screen.getByTestId('reading-v2-part-banner');
+    expect(within(banner).getByRole('heading', { name: 'Part 1', level: 2 })).toBeInTheDocument();
+    expect(banner).toHaveTextContent(/Read the text and answer questions 1–\d+\./);
+
+    expect(screen.queryByRole('button', { name: /Highlighter/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Passage controls')).not.toBeInTheDocument();
+
+    const q1Input = screen.getByRole('textbox', { name: 'Question 1 answer' });
+    expect(q1Input).toHaveAttribute('placeholder', '1');
+
+    const splitter = screen.getByRole('separator', { name: 'Resize passage and questions columns' });
+    expect(splitter.querySelector('.reading-v2-runtime__divider-handle')).not.toBeNull();
+  });
 });

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { readingV2CompletionAnswerViolatesRule } from '../../../../services/reading-v2/readingV2Validation.service';
-import type { ReadingV2Interaction, ReadingV2OptionSet, ReadingV2TaskGroup } from '../../../../types/readingV2.types';
-import { AcceptedAnswersInput } from './AcceptedAnswersInput';
+import type { ReadingV2Document, ReadingV2Interaction, ReadingV2OptionSet, ReadingV2TaskGroup } from '../../../../types/readingV2.types';
 import { MatchingOptionBank } from './MatchingOptionBank';
+import { ReadingV2TextAnswerKeyEditor } from './ReadingV2TextAnswerKeyEditor';
 import {
   answerMatchesOption,
   createOptionSetForEditor,
@@ -20,6 +20,7 @@ import {
 import './readingV2Editors.css';
 
 interface SummaryBlankRowProps {
+  readonly document: ReadingV2Document;
   readonly taskGroup: ReadingV2TaskGroup;
   readonly interaction: ReadingV2Interaction;
   readonly interactions: readonly ReadingV2Interaction[];
@@ -35,9 +36,11 @@ interface SummaryBlankRowProps {
   readonly onConfirmDelete: () => void;
   readonly onSelectListAnswer: (optionLabel: string) => void;
   readonly onInteractionChange: (interaction: ReadingV2Interaction) => void;
+  readonly onDocumentChange: (document: ReadingV2Document) => void;
 }
 
 function SummaryBlankRow({
+  document,
   taskGroup,
   interaction,
   interactions,
@@ -53,6 +56,7 @@ function SummaryBlankRow({
   onConfirmDelete,
   onSelectListAnswer,
   onInteractionChange,
+  onDocumentChange,
 }: SummaryBlankRowProps) {
   const answers = interaction.scoringRule.acceptableAnswers ?? [];
   const answerComplete = answers.some((ans) => ans.trim().length > 0);
@@ -89,26 +93,29 @@ function SummaryBlankRow({
             </select>
           </label>
         ) : (
-          <label className="rv2-ed-field">
-            Accepted answers
-            <AcceptedAnswersInput
+          <div className="rv2-ed-field">
+            <span>Accepted answers</span>
+            <ReadingV2TextAnswerKeyEditor
+              document={document}
+              taskGroup={taskGroup}
+              interaction={interaction}
+              questionNumber={qNum}
               ariaLabel={`Accepted answers for Question ${qNum}`}
-              answers={answers}
-              answerState={answerComplete && !wordLimitExceeded ? 'complete' : 'missing'}
+              wordLimit={defaultWordLimit}
+              variant="inline"
               disabled={editingLocked}
-              onChangeAnswers={(nextAnswers) => onInteractionChange(setInteractionAnswerKey(interaction, nextAnswers))}
+              onInteractionChange={onInteractionChange}
+              onDocumentChange={onDocumentChange}
             />
-          </label>
+          </div>
         )}
         <button type="button" className="rv2-soft-btn is-xs is-danger" disabled={editingLocked} onClick={onRequestDelete}>
           Delete blank
         </button>
       </div>
 
-      {wordLimitExceeded ? (
-        <p className="rv2-ed-error">Answer does not meet the word limit or number rule.</p>
-      ) : !answerComplete ? (
-        <p className="rv2-ed-error">{isListMode ? 'Choose the option for this blank.' : 'Add the answer for this blank.'}</p>
+      {isListMode && !answerComplete ? (
+        <p className="rv2-ed-error">Choose the option for this blank.</p>
       ) : null}
 
       {pendingDelete ? (
@@ -125,6 +132,7 @@ function SummaryBlankRow({
 }
 
 export function SummaryCompletionEditor({
+  document,
   taskGroup,
   interactions,
   optionSet,
@@ -134,6 +142,7 @@ export function SummaryCompletionEditor({
   onInteractionChange,
   onInteractionRemove,
   onOptionSetChange,
+  onDocumentChange,
   onAddQuestion,
 }: ReadingV2TaskEditorProps) {
   const isListMode = taskGroup.officialTaskType === 'summary-completion-list';
@@ -232,6 +241,7 @@ export function SummaryCompletionEditor({
         {interactions.map((interaction, idx) => (
           <SummaryBlankRow
             key={interaction.interactionId}
+            document={document}
             taskGroup={taskGroup}
             interaction={interaction}
             interactions={interactions}
@@ -247,6 +257,7 @@ export function SummaryCompletionEditor({
             onConfirmDelete={() => handleDeleteBlank(interaction.interactionId, idx)}
             onSelectListAnswer={(label) => handleSelectListAnswer(interaction, label)}
             onInteractionChange={onInteractionChange}
+            onDocumentChange={onDocumentChange}
           />
         ))}
       </section>

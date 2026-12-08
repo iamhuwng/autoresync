@@ -35,6 +35,7 @@ export function FreeTextAnswerControl({
       <input
         className="reading-v2-runtime__text-input"
         aria-label={`${label} answer`}
+        placeholder={String(interaction.displayNumber)}
         data-reading-v2-completion-input="true"
         data-reading-v2-interaction-id={interaction.interactionId}
         disabled={disabled}
@@ -110,7 +111,7 @@ export function InlineAnswerInput({
   value,
   disabled,
   ariaSuffix = 'answer',
-  showNumber = true,
+  showNumber = false,
   onAnswer,
   onClear,
   onFocusInteraction,
@@ -121,10 +122,18 @@ export function InlineAnswerInput({
     <span className="reading-v2-runtime__inline-answer">
       {showNumber ? (
         <span className="reading-v2-runtime__inline-answer-number">{interaction.displayNumber}</span>
+      ) : hasValue ? (
+        <span
+          className="reading-v2-runtime__inline-answer-number reading-v2-runtime__inline-answer-number--filled"
+          aria-hidden="true"
+        >
+          {interaction.displayNumber}
+        </span>
       ) : null}
       <input
         className="reading-v2-runtime__text-input"
         aria-label={`Question ${interaction.displayNumber} ${ariaSuffix}`}
+        placeholder={String(interaction.displayNumber)}
         data-reading-v2-completion-input="true"
         data-reading-v2-interaction-id={interaction.interactionId}
         disabled={disabled}

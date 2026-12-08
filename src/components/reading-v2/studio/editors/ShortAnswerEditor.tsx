@@ -1,20 +1,21 @@
 import { useState } from 'react';
 import { readingV2CompletionAnswerViolatesRule } from '../../../../services/reading-v2/readingV2Validation.service';
-import { AcceptedAnswersInput } from './AcceptedAnswersInput';
+import { ReadingV2TextAnswerKeyEditor } from './ReadingV2TextAnswerKeyEditor';
 import {
   getDefaultWordLimitForEditor,
-  setInteractionAnswerKey,
   type ReadingV2TaskEditorProps,
 } from './readingV2EditorHelpers';
 import './readingV2Editors.css';
 
 export function ShortAnswerEditor({
+  document,
   taskGroup,
   interactions,
   numberByInteractionId,
   editingLocked = false,
   onInteractionChange,
   onInteractionRemove,
+  onDocumentChange,
   onAddQuestion,
 }: ReadingV2TaskEditorProps) {
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
@@ -50,22 +51,22 @@ export function ShortAnswerEditor({
               />
             </label>
 
-            <label className="rv2-ed-field">
-              Accepted answers
-              <AcceptedAnswersInput
+            <div className="rv2-ed-field">
+              <span>Accepted answers</span>
+              <ReadingV2TextAnswerKeyEditor
+                document={document}
+                taskGroup={taskGroup}
+                interaction={interaction}
+                questionNumber={qNum}
                 ariaLabel={`Accepted answers for Question ${qNum}`}
-                answers={answers}
-                answerState={answerComplete && !wordLimitExceeded ? 'complete' : 'missing'}
+                wordLimit={defaultWordLimit}
+                variant="inline"
                 disabled={editingLocked}
-                onChangeAnswers={(nextAnswers) => onInteractionChange(setInteractionAnswerKey(interaction, nextAnswers))}
+                missingMessage="Add at least one accepted answer."
+                onInteractionChange={onInteractionChange}
+                onDocumentChange={onDocumentChange}
               />
-            </label>
-
-            {wordLimitExceeded ? (
-              <p className="rv2-ed-error">Answer does not meet the word limit or number rule.</p>
-            ) : !answerComplete ? (
-              <p className="rv2-ed-error">Add at least one accepted answer.</p>
-            ) : null}
+            </div>
 
             {pendingDeleteId === interaction.interactionId ? (
               <section className="rv2-ed-confirm" role="alert">

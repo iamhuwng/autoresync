@@ -4,7 +4,6 @@ import type { ReadingV2TableCellContent } from '../../../../types/readingV2.type
 import { ReadingV2FormattedText } from '../../shared/ReadingV2FormattedText';
 import { HighlightableRuntimeText } from '../components/ReadingV2HighlightContext';
 import { ReadingV2InternalPasteChip } from '../components/ReadingV2InternalPasteContext';
-import { ReadingV2QuestionBadge } from '../task-type-components/ReadingV2TaskTypeComponents';
 import type { FamilyRendererProps } from '../readingV2Runtime.types';
 import {
   getAnchoredInteraction,
@@ -133,14 +132,19 @@ function TableCompletionRuntime({
               <span className="reading-v2-runtime__cell-answer-prefix">
                 {part ? <ReadingV2FormattedText text={part} /> : null}
                 <span className="reading-v2-runtime__cell-answer-field">
-                  <ReadingV2QuestionBadge
-                    number={interaction.displayNumber}
-                    state={answered ? 'answered' : 'empty'}
-                  />
+                  {answered ? (
+                    <span
+                      className="reading-v2-runtime__inline-answer-number reading-v2-runtime__inline-answer-number--filled"
+                      aria-hidden="true"
+                    >
+                      {interaction.displayNumber}
+                    </span>
+                  ) : null}
                   <input
                     className="reading-v2-runtime__text-input"
                     type="text"
                     aria-label={`Question ${interaction.displayNumber} structured answer`}
+                    placeholder={String(interaction.displayNumber)}
                     data-reading-v2-completion-input="true"
                     data-reading-v2-interaction-id={interaction.interactionId}
                     disabled={disabled}

@@ -1,10 +1,7 @@
 import { useState } from 'react';
 import type { ReadingV2Anchor } from '../../../../types/readingV2.types';
-import { AcceptedAnswersInput } from './AcceptedAnswersInput';
-import {
-  setInteractionAnswerKey,
-  type ReadingV2TaskEditorProps,
-} from './readingV2EditorHelpers';
+import { ReadingV2TextAnswerKeyEditor } from './ReadingV2TextAnswerKeyEditor';
+import type { ReadingV2TaskEditorProps } from './readingV2EditorHelpers';
 import {
   addStructuredInteractionToDocument,
   clearFlowchartStepBlankInDocument,
@@ -324,7 +321,6 @@ export function FlowchartCompletionEditor({
         {interactions.map((interaction, index) => {
           const questionNumber = numberByInteractionId.get(interaction.interactionId) ?? index + 1;
           const answers = interaction.scoringRule.acceptableAnswers ?? [];
-          const answerComplete = answers.some((answer) => answer.trim().length > 0);
           const overLimit = findWordLimitExceededAnswers(answers, wordLimit, taskGroup);
 
           return (
@@ -335,17 +331,23 @@ export function FlowchartCompletionEditor({
             >
               <span className="rv2-ed-option-badge">{questionNumber}</span>
               <div className="rv2-ed-field">
-                <AcceptedAnswersInput
+                <ReadingV2TextAnswerKeyEditor
+                  document={document}
+                  taskGroup={taskGroup}
+                  interaction={interaction}
+                  questionNumber={questionNumber}
                   ariaLabel={`Flowchart answer for Question ${questionNumber}`}
-                  answers={answers}
-                  answerState={answerComplete ? 'complete' : 'missing'}
-                  placeholder="Correct answer (use | for alternatives)"
+                  wordLimit={wordLimit}
+                  variant="compact"
                   disabled={editingLocked}
-                  onChangeAnswers={(nextAnswers) => onInteractionChange(setInteractionAnswerKey(interaction, nextAnswers))}
+                  wordLimitExceededMessage={
+                    overLimit.length > 0
+                      ? `Exceeds ${wordLimit}-word limit: ${overLimit.join(', ')}`
+                      : undefined
+                  }
+                  onInteractionChange={onInteractionChange}
+                  onDocumentChange={onDocumentChange}
                 />
-                {overLimit.length > 0 ? (
-                  <p className="rv2-ed-error" role="status">Exceeds {wordLimit}-word limit: {overLimit.join(', ')}</p>
-                ) : null}
               </div>
             </div>
           );

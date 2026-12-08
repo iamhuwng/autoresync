@@ -244,6 +244,7 @@ export function TableCompletionEditor({
       </div>
 
       <TableCompletionAnswerPanel
+        document={document}
         taskGroup={taskGroup}
         tableStimulus={tableStimulus}
         rows={actions.rows}
@@ -271,7 +272,20 @@ export function TableCompletionEditor({
           });
           onTableCompletionAction?.('table-word-limit-updated', { taskGroupId: taskGroup.taskGroupId, wordLimit: nextLimit });
         }}
-        onAnswersChange={actions.commitAnswers}
+        onInteractionChange={(nextInteraction) => {
+          onDocumentChange({
+            ...document,
+            interactions: {
+              ...document.interactions,
+              [nextInteraction.interactionId]: nextInteraction,
+            },
+          });
+          onTableCompletionAction?.('table-answer-updated', {
+            taskGroupId: taskGroup.taskGroupId,
+            interactionId: nextInteraction.interactionId,
+          });
+        }}
+        onDocumentChange={onDocumentChange}
         onRepairBlankLink={(entry) => {
           actions.commitRows(tableStimulus, actions.rows, 'table-repair-linked-question', {
             anchorId: entry.anchorId,
