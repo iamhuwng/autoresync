@@ -9,14 +9,16 @@ import {
   createExternalNotificationHttpHandler,
   createExternalNotificationService,
   createPilotEmailAdapter,
-  createZaloDeliveryAdapter,
   type AuthenticatedCaller,
 } from '../external-notifications/index';
 import {
+  createMemoryCredentialStore,
   createMemoryStore,
+  seedActiveTeacherBot,
   SUPER_ADMIN,
   TEACHER,
   TEST_ALLOWLIST,
+  TEST_WEBHOOK_BASE_URL,
 } from './external-notifications.testHelpers';
 
 const STU_EARLY: AuthenticatedCaller = { uid: 'stu-1', role: 'student' };
@@ -56,12 +58,17 @@ function createPilotHarness(options?: { now?: number; zaloFetch?: typeof fetch }
       [STU_EMAIL.uid]: { displayName: 'EmailOnly', verifiedEmail: 'sky4@hocthem.net' },
     },
   });
+  const credStore = createMemoryCredentialStore();
   const zaloFetch =
     options?.zaloFetch ??
     vi.fn<typeof fetch>(async () => Response.json({ ok: true, result: { message_id: `msg-${Math.random()}` } }));
   const service = createExternalNotificationService({
     store: mem.store,
-    zaloAdapter: createZaloDeliveryAdapter({ token: 'fake-pilot-token', allowlist: TEST_ALLOWLIST, fetchImpl: zaloFetch }),
+    credentialStore: credStore,
+    webhookBaseUrl: TEST_WEBHOOK_BASE_URL,
+    runtimeMode: 'disposable-spare',
+    allowlist: TEST_ALLOWLIST,
+    fetchImpl: zaloFetch,
     emailAdapter: createPilotEmailAdapter({ allowlist: TEST_ALLOWLIST, writeOutbox: mem.store.writePilotEmailOutbox }),
     now: () => now,
   });
@@ -84,15 +91,34 @@ function createPilotHarness(options?: { now?: number; zaloFetch?: typeof fetch }
       checkRestoreInProgress: async () => false,
       fetchImpl: async (input, init) => handler(new Request(input, init)),
     });
-  return { now, mem, zaloFetch, handler, clientFor };
+  return { now, mem, credStore, zaloFetch, handler, clientFor };
 }
 
 async function seedPilotConnections(harness: ReturnType<typeof createPilotHarness>) {
-  const teacher = harness.clientFor('tok-teacher');
-  await teacher.upsertConnection({ targetKind: 'class', entityId: 'cls1', destinationId: 'zgr-class-1', displayName: 'Pilot Class 1', status: 'verified' });
-  await teacher.upsertConnection({ targetKind: 'saved_group', entityId: 'grp1', destinationId: 'zgr-class-1', displayName: 'Pilot Saved Group', status: 'verified' });
-  await harness.clientFor('tok-stu-1').upsertConnection({ targetKind: 'student', studentId: STU_EARLY.uid, destinationId: 'zalo-stu-1', status: 'verified', confirmedByStudentAt: harness.now });
-  await harness.clientFor('tok-stu-2').upsertConnection({ targetKind: 'student', studentId: STU_UNSUB.uid, destinationId: 'zalo-stu-2', status: 'verified', confirmedByStudentAt: harness.now });
+  const bot = await seedActiveTeacherBot(harness.credStore, { teacherId: TEACHER.uid, now: harness.now });
+  await harness.mem.store.saveGroupConnection(bot.connectionId, 'class', 'cls1', {
+    entityKind: 'class', entityId: 'cls1', ownerTeacherId: TEACHER.uid,
+    teacherBotConnectionId: bot.connectionId, destinationRevision: 1,
+    destinationId: 'zgr-class-1', displayName: 'Pilot Class 1', status: 'verified',
+    verifiedAt: harness.now, updatedAt: harness.now, updatedBy: TEACHER.uid,
+  });
+  await harness.mem.store.saveGroupConnection(bot.connectionId, 'saved_group', 'grp1', {
+    entityKind: 'saved_group', entityId: 'grp1', ownerTeacherId: TEACHER.uid,
+    teacherBotConnectionId: bot.connectionId, destinationRevision: 1,
+    destinationId: 'zgr-class-1', displayName: 'Pilot Saved Group', status: 'verified',
+    verifiedMemberIds: [STU_EARLY.uid, STU_UNSUB.uid],
+    verifiedAt: harness.now, updatedAt: harness.now, updatedBy: TEACHER.uid,
+  });
+  await harness.mem.store.saveStudentConnection(bot.connectionId, STU_EARLY.uid, {
+    studentId: STU_EARLY.uid, teacherId: TEACHER.uid, teacherBotConnectionId: bot.connectionId,
+    destinationRevision: 1, destinationId: 'zalo-stu-1', status: 'verified',
+    confirmedByStudentAt: harness.now, updatedAt: harness.now, updatedBy: STU_EARLY.uid,
+  });
+  await harness.mem.store.saveStudentConnection(bot.connectionId, STU_UNSUB.uid, {
+    studentId: STU_UNSUB.uid, teacherId: TEACHER.uid, teacherBotConnectionId: bot.connectionId,
+    destinationRevision: 1, destinationId: 'zalo-stu-2', status: 'verified',
+    confirmedByStudentAt: harness.now, updatedAt: harness.now, updatedBy: STU_UNSUB.uid,
+  });
 }
 
 type PilotHarness = ReturnType<typeof createPilotHarness>;
@@ -347,14 +373,14 @@ it('enforces super_admin governance and records the owning teacher bell notice',
   const harness = createPilotHarness();
   await seedPilotConnections(harness);
   const admin = harness.clientFor('tok-admin');
-  const bypassRes = await admin.upsertConnection({
-    targetKind: 'student', studentId: STU_EMAIL.uid, destinationId: 'zalo-stu-1', status: 'verified', confirmedByStudentAt: harness.now,
+  const bypassRes = await admin.issueLinkCode({
+    targetType: 'student_dm', teacherId: TEACHER.uid,
   });
   expect(bypassRes.ok).toBe(false);
   if (!bypassRes.ok) expect(bypassRes.code).toBe('FORBIDDEN_STUDENT_CONSENT_BYPASS');
 
-  const revokeRes = await admin.upsertConnection({
-    targetKind: 'class', entityId: 'cls1', destinationId: 'zgr-class-1', status: 'revoked',
+  const revokeRes = await admin.disconnectConnection({
+    targetKind: 'class', entityId: 'cls1', status: 'revoked',
   });
   expect(revokeRes).toMatchObject({ ok: true, teacherNoticeStatus: 'recorded' });
   const audit = harness.mem.audits.find((a) => a.action === 'admin_group_connection_revoked');

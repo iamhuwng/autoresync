@@ -5,7 +5,7 @@
  * - Verifies Firebase Auth Bearer JWTs against `temp-a1437` JWKS.
  * - Resolves caller role & active status authoritatively from RTDB `/users/{uid}`.
  * - Uses least-privilege Google Service Account OAuth2 tokens (`jose`) for RTDB, Firestore, and Auth lookups.
- * - Sends Zalo messages via Bot API (`ZALO_BOT_TOKEN` secret) with `https://kahut1.web.app` homework links.
+ * - Operates in BYO Teacher Zalo Bot mode using an isolated Zalo credential-store RTDB project.
  */
 
 import { importPKCS8, SignJWT } from 'jose';
@@ -20,10 +20,11 @@ import {
     createExternalNotificationService,
     createFirebaseRtdbExternalNotificationStore,
     createProductionEmailFallbackAdapter,
-    createZaloDeliveryAdapter,
+    createZaloCredentialStore,
     ServiceHttpError,
     type AuthenticatedCaller,
     type CallerRole,
+    type ZaloCredentialStore,
 } from './external-notifications';
 
 export interface ExternalNotificationsWorkerEnv {
@@ -33,7 +34,12 @@ export interface ExternalNotificationsWorkerEnv {
     readonly APP_BASE_URL?: string;
     readonly EXTERNAL_NOTIFICATIONS_SERVICE_IDENTITY: string;
     readonly EXTERNAL_NOTIFICATIONS_GOOGLE_SA_KEY: string;
-    readonly ZALO_BOT_TOKEN?: string;
+    readonly ZALO_CREDENTIAL_ENVIRONMENT?: string;
+    readonly ZALO_CREDENTIAL_STORE_PROJECT_ID?: string;
+    readonly ZALO_CREDENTIAL_STORE_DATABASE_URL?: string;
+    readonly ZALO_CREDENTIAL_STORE_SERVICE_ACCOUNT?: string;
+    readonly ZALO_BOT_ENCRYPTION_KEYRING?: string;
+    readonly ZALO_WEBHOOK_BASE_URL?: string;
 }
 
 export const PRODUCTION_ALLOWED_ORIGIN_PATTERN =
@@ -150,11 +156,32 @@ function resolveAppOrigin(raw: string | undefined): string {
 export interface CreateExternalNotificationsWorkerOptions {
     readonly fetchImpl?: typeof fetch;
     readonly getAccessToken?: (env: ExternalNotificationsWorkerEnv) => Promise<string>;
+    readonly credentialStore?: ZaloCredentialStore;
     readonly verifyAuthHeader?: (
         authHeader: string | null,
         env: ExternalNotificationsWorkerEnv,
     ) => Promise<{ valid: boolean; uid?: string; email?: string; reason?: string }>;
     readonly now?: () => number;
+}
+
+function createLazyCredentialStore(
+    env: ExternalNotificationsWorkerEnv,
+    fetchImpl: typeof fetch,
+): ZaloCredentialStore {
+    let instance: ZaloCredentialStore | undefined;
+    const getStore = () => (instance ??= createZaloCredentialStore(env, fetchImpl));
+    return {
+        readOwner: (teacherId) => getStore().readOwner(teacherId),
+        replaceOwner: (teacherId, previous, next) => getStore().replaceOwner(teacherId, previous, next),
+        readBotIdClaim: (providerBotId) => getStore().readBotIdClaim(providerBotId),
+        reserveBotId: (claim) => getStore().reserveBotId(claim),
+        releaseBotIdClaim: (providerBotId, expectedConnectionId) =>
+            getStore().releaseBotIdClaim(providerBotId, expectedConnectionId),
+        readConnectionIndex: (connectionId) => getStore().readConnectionIndex(connectionId),
+        writeConnectionIndex: (record) => getStore().writeConnectionIndex(record),
+        sealBotToken: (input) => getStore().sealBotToken(input),
+        openBotToken: (input) => getStore().openBotToken(input),
+    };
 }
 
 export function createExternalNotificationsWorkerHandler(
@@ -195,17 +222,20 @@ export function createExternalNotificationsWorkerHandler(
             fetchImpl,
         });
 
-        const zaloAdapter = createZaloDeliveryAdapter({
-            token: env.ZALO_BOT_TOKEN,
-            runtimeMode: 'production',
-            fetchImpl,
-        });
+        const credentialStore =
+            options.credentialStore ?? createLazyCredentialStore(env, fetchImpl);
+        const webhookBaseUrl = String(
+            env.ZALO_WEBHOOK_BASE_URL ?? 'https://notifications.hocthem.net',
+        ).trim().replace(/\/+$/u, '');
 
         const emailAdapter = createProductionEmailFallbackAdapter();
 
         const service = createExternalNotificationService({
             store,
-            zaloAdapter,
+            credentialStore,
+            webhookBaseUrl,
+            runtimeMode: 'production',
+            fetchImpl,
             emailAdapter,
             appOrigin,
             automatedRemindersConfigured: false,

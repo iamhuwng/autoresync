@@ -39,6 +39,12 @@ export async function retryRun(
         ? refreshRunForCommittedDeadline(loadedRun, homework, deps.appOrigin)
         : loadedRun;
     const now = nowFn();
+    // Honor the bot connection pinned at run creation; never silently adopt a bot connected later.
+    const botConnId = loadedRun.teacherBotConnectionId ?? null;
+    const activeBot = botConnId
+        ? await deps.teacherBotService.getActiveTeacherBotAdapter(teacherId, botConnId)
+        : null;
+
     let authResult: { readonly authorizedGroupConnection?: StoredGroupConnection | null } | undefined;
     if (targets.length > 0) {
         assertCommittedTimingReady(
@@ -55,9 +61,14 @@ export async function retryRun(
             homework,
             run.plan.audience,
             pendingStudentIds,
-            { requireGroupSendAuthority },
+            { requireGroupSendAuthority, teacherBotConnectionId: botConnId },
         );
     }
-    const recordedAny = await processDeliveryTargets(deps, caller, run, targets, now, authResult);
+    const recordedAny = await processDeliveryTargets(deps, caller, run, targets, now, {
+        ...authResult,
+        teacherBotConnectionId: botConnId,
+        zaloAdapter: activeBot?.adapter ?? null,
+        enforcePinnedRevisions: true,
+    });
     return completeDeliveryRun(deps, { ...run, teacherId, outcomes }, recordedAny, now);
 }

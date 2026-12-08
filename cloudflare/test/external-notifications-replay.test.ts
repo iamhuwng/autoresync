@@ -1,25 +1,35 @@
 import { expect, it, vi } from 'vitest';
-import { createExternalNotificationService, createPilotEmailAdapter, createZaloDeliveryAdapter } from '../external-notifications/index';
-import { createMemoryStore, TEACHER, TEST_ALLOWLIST } from './external-notifications.testHelpers';
+import { createExternalNotificationService, createPilotEmailAdapter } from '../external-notifications/index';
+import {
+    createMemoryCredentialStore, createMemoryStore, seedActiveTeacherBot, TEACHER,
+    TEST_ALLOWLIST, TEST_WEBHOOK_BASE_URL,
+} from './external-notifications.testHelpers';
 
 async function fixture(studentIds: string[]) {
     const mem = createMemoryStore({
         homeworkOwners: { hw1: TEACHER.uid },
         homeworkTargets: { hw1: { type: 'students', studentIds } },
     });
+    const credStore = createMemoryCredentialStore();
+    const bot = await seedActiveTeacherBot(credStore, { teacherId: TEACHER.uid, now: 1000 });
     const fetchImpl = vi.fn(async () => Response.json({ ok: false, error_code: 400 }));
     const service = createExternalNotificationService({
         store: mem.store, now: () => 1000,
-        zaloAdapter: createZaloDeliveryAdapter({ token: 'mock', allowlist: TEST_ALLOWLIST, fetchImpl }),
+        credentialStore: credStore,
+        webhookBaseUrl: TEST_WEBHOOK_BASE_URL,
+        runtimeMode: 'disposable-spare',
+        allowlist: TEST_ALLOWLIST,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
         emailAdapter: createPilotEmailAdapter({ allowlist: TEST_ALLOWLIST, writeOutbox: mem.store.writePilotEmailOutbox }),
     });
     for (const studentId of studentIds) {
-        await mem.store.saveStudentConnection(studentId, {
-            studentId, destinationId: `zalo-${studentId}`, status: 'verified',
+        await mem.store.saveStudentConnection(bot.connectionId, studentId, {
+            studentId, teacherId: TEACHER.uid, teacherBotConnectionId: bot.connectionId, destinationRevision: 1,
+            destinationId: `zalo-${studentId}`, status: 'verified',
             confirmedByStudentAt: 1, updatedAt: 1, updatedBy: studentId,
         });
     }
-    return { mem, service, fetchImpl, input: {
+    return { mem, service, fetchImpl, botConnId: bot.connectionId, input: {
         eventId: 'event1', eventKind: 'homework_assigned' as const,
         homeworkId: 'hw1', homeworkTitle: 'Homework',
         audience: { kind: 'students' as const, studentIds }, overrides: { emailFallbackEnabled: false },
@@ -27,14 +37,14 @@ async function fixture(studentIds: string[]) {
 }
 
 it('keeps opted-out and unavailable initial outcomes immutable on replay', async () => {
-    const { mem, service, fetchImpl, input } = await fixture(['stu-1', 'stu-2']);
+    const { mem, service, fetchImpl, botConnId, input } = await fixture(['stu-1', 'stu-2']);
     await mem.store.saveStudentPreference('stu-1', { zaloOptOut: true });
-    const second = await mem.store.getStudentConnection('stu-2');
-    await mem.store.saveStudentConnection('stu-2', { ...second!, status: 'unlinked' });
+    const second = await mem.store.getStudentConnection(botConnId, 'stu-2');
+    await mem.store.saveStudentConnection(botConnId, 'stu-2', { ...second!, status: 'unlinked' });
     const original = await service.dispatch(TEACHER, input);
     expect(original.outcomes.map(outcome => outcome.status)).toEqual(['opted_out', 'unavailable']);
     await mem.store.saveStudentPreference('stu-1', { zaloOptOut: false });
-    await mem.store.saveStudentConnection('stu-2', second!);
+    await mem.store.saveStudentConnection(botConnId, 'stu-2', second!);
     const replay = await service.dispatch(TEACHER, input);
     expect(replay.outcomes).toEqual(original.outcomes);
     expect(await mem.store.listDeliveryOutcomes('hw1', 'event1')).toHaveLength(2);

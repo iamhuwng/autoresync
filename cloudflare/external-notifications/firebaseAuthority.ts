@@ -5,7 +5,7 @@ import type {
     GroupEntityKind,
     HomeworkAuthorityRecord,
     HomeworkAuthorityTarget,
-    StoredGroupConnection,
+    StudentEnrolledTeacherInfo,
 } from './storeTypes';
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -132,10 +132,7 @@ function rtdbHomework(doc: Record<string, unknown>): HomeworkAuthorityRecord {
     };
 }
 
-export function createAuthorityReaders(
-    rest: FirebaseRest,
-    getGroupConnection: (kind: GroupEntityKind, entityId: string) => Promise<StoredGroupConnection | null>,
-) {
+export function createAuthorityReaders(rest: FirebaseRest) {
     async function readHomework(rawHomeworkId: string) {
         const id = assertSafeId(rawHomeworkId, 'homeworkId');
         const doc = await rest.readDocument('homework_assignments', id, [
@@ -166,7 +163,7 @@ export function createAuthorityReaders(
                 const doc = await rest.readDocument('student_groups', id, ['teacherId', 'createdBy']);
                 if (doc) return text(field(doc.teacherId, 'stringValue')) ?? text(field(doc.createdBy, 'stringValue')) ?? null;
             }
-            return (await getGroupConnection(kind, id))?.ownerTeacherId ?? null;
+            return null;
         },
         async readClassStudentIds(rawId: string) {
             const id = assertSafeId(rawId, 'classId');
@@ -206,6 +203,49 @@ export function createAuthorityReaders(
                 }
             }
             return [...studentIds];
+        },
+        async readStudentTeachers(rawStudentId: string): Promise<readonly StudentEnrolledTeacherInfo[]> {
+            const studentId = assertSafeId(rawStudentId, 'studentId');
+            const memberships = await rest.rtdbGet<Record<string, unknown>>(`student_classes/${studentId}`);
+            if (!memberships) return [];
+            const activeClassIds = Object.entries(memberships).flatMap(([classId, raw]) => {
+                const entry = asRecord(raw);
+                if (entry && entry.status !== undefined && entry.status !== 'active') return [];
+                const validId = safeId(classId);
+                return validId ? [validId] : [];
+            });
+            const byTeacher = new Map<string, Set<string>>();
+            await Promise.all(activeClassIds.map(async (classId) => {
+                const cls = await rest.rtdbGet<Record<string, unknown>>(`classes/${classId}`);
+                if (!cls || !isActiveClassStatus(cls.status)) return;
+                const owner = safeId(cls.createdBy) ?? safeId(cls.teacherId);
+                if (!owner) return;
+                const roster = asRecord(cls.students);
+                const studentEntry = roster
+                    ? Object.entries(roster).find(([key, val]) => {
+                        const rec = asRecord(val);
+                        if (!rec || (rec.status !== undefined && rec.status !== 'active')) return false;
+                        return (text(rec.uid) ?? key) === studentId;
+                    })
+                    : undefined;
+                if (!studentEntry) return;
+                const className = text(cls.name) ?? text(cls.title) ?? classId;
+                const existing = byTeacher.get(owner) ?? new Set<string>();
+                existing.add(className);
+                byTeacher.set(owner, existing);
+            }));
+            const teacherEntries = await Promise.all(
+                Array.from(byTeacher.entries()).map(async ([teacherId, names]): Promise<StudentEnrolledTeacherInfo> => {
+                    const user = await rest.rtdbGet<Record<string, unknown>>(`users/${teacherId}`);
+                    const teacherDisplayName = text(user?.displayName) ?? text(user?.name);
+                    return {
+                        teacherId,
+                        ...(teacherDisplayName ? { teacherDisplayName } : {}),
+                        classNames: Array.from(names).sort(),
+                    };
+                }),
+            );
+            return teacherEntries.sort((a, b) => a.teacherId.localeCompare(b.teacherId));
         },
         async readStudentUserInfo(rawStudentId: string) {
             const id = assertSafeId(rawStudentId, 'studentId');

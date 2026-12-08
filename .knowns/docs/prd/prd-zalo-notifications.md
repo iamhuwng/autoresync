@@ -2,7 +2,7 @@
 title: Shared Zalo Notification PRD
 description: Product requirements for teacher-controlled Zalo notifications, beginning with homework across all homework flows and leaving room for later lesson, fee, feedback, and announcement events.
 createdAt: '2026-11-25'
-updatedAt: '2026-11-26'
+updatedAt: '2026-12-08'
 tags:
   - prd
   - notifications
@@ -13,7 +13,7 @@ tags:
 
 # Shared Zalo Notification PRD
 
-> **Status:** Product decisions revised after multi-model review. Public Zalo Bot Platform documentation was verified on 2026-11-26. Bot account eligibility, the controlled test group, private-chat consent, and recipient limits remain before implementation sign-off.
+> **Status:** Updated 2026-12-08 for BYO Teacher Zalo Bot + Auto-Managed Per-Bot Webhooks + Code-Based 2-Step Group & Student Linking (reviewed with Sol/High). Live production RTDB `/external_notifications` is empty at cutover, so no legacy shared-bot link migration is required. Empirical Gate 0 checks (2-bot `setWebhook`/`getWebhookInfo`/`deleteWebhook`, `PRIVATE` vs `GROUP` callback schemas, cross-bot `chat.id` scoping, and >24h recipient-visible delivery) remain mandatory before enabling live webhook capture.
 >
 > **Purpose:** Turn the existing Zalo notification idea into user stories and product decisions before implementation.
 >
@@ -33,7 +33,9 @@ Homework is the first event. The product should establish a shared notification 
 - Class groups, persistent saved student groups, individual students, selected students, and combined group-plus-individual delivery.
 - Promoting saved student groups to persistent homework targets so a saved group can hold a linked Zalo group and notification defaults—with automatic Zalo-group detachment if the teacher modifies the student selection.
 - Zalo group and private destinations (1 private destination per student account in V1), subject to verified product eligibility.
-- Official Zalo Bot Platform Basic as the initial personal-use delivery candidate, subject to account-level validation of its group beta and private-chat behavior.
+- Official Zalo Bot Platform Basic as the initial personal-use delivery candidate, operating as **BYO-only (1 dedicated bot per teacher)** with auto-managed per-bot webhooks and zero shared platform fallback bot at cutover.
+- Code-based 2-step destination linking (12-character Base32 one-time link codes, 5-minute TTL, authenticated in-app confirmation for both teacher class/saved groups and student private DMs), eliminating manual `chat.id` / `user.id` entry.
+- Per-teacher student private DM connections (`1 private DM link per (teacherBot, student)`), reused across all of that teacher's classes while preserving each student's global mute and independent disconnect control.
 - Compact readiness confirmation when ready, and clear warnings for missing, unverified, expired, or unsuitable destinations.
 - In-context repair for teacher-owned class/saved-group connections, and async connection invites plus fallback options for unconfirmed student connections—preserving the homework draft and selected audience.
 - Teacher-authored notification templates with event-specific values (subject to official Zalo template rules where required).
@@ -162,7 +164,9 @@ As a future feature owner, I want the shared notification path to decide how an 
 
 ## 5. Product rules
 
-1. **Contact detail is not a connection.** The product distinguishes entered contact details from verified, usable connections. Students must confirm their own private Zalo connections, and each student account holds one private destination in V1.
+1. **Contact detail is not a connection (and raw chat IDs stay server-side).** The product distinguishes entered contact details from verified, usable connections. Raw Zalo `chat.id` / `user.id` values are never entered manually by teachers or students and are never exposed to client RTDB reads. Linking uses a 12-character Base32 one-time code (5-minute TTL) captured via the teacher's bot webhook and completed only after authenticated in-app confirmation: teachers confirm that the bot's generic receipt appeared in the intended group, and students click an explicit one-step **"Turn on private Zalo notifications"** confirmation in LuyenTap (stamping `confirmedByStudentAt`). Each student holds at most one private DM link per teacher bot, reused across all classes taught by that teacher.
+1a. **BYO teacher bot ownership and credential isolation.** Each teacher connects their own Zalo Bot (from Zalo Bot Manager) via encrypted Worker-only storage in a **dedicated Zalo credential-store Firebase RTDB project** (isolated from app backups, restores, and spare sync, matching LuyenTap's `external-audio` credential-store architecture). The Worker reserves the canonical `getMe.id` before registering a webhook so two teachers cannot claim the same bot, inspects `getWebhookInfo` first and refuses to overwrite any foreign webhook URL, verifies webhook readback before activating the bot, and revokes locally before calling `deleteWebhook` only if the registered URL still belongs to that connection. Teachers without a connected bot can still assign homework normally with in-app notifications and see a clear "Zalo setup required" state.
+1b. **Bot-scoped connections and pinned delivery runs.** Group links are keyed by `(teacherBotConnectionId, entityKind, entityId)` and private links by `(teacherBotConnectionId, studentId)`. Readiness, dispatch, reminders, and retries resolve the bot from the authoritative homework owner and pin `(teacherBotConnectionId, destinationRevision)` on each delivery run so retries never silently retarget after a relink or bot rotation. Claims, link confirmations, and dispatches fail closed while a database restore is in progress.
 2. **Audience safety and no accidental expansion.** The intended audience comes strictly from the homework assignment. Individual and selected-student assignments are private-only and must never expand to a class or saved-group Zalo chat. Modifying the student list after picking a saved student group immediately detaches that saved group's Zalo group.
 3. **Honest group suitability.** LuyenTap verifies that an authorized teacher linked a Zalo group to a class or saved group, not the live roster inside Zalo. The UI explicitly warns teachers that group messages are visible to everyone currently in that Zalo chat.
 4. **Assignment independence and in-app baseline.** The homework assignment and its in-app notification succeed across all three homework flows even when Zalo and email delivery are unavailable.
@@ -213,7 +217,9 @@ Numeric targets and the acceptable rate of unresolved destinations remain open u
 - **Email fallback and student consent (4):** Email fallback is ON by default for individual delivery with a visible toggle, fires on pre-send gaps and runtime Zalo failures (never on deliberate skip), and notifies the teacher rather than mass-emailing if a Group-only post fails. Students manage their own connection confirmation, disconnect, and opt-out/mute settings (1 private destination per student account in V1).
 - **Outbound delivery history (5A):** Per-assignment and per-student outcomes plus safe retry live on **Teacher Homework Detail**; the teacher's notification bell receives at most one failure summary alert.
 - **Local pilot shape (5B):** Expand dev seeding to **at least 3 seeded dev student accounts** (1 Zalo-linked early submitter, 1 Zalo-linked unsubmitted student, 1 email-only student using a controlled team test inbox) across 1–2 test classes, gated by an explicit **pilot destination allowlist** that blocks `@test.com` and any synced live accounts.
-- **Super administrator governance:** `super_admin` is platform-global, may audit/revoke connections, cannot force-confirm student consent, and triggers an audit entry + teacher notification when modifying a teacher's class/group connection.
+- **Super administrator governance:** `super_admin` is platform-global, may audit/revoke connections without bypassing student consent, and triggers an audit entry + teacher notification when modifying a teacher's class/group connection.
+- **BYO-only bot model & dedicated credential store (2026-12-08):** Remove the shared platform `ZALO_BOT_TOKEN` at BYO cutover (no shared fallback bot). Store encrypted teacher bot tokens (AES-256-GCM envelope with AAD bound to environment, store origin, teacherId, connectionId, and `providerBotId`) and SHA-256 webhook-secret digests in a dedicated Zalo credential-store RTDB project (`*-zalo-prod` / `*-zalo-qa` / `*-zalo-local`), never inside the primary app RTDB (`temp-a1437`). Use a stable app-owned Cloudflare custom domain (e.g. `notifications.hocthem.net`) for production webhooks.
+- **High-entropy code linking with 2-step authenticated confirmation (2026-12-08):** Replace raw `chat.id` inputs with 12-character Base32 codes (`HT-XXXX-XXXX-XXXX`, 60 bits entropy, 5-minute TTL, 1 active code per target, per-bot + per-sender rate limits). Authenticate `X-Bot-Api-Secret-Token` via constant-time hash comparison before parsing bounded webhook JSON, deduplicate by `(botId, messageId)`, capture a pending candidate chat plus a generic receipt message in Zalo, and activate only after authenticated in-app confirmation (teacher confirms receipt in intended group; student clicks explicit consent confirmation). Desktop QR code linking is deferred until official Bot Manager deep-link behavior is verified across Android, iOS, and desktop.
 
 ## 9. Evidence and validation gates
 
@@ -227,6 +233,7 @@ These are not product decisions. They must be verified before any production rol
 - Confirm that Bot Basic's 50-user, three-group, and 3,000-message limits cover the controlled pilot. Larger classes require a separate plan decision.
 - Confirm that email fallback reports truthful acceptance/failure using controlled test inboxes (not swallowed queue errors or unverified `@test.com` fixtures).
 - Confirm that the local pilot exercises: class group delivery, saved-group delivery (including detachment on student edit), individual delivery, intentional dual-send ("Both"), pre-send + runtime email fallback, student opt-out, assignment-time notification, 24h deadline reminder (with 1 submitted + 1 unsubmitted student), and safe retry on Teacher Homework Detail.
+- **Gate 0 — Live 2-Bot Webhook & Cross-Bot Identity Check (Mandatory before live webhook parser activation):** Using 2 disposable test Zalo Bots, verify: (1) `setWebhook`, `getWebhookInfo`, `deleteWebhook`, and `X-Bot-Api-Secret-Token` header delivery; (2) exact webhook callback JSON payloads for `PRIVATE` text messages and `GROUP` `@mention` text messages (including `message_id`, `chat.id`, `chat.chat_type`, `from.id`, and text shape); (3) whether `chat.id` differs across 2 different bots for the same student and same group, and whether `chat.id` remains stable after token rotation on the same bot; (4) recipient-visible delayed delivery (>24h) in the Zalo app (beyond API acceptance) and Bot Basic group/user limits; (5) official Bot Manager link behavior across Android, iOS, and desktop (gating any future desktop QR shortcut).
 - Keep production accounts, real student data, and production groups strictly out of the pilot.
 
 ## 10. Architecture guardrails for later design
@@ -260,6 +267,8 @@ These are deliberately small product-level constraints rather than an implementa
 | 2026-11-26 | Outbound delivery outcomes and safe retry live on Teacher Homework Detail; the teacher's notification bell receives at most one failure summary alert. | Confirmed by user (revised) |
 | 2026-11-26 | Platform-global `super_admin` may audit/revoke connections without bypassing student consent; edits to teacher class/group connections are audited and notify the owning teacher. | Accepted after review |
 | 2026-11-26 | Local pilot requires >=3 seeded dev student accounts, controlled test email inboxes, a teacher-controlled Zalo group, and an explicit pilot destination allowlist blocking `@test.com` and synced live data. | Confirmed by user (revised) |
+| 2026-12-08 | BYO-only teacher Zalo Bot model (1 dedicated bot per teacher, shared `ZALO_BOT_TOKEN` removed at cutover) with encrypted credentials isolated in a dedicated Zalo credential-store RTDB project (`*-zalo-prod`/`-qa`/`-local`) and stable custom-domain webhooks. | Confirmed after Sol/High review |
+| 2026-12-08 | Replace manual raw `chat.id` entry with 12-char Base32 one-time link codes (`HT-XXXX-XXXX-XXXX`, 5-min TTL) + webhook capture + authenticated 2-step confirmation (teacher group receipt confirmation; student one-click private DM consent). Key student DMs per `(teacherBotConnectionId, studentId)`. Defer desktop QR until official bot deep links are verified. | Confirmed after Sol/High review |
 
 ## 12. Evidence boundary
 

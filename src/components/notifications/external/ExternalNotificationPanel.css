@@ -349,6 +349,69 @@
 .ext-notif-pill--pending_confirmation { background: #fef3c7; color: #92400e; }
 .ext-notif-pill--expired { background: #fee2e2; color: #991b1b; }
 .ext-notif-pill--revoked, .ext-notif-pill--unlinked { background: #e2e8f0; color: #334155; }
+.ext-notif-pill--active, .ext-notif-pill--healthy { background: #dcfce7; color: #166534; }
+.ext-notif-pill--pending_webhook { background: #fef3c7; color: #92400e; }
+.ext-notif-pill--invalid_token, .ext-notif-pill--webhook_error, .ext-notif-pill--error { background: #fee2e2; color: #991b1b; }
+.ext-notif-pill--unregistered, .ext-notif-pill--deleted { background: #e2e8f0; color: #334155; }
+
+.ext-notif-pills-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.ext-notif-token-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ext-notif-token-row .ext-notif-input {
+  flex: 1 1 auto;
+}
+
+.ext-notif-code-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  border: 1px dashed #94a3b8;
+  background: #f8fafc;
+}
+
+.ext-notif-code-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #0f172a;
+}
+
+.ext-notif-guide {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.25rem;
+}
+
+.ext-notif-guide__steps {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+  color: #334155;
+  line-height: 1.45;
+}
+
+a.ext-notif-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
 
 @media (max-width: 768px), (any-pointer: coarse) {
   :is(.ext-notif-btn, .ext-notif-link-btn, .ext-notif-chip, .ext-notif-mode-option, .ext-notif-check-row) { min-height: 44px; min-width: 44px; }

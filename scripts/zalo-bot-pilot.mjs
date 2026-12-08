@@ -22,11 +22,20 @@ export function resolveBotToken(env = process.env, readFile = (file) => readFile
   throw new Error('Set ZALO_BOT_TOKEN or ZALO_BOT_TOKEN_FILE. The token stays local and is never printed.');
 }
 
-export const redactToken = (value, token) => (token ? String(value ?? '').split(token).join('<redacted>') : String(value ?? ''));
+export const redactSecret = (value, ...secrets) => {
+  let out = String(value ?? '');
+  for (const secret of secrets) {
+    if (secret) out = out.split(secret).join('<redacted>');
+  }
+  return out;
+};
+
+export const redactToken = (value, token) => redactSecret(value, token);
 
 export function createZaloBotClient({ token, fetchImpl = fetch, base = ZALO_BOT_API_BASE }) {
   if (!token) throw new Error('A Zalo Bot token is required.');
-  const call = async (method, body = {}) => {
+  const call = async (method, body = {}, extraSecrets = []) => {
+    const secrets = [token, ...extraSecrets];
     let response;
     try {
       response = await fetchImpl(`${base}/bot${token}/${method}`, {
@@ -36,7 +45,7 @@ export function createZaloBotClient({ token, fetchImpl = fetch, base = ZALO_BOT_
         body: JSON.stringify(body),
       });
     } catch (error) {
-      throw new Error(`Zalo Bot ${method} request failed: ${redactToken(error instanceof Error ? error.message : error, token)}`);
+      throw new Error(`Zalo Bot ${method} request failed: ${redactSecret(error instanceof Error ? error.message : error, ...secrets)}`);
     }
     let payload = null;
     try {
@@ -46,7 +55,7 @@ export function createZaloBotClient({ token, fetchImpl = fetch, base = ZALO_BOT_
     }
     if (!response.ok || payload?.ok !== true) {
       const detail = payload ? JSON.stringify(payload) : `HTTP ${response.status}`;
-      const error = new Error(`Zalo Bot ${method} rejected: ${redactToken(detail, token)}`);
+      const error = new Error(`Zalo Bot ${method} rejected: ${redactSecret(detail, ...secrets)}`);
       error.httpStatus = response.status;
       error.errorCode = payload?.error_code ?? null;
       throw error;
@@ -57,6 +66,9 @@ export function createZaloBotClient({ token, fetchImpl = fetch, base = ZALO_BOT_
     getMe: () => call('getMe'),
     getUpdates: (timeoutSeconds = 30) => call('getUpdates', { timeout: String(timeoutSeconds) }),
     getWebhookInfo: () => call('getWebhookInfo'),
+    setWebhook: (url, secretToken) =>
+      call('setWebhook', { url, secret_token: secretToken }, [secretToken]),
+    deleteWebhook: () => call('deleteWebhook', {}),
     sendMessage: (chatId, text) => call('sendMessage', { chat_id: chatId, text }),
   };
 }
@@ -67,6 +79,7 @@ export function summarizeUpdate(update) {
   const items = Array.isArray(update) ? update : update ? [update] : [];
   return items.map((item) => ({
     eventName: item?.event_name ?? null,
+    messageId: item?.message?.message_id ?? null,
     chatId: item?.message?.chat?.id ?? null,
     chatType: item?.message?.chat?.chat_type ?? null,
     fromId: item?.message?.from?.id ?? null,
@@ -114,6 +127,68 @@ export async function listenForChats({ client, rounds = 1, timeoutSeconds = 30, 
   return [...seen.values()];
 }
 
+export function validateWebhookUrl(url) {
+  let parsed;
+  try {
+    parsed = new URL(String(url ?? '').trim());
+  } catch {
+    throw new Error('--url must be a valid https:// URL.');
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+    throw new Error('--url must use https:// with no embedded credentials.');
+  }
+  return parsed.toString();
+}
+
+export async function configurePilotWebhook({ client, url, secretToken, confirm = false, forceReplace = false }) {
+  const normalizedUrl = validateWebhookUrl(url);
+  const secret = String(secretToken ?? '').trim();
+  if (secret.length < 8 || secret.length > 256) {
+    throw new Error('--secret must be 8-256 characters.');
+  }
+  const before = await client.getWebhookInfo();
+  const currentUrl = typeof before?.url === 'string' ? before.url.trim() : '';
+  if (currentUrl && currentUrl !== normalizedUrl && !forceReplace) {
+    throw new Error(`Bot already has a different webhook registered (${currentUrl}). Pass --force-replace only if you own it.`);
+  }
+  if (!confirm) {
+    return { status: 'DRY_RUN', currentUrl: currentUrl || null, targetUrl: normalizedUrl };
+  }
+  const setResult = await client.setWebhook(normalizedUrl, secret);
+  const after = await client.getWebhookInfo();
+  const verifiedUrl = typeof after?.url === 'string' ? after.url.trim() : '';
+  return {
+    status: verifiedUrl === normalizedUrl ? 'VERIFIED' : 'READBACK_MISMATCH',
+    targetUrl: normalizedUrl,
+    verifiedUrl: verifiedUrl || null,
+    setResult,
+    webhookInfo: after,
+  };
+}
+
+export async function deletePilotWebhook({ client, expectedUrl = '', confirm = false }) {
+  const before = await client.getWebhookInfo();
+  const currentUrl = typeof before?.url === 'string' ? before.url.trim() : '';
+  const targetExpected = String(expectedUrl ?? '').trim();
+  if (targetExpected && currentUrl !== targetExpected) {
+    throw new Error(`Registered webhook (${currentUrl || 'none'}) does not match --expected-url (${targetExpected}); refusing to delete.`);
+  }
+  if (!confirm) {
+    return { status: 'DRY_RUN', currentUrl: currentUrl || null };
+  }
+  if (!currentUrl) {
+    return { status: 'ALREADY_EMPTY', currentUrl: null };
+  }
+  const deleteResult = await client.deleteWebhook();
+  const after = await client.getWebhookInfo();
+  return {
+    status: !(after?.url && String(after.url).trim()) ? 'DELETED' : 'STILL_PRESENT',
+    previousUrl: currentUrl,
+    deleteResult,
+    webhookInfo: after,
+  };
+}
+
 export function parseArgs(argv) {
   const [command, ...rest] = argv;
   const options = {};
@@ -121,7 +196,7 @@ export function parseArgs(argv) {
     const arg = rest[index];
     if (!arg.startsWith('--')) throw new Error(`Unexpected argument: ${arg}`);
     const key = arg.slice(2);
-    if (key === 'confirm') options.confirm = true;
+    if (key === 'confirm' || key === 'force-replace') options[key] = true;
     else options[key] = rest[++index];
   }
   return { command, options };
@@ -129,6 +204,9 @@ export function parseArgs(argv) {
 
 const USAGE = `Usage (spare/local pilot only):
   node scripts/zalo-bot-pilot.mjs whoami
+  node scripts/zalo-bot-pilot.mjs webhook-info
+  node scripts/zalo-bot-pilot.mjs set-webhook --url https://... --secret <token> [--confirm] [--force-replace]
+  node scripts/zalo-bot-pilot.mjs delete-webhook [--expected-url https://...] [--confirm]
   node scripts/zalo-bot-pilot.mjs listen [--rounds 10] [--timeout 30]
   node scripts/zalo-bot-pilot.mjs send --kind zalo-user|zalo-group --chat-id <id> --text "<message>" [--confirm]
 
@@ -146,6 +224,32 @@ export async function main(argv = process.argv.slice(2), { env = process.env, fe
   if (command === 'whoami') {
     const me = await client.getMe();
     log(JSON.stringify({ status: 'BOT_REACHABLE', bot: me }, null, 2));
+    return;
+  }
+  if (command === 'webhook-info') {
+    const info = await client.getWebhookInfo();
+    log(JSON.stringify({ status: 'WEBHOOK_INFO', webhookInfo: info }, null, 2));
+    return;
+  }
+  if (command === 'set-webhook') {
+    const secretToken = options.secret ?? env.ZALO_WEBHOOK_SECRET ?? '';
+    const result = await configurePilotWebhook({
+      client,
+      url: options.url,
+      secretToken,
+      confirm: options.confirm === true,
+      forceReplace: options['force-replace'] === true,
+    });
+    log(JSON.stringify(result, null, 2));
+    return;
+  }
+  if (command === 'delete-webhook') {
+    const result = await deletePilotWebhook({
+      client,
+      expectedUrl: options['expected-url'] ?? '',
+      confirm: options.confirm === true,
+    });
+    log(JSON.stringify(result, null, 2));
     return;
   }
   if (command === 'listen') {

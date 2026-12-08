@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-    ZALO_DISPOSABLE_PROJECT_ID, assertDisposableProject, createExternalNotificationHttpHandler,
-    createExternalNotificationService, createFirebaseRtdbExternalNotificationStore, createPilotEmailAdapter,
-    createZaloDeliveryAdapter, redactZaloToken,
+    createExternalNotificationHttpHandler,
+    createExternalNotificationService, createPilotEmailAdapter,
 } from '../external-notifications/index';
-import { createMemoryStore, OTHER_TEACHER, STUDENT_1, SUPER_ADMIN, TEACHER, TEST_ALLOWLIST } from './external-notifications.testHelpers';
+import {
+    createMemoryCredentialStore, createMemoryStore, seedActiveTeacherBot, TEACHER,
+    TEST_ALLOWLIST, TEST_WEBHOOK_BASE_URL,
+} from './external-notifications.testHelpers';
 
 describe('External Notification planning', () => {
     it('evaluates reminders respecting live membership, extensions, and archive/delete cancellation', async () => {
@@ -25,8 +27,13 @@ describe('External Notification planning', () => {
                 'stu-2': { displayName: 'Extended Student', verifiedEmail: 'sky5@hocthem.net' },
             },
         });
-        await mem.store.saveStudentConnection('stu-1', {
+        const credStore = createMemoryCredentialStore();
+        const bot = await seedActiveTeacherBot(credStore, { teacherId: 'teacher-1', now: baseNow });
+        await mem.store.saveStudentConnection(bot.connectionId, 'stu-1', {
             studentId: 'stu-1',
+            teacherId: 'teacher-1',
+            teacherBotConnectionId: bot.connectionId,
+            destinationRevision: 1,
             destinationId: 'zalo-stu-1',
             status: 'verified',
             confirmedByStudentAt: 1000,
@@ -36,7 +43,10 @@ describe('External Notification planning', () => {
 
         const service = createExternalNotificationService({
             store: mem.store,
-            zaloAdapter: createZaloDeliveryAdapter({ token: 'tok', allowlist: TEST_ALLOWLIST }),
+            credentialStore: credStore,
+            webhookBaseUrl: TEST_WEBHOOK_BASE_URL,
+            runtimeMode: 'disposable-spare',
+            allowlist: TEST_ALLOWLIST,
             emailAdapter: createPilotEmailAdapter({
                 allowlist: TEST_ALLOWLIST,
                 writeOutbox: (id, rec) => mem.store.writePilotEmailOutbox(id, rec),
@@ -87,19 +97,29 @@ describe('External Notification planning', () => {
 
 const NOW = 1_800_000_000_000;
 const DAY = 24 * 60 * 60 * 1000;
+const BOT_CONN_ID = 'zbot_teacher1';
 const PRIVATE = {
-    studentId: 'stu-1', destinationId: 'zalo-stu-1', status: 'verified' as const,
+    studentId: 'stu-1', teacherId: TEACHER.uid, teacherBotConnectionId: BOT_CONN_ID, destinationRevision: 1,
+    destinationId: 'zalo-stu-1', status: 'verified' as const,
     updatedAt: 1, updatedBy: 'stu-1', confirmedByStudentAt: 1,
 };
 
-function makeService(mem: ReturnType<typeof createMemoryStore>, token = 'test-token') {
+async function makeService(mem: ReturnType<typeof createMemoryStore>, connectBot = true) {
+    const credStore = createMemoryCredentialStore();
+    if (connectBot) {
+        await seedActiveTeacherBot(credStore, { teacherId: TEACHER.uid, connectionId: BOT_CONN_ID, now: NOW });
+    }
     const provider = vi.fn(async () => Response.json({ ok: true, result: { message_id: 'mock' } }));
     const service = createExternalNotificationService({
         store: mem.store, now: () => NOW,
-        zaloAdapter: createZaloDeliveryAdapter({ token, allowlist: TEST_ALLOWLIST, fetchImpl: provider }),
+        credentialStore: credStore,
+        webhookBaseUrl: TEST_WEBHOOK_BASE_URL,
+        runtimeMode: 'disposable-spare',
+        allowlist: TEST_ALLOWLIST,
+        fetchImpl: provider as unknown as typeof fetch,
         emailAdapter: createPilotEmailAdapter({ allowlist: TEST_ALLOWLIST, writeOutbox: mem.store.writePilotEmailOutbox }),
     });
-    return { service, provider };
+    return { service, provider, credStore };
 }
 
 it('uses canonical saved-group membership and renders the template with its own homework URL', async () => {
@@ -109,9 +129,14 @@ it('uses canonical saved-group membership and renders the template with its own 
         homeworkOwners: { hw1: TEACHER.uid },
         homeworkTargets: { hw1: { type: 'students', studentIds: ['stu-1'] } },
     });
-    const { service, provider } = makeService(mem);
-    await mem.store.saveStudentConnection('stu-1', PRIVATE);
-    await service.upsertConnection(TEACHER, { targetKind: 'saved_group', entityId: 'group1', status: 'verified', destinationId: 'zgr-class-1' });
+    const { service, provider } = await makeService(mem);
+    await mem.store.saveStudentConnection(BOT_CONN_ID, 'stu-1', PRIVATE);
+    await mem.store.saveGroupConnection(BOT_CONN_ID, 'saved_group', 'group1', {
+        entityKind: 'saved_group', entityId: 'group1', ownerTeacherId: TEACHER.uid,
+        teacherBotConnectionId: BOT_CONN_ID, destinationRevision: 1,
+        destinationId: 'zgr-class-1', status: 'verified', verifiedMemberIds: ['stu-1', 'stu-2'],
+        updatedAt: NOW, updatedBy: TEACHER.uid,
+    });
     const body = {
         eventId: 'assignment-1', eventKind: 'homework_assigned', homeworkId: 'hw1', homeworkTitle: 'A homework',
         audience: {
@@ -141,7 +166,7 @@ it('uses canonical saved-group membership and renders the template with its own 
 
 it('rejects forbidden literal links and empty messages before updating group defaults', async () => {
     const mem = createMemoryStore({ entityOwners: { class_cls1: TEACHER.uid } });
-    const { service } = makeService(mem);
+    const { service } = await makeService(mem);
     const handler = createExternalNotificationHttpHandler({ service, authenticate: async () => TEACHER });
     const save = (customTemplate: string) => handler(new Request('http://localhost:8791/external-notifications/preferences', {
         method: 'PUT',
@@ -178,8 +203,8 @@ it('evaluates within the 24-hour window from committed timing and strips address
         homeworkTimes: { hw1: { assignedAt: NOW - 2 * DAY, scheduledAvailableFrom: NOW - DAY, dueAt } },
         users: { 'stu-2': { verifiedEmail: 'sky5@hocthem.net' } },
     });
-    const { service, provider } = makeService(mem);
-    await mem.store.saveStudentConnection('stu-1', PRIVATE);
+    const { service, provider } = await makeService(mem);
+    await mem.store.saveStudentConnection(BOT_CONN_ID, 'stu-1', PRIVATE);
     const handler = createExternalNotificationHttpHandler({ service, authenticate: async () => TEACHER });
     const response = await handler(new Request('http://localhost:8791/external-notifications/reminders/evaluate', {
         method: 'POST',
@@ -205,21 +230,15 @@ it('evaluates within the 24-hour window from committed timing and strips address
     expect(provider).not.toHaveBeenCalled();
 });
 
-it('warns for missing Bot configuration and for non-allowlisted class and student destinations', async () => {
+it('warns for missing teacher BYO bot and for non-allowlisted class and student destinations', async () => {
     const mem = createMemoryStore({ entityOwners: { class_cls1: TEACHER.uid } });
-    const configured = makeService(mem);
-    const saved = await configured.service.upsertConnection(TEACHER, {
-        targetKind: 'class', entityId: 'cls1', status: 'verified', destinationId: TEST_ALLOWLIST.zaloGroupIdAllowlist[0],
+    const configured = await makeService(mem, true);
+    await mem.store.saveGroupConnection(BOT_CONN_ID, 'class', 'cls1', {
+        entityKind: 'class', entityId: 'cls1', ownerTeacherId: TEACHER.uid,
+        teacherBotConnectionId: BOT_CONN_ID, destinationRevision: 1,
+        destinationId: 'blocked-group', status: 'verified', updatedAt: NOW, updatedBy: TEACHER.uid,
     });
-    await expect(configured.service.upsertConnection(TEACHER, {
-        targetKind: 'class', entityId: 'cls1', status: 'verified', destinationId: 'blocked-group',
-    })).rejects.toMatchObject({ statusCode: 400, code: 'PILOT_DESTINATION_DENIED' });
-    expect(await mem.store.getGroupConnection('class', 'cls1')).toEqual(saved.connection);
-    // Existing connections can become blocked when the pilot allowlist changes.
-    const group = await mem.store.getGroupConnection('class', 'cls1');
-    if (!group) throw new Error('Expected the saved group connection');
-    await mem.store.saveGroupConnection('class', 'cls1', { ...group, destinationId: 'blocked-group' });
-    await mem.store.saveStudentConnection('stu-1', { ...PRIVATE, destinationId: 'blocked-user' });
+    await mem.store.saveStudentConnection(BOT_CONN_ID, 'stu-1', { ...PRIVATE, destinationId: 'blocked-user' });
     const input = {
         eventKind: 'homework_assigned' as const,
         audience: { kind: 'class' as const, classId: 'cls1', studentIds: ['stu-1'] },
@@ -228,8 +247,11 @@ it('warns for missing Bot configuration and for non-allowlisted class and studen
     const result = await configured.service.checkReadiness(TEACHER, input);
     expect(result).toMatchObject({ zaloConfigured: true, readiness: { ready: false, groupReady: false, readyPrivateCount: 0 } });
     expect(result.readiness.warnings.filter(w => w.code === 'pilot_destination_denied')).toHaveLength(2);
-    const unconfigured = await makeService(mem, '').service.checkReadiness(TEACHER, input);
-    expect(unconfigured).toMatchObject({ zaloConfigured: false, readiness: { ready: false } });
-    expect(unconfigured.readiness.warnings[0].code).toBe('zalo_unconfigured');
+    expect(JSON.stringify(result)).not.toContain('blocked-group');
+    expect(JSON.stringify(result)).not.toContain('blocked-user');
+
+    const unconfigured = await (await makeService(mem, false)).service.checkReadiness(TEACHER, input);
+    expect(unconfigured).toMatchObject({ zaloConfigured: false, teacherBotConnected: false, readiness: { ready: false } });
+    expect(unconfigured.readiness.warnings[0].code).toBe('teacher_bot_required');
     expect(configured.provider).not.toHaveBeenCalled();
 });

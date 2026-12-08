@@ -8,9 +8,11 @@ import {
     isSavedGroupMembershipStale,
     loadAuthoritativeGroupConnection,
     loadAuthoritativeStudentProfiles,
+    sanitizeDeliveryOutcome,
 } from './serviceHelpers';
 import type { ServiceDependencies } from './servicePlans';
 import type { AuthenticatedCaller, StoredDeliveryRun, StoredGroupConnection } from './storeTypes';
+import type { ZaloDeliveryAdapter } from './zaloAdapter';
 
 export function groupTargetKey(run: StoredDeliveryRun): string {
     const ref = getAudienceEntityRef(run.plan.audience);
@@ -28,6 +30,13 @@ export interface DeliveryTarget {
     readonly attemptNumber: number;
 }
 
+export interface ProcessDeliveryTargetsOptions {
+    readonly authorizedGroupConnection?: StoredGroupConnection | null;
+    readonly teacherBotConnectionId?: string | null;
+    readonly zaloAdapter: ZaloDeliveryAdapter | null;
+    readonly enforcePinnedRevisions?: boolean;
+}
+
 export function assignmentTargets(run: StoredDeliveryRun, outcomes: readonly DeliveryOutcomeRecord[]) {
     const targets: DeliveryTarget[] = [];
     if (run.renderedGroupMessage) targets.push({ destinationKey: groupTargetKey(run), attemptNumber: 1 });
@@ -42,23 +51,62 @@ export function assignmentTargets(run: StoredDeliveryRun, outcomes: readonly Del
 
 function deliverTarget(
     deps: ServiceDependencies,
+    zaloAdapter: ZaloDeliveryAdapter | null,
     run: StoredDeliveryRun,
     target: DeliveryTarget,
     student: StudentRecipientProfile | undefined,
-    groupConnection: Awaited<ReturnType<typeof loadAuthoritativeGroupConnection>>,
+    groupConnection: StoredGroupConnection | null,
     now: number,
-) {
-    const common = { plan: run.plan, zaloAdapter: deps.zaloAdapter, destinationKey: target.destinationKey, now };
+    enforcePinnedRevisions: boolean,
+): Promise<DeliveryOutcomeRecord> {
+    const common = { plan: run.plan, zaloAdapter, destinationKey: target.destinationKey, now };
     if (target.studentId) {
+        const pinnedRev = run.pinnedStudentRevisions?.[target.studentId];
+        let effectiveStudent = student ?? { studentId: target.studentId };
+        if (enforcePinnedRevisions && pinnedRev !== undefined) {
+            const currentRev = effectiveStudent.privateConnection?.destinationRevision ?? 0;
+            if (pinnedRev === 0 && currentRev !== 0) {
+                // Run was created before student linked Zalo; do not retarget to the newly linked DM (email fallback may still retry).
+                effectiveStudent = { ...effectiveStudent, privateConnection: undefined };
+            } else if (pinnedRev > 0 && currentRev !== pinnedRev) {
+                return Promise.resolve({
+                    destinationKey: target.destinationKey,
+                    destinationKind: 'zalo_private',
+                    studentId: target.studentId,
+                    status: 'unavailable',
+                    reason: 'Student Zalo chat was relinked since this delivery run was created; retry refused to avoid retargeting a different chat.',
+                    attemptedAt: now,
+                });
+            }
+        }
         return executeStudentDeliveryTarget({
-            ...common, emailAdapter: deps.emailAdapter, student: student ?? { studentId: target.studentId },
-            homeworkId: run.homeworkId, homeworkTitle: run.homeworkTitle, runId: run.runId,
+            ...common,
+            emailAdapter: deps.emailAdapter,
+            student: effectiveStudent,
+            homeworkId: run.homeworkId,
+            homeworkTitle: run.homeworkTitle,
+            runId: run.runId,
             message: run.renderedIndividualMessagesByStudent?.[target.studentId] ?? run.renderedIndividualMessage ?? '',
             textStyles: run.renderedIndividualStyles,
         });
     }
+    if (enforcePinnedRevisions && run.pinnedGroupRevision !== undefined) {
+        const currentRev = groupConnection?.destinationRevision ?? 0;
+        if (currentRev !== run.pinnedGroupRevision) {
+            return Promise.resolve({
+                destinationKey: target.destinationKey,
+                destinationKind: 'zalo_group',
+                status: 'unavailable',
+                reason: 'Zalo group was relinked since this delivery run was created; retry refused to avoid retargeting a different chat.',
+                attemptedAt: now,
+            });
+        }
+    }
     return executeGroupDeliveryTarget({
-        ...common, groupConnection, message: run.renderedGroupMessage ?? '', textStyles: run.renderedGroupStyles,
+        ...common,
+        groupConnection,
+        message: run.renderedGroupMessage ?? '',
+        textStyles: run.renderedGroupStyles,
     });
 }
 
@@ -68,21 +116,22 @@ export async function processDeliveryTargets(
     run: StoredDeliveryRun,
     targets: readonly DeliveryTarget[],
     now: number,
-    options?: { readonly authorizedGroupConnection?: StoredGroupConnection | null },
+    options: ProcessDeliveryTargetsOptions,
 ) {
     const { store } = deps;
     const { homeworkId, runId } = run;
     if (!targets.length) return false;
+    const botConnId = options.teacherBotConnectionId ?? run.teacherBotConnectionId ?? null;
     const studentIds = targets.flatMap(target => target.studentId ? [target.studentId] : []);
     const needsGroupTarget = targets.some(target => !target.studentId);
     const emailFallbackConfigured = deps.emailAdapter.isConfigured ? deps.emailAdapter.isConfigured() : true;
-    const usePreverifiedGroup = options && 'authorizedGroupConnection' in options && options.authorizedGroupConnection !== undefined;
+    const usePreverifiedGroup = 'authorizedGroupConnection' in options && options.authorizedGroupConnection !== undefined;
     const [rawGroupConnection, currentSavedGroupMembers, profiles] = await Promise.all([
-        needsGroupTarget && !usePreverifiedGroup ? loadAuthoritativeGroupConnection(store, run.plan.audience) : null,
+        needsGroupTarget && !usePreverifiedGroup ? loadAuthoritativeGroupConnection(store, botConnId, run.plan.audience) : null,
         needsGroupTarget && !usePreverifiedGroup && run.plan.audience.kind === 'saved_group'
             ? store.readSavedGroupStudentIds(run.plan.audience.groupId)
             : null,
-        loadAuthoritativeStudentProfiles(store, studentIds, {
+        loadAuthoritativeStudentProfiles(store, botConnId, studentIds, {
             includeUserInfo: emailFallbackConfigured && run.plan.emailFallbackEnabled,
         }),
     ]);
@@ -101,7 +150,17 @@ export async function processDeliveryTargets(
         if (!await store.claimDeliverySlot(claimKey, {
             claimKey, runId, destinationKey, claimedBy: caller.uid, claimedAt: now,
         })) continue;
-        const result = await deliverTarget(deps, run, target, studentId ? profilesById.get(studentId) : undefined, groupConnection, now);
+        const rawResult = await deliverTarget(
+            deps,
+            options.zaloAdapter,
+            run,
+            target,
+            studentId ? profilesById.get(studentId) : undefined,
+            groupConnection,
+            now,
+            options.enforcePinnedRevisions === true,
+        );
+        const result = sanitizeDeliveryOutcome(rawResult);
         await store.appendDeliveryOutcome(homeworkId, runId, `${destinationKey}:${attemptNumber}`, { ...result, attemptNumber });
         recordedAny = true;
     }
@@ -109,7 +168,8 @@ export async function processDeliveryTargets(
 }
 
 export async function readRunOutcomes(deps: ServiceDependencies, run: StoredDeliveryRun) {
-    return mergeDeliveryOutcomes(run.outcomes, await deps.store.listDeliveryOutcomes(run.homeworkId, run.runId));
+    const merged = mergeDeliveryOutcomes(run.outcomes, await deps.store.listDeliveryOutcomes(run.homeworkId, run.runId));
+    return merged.map(sanitizeDeliveryOutcome);
 }
 
 export async function completeDeliveryRun(deps: ServiceDependencies, run: StoredDeliveryRun, recordedAny: boolean, now: number) {

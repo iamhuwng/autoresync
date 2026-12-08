@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PILOT_DESTINATION_ALLOWLIST } from '../pilot-destination-allowlist.mjs';
 import {
+  configurePilotWebhook,
   createZaloBotClient,
+  deletePilotWebhook,
   listenForChats,
   main,
   parseArgs,
@@ -62,8 +64,77 @@ test('update summary keeps identifiers and drops message text', () => {
   assert.equal(chat.chatId, 'g');
   assert.equal(chat.chatType, 'GROUP');
   assert.equal(chat.fromId, 'u');
+  assert.equal(chat.messageId, null);
   assert.equal(JSON.stringify(chat).includes('private words'), false);
   assert.deepEqual(summarizeUpdate(null), []);
+});
+
+test('webhook helpers check existing URL, verify readback, guard delete, and redact secrets', async () => {
+  const secret = 'WebhookSecret123456';
+  const targetUrl = 'https://notifications.hocthem.net/zalo/webhook/test-1';
+
+  // Refuses to overwrite foreign webhook without --force-replace
+  const foreignClient = createZaloBotClient({
+    token: TOKEN,
+    fetchImpl: recordingFetch([
+      jsonResponse({ ok: true, result: { url: 'https://other.example/hook' } }),
+    ]).fetchImpl,
+  });
+  await assert.rejects(
+    configurePilotWebhook({ client: foreignClient, url: targetUrl, secretToken: secret, confirm: true }),
+    /different webhook/u,
+  );
+
+  // Confirmed setWebhook runs readback verification
+  const { calls, fetchImpl } = recordingFetch([
+    jsonResponse({ ok: true, result: { url: '' } }),
+    jsonResponse({ ok: true, result: { url: targetUrl } }),
+    jsonResponse({ ok: true, result: { url: targetUrl } }),
+  ]);
+  const res = await configurePilotWebhook({
+    client: createZaloBotClient({ token: TOKEN, fetchImpl }),
+    url: targetUrl,
+    secretToken: secret,
+    confirm: true,
+  });
+  assert.equal(res.status, 'VERIFIED');
+  assert.deepEqual(calls[1].body, { url: targetUrl, secret_token: secret });
+
+  // Secret is redacted if setWebhook rejects
+  const failClient = createZaloBotClient({
+    token: TOKEN,
+    fetchImpl: recordingFetch([
+      jsonResponse({ ok: true, result: { url: '' } }),
+      jsonResponse({ ok: false, error_code: 422, description: `rejected ${TOKEN} ${secret}` }, 200),
+    ]).fetchImpl,
+  });
+  await assert.rejects(
+    configurePilotWebhook({ client: failClient, url: targetUrl, secretToken: secret, confirm: true }),
+    (error) => !error.message.includes(TOKEN) && !error.message.includes(secret),
+  );
+
+  // deletePilotWebhook guards against deleting unexpected webhook URL
+  const delGuardClient = createZaloBotClient({
+    token: TOKEN,
+    fetchImpl: recordingFetch([
+      jsonResponse({ ok: true, result: { url: 'https://other.example/hook' } }),
+    ]).fetchImpl,
+  });
+  await assert.rejects(
+    deletePilotWebhook({ client: delGuardClient, expectedUrl: targetUrl, confirm: true }),
+    /refusing to delete/u,
+  );
+
+  const delOkClient = createZaloBotClient({
+    token: TOKEN,
+    fetchImpl: recordingFetch([
+      jsonResponse({ ok: true, result: { url: targetUrl } }),
+      jsonResponse({ ok: true, result: {} }),
+      jsonResponse({ ok: true, result: { url: '' } }),
+    ]).fetchImpl,
+  });
+  const delRes = await deletePilotWebhook({ client: delOkClient, expectedUrl: targetUrl, confirm: true });
+  assert.equal(delRes.status, 'DELETED');
 });
 
 test('listen deduplicates chats and tolerates empty long-poll windows', async () => {

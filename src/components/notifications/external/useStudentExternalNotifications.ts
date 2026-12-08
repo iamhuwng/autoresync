@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import {
   externalNotificationClient,
   isStudentMuted,
+  type ClientLookupResult,
+  type ClientStudentTeacherLink,
   type StudentNotificationPreferences,
   type StudentPrivateConnection,
 } from '@/services/externalNotifications';
@@ -16,18 +18,15 @@ export interface StudentPrefsFormState {
 }
 
 export interface UseStudentExternalNotificationsResult {
-  readonly loading: boolean;
-  readonly loadError: string | null;
-  readonly accessDenied: boolean;
-  readonly connection: StudentPrivateConnection | null;
+  readonly links: SectionState<readonly ClientStudentTeacherLink[]>;
+  readonly preferences: SectionState<StudentNotificationPreferences | null>;
   readonly prefs: StudentPrefsFormState;
-  readonly savingConnection: boolean;
+  readonly disconnectingBotIds: ReadonlySet<string>;
   readonly savingPrefs: boolean;
-  readonly reload: () => void;
-  readonly confirmConnection: (
-    destinationId: string,
-  ) => Promise<{ ok: boolean; error?: string; code?: string }>;
-  readonly revokeConnection: () => Promise<boolean>;
+  readonly retryLinks: () => void;
+  readonly retryPreferences: () => void;
+  readonly markTeacherLinked: (teacherId: string, connection: StudentPrivateConnection) => void;
+  readonly disconnectTeacherLink: (teacherBotConnectionId: string, teacherLabel?: string) => Promise<boolean>;
   readonly savePreferences: (next: StudentPrefsFormState) => Promise<boolean>;
 }
 
@@ -39,48 +38,47 @@ function toPrefsFormState(pref: StudentNotificationPreferences | null): StudentP
   };
 }
 
-type StudentSettings =
+function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
+type SectionState<T> =
   | { status: 'loading' }
   | { status: 'denied' | 'error'; error: string }
-  | {
-      status: 'ready';
-      connection: StudentPrivateConnection | null;
-      preference: StudentNotificationPreferences | null;
-    };
+  | { status: 'ready'; data: T };
 
-function useStudentSettings(studentId: string) {
-  const [loaded, setLoaded] = useState<{ studentId: string; settings: StudentSettings }>({
-    studentId, settings: { status: 'loading' },
+const EMPTY_LINKS: readonly ClientStudentTeacherLink[] = [];
+
+function useStudentSettingsSection<T>(
+  studentId: string,
+  lookup: (studentId: string) => Promise<ClientLookupResult<T>>,
+  empty: T,
+  fallback: string,
+) {
+  const [loaded, setLoaded] = useState<{ studentId: string; state: SectionState<T> }>({
+    studentId,
+    state: { status: 'loading' },
   });
   const reqIdRef = useRef(0);
 
   const load = useCallback(async () => {
     const reqId = ++reqIdRef.current;
-    const apply = (settings: StudentSettings) => {
-      if (reqId === reqIdRef.current) setLoaded({ studentId, settings });
+    const apply = (state: SectionState<T>) => {
+      if (reqId === reqIdRef.current) setLoaded({ studentId, state });
     };
     apply({ status: 'loading' });
 
     try {
-      const [connection, preference] = await Promise.all([
-        externalNotificationClient.getConnectionResult('student', studentId),
-        externalNotificationClient.getStudentPreferenceResult(studentId),
-      ]);
-      for (const result of [connection, preference]) {
-        if (result.status !== 'ok' && result.status !== 'empty') {
-          apply({ status: result.status === 'denied' ? 'denied' : 'error', error: result.error });
-          return;
-        }
+      const result = await lookup(studentId);
+      if (result.status === 'ok' || result.status === 'empty') {
+        apply({ status: 'ready', data: result.status === 'ok' ? result.data : empty });
+      } else {
+        apply({ status: result.status === 'denied' ? 'denied' : 'error', error: result.error });
       }
-      apply({
-        status: 'ready',
-        connection: connection.status === 'ok' ? connection.data as StudentPrivateConnection : null,
-        preference: preference.status === 'ok' ? preference.data : null,
-      });
     } catch (err) {
-      apply({ status: 'error', error: errorMessage(err, 'Could not load external notification settings.') });
+      apply({ status: 'error', error: errorMessage(err, fallback) });
     }
-  }, [studentId]);
+  }, [empty, fallback, lookup, studentId]);
 
   useEffect(() => {
     void load();
@@ -89,17 +87,19 @@ function useStudentSettings(studentId: string) {
     };
   }, [load]);
 
-  const update = (patch: Partial<Extract<StudentSettings, { status: 'ready' }>>) => {
-    setLoaded((prior) => prior.studentId === studentId && prior.settings.status === 'ready'
-      ? { studentId, settings: { ...prior.settings, ...patch } }
-      : prior);
-  };
-  const settings: StudentSettings = loaded.studentId === studentId ? loaded.settings : { status: 'loading' };
-  return { settings, update, reload: () => void load() };
-}
+  const updateReady = useCallback(
+    (updater: (current: T) => T) => {
+      setLoaded((prior) =>
+        prior.studentId === studentId && prior.state.status === 'ready'
+          ? { studentId, state: { status: 'ready', data: updater(prior.state.data) } }
+          : prior,
+      );
+    },
+    [studentId],
+  );
 
-function errorMessage(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
+  const state: SectionState<T> = loaded.studentId === studentId ? loaded.state : { status: 'loading' };
+  return { state, updateReady, retry: () => void load() };
 }
 
 function useStudentMutation(studentId: string) {
@@ -109,7 +109,9 @@ function useStudentMutation(studentId: string) {
   useLayoutEffect(() => {
     sessionRef.current = { studentId, inFlight: false };
     setSaving(false);
-    return () => { sessionRef.current = null; };
+    return () => {
+      sessionRef.current = null;
+    };
   }, [studentId]);
 
   async function run<T>(write: (isCurrent: () => boolean) => Promise<T>): Promise<T | undefined> {
@@ -128,86 +130,176 @@ function useStudentMutation(studentId: string) {
   return { saving, run };
 }
 
-export function useStudentExternalNotifications(studentId: string): UseStudentExternalNotificationsResult {
-  const { settings, update, reload } = useStudentSettings(studentId);
-  const connectionMutation = useStudentMutation(studentId);
-  const preferenceMutation = useStudentMutation(studentId);
-  const preference = settings.status === 'ready' ? settings.preference : null;
+function useKeyedStudentMutation(studentId: string) {
+  const sessionRef = useRef<{ studentId: string; inFlight: Set<string> } | null>(null);
+  const [inFlightKeys, setInFlightKeys] = useState<ReadonlySet<string>>(() => new Set());
 
-  async function changeConnection(destinationId?: string) {
-    if (settings.status !== 'ready') return { ok: false };
-    const confirming = destinationId !== undefined;
-    const fallback = confirming
-      ? 'Could not confirm your private Zalo connection.'
-      : 'Could not disconnect your private Zalo connection.';
-    return (await connectionMutation.run(async (isCurrent) => {
-      try {
-        const res = await externalNotificationClient.upsertConnection({
-          targetKind: 'student',
-          studentId,
-          ...(confirming
-            ? { status: 'verified', destinationId: destinationId.trim(), confirmedByStudentAt: Date.now() }
-            : { status: 'revoked' }),
-        });
-        if (!isCurrent()) return { ok: false };
-        if (!res.ok) {
-          const error = res.error || fallback;
-          toast.error(error);
-          return { ok: false, error, code: res.code };
-        }
-        update({ connection: res.connection as StudentPrivateConnection });
-        toast.success(confirming
-          ? 'Confirmed your private Zalo notification connection.'
-          : 'Disconnected your private Zalo notification connection.');
-        return { ok: true };
-      } catch (err) {
-        const error = errorMessage(err, fallback);
-        if (isCurrent()) toast.error(error);
-        return { ok: false, error };
-      }
-    })) ?? { ok: false };
+  useLayoutEffect(() => {
+    sessionRef.current = { studentId, inFlight: new Set() };
+    setInFlightKeys(new Set());
+    return () => {
+      sessionRef.current = null;
+    };
+  }, [studentId]);
+
+  async function run<T>(key: string, write: (isCurrent: () => boolean) => Promise<T>): Promise<T | undefined> {
+    const session = sessionRef.current;
+    if (!session || session.studentId !== studentId || session.inFlight.has(key)) return;
+    const isCurrent = () => sessionRef.current === session;
+    session.inFlight.add(key);
+    setInFlightKeys(new Set(session.inFlight));
+    try {
+      return await write(isCurrent);
+    } finally {
+      session.inFlight.delete(key);
+      if (isCurrent()) setInFlightKeys(new Set(session.inFlight));
+    }
   }
 
-  async function savePreferences(next: StudentPrefsFormState) {
-    if (settings.status !== 'ready') return false;
-    const fallback = 'Could not save notification preferences.';
-    return (await preferenceMutation.run(async (isCurrent) => {
-      try {
-        const now = Date.now();
-        const payload: StudentNotificationPreferences = {
-          zaloOptOut: next.zaloOptOut,
-          emailOptOut: next.emailOptOut,
-          ...(next.muted ? { mutedUntil: isStudentMuted(preference ?? undefined, now)
-            ? preference?.mutedUntil
-            : now + TEN_YEARS_MS } : {}),
-        };
-        const res = await externalNotificationClient.saveStudentPreference(payload, studentId);
-        if (!isCurrent()) return false;
-        if (!res.ok) {
-          toast.error(res.error || fallback);
+  return { inFlightKeys, run };
+}
+
+export function useStudentExternalNotifications(studentId: string): UseStudentExternalNotificationsResult {
+  const {
+    state: links,
+    updateReady: updateLinks,
+    retry: retryLinks,
+  } = useStudentSettingsSection(
+    studentId,
+    externalNotificationClient.listStudentTeacherLinks,
+    EMPTY_LINKS,
+    'Could not load private Zalo connections.',
+  );
+  const {
+    state: preferences,
+    updateReady: updatePreferences,
+    retry: retryPreferences,
+  } = useStudentSettingsSection(
+    studentId,
+    externalNotificationClient.getStudentPreferenceResult,
+    null,
+    'Could not load personal notification preferences.',
+  );
+  const disconnectMutation = useKeyedStudentMutation(studentId);
+  const preferenceMutation = useStudentMutation(studentId);
+  const preference = preferences.status === 'ready' ? preferences.data : null;
+
+  const markTeacherLinked = useCallback(
+    (teacherId: string, connection: StudentPrivateConnection) => {
+      updateLinks((current) => {
+        const hasBotMatch = Boolean(
+          connection.teacherBotConnectionId &&
+            current.some((row) => row.teacherBotConnectionId === connection.teacherBotConnectionId),
+        );
+        return current.map((row) => {
+          const isTarget = hasBotMatch
+            ? row.teacherBotConnectionId === connection.teacherBotConnectionId
+            : row.teacherId === teacherId && row.currentlyEnrolled;
+          return isTarget
+            ? {
+                ...row,
+                status: connection.status,
+                teacherBotConnectionId: connection.teacherBotConnectionId ?? row.teacherBotConnectionId,
+                destinationRevision: connection.destinationRevision ?? row.destinationRevision,
+                confirmedByStudentAt: connection.confirmedByStudentAt ?? Date.now(),
+                updatedAt: Date.now(),
+              }
+            : row;
+        });
+      });
+    },
+    [updateLinks],
+  );
+
+  async function disconnectTeacherLink(teacherBotConnectionId: string, teacherLabel?: string): Promise<boolean> {
+    if (links.status !== 'ready' || !teacherBotConnectionId) return false;
+    const fallback = 'Could not disconnect your private Zalo connection.';
+    return (
+      (await disconnectMutation.run(teacherBotConnectionId, async (isCurrent) => {
+        try {
+          const res = await externalNotificationClient.disconnectConnection({
+            targetKind: 'student',
+            studentId,
+            teacherBotConnectionId,
+            status: 'revoked',
+          });
+          if (!isCurrent()) return false;
+          if (!res.ok) {
+            toast.error(res.error || fallback);
+            return false;
+          }
+          const nextStatus = res.connection?.status ?? 'revoked';
+          updateLinks((current) =>
+            current.map((row) =>
+              row.teacherBotConnectionId === teacherBotConnectionId
+                ? {
+                    ...row,
+                    status: nextStatus,
+                    confirmedByStudentAt: undefined,
+                    updatedAt: Date.now(),
+                  }
+                : row,
+            ),
+          );
+          toast.success(
+            teacherLabel
+              ? `Disconnected private Zalo notifications for ${teacherLabel}.`
+              : 'Disconnected private Zalo notification connection.',
+          );
+          return true;
+        } catch (err) {
+          if (isCurrent()) toast.error(errorMessage(err, fallback));
           return false;
         }
-        update({ preference: res.preference });
-        toast.success('Saved your external notification preferences.');
-        return true;
-      } catch (err) {
-        if (isCurrent()) toast.error(errorMessage(err, fallback));
-        return false;
-      }
-    })) ?? false;
+      })) ?? false
+    );
+  }
+
+  async function savePreferences(next: StudentPrefsFormState): Promise<boolean> {
+    if (preferences.status !== 'ready') return false;
+    const fallback = 'Could not save notification preferences.';
+    return (
+      (await preferenceMutation.run(async (isCurrent) => {
+        try {
+          const now = Date.now();
+          const payload: StudentNotificationPreferences = {
+            zaloOptOut: next.zaloOptOut,
+            emailOptOut: next.emailOptOut,
+            ...(next.muted
+              ? {
+                  mutedUntil: isStudentMuted(preference ?? undefined, now)
+                    ? preference?.mutedUntil
+                    : now + TEN_YEARS_MS,
+                }
+              : {}),
+          };
+          const res = await externalNotificationClient.saveStudentPreference(payload, studentId);
+          if (!isCurrent()) return false;
+          if (!res.ok) {
+            toast.error(res.error || fallback);
+            return false;
+          }
+          updatePreferences(() => res.preference);
+          toast.success('Saved your external notification preferences.');
+          return true;
+        } catch (err) {
+          if (isCurrent()) toast.error(errorMessage(err, fallback));
+          return false;
+        }
+      })) ?? false
+    );
   }
 
   return {
-    loading: settings.status === 'loading',
-    loadError: 'error' in settings ? settings.error : null,
-    accessDenied: settings.status === 'denied',
-    connection: settings.status === 'ready' ? settings.connection : null,
+    links,
+    preferences,
     prefs: toPrefsFormState(preference),
-    savingConnection: connectionMutation.saving,
+    disconnectingBotIds: disconnectMutation.inFlightKeys,
     savingPrefs: preferenceMutation.saving,
-    reload,
-    confirmConnection: changeConnection,
-    revokeConnection: async () => (await changeConnection()).ok,
+    retryLinks,
+    retryPreferences,
+    markTeacherLinked,
+    disconnectTeacherLink,
     savePreferences,
   };
 }

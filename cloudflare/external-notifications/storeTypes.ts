@@ -18,6 +18,7 @@ import type {
 } from '../../src/services/externalNotifications/types';
 import type { ZaloTextStyleRun } from '../../src/services/externalNotifications/richText';
 import type { PilotEmailOutboxRecord } from './emailAdapter';
+import type { LinkTargetType, RateLimitWindowState } from './linkCodeCrypto';
 import type { Notification } from '../../src/types/notification.types';
 
 export type CallerRole = 'teacher' | 'student' | 'super_admin' | string;
@@ -34,6 +35,9 @@ export interface StoredGroupConnection extends GroupConnection {
     readonly entityKind: GroupEntityKind;
     readonly entityId: string;
     readonly ownerTeacherId: string;
+    readonly teacherBotConnectionId: string;
+    readonly destinationRevision: number;
+    readonly destinationId?: string;
     readonly verifiedMemberIds?: readonly string[];
     readonly updatedAt: number;
     readonly updatedBy: string;
@@ -41,8 +45,57 @@ export interface StoredGroupConnection extends GroupConnection {
 
 export interface StoredStudentConnection extends StudentPrivateConnection {
     readonly studentId: string;
+    readonly teacherBotConnectionId: string;
+    readonly teacherId: string;
+    readonly destinationRevision: number;
     readonly updatedAt: number;
     readonly updatedBy: string;
+}
+
+export type LinkSessionStatus =
+    | 'pending_message'
+    | 'awaiting_confirmation'
+    | 'confirmed'
+    | 'expired'
+    | 'cancelled';
+
+export interface StoredLinkSession {
+    readonly codeSessionId: string;
+    readonly teacherId: string;
+    readonly teacherBotConnectionId: string;
+    readonly targetType: LinkTargetType;
+    readonly targetId: string;
+    readonly ownerUid: string;
+    readonly codeHash: string;
+    readonly status: LinkSessionStatus;
+    readonly captureClaimId?: string;
+    readonly displayName?: string;
+    readonly botDisplayName: string;
+    readonly botLink?: string;
+    readonly createdAt: number;
+    readonly expiresAt: number;
+    readonly updatedAt: number;
+    readonly capturedChatId?: string;
+    readonly capturedChatType?: 'PRIVATE' | 'GROUP';
+    readonly capturedFromId?: string;
+    readonly capturedFromDisplayName?: string;
+    readonly capturedMessageId?: string;
+    readonly capturedAt?: number;
+    readonly receiptSentAt?: number;
+    readonly confirmedAt?: number;
+}
+
+export interface StoredWebhookDedupeRecord {
+    readonly providerBotId: string;
+    readonly messageId: string;
+    readonly connectionId: string;
+    readonly receivedAt: number;
+}
+
+export interface StudentEnrolledTeacherInfo {
+    readonly teacherId: string;
+    readonly teacherDisplayName?: string;
+    readonly classNames: readonly string[];
 }
 
 export interface StoredDeliveryRun {
@@ -53,6 +106,9 @@ export interface StoredDeliveryRun {
     readonly homeworkId: string;
     readonly homeworkTitle: string;
     readonly teacherId: string;
+    readonly teacherBotConnectionId?: string | null;
+    readonly pinnedGroupRevision?: number;
+    readonly pinnedStudentRevisions?: Readonly<Record<string, number>>;
     readonly plan: ResolvedNotificationPlan;
     readonly renderedGroupMessage?: string;
     readonly renderedGroupStyles?: readonly ZaloTextStyleRun[];
@@ -76,7 +132,7 @@ export interface StoredAuditRecord {
     readonly action: string;
     readonly actorUid: string;
     readonly actorRole: string;
-    readonly targetType: 'group_connection' | 'student_connection';
+    readonly targetType: 'group_connection' | 'student_connection' | 'teacher_bot' | 'link_session';
     readonly targetId: string;
     readonly ownerTeacherId?: string;
     readonly details?: Readonly<Record<string, unknown>>;
@@ -130,17 +186,57 @@ export interface HomeworkAuthorityRecord {
 
 export interface ExternalNotificationStore {
     getGroupConnection(
+        teacherBotConnectionId: string,
         entityKind: GroupEntityKind,
         entityId: string,
     ): Promise<StoredGroupConnection | null>;
     saveGroupConnection(
+        teacherBotConnectionId: string,
         entityKind: GroupEntityKind,
         entityId: string,
         record: StoredGroupConnection,
     ): Promise<void>;
 
-    getStudentConnection(studentId: string): Promise<StoredStudentConnection | null>;
-    saveStudentConnection(studentId: string, record: StoredStudentConnection): Promise<void>;
+    getStudentConnection(
+        teacherBotConnectionId: string,
+        studentId: string,
+    ): Promise<StoredStudentConnection | null>;
+    listStudentConnections(studentId: string): Promise<StoredStudentConnection[]>;
+    saveStudentConnection(
+        teacherBotConnectionId: string,
+        studentId: string,
+        record: StoredStudentConnection,
+    ): Promise<void>;
+
+    getLinkSession(codeSessionId: string): Promise<StoredLinkSession | null>;
+    saveLinkSession(session: StoredLinkSession): Promise<void>;
+    replacePendingLinkCapture(
+        expectedClaimId: string | undefined,
+        session: StoredLinkSession,
+    ): Promise<boolean>;
+    getActiveTargetLinkSessionId(
+        teacherBotConnectionId: string,
+        targetType: LinkTargetType,
+        targetId: string,
+    ): Promise<string | null>;
+    setActiveTargetLinkSessionId(
+        teacherBotConnectionId: string,
+        targetType: LinkTargetType,
+        targetId: string,
+        codeSessionId: string | null,
+    ): Promise<void>;
+    getLinkSessionIdByHash(teacherBotConnectionId: string, codeHash: string): Promise<string | null>;
+    setLinkSessionIdByHash(
+        teacherBotConnectionId: string,
+        codeHash: string,
+        codeSessionId: string | null,
+    ): Promise<void>;
+
+    /** Atomic webhook message deduplication (`If-Match: null_etag`). Returns `false` if duplicate. */
+    claimWebhookMessage(dedupeKey: string, payload: StoredWebhookDedupeRecord): Promise<boolean>;
+
+    getRateLimitState(bucketKey: string): Promise<RateLimitWindowState | null>;
+    saveRateLimitState(bucketKey: string, state: RateLimitWindowState): Promise<void>;
 
     getTeacherPreference(
         teacherId: string,
@@ -186,6 +282,7 @@ export interface ExternalNotificationStore {
     readClassStudentIds(classId: string): Promise<readonly string[] | null>;
     readSavedGroupStudentIds(groupId: string): Promise<readonly string[] | null>;
     readTeacherStudentIds?(teacherId: string): Promise<readonly string[] | null>;
+    readStudentTeachers?(studentId: string): Promise<readonly StudentEnrolledTeacherInfo[]>;
     readHomework(homeworkId: string): Promise<HomeworkAuthorityRecord | null>;
     readHomeworkOwner(homeworkId: string): Promise<string | null>;
     readStudentUserInfo(studentId: string): Promise<PersistedStudentUserInfo | null>;

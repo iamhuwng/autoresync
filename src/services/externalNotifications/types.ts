@@ -82,7 +82,9 @@ export interface ContactDetail {
 }
 
 export interface GroupConnection {
-    readonly destinationId: string;
+    readonly destinationId?: string;
+    readonly teacherBotConnectionId?: string;
+    readonly destinationRevision?: number;
     readonly status: ConnectionStatus;
     readonly displayName?: string;
     readonly linkedByTeacherId?: string;
@@ -90,9 +92,12 @@ export interface GroupConnection {
     readonly expiresAt?: number;
 }
 
-/** V1 supports exactly one private destination slot per student account. */
+/** V1 supports at most one private destination slot per (teacherBot, student). */
 export interface StudentPrivateConnection {
     readonly destinationId?: string;
+    readonly teacherBotConnectionId?: string;
+    readonly teacherId?: string;
+    readonly destinationRevision?: number;
     readonly status: ConnectionStatus;
     readonly contactDetail?: ContactDetail;
     readonly confirmedByStudentAt?: number;
@@ -167,6 +172,7 @@ export type ReadinessWarningCode =
     | 'unconfirmed_student'
     | 'student_opted_out'
     | 'no_reachable_destination'
+    | 'teacher_bot_required'
     | 'zalo_unconfigured'
     | 'pilot_destination_denied'
     | 'saved_group_detached'

@@ -14,6 +14,7 @@ import {
     createZaloDeliveryAdapter,
 } from '../external-notifications';
 import { buildHomeworkAppUrl } from '../../src/services/externalNotifications/templates';
+import { createMemoryCredentialStore, seedActiveTeacherBot } from './external-notifications.testHelpers';
 
 const PROD_ENV: ExternalNotificationsWorkerEnv = {
     EXTERNAL_NOTIFICATIONS_ENV: 'production',
@@ -23,7 +24,11 @@ const PROD_ENV: ExternalNotificationsWorkerEnv = {
     EXTERNAL_NOTIFICATIONS_SERVICE_IDENTITY:
         'external-notifications-runtime@temp-a1437.iam.gserviceaccount.com',
     EXTERNAL_NOTIFICATIONS_GOOGLE_SA_KEY: '{}',
-    ZALO_BOT_TOKEN: 'prod-secret-token-123',
+    ZALO_CREDENTIAL_ENVIRONMENT: 'production',
+    ZALO_CREDENTIAL_STORE_PROJECT_ID: 'luyentap-zalo-prod',
+    ZALO_CREDENTIAL_STORE_DATABASE_URL:
+        'https://luyentap-zalo-prod-default-rtdb.asia-southeast1.firebasedatabase.app',
+    ZALO_WEBHOOK_BASE_URL: 'https://notifications.hocthem.net',
 };
 
 describe('Production external-notifications Cloudflare Worker', () => {
@@ -50,6 +55,7 @@ describe('Production external-notifications Cloudflare Worker', () => {
                 service: 'external-notifications',
                 project: 'temp-a1437',
                 zaloConfigured: true,
+                mode: 'byo_teacher_bot',
             });
 
             const optionsRes = await handler(
@@ -113,6 +119,12 @@ describe('Production external-notifications Cloudflare Worker', () => {
     });
 
     it('sends production Zalo messages with kahut1.web.app homework URLs and rejects synthetic emails', async () => {
+        const credStore = createMemoryCredentialStore();
+        const bot = await seedActiveTeacherBot(credStore, {
+            teacherId: 'teacher-1',
+            connectionId: 'zbot_prod1',
+            now: 1_765_000_000_000,
+        });
         const zaloPayloads: Array<{ url: string; body: Record<string, unknown> }> = [];
         const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
             const url = String(input);
@@ -155,12 +167,14 @@ describe('Production external-notifications Cloudflare Worker', () => {
             if (url.includes('/classes/cls-1/students.json')) {
                 return new Response(JSON.stringify({ s1: { uid: 's1', status: 'active' } }), { status: 200 });
             }
-            if (url.includes('/external_notifications/connections/groups/class_cls-1.json')) {
+            if (url.includes(`/external_notifications/connections/groups/${bot.connectionId}/class_cls-1.json`)) {
                 return new Response(
                     JSON.stringify({
                         entityKind: 'class',
                         entityId: 'cls-1',
                         ownerTeacherId: 'teacher-1',
+                        teacherBotConnectionId: bot.connectionId,
+                        destinationRevision: 1,
                         destinationId: 'zgr-prodgroup12345',
                         status: 'verified',
                         displayName: 'IELTS 7.0 Zalo',
@@ -176,6 +190,7 @@ describe('Production external-notifications Cloudflare Worker', () => {
 
         const handler = createExternalNotificationsWorkerHandler({
             fetchImpl: fetchMock as unknown as typeof fetch,
+            credentialStore: credStore,
             getAccessToken: async () => 'sa-token',
             verifyAuthHeader: async () => ({ valid: true, uid: 'teacher-1' }),
             now: () => 1_765_000_000_000,
@@ -299,7 +314,9 @@ describe('Production external-notifications Cloudflare Worker', () => {
         } as typeof fetch;
 
         try {
+            const credStore = createMemoryCredentialStore();
             const handler = createExternalNotificationsWorkerHandler({
+                credentialStore: credStore,
                 verifyAuthHeader: async () => ({ valid: true, uid: 'teacher-1' }),
             });
 
@@ -440,6 +457,7 @@ describe('Production external-notifications Cloudflare Worker', () => {
         });
         const prodHandler = createExternalNotificationsWorkerHandler({
             fetchImpl: fetchMock as unknown as typeof fetch,
+            credentialStore: createMemoryCredentialStore(),
             getAccessToken: async () => 'sa-token',
             verifyAuthHeader: async () => ({ valid: true, uid: 'teacher-1' }),
         });

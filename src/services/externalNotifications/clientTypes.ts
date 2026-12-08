@@ -1,33 +1,117 @@
 import type {
-    ConnectionStatus, ContactDetail, DeliveryOutcomeRecord, ExternalNotificationDispatchResult, ExternalNotificationEventKind,
+    ConnectionStatus, DeliveryOutcomeRecord, ExternalNotificationDispatchResult, ExternalNotificationEventKind,
     HomeworkFlowKind, NotificationAudienceInput, NotificationPlanOverride, NotificationPrivacyClass, ReminderStudentState,
     ResolvedNotificationPlan, TeacherFailureAlert,
 } from './types';
 
 export type ClientGroupEntityKind = 'class' | 'saved_group';
 
-export interface ClientUpsertGroupConnectionInput {
+export interface ClientDisconnectGroupConnectionInput {
     readonly targetKind: ClientGroupEntityKind;
     readonly entityId: string;
-    readonly destinationId: string;
-    readonly status: ConnectionStatus;
-    readonly displayName?: string;
-    readonly expiresAt?: number;
+    readonly teacherBotConnectionId?: string;
+    readonly status?: 'revoked' | 'unlinked';
 }
 
-export interface ClientUpsertStudentConnectionInput {
+export interface ClientDisconnectStudentConnectionInput {
     readonly targetKind: 'student';
     readonly studentId: string;
-    readonly destinationId?: string;
-    readonly status: ConnectionStatus;
-    readonly contactDetail?: ContactDetail;
-    readonly confirmedByStudentAt?: number;
-    readonly expiresAt?: number;
+    readonly teacherBotConnectionId?: string;
+    readonly status?: 'revoked' | 'unlinked';
 }
 
-export type ClientUpsertConnectionInput =
-    | ClientUpsertGroupConnectionInput
-    | ClientUpsertStudentConnectionInput;
+export type ClientDisconnectConnectionInput =
+    | ClientDisconnectGroupConnectionInput
+    | ClientDisconnectStudentConnectionInput;
+
+export type ClientTeacherBotState = 'pending_webhook' | 'active' | 'revoked';
+export type ClientTeacherBotWebhookState = 'unregistered' | 'verified' | 'error' | 'deleted';
+export type ClientTeacherBotHealth = 'healthy' | 'invalid_token' | 'webhook_error' | 'unavailable';
+
+export interface ClientTeacherBotStatus {
+    readonly connectionId: string;
+    readonly teacherId: string;
+    readonly providerBotId: string;
+    readonly botDisplayName: string;
+    readonly botUsername?: string;
+    readonly botLink?: string;
+    readonly accountType?: string;
+    readonly state: ClientTeacherBotState;
+    readonly webhookState: ClientTeacherBotWebhookState;
+    readonly health: ClientTeacherBotHealth;
+    readonly createdAt: number;
+    readonly updatedAt: number;
+    readonly checkedAt: number;
+    readonly lastSuccessfulAt?: number;
+    readonly revokedAt?: number;
+    readonly revokedBy?: string;
+    readonly webhookCleanupError?: string;
+}
+
+export interface ClientConnectTeacherBotInput {
+    readonly botToken: string;
+    readonly botLink?: string;
+}
+
+export interface ClientRotateTeacherBotTokenInput {
+    readonly botToken: string;
+}
+
+export type ClientLinkTargetType = 'class_group' | 'saved_group' | 'student_dm';
+export type ClientLinkSessionStatus =
+    | 'pending_message'
+    | 'awaiting_confirmation'
+    | 'confirmed'
+    | 'expired'
+    | 'cancelled';
+
+export interface ClientIssueLinkCodeInput {
+    readonly targetType: ClientLinkTargetType;
+    readonly targetId?: string;
+    readonly teacherId?: string;
+    readonly displayName?: string;
+}
+
+export interface ClientIssuedLinkCode {
+    readonly codeSessionId: string;
+    readonly displayCode: string;
+    readonly expiresAt: number;
+    readonly botDisplayName: string;
+    readonly botLink?: string;
+    readonly targetType: ClientLinkTargetType;
+    readonly targetId: string;
+    readonly teacherBotConnectionId: string;
+}
+
+export interface ClientLinkCodeSession {
+    readonly codeSessionId: string;
+    readonly targetType: ClientLinkTargetType;
+    readonly targetId: string;
+    readonly teacherBotConnectionId: string;
+    readonly status: ClientLinkSessionStatus;
+    readonly expiresAt: number;
+    readonly botDisplayName: string;
+    readonly botLink?: string;
+    readonly capturedAt?: number;
+    readonly receiptSentAt?: number;
+    readonly confirmedAt?: number;
+    readonly candidateLabel?: string;
+}
+
+export interface ClientStudentTeacherLink {
+    readonly teacherId: string;
+    readonly teacherDisplayName?: string;
+    readonly classNames: readonly string[];
+    readonly currentlyEnrolled: boolean;
+    readonly teacherBotConnectionId?: string;
+    readonly botDisplayName?: string;
+    readonly botLink?: string;
+    readonly botConnected: boolean;
+    readonly status: ConnectionStatus;
+    readonly destinationRevision?: number;
+    readonly confirmedByStudentAt?: number;
+    readonly updatedAt?: number;
+}
 
 export interface ClientReadinessRequest {
     readonly eventKind: ExternalNotificationEventKind;
@@ -87,6 +171,7 @@ export interface CreateExternalNotificationClientOptions {
 export interface ExternalNotificationCapabilities {
     readonly emailFallbackConfigured: boolean;
     readonly automatedRemindersConfigured: boolean;
+    readonly byoTeacherBotMode?: boolean;
 }
 
 export type ClientLookupFailure = {

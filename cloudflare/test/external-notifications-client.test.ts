@@ -5,9 +5,12 @@ import {
 } from '../../src/services/externalNotifications';
 import {
     createExternalNotificationHttpHandler, createExternalNotificationService,
-    createPilotEmailAdapter, createZaloDeliveryAdapter,
+    createPilotEmailAdapter,
 } from '../external-notifications/index';
-import { createMemoryStore, STUDENT_1, TEACHER, TEST_ALLOWLIST } from './external-notifications.testHelpers';
+import {
+    createMemoryCredentialStore, createMemoryStore, seedActiveTeacherBot, STUDENT_1, TEACHER,
+    TEST_ALLOWLIST, TEST_WEBHOOK_BASE_URL,
+} from './external-notifications.testHelpers';
 
 vi.mock('../../src/components/modern/ToastNotification', () => ({
     toast: { success: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -25,18 +28,29 @@ it('dispatches Book homework through the real HTTP handler using a safe ID and t
         homeworkTargets: { [homeworkId]: { type: 'class', classId: 'cls1' } },
         classStudents: { cls1: [STUDENT_1.uid] },
     });
+    const credStore = createMemoryCredentialStore();
+    const bot = await seedActiveTeacherBot(credStore, { teacherId: TEACHER.uid, now });
     const provider = vi.fn(async () => Response.json({ ok: true, result: { message_id: 'fake-message' } }));
     const service = createExternalNotificationService({
         store: mem.store,
-        zaloAdapter: createZaloDeliveryAdapter({ token: 'fake-token', allowlist: TEST_ALLOWLIST, fetchImpl: provider }),
+        credentialStore: credStore,
+        webhookBaseUrl: TEST_WEBHOOK_BASE_URL,
+        runtimeMode: 'disposable-spare',
+        allowlist: TEST_ALLOWLIST,
+        fetchImpl: provider as unknown as typeof fetch,
         emailAdapter: createPilotEmailAdapter({ allowlist: TEST_ALLOWLIST, writeOutbox: mem.store.writePilotEmailOutbox }),
         now: () => now,
     });
-    await service.upsertConnection(STUDENT_1, {
-        targetKind: 'student', studentId: STUDENT_1.uid, destinationId: 'zalo-stu-1', status: 'verified',
+    await mem.store.saveStudentConnection(bot.connectionId, STUDENT_1.uid, {
+        studentId: STUDENT_1.uid, teacherId: TEACHER.uid, teacherBotConnectionId: bot.connectionId,
+        destinationRevision: 1, destinationId: 'zalo-stu-1', status: 'verified',
+        confirmedByStudentAt: now, updatedAt: now, updatedBy: STUDENT_1.uid,
     });
-    await service.upsertConnection(TEACHER, {
-        targetKind: 'class', entityId: 'cls1', destinationId: 'zgr-class-1', status: 'verified',
+    await mem.store.saveGroupConnection(bot.connectionId, 'class', 'cls1', {
+        entityKind: 'class', entityId: 'cls1', ownerTeacherId: TEACHER.uid,
+        teacherBotConnectionId: bot.connectionId, destinationRevision: 1,
+        destinationId: 'zgr-class-1', status: 'verified', verifiedAt: now,
+        updatedAt: now, updatedBy: TEACHER.uid,
     });
     await service.saveTeacherPreference(TEACHER, {
         teacherId: TEACHER.uid, entityKind: 'class', entityId: 'cls1',

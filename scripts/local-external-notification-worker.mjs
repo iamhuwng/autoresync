@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -27,21 +27,56 @@ const TARGET_PROJECT = assertZaloDisposableProject(
 );
 const firebaseVerifier = createFirebaseVerifier();
 
-function resolveOptionalBotToken(env = process.env) {
-  const direct = String(env.ZALO_BOT_TOKEN ?? '').trim();
-  if (direct) return direct;
-  const filePath = String(env.ZALO_BOT_TOKEN_FILE ?? '').trim();
-  if (filePath) {
-    try {
-      const fromFile = String(readFileSync(filePath, 'utf8') ?? '').trim();
-      if (fromFile) return fromFile;
-    } catch (error) {
-      console.warn(
-        `[local-external-notification-worker] Could not read ZALO_BOT_TOKEN_FILE (${error instanceof Error ? error.message : String(error)}); starting in unconfigured mode.`,
-      );
-    }
+function createLocalCredentialStore(engine) {
+  const owners = new Map();
+  const claims = new Map();
+  const indexes = new Map();
+  const cipher = engine.createZaloEnvelopeCipher({
+    environment: 'local',
+    storeOrigin: 'https://local-zalo-credential-store.invalid',
+    keyring: engine.parseZaloKeyring(JSON.stringify({
+      environment: 'local',
+      active: 'local',
+      keys: { local: randomBytes(32).toString('base64') },
+    }), 'local'),
+  });
+
+  function readOwner(teacherId) {
+    const value = owners.get(teacherId) ?? { generation: 0 };
+    return { value, etag: String(value.generation) };
   }
-  return '';
+
+  return {
+    async readOwner(teacherId) {
+      return readOwner(teacherId);
+    },
+    async replaceOwner(teacherId, previous, next) {
+      if (readOwner(teacherId).etag !== previous.etag || next.generation !== previous.value.generation + 1) {
+        throw new engine.ZaloCredentialStoreError('ZALO_CREDENTIAL_GENERATION_CONFLICT');
+      }
+      owners.set(teacherId, next);
+    },
+    async readBotIdClaim(botId) {
+      const value = claims.get(botId) ?? null;
+      return { value, etag: value?.connectionId ?? 'null_etag' };
+    },
+    async reserveBotId(claim) {
+      if (claims.has(claim.providerBotId)) return false;
+      claims.set(claim.providerBotId, claim);
+      return true;
+    },
+    async releaseBotIdClaim(botId, connectionId) {
+      return claims.get(botId)?.connectionId === connectionId && claims.delete(botId);
+    },
+    async readConnectionIndex(connectionId) {
+      return indexes.get(connectionId) ?? null;
+    },
+    async writeConnectionIndex(record) {
+      indexes.set(record.connectionId, record);
+    },
+    sealBotToken: cipher.seal,
+    openBotToken: cipher.open,
+  };
 }
 
 function createCachedGcloudTokenProvider() {
@@ -164,11 +199,11 @@ function createServer(handleRequest, port, maxRequestBodyBytes) {
   });
 }
 
-async function main() {
-  const port = Number(process.env.LOCAL_EXTERNAL_NOTIFICATION_PORT || 8791);
-  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
-    throw new Error('Invalid LOCAL_EXTERNAL_NOTIFICATION_PORT.');
-  }
+export async function createLocalExternalNotificationServer(port, {
+  getAccessToken = createCachedGcloudTokenProvider(),
+  authenticate = (request) => authenticateRequest(request, getAccessToken),
+  webhookBaseUrl = process.env.ZALO_WEBHOOK_BASE_URL ?? '',
+} = {}) {
   const allowlist = validatePilotDestinationAllowlist(PILOT_DESTINATION_ALLOWLIST);
   const require = createRequire(path.join(repoRoot, 'package.json'));
   const esbuild = require('esbuild');
@@ -187,18 +222,10 @@ async function main() {
     `data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`
   );
 
-  const getAccessToken = createCachedGcloudTokenProvider();
-  const botToken = resolveOptionalBotToken();
-
   const store = engine.createFirebaseRtdbExternalNotificationStore({
     projectId: TARGET_PROJECT,
     databaseUrl: zaloDisposableDatabaseUrl,
     getAccessToken,
-  });
-
-  const zaloAdapter = engine.createZaloDeliveryAdapter({
-    token: botToken,
-    allowlist,
   });
 
   const emailAdapter = engine.createPilotEmailAdapter({
@@ -208,17 +235,12 @@ async function main() {
 
   const service = engine.createExternalNotificationService({
     store,
-    zaloAdapter,
+    credentialStore: createLocalCredentialStore(engine),
+    webhookBaseUrl,
+    runtimeMode: 'disposable-spare',
+    allowlist,
     emailAdapter,
   });
-
-  const authenticate = async (request) => {
-    const authHeader = request.headers.get('authorization') ?? '';
-    if (!authHeader.startsWith('Bearer ')) return null;
-    const idToken = authHeader.slice(7).trim();
-    if (!idToken) return null;
-    return verifyFirebaseIdToken(idToken, getAccessToken);
-  };
 
   const handleExternalNotifications = engine.createExternalNotificationHttpHandler({
     service,
@@ -248,10 +270,26 @@ async function main() {
     return handleExternalNotifications(request);
   };
 
-  const server = createServer(handleRequest, port, engine.MAX_REQUEST_BODY_BYTES);
+  return createServer(handleRequest, port, engine.MAX_REQUEST_BODY_BYTES);
+}
+
+async function authenticateRequest(request, getAccessToken) {
+  const authHeader = request.headers.get('authorization') ?? '';
+  if (!authHeader.startsWith('Bearer ')) return null;
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken) return null;
+  return verifyFirebaseIdToken(idToken, getAccessToken);
+}
+
+async function main() {
+  const port = Number(process.env.LOCAL_EXTERNAL_NOTIFICATION_PORT || 8791);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+    throw new Error('Invalid LOCAL_EXTERNAL_NOTIFICATION_PORT.');
+  }
+  const server = await createLocalExternalNotificationServer(port);
   server.listen(port, '127.0.0.1', () => {
     console.log(
-      `[local-external-notification-worker] Listening on http://localhost:${port} (project=${TARGET_PROJECT}, zaloConfigured=${Boolean(botToken)})`,
+      `[local-external-notification-worker] Listening on http://localhost:${port} (project=${TARGET_PROJECT}, mode=byo_teacher_bot)`,
     );
   });
 }

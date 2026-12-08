@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import {
   externalNotificationClient,
   isConnectionExpired,
+  type ClientStudentTeacherLink,
   type GroupConnection,
   type StudentPrivateConnection,
 } from '@/services/externalNotifications';
@@ -27,6 +28,7 @@ type LookupState =
   | { readonly status: 'loading' }
   | ({ readonly status: 'empty' } & InspectedTarget)
   | { readonly status: 'error'; readonly message: string }
+  | { readonly status: 'student_links'; readonly entityKind: 'student'; readonly entityId: string; readonly links: readonly ClientStudentTeacherLink[] }
   | ({ readonly status: 'ok'; readonly connection: ConnectionRecord } & InspectedTarget);
 
 function ConnectionDetailsCard({
@@ -38,34 +40,59 @@ function ConnectionDetailsCard({
 }: {
   readonly entityKind: EntityKind;
   readonly entityId: string;
-  readonly connection: ConnectionRecord;
+  readonly connection: ConnectionRecord | ClientStudentTeacherLink;
   readonly revoking: boolean;
   readonly onRevoke: () => Promise<void>;
 }) {
+  const titleId = useId();
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const status = isConnectionExpired(connection, Date.now()) ? 'expired' : connection.status;
-  const canRevoke = status !== 'revoked' && status !== 'unlinked';
+  const canRevoke = status !== 'revoked' && status !== 'unlinked' &&
+    (entityKind !== 'student' || Boolean(connection.teacherBotConnectionId));
   const groupConn = entityKind !== 'student' ? (connection as GroupConnection) : null;
   const studentConn = entityKind === 'student' ? (connection as StudentPrivateConnection) : null;
+  const studentLink = 'classNames' in connection ? connection : null;
 
   return (
-    <div className="ext-notif-preview__box" data-testid="managed-connection-details">
+    <div
+      className="ext-notif-preview__box"
+      data-testid="managed-connection-details"
+      role={studentLink ? 'group' : undefined}
+      aria-labelledby={studentLink ? titleId : undefined}
+    >
       <div className="ext-notif-panel__header">
-        <strong>
-          {entityKind === 'class' ? 'Class' : entityKind === 'saved_group' ? 'Saved group' : 'Student'}:{' '}
-          {entityId}
+        <strong id={studentLink ? titleId : undefined}>
+          {studentLink ? (
+            <>
+              {studentLink.teacherDisplayName || studentLink.teacherId}
+              {studentLink.botDisplayName ? ` · ${studentLink.botDisplayName}` : ''}
+            </>
+          ) : (
+            <>
+              {entityKind === 'class' ? 'Class' : entityKind === 'saved_group' ? 'Saved group' : 'Student'}:{' '}
+              {entityId}
+            </>
+          )}
         </strong>
         <span className={`ext-notif-pill ext-notif-pill--${status}`}>
           {getConnectionStatusLabel(status)}
         </span>
       </div>
 
-      {connection.destinationId ? (
+      {groupConn?.displayName ? (
         <p className="ext-notif-muted">
-          <strong>Destination ID:</strong> {connection.destinationId}
-          {groupConn?.displayName ? ` (${groupConn.displayName})` : ''}
+          <strong>Group label:</strong> {groupConn.displayName}
         </p>
       ) : null}
+
+      {studentLink?.classNames.length ? (
+        <p className="ext-notif-muted">Classes: {studentLink.classNames.join(', ')}</p>
+      ) : null}
+
+      <p className="ext-notif-muted">
+        <strong>Bot connection:</strong> {connection.teacherBotConnectionId ? 'Linked to teacher Zalo Bot' : 'Not linked'}
+        {connection.destinationRevision !== undefined ? ` • Revision #${connection.destinationRevision}` : ''}
+      </p>
 
       {studentConn?.confirmedByStudentAt ? (
         <p className="ext-notif-muted">
@@ -75,6 +102,10 @@ function ConnectionDetailsCard({
         <p className="ext-notif-muted">
           Verified: {formatDeliveryTimestamp(groupConn.verifiedAt)}
         </p>
+      ) : null}
+
+      {studentLink?.updatedAt !== undefined ? (
+        <p className="ext-notif-muted">Updated: {formatDeliveryTimestamp(studentLink.updatedAt)}</p>
       ) : null}
 
       {canRevoke ? (
@@ -152,6 +183,14 @@ function useManagedConnection(mode: ExternalConnectionManagePanelProps['mode']) 
     setLookup({ status: 'loading' });
     trackAction('externalNotificationInspectConnection', { mode, entityKind });
     try {
+      if (entityKind === 'student') {
+        const result = await externalNotificationClient.listStudentTeacherLinks(trimmedId).catch(() => null);
+        if (reqId !== reqIdRef.current) return;
+        if (result?.status === 'ok' && result.data.length > 0) {
+          setLookup({ status: 'student_links', entityKind, entityId: trimmedId, links: result.data });
+          return;
+        }
+      }
       const res = await externalNotificationClient.getConnectionResult(entityKind, trimmedId);
       if (reqId !== reqIdRef.current) return;
       if (res.status === 'ok') {
@@ -173,9 +212,11 @@ function useManagedConnection(mode: ExternalConnectionManagePanelProps['mode']) 
     }
   };
 
-  const handleRevoke = async () => {
-    if (lookup.status !== 'ok' || revokeInFlight.current) return;
-    const { entityKind, entityId, connection } = lookup;
+  const handleRevoke = async (selectedBotId?: string) => {
+    if ((lookup.status !== 'ok' && lookup.status !== 'student_links') || revokeInFlight.current) return;
+    const { entityKind, entityId } = lookup;
+    const botId = lookup.status === 'ok' ? lookup.connection.teacherBotConnectionId : selectedBotId;
+    if (entityKind === 'student' && !botId) return;
     const reqId = reqIdRef.current;
 
     revokeInFlight.current = true;
@@ -184,20 +225,42 @@ function useManagedConnection(mode: ExternalConnectionManagePanelProps['mode']) 
     try {
       const payload =
         entityKind === 'student'
-          ? { targetKind: 'student' as const, studentId: entityId, status: 'revoked' as const }
+          ? {
+              targetKind: 'student' as const,
+              studentId: entityId,
+              teacherBotConnectionId: botId,
+              status: 'revoked' as const,
+            }
           : {
               targetKind: entityKind,
               entityId,
-              destinationId: connection.destinationId || '',
+              ...(botId ? { teacherBotConnectionId: botId } : {}),
               status: 'revoked' as const,
-              displayName: (connection as GroupConnection).displayName,
             };
-      const res = await externalNotificationClient.upsertConnection(payload);
+      const res = await externalNotificationClient.disconnectConnection(payload);
       if (!res.ok) {
         toast.error(res.error || 'Could not revoke this Zalo connection.');
         return;
       }
-      if (reqId === reqIdRef.current) setLookup({ ...lookup, connection: res.connection });
+      if (reqId === reqIdRef.current) {
+        const { connection } = res;
+        if (lookup.status === 'student_links') {
+          const updatedAt = 'updatedAt' in connection && typeof connection.updatedAt === 'number'
+            ? connection.updatedAt : undefined;
+          setLookup({
+            ...lookup,
+            links: lookup.links.map((link) => link.teacherBotConnectionId === botId ? {
+              ...link,
+              status: connection.status,
+              destinationRevision: connection.destinationRevision,
+              confirmedByStudentAt: undefined,
+              updatedAt,
+            } : link),
+          });
+        } else {
+          setLookup({ ...lookup, connection });
+        }
+      }
       if (res.teacherNoticeStatus === 'failed') {
         toast.warning('Revoked Zalo group connection. The action was audited, but the owning teacher could not be notified.');
       } else {
@@ -309,15 +372,34 @@ function ExternalConnectionManagePanelInner({ mode }: ExternalConnectionManagePa
         <div role="alert" className="ext-notif-notice ext-notif-notice--error">
           {lookup.message}
         </div>
+      ) : lookup.status === 'student_links' ? (
+        <div className="ext-notif-options">
+          <strong>Student: {lookup.entityId}</strong>
+          {lookup.links.map((link) => (
+            <ConnectionDetailsCard
+              key={link.teacherBotConnectionId ?? link.teacherId}
+              entityKind="student"
+              entityId={lookup.entityId}
+              connection={link}
+              revoking={revoking}
+              onRevoke={() => handleRevoke(link.teacherBotConnectionId)}
+            />
+          ))}
+        </div>
       ) : lookup.status === 'ok' ? (
-        <ConnectionDetailsCard
-          key={`${lookup.entityKind}:${lookup.entityId}`}
-          entityKind={lookup.entityKind}
-          entityId={lookup.entityId}
-          connection={lookup.connection}
-          revoking={revoking}
-          onRevoke={handleRevoke}
-        />
+        <>
+          {lookup.entityKind === 'student' ? (
+            <p className="ext-notif-muted">Showing one connection. Check again to load all teacher-bot links.</p>
+          ) : null}
+          <ConnectionDetailsCard
+            key={`${lookup.entityKind}:${lookup.entityId}`}
+            entityKind={lookup.entityKind}
+            entityId={lookup.entityId}
+            connection={lookup.connection}
+            revoking={revoking}
+            onRevoke={handleRevoke}
+          />
+        </>
       ) : null}
     </section>
   );
