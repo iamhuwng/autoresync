@@ -1,10 +1,18 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const css = readFileSync(
+const loadRuntimeCssWithImports = (entryPath: string): string => {
+  const entryCss = readFileSync(entryPath, 'utf8');
+  const baseDir = dirname(entryPath);
+  return entryCss.replace(
+    /@import\s+['"]([^'"]+)['"]\s*;/g,
+    (_match, importPath: string) => readFileSync(resolve(baseDir, importPath), 'utf8'),
+  );
+};
+
+const css = loadRuntimeCssWithImports(
   join(process.cwd(), 'src/components/reading-v2/runtime/ReadingV2RuntimeShell.css'),
-  'utf8',
 );
 
 describe('ReadingV2RuntimeShell phone CSS contract', () => {

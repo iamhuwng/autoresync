@@ -1,0 +1,389 @@
+import { ReadingV2FormattedText } from '../../shared/ReadingV2FormattedText';
+import {
+  ReadingV2ChoiceOption,
+  ReadingV2QuestionBadge,
+} from '../task-type-components/ReadingV2TaskTypeComponents';
+import type { FamilyRendererProps } from '../readingV2Runtime.types';
+import {
+  asArray,
+  getInteractionQuestionLabel,
+  getOptionSet,
+  getPromptText,
+  getQuestionAnchorId,
+  isAnswered,
+  parseProjectedNoteCompletionLayout,
+  parseProjectedSummaryListLayout,
+  parseProjectedSummaryTextLayout,
+} from '../readingV2RuntimeHelpers';
+import { FreeTextAnswerControl } from './InlineAnswerControls';
+import { MatchingRuntime } from './MatchingRenderer';
+import { StructuredEntryRuntime } from './StructuredEntryRenderers';
+import {
+  NoteCompletionRuntime,
+  SummaryListRuntime,
+  SummaryTextRuntime,
+} from './SummaryAndNoteRenderers';
+
+export function RuntimeInteractionControls({
+  taskGroup,
+  stimulus,
+  optionSets,
+  answers,
+  disabled,
+  onAnswer,
+  onClear,
+  onFocusInteraction,
+  registerQuestionAnchor,
+}: FamilyRendererProps) {
+  const summaryTextLayout = parseProjectedSummaryTextLayout(taskGroup);
+  if (summaryTextLayout) {
+    return (
+      <SummaryTextRuntime
+        taskGroup={taskGroup}
+        stimulus={stimulus}
+        optionSets={optionSets}
+        answers={answers}
+        disabled={disabled}
+        onAnswer={onAnswer}
+        onClear={onClear}
+        onFocusInteraction={onFocusInteraction}
+        registerQuestionAnchor={registerQuestionAnchor}
+        layout={summaryTextLayout}
+      />
+    );
+  }
+
+  const summaryListLayout = parseProjectedSummaryListLayout(taskGroup);
+  if (summaryListLayout) {
+    return (
+      <SummaryListRuntime
+        taskGroup={taskGroup}
+        stimulus={stimulus}
+        optionSets={optionSets}
+        answers={answers}
+        disabled={disabled}
+        onAnswer={onAnswer}
+        onClear={onClear}
+        onFocusInteraction={onFocusInteraction}
+        registerQuestionAnchor={registerQuestionAnchor}
+        layout={summaryListLayout}
+      />
+    );
+  }
+
+  const noteLayout = parseProjectedNoteCompletionLayout(taskGroup);
+  if (noteLayout) {
+    return (
+      <NoteCompletionRuntime
+        taskGroup={taskGroup}
+        stimulus={stimulus}
+        optionSets={optionSets}
+        answers={answers}
+        disabled={disabled}
+        onAnswer={onAnswer}
+        onClear={onClear}
+        onFocusInteraction={onFocusInteraction}
+        registerQuestionAnchor={registerQuestionAnchor}
+        layout={noteLayout}
+      />
+    );
+  }
+
+  if (
+    taskGroup.officialTaskType === 'table-completion'
+    || taskGroup.officialTaskType === 'flowchart-completion'
+    || taskGroup.officialTaskType === 'diagram-labeling'
+  ) {
+    return (
+      <StructuredEntryRuntime
+        taskGroup={taskGroup}
+        stimulus={stimulus}
+        optionSets={optionSets}
+        answers={answers}
+        disabled={disabled}
+        onAnswer={onAnswer}
+        onClear={onClear}
+        onFocusInteraction={onFocusInteraction}
+        registerQuestionAnchor={registerQuestionAnchor}
+      />
+    );
+  }
+
+  if (taskGroup.engineeringFamily === 'matching') {
+    return (
+      <MatchingRuntime
+        taskGroup={taskGroup}
+        stimulus={stimulus}
+        optionSets={optionSets}
+        answers={answers}
+        disabled={disabled}
+        onAnswer={onAnswer}
+        onClear={onClear}
+        onFocusInteraction={onFocusInteraction}
+        registerQuestionAnchor={registerQuestionAnchor}
+      />
+    );
+  }
+
+  return (
+    <div className="reading-v2-runtime__interactions">
+      {taskGroup.interactions.map((interaction) => {
+        const value = answers[interaction.interactionId];
+        const prompt = getPromptText(interaction, taskGroup, stimulus);
+        const label = getInteractionQuestionLabel(interaction);
+        if (interaction.responseShape.kind === 'free-text') {
+          const isShortAnswer = taskGroup.officialTaskType === 'short-answer';
+          return (
+            <section
+              className={`reading-v2-runtime__question-card ${isShortAnswer ? 'reading-v2-runtime__question-card--short-answer' : ''}`}
+              id={getQuestionAnchorId(interaction.displayNumber)}
+              key={interaction.interactionId}
+              ref={(element) => registerQuestionAnchor?.(interaction, element)}
+              aria-label={label}
+              onFocus={() => onFocusInteraction(interaction)}
+            >
+              <ReadingV2QuestionBadge
+                className="reading-v2-runtime__question-number"
+                number={interaction.displayNumberEnd && interaction.displayNumberEnd > interaction.displayNumber
+                  ? `${interaction.displayNumber}-${interaction.displayNumberEnd}`
+                  : interaction.displayNumber}
+                state={isAnswered(value) ? 'answered' : 'empty'}
+              />
+              <FreeTextAnswerControl
+                label={label}
+                prompt={prompt}
+                value={value}
+                interaction={interaction}
+                disabled={disabled}
+                onAnswer={(currentInteraction, nextValue) => {
+                  onFocusInteraction(currentInteraction);
+                  onAnswer(currentInteraction, nextValue);
+                }}
+                inlineAfterPrompt={isShortAnswer}
+              />
+            </section>
+          );
+        }
+
+        if (interaction.responseShape.kind === 'single-choice') {
+          const optionSet = getOptionSet(optionSets, interaction.responseShape.optionSetId);
+          return (
+            <section
+              className="reading-v2-runtime__question-card"
+              id={getQuestionAnchorId(interaction.displayNumber)}
+              key={interaction.interactionId}
+              ref={(element) => registerQuestionAnchor?.(interaction, element)}
+              aria-label={label}
+            >
+              <ReadingV2QuestionBadge
+                className="reading-v2-runtime__question-number"
+                number={interaction.displayNumberEnd && interaction.displayNumberEnd > interaction.displayNumber
+                  ? `${interaction.displayNumber}-${interaction.displayNumberEnd}`
+                  : interaction.displayNumber}
+                state={isAnswered(value) ? 'answered' : 'empty'}
+              />
+              <p className="reading-v2-runtime__prompt"><ReadingV2FormattedText text={prompt} /></p>
+              <div className="reading-v2-runtime__option-stack">
+                {optionSet?.options.map((option) => (
+                  <ReadingV2ChoiceOption
+                    key={option.optionId}
+                    label={option.label}
+                    text={option.text}
+                    selected={value === option.optionId}
+                    disabled={disabled}
+                    name={interaction.interactionId}
+                    variant="radio"
+                    onChange={() => {
+                      onFocusInteraction(interaction);
+                      onAnswer(interaction, option.optionId);
+                    }}
+                  />
+                ))}
+              </div>
+            </section>
+          );
+        }
+
+        if (interaction.responseShape.kind === 'multi-select') {
+          const selected = asArray(value);
+          const selectionLimit = interaction.responseShape.selectionLimit;
+          const optionSet = getOptionSet(optionSets, interaction.responseShape.optionSetId);
+          const spansMultipleQuestions = (interaction.displayNumberEnd ?? interaction.displayNumber) > interaction.displayNumber;
+          return (
+            <section
+              className="reading-v2-runtime__question-card"
+              id={getQuestionAnchorId(interaction.displayNumber)}
+              key={interaction.interactionId}
+              ref={(element) => registerQuestionAnchor?.(interaction, element)}
+              aria-label={label}
+            >
+              {!spansMultipleQuestions && (
+                <ReadingV2QuestionBadge
+                  className="reading-v2-runtime__question-number"
+                  number={interaction.displayNumber}
+                  state={isAnswered(value) ? 'answered' : 'empty'}
+                />
+              )}
+              <p className="reading-v2-runtime__prompt"><ReadingV2FormattedText text={prompt} /></p>
+              <p className="reading-v2-runtime__selection-count">
+                Selected {selected.length} of {selectionLimit}
+              </p>
+              <div className="reading-v2-runtime__option-stack">
+                {optionSet?.options.map((option) => (
+                  <ReadingV2ChoiceOption
+                    key={option.optionId}
+                    label={option.label}
+                    text={option.text}
+                    selected={selected.includes(option.optionId)}
+                    disabled={disabled || (!selected.includes(option.optionId) && selected.length >= selectionLimit)}
+                    variant="checkbox"
+                    title={!selected.includes(option.optionId) && selected.length >= selectionLimit ? `Deselect another answer first. Choose ${selectionLimit}.` : undefined}
+                    onChange={() => {
+                      const next = selected.includes(option.optionId)
+                        ? selected.filter((optionId) => optionId !== option.optionId)
+                        : [...selected, option.optionId].slice(0, selectionLimit);
+                      onFocusInteraction(interaction);
+                      onAnswer(interaction, next);
+                    }}
+                  />
+                ))}
+              </div>
+            </section>
+          );
+        }
+
+        if (interaction.responseShape.kind === 'binary-judgement') {
+          const vocabulary = interaction.responseShape.vocabulary === 'TFNG'
+            ? [
+              { value: 'True', label: 'TRUE' },
+              { value: 'False', label: 'FALSE' },
+              { value: 'Not Given', label: 'NOT GIVEN' },
+            ]
+            : [
+              { value: 'Yes', label: 'YES' },
+              { value: 'No', label: 'NO' },
+              { value: 'Not Given', label: 'NOT GIVEN' },
+            ];
+          return (
+            <section
+              className="reading-v2-runtime__question-card reading-v2-runtime__question-card--judgement"
+              id={getQuestionAnchorId(interaction.displayNumber)}
+              key={interaction.interactionId}
+              ref={(element) => registerQuestionAnchor?.(interaction, element)}
+              aria-label={label}
+            >
+              <ReadingV2QuestionBadge
+                className="reading-v2-runtime__question-number"
+                number={interaction.displayNumber}
+                state={isAnswered(value) ? 'answered' : 'empty'}
+              />
+              <p className="reading-v2-runtime__prompt"><ReadingV2FormattedText text={prompt} /></p>
+              <div className="reading-v2-runtime__segmented reading-v2-runtime__segmented--judgement" aria-label={`${label} locked vocabulary`}>
+                {vocabulary.map((item) => (
+                  <label
+                    className="reading-v2-runtime__segmented-button"
+                    data-selected={value === item.value ? 'true' : 'false'}
+                    key={item.value}
+                  >
+                    <input
+                      type="radio"
+                      name={interaction.interactionId}
+                      disabled={disabled}
+                      checked={value === item.value}
+                      onChange={() => {
+                        onFocusInteraction(interaction);
+                        onAnswer(interaction, item.value);
+                      }}
+                    />
+                    <span>{item.label}</span>
+                  </label>
+                ))}
+              </div>
+            </section>
+          );
+        }
+
+        if (interaction.responseShape.kind === 'matching') {
+          const responseShape = interaction.responseShape;
+          const optionSet = getOptionSet(optionSets, responseShape.optionSetId);
+          return (
+            <section
+              className="reading-v2-runtime__question-card"
+              id={getQuestionAnchorId(interaction.displayNumber)}
+              key={interaction.interactionId}
+              ref={(element) => registerQuestionAnchor?.(interaction, element)}
+              aria-label={label}
+            >
+              <ReadingV2QuestionBadge
+                className="reading-v2-runtime__question-number"
+                number={interaction.displayNumber}
+                state={isAnswered(value) ? 'answered' : 'empty'}
+              />
+              <p className="reading-v2-runtime__prompt"><ReadingV2FormattedText text={prompt} /></p>
+              <p className="reading-v2-runtime__selection-count">Option reuse: {responseShape.optionReuse}</p>
+              <div className="reading-v2-runtime__matching-options" aria-label={`${label} tap to assign choices`}>
+                {optionSet?.options.map((option) => {
+                  const usedElsewhere = responseShape.optionReuse !== 'allowed'
+                    && taskGroup.interactions.some((otherInteraction) =>
+                      otherInteraction.interactionId !== interaction.interactionId
+                      && answers[otherInteraction.interactionId] === option.optionId,
+                    );
+                  return (
+                    <button
+                      className="reading-v2-runtime__choice-button"
+                      key={option.optionId}
+                      type="button"
+                      disabled={disabled || usedElsewhere}
+                      aria-pressed={value === option.optionId}
+                      title={usedElsewhere ? 'Already used for another question.' : undefined}
+                      onClick={() => {
+                        onFocusInteraction(interaction);
+                        onAnswer(interaction, option.optionId);
+                      }}
+                    >
+                      {option.text ? `${option.label}. ${option.text}` : option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        }
+
+        return (
+          <section
+            className="reading-v2-runtime__question-card"
+            id={getQuestionAnchorId(interaction.displayNumber)}
+            key={interaction.interactionId}
+            ref={(element) => registerQuestionAnchor?.(interaction, element)}
+            aria-label={label}
+          >
+            <ReadingV2QuestionBadge
+              className="reading-v2-runtime__question-number"
+              number={interaction.displayNumber}
+              state={isAnswered(value) ? 'answered' : 'empty'}
+            />
+            <p className="reading-v2-runtime__prompt"><ReadingV2FormattedText text={prompt} /></p>
+            <p className="reading-v2-runtime__selection-count">
+              {interaction.responseShape.structure === 'table'
+                ? 'Use the table overview and focused answer entry.'
+                : interaction.responseShape.structure === 'flowchart'
+                  ? 'Use the flowchart overview and focused answer entry.'
+                  : 'Use the zoomable diagram overview and label target entry.'}
+            </p>
+            <input
+              className="reading-v2-runtime__text-input"
+              aria-label={`${label} structured answer`}
+              disabled={disabled}
+              value={typeof value === 'string' ? value : ''}
+              onChange={(event) => {
+                onFocusInteraction(interaction);
+                onAnswer(interaction, event.currentTarget.value);
+              }}
+            />
+          </section>
+        );
+      })}
+    </div>
+  );
+}

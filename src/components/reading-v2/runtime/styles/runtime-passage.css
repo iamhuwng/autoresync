@@ -1,0 +1,115 @@
+.reading-v2-runtime__passage-controls {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-bottom: 1px solid #d1d5db;
+  background: #ffffff;
+}
+
+.reading-v2-runtime__control-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.reading-v2-runtime__control-group span {
+  color: #4b5563;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.reading-v2-runtime__control-value {
+  min-width: 34px;
+  color: #1f2937;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.reading-v2-runtime__passage-controls button {
+  min-height: 30px;
+  padding: 0 10px;
+  border-color: #d1d5db;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.reading-v2-runtime__passage-controls button[aria-pressed="true"] {
+  border-color: #1f5f99;
+  background: #dbeafe;
+}
+
+.reading-v2-runtime__swatch {
+  width: 26px;
+  min-width: 26px;
+  padding: 0;
+}
+
+.reading-v2-runtime__passage,
+.reading-v2-runtime__structured-overview {
+  padding: 22px 28px 36px;
+}
+
+.reading-v2-runtime__passage-title,
+.reading-v2-runtime__structured-overview h2 {
+  margin: 0 0 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #e5e7eb;
+  color: #111827;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 22px;
+  line-height: 1.3;
+}
+
+.reading-v2-runtime__passage p,
+.reading-v2-runtime__passage li,
+.reading-v2-runtime__passage h1:not(.reading-v2-runtime__passage-title),
+.reading-v2-runtime__passage h2:not(.reading-v2-runtime__passage-title),
+.reading-v2-runtime__passage h3 {
+  margin: 0 0 15px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: var(--reading-v2-passage-font-size, 16px);
+  line-height: var(--reading-v2-passage-line-height, 1.5);
+}
+
+.reading-v2-runtime__passage-label {
+  display: inline-block;
+  min-width: 22px;
+  color: #111827;
+  font-weight: 700;
+}
+
+.reading-v2-runtime__structured-overview[data-kind="diagram"] img {
+  display: block;
+  width: 100%;
+  max-height: min(58vh, 560px);
+  object-fit: contain;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.reading-v2-runtime__structured-overview[data-kind="diagram"] ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reading-v2-runtime__structured-overview[data-kind="diagram"] li {
+  border-radius: 999px;
+}
+
+.reading-v2-runtime__highlight {
+  border-radius: 2px;
+  padding: 0 1px;
+}
