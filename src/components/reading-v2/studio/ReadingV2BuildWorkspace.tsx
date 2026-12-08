@@ -437,20 +437,20 @@ const INSTRUCTION_WORD_LIMIT_TASK_TYPES: readonly ReadingV2CanonicalTaskType[] =
   'short-answer',
 ];
 
-const showsInstructionWordLimit = (taskType: ReadingV2CanonicalTaskType): boolean =>
+export const showsInstructionWordLimit = (taskType: ReadingV2CanonicalTaskType): boolean =>
   INSTRUCTION_WORD_LIMIT_TASK_TYPES.includes(taskType);
 
-const getDefaultWordLimitForTaskType = (taskType: ReadingV2CanonicalTaskType): number =>
+export const getDefaultWordLimitForTaskType = (taskType: ReadingV2CanonicalTaskType): number =>
   taskType === 'note-completion' ? 1 : taskType === 'short-answer' ? 3 : 2;
 
-const IELTS_WORD_LIMIT_OPTIONS = [1, 2, 3] as const;
+export const IELTS_WORD_LIMIT_OPTIONS = [1, 2, 3] as const;
 
-const normalizeWordLimit = (wordLimit: number, fallback = 1): number =>
+export const normalizeWordLimit = (wordLimit: number, fallback = 1): number =>
   Number.isFinite(wordLimit)
     ? Math.min(3, Math.max(1, Math.round(wordLimit)))
     : fallback;
 
-const withGroupWordLimit = (
+export const withGroupWordLimit = (
   taskGroup: ReadingV2TaskGroup,
   wordLimit: number,
 ): ReadingV2TaskGroup => ({
@@ -468,7 +468,7 @@ const withGroupWordLimit = (
   },
 });
 
-const withInteractionWordLimit = (
+export const withInteractionWordLimit = (
   interaction: ReadingV2Interaction,
   wordLimit: number,
 ): ReadingV2Interaction => ({
@@ -479,7 +479,7 @@ const withInteractionWordLimit = (
   },
 });
 
-const getInstructionWordLimitLabel = (taskType: ReadingV2CanonicalTaskType): string => {
+export const getInstructionWordLimitLabel = (taskType: ReadingV2CanonicalTaskType): string => {
   switch (taskType) {
     case 'sentence-completion':
       return 'Sentence completion word limit';
@@ -588,7 +588,7 @@ const answerMatchesOption = (
   option: ReadingV2OptionSet['options'][number],
 ): boolean => answer === option.label || answer === option.optionId;
 
-function AddQuestionGroupModal({
+export function AddQuestionGroupModal({
   onClose,
   onContinue,
 }: {
@@ -812,6 +812,7 @@ function OptionListEditor({
                         <span className="reading-v2-studio__sr-only">{optionPrefix}</span>
                         <input
                           aria-label={`Option ${displayLabel} text`}
+                          data-option-id={option.optionId}
                           placeholder={getOptionPlaceholder(taskGroup.officialTaskType)}
                           value={option.text}
                           onChange={(event) =>
@@ -884,6 +885,7 @@ function OptionListEditor({
                   <span>{optionPrefix}</span>
                   <input
                     aria-label={`Option ${displayLabel} text`}
+                    data-option-id={option.optionId}
                     placeholder={getOptionPlaceholder(taskGroup.officialTaskType)}
                     value={option.text}
                     onChange={(event) =>
@@ -1665,6 +1667,7 @@ function ChoiceTaskEditor({
                         <span>{option.label}</span>
                         <input
                           aria-label={`Question ${questionNumber} option ${option.label}`}
+                          data-option-id={option.optionId}
                           placeholder={`Option ${option.label}`}
                           value={option.text}
                           onChange={(event) =>
@@ -4428,7 +4431,7 @@ const getFirstPassageAnchorIdForTaskGroup = (
 const optionRepairIdPart = (value: string): string =>
   value.replace(/[^a-z0-9-]/gi, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'option';
 
-function QuestionLinkPanel({
+export function QuestionLinkPanel({
   document,
   taskGroup,
   interactions,

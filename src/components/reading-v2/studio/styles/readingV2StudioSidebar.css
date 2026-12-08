@@ -1,0 +1,140 @@
+/* Reading V2 Teacher Build Studio — Passage Sidebar */
+/* Longhand border-* with var() throughout for jsdom cssstyle compatibility. */
+
+.rv2-passage-sidebar {
+  grid-area: sidebar;
+  position: sticky;
+  top: 12px;
+  max-block-size: calc(100vh - 84px);
+  max-block-size: calc(100dvh - 84px);
+  background: var(--glass-sidebar);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  backdrop-filter: blur(22px) saturate(140%);
+  border-radius: 14px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline-soft);
+  box-shadow: var(--shadow-sidebar);
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+
+.rv2-amb-grid[data-sidebar-hidden='true'] .rv2-passage-sidebar { display: none; }
+
+.rv2-sb-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--hairline-soft);
+}
+
+.rv2-sb-eyebrow { font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
+
+.rv2-sb-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 12px;
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--hairline-soft);
+  background: var(--sheet-subtle);
+}
+
+.rv2-sb-tab-chip { display: inline-flex; align-items: center; gap: 3px; border-radius: 8px; padding: 2px; background: transparent; }
+.rv2-sb-tab-chip[data-active='true'] { background: var(--seg-thumb); box-shadow: var(--shadow-thumb); }
+
+.rv2-sb-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.rv2-sb-tab-btn[aria-selected='true'] { color: var(--ink); font-weight: 600; }
+.rv2-sb-tab-count { font-size: 10.5px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+
+.rv2-sb-tab-ctrl {
+  inline-size: 22px;
+  block-size: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rv2-sb-tab-ctrl:hover:not(:disabled) { background: var(--wash-hover); color: var(--ink); }
+.rv2-sb-tab-ctrl:disabled { opacity: 0.32; cursor: not-allowed; }
+
+.rv2-sb-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rv2-sb-title-input {
+  inline-size: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline-input);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.rv2-sb-images {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block-start: 8px;
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: var(--hairline-soft);
+}
+
+.rv2-sb-image-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline);
+  background: var(--sheet-subtle);
+}
+
+.rv2-sb-image-card img { max-inline-size: 100%; max-block-size: 180px; object-fit: contain; border-radius: 6px; }
+
+@media (max-width: 960px) {
+  .rv2-passage-sidebar { position: static; max-block-size: none; }
+}

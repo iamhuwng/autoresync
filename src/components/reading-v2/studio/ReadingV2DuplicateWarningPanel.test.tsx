@@ -1,6 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { ReadingV2DuplicateWarningPanel } from './ReadingV2DuplicateWarningPanel';
 
 const warning = {
@@ -45,36 +44,25 @@ const warning = {
 } as any;
 
 describe('ReadingV2DuplicateWarningPanel', () => {
-  it('shows warning matches, stays non-blocking, and emits all duplicate decisions safely', async () => {
-    const user = userEvent.setup();
-    const onUseExisting = vi.fn();
-    const onRestoreAndUse = vi.fn();
-    const onCreateNewAnyway = vi.fn();
+  it('renders a clean read-only post-publish notice without dead no-op action buttons or leaked secrets', () => {
+    render(<ReadingV2DuplicateWarningPanel warnings={[warning]} />);
 
-    render(
-      <ReadingV2DuplicateWarningPanel
-        warnings={[warning]}
-        onUseExisting={onUseExisting}
-        onRestoreAndUse={onRestoreAndUse}
-        onCreateNewAnyway={onCreateNewAnyway}
-      />,
-    );
-
-    expect(screen.getByRole('status', { name: /duplicate reading passage warning/i })).toHaveTextContent('non-blocking');
+    const region = screen.getByRole('status', { name: /duplicate reading passage warning/i });
+    expect(region).toHaveTextContent(/non-blocking/i);
     expect(screen.getByText('Active similar passage')).toBeInTheDocument();
     expect(screen.getByText('90% similar')).toBeInTheDocument();
     expect(screen.getByText('Archived similar passage')).toBeInTheDocument();
     expect(screen.getByText('87% similar')).toBeInTheDocument();
+
     expect(screen.queryByText('answerKey')).not.toBeInTheDocument();
     expect(screen.queryByText('canonicalPayload')).not.toBeInTheDocument();
     expect(screen.queryByText('hiddenProvenance')).not.toBeInTheDocument();
 
-    await user.click(within(screen.getByTestId('duplicate-match-active-passage')).getByRole('button', { name: /use existing/i }));
-    await user.click(within(screen.getByTestId('duplicate-match-active-passage')).getByRole('button', { name: /create new anyway/i }));
-    await user.click(within(screen.getByTestId('duplicate-match-archived-passage')).getByRole('button', { name: /restore and use/i }));
+    expect(within(region).queryByRole('button')).not.toBeInTheDocument();
+  });
 
-    expect(onUseExisting).toHaveBeenCalledWith(expect.objectContaining({ materialId: 'active-passage' }), warning);
-    expect(onCreateNewAnyway).toHaveBeenCalledWith(expect.objectContaining({ materialId: 'active-passage' }), warning);
-    expect(onRestoreAndUse).toHaveBeenCalledWith(expect.objectContaining({ materialId: 'archived-passage' }), warning);
+  it('returns null when there are no visible duplicate warnings', () => {
+    const { container } = render(<ReadingV2DuplicateWarningPanel warnings={[]} />);
+    expect(container).toBeEmptyDOMElement();
   });
 });
