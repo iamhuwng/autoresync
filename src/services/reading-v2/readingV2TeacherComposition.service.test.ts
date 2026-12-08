@@ -5,6 +5,7 @@ import {
   createReadingV2TeacherSelectedPassageComposition,
   publishReadingV2TeacherSelectedPassageCompositionEdit,
   removeReadingV2MasterComposition,
+  saveReadingV2TeacherSelectedPassageDraft,
 } from './readingV2TeacherComposition.service';
 import { createReadingV2CanonicalFixture } from './fixtures/readingV2CanonicalFixtures';
 import { readingV2StoragePaths } from './readingV2StoragePaths.service';
@@ -888,5 +889,111 @@ describe('readingV2TeacherComposition.service', () => {
     expect(auditPath).toBeDefined();
     expect(auditPath).toContain('2026-07-08T04:43:48-660Z');
     expect(auditPath?.replace('reading_v2/audit_events/', '')).not.toMatch(/[.#$[\]/]/);
+  });
+
+  it('saves unpublished composition draft edits with revision check and fresh updatedAt', async () => {
+    const store: Record<string, unknown> = {};
+    const repository = {
+      read: vi.fn(async (path: string) => store[path]),
+      write: vi.fn(async (path: string, value: unknown) => {
+        store[path] = value;
+      }),
+      update: vi.fn(async (nextUpdates: Record<string, unknown>) => {
+        Object.assign(store, nextUpdates);
+      }),
+    };
+
+    const created = await createReadingV2TeacherSelectedPassageDraft({
+      teacherId: 'teacher-1',
+      passages,
+      repository,
+      now: '2026-06-02T00:00:00.000Z',
+      metadata: {
+        title: 'Timed Draft Master',
+        durationMinutes: 60,
+      },
+    });
+
+    const saved = await saveReadingV2TeacherSelectedPassageDraft({
+      teacherId: 'teacher-1',
+      composition: created.draft,
+      passages: [passages[1], passages[0]],
+      repository,
+      now: '2026-06-03T10:15:00.000Z',
+      metadata: {
+        title: 'Reordered Draft Master',
+        visibility: 'public',
+      },
+    });
+
+    expect(saved.draft).toMatchObject({
+      compositionId: created.draft.compositionId,
+      testMaterialId: created.draft.testMaterialId,
+      ownerId: 'teacher-1',
+      title: 'Reordered Draft Master',
+      visibility: 'public',
+      durationMinutes: 60,
+      state: 'draft',
+      mode: 'draft',
+      updatedAt: '2026-06-03T10:15:00.000Z',
+      materialRevision: 1,
+      draftRevision: 2,
+    });
+    expect(saved.draft.passageRefs.map((ref) => ref.passageMaterialId)).toEqual(['passage-b', 'passage-a']);
+    expect(store[readingV2StoragePaths.fullTestCompositions(created.draft.compositionId)]).toEqual(saved.draft);
+
+    // Stale draftRevision fails with conflict
+    await expect(
+      saveReadingV2TeacherSelectedPassageDraft({
+        teacherId: 'teacher-1',
+        composition: created.draft,
+        passages,
+        repository,
+        now: '2026-06-03T10:20:00.000Z',
+        metadata: { title: 'Stale Write' },
+      }),
+    ).rejects.toThrow(/updated elsewhere/i);
+
+    // Stale draftRevision fails with conflict on publish as well
+    await expect(
+      publishReadingV2TeacherSelectedPassageCompositionEdit({
+        teacherId: 'teacher-1',
+        composition: created.draft,
+        passages,
+        repository,
+        now: '2026-06-03T10:21:00.000Z',
+        metadata: { title: 'Stale Publish' },
+      }),
+    ).rejects.toThrow(/updated elsewhere/i);
+
+    // Deleted draft cannot be resurrected by publish
+    delete store[readingV2StoragePaths.fullTestCompositions(created.draft.compositionId)];
+    await expect(
+      publishReadingV2TeacherSelectedPassageCompositionEdit({
+        teacherId: 'teacher-1',
+        composition: saved.draft,
+        passages,
+        repository,
+        now: '2026-06-03T10:22:00.000Z',
+        metadata: { title: 'Deleted Draft Publish' },
+      }),
+    ).rejects.toThrow(/no longer exists/i);
+    store[readingV2StoragePaths.fullTestCompositions(created.draft.compositionId)] = saved.draft;
+
+    // Already published composition rejects draft save
+    store[readingV2StoragePaths.materialMetadata(created.draft.testMaterialId)] = {
+      materialId: created.draft.testMaterialId,
+      state: 'published',
+    };
+    await expect(
+      saveReadingV2TeacherSelectedPassageDraft({
+        teacherId: 'teacher-1',
+        composition: saved.draft,
+        passages,
+        repository,
+        now: '2026-06-03T10:25:00.000Z',
+        metadata: { title: 'After Publish' },
+      }),
+    ).rejects.toThrow(/already published/i);
   });
 });

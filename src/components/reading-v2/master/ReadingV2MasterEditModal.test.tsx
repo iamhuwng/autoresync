@@ -71,6 +71,8 @@ describe('ReadingV2MasterEditModal', () => {
     expect(screen.getByText('Passage A')).toBeInTheDocument();
     expect(screen.queryByText('ReadingV2StudioShell')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /reading v2 studio/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /save draft/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /publish master/i })).toBeInTheDocument();
   });
 
   it('blocks publish when a published master opens without resolved passage references', async () => {

@@ -22,6 +22,10 @@
   border-left-color: #4f46e5;
 }
 
+.draft-card--reading {
+  border-left-color: #0f766e;
+}
+
 .draft-card--writing {
   border-left-color: #7c3aed;
 }
@@ -92,6 +96,11 @@
 .draft-card__kind--listening {
   background: #eef2ff;
   color: #3730a3;
+}
+
+.draft-card__kind--reading {
+  background: #f0fdfa;
+  color: #115e59;
 }
 
 .draft-card__kind--writing {

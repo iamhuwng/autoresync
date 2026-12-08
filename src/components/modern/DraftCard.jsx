@@ -19,6 +19,9 @@ function timeAgo(updatedAt) {
 }
 
 function resolveDraftKind(draft) {
+  if (draft?.draftKind === 'reading-v2-composition') {
+    return 'reading-v2-composition';
+  }
   if (draft?.draftKind === 'listening-v2' || draft?.engine === 'listening-v2') {
     return 'listening-v2';
   }
@@ -32,6 +35,7 @@ function resolveDraftKind(draft) {
 }
 
 const KIND_LABELS = {
+  'reading-v2-composition': 'IELTS Reading',
   listening: 'IELTS Listening',
   'listening-v2': 'IELTS Listening',
   writing: 'IELTS Writing',
@@ -41,7 +45,11 @@ const KIND_LABELS = {
 const DraftCard = ({ draft, onResume, onDelete, selection }) => {
   const meta = draft.metadata || {};
   const draftKind = resolveDraftKind(draft);
-  const styleKind = draftKind === 'listening-v2' ? 'listening' : draftKind;
+  const styleKind = draftKind === 'listening-v2'
+    ? 'listening'
+    : draftKind === 'reading-v2-composition'
+      ? 'reading'
+      : draftKind;
   const title = meta.title || draft?.title || 'Untitled Draft';
 
   const taskCount = Array.isArray(draft?.tasks)
@@ -49,6 +57,8 @@ const DraftCard = ({ draft, onResume, onDelete, selection }) => {
     : (meta.format === 'full-test' ? 2 : (meta.format ? 1 : 0));
 
   const questionCount = Number(draft?.questionCount) || 0;
+  const passageCount = Number(draft?.passageCount)
+    || (Array.isArray(draft?.composition?.passageRefs) ? draft.composition.passageRefs.length : 0);
   const answeredCount = Number(draft?.answeredCount ?? 0);
   const sectionCount = Number(draft?.sectionCount) || 0;
   const audioReadyCount = Number(draft?.audioReadyCount) || 0;
@@ -59,9 +69,14 @@ const DraftCard = ({ draft, onResume, onDelete, selection }) => {
     && sectionCount > 0
     && audioReadyCount === sectionCount;
   const isListeningV2Ready = draftKind === 'listening-v2' && questionCount > 0;
+  const isReadingV2CompositionReady = draftKind === 'reading-v2-composition' && passageCount > 0;
   const isWritingReady = draftKind === 'writing' && taskCount > 0;
   const isThcsReady = draftKind === 'thcs' && questionCount > 0;
-  const isReadyToPublish = isListeningReady || isListeningV2Ready || isWritingReady || isThcsReady;
+  const isReadyToPublish = isListeningReady
+    || isListeningV2Ready
+    || isReadingV2CompositionReady
+    || isWritingReady
+    || isThcsReady;
 
   const readinessLabel = draft.status === 'published'
     ? 'Published'
@@ -146,6 +161,20 @@ const DraftCard = ({ draft, onResume, onDelete, selection }) => {
                   {draft.draftClassificationLabel || meta.draftClassificationLabel}
                 </span>
               )}
+            </>
+          )}
+
+          {draftKind === 'reading-v2-composition' && (
+            <>
+              <span className={`draft-card__chip ${passageCount > 0 ? 'draft-card__chip--ok' : 'draft-card__chip--warn'}`}>
+                {passageCount} passage{passageCount === 1 ? '' : 's'}
+              </span>
+              <span className="draft-card__chip draft-card__chip--neutral">
+                {questionCount} question{questionCount === 1 ? '' : 's'}
+              </span>
+              <span className="draft-card__chip draft-card__chip--neutral">
+                {draft.visibility === 'public' ? 'Public' : 'Private'}
+              </span>
             </>
           )}
 
