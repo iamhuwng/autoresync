@@ -84,6 +84,11 @@ export interface CreateExternalNotificationClientOptions {
     readonly fetchImpl?: typeof fetch;
 }
 
+export interface ExternalNotificationCapabilities {
+    readonly emailFallbackConfigured: boolean;
+    readonly automatedRemindersConfigured: boolean;
+}
+
 export type ClientLookupFailure = {
     readonly status: 'disabled' | 'offline' | 'denied' | 'error';
     readonly error: string;
@@ -91,6 +96,6 @@ export type ClientLookupFailure = {
 };
 
 export type ClientLookupResult<T> =
-    | { readonly status: 'ok'; readonly data: T }
-    | { readonly status: 'empty' }
+    | { readonly status: 'ok'; readonly data: T; readonly capabilities?: ExternalNotificationCapabilities }
+    | { readonly status: 'empty'; readonly capabilities?: ExternalNotificationCapabilities }
     | ClientLookupFailure;

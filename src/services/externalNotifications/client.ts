@@ -2,7 +2,7 @@ import { createClientTransport } from './clientTransport';
 import { createDeliveryClient } from './deliveryClient';
 import type {
     ClientDeliveryRun, ClientEvaluateRemindersRequest, ClientGroupEntityKind, ClientLookupResult, ClientReadinessRequest,
-    ClientUpsertConnectionInput, CreateExternalNotificationClientOptions,
+    ClientUpsertConnectionInput, CreateExternalNotificationClientOptions, ExternalNotificationCapabilities,
 } from './clientTypes';
 import type {
     ConnectionStatus, DeadlineReminderEvaluation, ExternalNotificationPort, GroupConnection, NotificationPreference,
@@ -56,16 +56,19 @@ export function createExternalNotificationClient(options: CreateExternalNotifica
         teacherId: string, entityKind: ClientGroupEntityKind, entityId: string,
     ): Promise<ClientLookupResult<NotificationPreference>> {
         const qs = new URLSearchParams({ teacherId, entityKind, entityId });
-        const res = await requestJson<{ preference: NotificationPreference | null }>(
+        const res = await requestJson<{
+            preference: NotificationPreference | null;
+            capabilities?: ExternalNotificationCapabilities;
+        }>(
             'GET', `/external-notifications/preferences?${qs}`,
         );
         if (!res.ok) return { status: res.status, error: res.error, ...(res.code ? { code: res.code } : {}) };
-        const { preference } = res.data;
-        if (preference === null) return { status: 'empty' };
+        const { preference, capabilities } = res.data;
+        if (preference === null) return { status: 'empty', ...(capabilities ? { capabilities } : {}) };
         if (!preference || typeof preference !== 'object' || Array.isArray(preference)) {
             return { status: 'error', error: 'External notification worker returned invalid teacher preferences.' };
         }
-        return { status: 'ok', data: preference };
+        return { status: 'ok', data: preference, ...(capabilities ? { capabilities } : {}) };
     }
 
     async function getDeliveriesResult(homeworkId: string): Promise<ClientLookupResult<ClientDeliveryRun[]>> {
@@ -145,7 +148,13 @@ export function createExternalNotificationClient(options: CreateExternalNotifica
         },
 
         async checkReadiness(input: ClientReadinessRequest) {
-            const res = await requestJson<{ plan: ResolvedNotificationPlan; readiness: ReadinessReport; zaloConfigured: boolean }>(
+            const res = await requestJson<{
+                plan: ResolvedNotificationPlan;
+                readiness: ReadinessReport;
+                zaloConfigured: boolean;
+                emailFallbackConfigured?: boolean;
+                automatedRemindersConfigured?: boolean;
+            }>(
                 'POST', '/external-notifications/readiness', input,
             );
             return res.ok ? { ok: true as const, ...res.data } : { ok: false as const, error: res.error };

@@ -40,6 +40,15 @@ export function identityFromFirebaseClaims(payload) {
   };
 }
 
+function isJwksUnavailableError(error) {
+  if (!error || typeof error !== 'object') return false;
+  if (error instanceof TypeError || error.name === 'AbortError') return true;
+  const code = typeof error.code === 'string' ? error.code : '';
+  if (code === 'ERR_JWKS_TIMEOUT' || code === 'ERR_JWKS_INVALID') return true;
+  const message = typeof error.message === 'string' ? error.message : '';
+  return code === 'ERR_JOSE_GENERIC' && /JSON Web Key Set|JWKS/i.test(message);
+}
+
 async function verifyFirebaseJwt(token, env, jwtVerify, jwks) {
   const projectId = getFirebaseProjectId(env);
   if (!projectId) {
@@ -57,7 +66,10 @@ async function verifyFirebaseJwt(token, env, jwtVerify, jwks) {
     }
 
     return identityFromFirebaseClaims(payload);
-  } catch {
+  } catch (error) {
+    if (isJwksUnavailableError(error)) {
+      return { valid: false, reason: 'jwks_unavailable' };
+    }
     return { valid: false, reason: 'invalid_token' };
   }
 }

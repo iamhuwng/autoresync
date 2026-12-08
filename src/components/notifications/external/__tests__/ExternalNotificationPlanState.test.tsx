@@ -24,7 +24,14 @@ const panelProps = { teacherId: 'teacher-1', homeworkFlow: 'standard', homeworkT
 function readiness(input: ClientReadinessRequest) {
   const now = Date.now();
   const plan = resolveNotificationPlan({ ...input, now });
-  return { ok: true as const, plan, readiness: evaluateReadiness({ plan, students: [], now }), zaloConfigured: true };
+  return {
+    ok: true as const,
+    plan,
+    readiness: evaluateReadiness({ plan, students: [], now }),
+    zaloConfigured: true,
+    emailFallbackConfigured: true,
+    automatedRemindersConfigured: true,
+  };
 }
 
 beforeEach(() => {

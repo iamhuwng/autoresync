@@ -38,8 +38,22 @@ export function mergeDeliveryOutcomes(
 
 export function mergeRunSnapshots(existing: StoredDeliveryRun | null, next: StoredDeliveryRun): StoredDeliveryRun {
     const outcomes = mergeDeliveryOutcomes(existing?.outcomes, next.outcomes);
+    const useNextSnapshot = !existing || next.updatedAt >= existing.updatedAt;
+    const base = existing ?? next;
     return {
-        ...(existing ?? next),
+        ...base,
+        ...(useNextSnapshot
+            ? {
+                plan: next.plan,
+                templateValuesCaptured: next.templateValuesCaptured ?? base.templateValuesCaptured,
+                templateValues: next.templateValues ?? base.templateValues,
+                renderedGroupMessage: next.renderedGroupMessage,
+                renderedGroupStyles: next.renderedGroupStyles,
+                renderedIndividualMessage: next.renderedIndividualMessage,
+                renderedIndividualStyles: next.renderedIndividualStyles,
+                renderedIndividualMessagesByStudent: next.renderedIndividualMessagesByStudent,
+            }
+            : {}),
         outcomes,
         summary: summarizePilotOutcomes(outcomes),
         updatedAt: Math.max(existing?.updatedAt ?? next.updatedAt, next.updatedAt),

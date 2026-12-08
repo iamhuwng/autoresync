@@ -28,8 +28,8 @@ export function createFirebaseRest(options: CreateFirebaseRtdbStoreOptions) {
         try {
             const headers = new Headers(init.headers);
             headers.set('Authorization', `Bearer ${await options.getAccessToken()}`);
-            if (quotaProject) headers.set('x-goog-user-project', projectId);
-            return await fetchImpl(url, { ...init, headers, redirect: 'error' });
+            if (quotaProject && runtimeMode !== 'production') headers.set('x-goog-user-project', projectId);
+            return await fetchImpl(url, { ...init, headers, redirect: 'manual' });
         } catch {
             throw new ServiceHttpError(503, 'UPSTREAM_LOOKUP_FAILED', `${label} is temporarily unavailable.`);
         }
@@ -68,6 +68,13 @@ export function createFirebaseRest(options: CreateFirebaseRtdbStoreOptions) {
     return {
         async rtdbGet<T>(path: string): Promise<T | null> {
             return readJson<T>(await request(rtdbUrl(path), { method: 'GET' }));
+        },
+
+        async rtdbQueryByChild<T>(path: string, childKey: string, equalToValue: string): Promise<T | null> {
+            const url = new URL(rtdbUrl(path));
+            url.searchParams.set('orderBy', JSON.stringify(childKey));
+            url.searchParams.set('equalTo', JSON.stringify(equalToValue));
+            return readJson<T>(await request(url.href, { method: 'GET' }));
         },
 
         async readWithEtag<T>(path: string) {
