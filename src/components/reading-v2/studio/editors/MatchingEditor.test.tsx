@@ -2,6 +2,9 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { createReadingV2CanonicalFixture } from '../../../../services/reading-v2/fixtures/readingV2CanonicalFixtures';
 import { readReadingV2InstructionFacts } from '../../../../services/reading-v2/readingV2InstructionTemplates.service';
+import { serializeMatchingHeadingsLayout } from '../../../../services/reading-v2/readingV2MatchingHeadingsLayout';
+import { validateReadingV2Draft } from '../../../../services/reading-v2/readingV2Validation.service';
+import type { ReadingV2AnchorId, ReadingV2Document } from '../../../../types/readingV2.types';
 import type { ReadingV2CanonicalTaskType } from '../../../../types/readingV2Taxonomy';
 import { MatchingEditor } from './MatchingEditor';
 
@@ -112,5 +115,125 @@ describe('MatchingEditor', () => {
     expect(combinedText).toContain('Write the correct letter, A-E, in boxes 1-3.');
     expect(combinedText).toContain('Use each letter only once.');
     expect(readReadingV2InstructionFacts(combinedText).optionReuse).toBe('disallowed');
+  });
+
+  it('toggles matching-headings placement to passage-inline, clears mismatched legacy anchors, and shows paragraph link pickers', () => {
+    const base = buildProps('matching-headings');
+    const stimulusId = Object.keys(base.document.stimuli)[0]!;
+    const baseStimulus = base.document.stimuli[stimulusId]!;
+    if (baseStimulus.content.kind !== 'passage-content') {
+      throw new Error('Expected passage stimulus');
+    }
+
+    const docWithLabelledParagraphs: ReadingV2Document = {
+      ...base.document,
+      stimuli: {
+        ...base.document.stimuli,
+        [stimulusId]: {
+          ...baseStimulus,
+          anchorIds: ['anchor-p-a' as ReadingV2AnchorId, 'anchor-p-b' as ReadingV2AnchorId],
+          content: {
+            kind: 'passage-content',
+            paragraphs: [
+              { anchorId: 'anchor-p-a' as ReadingV2AnchorId, label: 'A', text: 'First paragraph text.' },
+              { anchorId: 'anchor-p-b' as ReadingV2AnchorId, label: 'B', text: 'Second paragraph text.' },
+            ],
+          },
+        },
+      },
+    };
+
+    const interactions = base.interactions.map((item, idx) => ({
+      ...item,
+      promptText: idx === 0 ? 'Paragraph A' : 'Paragraph B',
+      // Row 0 matches Paragraph A; Row 1 deliberately points to Paragraph A (duplicate / legacy cycling)
+      primaryAnchorId: 'anchor-p-a' as ReadingV2AnchorId,
+    }));
+
+    const onTaskGroupChange = vi.fn();
+    const onInteractionChange = vi.fn();
+
+    const { rerender } = render(
+      <MatchingEditor
+        {...base}
+        document={docWithLabelledParagraphs}
+        interactions={interactions}
+        onTaskGroupChange={onTaskGroupChange}
+        onInteractionChange={onInteractionChange}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Right pane (default)' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Inline above passage paragraphs' }));
+
+    expect(onTaskGroupChange).toHaveBeenCalledWith(expect.objectContaining({
+      layoutHint: serializeMatchingHeadingsLayout('passage-inline'),
+    }));
+    // Second interaction had duplicate/mismatched anchor, so it must be cleared for explicit teacher confirmation
+    expect(onInteractionChange).toHaveBeenCalledWith(expect.not.objectContaining({
+      primaryAnchorId: 'anchor-p-a',
+    }));
+
+    const inlineGroup = {
+      ...base.taskGroup,
+      layoutHint: serializeMatchingHeadingsLayout('passage-inline'),
+    };
+    const reconciledInteractions = [
+      interactions[0]!,
+      { ...interactions[1]!, primaryAnchorId: undefined },
+    ];
+
+    rerender(
+      <MatchingEditor
+        {...base}
+        document={docWithLabelledParagraphs}
+        taskGroup={inlineGroup}
+        interactions={reconciledInteractions}
+        onTaskGroupChange={onTaskGroupChange}
+        onInteractionChange={onInteractionChange}
+      />,
+    );
+
+    expect(screen.getByText('Missing paragraph link')).toBeInTheDocument();
+    const pickerQ2 = screen.getByTestId('matching-heading-paragraph-link-2') as HTMLSelectElement;
+    // Paragraph A is already used by Q1 so it must be disabled in Q2's picker
+    const optionA = Array.from(pickerQ2.options).find((opt) => opt.value === 'anchor-p-a');
+    const optionB = Array.from(pickerQ2.options).find((opt) => opt.value === 'anchor-p-b');
+    expect(optionA?.disabled).toBe(true);
+    expect(optionB?.disabled).toBe(false);
+
+    fireEvent.change(pickerQ2, { target: { value: 'anchor-p-b' } });
+    expect(onInteractionChange).toHaveBeenCalledWith(expect.objectContaining({
+      interactionId: reconciledInteractions[1]!.interactionId,
+      primaryAnchorId: 'anchor-p-b',
+    }));
+  });
+
+  it('blocks publish validation for invalid passage-inline matching-headings while leaving right-pane untouched', () => {
+    const doc = createReadingV2CanonicalFixture('matching-headings');
+    const rightPaneResult = validateReadingV2Draft(doc);
+    expect(rightPaneResult.blockingIssues.some((item) => item.code === 'invalid-matching-headings-inline-layout')).toBe(false);
+
+    const taskGroup = Object.values(doc.taskGroups)[0]!;
+    const invalidInlineDoc: ReadingV2Document = {
+      ...doc,
+      taskGroups: {
+        ...doc.taskGroups,
+        [taskGroup.taskGroupId]: {
+          ...taskGroup,
+          layoutHint: serializeMatchingHeadingsLayout('passage-inline'),
+        },
+      },
+      interactions: Object.fromEntries(
+        Object.entries(doc.interactions).map(([id, interaction]) => [
+          id,
+          { ...interaction, primaryAnchorId: undefined },
+        ]),
+      ),
+    };
+
+    const invalidResult = validateReadingV2Draft(invalidInlineDoc);
+    expect(invalidResult.canPublish).toBe(false);
+    expect(invalidResult.blockingIssues.some((item) => item.code === 'invalid-matching-headings-inline-layout')).toBe(true);
   });
 });

@@ -14,7 +14,8 @@ export type ReadingV2CanonicalValidationIssueCode =
   | 'student-visible-structured-mismatch'
   | 'completion-answer-rule-mismatch'
   | 'instruction-response-rule-mismatch'
-  | 'missing-media-source';
+  | 'missing-media-source'
+  | 'invalid-matching-headings-inline-layout';
 
 export type ReadingV2StructuralIssueCode =
   | 'metadata-title-required'
@@ -80,6 +81,7 @@ export const READING_V2_ISSUE_ROUTE_MAP = {
   'completion-answer-rule-mismatch': 'interaction-answer',
   'instruction-response-rule-mismatch': 'task-group-instructions',
   'missing-media-source': 'task-group-structure',
+  'invalid-matching-headings-inline-layout': 'task-group-structure',
 
   // Structural readiness codes
   'metadata-title-required': 'document-title',

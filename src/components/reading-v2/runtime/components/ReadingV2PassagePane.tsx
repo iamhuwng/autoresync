@@ -1,6 +1,10 @@
 import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode, SyntheticEvent } from 'react';
-import type { ReadingV2ProjectedStimulus } from '../../../../services/reading-v2/readingV2Projection.service';
+import type {
+  ReadingV2ProjectedInteraction,
+  ReadingV2ProjectedStimulus,
+} from '../../../../services/reading-v2/readingV2Projection.service';
 import { ReadingV2FormattedText } from '../../shared/ReadingV2FormattedText';
+import type { ReadingV2InlineHeadingSlotDescriptor } from '../hooks/useReadingV2InlineHeadings';
 import type {
   PassageHighlight,
   ReadingV2ProjectedSection,
@@ -10,6 +14,7 @@ import {
   getPassageLabel,
 } from '../readingV2RuntimeHelpers';
 import { capturePassageSelectionHighlights } from '../readingV2RuntimeHighlights';
+import { ReadingV2InlineHeadingSlot } from './ReadingV2InlineHeadingSlot';
 
 export interface StimulusViewProps {
   readonly stimulus?: ReadingV2ProjectedStimulus;
@@ -24,6 +29,10 @@ export interface StimulusViewProps {
   readonly onSelectionCapture?: (event: SyntheticEvent<HTMLElement>) => void;
   readonly onMarkClick?: (event: MouseEvent<HTMLElement>) => void;
   readonly onMarkKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
+  readonly inlineHeadingSlotsByAnchorId?: ReadonlyMap<string, ReadingV2InlineHeadingSlotDescriptor>;
+  readonly isMobile?: boolean;
+  readonly registerQuestionAnchor?: (interaction: ReadingV2ProjectedInteraction, element: HTMLElement | null) => void;
+  readonly inlineHeadingsLiveAnnouncement?: string;
 }
 
 export function StimulusView({
@@ -39,6 +48,10 @@ export function StimulusView({
   onSelectionCapture,
   onMarkClick,
   onMarkKeyDown,
+  inlineHeadingSlotsByAnchorId,
+  isMobile = false,
+  registerQuestionAnchor,
+  inlineHeadingsLiveAnnouncement,
 }: StimulusViewProps) {
   const handlePassageSelection = (event: SyntheticEvent<HTMLElement>) => {
     if (onSelectionCapture) {
@@ -112,21 +125,53 @@ export function StimulusView({
               while (index < paragraphs.length && paragraphs[index].blockKind === 'list-item'
                 && (paragraphs[index].listKind ?? 'bullet') === listKind) {
                 const item = paragraphs[index];
-                items.push(<li key={item.itemId ?? item.anchorId ?? index}>{content(item)}</li>);
+                const itemAnchorId = paragraphAnchorIdFor(item);
+                const itemInlineSlot = inlineHeadingSlotsByAnchorId?.get(itemAnchorId);
+                items.push(
+                  <li key={item.itemId ?? item.anchorId ?? index}>
+                    {itemInlineSlot ? (
+                      <ReadingV2InlineHeadingSlot
+                        slot={itemInlineSlot}
+                        isMobile={isMobile}
+                        registerQuestionAnchor={registerQuestionAnchor}
+                      />
+                    ) : null}
+                    {content(item)}
+                  </li>,
+                );
                 index += 1;
               }
               index -= 1;
               const List = listKind === 'ordered' ? 'ol' : 'ul';
               blocks.push(<List key={key}>{items}</List>);
-            } else if (paragraph.blockKind === 'heading') {
-              const Heading = paragraph.headingLevel === 1 ? 'h1' : paragraph.headingLevel === 3 ? 'h3' : 'h2';
-              blocks.push(<Heading key={key}>{content(paragraph)}</Heading>);
             } else {
-              blocks.push(<p key={key}>{content(paragraph)}</p>);
+              const paragraphAnchorId = paragraphAnchorIdFor(paragraph);
+              const inlineSlot = inlineHeadingSlotsByAnchorId?.get(paragraphAnchorId);
+              if (inlineSlot) {
+                blocks.push(
+                  <ReadingV2InlineHeadingSlot
+                    key={`inline-heading-${inlineSlot.interaction.interactionId}`}
+                    slot={inlineSlot}
+                    isMobile={isMobile}
+                    registerQuestionAnchor={registerQuestionAnchor}
+                  />,
+                );
+              }
+              if (paragraph.blockKind === 'heading') {
+                const Heading = paragraph.headingLevel === 1 ? 'h1' : paragraph.headingLevel === 3 ? 'h3' : 'h2';
+                blocks.push(<Heading key={key}>{content(paragraph)}</Heading>);
+              } else {
+                blocks.push(<p key={key}>{content(paragraph)}</p>);
+              }
             }
           }
           return blocks;
         })()}
+        {inlineHeadingSlotsByAnchorId && inlineHeadingSlotsByAnchorId.size > 0 ? (
+          <div className="reading-v2-runtime__sr-only" aria-live="polite">
+            {inlineHeadingsLiveAnnouncement ?? ''}
+          </div>
+        ) : null}
       </article>
     );
   }

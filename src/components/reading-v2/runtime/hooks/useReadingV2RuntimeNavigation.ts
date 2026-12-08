@@ -48,6 +48,7 @@ export function useReadingV2RuntimeNavigation({
   setActiveInteractionId,
 }: UseReadingV2RuntimeNavigationOptions) {
   const [navigationScrollVersion, setNavigationScrollVersion] = useState(0);
+  const desktopPassagePanelRef = useRef<HTMLElement | null>(null);
   const desktopQuestionPanelRef = useRef<HTMLElement | null>(null);
   const questionAnchorRefs = useRef(new Map<number, HTMLElement>());
   const pendingNavigationScrollRef = useRef<RuntimeNavigationScrollTarget | null>(null);
@@ -55,18 +56,44 @@ export function useReadingV2RuntimeNavigation({
   const phonePassageScrollTopBySectionRef = useRef<Record<string, number>>({});
   const phoneQuestionSheetRef = useRef<HTMLElement | null>(null);
   const phoneQuestionScrollTopBySectionRef = useRef<Record<string, number>>({});
+  const lastPhonePassageRestoreSignatureRef = useRef<string | null>(null);
+  const skipPhonePassageRestoreSignatureRef = useRef<string | null>(null);
+
+  const phonePassageRestoreSignature = `${isMobile}:${isQuestionSheetOpen}:${activeSectionScrollKey}`;
 
   useEffect(() => {
+    lastPhonePassageRestoreSignatureRef.current = phonePassageRestoreSignature;
     if (!isMobile || isQuestionSheetOpen || !phonePassageRef.current) {
       return;
     }
 
+    if (skipPhonePassageRestoreSignatureRef.current === phonePassageRestoreSignature) {
+      skipPhonePassageRestoreSignatureRef.current = null;
+      return;
+    }
+    skipPhonePassageRestoreSignatureRef.current = null;
+
     phonePassageRef.current.scrollTop = phonePassageScrollTopBySectionRef.current[activeSectionScrollKey] ?? 0;
-  }, [isMobile, isQuestionSheetOpen, activeSectionScrollKey]);
+  }, [isMobile, isQuestionSheetOpen, activeSectionScrollKey, phonePassageRestoreSignature]);
 
   useLayoutEffect(() => {
     const pendingTarget = pendingNavigationScrollRef.current;
     if (isMobile) {
+      if (pendingTarget?.kind === 'interaction') {
+        const questionElement = questionAnchorRefs.current.get(pendingTarget.displayNumber);
+        if (questionElement && phonePassageRef.current?.contains(questionElement)) {
+          if (!isQuestionSheetOpen) {
+            pendingNavigationScrollRef.current = null;
+            if (lastPhonePassageRestoreSignatureRef.current !== phonePassageRestoreSignature) {
+              skipPhonePassageRestoreSignatureRef.current = phonePassageRestoreSignature;
+            }
+            scrollRuntimeQuestionToFocusSlot(phonePassageRef.current, questionElement);
+            phonePassageScrollTopBySectionRef.current[activeSectionScrollKey] = phonePassageRef.current.scrollTop;
+          }
+          return;
+        }
+      }
+
       const questionSheet = phoneQuestionSheetRef.current;
       if (!isQuestionSheetOpen || !questionSheet) {
         return;
@@ -101,10 +128,16 @@ export function useReadingV2RuntimeNavigation({
       return;
     }
 
-    scrollRuntimeQuestionToFocusSlot(
-      desktopQuestionPanelRef.current,
-      questionAnchorRefs.current.get(pendingTarget.displayNumber),
+    const questionElement = questionAnchorRefs.current.get(pendingTarget.displayNumber);
+    const inDesktopPassage = Boolean(
+      questionElement && desktopPassagePanelRef.current?.contains(questionElement),
     );
+    const targetPanel = inDesktopPassage
+      ? (desktopPassagePanelRef.current && desktopPassagePanelRef.current.scrollHeight <= desktopPassagePanelRef.current.clientHeight && desktopPassagePanelRef.current.parentElement
+        ? desktopPassagePanelRef.current.parentElement
+        : desktopPassagePanelRef.current)
+      : desktopQuestionPanelRef.current;
+    scrollRuntimeQuestionToFocusSlot(targetPanel, questionElement);
   }, [
     activeSectionId,
     activeSectionScrollKey,
@@ -206,6 +239,7 @@ export function useReadingV2RuntimeNavigation({
   };
 
   return {
+    desktopPassagePanelRef,
     desktopQuestionPanelRef,
     pendingNavigationScrollRef,
     phonePassageRef,

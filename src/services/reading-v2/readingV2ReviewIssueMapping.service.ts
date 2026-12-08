@@ -86,6 +86,7 @@ export const mapReadingV2AuthoringFindingsToReviewIssues = (
       'source-unavailable': 'Source unavailable',
       'completion-answer-rule-mismatch': 'Check answer rule',
       'question-group-required': 'Question group needed',
+      'invalid-matching-headings-inline-layout': 'Paragraph link needed',
     };
     const detail = sourceDetails[finding.code] ?? (answer ? 'Answer needed' : title ? 'Title needed'
       : finding.target.field === 'question' && finding.code === 'missing-scoring-response-shape' ? 'Blank needed'

@@ -167,11 +167,13 @@
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__choice-button,
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__summary-blank select,
 .reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__matching-select select,
+.reading-v2-runtime[data-contrast="white-on-black"] .reading-v2-runtime__inline-heading-select,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__option,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__segmented-button,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__choice-button,
 .reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__summary-blank select,
-.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__matching-select select {
+.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__matching-select select,
+.reading-v2-runtime[data-contrast="yellow-on-black"] .reading-v2-runtime__inline-heading-select {
   background: var(--rv2-surface);
   color: var(--rv2-fg);
   border-color: var(--rv2-border);

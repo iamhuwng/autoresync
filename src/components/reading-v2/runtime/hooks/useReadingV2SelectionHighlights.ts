@@ -123,12 +123,6 @@ export function useReadingV2SelectionHighlights({
         return;
       }
 
-      const quote = selection.toString().trim();
-      if (!quote) {
-        setSelectionPopover(null);
-        return;
-      }
-
       const ranges = captureSelectionHighlightRanges(
         selection,
         event.currentTarget,
@@ -140,6 +134,12 @@ export function useReadingV2SelectionHighlights({
         },
       );
       if (ranges.length === 0) {
+        setSelectionPopover(null);
+        return;
+      }
+
+      const quote = ranges.map((entry) => entry.text.trim()).filter(Boolean).join(' ');
+      if (!quote) {
         setSelectionPopover(null);
         return;
       }

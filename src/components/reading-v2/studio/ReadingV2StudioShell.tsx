@@ -503,8 +503,8 @@ export function ReadingV2StudioShell({
               if (jump.targetKind === 'task-group-instructions') return /instruction/i.test(label);
               if (jump.targetKind === 'option-set') return /^Option .+ text$|option /i.test(label);
               const matchesQ = qNum === undefined || new RegExp(`(?:Question|Statement) ${qNum}(?:\\D|$)`).test(label);
-              return jump.targetKind === 'interaction-answer' ? matchesQ && /answer|correct/i.test(label) : matchesQ;
-            }) ?? fields[0];
+              return jump.targetKind === 'interaction-answer' ? matchesQ && /answer|correct/i.test(label) : jump.targetKind === 'task-group-structure' && qNum !== undefined ? matchesQ && /paragraph link/i.test(label) : matchesQ;
+            }) ?? fields.find((element) => qNum !== undefined && new RegExp(`(?:Question|Statement) ${qNum}(?:\\D|$)`).test(element.getAttribute('aria-label') ?? '')) ?? fields[0];
         }
         targetEl?.focus();
         targetEl?.scrollIntoView?.({ block: 'center', behavior: 'auto' });

@@ -5,8 +5,11 @@ import type {
 } from '../../../../services/reading-v2/readingV2Projection.service';
 import type { ReadingV2AnswerPatchEntry, ReadingV2AnswerValue } from '../readingV2Runtime.types';
 
-const OPTION_ID_MIME = 'application/x-reading-v2-option-id';
-const SOURCE_SLOT_MIME = 'application/x-reading-v2-source-slot';
+export const READING_V2_OPTION_ID_MIME = 'application/x-reading-v2-option-id';
+export const READING_V2_SOURCE_SLOT_MIME = 'application/x-reading-v2-source-slot';
+
+const OPTION_ID_MIME = READING_V2_OPTION_ID_MIME;
+const SOURCE_SLOT_MIME = READING_V2_SOURCE_SLOT_MIME;
 
 export interface UseReadingV2OptionAssignmentOptions {
   readonly interactions: readonly ReadingV2ProjectedInteraction[];
@@ -247,3 +250,5 @@ export function useReadingV2OptionAssignment({
     handleBankDrop,
   };
 }
+
+export type ReadingV2OptionAssignmentController = ReturnType<typeof useReadingV2OptionAssignment>;

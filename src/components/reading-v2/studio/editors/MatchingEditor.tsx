@@ -1,7 +1,21 @@
 import { IconX } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
-import type { ReadingV2Interaction, ReadingV2OptionSet } from '../../../../types/readingV2.types';
+import type { ReadingV2AnchorId, ReadingV2Interaction, ReadingV2OptionSet } from '../../../../types/readingV2.types';
 import type { ReadingV2CanonicalTaskType } from '../../../../types/readingV2Taxonomy';
+import {
+  extractPassageLabelledParagraphs,
+  findDocumentSectionPassageStimulus,
+  parseMatchingHeadingsLayout,
+  type ReadingV2LabelledParagraphOption,
+  type ReadingV2MatchingHeadingsDisplayMode,
+} from '../../../../services/reading-v2/readingV2MatchingHeadingsLayout';
+import {
+  applyInlineParagraphSelection,
+  applyMatchingHeadingsDisplayMode,
+  getInlineParagraphLinkStatus,
+  MatchingHeadingParagraphPicker,
+  MatchingHeadingPlacementControl,
+} from './MatchingHeadingPlacementControl';
 import { MatchingOptionBank } from './MatchingOptionBank';
 import {
   answerMatchesOption,
@@ -107,6 +121,8 @@ interface MatchingQuestionRowProps {
   readonly onConfirmDelete: () => void;
   readonly onSelectAnswer: (optionLabel: string) => void;
   readonly onInteractionChange: (interaction: ReadingV2Interaction) => void;
+  readonly inlineParagraphOptions?: readonly ReadingV2LabelledParagraphOption[];
+  readonly onSelectParagraph?: (anchorId: ReadingV2AnchorId | undefined) => void;
 }
 
 function MatchingQuestionRow({
@@ -123,21 +139,33 @@ function MatchingQuestionRow({
   onConfirmDelete,
   onSelectAnswer,
   onInteractionChange,
+  inlineParagraphOptions,
+  onSelectParagraph,
 }: MatchingQuestionRowProps) {
   const rawAnswer = interaction.scoringRule.acceptableAnswers?.[0] ?? '';
   const selectedLabel = optionSet && rawAnswer ? findSelectedOptionLabel(rawAnswer, optionSet) : rawAnswer;
   const promptMissing = !(interaction.promptText ?? '').trim();
   const answerMissing = !selectedLabel.trim()
     || (optionSet ? !optionSet.options.some((opt) => answerMatchesOption(selectedLabel, opt)) : true);
-  const needsAttention = promptMissing || answerMissing;
+  const inlineLinkStatus = inlineParagraphOptions
+    ? getInlineParagraphLinkStatus(interaction, interactions, inlineParagraphOptions)
+    : null;
+  const needsAttention = promptMissing || answerMissing || (inlineLinkStatus !== null && inlineLinkStatus !== 'valid');
 
   return (
     <fieldset className="rv2-ed-card reading-v2-matching-editor__row" data-needs-attention={needsAttention ? 'true' : 'false'}>
       <legend className="rv2-ed-legend">Question {qNum}</legend>
       <div className="rv2-ed-section-head">
-        <span className="rv2-ed-badge" data-tone={answerMissing ? 'warn' : undefined}>
-          {answerMissing ? 'Missing key' : `Key: ${selectedLabel}`}
-        </span>
+        <div className="rv2-ed-row">
+          <span className="rv2-ed-badge" data-tone={answerMissing ? 'warn' : undefined}>
+            {answerMissing ? 'Missing key' : `Key: ${selectedLabel}`}
+          </span>
+          {inlineLinkStatus === 'missing' ? (
+            <span className="rv2-ed-badge" data-tone="warn">Missing paragraph link</span>
+          ) : inlineLinkStatus === 'duplicate' ? (
+            <span className="rv2-ed-badge" data-tone="warn">Duplicate link</span>
+          ) : null}
+        </div>
         <button type="button" className="rv2-soft-btn is-xs is-danger" aria-label={`Delete Question ${qNum}`} disabled={editingLocked} onClick={onRequestDelete}>
           <IconX aria-hidden="true" size={15} stroke={2} />
         </button>
@@ -154,6 +182,17 @@ function MatchingQuestionRow({
           onChange={(e) => onInteractionChange({ ...interaction, promptText: e.currentTarget.value })}
         />
       </label>
+
+      {inlineParagraphOptions && onSelectParagraph ? (
+        <MatchingHeadingParagraphPicker
+          interaction={interaction}
+          interactions={interactions}
+          qNum={qNum}
+          availableParagraphs={inlineParagraphOptions}
+          editingLocked={editingLocked}
+          onSelectParagraph={onSelectParagraph}
+        />
+      ) : null}
 
       {optionSet ? (
         <label className="rv2-ed-field">
@@ -204,6 +243,7 @@ export interface MatchingEditorProps extends ReadingV2TaskEditorProps {
 }
 
 export function MatchingEditor({
+  document,
   taskGroup,
   interactions,
   optionSet,
@@ -221,6 +261,31 @@ export function MatchingEditor({
   const copy = MATCHING_COPY[taskType] ?? DEFAULT_MATCHING_COPY;
   const optionReuse = taskGroup.answerRule.optionReuse
     ?? (taskType === 'matching-headings' || taskType === 'matching-sentence-endings' ? 'disallowed' : 'allowed');
+  const isMatchingHeadings = taskType === 'matching-headings';
+  const headingDisplayMode: ReadingV2MatchingHeadingsDisplayMode = isMatchingHeadings
+    ? parseMatchingHeadingsLayout(taskGroup.layoutHint).display
+    : 'right-pane';
+  const isInlineHeadings = isMatchingHeadings && headingDisplayMode === 'passage-inline';
+  const passageStimulus = isMatchingHeadings ? findDocumentSectionPassageStimulus(document, taskGroup) : undefined;
+  const availableParagraphs = passageStimulus ? extractPassageLabelledParagraphs(passageStimulus) : [];
+  const validInlineLinkedCount = isInlineHeadings
+    ? interactions.filter(
+        (interaction) => getInlineParagraphLinkStatus(interaction, interactions, availableParagraphs) === 'valid',
+      ).length
+    : 0;
+
+  const handleHeadingDisplayModeChange = (nextMode: ReadingV2MatchingHeadingsDisplayMode) => {
+    if (editingLocked || nextMode === headingDisplayMode) return;
+    applyMatchingHeadingsDisplayMode({
+      taskGroup,
+      interactions,
+      passageStimulusId: passageStimulus?.stimulusId,
+      availableParagraphs,
+      nextMode,
+      onTaskGroupChange,
+      onInteractionChange,
+    });
+  };
 
   const handleReuseChange = (nextReuse: 'allowed' | 'disallowed') => {
     if (editingLocked) return;
@@ -276,8 +341,21 @@ export function MatchingEditor({
 
       <MatchingReuseBar label={copy.reuseLabel} optionReuse={optionReuse} editingLocked={editingLocked} onChange={handleReuseChange} />
 
-      {/* Track C seam: matching-headings placement toggle (Right pane vs Inline above paragraphs) */}
-      {taskType === 'matching-headings' && renderHeadingPlacementSlot ? renderHeadingPlacementSlot() : null}
+      {/* Track C: matching-headings placement toggle (Right pane vs Inline above paragraphs) */}
+      {isMatchingHeadings ? (
+        renderHeadingPlacementSlot ? (
+          renderHeadingPlacementSlot()
+        ) : (
+          <MatchingHeadingPlacementControl
+            displayMode={headingDisplayMode}
+            availableParagraphs={availableParagraphs}
+            linkedCount={validInlineLinkedCount}
+            totalCount={interactions.length}
+            editingLocked={editingLocked}
+            onChangeDisplayMode={handleHeadingDisplayModeChange}
+          />
+        )
+      ) : null}
 
       <section className="rv2-ed-root reading-v2-matching-editor__mapping" aria-label={`${copy.questionSectionLabel} for ${READING_V2_EDITOR_TASK_LABELS[taskType]}`}>
         <div className="rv2-ed-section-head">
@@ -307,6 +385,10 @@ export function MatchingEditor({
               }}
               onSelectAnswer={(label) => handleSelectAnswer(interaction, label)}
               onInteractionChange={onInteractionChange}
+              inlineParagraphOptions={isInlineHeadings ? availableParagraphs : undefined}
+              onSelectParagraph={isInlineHeadings
+                ? (anchorId) => applyInlineParagraphSelection({ taskGroup, interaction, passageStimulusId: passageStimulus?.stimulusId, anchorId, onTaskGroupChange, onInteractionChange })
+                : undefined}
             />
           ))}
         </div>

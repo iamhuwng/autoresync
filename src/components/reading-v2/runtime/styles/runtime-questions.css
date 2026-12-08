@@ -161,14 +161,14 @@
 
 .reading-v2-runtime__question-anchor--focused {
   border-radius: 6px;
-  outline: 2px solid #1f5f99;
+  outline: 2px solid var(--rv2-accent, #1f5f99);
   outline-offset: 3px;
   animation: reading-v2-question-focus-pulse 900ms ease-out;
 }
 
 @keyframes reading-v2-question-focus-pulse {
   0% {
-    background-color: #e7f0fb;
+    background-color: var(--rv2-accent-soft, #e7f0fb);
     box-shadow: 0 0 0 4px rgb(31 95 153 / 18%);
   }
 

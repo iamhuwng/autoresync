@@ -49,6 +49,42 @@ function resolveNodeElement(node: Node | null): Element | null {
   return node.parentElement;
 }
 
+const BLOCK_SEPARATOR_TAGS = new Set([
+  'ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'BR', 'DD', 'DIV', 'DL', 'DT',
+  'FIGCAPTION', 'FIGURE', 'FOOTER', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
+  'HEADER', 'HR', 'LI', 'MAIN', 'NAV', 'OL', 'P', 'PRE', 'SECTION',
+  'TABLE', 'TD', 'TH', 'TR', 'UL',
+]);
+
+function extractSelectableFragmentText(fragment: DocumentFragment): string {
+  fragment.querySelectorAll('[data-allow-select="false"]').forEach((node) => node.remove());
+  const parts: string[] = [];
+
+  const visit = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (node.nodeValue) {
+        parts.push(node.nodeValue);
+      }
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) {
+      return;
+    }
+    const isBlock = node.nodeType === Node.ELEMENT_NODE
+      && BLOCK_SEPARATOR_TAGS.has((node as Element).tagName.toUpperCase());
+    if (isBlock) {
+      parts.push(' ');
+    }
+    node.childNodes.forEach(visit);
+    if (isBlock) {
+      parts.push(' ');
+    }
+  };
+
+  visit(fragment);
+  return parts.join('');
+}
+
 function getValidPassageSelectionText(
   rootEl: HTMLElement,
   target: EventTarget | null,
@@ -66,16 +102,23 @@ function getValidPassageSelectionText(
   }
 
   let sharedPassageEl: Element | null = null;
+  const cleanedChunks: string[] = [];
   for (let index = 0; index < selection.rangeCount; index += 1) {
     const range = selection.getRangeAt(index);
-    const startPassage = resolveNodeElement(range.startContainer)?.closest(
-      '[data-reading-v2-passage-surface="true"]',
-    ) ?? null;
-    const endPassage = resolveNodeElement(range.endContainer)?.closest(
-      '[data-reading-v2-passage-surface="true"]',
-    ) ?? null;
+    const startEl = resolveNodeElement(range.startContainer);
+    const endEl = resolveNodeElement(range.endContainer);
+    const startPassage = startEl?.closest('[data-reading-v2-passage-surface="true"]') ?? null;
+    const endPassage = endEl?.closest('[data-reading-v2-passage-surface="true"]') ?? null;
 
     if (!startPassage || startPassage !== endPassage || !rootEl.contains(startPassage)) {
+      return null;
+    }
+
+    if (
+      startEl?.closest('[data-allow-select="false"]')
+      && endEl?.closest('[data-allow-select="false"]')
+      && startEl.closest('[data-allow-select="false"]') === endEl.closest('[data-allow-select="false"]')
+    ) {
       return null;
     }
 
@@ -83,9 +126,15 @@ function getValidPassageSelectionText(
       return null;
     }
     sharedPassageEl = startPassage;
+
+    const fragment = range.cloneContents();
+    const chunkText = extractSelectableFragmentText(fragment);
+    if (chunkText.trim()) {
+      cleanedChunks.push(chunkText);
+    }
   }
 
-  const rawText = selection.toString();
+  const rawText = cleanedChunks.join(' ');
   if (!isReadingV2InternalCopyAllowed(rawText)) {
     return null;
   }

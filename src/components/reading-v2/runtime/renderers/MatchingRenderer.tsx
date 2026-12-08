@@ -20,11 +20,13 @@ export function MatchingRuntime({
   optionSets,
   answers,
   disabled,
+  isMobile = false,
   onAnswer,
   onAnswersBatchChange,
   onClear,
   onFocusInteraction,
   registerQuestionAnchor,
+  inlineHeadingsController,
 }: FamilyRendererProps) {
   const firstMatchingInteraction = taskGroup.interactions.find((interaction) => interaction.responseShape.kind === 'matching');
   const optionSet = firstMatchingInteraction?.responseShape.kind === 'matching'
@@ -32,6 +34,18 @@ export function MatchingRuntime({
     : undefined;
 
   const allowReuse = isTaskGroupOptionReuseAllowed(taskGroup);
+
+  const localController = useReadingV2OptionAssignment({
+    interactions: taskGroup.interactions,
+    optionSet,
+    answers,
+    allowReuse,
+    disabled,
+    onAnswer,
+    onAnswersBatchChange,
+    onClear,
+    onFocusInteraction,
+  });
 
   const {
     pickedOptionId,
@@ -50,17 +64,10 @@ export function MatchingRuntime({
     handleSlotDragLeave,
     handleSlotDrop,
     handleBankDrop,
-  } = useReadingV2OptionAssignment({
-    interactions: taskGroup.interactions,
-    optionSet,
-    answers,
-    allowReuse,
-    disabled,
-    onAnswer,
-    onAnswersBatchChange,
-    onClear,
-    onFocusInteraction,
-  });
+  } = inlineHeadingsController ?? localController;
+
+  const isPassageInline = Boolean(inlineHeadingsController);
+  const isPhoneInlineReferenceOnly = isPassageInline && isMobile;
 
   if (!firstMatchingInteraction || firstMatchingInteraction.responseShape.kind !== 'matching' || !optionSet) {
     return null;
@@ -94,26 +101,36 @@ export function MatchingRuntime({
                 data-used={isUsed ? 'true' : 'false'}
                 data-picked={isPicked ? 'true' : 'false'}
               >
-                <button
-                  type="button"
-                  className="reading-v2-runtime__bank-chip"
-                  draggable={!disabled}
-                  disabled={disabled}
-                  data-option-id={option.optionId}
-                  data-used={isUsed ? 'true' : 'false'}
-                  data-picked={isPicked ? 'true' : 'false'}
-                  aria-pressed={isPicked}
-                  aria-label={`${option.label}${option.text ? `. ${option.text}` : ''}${isUsed ? ' (used)' : ''}`}
-                  onClick={() => handleBankOptionClick(option.optionId)}
-                  onDragStart={(event) => handleBankOptionDragStart(event, option.optionId)}
-                >
-                  <strong>{option.label}</strong>
-                </button>
+                {isPhoneInlineReferenceOnly ? (
+                  <span
+                    className="reading-v2-runtime__bank-chip"
+                    data-option-id={option.optionId}
+                    data-used={isUsed ? 'true' : 'false'}
+                  >
+                    <strong>{option.label}</strong>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="reading-v2-runtime__bank-chip"
+                    draggable={!disabled}
+                    disabled={disabled}
+                    data-option-id={option.optionId}
+                    data-used={isUsed ? 'true' : 'false'}
+                    data-picked={isPicked ? 'true' : 'false'}
+                    aria-pressed={isPicked}
+                    aria-label={`${option.label}${option.text ? `. ${option.text}` : ''}${isUsed ? ' (used)' : ''}`}
+                    onClick={() => handleBankOptionClick(option.optionId)}
+                    onDragStart={(event) => handleBankOptionDragStart(event, option.optionId)}
+                  >
+                    <strong>{option.label}</strong>
+                  </button>
+                )}
                 {' '}
                 {option.text ? (
                   <span
                     className="reading-v2-runtime__bank-text"
-                    onClick={() => {
+                    onClick={isPhoneInlineReferenceOnly ? undefined : () => {
                       if (disabled) {
                         return;
                       }
@@ -136,6 +153,13 @@ export function MatchingRuntime({
         </ul>
       </section>
 
+      {isPassageInline ? (
+        <p className="reading-v2-runtime__inline-headings-hint" data-testid="reading-v2-inline-headings-hint">
+          {isPhoneInlineReferenceOnly
+            ? 'Use the heading picker above each paragraph in the passage to choose your answers.'
+            : 'Drag or select a heading from the list above, then place it into the boxes above each paragraph in the passage.'}
+        </p>
+      ) : (
       <div className="reading-v2-runtime__matching-rows">
         {taskGroup.interactions.map((interaction) => {
           const rawValue = answers[interaction.interactionId];
@@ -259,6 +283,7 @@ export function MatchingRuntime({
           );
         })}
       </div>
+      )}
 
       <div className="reading-v2-runtime__sr-only" aria-live="polite">
         {liveAnnouncement}

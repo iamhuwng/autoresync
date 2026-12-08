@@ -13,6 +13,7 @@ import {
   isReadingV2PublishBlocked,
 } from './readingV2ContractGuards.service';
 import { canonicalizeReadingV2JudgementAnswer } from './readingV2JudgementAnswers.service';
+import { resolveDocumentMatchingHeadingsInlineLayout } from './readingV2MatchingHeadingsLayout';
 import { deriveReadingV2VisibleNumbers } from './readingV2Numbering.service';
 import { readReadingV2InstructionFacts } from './readingV2InstructionTemplates.service';
 
@@ -832,6 +833,28 @@ const validateDiagramLabelingTaskGroup = (
   return issues;
 };
 
+const validateMatchingHeadingsInlineTaskGroup = (
+  document: ReadingV2Document,
+  taskGroup: ReadingV2TaskGroup,
+): readonly ReadingV2ValidationIssue[] => {
+  if (taskGroup.officialTaskType !== 'matching-headings') {
+    return [];
+  }
+
+  const resolution = resolveDocumentMatchingHeadingsInlineLayout(document, taskGroup);
+  if (resolution.requestedDisplay !== 'passage-inline' || resolution.issues.length === 0) {
+    return [];
+  }
+
+  return resolution.issues.map((inlineIssue) =>
+    issue(
+      'invalid-matching-headings-inline-layout',
+      inlineIssue.message,
+      inlineIssue.interactionId ?? taskGroup.taskGroupId,
+    ),
+  );
+};
+
 export const validateReadingV2Draft = (
   document: ReadingV2Document,
 ): ReadingV2ValidationResult => {
@@ -907,6 +930,7 @@ export const validateReadingV2Draft = (
     issues.push(...validateTableCompletionTaskGroup(document, taskGroup));
     issues.push(...validateFlowchartCompletionTaskGroup(document, taskGroup));
     issues.push(...validateDiagramLabelingTaskGroup(document, taskGroup));
+    issues.push(...validateMatchingHeadingsInlineTaskGroup(document, taskGroup));
 
     const expectedStructuredKind = structuredEntryKindFor(taskGroup);
     if (expectedStructuredKind) {
@@ -923,6 +947,45 @@ export const validateReadingV2Draft = (
         );
       }
     }
+  });
+
+  Object.values(document.sections).forEach((section) => {
+    const claimsByAnchorId = new Map<string, { readonly taskGroupId: string; readonly interactionId: string }[]>();
+    section.taskGroupIds.forEach((taskGroupId) => {
+      const taskGroup = document.taskGroups[taskGroupId];
+      if (!taskGroup || taskGroup.officialTaskType !== 'matching-headings') {
+        return;
+      }
+      const resolution = resolveDocumentMatchingHeadingsInlineLayout(document, taskGroup);
+      if (resolution.requestedDisplay !== 'passage-inline') {
+        return;
+      }
+      taskGroup.interactionIds.forEach((interactionId) => {
+        const anchorId = document.interactions[interactionId]?.primaryAnchorId?.trim();
+        if (!anchorId) {
+          return;
+        }
+        const list = claimsByAnchorId.get(anchorId) ?? [];
+        list.push({ taskGroupId: taskGroup.taskGroupId, interactionId });
+        claimsByAnchorId.set(anchorId, list);
+      });
+    });
+
+    claimsByAnchorId.forEach((claims, anchorId) => {
+      const distinctGroups = new Set(claims.map((entry) => entry.taskGroupId));
+      if (distinctGroups.size <= 1) {
+        return;
+      }
+      claims.forEach((entry) => {
+        issues.push(
+          issue(
+            'invalid-matching-headings-inline-layout',
+            `Interaction ${entry.interactionId} shares paragraph ${anchorId} with another inline Matching Headings group in this section.`,
+            entry.interactionId,
+          ),
+        );
+      });
+    });
   });
 
   Object.values(document.interactions).forEach((interaction) => {

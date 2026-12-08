@@ -17,6 +17,7 @@ import {
   getRuntimeInstructionText,
   getTaskGroupRange,
 } from '../readingV2RuntimeHelpers';
+import type { ReadingV2OptionAssignmentController } from '../hooks/useReadingV2OptionAssignment';
 import { RuntimeInteractionControls } from '../renderers/ChoiceAndCompletionRenderer';
 import { useReadingV2HighlightContext } from './ReadingV2HighlightContext';
 
@@ -62,6 +63,7 @@ export interface SectionQuestionPanelProps {
   readonly onClear: (interaction: ReadingV2ProjectedInteraction) => void;
   readonly onFocusInteraction: (interaction: ReadingV2ProjectedInteraction) => void;
   readonly registerQuestionAnchor?: (interaction: ReadingV2ProjectedInteraction, element: HTMLElement | null) => void;
+  readonly inlineHeadingsControllers?: ReadonlyMap<string, ReadingV2OptionAssignmentController>;
   readonly onSelectionCapture?: (event: SyntheticEvent<HTMLElement>) => void;
   readonly onMarkClick?: (event: MouseEvent<HTMLElement>) => void;
   readonly onMarkKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
@@ -80,6 +82,7 @@ export function SectionQuestionPanel({
   onClear,
   onFocusInteraction,
   registerQuestionAnchor,
+  inlineHeadingsControllers,
   onSelectionCapture,
   onMarkClick,
   onMarkKeyDown,
@@ -108,6 +111,7 @@ export function SectionQuestionPanel({
           onClear={onClear}
           onFocusInteraction={onFocusInteraction}
           registerQuestionAnchor={registerQuestionAnchor}
+          inlineHeadingsController={inlineHeadingsControllers?.get(taskGroup.taskGroupId)}
         />
       ))}
     </div>

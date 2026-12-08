@@ -1,4 +1,5 @@
 import type { MutableRefObject } from 'react';
+import type { ReadingV2OptionAssignmentController } from './hooks/useReadingV2OptionAssignment';
 import type {
   ReadingV2DerivedProjection,
   ReadingV2ProjectedInteraction,
@@ -159,4 +160,5 @@ export interface FamilyRendererProps {
   readonly onClear: (interaction: ReadingV2ProjectedInteraction) => void;
   readonly onFocusInteraction: (interaction: ReadingV2ProjectedInteraction) => void;
   readonly registerQuestionAnchor?: (interaction: ReadingV2ProjectedInteraction, element: HTMLElement | null) => void;
+  readonly inlineHeadingsController?: ReadingV2OptionAssignmentController;
 }

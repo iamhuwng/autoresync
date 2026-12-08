@@ -33,6 +33,10 @@ import { ReadingV2RuntimeHeader } from './components/ReadingV2RuntimeHeader';
 import { ReadingV2RuntimeStateView } from './components/ReadingV2RuntimeStateView';
 import { ReadingV2SelectionPopovers } from './components/ReadingV2SelectionPopovers';
 import { useReadingV2DraftSync } from './hooks/useReadingV2DraftSync';
+import {
+  resolveAllProjectedInlineInteractionIds,
+  useReadingV2InlineHeadings,
+} from './hooks/useReadingV2InlineHeadings';
 import { useReadingV2InternalCopyPaste } from './hooks/useReadingV2InternalCopyPaste';
 import { useReadingV2RuntimeNavigation } from './hooks/useReadingV2RuntimeNavigation';
 import { useReadingV2SelectionHighlights } from './hooks/useReadingV2SelectionHighlights';
@@ -233,6 +237,7 @@ export function ReadingV2RuntimeShell({
   });
 
   const {
+    desktopPassagePanelRef,
     desktopQuestionPanelRef,
     pendingNavigationScrollRef,
     phonePassageRef,
@@ -274,6 +279,36 @@ export function ReadingV2RuntimeShell({
     }
     notesReturnFocusRef.current = isMobile ? mobileOverflowButtonRef.current : notesButtonRef.current;
   };
+
+  const {
+    controllerByTaskGroupId: inlineHeadingsControllers,
+    inlineSlotByAnchorId: inlineHeadingSlotsByAnchorId,
+    inlineInteractionIds,
+    liveAnnouncement: inlineHeadingsLiveAnnouncement,
+  } = useReadingV2InlineHeadings({
+    activeSection,
+    activeStimulus,
+    activeSectionTaskGroups,
+    stimuli: runtimeProjection?.content.stimuli ?? [],
+    optionSets: runtimeProjection?.content.optionSets ?? [],
+    answers,
+    disabled: inputsDisabled,
+    onAnswer: recordAnswer,
+    onAnswersBatchChange: recordAnswersBatch,
+    onClear: clearAnswer,
+    onFocusInteraction: focusInteraction,
+  });
+
+  const allInlineInteractionIds = useMemo(
+    () =>
+      resolveAllProjectedInlineInteractionIds({
+        sections,
+        taskGroupsBySection,
+        stimuli: runtimeProjection?.content.stimuli ?? [],
+        optionSets: runtimeProjection?.content.optionSets ?? [],
+      }),
+    [sections, taskGroupsBySection, runtimeProjection],
+  );
 
   const {
     selectionPopover,
@@ -681,6 +716,10 @@ export function ReadingV2RuntimeShell({
       onSelectionCapture={(event) => handleSelectionCapture(event, 'passage')}
       onMarkClick={handleMarkClick}
       onMarkKeyDown={handleMarkKeyDown}
+      inlineHeadingSlotsByAnchorId={inlineHeadingSlotsByAnchorId}
+      isMobile={isMobile}
+      registerQuestionAnchor={registerQuestionAnchor}
+      inlineHeadingsLiveAnnouncement={inlineHeadingsLiveAnnouncement}
     />
   );
 
@@ -698,6 +737,7 @@ export function ReadingV2RuntimeShell({
       onClear={clearAnswer}
       onFocusInteraction={focusInteraction}
       registerQuestionAnchor={registerQuestionAnchor}
+      inlineHeadingsControllers={inlineHeadingsControllers}
       onSelectionCapture={(event) => handleSelectionCapture(event, 'questions')}
       onMarkClick={handleMarkClick}
       onMarkKeyDown={handleMarkKeyDown}
@@ -855,7 +895,12 @@ export function ReadingV2RuntimeShell({
               getSectionProgress={getSectionProgress}
               isInteractionComplete={isRuntimeInteractionComplete}
               onSelectSection={selectSection}
-              onSelectInteraction={(interaction) => focusInteraction(interaction, { scrollIntoView: true })}
+              onSelectInteraction={(interaction) => {
+                focusInteraction(interaction, { scrollIntoView: true });
+                if (inlineInteractionIds.has(interaction.interactionId)) {
+                  closeQuestionSheet(false);
+                }
+              }}
               onToggleFlagActive={() => {
                 if (activeInteraction) {
                   toggleFlagInteraction(activeInteraction.interactionId);
@@ -874,7 +919,11 @@ export function ReadingV2RuntimeShell({
           <section className="reading-v2-runtime__desktop" aria-label="Desktop and tablet two-column runtime">
             <PanelGroup className="reading-v2-runtime__panel-group" direction="horizontal" id="reading-v2-runtime-panels">
               <Panel defaultSize={50} minSize={30} maxSize={70} id="reading-v2-runtime-passage" style={{ overflow: 'auto' }}>
-                <section className="reading-v2-runtime__left-column" aria-label="Left passage and stimulus column">
+                <section
+                  className="reading-v2-runtime__left-column"
+                  ref={desktopPassagePanelRef}
+                  aria-label="Left passage and stimulus column"
+                >
                   <PassageControls
                     fontSize={passageFontSize}
                     lineHeight={passageLineHeight}
@@ -951,7 +1000,7 @@ export function ReadingV2RuntimeShell({
             questionSheetWasOpenBeforeReviewRef.current = false;
             setShowReviewSummary(false);
             if (isMobile) {
-              setIsQuestionSheetOpen(true);
+              setIsQuestionSheetOpen(!allInlineInteractionIds.has(interaction.interactionId));
             }
           }}
           onClose={closeReviewSummary}
