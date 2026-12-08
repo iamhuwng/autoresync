@@ -286,4 +286,52 @@ describe('ReadingV2GroupKeysAuditTable', () => {
     );
     warnSpy.mockRestore();
   });
+
+  it('toggles Punctuation sensitive strictness and reflects it in the live answer sandbox', () => {
+    const doc = createReadingV2CanonicalFixture('sentence-completion');
+    const taskGroup = Object.values(doc.taskGroups)[0]!;
+    const baseInteraction = doc.interactions[taskGroup.interactionIds[0]!]!;
+    let currentInteraction = {
+      ...baseInteraction,
+      scoringRule: { maxScore: 1, acceptableAnswers: ['part-time'] },
+    };
+
+    const onInteractionChange = vi.fn((next) => {
+      currentInteraction = next;
+    });
+
+    const { rerender } = render(
+      <ReadingV2TextAnswerKeyEditor
+        document={doc}
+        taskGroup={taskGroup}
+        interaction={currentInteraction}
+        questionNumber={1}
+        ariaLabel="Accepted answers for Question 1"
+        wordLimit={2}
+        onInteractionChange={onInteractionChange}
+      />,
+    );
+
+    const testInput = screen.getByLabelText('Test an answer');
+    fireEvent.change(testInput, { target: { value: 'part time' } });
+    expect(screen.getByText('Accepted · Primary answer')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Punctuation sensitive'));
+    expect(currentInteraction.scoringRule.punctuationSensitive).toBe(true);
+
+    rerender(
+      <ReadingV2TextAnswerKeyEditor
+        document={doc}
+        taskGroup={taskGroup}
+        interaction={currentInteraction}
+        questionNumber={1}
+        ariaLabel="Accepted answers for Question 1"
+        wordLimit={2}
+        onInteractionChange={onInteractionChange}
+      />,
+    );
+
+    expect(screen.getByText('Exact punctuation')).toBeInTheDocument();
+    expect(screen.getByText('Not accepted')).toBeInTheDocument();
+  });
 });

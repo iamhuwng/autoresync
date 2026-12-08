@@ -131,7 +131,15 @@ export default function ReadingV2StudioPage() {
         return null;
       }
       if (source && source.status !== 'loaded') throw new Error(source.message ?? 'The published revision could not be loaded.');
-      const testTypeIds = resolveMaterialTestTypeIdsFromLegacyTestType(routeState.testType);
+      const defaultCreateTestType = routeMode !== 'revise-published' && routeMode !== 'resume-draft'
+        ? 'IELTS'
+        : undefined;
+      const testTypeIds = resolveMaterialTestTypeIdsFromLegacyTestType(
+        routeState.testType ?? defaultCreateTestType,
+      );
+      const initialTestTypeIds = routeState.initialMetadata?.testTypeIds?.length
+        ? routeState.initialMetadata.testTypeIds
+        : testTypeIds;
       const context = await openReadingV2StudioDraft({
         mode: routeMode,
         draftId: params.draftId,
@@ -140,8 +148,8 @@ export default function ReadingV2StudioPage() {
         initialMetadata: {
           ...routeState.initialMetadata,
           ownerId: actor.uid,
-          primaryTestTypeId: routeState.initialMetadata?.primaryTestTypeId ?? testTypeIds[0],
-          testTypeIds: routeState.initialMetadata?.testTypeIds ?? testTypeIds,
+          primaryTestTypeId: routeState.initialMetadata?.primaryTestTypeId ?? initialTestTypeIds[0],
+          testTypeIds: initialTestTypeIds,
         },
         initialImportCandidate: routeState.initialImportCandidate,
         sourceSnapshot: source?.snapshot,

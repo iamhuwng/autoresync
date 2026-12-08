@@ -33,6 +33,7 @@ export function ReadingV2AnswerKeyVariancePanel({
   const [showAllAuto, setShowAllAuto] = useState(false);
 
   const caseSensitive = scoringRule.caseSensitive === true;
+  const punctuationSensitive = scoringRule.punctuationSensitive === true;
   const allowThousands = scoringRule.allowThousandsNormalization !== false;
 
   const expanded = useMemo(
@@ -102,6 +103,7 @@ export function ReadingV2AnswerKeyVariancePanel({
 
   const strictnessBadges: string[] = [];
   if (caseSensitive) strictnessBadges.push('Case sensitive');
+  if (punctuationSensitive) strictnessBadges.push('Exact punctuation');
   if (!allowThousands) strictnessBadges.push('Exact commas');
 
   const hasAlsoAccepted =
@@ -222,6 +224,17 @@ export function ReadingV2AnswerKeyVariancePanel({
               }
             />
             <span>Case sensitive (Aa)</span>
+          </label>
+          <label className="rv2-ak-checkbox">
+            <input
+              type="checkbox"
+              checked={punctuationSensitive}
+              disabled={disabled}
+              onChange={(event) =>
+                onChange({ ...scoringRule, punctuationSensitive: event.currentTarget.checked })
+              }
+            />
+            <span>Punctuation sensitive</span>
           </label>
           <label className="rv2-ak-checkbox">
             <input
