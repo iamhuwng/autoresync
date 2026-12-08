@@ -29,6 +29,13 @@ function templateText(value: unknown): string | undefined {
     return value;
 }
 
+const EMPTY_PLACEHOLDER_ONLY = /^[\s\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]*$/u;
+
+function nonEmptyTemplateText(value: unknown): string | undefined {
+    const raw = templateText(value);
+    return raw && !EMPTY_PLACEHOLDER_ONLY.test(raw) ? raw : undefined;
+}
+
 export function renderMessages(
     plan: ResolvedNotificationPlan,
     input: Pick<DispatchServiceInput, 'homeworkTitle' | 'templateValues'>,
@@ -48,9 +55,12 @@ export function renderMessages(
         throw new ServiceHttpError(400, 'INVALID_DEADLINE', 'The homework deadline is invalid.');
     }
     const values: TemplateValues = {
-        className: templateText(input.templateValues?.className ?? (audience.kind === 'class' ? audience.className : undefined)),
-        groupName: templateText(input.templateValues?.groupName ?? (audience.kind === 'saved_group' ? audience.groupName : undefined)),
-        homeworkTitle: templateText(input.templateValues?.homeworkTitle ?? input.homeworkTitle),
+        className: nonEmptyTemplateText(input.templateValues?.className)
+            ?? nonEmptyTemplateText(audience.kind === 'class' ? audience.className : undefined),
+        groupName: nonEmptyTemplateText(input.templateValues?.groupName)
+            ?? nonEmptyTemplateText(audience.kind === 'saved_group' ? audience.groupName : undefined),
+        homeworkTitle: nonEmptyTemplateText(input.templateValues?.homeworkTitle)
+            ?? nonEmptyTemplateText(input.homeworkTitle),
         dueDate: dueDate ? dueDate.toISOString() : 'No deadline',
         homeworkLink: buildHomeworkAppUrl(homeworkId, appOrigin),
     };
@@ -85,10 +95,10 @@ async function loadOrCreateRun(
     teacherId: string,
     homework: HomeworkAuthorityRecord,
     now: number,
-): Promise<StoredDeliveryRun> {
+): Promise<{ readonly run: StoredDeliveryRun; readonly created: boolean }> {
     const { store } = deps;
     const existing = await store.getDeliveryRun(homeworkId, runId);
-    if (existing) return existing;
+    if (existing) return { run: existing, created: false };
     const { customTemplate, ...deliveryOverrides } = input.overrides ?? {};
     const overrides = customTemplate === undefined
         ? deliveryOverrides
@@ -138,23 +148,27 @@ async function loadOrCreateRun(
         );
     }
     const appOrigin = deps.appOrigin ?? APP_ORIGIN;
+    const classNameVal = nonEmptyTemplateText(input.templateValues?.className);
+    const groupNameVal = nonEmptyTemplateText(input.templateValues?.groupName);
+    const titleVal = nonEmptyTemplateText(input.templateValues?.homeworkTitle);
     const sanitizedTemplateValues = {
-        ...(templateText(input.templateValues?.className) !== undefined ? { className: templateText(input.templateValues?.className) } : {}),
-        ...(templateText(input.templateValues?.groupName) !== undefined ? { groupName: templateText(input.templateValues?.groupName) } : {}),
-        ...(templateText(input.templateValues?.homeworkTitle) !== undefined ? { homeworkTitle: templateText(input.templateValues?.homeworkTitle) } : {}),
+        ...(classNameVal !== undefined ? { className: classNameVal } : {}),
+        ...(groupNameVal !== undefined ? { groupName: groupNameVal } : {}),
+        ...(titleVal !== undefined ? { homeworkTitle: titleVal } : {}),
     };
     const hasTemplateValues = Object.keys(sanitizedTemplateValues).length > 0;
     const run: StoredDeliveryRun = {
         runId, eventId: runId, eventKind: plan.eventKind,
         runType: input.runType ?? (plan.eventKind === 'homework_deadline_reminder' ? 'deadline_reminder' : 'assignment'),
-        homeworkId, homeworkTitle: templateText(input.homeworkTitle) || homeworkId, teacherId, plan,
+        homeworkId, homeworkTitle: nonEmptyTemplateText(input.homeworkTitle) || homeworkId, teacherId, plan,
+        templateValuesCaptured: true,
         ...(hasTemplateValues ? { templateValues: sanitizedTemplateValues } : {}),
         ...(skipped ? {} : renderMessages(plan, input, homeworkId, appOrigin)),
         outcomes: [], summary: summarizeDeliveryOutcomes([]), createdAt: now, updatedAt: now,
     };
-    if (await store.createDeliveryRun(run)) return run;
+    if (await store.createDeliveryRun(run)) return { run, created: true };
     const winner = await store.getDeliveryRun(homeworkId, runId);
-    if (winner) return winner;
+    if (winner) return { run: winner, created: false };
     throw new ServiceHttpError(503, 'RUN_UPDATE_CONFLICT', 'Delivery history is being updated. Try again.');
 }
 
@@ -179,23 +193,24 @@ export function refreshRunForCommittedDeadline(
     if (skipped) {
         return updatedPlan === run.plan ? run : { ...run, plan: updatedPlan };
     }
-    const effectiveTemplate = updatedPlan.customTemplate ?? '';
-    const needsClassName = /\{\{\s*className\s*\}\}/u.test(effectiveTemplate);
-    const needsGroupName = /\{\{\s*groupName\s*\}\}/u.test(effectiveTemplate);
-    const hasClassName = Boolean(
-        run.templateValues?.className ||
-        (updatedPlan.audience.kind === 'class' && updatedPlan.audience.className),
-    );
-    const hasGroupName = Boolean(
-        run.templateValues?.groupName ||
-        (updatedPlan.audience.kind === 'saved_group' && updatedPlan.audience.groupName),
-    );
-    if ((needsClassName && !hasClassName) || (needsGroupName && !hasGroupName)) {
-        throw new ServiceHttpError(
-            409,
-            'RUN_TEMPLATE_VALUES_UNAVAILABLE',
-            'Stored notification template values are unavailable for re-rendering this delivery run.',
+    const isLegacyUnrecordedRun = run.templateValuesCaptured !== true && run.templateValues === undefined;
+    if (isLegacyUnrecordedRun) {
+        const effectiveTemplate = updatedPlan.customTemplate ?? '';
+        const needsClassName = /\{\{\s*className\s*\}\}/u.test(effectiveTemplate);
+        const needsGroupName = /\{\{\s*groupName\s*\}\}/u.test(effectiveTemplate);
+        const hasClassName = Boolean(
+            updatedPlan.audience.kind === 'class' && nonEmptyTemplateText(updatedPlan.audience.className),
         );
+        const hasGroupName = Boolean(
+            updatedPlan.audience.kind === 'saved_group' && nonEmptyTemplateText(updatedPlan.audience.groupName),
+        );
+        if ((needsClassName && !hasClassName) || (needsGroupName && !hasGroupName)) {
+            throw new ServiceHttpError(
+                409,
+                'RUN_TEMPLATE_VALUES_UNAVAILABLE',
+                'Stored notification template values are unavailable for re-rendering this delivery run.',
+            );
+        }
     }
     const rendered = renderMessages(
         updatedPlan,
@@ -231,10 +246,10 @@ export async function dispatch(
         throw new ServiceHttpError(409, 'RESTORE_IN_PROGRESS', 'External notification dispatch is blocked during database restore.');
     }
     const now = deps.nowFn();
-    const loadedRun = await loadOrCreateRun(deps, caller, input, homeworkId, runId, teacherId, homework!, now);
+    const { run: loadedRun, created } = await loadOrCreateRun(deps, caller, input, homeworkId, runId, teacherId, homework!, now);
     const existingOutcomes = await readRunOutcomes(deps, loadedRun);
     const pendingBeforeRefresh = assignmentTargets(loadedRun, existingOutcomes);
-    const run = pendingBeforeRefresh.length > 0
+    const run = !created && pendingBeforeRefresh.length > 0
         ? refreshRunForCommittedDeadline(loadedRun, homework, deps.appOrigin)
         : loadedRun;
     const targets = assignmentTargets(run, existingOutcomes);

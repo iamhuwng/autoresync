@@ -645,9 +645,9 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
     expect(savedAfterRetry?.plan.effectiveDeadlineAt).toBe(updatedDueAt);
     expect(savedAfterRetry?.renderedIndividualMessage).toContain(new Date(updatedDueAt).toISOString());
 
-    // Pre-fix stored run missing templateValues required by customTemplate fails explicitly (never drops {{className}} silently)
+    // Pre-fix stored run missing templateValuesCaptured + templateValues fails explicitly (never drops {{className}} silently)
     const legacyBase = await dlMem.store.getDeliveryRun('hwDeadlineMsg', 'ev-dl-1');
-    const { templateValues: _dropped, ...withoutTemplateValues } = legacyBase!;
+    const { templateValues: _dropped, templateValuesCaptured: _droppedFlag, ...withoutTemplateValues } = legacyBase!;
     await dlMem.store.createDeliveryRun({
         ...withoutTemplateValues,
         runId: 'ev-dl-legacy-nosnap',
@@ -664,6 +664,52 @@ it('enforces class ownership, Book Homework whole-class projection, saved-group 
     });
     await expect(dlService.retryRun(TEACHER, { homeworkId: 'hwDeadlineMsg', runId: 'ev-dl-legacy-nosnap' }))
         .rejects.toMatchObject({ statusCode: 409, code: 'RUN_TEMPLATE_VALUES_UNAVAILABLE' });
+
+    // Fresh individual assignment with {{className}} and empty/no className succeeds on fresh dispatch AND retry (never blocked by legacy guard)
+    failCount = 1;
+    await dlService.dispatch(TEACHER, {
+        eventId: 'ev-dl-fresh-noclass', eventKind: 'homework_assigned', homeworkId: 'hwRemovedDue', homeworkTitle: 'Reading',
+        audience: { kind: 'students', studentIds: ['stu-1'] },
+        overrides: { emailFallbackEnabled: false, customTemplate: '{{className}} homework {{homeworkTitle}}' },
+    });
+    expect(deliveredTexts[deliveredTexts.length - 1]).toBe('homework Reading');
+    dlNow = baseNow + 1500;
+    await dlService.retryRun(TEACHER, { homeworkId: 'hwRemovedDue', runId: 'ev-dl-fresh-noclass' });
+    expect(deliveredTexts[deliveredTexts.length - 1]).toBe('homework Reading');
+
+    // Empty / whitespace stored templateValues.className falls back consistently to audience.className
+    const clsMem = createMemoryStore({
+        entityOwners: { class_cls1: TEACHER.uid },
+        homeworkOwners: { hwClsFallback: TEACHER.uid },
+        homeworkTargets: { hwClsFallback: { type: 'class', classId: 'cls1' } },
+        homeworkTimes: { hwClsFallback: { assignedAt, dueAt: initialDueAt } },
+        classStudents: { cls1: ['stu-1'] },
+    });
+    await clsMem.store.saveStudentConnection('stu-1', {
+        studentId: 'stu-1', destinationId: 'zalo-stu-1', status: 'verified',
+        confirmedByStudentAt: 1000, updatedAt: 1000, updatedBy: 'stu-1',
+    });
+    const clsTexts: string[] = [];
+    const clsService = createExternalNotificationService({
+        store: clsMem.store,
+        zaloAdapter: createZaloDeliveryAdapter({
+            token: 'tok',
+            allowlist: TEST_ALLOWLIST,
+            fetchImpl: (async (_u: RequestInfo | URL, init?: RequestInit) => {
+                clsTexts.push(String(JSON.parse(String(init?.body ?? '{}')).text));
+                return Response.json({ ok: true, result: { message_id: 'cls-msg-1' } });
+            }) as typeof fetch,
+        }),
+        emailAdapter: createPilotEmailAdapter({ allowlist: TEST_ALLOWLIST, writeOutbox: clsMem.store.writePilotEmailOutbox }),
+        now: () => baseNow,
+    });
+    await clsService.dispatch(TEACHER, {
+        eventId: 'ev-cls-whitespace', eventKind: 'homework_assigned', homeworkId: 'hwClsFallback', homeworkTitle: 'Reading',
+        audience: { kind: 'class', classId: 'cls1', className: 'Math 101', studentIds: ['stu-1'] },
+        overrides: { deliveryMode: 'individual', emailFallbackEnabled: false, customTemplate: '{{className}} homework {{homeworkTitle}}' },
+        templateValues: { className: '   ' },
+    });
+    expect(clsTexts[0]).toBe('Math 101 homework Reading');
 
     // Assignment retry after committed deadline is removed (dueAt: null) -> refreshes to "No deadline"
     failCount = 1;

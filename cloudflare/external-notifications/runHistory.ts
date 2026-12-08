@@ -45,6 +45,7 @@ export function mergeRunSnapshots(existing: StoredDeliveryRun | null, next: Stor
         ...(useNextSnapshot
             ? {
                 plan: next.plan,
+                templateValuesCaptured: next.templateValuesCaptured ?? base.templateValuesCaptured,
                 templateValues: next.templateValues ?? base.templateValues,
                 renderedGroupMessage: next.renderedGroupMessage,
                 renderedGroupStyles: next.renderedGroupStyles,

@@ -59,6 +59,7 @@ export interface StoredDeliveryRun {
     readonly renderedIndividualMessage?: string;
     readonly renderedIndividualStyles?: readonly ZaloTextStyleRun[];
     readonly renderedIndividualMessagesByStudent?: Readonly<Record<string, string>>;
+    readonly templateValuesCaptured?: boolean;
     readonly templateValues?: {
         readonly className?: string;
         readonly groupName?: string;
