@@ -1,0 +1,65 @@
+.reading-v2-runtime__passage,
+.reading-v2-runtime__structured-overview {
+  padding: 22px 28px 36px;
+}
+
+.reading-v2-runtime__passage-title,
+.reading-v2-runtime__structured-overview h2 {
+  margin: 0 0 18px;
+  padding-bottom: 0;
+  border-bottom: 0;
+  color: var(--rv2-fg, #111827);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: calc(var(--reading-v2-passage-font-size, var(--rv2-font-size, 16px)) * 1.25);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.reading-v2-runtime__passage p,
+.reading-v2-runtime__passage li,
+.reading-v2-runtime__passage h1:not(.reading-v2-runtime__passage-title),
+.reading-v2-runtime__passage h2:not(.reading-v2-runtime__passage-title),
+.reading-v2-runtime__passage h3 {
+  margin: 0 0 15px;
+  color: var(--rv2-fg, #111827);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: var(--reading-v2-passage-font-size, var(--rv2-font-size, 16px));
+  line-height: var(--reading-v2-passage-line-height, var(--rv2-line-height, 1.6));
+}
+
+.reading-v2-runtime__passage-label {
+  display: inline-block;
+  min-width: 22px;
+  color: var(--rv2-fg, #111827);
+  font-weight: 700;
+}
+
+.reading-v2-runtime__structured-overview[data-kind="diagram"] img {
+  display: block;
+  width: 100%;
+  max-height: min(58vh, 560px);
+  object-fit: contain;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--rv2-border, #d1d5db);
+  border-radius: 4px;
+  background: var(--rv2-surface, #ffffff);
+}
+
+.reading-v2-runtime__structured-overview[data-kind="diagram"] ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reading-v2-runtime__structured-overview[data-kind="diagram"] li {
+  border-radius: 999px;
+}
+
+.reading-v2-runtime__highlight {
+  border-radius: 2px;
+  padding: 0 1px;
+}

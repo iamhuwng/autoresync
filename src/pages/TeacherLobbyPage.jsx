@@ -56,7 +56,9 @@ import {
   createReadingV2TeacherSelectedPassageDraft,
   publishReadingV2TeacherSelectedPassageCompositionEdit,
   removeReadingV2MasterComposition,
+  saveReadingV2TeacherSelectedPassageDraft,
 } from '../services/reading-v2/readingV2TeacherComposition.service';
+import { mapMasterPassageRefsToCompositionInputs } from '../services/reading-v2/readingV2CompositionDrafts.service';
 import { buildReadingV2ExtractedFullTestCompositionId } from '../services/reading-v2/readingV2PassageExtraction.service';
 import { readingV2StoragePaths } from '../services/reading-v2/readingV2StoragePaths.service';
 import { createHomeworkAssignmentViaWorker } from '../services/homeworkAssignmentClient';
@@ -91,6 +93,7 @@ import BookCardGrid from '../components/modern/BookCardGrid';
 import MaterialSelectionToolbar from '../components/modern/MaterialSelectionToolbar';
 import { buildTestMaterialListRow, isListeningV2Item, toReadingPassageRowModel } from '../components/modern/materialListAdapter';
 import { prefetchListeningV2Studio } from '../utils/prefetchListeningV2Studio';
+import { prefetchReadingV2Studio } from '../utils/prefetchReadingV2Studio';
 import SessionBanner from '../components/SessionBanner';
 import ClassSelectionModal from '../components/ClassSelectionModal';
 import UseAsIsModal from '../components/UseAsIsModal';
@@ -485,7 +488,9 @@ const draftMatchesSearchTerm = (draft, searchTerm) => {
     draft?.status,
     draft?.draftKind,
     draft?.draftKind === 'listening' || draft?.draftKind === 'listening-v2' ? 'ielts listening audio' : '',
+    draft?.draftKind === 'reading-v2-composition' ? 'ielts reading passage master composition' : '',
     draft?.draftKind === 'listening' ? (draft?.isPublic ? 'public' : 'private') : '',
+    draft?.draftKind === 'reading-v2-composition' ? (draft?.visibility || 'private') : '',
     draft?.displayMode,
   ]
     .filter(Boolean)
@@ -652,7 +657,7 @@ const TeacherLobbyPage = () => {
   ), [activeTestTypeId, filteredTests, testTypeConfigs]);
   const visibleDrafts = useMemo(() => (
     drafts
-      .filter((draft) => !isReadingV2Payload(draft))
+      .filter((draft) => draft?.draftKind === 'reading-v2-composition' || !isReadingV2Payload(draft))
       .filter((draft) => (
         draftKindFilter === 'all'
         || draft?.draftKind === draftKindFilter
@@ -2183,6 +2188,99 @@ const TeacherLobbyPage = () => {
     user?.uid,
   ]);
 
+  const handleSaveReadingV2MasterDraft = useCallback(async (payload) => {
+    if (!user?.uid || !payload?.master || payload.mode !== 'draft') {
+      return false;
+    }
+
+    try {
+      const result = await saveReadingV2TeacherSelectedPassageDraft({
+        teacherId: user.uid,
+        composition: payload.master,
+        passages: mapMasterPassageRefsToCompositionInputs(payload.passageRefs),
+        repository: readingV2CompositionRepository,
+        metadata: {
+          title: payload.title,
+          visibility: payload.visibility,
+        },
+      });
+
+      setReadingV2MasterModalState((current) => (
+        current.open && current.mode === 'draft'
+          ? {
+            ...current,
+            master: {
+              ...current.master,
+              ...result.draft,
+              compositionLoadState: 'ready',
+            },
+          }
+          : current
+      ));
+      void refreshDrafts();
+      toast.success(`Saved draft "${result.draft.title}".`);
+      trackAction('reading_v2_master_metadata_saved', {
+        source: 'teacher_lobby_master_modal',
+        mode: 'draft',
+        compositionId: result.draft.compositionId,
+        titleLength: result.draft.title.length,
+        passageCount: result.draft.passageRefs.length,
+      });
+      return true;
+    } catch (error) {
+      console.error('Failed to save Reading V2 master draft:', error);
+      toast.error(error instanceof Error ? error.message : 'Could not save Reading V2 draft.');
+      return false;
+    }
+  }, [
+    readingV2CompositionRepository,
+    refreshDrafts,
+    trackAction,
+    user?.uid,
+  ]);
+
+  const handleResumeReadingV2CompositionDraft = useCallback(async (draftToResume) => {
+    const compositionId = draftToResume?.compositionId || draftToResume?.id;
+    if (!compositionId) {
+      toast.error('Could not open Reading V2 draft.');
+      return;
+    }
+
+    try {
+      const composition = readingV2CompositionRepository?.read
+        ? await readingV2CompositionRepository.read(readingV2StoragePaths.fullTestCompositions(compositionId))
+        : draftToResume?.composition;
+      if (!isRecord(composition) || composition.state !== 'draft') {
+        toast.error('This Reading V2 draft is no longer available as a draft. Refresh Drafts and try again.');
+        void refreshDrafts();
+        return;
+      }
+
+      trackAction('reading_v2_master_edit_opened', {
+        source: 'teacher_lobby_draft_card',
+        mode: 'draft',
+        compositionId,
+        materialId: composition.testMaterialId || null,
+      });
+      setReadingV2MasterModalState({
+        open: true,
+        mode: 'draft',
+        master: {
+          ...composition,
+          compositionId,
+          compositionLoadState: 'ready',
+        },
+      });
+    } catch (error) {
+      console.error('Failed to resume Reading V2 composition draft:', error);
+      toast.error(error instanceof Error ? error.message : 'Could not open Reading V2 draft.');
+    }
+  }, [
+    readingV2CompositionRepository,
+    refreshDrafts,
+    trackAction,
+  ]);
+
   const handlePublishReadingV2MasterEdit = useCallback(async (payload) => {
     if (!user?.uid || !payload?.master) {
       return;
@@ -2203,23 +2301,7 @@ const TeacherLobbyPage = () => {
       const result = await publishReadingV2TeacherSelectedPassageCompositionEdit({
         teacherId: user.uid,
         composition: payload.master,
-        passages: payload.passageRefs.map((passageRef) => ({
-          materialId: passageRef.passageMaterialId || passageRef.materialId || passageRef.id,
-          ownerId: passageRef.ownerId,
-          title: passageRef.title || passageRef.titleSnapshot,
-          questionCount: passageRef.questionCount ?? passageRef.questionCountSnapshot,
-          durationMinutes: passageRef.durationMinutes ?? passageRef.durationSnapshot,
-          publishedSnapshotVersionId: passageRef.snapshotVersionId || passageRef.currentVersionId,
-          currentVersionId: passageRef.currentVersionId || passageRef.snapshotVersionId,
-          sourceOrderDisplay: passageRef.sourceOrderDisplaySnapshot,
-          sourceQuestionRange: passageRef.questionRangeSnapshot,
-          primaryTestTypeId: passageRef.primaryTestTypeId,
-          testTypeIds: passageRef.testTypeIdsSnapshot || passageRef.testTypeIds || [],
-          visibility: passageRef.visibility || 'private',
-          state: 'published',
-          accessible: true,
-          selectable: true,
-        })),
+        passages: mapMasterPassageRefsToCompositionInputs(payload.passageRefs),
         repository: readingV2CompositionRepository,
         metadata: {
           title: payload.title,
@@ -2254,6 +2336,7 @@ const TeacherLobbyPage = () => {
       }));
       await refreshTests();
       if (isDraftPublish) {
+        void refreshDrafts();
         setContentFilter('my');
         setSelectedMaterialIds([]);
         toast.success(
@@ -2271,8 +2354,10 @@ const TeacherLobbyPage = () => {
         publishedVersionId: result.composition.publishedVersionId,
       });
     } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to publish Reading V2 master edit.';
       console.error('Failed to publish Reading V2 master edit:', error);
-      setReadingPassageError(error instanceof Error ? error.message : 'Failed to publish Reading V2 master edit.');
+      setReadingPassageError(message);
+      toast.error(message);
       trackAction('reading_v2_master_publish_failed', {
         source: 'teacher_lobby_master_modal',
         message: error instanceof Error ? error.message : String(error),
@@ -2280,6 +2365,7 @@ const TeacherLobbyPage = () => {
     }
   }, [
     readingV2CompositionRepository,
+    refreshDrafts,
     refreshTests,
     trackAction,
     user?.uid,
@@ -3612,7 +3698,7 @@ const TeacherLobbyPage = () => {
                       <p className="teacher-drafts-state-card__message">
                         {draftKindFilter !== 'all' || searchTerm.trim()
                           ? 'Try adjusting your search or draft type filter.'
-                          : 'Drafts you save while creating IELTS Listening, IELTS Writing, or THCS-THPT tests will appear here.'}
+                          : 'Drafts you save while creating IELTS Reading, IELTS Listening, IELTS Writing, or THCS-THPT tests will appear here.'}
                       </p>
                       {draftKindFilter !== 'all' || searchTerm.trim() ? (
                         <Button
@@ -3683,6 +3769,10 @@ const TeacherLobbyPage = () => {
                               navigateTo('TEACHER_LISTENING_V2_DRAFT', { testId: draftToResume.id }, {
                                 reason: 'teacher_lobby_resume_listening_v2_draft', state: { listeningV2StudioKind: 'scratch' },
                               });
+                              return;
+                            }
+                            if (draftToResume?.draftKind === 'reading-v2-composition') {
+                              void handleResumeReadingV2CompositionDraft(draftToResume);
                               return;
                             }
                             navigateTo('TEACHER_THCS_EDIT', { draftId: draftToResume.id }, { reason: 'teacher_lobby_resume_thcs_draft' });
@@ -3806,11 +3896,16 @@ const TeacherLobbyPage = () => {
                         </p>
                       </Card>
                     ) : (
-                      <MaterialListView
-                        showLoadedCount={false}
-                        rows={readingPassageListRows}
-                        itemLabel="Reading Passages"
-                      />
+                      <div
+                        onMouseEnter={prefetchReadingV2Studio}
+                        onFocus={prefetchReadingV2Studio}
+                      >
+                        <MaterialListView
+                          showLoadedCount={false}
+                          rows={readingPassageListRows}
+                          itemLabel="Reading Passages"
+                        />
+                      </div>
                     )
                   ) : contentFilter === 'book' ? (
                     bookLoading ? (
@@ -3889,10 +3984,16 @@ const TeacherLobbyPage = () => {
                         if (visibleTests.some(isListeningV2Item)) {
                           prefetchListeningV2Studio();
                         }
+                        if (visibleTests.some((item) => item?.deliveryEngine === 'reading-v2')) {
+                          prefetchReadingV2Studio();
+                        }
                       }}
                       onFocus={() => {
                         if (visibleTests.some(isListeningV2Item)) {
                           prefetchListeningV2Studio();
+                        }
+                        if (visibleTests.some((item) => item?.deliveryEngine === 'reading-v2')) {
+                          prefetchReadingV2Studio();
                         }
                       }}
                     >
@@ -4035,14 +4136,7 @@ const TeacherLobbyPage = () => {
               materialKind: 'reading-passage',
             });
           }}
-          onSaveDraft={(payload) => {
-            trackAction('reading_v2_master_metadata_saved', {
-              source: 'teacher_lobby_master_modal',
-              mode: payload.mode,
-              titleLength: payload.title.length,
-              passageCount: payload.passageRefs.length,
-            });
-          }}
+          onSaveDraft={handleSaveReadingV2MasterDraft}
           onPublish={handlePublishReadingV2MasterEdit}
         />
 

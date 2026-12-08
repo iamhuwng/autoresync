@@ -114,7 +114,6 @@ jobs:
             src/features/assessment/shared/components/AssessmentAuthoringSection.test.tsx
             src/features/assessment/shared/components/AssessmentStatusState.test.tsx
             src/features/assessment/shared/components/AssessmentValidationSummary.test.tsx
-            src/components/reading-v2/studio/ReadingV2SettingsPanel.test.tsx
             src/skills/listening/builders/ListeningTestBuilder.test.tsx
             src/services/serverClock.test.ts
             src/pages/TestPageRouter.test.tsx

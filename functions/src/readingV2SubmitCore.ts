@@ -1,4 +1,5 @@
 import { correctAnswerForInteraction, optionSetIdForInteraction, scoreReadingV2Answer } from '../../src/services/reading-v2/readingV2AnswerScoring';
+import { readTaskGroupWordLimitContext } from '../../src/services/reading-v2/readingV2WordLimitRepair';
 import { calculateIELTSReadingBandScore } from '../../src/config/scoring.config';
 import type { ReadingV2Interaction } from '../../src/types/readingV2.types';
 
@@ -1147,7 +1148,14 @@ export const buildReadingV2TrustedSubmissionPlan = (input: {
     const maxScore = Number(interaction.scoringRule?.maxScore ?? 0);
     const optionSetId = optionSetIdForInteraction(interaction);
     const optionSet = optionSetId ? snapshot.document?.optionSets?.[optionSetId] : undefined;
-    const answerScore = scoreReadingV2Answer(answer?.value, interaction, optionSet);
+    const wordLimitContext =
+      interaction.responseShape?.kind === 'free-text' || interaction.responseShape?.kind === 'structured-entry'
+        ? (readTaskGroupWordLimitContext(
+            taskGroup,
+            interaction.responseShape.kind === 'free-text' ? interaction.responseShape.wordLimit : undefined,
+          ) ?? undefined)
+        : undefined;
+    const answerScore = scoreReadingV2Answer(answer?.value, interaction, optionSet, wordLimitContext);
 
     return {
       interactionId: interaction.interactionId,

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { ReadingV2FormattedText } from '../../shared/ReadingV2FormattedText';
+import { HighlightableRuntimeText } from '../components/ReadingV2HighlightContext';
 
 export type ReadingV2QuestionBadgeState = 'empty' | 'answered' | 'active';
 
@@ -103,43 +104,76 @@ export function ReadingV2ReferenceBank({
 interface ReadingV2ChoiceOptionProps {
   readonly label: string;
   readonly text: string;
+  readonly nodeId?: string;
   readonly selected: boolean;
   readonly disabled?: boolean;
+  readonly eliminated?: boolean;
   readonly name?: string;
   readonly variant: 'radio' | 'checkbox';
   readonly title?: string;
   readonly onChange: () => void;
+  readonly onToggleEliminated?: () => void;
 }
 
 export function ReadingV2ChoiceOption({
   label,
   text,
+  nodeId,
   selected,
   disabled = false,
+  eliminated = false,
   name,
   variant,
   title,
   onChange,
+  onToggleEliminated,
 }: ReadingV2ChoiceOptionProps) {
   return (
-    <label
-      className="reading-v2-runtime__option"
+    <div
+      className="reading-v2-runtime__option-row"
       data-selected={selected ? 'true' : 'false'}
-      title={title}
+      data-eliminated={eliminated ? 'true' : 'false'}
+      onContextMenu={onToggleEliminated ? (event) => {
+        event.preventDefault();
+        onToggleEliminated();
+      } : undefined}
     >
-      <input
-        type={variant}
-        name={name}
-        disabled={disabled}
-        checked={selected}
-        onChange={onChange}
-      />
-      <span className="reading-v2-runtime__option-copy">
-        <span className="reading-v2-runtime__option-label">{label}</span>
-        <span className="reading-v2-runtime__option-text">
-          <ReadingV2FormattedText text={text} />
+      <label
+        className="reading-v2-runtime__option"
+        data-selected={selected ? 'true' : 'false'}
+        data-eliminated={eliminated ? 'true' : 'false'}
+        title={title}
+      >
+        <input
+          type={variant}
+          name={name}
+          disabled={disabled}
+          checked={selected}
+          onChange={onChange}
+        />
+        <span className="reading-v2-runtime__option-copy">
+          <span className="reading-v2-runtime__option-label">{label}</span>
+          <span className="reading-v2-runtime__option-text">
+            {nodeId ? (
+              <HighlightableRuntimeText nodeId={nodeId} text={text} />
+            ) : (
+              <ReadingV2FormattedText text={text} />
+            )}
+          </span>
         </span>
-      </span>
-    </label>
+      </label>
+      {onToggleEliminated ? (
+        <button
+          type="button"
+          className="reading-v2-runtime__option-strike-btn"
+          aria-pressed={eliminated}
+          aria-label={eliminated ? `Restore option ${label}` : `Cross out option ${label}`}
+          title={eliminated ? `Restore option ${label}` : `Cross out option ${label} (or right-click)`}
+          onClick={onToggleEliminated}
+        >
+          S
+        </button>
+      ) : null}
+    </div>
   );
 }

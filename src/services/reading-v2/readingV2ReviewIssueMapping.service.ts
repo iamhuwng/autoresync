@@ -1,6 +1,9 @@
 import type { ReadingV2Document } from '../../types/readingV2.types';
 import { deriveReadingV2VisibleNumbers } from './readingV2Numbering.service';
-import type { ReadingV2AuthoringFinding } from './readingV2AuthoringQuality.service';
+import type {
+  ReadingV2AuthoringFinding,
+  ReadingV2AuthoringFindingTier,
+} from './readingV2AuthoringQuality.service';
 
 export type ReadingV2ReviewIssueSeverity = 'publish-blocker' | 'needs-review' | 'info';
 export type ReadingV2ReviewIssueSource = 'answer-key' | 'question-text' | 'source-comparison' | 'layout' | 'validation' | 'import-review';
@@ -19,6 +22,7 @@ export interface ReadingV2ReviewIssueTarget {
 export interface ReadingV2ReviewIssue {
   readonly id: string;
   readonly severity: ReadingV2ReviewIssueSeverity;
+  readonly tier?: ReadingV2AuthoringFindingTier;
   readonly source: ReadingV2ReviewIssueSource;
   readonly type: string;
   readonly label: string;
@@ -39,7 +43,7 @@ export const mapReadingV2AuthoringFindingsToReviewIssues = (
   const correctiveFindings = findings.filter((finding) => {
     if (finding.code === 'completion-answer-rule-mismatch' && findings.some((other) => other.code === 'source-instruction-mismatch'
       && other.target.taskGroupId === finding.target.taskGroupId)) return false;
-    if (finding.code === 'source-answer-slot-missing' && findings.some((other) => other.code === 'source-question-missing'
+    if (finding.code === 'source-answer-slot-missing' && !finding.blocking && findings.some((other) => other.code === 'source-question-missing'
       && (finding.target.interactionId ? other.target.interactionId === finding.target.interactionId
         : other.target.sourceRequirementId === finding.target.sourceRequirementId?.replace(':slot:', ':question:')))) return false;
     if (finding.code.startsWith('option-text-required:') && findings.some((other) => other.code === 'source-bank-mismatch'
@@ -82,6 +86,7 @@ export const mapReadingV2AuthoringFindingsToReviewIssues = (
       'source-unavailable': 'Source unavailable',
       'completion-answer-rule-mismatch': 'Check answer rule',
       'question-group-required': 'Question group needed',
+      'invalid-matching-headings-inline-layout': 'Paragraph link needed',
     };
     const detail = sourceDetails[finding.code] ?? (answer ? 'Answer needed' : title ? 'Title needed'
       : finding.target.field === 'question' && finding.code === 'missing-scoring-response-shape' ? 'Blank needed'
@@ -98,6 +103,7 @@ export const mapReadingV2AuthoringFindingsToReviewIssues = (
     return {
       id: finding.id,
       severity: finding.blocking ? 'publish-blocker' : finding.severity === 'info' ? 'info' : 'needs-review',
+      tier: finding.tier ?? (finding.blocking ? 'blocker' : 'advisory'),
       source: finding.target.sourceRequirementId ? 'source-comparison' : answer ? 'answer-key' : 'validation',
       type: finding.code,
       label,

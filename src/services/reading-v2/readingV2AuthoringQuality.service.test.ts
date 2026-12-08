@@ -4,6 +4,7 @@ import { READING_V2_CANONICAL_FIXTURES } from './fixtures/readingV2CanonicalFixt
 import {
   associateReadingV2ImportedContent,
   bindReadingV2SourceRequirement,
+  confirmReadingV2CurrentPassageText,
   createReadingV2AuthoringSourceRecord,
   createReadingV2ImportAuthoringContext,
   createReadingV2ManualAuthoringContext,
@@ -436,5 +437,133 @@ describe('current Reading V2 authoring readiness', () => {
       requirementId: 'key', actorId: 'teacher', updatedAt: source.createdAt,
     }, document, sourceWithKey);
     expect(evaluateReadingV2AuthoringReadiness({ document, metadata: { title: 'Test' }, authoringContext: approved }, [sourceWithKey]).findings.map((finding) => finding.code)).not.toContain('source-answer-key-variants-unapproved');
+  });
+
+  it('enforces explicit 3-tier publish readiness policy across Tier 1 blockers, Tier 2 grading-blockers, and Tier 3 advisories', () => {
+    const base = documentFor('multiple-choice');
+    const sectionId = base.sectionIds[0]!;
+    const stimulusId = base.sections[sectionId]!.stimulusIds[0]!;
+    const groupId = base.sections[sectionId]!.taskGroupIds[0]!;
+    const interactionId = base.taskGroups[groupId]!.interactionIds[0]!;
+    const optionSetId = base.taskGroups[groupId]!.optionSetRefs[0]!;
+    const optionId = base.optionSets[optionSetId]!.options[0]!.optionId;
+
+    // Tier 1: all 6 structural checks block publish
+    expect(evaluateReadingV2AuthoringReadiness({ document: base, metadata: { title: '   ' } })).toMatchObject({
+      canPublish: false,
+      blockingFindings: expect.arrayContaining([expect.objectContaining({ code: 'metadata-title-required', tier: 'blocker', blocking: true })]),
+    });
+    const noPassageTitle = { ...base, stimuli: { ...base.stimuli, [stimulusId]: { ...base.stimuli[stimulusId]!, title: '' } } };
+    expect(evaluateReadingV2AuthoringReadiness({ document: noPassageTitle, metadata: { title: 'Test' } })).toMatchObject({
+      canPublish: false,
+      blockingFindings: expect.arrayContaining([expect.objectContaining({ code: 'passage-title-required', tier: 'blocker', blocking: true })]),
+    });
+    const noPassageText = {
+      ...base,
+      stimuli: { ...base.stimuli, [stimulusId]: { ...base.stimuli[stimulusId]!, content: { kind: 'passage-content' as const, paragraphs: [{ anchorId: base.stimuli[stimulusId]!.anchorIds[0], text: '   ' }] } } },
+    };
+    expect(evaluateReadingV2AuthoringReadiness({ document: noPassageText, metadata: { title: 'Test' } })).toMatchObject({
+      canPublish: false,
+      blockingFindings: expect.arrayContaining([expect.objectContaining({ code: 'passage-text-required', tier: 'blocker', blocking: true })]),
+    });
+    const noGroups = { ...base, sections: { ...base.sections, [sectionId]: { ...base.sections[sectionId]!, taskGroupIds: [] } } };
+    expect(evaluateReadingV2AuthoringReadiness({ document: noGroups, metadata: { title: 'Test' } })).toMatchObject({
+      canPublish: false,
+      blockingFindings: expect.arrayContaining([expect.objectContaining({ code: 'question-group-required', tier: 'blocker', blocking: true })]),
+    });
+    const blankOption = {
+      ...base,
+      optionSets: { ...base.optionSets, [optionSetId]: { ...base.optionSets[optionSetId]!, options: base.optionSets[optionSetId]!.options.map((o, i) => i === 0 ? { ...o, text: '' } : o) } },
+    };
+    expect(evaluateReadingV2AuthoringReadiness({ document: blankOption, metadata: { title: 'Test' } })).toMatchObject({
+      canPublish: false,
+      blockingFindings: expect.arrayContaining([expect.objectContaining({ code: `option-text-required:${optionId}`, tier: 'blocker', blocking: true })]),
+    });
+    const blankPrompt = { ...base, interactions: { ...base.interactions, [interactionId]: { ...base.interactions[interactionId]!, promptText: '' } } };
+    expect(evaluateReadingV2AuthoringReadiness({ document: blankPrompt, metadata: { title: 'Test' } })).toMatchObject({
+      canPublish: false,
+      blockingFindings: expect.arrayContaining([expect.objectContaining({ code: 'question-text-required', tier: 'blocker', blocking: true })]),
+    });
+
+    // Tier 2: source-question-association-invalid blocks for bank and answer-slot (Council R4)
+    const wrongSectionContext: ReadingV2AuthoringContext = {
+      ...createReadingV2ManualAuthoringContext(),
+      origin: { kind: 'import', sourceId: source.sourceId },
+      scope: { kind: 'supplied', requirementIds: ['slot-wrong-sec', 'bank-wrong-sec'] },
+      requirements: [
+        { requirementId: 'slot-wrong-sec', kind: 'answer-slot', sourceId: source.sourceId, lineIds: ['l1'], sourceSectionId: 'other-section', target: { interactionId, taskGroupId: groupId, sectionId } },
+        { requirementId: 'bank-wrong-sec', kind: 'bank', sourceId: source.sourceId, lineIds: ['l1'], sourceSectionId: 'other-section', target: { taskGroupId: groupId, sectionId } },
+      ],
+    };
+    const r4 = evaluateReadingV2AuthoringReadiness({ document: base, metadata: { title: 'Test' }, authoringContext: wrongSectionContext }, [source]);
+    expect(r4.canPublish).toBe(false);
+    expect(r4.blockingFindings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'source-question-association-invalid', tier: 'grading-blocker', blocking: true }),
+    ]));
+    expect(r4.blockingFindings.filter((f) => f.code === 'source-question-association-invalid')).toHaveLength(2);
+
+    // Tier 2: source-unavailable blocks whenever a grading requirement depends on it
+    const unavailableGradingCtx: ReadingV2AuthoringContext = {
+      ...createReadingV2ManualAuthoringContext(),
+      origin: { kind: 'import', sourceId: source.sourceId },
+      scope: { kind: 'supplied', requirementIds: ['key-1'] },
+      requirements: [{ requirementId: 'key-1', kind: 'answer-key', sourceId: source.sourceId, lineIds: ['l1'], sourceQuestionNumber: 1, target: { interactionId } }],
+    };
+    const unavailableGrading = evaluateReadingV2AuthoringReadiness({ document: base, metadata: { title: 'Test' }, authoringContext: unavailableGradingCtx }, []);
+    expect(unavailableGrading.canPublish).toBe(false);
+    expect(unavailableGrading.blockingFindings[0]).toMatchObject({ code: 'source-unavailable', tier: 'grading-blocker', blocking: true });
+
+    // Tier 3: provenance-only findings emit advisory (blocking: false) and allow publish
+    const advisoryCtx: ReadingV2AuthoringContext = {
+      ...createReadingV2ManualAuthoringContext(),
+      origin: { kind: 'import', sourceId: source.sourceId },
+      scope: { kind: 'supplied', requirementIds: ['p-inc', 'q-wrong-sec', 'q-type'] },
+      requirements: [
+        { requirementId: 'p-inc', kind: 'passage', sourceId: source.sourceId, lineIds: ['l1'], sourceText: 'Omitted paragraph text not present in stimulus', passageNeedsComparison: true, target: { stimulusId, sectionId } },
+        { requirementId: 'q-wrong-sec', kind: 'question', sourceId: source.sourceId, lineIds: ['l1'], sourceSectionId: 'other-section', target: { interactionId, taskGroupId: groupId, sectionId } },
+        { requirementId: 'q-type', kind: 'question', sourceId: source.sourceId, lineIds: ['l1'], expectedTaskType: 'true-false-not-given', target: { interactionId, taskGroupId: groupId, sectionId } },
+      ],
+      unboundTargets: [{ interactionId, taskGroupId: groupId, sectionId }],
+    };
+    const advisoryReadiness = evaluateReadingV2AuthoringReadiness({ document: base, metadata: { title: 'Test' }, authoringContext: advisoryCtx }, [source]);
+    expect(advisoryReadiness.canPublish).toBe(true);
+    expect(advisoryReadiness.blockingFindings).toEqual([]);
+    expect(advisoryReadiness.advisoryFindings.map((f) => f.code)).toEqual(expect.arrayContaining([
+      'source-passage-incomplete',
+      'source-question-association-invalid',
+      'source-task-type-mismatch',
+      'source-content-unbound',
+    ]));
+    expect(advisoryReadiness.advisoryFindings.every((f) => f.tier === 'advisory' && !f.blocking && f.severity === 'warning')).toBe(true);
+
+    // 1-click confirmReadingV2CurrentPassageText clears source-passage-incomplete cleanly
+    const confirmed = confirmReadingV2CurrentPassageText(advisoryCtx, 'p-inc', base, 'teacher-1', '2026-06-01T00:00:00.000Z');
+    const afterConfirm = evaluateReadingV2AuthoringReadiness({ document: base, metadata: { title: 'Test' }, authoringContext: confirmed }, [source]);
+    expect(afterConfirm.findings.map((f) => f.code)).not.toContain('source-passage-incomplete');
+
+    // Tier 3: provenance-only source-unavailable (no grading requirement on that sourceId) is advisory
+    const provenanceOnlyUnavailable: ReadingV2AuthoringContext = {
+      ...createReadingV2ManualAuthoringContext(),
+      origin: { kind: 'import', sourceId: 'missing-prov-only' },
+      scope: { kind: 'supplied', requirementIds: ['p-only'] },
+      requirements: [{ requirementId: 'p-only', kind: 'passage', sourceId: 'missing-prov-only', lineIds: ['l1'], target: { stimulusId, sectionId } }],
+    };
+    const provUnavailableRes = evaluateReadingV2AuthoringReadiness({ document: base, metadata: { title: 'Test' }, authoringContext: provenanceOnlyUnavailable }, []);
+    expect(provUnavailableRes.canPublish).toBe(true);
+    expect(provUnavailableRes.advisoryFindings[0]).toMatchObject({ code: 'source-unavailable', tier: 'advisory', blocking: false });
+
+    // Tier 2: malformed answer-slot (group-only target or negative answerSlotIndex) blocks publish
+    const malformedSlotCtx: ReadingV2AuthoringContext = {
+      ...createReadingV2ManualAuthoringContext(),
+      origin: { kind: 'import', sourceId: source.sourceId },
+      scope: { kind: 'supplied', requirementIds: ['slot-group-only', 'slot-negative'] },
+      requirements: [
+        { requirementId: 'slot-group-only', kind: 'answer-slot', sourceId: source.sourceId, lineIds: ['l1'], target: { taskGroupId: groupId, sectionId } },
+        { requirementId: 'slot-negative', kind: 'answer-slot', sourceId: source.sourceId, lineIds: ['l1'], answerSlotIndex: -1, target: { interactionId, taskGroupId: groupId, sectionId } },
+      ],
+    };
+    const malformedSlotRes = evaluateReadingV2AuthoringReadiness({ document: base, metadata: { title: 'Test' }, authoringContext: malformedSlotCtx }, [source]);
+    expect(malformedSlotRes.canPublish).toBe(false);
+    expect(malformedSlotRes.blockingFindings.filter((f) => f.code === 'source-answer-slot-missing' && f.tier === 'grading-blocker')).toHaveLength(2);
   });
 });

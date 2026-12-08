@@ -2,14 +2,33 @@ export type ReadingV2RuntimeDraftAnswerValue = string | readonly string[];
 
 export const READING_V2_RUNTIME_DRAFT_SCHEMA_VERSION = 1;
 
+export type ReadingV2ContrastTheme = 'black-on-white' | 'white-on-black' | 'yellow-on-black';
+
+export type ReadingV2TextSizePreset = 'regular' | 'large' | 'xlarge';
+
+export type ReadingV2LineSpacingPreset = 'compact' | 'normal' | 'relaxed';
+
 export interface ReadingV2RuntimeDraftHighlight {
   readonly id: string;
   readonly text: string;
   readonly color: string;
   readonly stimulusId: string;
   readonly paragraphAnchorId: string;
+  readonly nodeId?: string;
   readonly startOffset: number;
   readonly endOffset: number;
+}
+
+export interface ReadingV2RuntimeDraftNote {
+  readonly id: string;
+  readonly quote?: string;
+  readonly content: string;
+  readonly stimulusId?: string;
+  readonly paragraphAnchorId?: string;
+  readonly nodeId?: string;
+  readonly startOffset?: number;
+  readonly endOffset?: number;
+  readonly createdAt: number;
 }
 
 export interface ReadingV2RuntimeDraft {
@@ -18,6 +37,12 @@ export interface ReadingV2RuntimeDraft {
   readonly sourceSnapshotVersionId: string;
   readonly answers: Readonly<Record<string, ReadingV2RuntimeDraftAnswerValue>>;
   readonly highlights: readonly ReadingV2RuntimeDraftHighlight[];
+  readonly notes?: readonly ReadingV2RuntimeDraftNote[];
+  readonly flaggedIds?: readonly string[];
+  readonly contrastTheme?: ReadingV2ContrastTheme;
+  readonly textSize?: ReadingV2TextSizePreset;
+  readonly lineSpacing?: ReadingV2LineSpacingPreset;
+  readonly hideTimer?: boolean;
   readonly startedAt?: number | null;
   readonly activeSectionId?: string | null;
   readonly activeTaskGroupId?: string | null;
@@ -39,7 +64,19 @@ export const isReadingV2RuntimeAnswerMap = (
   }
 
   const record = value as Record<string, unknown>;
-  const reservedKeys = new Set(['schemaVersion', 'projectionId', 'sourceSnapshotVersionId', 'highlights', 'updatedAt']);
+  const reservedKeys = new Set([
+    'schemaVersion',
+    'projectionId',
+    'sourceSnapshotVersionId',
+    'highlights',
+    'notes',
+    'flaggedIds',
+    'contrastTheme',
+    'textSize',
+    'lineSpacing',
+    'hideTimer',
+    'updatedAt',
+  ]);
   return Object.entries(record).every(([key, entry]) => {
     if (reservedKeys.has(key)) {
       return false;

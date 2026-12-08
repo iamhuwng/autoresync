@@ -13,13 +13,17 @@ import {
   discardTeacherListeningDraft,
   type TeacherListeningDraftSummary,
 } from '../../services/listeningDraftService';
+import {
+  listTeacherReadingV2CompositionDrafts,
+  deleteTeacherReadingV2CompositionDraft,
+} from '../../services/reading-v2/readingV2CompositionDrafts.service';
 
 interface UseTeacherDraftsParams {
   userId: string;
   enabled: boolean;
 }
 
-export type DraftKind = 'thcs' | 'writing' | 'listening' | 'listening-v2';
+export type DraftKind = 'thcs' | 'writing' | 'listening' | 'listening-v2' | 'reading-v2-composition';
 type FirestoreDraftKind = 'thcs' | 'writing';
 type Cursor = { updatedAt: Timestamp; id: string };
 export type LobbyDraft = {
@@ -57,6 +61,7 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
   const listeningBuffer = useRef<TeacherListeningDraftSummary[]>([]);
   const listeningOffset = useRef(0);
   const remainingListeningV2Drafts = useRef<LobbyDraft[]>([]);
+  const remainingReadingV2Drafts = useRef<LobbyDraft[]>([]);
   const generation = useRef(0);
   const loadingMoreNow = useRef(false);
   const loadingNow = useRef(false);
@@ -70,6 +75,7 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
       listeningBuffer.current = [];
       listeningOffset.current = 0;
       remainingListeningV2Drafts.current = [];
+      remainingReadingV2Drafts.current = [];
       loadingMoreNow.current = false;
       loadingNow.current = true;
       setDrafts([]);
@@ -84,7 +90,7 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
     setError(null);
 
     try {
-      const [thcs, writing, listening, listeningV2Result] = await Promise.all([
+      const [thcs, writing, listening, listeningV2Result, readingV2Result] = await Promise.all([
         listTeacherThcsDraftPage(userId, cursors.current.thcs),
         listTeacherWritingDraftPage(userId, cursors.current.writing),
         reset
@@ -94,6 +100,11 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
           ? listTeacherListeningV2Metadata(userId)
             .then((data) => ({ success: true as const, data }))
             .catch((err) => ({ success: false as const, error: err instanceof Error ? err.message : 'Listening V2 drafts unavailable', data: [] }))
+          : Promise.resolve({ success: true as const, data: [] }),
+        reset
+          ? listTeacherReadingV2CompositionDrafts(userId)
+            .then((data) => ({ success: true as const, data }))
+            .catch((err) => ({ success: false as const, error: err instanceof Error ? err.message : 'Reading V2 drafts unavailable', data: [] }))
           : Promise.resolve({ success: true as const, data: [] }),
       ]);
       if (request !== generation.current) return;
@@ -107,6 +118,7 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
       if (!writing.success) failures.push(writing.error || 'Writing drafts unavailable');
       if (!listening.success) failures.push(listening.error || 'Listening drafts unavailable');
       if (!listeningV2Result.success) failures.push(listeningV2Result.error || 'Listening V2 drafts unavailable');
+      if (!readingV2Result.success) failures.push(readingV2Result.error || 'Reading V2 drafts unavailable');
 
       if (reset) {
         listeningBuffer.current = listening.success ? (listening.data || []) : [];
@@ -156,10 +168,43 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
         } else {
           remainingListeningV2Drafts.current = [];
         }
+        if (readingV2Result.success) {
+          remainingReadingV2Drafts.current = readingV2Result.data
+            .filter((entry) => entry.state === 'draft')
+            .map((entry) => {
+              const passageCount = Array.isArray(entry.passageRefs) ? entry.passageRefs.length : 0;
+              const questionCount = Number(entry.questionCount ?? 0);
+              const updatedAt = new Date(entry.updatedAt || entry.createdAt || 0);
+              return {
+                id: entry.compositionId,
+                compositionId: entry.compositionId,
+                testMaterialId: entry.testMaterialId,
+                testType: 'IELTS',
+                skill: 'Reading',
+                engine: 'reading-v2',
+                status: 'editing',
+                questionCount,
+                passageCount,
+                visibility: entry.visibility || 'private',
+                title: entry.title || 'Untitled Reading V2 master',
+                metadata: {
+                  title: entry.title || 'Untitled Reading V2 master',
+                  duration: entry.durationMinutes ?? 60,
+                },
+                updatedAt: Number.isFinite(updatedAt.getTime()) ? updatedAt : new Date(0),
+                draftKind: 'reading-v2-composition' as const,
+                composition: entry,
+              };
+            })
+            .sort(sortRecent);
+        } else {
+          remainingReadingV2Drafts.current = [];
+        }
       }
 
       if (!thcs.success && !writing.success && !listening.success
-        && (!listeningV2Result.success || remainingListeningV2Drafts.current.length === 0)) {
+        && (!listeningV2Result.success || remainingListeningV2Drafts.current.length === 0)
+        && (!readingV2Result.success || remainingReadingV2Drafts.current.length === 0)) {
         throw new Error(failures[0] || 'Failed to load drafts');
       }
 
@@ -172,17 +217,21 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
         ...(writing.success ? (writing.data || []).map((draft) => ({ ...draft, draftKind: 'writing' as const })) : []),
         ...listeningSlice.map((draft) => ({ ...draft, draftKind: 'listening' as const })),
         ...remainingListeningV2Drafts.current.slice(0, PAGE_SIZE + 1),
+        ...remainingReadingV2Drafts.current.slice(0, PAGE_SIZE + 1),
       ].sort(sortRecent);
 
       const consumed = rows.slice(0, PAGE_SIZE);
       const nextCursors = { ...cursors.current };
       let consumedListening = 0;
       let consumedListeningV2 = 0;
+      let consumedReadingV2 = 0;
       for (const draft of consumed) {
         if (draft.draftKind === 'listening') {
           consumedListening += 1;
         } else if (draft.draftKind === 'listening-v2') {
           consumedListeningV2 += 1;
+        } else if (draft.draftKind === 'reading-v2-composition') {
+          consumedReadingV2 += 1;
         } else {
           nextCursors[draft.draftKind] = {
             updatedAt: draft.cursorUpdatedAt || Timestamp.fromDate(draft.updatedAt),
@@ -193,6 +242,7 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
       cursors.current = nextCursors;
       listeningOffset.current += consumedListening;
       remainingListeningV2Drafts.current = remainingListeningV2Drafts.current.slice(consumedListeningV2);
+      remainingReadingV2Drafts.current = remainingReadingV2Drafts.current.slice(consumedReadingV2);
       const visible = consumed.filter(isUnpublishedDraft);
       setDrafts((previous) => {
         const seen = new Set(previous.map((draft) => draft.draftKind + ':' + draft.id));
@@ -206,6 +256,7 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
         listeningBuffer.current = [];
         listeningOffset.current = 0;
         remainingListeningV2Drafts.current = [];
+        remainingReadingV2Drafts.current = [];
         setDrafts([]);
         setHasMore(false);
         setPartialError(null);
@@ -232,6 +283,7 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
       listeningBuffer.current = [];
       listeningOffset.current = 0;
       remainingListeningV2Drafts.current = [];
+      remainingReadingV2Drafts.current = [];
       loadingNow.current = false;
       loadingMoreNow.current = false;
       setDrafts([]);
@@ -263,6 +315,8 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
         result = await discardTeacherListeningDraft(draft.id, conflictToken);
       } else if (draft.draftKind === 'listening-v2') {
         result = await deleteListeningV2Draft(draft.id);
+      } else if (draft.draftKind === 'reading-v2-composition') {
+        result = await deleteTeacherReadingV2CompositionDraft(draft.id);
       } else if (draft.draftKind === 'writing') {
         result = await deleteWritingDraft(draft.id);
       } else {
@@ -275,6 +329,8 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
         listeningOffset.current = Math.max(0, listeningOffset.current - 1);
       } else if (draft.draftKind === 'listening-v2') {
         remainingListeningV2Drafts.current = remainingListeningV2Drafts.current.filter((item) => item.id !== draft.id);
+      } else if (draft.draftKind === 'reading-v2-composition') {
+        remainingReadingV2Drafts.current = remainingReadingV2Drafts.current.filter((item) => item.id !== draft.id);
       }
       setDrafts((previous) => previous.filter((row) => !(row.id === draft.id && row.draftKind === draft.draftKind)));
       return true;

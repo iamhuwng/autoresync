@@ -266,7 +266,6 @@ describe('ReadingV2RuntimeShell', () => {
     expect(within(lists[1]).getByRole('listitem')).toHaveTextContent('Ordered item');
 
     if (width > 768) {
-      await userEvent.click(screen.getByRole('button', { name: 'Highlighter OFF' }));
       const highlightedText = within(lists[0]).getByText('one').firstChild;
       expect(highlightedText).toBeInstanceOf(Text);
       const selectionRange = document.createRange();
@@ -274,12 +273,15 @@ describe('ReadingV2RuntimeShell', () => {
       selectionRange.setEnd(highlightedText as Text, 3);
       vi.spyOn(window, 'getSelection').mockReturnValue({
         anchorNode: highlightedText,
+        isCollapsed: false,
         rangeCount: 1,
         getRangeAt: () => selectionRange,
         toString: () => 'one',
         removeAllRanges: vi.fn(),
       } as unknown as Selection);
       fireEvent.mouseUp(passage);
+      const popover = await screen.findByTestId('reading-v2-selection-popover');
+      await userEvent.click(within(popover).getByRole('button', { name: 'Highlight' }));
       const highlightedMatches = within(lists[0]).getAllByText('one');
       expect(highlightedMatches.some((element) => element.tagName === 'MARK')).toBe(true);
       expect(highlightedMatches.some((element) => element.parentElement?.tagName === 'STRONG')).toBe(true);
@@ -344,6 +346,10 @@ describe('ReadingV2RuntimeShell', () => {
     expect(exitButton).toHaveClass('reading-v2-runtime__exit-button');
 
     await user.click(exitButton);
+
+    const exitDialog = screen.getByRole('dialog', { name: 'Exit Reading test' });
+    expect(exitDialog).toBeInTheDocument();
+    await user.click(within(exitDialog).getByRole('button', { name: 'Leave Test' }));
 
     expect(onExit).toHaveBeenCalledTimes(1);
   });
@@ -985,7 +991,6 @@ describe('ReadingV2RuntimeShell', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Highlighter OFF' }));
     const textAnchor = document.querySelector<HTMLElement>('[data-reading-v2-text-anchor]');
     const passage = screen.getByRole('article', { name: 'Reading passage' });
     expect(textAnchor).toBeInTheDocument();
@@ -996,6 +1001,9 @@ describe('ReadingV2RuntimeShell', () => {
     selection?.removeAllRanges();
     selection?.addRange(range);
     fireEvent.mouseUp(passage);
+
+    const popover = await screen.findByTestId('reading-v2-selection-popover');
+    await user.click(within(popover).getByRole('button', { name: 'Highlight' }));
 
     await waitFor(async () => {
       await expect(storage.get(persistenceKey)).resolves.toMatchObject({

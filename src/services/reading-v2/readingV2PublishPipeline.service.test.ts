@@ -987,4 +987,87 @@ describe('readingV2PublishPipeline.service', () => {
       }),
     ]));
   });
+
+  it('enforces 3-tier publish readiness at the publish pipeline gate (blocks Tier 1/2, allows Tier 3 advisories)', () => {
+    const doc = fixtureDocument();
+    const sectionId = doc.sectionIds[0]!;
+    const stimulusId = doc.sections[sectionId]!.stimulusIds[0]!;
+    const groupId = doc.sections[sectionId]!.taskGroupIds[0]!;
+    const interactionId = doc.taskGroups[groupId]!.interactionIds[0]!;
+    const sourceRecord = {
+      kind: 'reading-v2-import-source' as const,
+      schemaVersion: 1 as const,
+      sourceId: 'src-pipeline-3tier',
+      ownerId: 'teacher-1',
+      createdAt: '2026-06-01T00:00:00.000Z',
+      sourceKind: 'paste' as const,
+      rawText: 'Passage text',
+      lineIndex: [{ lineId: 'l1', lineNumber: 1, rawText: 'Passage text', normalizedText: 'passage text' }],
+    };
+
+    // Tier 2: grading-blocker (source-unavailable for answer-key) blocks publish
+    expect(() =>
+      publishReadingV2Material({
+        repository: createReadingV2Repository(),
+        materialId: readingV2Ids.materialId('material-tier2-unavailable'),
+        ownerId: 'teacher-1',
+        document: doc,
+        publishedBy: 'teacher-1',
+        snapshotVersionId: readingV2Ids.snapshotVersionId('snapshot-tier2-unavailable'),
+        metadata: { title: 'Tier 2 Blocked', materialKind: 'task-group-material' },
+        authoringContext: {
+          origin: { kind: 'import', sourceId: sourceRecord.sourceId },
+          scope: { kind: 'supplied', requirementIds: ['req-key'] },
+          requirements: [{ requirementId: 'req-key', kind: 'answer-key', sourceId: sourceRecord.sourceId, lineIds: ['l1'], sourceQuestionNumber: 1, target: { interactionId } }],
+          interpretations: [],
+          unboundTargets: [],
+        },
+        resolvedSourceEvidence: [],
+      }),
+    ).toThrow(/validation errors/);
+
+    // Tier 2 (Council R4): source-question-association-invalid for answer-slot blocks publish
+    expect(() =>
+      publishReadingV2Material({
+        repository: createReadingV2Repository(),
+        materialId: readingV2Ids.materialId('material-tier2-r4'),
+        ownerId: 'teacher-1',
+        document: doc,
+        publishedBy: 'teacher-1',
+        snapshotVersionId: readingV2Ids.snapshotVersionId('snapshot-tier2-r4'),
+        metadata: { title: 'Tier 2 R4 Blocked', materialKind: 'task-group-material' },
+        authoringContext: {
+          origin: { kind: 'import', sourceId: sourceRecord.sourceId },
+          scope: { kind: 'supplied', requirementIds: ['req-slot'] },
+          requirements: [{ requirementId: 'req-slot', kind: 'answer-slot', sourceId: sourceRecord.sourceId, lineIds: ['l1'], sourceSectionId: 'other-section', target: { interactionId, taskGroupId: groupId, sectionId } }],
+          interpretations: [],
+          unboundTargets: [],
+        },
+        resolvedSourceEvidence: [sourceRecord],
+      }),
+    ).toThrow(/validation errors/);
+
+    // Tier 3: provenance-only advisories allow publish
+    const published = publishReadingV2Material({
+      repository: createReadingV2Repository(),
+      materialId: readingV2Ids.materialId('material-tier3-advisory'),
+      ownerId: 'teacher-1',
+      document: doc,
+      publishedBy: 'teacher-1',
+      snapshotVersionId: readingV2Ids.snapshotVersionId('snapshot-tier3-advisory'),
+      metadata: { title: 'Tier 3 Advisory Allowed', materialKind: 'task-group-material' },
+      authoringContext: {
+        origin: { kind: 'import', sourceId: sourceRecord.sourceId },
+        scope: { kind: 'supplied', requirementIds: ['req-passage-inc', 'req-task-type'] },
+        requirements: [
+          { requirementId: 'req-passage-inc', kind: 'passage', sourceId: sourceRecord.sourceId, lineIds: ['l1'], sourceText: 'Missing passage text', passageNeedsComparison: true, target: { stimulusId, sectionId } },
+          { requirementId: 'req-task-type', kind: 'question', sourceId: sourceRecord.sourceId, lineIds: ['l1'], expectedTaskType: 'true-false-not-given', target: { interactionId, taskGroupId: groupId, sectionId } },
+        ],
+        interpretations: [],
+        unboundTargets: [{ interactionId, taskGroupId: groupId, sectionId }],
+      },
+      resolvedSourceEvidence: [sourceRecord],
+    });
+    expect(published.validation.canPublish).toBe(true);
+  });
 });

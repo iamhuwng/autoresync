@@ -103,6 +103,7 @@ type ReadingV2TeacherSelectedPassageDraftComposition =
     readonly mode: 'draft';
     readonly state: 'draft';
     readonly updatedAt: string;
+    readonly draftRevision?: number;
   };
 
 export interface CreateReadingV2TeacherCompositionDraftResult {
@@ -111,6 +112,14 @@ export interface CreateReadingV2TeacherCompositionDraftResult {
   readonly paths: {
     readonly composition: string;
     readonly version: string;
+  };
+}
+
+export interface SaveReadingV2TeacherCompositionDraftResult {
+  readonly draft: ReadingV2TeacherSelectedPassageDraftComposition;
+  readonly composition: ReadingV2TeacherSelectedPassageDraftComposition;
+  readonly paths: {
+    readonly composition: string;
   };
 }
 
@@ -1140,6 +1149,7 @@ export const createReadingV2TeacherSelectedPassageDraft = async (input: {
     mode: 'draft' as const,
     state: 'draft' as const,
     updatedAt: composition.createdAt,
+    draftRevision: 1,
   };
   const paths = {
     composition: readingV2StoragePaths.fullTestCompositions(draft.compositionId),
@@ -1159,6 +1169,135 @@ export const createReadingV2TeacherSelectedPassageDraft = async (input: {
   });
 
   return { draft, composition: draft, paths };
+};
+
+export const saveReadingV2TeacherSelectedPassageDraft = async (input: {
+  readonly teacherId: string;
+  readonly composition: ReadingV2FullTestComposition & { readonly draftRevision?: number };
+  readonly passages: readonly ReadingV2TeacherCompositionPassageInput[];
+  readonly repository: ReadingV2TeacherCompositionRepository;
+  readonly now?: string;
+  readonly metadata?: {
+    readonly title?: string;
+    readonly durationMinutes?: number;
+    readonly visibility?: 'private' | 'public' | string;
+  };
+}): Promise<SaveReadingV2TeacherCompositionDraftResult> => {
+  if (!input.teacherId) {
+    throw new Error('Teacher id is required to save a Reading V2 draft.');
+  }
+
+  if (!input.composition?.compositionId || !input.composition?.testMaterialId) {
+    throw new Error('Reading V2 draft is missing composition identity.');
+  }
+
+  if (input.composition.ownerId && input.composition.ownerId !== input.teacherId) {
+    throw new Error('Only the owner teacher can save this Reading V2 draft.');
+  }
+
+  if (input.passages.length === 0) {
+    throw new Error('Select at least one Reading Passage before saving this draft.');
+  }
+
+  assertPublishedUnarchivedSelectablePassages(input.passages);
+
+  if (!input.repository.read) {
+    throw new Error('Saving a Reading V2 draft requires reading the current draft revision.');
+  }
+
+  const compositionPath = readingV2StoragePaths.fullTestCompositions(input.composition.compositionId);
+  const existing = await input.repository.read(compositionPath);
+  if (!isRecord(existing)) {
+    throw new Error('This Reading V2 draft no longer exists. Refresh Drafts and try again.');
+  }
+
+  if (existing.ownerId !== input.teacherId) {
+    throw new Error('Only the owner teacher can save this Reading V2 draft.');
+  }
+
+  if (existing.state !== 'draft') {
+    throw new Error('This Reading V2 master is already published and can no longer be saved as a draft.');
+  }
+
+  const existingTestMaterialId = getString(existing, 'testMaterialId') || input.composition.testMaterialId;
+  const existingMetadata = await input.repository.read(
+    readingV2StoragePaths.materialMetadata(existingTestMaterialId),
+  );
+  if (existingMetadata !== null && existingMetadata !== undefined) {
+    throw new Error('This Reading V2 master is already published and can no longer be saved as a draft.');
+  }
+
+  const existingDraftRevision = Number.isSafeInteger(existing.draftRevision)
+    ? Number(existing.draftRevision)
+    : 0;
+  const expectedDraftRevision = Number.isSafeInteger(input.composition.draftRevision)
+    ? Number(input.composition.draftRevision)
+    : undefined;
+  if (expectedDraftRevision !== undefined && expectedDraftRevision !== existingDraftRevision) {
+    throw new Error('This Reading V2 draft was updated elsewhere. Reload Drafts before saving again.');
+  }
+  const existingUpdatedAt = getString(existing, 'updatedAt');
+  if (
+    expectedDraftRevision === undefined
+    && typeof input.composition.updatedAt === 'string'
+    && existingUpdatedAt
+    && input.composition.updatedAt !== existingUpdatedAt
+  ) {
+    throw new Error('This Reading V2 draft was updated elsewhere. Reload Drafts before saving again.');
+  }
+
+  const savedAt = input.now ?? nowIso();
+  const passageRefs = buildPassageRefs(input.teacherId, input.passages);
+  const title = String(
+    input.metadata?.title || input.composition.title || getString(existing, 'title') || 'Selected Reading Passages',
+  ).trim() || 'Selected Reading Passages';
+  const visibility = input.metadata?.visibility === 'public' ? 'public' : 'private';
+  const existingPublishedVersionId = getString(existing, 'publishedVersionId')
+    || input.composition.publishedVersionId
+    || readingV2Ids.snapshotVersionId(`selected-${sanitizeIdPart(savedAt)}`);
+  const baseComposition = createReadingV2FullTestCompositionFromRefs({
+    compositionId: input.composition.compositionId,
+    testMaterialId: readingV2Ids.materialId(existingTestMaterialId) as ReadingV2MaterialId,
+    title,
+    ownerId: input.teacherId,
+    publishedVersionId: readingV2Ids.snapshotVersionId(existingPublishedVersionId),
+    primaryTestTypeId: getPrimaryTestTypeId(input.passages) ?? input.composition.primaryTestTypeId,
+    testTypeIds: unique([
+      ...(input.composition.testTypeIds ?? []),
+      ...passageRefs.flatMap((ref) => ref.testTypeIdsSnapshot),
+    ]),
+    skill: input.composition.skill || getString(existing, 'skill') || 'reading',
+    passageRefs,
+    durationMinutes: Number(input.metadata?.durationMinutes || 0)
+      || (typeof existing.durationMinutes === 'number' && existing.durationMinutes > 0 ? existing.durationMinutes : 0)
+      || Number(input.composition.durationMinutes || 0)
+      || passageRefs.reduce((total, ref) => total + Number(ref.durationSnapshot || 0), 0)
+      || undefined,
+    visibility,
+    createdAt: getString(existing, 'createdAt') || input.composition.createdAt || savedAt,
+  });
+
+  const draft: ReadingV2TeacherSelectedPassageDraftComposition = {
+    ...baseComposition,
+    mode: 'draft',
+    state: 'draft',
+    ownerId: input.teacherId,
+    updatedAt: savedAt,
+    materialRevision: 1,
+    draftRevision: existingDraftRevision + 1,
+  };
+
+  await writeUpdates(input.repository, {
+    [compositionPath]: draft,
+  });
+
+  return {
+    draft,
+    composition: draft,
+    paths: {
+      composition: compositionPath,
+    },
+  };
 };
 
 export const createReadingV2TeacherSelectedPassageComposition = async (input: {
@@ -1228,7 +1367,7 @@ export const createReadingV2TeacherSelectedPassageComposition = async (input: {
 
 export const publishReadingV2TeacherSelectedPassageCompositionEdit = async (input: {
   readonly teacherId: string;
-  readonly composition: ReadingV2FullTestComposition;
+  readonly composition: ReadingV2FullTestComposition & { readonly draftRevision?: number };
   readonly passages: readonly ReadingV2TeacherCompositionPassageInput[];
   readonly repository: ReadingV2TeacherCompositionRepository;
   readonly now?: string;
@@ -1240,6 +1379,36 @@ export const publishReadingV2TeacherSelectedPassageCompositionEdit = async (inpu
 }): Promise<PublishReadingV2TeacherCompositionEditResult> => {
   if (input.composition.ownerId !== input.teacherId) {
     throw new Error('Only the owner teacher can publish this Reading V2 master edit.');
+  }
+
+  if (input.composition.state === 'draft') {
+    const existing = await input.repository.read(
+      readingV2StoragePaths.fullTestCompositions(input.composition.compositionId),
+    );
+    if (!isRecord(existing)) {
+      throw new Error('This Reading V2 draft no longer exists. Refresh Drafts and try again.');
+    }
+    if (existing.state !== 'draft') {
+      throw new Error('This Reading V2 master is already published. Refresh Materials and try again.');
+    }
+    const existingDraftRevision = Number.isSafeInteger(existing.draftRevision)
+      ? Number(existing.draftRevision)
+      : 0;
+    const expectedDraftRevision = Number.isSafeInteger(input.composition.draftRevision)
+      ? Number(input.composition.draftRevision)
+      : undefined;
+    if (expectedDraftRevision !== undefined && expectedDraftRevision !== existingDraftRevision) {
+      throw new Error('This Reading V2 draft was updated elsewhere. Reload Drafts before publishing.');
+    }
+    const existingUpdatedAt = getString(existing, 'updatedAt');
+    if (
+      expectedDraftRevision === undefined
+      && typeof input.composition.updatedAt === 'string'
+      && existingUpdatedAt
+      && input.composition.updatedAt !== existingUpdatedAt
+    ) {
+      throw new Error('This Reading V2 draft was updated elsewhere. Reload Drafts before publishing.');
+    }
   }
 
   assertPublishedUnarchivedSelectablePassages(input.passages);
@@ -1265,9 +1434,10 @@ export const publishReadingV2TeacherSelectedPassageCompositionEdit = async (inpu
     ]),
     skill: input.composition.skill,
     passageRefs,
-    durationMinutes: Number(input.metadata?.durationMinutes || 0) ||
-      passageRefs.reduce((total, ref) => total + Number(ref.durationSnapshot || 0), 0) ||
-      input.composition.durationMinutes,
+    durationMinutes: Number(input.metadata?.durationMinutes || 0)
+      || Number(input.composition.durationMinutes || 0)
+      || passageRefs.reduce((total, ref) => total + Number(ref.durationSnapshot || 0), 0)
+      || undefined,
     visibility,
     createdAt: input.composition.createdAt || publishedAt,
   });

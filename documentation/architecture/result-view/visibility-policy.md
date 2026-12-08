@@ -178,3 +178,11 @@ Server-owned `result-completed`, `result-reviewed`, and `feedback-saved` notific
 ## 2026-12-08 Zalo external homework notifications action registration
 
 `src/config/featureRegistry.ts` registers feature-flagged Zalo external notification observability actions and `database.rules.json` adds a separate deny-by-default `/external_notifications` subtree; no result visibility, ownership, or release-gate policy changed.
+
+## 2026-12-08 Reading V2 Slice A3 internal copy/paste action registration
+
+`src/config/featureRegistry.ts` registers `internalCopy` and `internalPaste` under `FEATURE_IDS.testTaking`; no result visibility, ownership, or release-gate policy changed.
+
+## 2026-12-08 Reading V2 Modernization Phase 0c orphan Studio cleanup
+
+`src/config/featureRegistry.ts` removes the dead `toolbarMoreMenu` Studio action; no result visibility, ownership, or release-gate policy changed.

@@ -21,6 +21,48 @@ import {
 import { loadReadingV2PublishedRevisionSource } from '../services/reading-v2/readingV2StudioFirebaseHydration.service';
 import { createFirebaseReadingV2ReferenceUpdateRepository } from '../services/reading-v2/readingV2ReferenceUpdateFirebaseRepository.service';
 import type { ReadingV2ReferenceUpdateSummary } from '../services/reading-v2/readingV2ReferenceUpdate.service';
+import '../components/reading-v2/studio/styles/readingV2StudioTokens.css';
+import '../components/reading-v2/studio/styles/readingV2StudioOverlays.css';
+
+export { prefetchReadingV2Studio } from '../utils/prefetchReadingV2Studio';
+
+const MACOS_SPINNER_SPOKES = Array.from({ length: 12 }, (_, idx) => idx);
+
+function ReadingV2StudioLoadingIndicator() {
+  return (
+    <main
+      className="rv2-studio-root rv2-loading-stage"
+      data-studio-theme="light"
+      data-testid="rv2-studio-loading"
+      role="status"
+      aria-label="Opening Reading V2 Studio"
+    >
+      <svg
+        className="rv2-macos-spinner"
+        viewBox="0 0 28 28"
+        width="28"
+        height="28"
+        aria-hidden="true"
+      >
+        {MACOS_SPINNER_SPOKES.map((index) => (
+          <rect
+            key={index}
+            className="rv2-macos-spinner-spoke"
+            x="12.75"
+            y="1.5"
+            width="2.5"
+            height="6.75"
+            rx="1.25"
+            ry="1.25"
+            fill="currentColor"
+            transform={`rotate(${index * 30} 14 14)`}
+            style={{ animationDelay: `${-((12 - index) * 0.08).toFixed(2)}s` }}
+          />
+        ))}
+      </svg>
+    </main>
+  );
+}
 
 type RouteState = {
   readonly entryPoint?: string;
@@ -57,23 +99,37 @@ export default function ReadingV2StudioPage() {
   const openingKey = `${actor?.uid}:${actor?.role}:${location.key}:${location.pathname}`;
   const openingKeyRef = useRef(openingKey);
   openingKeyRef.current = openingKey;
-  const openingPromisesRef = useRef(new Map<string, Promise<ReadingV2StudioWorkflowContext>>());
+  const isMountedRef = useRef(true);
+  const openingPromisesRef = useRef(new Map<string, Promise<ReadingV2StudioWorkflowContext | null>>());
   const [opening, setOpening] = useState<OpeningState>({ key: '' });
   const [saveEpoch, setSaveEpoch] = useState(0);
   const [revision, setRevision] = useState(0);
+  const [leaseLocked, setLeaseLocked] = useState(false);
   const [referenceSummary, setReferenceSummary] = useState<ReadingV2ReferenceUpdateSummary | null>(null);
   const [updatingReferences, setUpdatingReferences] = useState(false);
   const referenceRepository = useMemo(() => createFirebaseReadingV2ReferenceUpdateRepository(), []);
 
   useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
     if (authLoading || !actor) return;
     let active = true;
-    const open = async () => {
+    const isRouteStillLive = () => isMountedRef.current && openingKeyRef.current === openingKey;
+    const open = async (): Promise<ReadingV2StudioWorkflowContext | null> => {
       const source = routeMode === 'revise-published' && params.materialId
         ? await loadReadingV2PublishedRevisionSource(params.materialId, {
           ownerId: actor.uid, role: actor.role,
           snapshotVersionId: new URLSearchParams(location.search).get('version') ?? undefined,
         }) : undefined;
+      if (!isRouteStillLive()) {
+        openingPromisesRef.current.delete(openingKey);
+        return null;
+      }
       if (source && source.status !== 'loaded') throw new Error(source.message ?? 'The published revision could not be loaded.');
       const testTypeIds = resolveMaterialTestTypeIdsFromLegacyTestType(routeState.testType);
       const context = await openReadingV2StudioDraft({
@@ -100,7 +156,7 @@ export default function ReadingV2StudioPage() {
     openingPromisesRef.current.set(openingKey, openingPromise);
     const applyOpening = async () => {
       const context = await openingPromise;
-      if (!active || openingKeyRef.current !== openingKey) return;
+      if (!context || !active || !isRouteStillLive()) return;
       setOpening({ key: openingKey, context });
       setRevision(context.revision);
       trackAction('openStudio', { mode: context.mode, draftId: context.draftId, materialId: context.materialId });
@@ -111,7 +167,7 @@ export default function ReadingV2StudioPage() {
       }
     };
     void applyOpening().catch((error) => {
-      if (active && openingKeyRef.current === openingKey) {
+      if (active && isRouteStillLive()) {
         setOpening({ key: openingKey, error: error instanceof Error ? error.message : 'Could not open this draft.' });
       }
     });
@@ -121,7 +177,7 @@ export default function ReadingV2StudioPage() {
   const context = opening.key === openingKey ? opening.context : undefined;
   const { queueAutosave, saveNow, flush, saveState, saveError } = useReadingV2StudioAutosave({
     autosaveKey: `${actor?.uid}:${context?.draftId}:${saveEpoch}`,
-    enabled: Boolean(actor && context?.status === 'ready'),
+    enabled: Boolean(actor && context?.status === 'ready' && !leaseLocked),
     saveDraft: async (snapshot) => {
       if (!actor) throw new Error('Sign in as a teacher to save this draft.');
       const result = await saveReadingV2StudioDraft(snapshot, actor);
@@ -135,6 +191,7 @@ export default function ReadingV2StudioPage() {
   useAppLifecycle({
     onBeforeUnload: () => saveState !== 'saved' ? 'Your draft still has unsaved changes.' : undefined,
     onBackground: () => { void flush().catch(() => undefined); },
+    onPageHide: () => { void flush().catch(() => undefined); },
   });
 
   const replaceDraft = (result: Awaited<ReturnType<typeof duplicateReadingV2StudioDraft>>) => {
@@ -154,8 +211,8 @@ export default function ReadingV2StudioPage() {
   const error = !authLoading && !actor ? 'Sign in as a teacher to open Reading V2 Studio.'
     : opening.key === openingKey ? opening.error ?? (context?.status !== 'ready' ? context?.message : undefined) : undefined;
   return <>
-    {error || !context || !actor ? <AssessmentStatusState as="main" variant={error ? 'error' : 'loading'}
-      title="Reading V2 Studio" message={<p>{error ?? 'Opening saved draft…'}</p>} /> : <ReadingV2StudioShell
+    {error ? <AssessmentStatusState as="main" variant="error"
+      title="Reading V2 Studio" message={<p>{error}</p>} /> : !context || !actor ? <ReadingV2StudioLoadingIndicator /> : <ReadingV2StudioShell
       key={`${actor.uid}:${context.draftId}`}
       mode={context.mode}
       returnContext={{ surface: 'direct-studio-route', label: 'Saved Reading V2 draft' }}
@@ -173,6 +230,7 @@ export default function ReadingV2StudioPage() {
       saveState={saveState}
       saveError={saveError}
       onAction={(action, metadata) => trackAction(action, metadata ? { ...metadata } : undefined)}
+      onLeaseChange={setLeaseLocked}
       onSaveDraft={saveNow}
       onDraftChange={queueAutosave}
       onReloadLatest={async (snapshot) => {

@@ -1,0 +1,160 @@
+/* Reading V2 Teacher Build Studio — Editorial Sheet, Accordion Cards, Review Triage */
+/* Longhand border-* with var() throughout for jsdom cssstyle compatibility. */
+
+.rv2-amb-main { grid-area: editor; display: flex; flex-direction: column; gap: 12px; min-inline-size: 0; }
+
+.rv2-editorial-sheet {
+  flex: 1 1 auto;
+  background: var(--sheet-surface);
+  border-radius: 16px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline-soft);
+  box-shadow: var(--shadow-sheet);
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.rv2-sheet-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 20px;
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--hairline-soft);
+}
+
+.rv2-sheet-heading { display: flex; align-items: baseline; gap: 8px; min-inline-size: 0; }
+.rv2-sheet-heading h2 { margin: 0; font-family: var(--font-serif); font-size: 16px; font-weight: 700; color: var(--ink); }
+.rv2-sheet-meta { font-size: 12px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.rv2-sheet-body { padding: 18px 22px 28px; display: flex; flex-direction: column; gap: 16px; min-inline-size: 0; }
+
+.rv2-sheet-empty {
+  padding: 28px 18px;
+  text-align: center;
+  border-radius: 12px;
+  border-width: 1px;
+  border-style: dashed;
+  border-color: var(--hairline-input);
+  color: var(--ink-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.rv2-group-card {
+  border-radius: 12px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline);
+  background: var(--surface);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rv2-group-card[data-highlighted='true'] { box-shadow: 0 0 0 3px var(--accent-wash-hi); border-color: var(--accent); }
+
+.rv2-group-card-collapsed {
+  border-radius: 10px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline-soft);
+  background: var(--sheet-subtle);
+  padding: 0;
+}
+
+.rv2-group-summary-btn {
+  inline-size: 100%;
+  padding: 11px 14px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rv2-group-summary-btn:hover:not(:disabled) { background: var(--wash-hover); }
+
+.rv2-group-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-block-end: 10px;
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--hairline-soft);
+}
+
+.rv2-group-heading-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-inline-size: 0; }
+.rv2-group-q-range { font-size: 11.5px; font-weight: 700; color: var(--accent-text); background: var(--accent-wash); padding: 2px 8px; border-radius: 999px; font-variant-numeric: tabular-nums; }
+.rv2-group-title { margin: 0; font-size: 14.5px; font-weight: 700; color: var(--ink); }
+.rv2-group-badge { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; border: none; background: var(--field-bg); color: var(--ink-sec); font-variant-numeric: tabular-nums; }
+.rv2-group-badge[data-tone='complete'] { background: var(--green-wash); color: var(--green); }
+.rv2-group-badge[data-tone='danger'] { background: var(--red-wash); color: var(--red); cursor: pointer; }
+.rv2-group-badge[data-tone='warn'] { background: var(--amber-wash); color: var(--amber); cursor: pointer; }
+.rv2-group-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+
+.rv2-keys-table-wrap { border-radius: 8px; border-width: 1px; border-style: solid; border-color: var(--hairline-soft); background: var(--sheet-subtle); padding: 8px 10px; overflow-x: auto; }
+.rv2-keys-table { inline-size: 100%; border-collapse: collapse; font-size: 12px; }
+.rv2-keys-table th,
+.rv2-keys-table td { padding: 4px 8px; text-align: left; border-bottom-width: 1px; border-bottom-style: solid; border-bottom-color: var(--hairline-soft); }
+.rv2-keys-table th { font-weight: 600; color: var(--ink-muted); }
+
+/* 3-Tier Review Triage Dialog */
+.rv2-review-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(15, 23, 20, 0.28); display: flex; justify-content: flex-end; align-items: flex-start; padding: 58px 18px 18px; }
+
+.rv2-review-dialog {
+  inline-size: min(460px, calc(100vw - 24px));
+  max-block-size: calc(100vh - 80px);
+  overflow-y: auto;
+  border-radius: 14px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline);
+  background: var(--glass-popover);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  backdrop-filter: blur(22px) saturate(140%);
+  box-shadow: var(--shadow-popover);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rv2-review-section { display: flex; flex-direction: column; gap: 6px; }
+.rv2-review-section-title { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; }
+.rv2-review-section-title[data-tier='blocker'] { color: var(--red); }
+.rv2-review-section-title[data-tier='suggestion'] { color: var(--amber); }
+.rv2-review-section-title[data-tier='note'] { color: var(--ink-muted); }
+
+.rv2-review-card { border-radius: 9px; border-width: 1px; border-style: solid; border-color: var(--hairline); background: var(--surface); padding: 9px 11px; display: flex; flex-direction: column; gap: 6px; }
+.rv2-review-card[data-selected='true'] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-wash); }
+.rv2-review-card-btn { border: none; background: transparent; padding: 0; text-align: left; color: var(--ink); cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.rv2-review-card-msg { font-size: 12px; color: var(--ink-sec); margin: 0; }
+.rv2-review-excerpt { margin: 0; padding: 6px 8px; border-inline-start-width: 2px; border-inline-start-style: solid; border-inline-start-color: var(--hairline-input); background: var(--sheet-subtle); font-size: 11.5px; color: var(--ink-sec); white-space: pre-wrap; }
+.rv2-review-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+  .rv2-soft-btn,
+  .rv2-sb-tab-btn,
+  .rv2-sb-tab-ctrl,
+  .rv2-group-summary-btn {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+}

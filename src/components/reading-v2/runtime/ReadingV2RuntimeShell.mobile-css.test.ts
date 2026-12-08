@@ -1,10 +1,18 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const css = readFileSync(
+const loadRuntimeCssWithImports = (entryPath: string): string => {
+  const entryCss = readFileSync(entryPath, 'utf8');
+  const baseDir = dirname(entryPath);
+  return entryCss.replace(
+    /@import\s+['"]([^'"]+)['"]\s*;/g,
+    (_match, importPath: string) => readFileSync(resolve(baseDir, importPath), 'utf8'),
+  );
+};
+
+const css = loadRuntimeCssWithImports(
   join(process.cwd(), 'src/components/reading-v2/runtime/ReadingV2RuntimeShell.css'),
-  'utf8',
 );
 
 describe('ReadingV2RuntimeShell phone CSS contract', () => {
@@ -29,9 +37,9 @@ describe('ReadingV2RuntimeShell phone CSS contract', () => {
     expect(css).toMatch(/data-layout="phone"[^}]*reading-v2-runtime__text-input[\s\S]*?font-size:\s*16px/);
   });
 
-  it('keeps shared free-text answers inline without an outer box', () => {
-    expect(css).toMatch(/\.reading-v2-runtime__text-input\s*{[^}]*border:\s*0[^}]*border-bottom:\s*2px solid #b7c3cf[^}]*background:\s*transparent[^}]*overflow:\s*hidden[^}]*white-space:\s*nowrap/);
-    expect(css).toMatch(/\.reading-v2-runtime__text-input:focus\s*{[^}]*border-bottom-color:\s*#1f5f99[^}]*border-bottom-width:\s*3px[^}]*outline:\s*0/);
+  it('renders shared free-text answers as Inspera bordered rectangular inputs', () => {
+    expect(css).toMatch(/\.reading-v2-runtime__text-input\s*{[^}]*border-width:\s*1px[^}]*border-style:\s*solid[^}]*border-radius:\s*3px[^}]*text-align:\s*center[^}]*overflow:\s*hidden[^}]*white-space:\s*nowrap/);
+    expect(css).toMatch(/\.reading-v2-runtime__text-input:focus\s*{[^}]*outline:\s*2px solid var\(--rv2-accent/);
   });
 
   it('keeps structured table answer fields compact and content-expandable', () => {
@@ -40,8 +48,8 @@ describe('ReadingV2RuntimeShell phone CSS contract', () => {
     expect(css).toMatch(/\.reading-v2-runtime__cell-answer-prefix\s*{[^}]*display:\s*inline[^}]*vertical-align:\s*middle[^}]*white-space:\s*normal/);
     expect(css).toMatch(/\.reading-v2-runtime__structured-answer \.reading-v2-runtime__table-scroll td\[data-blank="true"\]\s*{[^}]*text-align:\s*left/);
     expect(css).toMatch(/\.reading-v2-runtime__cell-answer-field\s*{[^}]*flex:\s*0 0 auto[^}]*align-items:\s*baseline[^}]*width:\s*fit-content[^}]*max-width:\s*100%[^}]*min-width:\s*0/);
-    expect(css).toMatch(/\.reading-v2-runtime__cell-answer-field \.reading-v2-runtime__text-input\s*{[^}]*flex:\s*0 1 auto[^}]*field-sizing:\s*content[^}]*width:\s*auto[^}]*min-width:\s*3ch[^}]*max-width:\s*14ch[^}]*border-bottom:\s*2px solid[^}]*overflow:\s*hidden[^}]*white-space:\s*nowrap/);
-    expect(css).toMatch(/\.reading-v2-runtime__cell-answer-field \.reading-v2-runtime__text-input:focus\s*{[^}]*border-bottom-width:\s*3px[^}]*outline:\s*0/);
+    expect(css).toMatch(/\.reading-v2-runtime__cell-answer-field \.reading-v2-runtime__text-input\s*{[^}]*flex:\s*0 1 auto[^}]*field-sizing:\s*content[^}]*width:\s*auto[^}]*min-width:\s*5ch[^}]*max-width:\s*16ch[^}]*border-width:\s*1px[^}]*border-style:\s*solid[^}]*border-radius:\s*3px[^}]*overflow:\s*hidden[^}]*white-space:\s*nowrap/);
+    expect(css).toMatch(/\.reading-v2-runtime__cell-answer-field \.reading-v2-runtime__text-input:focus\s*{[^}]*outline:\s*2px solid var\(--rv2-accent/);
     expect(css).not.toContain('.reading-v2-runtime__cell-answer-field:focus-within');
     expect(css).toMatch(/\.reading-v2-runtime__cell-answer-line\.reading-v2-runtime__question-anchor--focused\s*{[^}]*outline:\s*0[^}]*animation:\s*none/);
     expect(css).toContain('.reading-v2-runtime__cell-answer-line.reading-v2-runtime__question-anchor--focused .reading-v2-runtime__text-input,');
