@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { access } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -32,7 +32,7 @@ export const WORKER_REGISTRY = Object.freeze({
     ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.notifications.config.mjs'],
     { url: 'https://luyentap-notification-command.iamhuwng.workers.dev/session-notifications/action', method: 'OPTIONS', headers: { Origin: 'https://kahut1.web.app', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type' }, expectedStatuses: [204] }),
   'thcs-gemma': production('cloudflare', 'wrangler.thcs-gemma.jsonc', 'cloudflare-wrangler',
-    ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.config.mjs', 'test/thcs-gemma-worker.test.ts'],
+    ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.thcs-gemma.config.mjs'],
     { url: 'https://thcs-gemma.iamhuwng.workers.dev/ai/health', method: 'OPTIONS', headers: { Origin: 'https://kahut1.web.app', 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' }, expectedStatuses: [204] }),
   'luyentap-notification-firestore-qa': Object.freeze({ environment: 'production', deployable: false,
     reason: 'luyentap-notification-firestore-qa is an external-DO public-entry proxy whose live module does not match cloudflare/wrangler.notification-firestore-bridge.jsonc or notification-command-public.js; refusing generic deploy to prevent overwriting production.' }),
@@ -57,7 +57,17 @@ function outputOf(result) { return typeof result === 'string' ? result : `${resu
 
 export function parseDeployWorkerArgs(argv) {
   let service;
-  const result = { service: undefined, dryRun: false, allowDirty: false, offline: false, skipTests: false, allowNonMain: false, json: false, list: false };
+  const result = {
+    service: undefined,
+    dryRun: false,
+    allowDirty: false,
+    offline: false,
+    skipTests: false,
+    allowNonMain: false,
+    applyDoMigration: undefined,
+    json: false,
+    list: false,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--list') result.list = true;
@@ -66,7 +76,17 @@ export function parseDeployWorkerArgs(argv) {
     else if (arg === '--offline') result.offline = true;
     else if (arg === '--skip-tests') result.skipTests = true;
     else if (arg === '--allow-non-main') result.allowNonMain = true;
-    else if (arg === '--json') result.json = true;
+    else if (arg === '--apply-do-migration') {
+      const next = argv[i + 1];
+      if (!next || next.startsWith('-')) throw new Error('--apply-do-migration requires a migration tag');
+      result.applyDoMigration = next.trim();
+      if (!result.applyDoMigration) throw new Error('--apply-do-migration requires a migration tag');
+      i += 1;
+    } else if (arg.startsWith('--apply-do-migration=')) {
+      const value = arg.slice('--apply-do-migration='.length).trim();
+      if (!value) throw new Error('--apply-do-migration requires a migration tag');
+      result.applyDoMigration = value;
+    } else if (arg === '--json') result.json = true;
     else if (arg.startsWith('-')) throw new Error(`Unknown flag: ${arg}`);
     else if (service) throw new Error(`Unexpected argument: ${arg}`);
     else service = arg;
@@ -74,6 +94,7 @@ export function parseDeployWorkerArgs(argv) {
   result.service = service;
   if (!result.list && !service) throw new Error('Worker service is required');
   if (result.list && service) throw new Error('--list cannot be combined with a service');
+  if (result.list && result.applyDoMigration) throw new Error('--list cannot be combined with --apply-do-migration');
   if ((result.allowDirty || result.offline || result.skipTests) && !result.dryRun) throw new Error('--allow-dirty, --offline, and --skip-tests require --dry-run');
   return result;
 }
@@ -109,9 +130,103 @@ export function parseUploadedVersionId(value) {
     const candidate = parsed?.id ?? parsed?.version_id ?? parsed?.result?.id ?? parsed?.result?.version_id;
     if (UUID.test(candidate || '')) return candidate;
   } catch { /* Wrangler often emits human-readable output. */ }
-  const match = text.match(/(?:Worker Version ID\s*:\s*|version_id["']?\s*[:=]\s*["']?)([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/iu) || text.match(UUID);
+  const match = text.match(/(?:(?:Current|Worker) Version ID\s*:\s*|version_id["']?\s*[:=]\s*["']?)([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/iu) || text.match(UUID);
   if (match && UUID.test(match[1] || match[0])) return match[1] || match[0];
   throw new Error('Wrangler upload did not return a valid Worker Version ID');
+}
+
+function stripJsoncComments(source) {
+  return source.replace(/"(?:\\.|[^"\\])*"|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/gu, match => (
+    match.startsWith('"') ? match : ''
+  ));
+}
+
+function parseJsonc(source) {
+  return JSON.parse(stripJsoncComments(source).replace(/,\s*([}\]])/gu, '$1'));
+}
+
+async function readDurableObjectConfig(configPath) {
+  if (!configPath.endsWith('.jsonc') && !configPath.endsWith('.json')) {
+    return { bindings: [], migrations: [] };
+  }
+  const source = await readFile(configPath, 'utf8');
+  const config = parseJsonc(source);
+  const rawBindings = Array.isArray(config?.durable_objects?.bindings) ? config.durable_objects.bindings : [];
+  const bindings = rawBindings
+    .filter(entry => entry && typeof entry.name === 'string' && typeof entry.class_name === 'string'
+      && (!entry.script_name || entry.script_name === config?.name))
+    .map(entry => ({ name: entry.name, class_name: entry.class_name }));
+  const rawMigrations = Array.isArray(config?.migrations) ? config.migrations : [];
+  const migrations = rawMigrations
+    .filter(entry => entry && typeof entry.tag === 'string' && entry.tag.trim())
+    .map(entry => ({
+      tag: entry.tag.trim(),
+      newSqliteClasses: Array.isArray(entry.new_sqlite_classes) ? entry.new_sqlite_classes.filter(c => typeof c === 'string') : [],
+      newClasses: Array.isArray(entry.new_classes) ? entry.new_classes.filter(c => typeof c === 'string') : [],
+    }));
+  return { bindings, migrations };
+}
+
+function hasDurableObjectBinding(bindings, expected) {
+  return Array.isArray(bindings) && bindings.some(
+    binding => binding?.type === 'durable_object_namespace'
+      && binding?.name === expected.name
+      && binding?.class_name === expected.class_name,
+  );
+}
+
+function getObservedMigrationTag(observed) {
+  const candidate = observed?.migrationTag
+    ?? observed?.settings?.migration_tag
+    ?? observed?.settings?.migrations?.new_tag
+    ?? observed?.settings?.migrations?.tag
+    ?? null;
+  return typeof candidate === 'string' && candidate.trim() ? candidate.trim() : null;
+}
+
+function resolveDoMigrationSpec(doConfig, requestedTag, service) {
+  assert(doConfig.migrations.length > 0, `Worker ${service} config does not declare any Durable Object migrations`);
+  assert(doConfig.bindings.length > 0, `Worker ${service} config does not declare any Durable Object bindings`);
+  const target = doConfig.migrations.find(entry => entry.tag === requestedTag);
+  assert(target, `Durable Object migration tag "${requestedTag}" is not declared in ${service} config`);
+  const latest = doConfig.migrations.at(-1);
+  assert.equal(latest.tag, requestedTag, `Durable Object migration tag "${requestedTag}" is not the latest migration ("${latest.tag}") in ${service} config`);
+  const introducedClasses = [...target.newSqliteClasses, ...target.newClasses];
+  assert(introducedClasses.length > 0, `Durable Object migration "${requestedTag}" must declare new_sqlite_classes or new_classes`);
+  for (const className of introducedClasses) {
+    assert(
+      doConfig.bindings.some(binding => binding.class_name === className),
+      `Durable Object migration "${requestedTag}" introduces class "${className}" without a matching durable_objects binding in ${service} config`,
+    );
+  }
+  return {
+    tag: target.tag,
+    bindings: doConfig.bindings,
+    newSqliteClasses: target.newSqliteClasses,
+    newClasses: target.newClasses,
+  };
+}
+
+export function assertDurableObjectMigrationReadback(observed, migrationSpec, service) {
+  for (const binding of migrationSpec.bindings) {
+    assert(
+      hasDurableObjectBinding(observed?.bindings, binding),
+      `Worker ${service} readback is missing Durable Object binding ${binding.name} (${binding.class_name})`,
+    );
+    if (Array.isArray(observed?.settings?.bindings)) {
+      assert(
+        hasDurableObjectBinding(observed.settings.bindings, binding),
+        `Worker ${service} settings readback is missing Durable Object binding ${binding.name} (${binding.class_name})`,
+      );
+    }
+  }
+  const observedTag = getObservedMigrationTag(observed);
+  assert.equal(
+    observedTag,
+    migrationSpec.tag,
+    `Worker ${service} readback migration tag (${observedTag ?? 'none'}) does not match expected migration "${migrationSpec.tag}"`,
+  );
+  return observedTag;
 }
 
 export function buildWorkerRollbackCommand(entry, priorVersionId) {
@@ -157,7 +272,10 @@ export async function waitForWorkerVersionActive(service, versionId, readState, 
       if (observed?.versionId === versionId
         && JSON.stringify(observed.deployment?.versions) === JSON.stringify([{ version_id: versionId, percentage: 100 }])
         && Array.isArray(observed.modules) && observed.modules.length > 0
-        && observed.modules.every(module => HASH.test(module.sha256 || ''))) return observed;
+        && observed.modules.every(module => HASH.test(module.sha256 || ''))) {
+        if (options.validateObserved) options.validateObserved(observed);
+        return observed;
+      }
       lastError = new Error(`Worker ${service} is not active at version ${versionId}`);
     } catch (error) { lastError = error; }
     const remaining = timeout - (now() - started);
@@ -181,13 +299,19 @@ function isSpawnError(error) {
   return code === 'ENOENT' || code === 'EACCES';
 }
 
-function plannedCommands(entry, shortSha) {
+function plannedCommands(entry, shortSha, { applyDoMigration = false } = {}) {
   const prefix = `node scripts/tooling-where.mjs --exec ${entry.wranglerTool}`;
   const configPath = `${entry.packageDir}/${entry.configFile}`;
+  if (applyDoMigration) {
+    return {
+      build: `${prefix} deploy --config ${configPath} --dry-run`,
+      deploy: `${prefix} deploy --config ${configPath} --message release:${shortSha}`,
+    };
+  }
   return { build: `${prefix} deploy --config ${configPath} --dry-run`, upload: `${prefix} versions upload --config ${configPath} --message release:${shortSha}`, deploy: `${prefix} versions deploy <uploadedVersionId>@100% --config ${configPath} --message release:${shortSha} --yes` };
 }
 
-export async function deployWorker({ service, dryRun = false, allowDirty = false, offline = false, skipTests = false, allowNonMain = false, cwd = process.cwd(), deps = {} }) {
+export async function deployWorker({ service, dryRun = false, allowDirty = false, offline = false, skipTests = false, allowNonMain = false, applyDoMigration, cwd = process.cwd(), deps = {} }) {
   const entry = WORKER_REGISTRY[service];
   assert(entry, `Unknown Worker service: ${service}`);
   assert(entry.deployable !== false, `${service} is not deployable: ${entry.reason}`);
@@ -202,22 +326,125 @@ export async function deployWorker({ service, dryRun = false, allowDirty = false
   }
   const configPath = path.join(cwd, entry.packageDir, entry.configFile);
   await access(configPath).catch(() => { throw new Error(`Worker config not found: ${path.relative(cwd, configPath)}`); });
+  const doConfig = await readDurableObjectConfig(configPath);
+  const migrationSpec = applyDoMigration ? resolveDoMigrationSpec(doConfig, applyDoMigration, service) : null;
   const shortSha = identity.revision.slice(0, 8);
-  const commands = plannedCommands(entry, shortSha);
+  const commands = plannedCommands(entry, shortSha, { applyDoMigration: Boolean(migrationSpec) });
   const packageCwd = path.join(cwd, entry.packageDir);
   const wranglerEnv = { ...process.env, CLOUDFLARE_ACCOUNT_ID, WRANGLER_SEND_METRICS: 'false' };
-  const readWorker = () => (deps.readState || readProviderState)(cwd, { workers: [service] });
+  const readWorker = () => (deps.readState || readProviderState)(
+    cwd,
+    migrationSpec ? { workers: [service], workerMigrationMetadata: true } : { workers: [service] },
+  );
   if (!skipTests) await run(deps, process.execPath, entry.testArgs, { cwd: packageCwd });
   await run(deps, process.execPath, [TOOLING, '--exec', entry.wranglerTool, 'deploy', '--config', entry.configFile, '--dry-run'], { cwd: packageCwd, env: wranglerEnv });
   let prior;
   if (!(dryRun && offline)) {
     prior = assertPriorState(await readWorker(), service);
+    if (migrationSpec) {
+      const priorTag = getObservedMigrationTag(prior);
+      const alreadyBound = migrationSpec.bindings.every(binding => hasDurableObjectBinding(prior.bindings, binding));
+      if (priorTag === migrationSpec.tag && alreadyBound) {
+        const alreadyActiveError = new Error(
+          `Durable Object migration "${migrationSpec.tag}" is already active on ${service} (current version / rollback floor: ${prior.versionId}); use the standard versions upload/deploy path instead`,
+        );
+        Object.assign(alreadyActiveError, {
+          phase: 'preflight',
+          priorVersionId: prior.versionId,
+          rollbackFloorVersionId: prior.versionId,
+          rollbackCommand: null,
+        });
+        throw alreadyActiveError;
+      }
+    } else if (Array.isArray(prior.bindings) && doConfig.bindings.length > 0) {
+      const priorDoClasses = new Set(
+        prior.bindings
+          .filter(binding => binding?.type === 'durable_object_namespace' && typeof binding?.class_name === 'string')
+          .map(binding => binding.class_name),
+      );
+      const missingClassBindings = doConfig.bindings.filter(binding => !priorDoClasses.has(binding.class_name));
+      if (missingClassBindings.length > 0) {
+        const latestTag = doConfig.migrations.at(-1)?.tag || '<tag>';
+        throw new Error(
+          `Worker ${service} declares unapplied Durable Object class(es) (${missingClassBindings.map(b => `${b.name}:${b.class_name}`).join(', ')}); run the guarded one-time migration path with --apply-do-migration ${latestTag}`,
+        );
+      }
+    }
   }
   const priorVersionId = prior?.versionId;
-  const rollbackCommand = priorVersionId ? buildWorkerRollbackCommand(entry, priorVersionId) : null;
-  if (dryRun) return { status: 'DRY_RUN', accountId: CLOUDFLARE_ACCOUNT_ID, service, environment: entry.environment, revision: identity.revision, tree: identity.tree, configPath, testsSkipped: skipTests, priorVersionId, plannedCommands: commands, rollbackCommand };
+  // Durable Object migrations cannot be rolled back past the migration boundary.
+  const rollbackCommand = migrationSpec ? null : (priorVersionId ? buildWorkerRollbackCommand(entry, priorVersionId) : null);
+  if (dryRun) {
+    return {
+      status: 'DRY_RUN',
+      accountId: CLOUDFLARE_ACCOUNT_ID,
+      service,
+      environment: entry.environment,
+      revision: identity.revision,
+      tree: identity.tree,
+      configPath,
+      testsSkipped: skipTests,
+      priorVersionId,
+      plannedCommands: commands,
+      rollbackCommand,
+      ...(migrationSpec ? { rollbackFloorVersionId: null, doMigration: migrationSpec } : {}),
+    };
+  }
   const whoami = await run(deps, process.execPath, [TOOLING, '--exec', entry.wranglerTool, 'whoami', '--json'], { cwd: packageCwd, env: wranglerEnv });
   assertCloudflareAccount(whoami, CLOUDFLARE_ACCOUNT_ID);
+  if (migrationSpec) {
+    try {
+      const rechecked = assertPriorState(await readWorker(), service);
+      assert.equal(rechecked.versionId, priorVersionId, `Worker ${service} active version changed from ${priorVersionId} to ${rechecked.versionId} before Durable Object migration deploy`);
+    } catch (error) {
+      Object.assign(error, { phase: 'pre-deploy-drift', priorVersionId, rollbackCommand: null });
+      throw error;
+    }
+    let deployedVersionId;
+    try {
+      const deployed = await run(deps, process.execPath, [TOOLING, '--exec', entry.wranglerTool, 'deploy', '--config', entry.configFile, '--message', `release:${shortSha}`], { cwd: packageCwd, env: wranglerEnv });
+      deployedVersionId = parseUploadedVersionId(deployed);
+      assert.notEqual(deployedVersionId, priorVersionId, `Worker ${service} Durable Object migration deploy did not advance active version past ${priorVersionId}`);
+    } catch (error) {
+      Object.assign(error, { phase: 'deploy', priorVersionId, rollbackCommand: null });
+      throw error;
+    }
+    let observed;
+    try {
+      observed = await waitForWorkerVersionActive(service, deployedVersionId, () => readWorker(), {
+        sleep: deps.sleep,
+        now: deps.now,
+        validateObserved: candidate => assertDurableObjectMigrationReadback(candidate, migrationSpec, service),
+      });
+    } catch (error) {
+      Object.assign(error, { phase: 'readback', priorVersionId, deployedVersionId, rollbackCommand: null });
+      throw error;
+    }
+    let smokeProbe;
+    try { smokeProbe = await runWorkerSmokeProbe(entry.smokeProbe, deps.fetchImpl || fetch); }
+    catch (error) {
+      Object.assign(error, { phase: 'smoke', priorVersionId, deployedVersionId, rollbackFloorVersionId: deployedVersionId, rollbackCommand: null });
+      throw error;
+    }
+    return {
+      status: 'VERIFIED',
+      accountId: CLOUDFLARE_ACCOUNT_ID,
+      service,
+      environment: entry.environment,
+      revision: identity.revision,
+      tree: identity.tree,
+      priorVersionId,
+      deployedVersionId,
+      rollbackFloorVersionId: deployedVersionId,
+      doMigration: {
+        ...migrationSpec,
+        observedMigrationTag: getObservedMigrationTag(observed),
+      },
+      modules: observed.modules,
+      smokeProbe,
+      rollbackCommand: null,
+    };
+  }
   let uploadedVersionId;
   try {
     const uploaded = await run(deps, process.execPath, [TOOLING, '--exec', entry.wranglerTool, 'versions', 'upload', '--config', entry.configFile, '--message', `release:${shortSha}`], { cwd: packageCwd, env: wranglerEnv });
@@ -252,19 +479,47 @@ export async function deployWorker({ service, dryRun = false, allowDirty = false
   return { status: 'VERIFIED', accountId: CLOUDFLARE_ACCOUNT_ID, service, environment: entry.environment, revision: identity.revision, tree: identity.tree, priorVersionId, deployedVersionId: uploadedVersionId, modules: observed.modules, smokeProbe, rollbackCommand };
 }
 
+export function formatDeployWorkerError(error, { json = false } = {}) {
+  const message = error?.message || String(error);
+  if (json) {
+    return JSON.stringify({
+      status: 'FAILED',
+      error: message,
+      ...(error?.phase ? { phase: error.phase } : {}),
+      ...(error?.priorVersionId ? { priorVersionId: error.priorVersionId } : {}),
+      ...(error?.uploadedVersionId ? { uploadedVersionId: error.uploadedVersionId } : {}),
+      ...(error?.deployedVersionId ? { deployedVersionId: error.deployedVersionId } : {}),
+      ...(error?.rollbackFloorVersionId ? { rollbackFloorVersionId: error.rollbackFloorVersionId } : {}),
+      ...(error && Object.hasOwn(error, 'rollbackCommand') ? { rollbackCommand: error.rollbackCommand } : {}),
+    }, null, 2);
+  }
+  const lines = [message];
+  if (error?.phase) lines.push(`phase: ${error.phase}`);
+  if (error?.deployedVersionId) lines.push(`deployedVersionId: ${error.deployedVersionId}`);
+  if (error?.rollbackFloorVersionId) lines.push(`rollbackFloorVersionId: ${error.rollbackFloorVersionId}`);
+  if (error?.rollbackCommand) lines.push(`rollback: ${error.rollbackCommand}`);
+  return lines.join('\n');
+}
+
 async function main() {
+  const rawArgs = process.argv.slice(2);
+  const wantsJson = rawArgs.includes('--json');
   try {
-    const args = parseDeployWorkerArgs(process.argv.slice(2));
+    const args = parseDeployWorkerArgs(rawArgs);
     const result = args.list ? Object.fromEntries(Object.entries(WORKER_REGISTRY).map(([name, entry]) => [name, entry.deployable === false ? { ...entry } : { environment: entry.environment, deployable: true }])) : await deployWorker(args);
     if (args.list && !args.json) console.log(Object.keys(WORKER_REGISTRY).join('\n'));
     else if (args.json || args.list) console.log(JSON.stringify(result, null, 2));
     else {
       const lines = [`status: ${result.status}`, `service: ${result.service}`, `environment: ${result.environment}`, `priorVersionId: ${result.priorVersionId ?? 'unavailable'}`];
       lines.push(result.status === 'DRY_RUN' ? `planned: ${result.plannedCommands.deploy}` : `deployedVersionId: ${result.deployedVersionId}`);
+      if (result.rollbackFloorVersionId) lines.push(`rollbackFloorVersionId: ${result.rollbackFloorVersionId}`);
       if (result.rollbackCommand) lines.push(`rollback: ${result.rollbackCommand}`);
       console.log(lines.join('\n'));
     }
-  } catch (error) { console.error(error.message); process.exitCode = 1; }
+  } catch (error) {
+    console.error(formatDeployWorkerError(error, { json: wantsJson }));
+    process.exitCode = 1;
+  }
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) main();
