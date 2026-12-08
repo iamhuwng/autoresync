@@ -419,6 +419,20 @@ describe('Reading V2 Firebase rule contract', () => {
     expect(rowRules['.indexOn']).toBeUndefined();
   });
 
+  it('indexes and authorizes owner-scoped queries on reading_v2/full_test_compositions at collection level', () => {
+    const readingV2Rules = databaseRules.rules.reading_v2 as Record<string, any>;
+    const collectionRules = readingV2Rules.full_test_compositions as Record<string, any>;
+    const rowRules = collectionRules.$compositionId as Record<string, any>;
+
+    expect(collectionRules['.indexOn']).toEqual(['ownerId', 'state', 'updatedAt']);
+    expect(collectionRules['.read']).toContain("role').val() === 'super_admin'");
+    expect(collectionRules['.read']).toContain("role').val() === 'teacher'");
+    expect(collectionRules['.read']).toContain("query.orderByChild === 'ownerId'");
+    expect(collectionRules['.read']).toContain('query.equalTo === auth.uid');
+    expect(collectionRules['.read']).not.toContain("role').val() === 'student'");
+    expect(rowRules['.indexOn']).toBeUndefined();
+  });
+
   it('does not allow broad teacher reads of the legacy tests bridge', () => {
     const testsRules = databaseRules.rules.tests as Record<string, any>;
     const parentReadRule = testsRules['.read'];
@@ -1652,6 +1666,158 @@ describeEmulator('Reading V2 Firebase rule emulator behavior', () => {
         passageMaterialId: 'passage-unsafe',
         document: { canonical: true },
       }),
+    );
+  });
+
+  it('enforces owner-scoped full_test_compositions queries and unpublished-only draft save/delete rules', async () => {
+    const {
+      otherTeacher,
+      student,
+      teacher,
+    } = makeReadingV2RuleContexts();
+
+    const teacherDraftId = 'comp-draft-teacher-1';
+    const teacherDraftMaterialId = `composition-${teacherDraftId}`;
+    const otherDraftId = 'comp-draft-teacher-2';
+    const otherDraftMaterialId = `composition-${otherDraftId}`;
+    const publishedCompId = 'comp-published-teacher-1';
+    const publishedMaterialId = `composition-${publishedCompId}`;
+
+    const teacherDraft = {
+      compositionId: teacherDraftId,
+      testMaterialId: teacherDraftMaterialId,
+      ownerId: 'teacher-1',
+      title: 'Teacher 1 Draft',
+      visibility: 'private',
+      state: 'draft',
+      mode: 'draft',
+      publishedVersionId: 'selected-v1',
+      materialRevision: 1,
+      draftRevision: 1,
+      updatedAt: '2026-06-10T00:00:00.000Z',
+    };
+    const otherDraft = {
+      ...teacherDraft,
+      compositionId: otherDraftId,
+      testMaterialId: otherDraftMaterialId,
+      ownerId: 'teacher-2',
+      title: 'Teacher 2 Draft',
+    };
+    const publishedComp = {
+      ...teacherDraft,
+      compositionId: publishedCompId,
+      testMaterialId: publishedMaterialId,
+      title: 'Published Master',
+      state: 'published',
+      mode: 'published',
+    };
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.database();
+      await db.ref(`reading_v2/full_test_compositions/${teacherDraftId}`).set(teacherDraft);
+      await db.ref(`reading_v2/full_test_composition_versions/${teacherDraftId}/selected-v1`).set(teacherDraft);
+      await db.ref(`reading_v2/full_test_compositions/${otherDraftId}`).set(otherDraft);
+      await db.ref(`reading_v2/full_test_compositions/${publishedCompId}`).set(publishedComp);
+      await db.ref(`reading_v2/full_test_composition_versions/${publishedCompId}/selected-v1`).set(publishedComp);
+      await db.ref(`reading_v2/material_metadata/${publishedMaterialId}`).set({
+        materialId: publishedMaterialId,
+        ownerId: 'teacher-1',
+        compositionId: publishedCompId,
+        deliveryEngine: 'reading-v2',
+        title: 'Published Master',
+        materialKind: 'full-test',
+        visibility: 'private',
+        publishedSnapshotVersionId: 'selected-v1',
+        materialRevision: 1,
+        state: 'published',
+      });
+    });
+
+    // Teacher can query own compositions by ownerId
+    const ownSnap = await assertSucceeds(
+      teacher.database()
+        .ref('reading_v2/full_test_compositions')
+        .orderByChild('ownerId')
+        .equalTo('teacher-1')
+        .once('value'),
+    );
+    expect(Object.keys(ownSnap.val() ?? {}).sort()).toEqual([teacherDraftId, publishedCompId].sort());
+
+    // Teacher cannot query another teacher's compositions or list all compositions without ownerId filter
+    await assertFails(
+      teacher.database()
+        .ref('reading_v2/full_test_compositions')
+        .orderByChild('ownerId')
+        .equalTo('teacher-2')
+        .once('value'),
+    );
+    await assertFails(
+      teacher.database().ref('reading_v2/full_test_compositions').once('value'),
+    );
+
+    // Student cannot query compositions
+    await assertFails(
+      student.database()
+        .ref('reading_v2/full_test_compositions')
+        .orderByChild('ownerId')
+        .equalTo('student-1')
+        .once('value'),
+    );
+
+    // Teacher can save edits to own unpublished draft by advancing draftRevision atomically
+    await assertSucceeds(
+      teacher.database().ref(`reading_v2/full_test_compositions/${teacherDraftId}`).set({
+        ...teacherDraft,
+        title: 'Teacher 1 Updated Draft',
+        visibility: 'public',
+        draftRevision: 2,
+        updatedAt: '2026-06-11T00:00:00.000Z',
+      }),
+    );
+
+    // Concurrent/stale draftRevision write (writing 2 again when DB is already at 2) is rejected atomically
+    await assertFails(
+      teacher.database().ref(`reading_v2/full_test_compositions/${teacherDraftId}`).set({
+        ...teacherDraft,
+        title: 'Stale Concurrent Overwrite',
+        draftRevision: 2,
+        updatedAt: '2026-06-11T00:01:00.000Z',
+      }),
+    );
+
+    // Non-owner teacher cannot save or delete teacher-1's draft
+    await assertFails(
+      otherTeacher.database().ref(`reading_v2/full_test_compositions/${teacherDraftId}`).set({
+        ...teacherDraft,
+        ownerId: 'teacher-2',
+        title: 'Hijacked',
+      }),
+    );
+    await assertFails(
+      otherTeacher.database().ref(`reading_v2/full_test_compositions/${teacherDraftId}`).remove(),
+    );
+
+    // Teacher can atomically delete own unpublished draft AND its initial draft version snapshot
+    await assertSucceeds(
+      teacher.database().ref().update({
+        [`reading_v2/full_test_compositions/${teacherDraftId}`]: null,
+        [`reading_v2/full_test_composition_versions/${teacherDraftId}/selected-v1`]: null,
+      }),
+    );
+
+    // Once published (material_metadata exists), teacher cannot write state === 'draft' or delete draft/version
+    await assertFails(
+      teacher.database().ref(`reading_v2/full_test_compositions/${publishedCompId}`).set({
+        ...publishedComp,
+        state: 'draft',
+        mode: 'draft',
+      }),
+    );
+    await assertFails(
+      teacher.database().ref(`reading_v2/full_test_compositions/${publishedCompId}`).remove(),
+    );
+    await assertFails(
+      teacher.database().ref(`reading_v2/full_test_composition_versions/${publishedCompId}/selected-v1`).remove(),
     );
   });
 });

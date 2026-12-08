@@ -11,6 +11,8 @@ const mockGetListeningV2Draft = vi.fn();
 const mockDeleteListeningV2Draft = vi.fn();
 const mockListTeacherListeningDrafts = vi.fn();
 const mockDiscardTeacherListeningDraft = vi.fn();
+const mockListTeacherReadingV2CompositionDrafts = vi.fn();
+const mockDeleteTeacherReadingV2CompositionDraft = vi.fn();
 
 vi.mock('../../services/thcsDraftService', () => ({
   listTeacherThcsDraftPage: (...args: any[]) => mockListTeacherThcsDraftPage(...args),
@@ -31,6 +33,11 @@ vi.mock('../../services/listening-v2/listeningV2Repository.service', () => ({
 vi.mock('../../services/listeningDraftService', () => ({
   listTeacherListeningDrafts: (...args: any[]) => mockListTeacherListeningDrafts(...args),
   discardTeacherListeningDraft: (...args: any[]) => mockDiscardTeacherListeningDraft(...args),
+}));
+
+vi.mock('../../services/reading-v2/readingV2CompositionDrafts.service', () => ({
+  listTeacherReadingV2CompositionDrafts: (...args: any[]) => mockListTeacherReadingV2CompositionDrafts(...args),
+  deleteTeacherReadingV2CompositionDraft: (...args: any[]) => mockDeleteTeacherReadingV2CompositionDraft(...args),
 }));
 
 import { useTeacherDrafts } from '../thcs/useTeacherDrafts';
@@ -89,6 +96,8 @@ describe('useTeacherDrafts', () => {
     mockGetListeningV2Draft.mockResolvedValue(null);
     mockDeleteListeningV2Draft.mockResolvedValue({ success: true });
     mockDiscardTeacherListeningDraft.mockResolvedValue({ success: true });
+    mockListTeacherReadingV2CompositionDrafts.mockResolvedValue([]);
+    mockDeleteTeacherReadingV2CompositionDraft.mockResolvedValue({ success: true });
   });
 
   it('shows only unpublished THCS and Writing drafts when enabled', async () => {
@@ -462,5 +471,52 @@ describe('useTeacherDrafts', () => {
     expect(result.current.drafts).toHaveLength(2);
 
     consoleErrorSpy.mockRestore();
+  });
+
+  it('lists unpublished reading-v2-composition drafts ordered by updatedAt and deletes them', async () => {
+    mockListTeacherReadingV2CompositionDrafts.mockResolvedValue([
+      {
+        compositionId: 'comp-draft-1',
+        testMaterialId: 'composition-comp-draft-1',
+        ownerId: 'user-1',
+        title: 'Saved Reading Master Draft',
+        visibility: 'public',
+        state: 'draft',
+        mode: 'draft',
+        questionCount: 27,
+        durationMinutes: 60,
+        passageRefs: [{ passageMaterialId: 'passage-a', order: 1 }, { passageMaterialId: 'passage-b', order: 2 }],
+        createdAt: '2026-04-01T08:00:00.000Z',
+        updatedAt: '2026-04-02T12:00:00.000Z',
+        draftRevision: 2,
+      },
+    ]);
+
+    const { result } = renderHook(() =>
+      useTeacherDrafts({ userId: 'user-1', enabled: true })
+    );
+
+    await waitFor(() => {
+      expect(result.current.drafts).toHaveLength(3);
+    });
+
+    expect(result.current.drafts[0]).toMatchObject({
+      id: 'comp-draft-1',
+      compositionId: 'comp-draft-1',
+      draftKind: 'reading-v2-composition',
+      title: 'Saved Reading Master Draft',
+      passageCount: 2,
+      questionCount: 27,
+      visibility: 'public',
+    });
+
+    let deleted = false;
+    await act(async () => {
+      deleted = await result.current.deleteDraft({ id: 'comp-draft-1', draftKind: 'reading-v2-composition' });
+    });
+
+    expect(deleted).toBe(true);
+    expect(mockDeleteTeacherReadingV2CompositionDraft).toHaveBeenCalledWith('comp-draft-1');
+    expect(result.current.drafts.find((row) => row.id === 'comp-draft-1')).toBeUndefined();
   });
 });

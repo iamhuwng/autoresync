@@ -144,4 +144,34 @@ describe('DraftCard', () => {
     await user.click(checkbox);
     expect(onChange).toHaveBeenCalledTimes(1);
   });
+
+  it('renders reading-v2-composition drafts with IELTS Reading badge, passage/question chips, and Delete button', async () => {
+    const user = userEvent.setup();
+    const onResume = vi.fn();
+    const onDelete = vi.fn();
+    const draft = {
+      id: 'comp-draft-1',
+      draftKind: 'reading-v2-composition',
+      passageCount: 2,
+      questionCount: 27,
+      visibility: 'public',
+      metadata: { title: 'Cambridge Reading Draft' },
+      status: 'editing',
+      updatedAt: new Date('2026-12-02T17:55:37.632Z'),
+    };
+
+    render(<DraftCard draft={draft} index={0} onResume={onResume} onDelete={onDelete} />);
+
+    expect(screen.getByText('IELTS Reading')).toBeInTheDocument();
+    expect(screen.getByText('Ready to publish')).toBeInTheDocument();
+    expect(screen.getByText('2 passages')).toBeInTheDocument();
+    expect(screen.getByText('27 questions')).toBeInTheDocument();
+    expect(screen.getByText('Public')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /resume editing/i }));
+    expect(onResume).toHaveBeenCalledWith(draft);
+
+    await user.click(screen.getByRole('button', { name: /delete/i }));
+    expect(onDelete).toHaveBeenCalledWith(draft);
+  });
 });
