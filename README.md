@@ -207,7 +207,7 @@ What still needs explicit closure before calling this area foolproof:
 What is now explicit rather than implied:
 - RTDB currently allows broader teacher and authenticated access than the PRD ownership/release-state language implies.
 - `GuestResultsPage` is publicly routed but backend guest-result reads still require `auth != null`; claim promotion now writes canonical saved-result records through `claimGuestResults()`.
-- `WritingGradingModal`, `StudentResultOverview`, and `StudentDetailedMarkup` are not active runtime surfaces even though they are heavily represented in `.knowns` history and design material.
+- `WritingGradingModal`, `StudentResultOverview`, and `StudentDetailedMarkup` are not active runtime surfaces even though they are heavily represented in historical documentation and design material.
 - Emulator-backed rules verification requires Java 21. Current CI session-lifecycle proof installs Temurin 21 before running Firebase emulators; local runners must provide equivalent Java before `firebase emulators:exec`.
 
 When working on anything result-related, start with [PRD-0040](./documentation/tasks/0040-prd-unified-result-view-architecture-and-governance.md) and treat its domain boundaries as hard constraints.
@@ -359,7 +359,6 @@ kahoot/
 ├── scripts/                     # Build & utility scripts
 ├── documentation/               # Project documentation
 ├── .agent/                      # AI agent configuration
-├── .knowns/                     # Structured Known docs mirror
 └── public/                      # Static assets
 ```
 
@@ -498,7 +497,7 @@ Integration safety rules are category-indexed production bug guardrails. Full re
 
 ## 📚 Documentation
 
-This project maintains structured documents via [Knowns](https://github.com/nicholasgriffintn/knowns), organized as:
+Current documentation lives in [`documentation/`](documentation/). Older reference documents are in [`documentation/legacy-reference/`](documentation/legacy-reference/).
 
 ### Architecture Docs
 | Document | Description |

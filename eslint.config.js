@@ -52,7 +52,6 @@ const plugins = {
 export default defineConfig([
   globalIgnores([
     '.backup/**',
-    '.knowns/**',
     'artifacts/**',
     'cloudflare/.wrangler/**',
     'coverage/**',

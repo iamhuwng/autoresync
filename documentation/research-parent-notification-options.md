@@ -177,4 +177,4 @@ Scheduled Cloud Function (cron)
 - [ ] Decide on Phase 1 (FCM) vs Phase 2 (Zalo OA) priority
 - [ ] If Zalo OA: Investigate business registration requirements
 - [ ] Design parent notification opt-in UX flow
-- [ ] Create Knowns task for implementation
+- [ ] Create a repository-native implementation task

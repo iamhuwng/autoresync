@@ -1,5 +1,9 @@
 # Result View Surface Map
 
+## 2026-12-09 Result governance documentation migration
+
+Use this checked-in inventory as the authority for result surfaces. Migrated reference material can provide history, but it does not establish that a route or host is reachable. This cleanup changes no route, host, or runtime entry.
+
 ## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
 
 Teacher Lobby hosts `ListeningV2MasterEditModal` for published Listening V2 Masters and collection drafts. Studio's /revise and /drafts routes hand off editing to Lobby. `ListeningV2StudioPage.test.tsx`, `TeacherLobbyPage.test.jsx`, and `ListeningV2CrossBrowserCss.test.ts` cover the authoring routes, Lobby integration baseline, and modal stylesheet. The saved-result surface inventory below describes the result routes.

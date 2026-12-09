@@ -1,5 +1,9 @@
 # Result View FR Closure Matrix
 
+## 2026-12-09 Result governance documentation migration
+
+No PRD-0040 or PRD-0041 closure status changed. The migration removes retired documentation references without changing result behavior or existing verification evidence.
+
 ## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
 
 The Listening V2 Master Collection Editor changes teacher authoring. Existing PRD-0040/PRD-0041 result rows retain their recorded status. Coverage includes `ListeningV2MasterEditModal.test.tsx` for validation, repair, refresh, discard, and numbering, `useListeningV2MasterModal.test.ts` for editor sessions and retries, `ListeningV2StudioPage.test.tsx` for Master handoffs, and `ListeningPartsPanel.m5a.test.tsx` for creation from selected Parts.
