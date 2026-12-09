@@ -9,7 +9,7 @@ When creating a new page, modifying feature actions, or changing routes:
 5. If feature was DELETED: remove the entry from the registry (old reports remain in RTDB under the old ID)
 6. Ensure the page component calls `useFeatureTracking(featureId)` hook
 7. Ensure ALL user-facing action handlers (button clicks, form submits, workflow transitions) call `trackAction(actionName, metadata?)` from the hook's returned function
-8. Do NOT use hardcoded feature ID strings - always reference `FEATURE_REGISTRY` constants
+8. Do NOT use hardcoded feature ID strings - always reference `FEATURE_IDS` constants from `src/config/featureRegistry.ts` (for example `FEATURE_IDS.studentAgenda`, `FEATURE_IDS.studentSettings`, `FEATURE_IDS.academicRecords`)
 9. When adding `trackAction()` to a new action, ALSO add the action name to the feature's `actions` array in the registry
 
 Self-check (MUST complete all before marking work done):
@@ -21,7 +21,7 @@ Self-check (MUST complete all before marking work done):
 - [ ] No hardcoded feature ID strings exist - all reference the registry
 
 Reading V2 PRD-0054 note:
-- State-changing archive, restore, repair, remove, and duplicate-decision actions must also write to `reading_v2/audit_events/{eventId}` through the contract in `documentation/architecture/changelog/reading-v2-audit-trail.md`.
+- State-changing archive, restore, repair, remove, and duplicate-decision actions must also write to `reading_v2/audit_events/{eventId}` through the contract in `documentation/architecture/reading-v2-audit-trail.md`.
 - View-only events such as broken-ref viewed or duplicate warning shown remain observability events only unless a later audit policy explicitly changes that.
 
 Teacher Materials selected-material note:

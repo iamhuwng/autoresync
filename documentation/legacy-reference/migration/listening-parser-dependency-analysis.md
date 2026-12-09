@@ -1,17 +1,6 @@
----
-title: Listening Parser Dependency Analysis
-createdAt: '2026-02-27T15:26:07.350Z'
-updatedAt: '2026-02-27T15:26:08.602Z'
-description: Analysis of parser dependencies for listening test components
-tags:
-  - migration
-  - listening
-  - parser
-  - dependencies
----
 # Listening Parser Dependency Analysis
 
-> **Retired Feature Notice (2026-12-07, PR #363):** Legacy Listening text-mode parsing (`listening.parser.ts` / `parseListeningQuestionText`) was retired and removed when IELTS Listening V2 shipped (`documentation/architecture/listening-v2-architecture.md`). Historical analysis below is preserved as archive only.
+> **Retired Feature Notice (2026-12-07, PR #363):** Legacy Listening text-mode parsing (`listening.parser.ts` / `parseListeningQuestionText`) was retired and removed when IELTS Listening V2 shipped. Active Listening import uses the Listening V2 IR pipeline (`src/services/listening-v2/import/`); see **[IELTS Listening V2 Architecture](../architecture/listening-v2-architecture.md)** and **[Retired Features Current State](../architecture/retired-features-current-state.md)**. Historical analysis below is preserved for archive only.
 
 > **Task**: 0.5 - Verify `listening.parser.ts` has no dependencies on files being deleted  
 > **Date**: 2026-02-05  

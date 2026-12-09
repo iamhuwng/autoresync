@@ -75,3 +75,39 @@ Forbidden patterns:
 - nested modal/card chrome inside the shared `TestCreationModal` setup step
 
 Current Teacher Lobby authoring and responsive navigation details live in `documentation/architecture/teacher-lobby-authoring-and-navigation.md`.
+
+## Student Workspace Design Standard (PRD 0064)
+
+Student-facing workspace pages use the **Warm Ambient Editorial Minimalism** design system delivered in PRD 0064. Full specifications live in the canonical student documentation hub: [`documentation/student-view/README.md`](../student-view/README.md).
+
+### Strict Scoping & Isolation
+
+- All student visual tokens (`--student-*`), warm paper canvas (`#F6F2E9`), editorial serif display typography (`Noto Serif`), and workspace layout styles MUST be scoped strictly under `.student-view-root.student-workspace-shell` (`src/styles/studentWorkspaceTokens.ts`, `src/styles/studentWorkspace.css`).
+- Never define student workspace overrides on `:root` or global `body`, and never leak student workspace styling into Teacher Lobby (`/lobby`, `/teacher/*`), Admin (`/admin/*`), live exam/test-taking runtimes, grading editors, or Book PDF reader shells.
+- All student contrast pairings are enforced at WCAG 2.1 AA via `src/styles/studentWorkspaceTokens.test.ts` (including `--student-ink-secondary-paper: #656056` for normal-sized copy placed directly on warm paper `#F6F2E9` or sage `#DCE5D5`).
+
+### Adaptable Shell, Breakpoint & Overlays
+
+- **Single shared shell:** All student workspace routes (Home, Agenda, Homework, Library, All Books, Academic Record, Result History, Profile, Settings, Courses, Class Detail, Course Detail) share `StudentLayout` and `StudentShellDataProvider`. The legacy fixed 3-column shell, permanent `StudentSidebar`, permanent `StudentRightRail`, and `<= 1024px` drawer branch are retired.
+- **Single canonical breakpoint (`STUDENT_MOBILE_BREAKPOINT_PX = 768`):** `< 768px` (`(max-width: 767.98px)`) renders the phone composition; `>= 768px` renders the desktop composition. Read `{ isMobile }` from `useScreenSize()`, never raw `window.innerWidth` or ad-hoc `matchMedia`.
+- **Desktop (`>= 768px`):** Floating top-left navigation card (minimizing on downward scroll), centered Search pill (`Ctrl+K` / `Cmd+K`), top-right shared Notification Bell, left nav popover with right-side cascading `Classes` flyout, and `0px` bounding-box overlap over headings or page controls.
+- **Phone (`< 768px`):** Compact sticky header (hamburger, wordmark/date, Search, Avatar with unread dot — strictly no third right-side icon), temporary auto-hiding bottom dock (`~5s` inactivity fade, focus-pausing, `inert` when closed, scroll/toggle/selection/`Escape` dismiss), and distinct `More` and `Avatar` bottom sheets.
+- **Unified overlay contract:** Dialogs, slide-overs, bottom sheets, and popovers use `StudentOverlaySurface` (`src/components/student/ui/StudentOverlaySurface.tsx`) with `Escape` dismissal, visibility-filtered focus trapping, focus restoration, `100dvh` safe scrolling, `env(safe-area-inset-*)` insets, `prefers-reduced-motion: reduce`, and `>= 44px × 44px` touch targets.
+- **Specialized result panels:** Saved assessment results continue to open through `DeferredResultSlidePanel` / `ResultSlidePanel` / `SharedSavedResultCore` (preserving 350ms entrance / 250ms exit slide motion, assessment-specific viewers, and fail-closed homework feedback release gating).
+
+### Primitives, Announcements & Forbidden Patterns
+
+Required behavior:
+
+- zero `@mantine/*` imports across the student workspace (enforced by `scripts/check-mantine-boundary.mjs`)
+- use shared student primitives under `src/components/student/ui/` and the shared bottom-right announcement system (`toast` in `src/components/modern/`) for all durable create/save/update/enroll/delete outcomes — never `alert()` or silent success states
+- consult [`documentation/architecture/tavrixui.md`](./tavrixui.md) selectively for nontrivial new UI patterns and adapt them to `.student-view-root` tokens and accessibility rules
+
+Forbidden patterns:
+
+- reintroducing the retired fixed sidebar, `StudentRightRail`, `StudentHeader`, or `studentLayoutStyles.ts` (`#4d44e3` indigo / `#f8f9fa` cool-gray v2.0 tokens) in student workspace pages
+- creating phone-only routes or a second student shell
+- using color alone for status cues (always pair status tones with text or SVG icon cues)
+- shipping stub or nonfunctional controls when a backend capability probe (such as `useStudentAgenda`'s `agendaAvailable` / `remindersEnabled`) is `false`
+
+Companion student rules: [`documentation/rules/student-mobile-design.md`](../rules/student-mobile-design.md) and [`documentation/rules/student-data-loading.md`](../rules/student-data-loading.md).

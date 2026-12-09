@@ -15,10 +15,10 @@ The two modes share `enrollStudent()` but must not grant the same student-facing
 ### 1. Self-Service Join By Class Code
 
 Current flow:
-1. student submits a class code from `StudentDashboardPage.jsx`
+1. student submits a class code from the shared student shell (`src/components/layout/StudentLayout.tsx` — desktop inline Join Class input under the floating bar, or phone `More` bottom sheet; previously hosted on `StudentDashboardPage.jsx`)
 2. `classManager.enrollStudent()` writes class membership with `status: 'pending_approval'`
 3. the membership projection under `student_classes/{studentId}/{classId}` is also written as `pending_approval`
-4. the dashboard shows a "request sent, waiting for teacher approval" message
+4. the shell announces via the shared toast system that the join request was sent and is waiting for teacher approval
 5. the student remains blocked from student shell class visibility and class-linked course access until approval
 
 Required rules:
@@ -139,7 +139,9 @@ Current regression anchors:
 
 ## Related Docs
 
+- `documentation/student-view/README.md`
+- `documentation/student-view/shell-navigation-and-overlays.md`
+- `documentation/student-view/data-loading-caching-and-security.md`
 - `documentation/architecture/course-class-management.md`
 - `documentation/architecture/teacher-class-management-lifecycle.md`
 - `documentation/architecture/student-shell-data-loading.md`
-- `documentation/architecture/student-dashboard-architecture.md`

@@ -75,7 +75,7 @@ export const recordActivity = withRestoreGuard(
 });
 ```
 
-**Canonical reference:** `src/services/studentStreakService.ts` line 231.
+**Canonical reference:** `src/services/studentStreakService.ts` line 232.
 
 ---
 
@@ -141,6 +141,19 @@ Rules:
   projection-cleanup failure
 
 Canonical doc: `documentation/architecture/teacher-class-management-lifecycle.md`
+
+### Student Agenda Node & Durable Object Mirror
+
+For PRD-0064 personal study agenda and reminder state, authoritative mutations run in the `StudentAgendaObject` Durable Object (`cloudflare/student-agenda-object.ts`) and mirror snapshots to:
+
+```text
+student_agenda/{studentId}
+```
+
+Rules:
+- `database.rules.json` denies root `.read`/`.write` and all browser writes (`student_agenda/$studentId/.write: false`); only the owning student (`auth.uid === $studentId`) may read the RTDB mirror snapshot.
+- `StudentAgendaObject` enforces Rule 11 Restore Guard fail-closed against `system_flags/restore_in_progress` and uses ETag-verified mirror reconciliation so a restored RTDB backup is never overwritten by stale Durable Object state.
+- Backup coverage: `r2-backup-worker/src/backup/data-backup.ts` includes `'student_agenda'` in `RTDB_REQUIRED_NODES`. Any change to the agenda mirror schema or backup/restore discovery must preserve backup and pre-restore snapshot coverage.
 
 ---
 

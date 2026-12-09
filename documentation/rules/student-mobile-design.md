@@ -7,9 +7,11 @@ Use this rule for every change that touches student shell layout, responsive sty
 The goal is deliberate phone composition of the same shared student routes and data owners, never phone-only routes or a second student shell (`SH-9`, `SH-10`).
 
 Companion docs:
-- `documentation/design/student-view-design-standard.md`
-- `documentation/rules/student-data-loading.md`
-- `documentation/rules/mobile-portability.md`
+- [`documentation/student-view/README.md`](../student-view/README.md) (canonical PRD 0064 student documentation hub)
+- [`documentation/student-view/design-system-and-tokens.md`](../student-view/design-system-and-tokens.md)
+- [`documentation/student-view/shell-navigation-and-overlays.md`](../student-view/shell-navigation-and-overlays.md)
+- [`documentation/rules/student-data-loading.md`](./student-data-loading.md)
+- [`documentation/rules/mobile-portability.md`](./mobile-portability.md)
 
 ## 0. Core Principle
 
@@ -28,11 +30,11 @@ If a mobile change would create a different product experience from desktop, sto
 
 Every student mobile task must name:
 - the desktop source surface being supplemented
-- whether the change touches shell structure, a page header, tab/filter rows, cards/lists, drawers, overlays, routed page placement, or action controls
-- the exact breakpoints that matter
-- which shared helpers or tokens will be reused
+- whether the change touches shell structure, a page header, tab/filter rows, cards/lists, the temporary bottom dock, bottom sheets, popovers, routed page placement, or action controls
+- the exact breakpoints that matter (`< 768px` phone vs `>= 768px` desktop)
+- which shared primitives or tokens will be reused (`studentWorkspaceTokens.ts`, `studentWorkspace.css`, `src/components/student/ui/`)
 - the exact live verification routes
-- whether desktop at `>=1025px` must remain visually exact or whether the PRD explicitly allows desktop changes
+- whether desktop at `>= 768px` must remain visually unchanged or whether the task explicitly allows desktop changes
 
 If the change touches a routed student page or shell placement, also name:
 - the canonical route path
@@ -41,9 +43,9 @@ If the change touches a routed student page or shell placement, also name:
 - the focused regression tests that must be updated
 
 Minimum verification widths:
-- `1440px` when the task changes shell composition, routed page placement, or title alignment relative to desktop
-- `375px` for baseline phone verification
-- `320px` whenever headers, drawers, overlays, or dense controls are touched
+- `1440×900`, `1366×768`, `1366×650`, `1024×768`, and `768×1024` when the task changes shell composition, floating chrome, routed page placement, or desktop layout
+- `375×812` for baseline phone verification
+- `320×812` whenever headers, bottom dock, sheets, overlays, or dense controls are touched
 
 ## 2. Shared Shell Contract
 
@@ -68,7 +70,7 @@ Required rules:
 Preferred pattern:
 - page title reduced to the mobile shell scale
 - subtitle hidden on phones when needed
-- utilities remain in the same header family or move into drawers/menus without changing workflow meaning
+- utilities remain in the same header family or move into the temporary bottom dock, `More`/`Avatar` bottom sheets, or anchored popovers without changing workflow meaning
 
 ## 4. Layout Collapse Rules
 
@@ -95,8 +97,8 @@ Forbidden shapes:
 Every visible interactive control inside the student mobile shell must satisfy the shared touch-target contract.
 
 Required rules:
-- every visible button, tab, CTA, icon button, drawer control, modal action, list row action, load-more control, shell header control, right-rail CTA, and selector trigger must render at least `44px x 44px` at `375px` and `320px`
-- use shared student mobile helpers first (`mobileStyles.touchTarget`, `mobileStyles.fullWidthButton`, shared shell button styles) before inventing custom dimensions
+- every visible button, tab, CTA, icon button, bottom-dock item, sheet/modal action, list row action, load-more control, shell header control, and selector trigger must render at least `44px x 44px` at `375px` and `320px` (and under `@media (pointer: coarse)` on touch tablets at `>= 768px`)
+- use shared student workspace primitives first (`.student-btn`, `.student-tab-btn`, `.student-mobile-trigger`, `.student-menu-row`, `StudentOverlaySurface` in `src/styles/studentWorkspace.css` and `src/components/layout/student-shell/studentShell.css`) before inventing custom dimensions
 - primary narrow-screen actions should become full-width when stacking improves tap accuracy
 - if a control is intentionally smaller visually, its interactive box must still satisfy the `44px` floor
 
@@ -125,10 +127,10 @@ Required rules:
 ## 8. Approved Student Mobile Primitives
 
 When implementing student mobile work:
-- reuse the shared student tokens and `mobileStyles` layout helpers
-- derive breakpoint state through `useScreenSize` (`STUDENT_MOBILE_BREAKPOINT_PX = 768`, `< 768px` phone vs `>= 768px` desktop) instead of direct `window.innerWidth` or ad-hoc `matchMedia`
+- reuse the shared `.student-view-root.student-workspace-shell` tokens (`src/styles/studentWorkspaceTokens.ts`, `src/styles/studentWorkspace.css`) and primitives under `src/components/student/ui/` (`StudentOverlaySurface`, `StudentMarkedHeading`, `StudentSectionState`, `useScrollFade`); do not import retired `studentLayoutStyles.ts` (`studentTokens`, `S`, `mobileStyles`)
+- derive breakpoint state through `useScreenSize()` (`STUDENT_MOBILE_BREAKPOINT_PX = 768`, `< 768px` phone vs `>= 768px` desktop; CSS media query `(max-width: 767.98px)`) instead of direct `window.innerWidth` or ad-hoc `matchMedia`
 - use `useNavigation('student')` instead of direct router hooks when rewriting or adding student navigation flows
-- stay within the existing native HTML/CSS and inline SVG approach used by current student pages
+- stay within the existing native HTML/CSS and inline SVG approach used by current student pages (consulting `documentation/architecture/tavrixui.md` selectively for nontrivial new UI patterns)
 - do not add new `@mantine/*` imports or alternate mobile-only UI frameworks
 
 This rule complements portability rules. Do not bypass `documentation/rules/mobile-portability.md` when browser APIs, storage, or direct browser measurement are involved.
@@ -140,15 +142,15 @@ Before review, prove all relevant items below:
 - desktop layout still behaves correctly when the task changes shared shell/header styles, routed page placement, or other shared student primitives
 - there is no unintended horizontal overflow at the required widths
 - every visible interactive control on the touched surface meets the `44px` floor
-- drawers remain mutually exclusive and readable if the task touched shell controls or right-rail behavior
-- overlays behave correctly on a short phone viewport if the task touched modal or drawer flows
+- phone bottom dock, `More` sheet, `Avatar` sheet, Search overlay, and notifications inbox remain mutually exclusive, keyboard-accessible (`Escape`, visibility-filtered focus trap, focus restore), and `inert` when closed
+- overlays behave correctly on a short phone viewport (`100dvh` safe scrolling, sticky footer actions, safe-area insets) if the task touched sheet, dialog, popover, or slide-over flows
 - focused tests cover the responsive contract when a shared component or repeated surface changed
 - focused route regressions are updated when a routed student page or alias path changes placement or shell behavior
 
 Recommended live check sequence on this repo:
 1. open `http://localhost:5174/login`
 2. click the bottom-right dev quick-login settings button and use `Student` quick-login
-3. verify desktop & tablet widths (`1440×900`, `1366×768`, `1366×650`, `768×1024`) with `0px` floating-box collision
+3. verify desktop & tablet widths (`1440×900`, `1366×768`, `1366×650`, `1024×768`, `768×1024`) with `0px` floating-box collision
 4. verify phone widths (`375×812` and `320×812`) with `0px` document horizontal overflow and `>= 44px` touch targets
 
 Useful overflow assertion when no intentional horizontal row exists:
@@ -161,12 +163,12 @@ If routed student page placement changed, also verify:
 ## 10. Review Questions
 
 Before you mark the work ready, answer these:
-1. Did mobile preserve the same desktop information architecture and workflow?
-2. Did desktop remain unchanged unless the PRD explicitly allowed desktop movement?
+1. Did mobile preserve the same desktop information architecture, routes, and data owners?
+2. Did desktop (`>= 768px`) remain unchanged unless the task explicitly allowed desktop changes?
 3. Did any visible control remain below `44px` after the layout change?
 4. Did any new horizontal overflow appear at `375px` or `320px`?
-5. Did the shell title, drawers, right rail, and overlays stay readable after the responsive change?
+5. Did the floating chrome, phone header, temporary bottom dock, `More`/`Avatar` sheets, and `StudentOverlaySurface` overlays stay readable, mutually exclusive, and collision-free after the responsive change?
 6. If routing was touched, did canonical and legacy paths keep the same semantics and focused tests?
-7. Did the change reuse shared student mobile helpers before adding page-specific overrides?
+7. Did the change reuse shared `.student-view-root` primitives (`studentWorkspaceTokens.ts`, `studentWorkspace.css`, `src/components/student/ui/`) instead of retired `studentLayoutStyles.ts` or ad-hoc page overrides?
 
 Any `no` or uncertain answer means the task is not review-complete.

@@ -14,12 +14,12 @@ The goal is to prevent stale titles, duplicated page-specific logic, and shell p
 
 ## Ownership Model
 
-Browser tab titles are owned by the same shared surfaces that already own visible page titles.
+Browser tab titles are owned by the same shared surfaces that already own visible page titles or shell chrome.
 
 Current ownership:
 - teacher shell pages: `src/components/navigation/TeacherHeader.tsx`
 - admin shell pages: `src/components/navigation/AdminTopBar.tsx`
-- student shell pages: `src/components/layout/StudentLayout.tsx`
+- student workspace shell pages: `src/components/layout/StudentLayout.tsx` (note: legacy `src/components/navigation/StudentHeader.tsx` is retired/unmounted and is not an active student title owner)
 
 Shared implementation:
 - formatter: `src/core/platform/documentTitle.ts`
@@ -38,13 +38,27 @@ Expected behavior:
 
 ## Student Shell Contract
 
-For the shared student workspace, `StudentLayout` is the browser-title owner for shell pages.
+For the shared student workspace (updated in PRD 0064, commit `cb490069`), `StudentLayout` is the browser-title owner for all workspace shell pages via `useDocumentTitle(mobileTitle)`:
 
-The `mobileTitle` prop is now both:
-- the mobile visible header label
-- the shell-level browser title source
+- `/student` & `/student/dashboard` → `Home`
+- `/student/agenda` → `Agenda`
+- `/student/homework` → `Homework`
+- `/student/homework/:homeworkId` → `Homework` (drawer) or `Homework Details` (`?detail=full`)
+- `/student/library` → `Library`
+- `/student/library/books` → `All Books`
+- `/student/academic-record` → active lens title (`Overview`, `IELTS`, `THCS`, `More`)
+- `/student/academic-record/history` → `Result History`
+- `/student/courses` → `My Courses`
+- `/student/courses/catalog` → `Course Catalog`
+- `/student/courses/:courseId` → course title
+- `/student/classes/:classId` → class title
+- `/student/settings` → `Settings`
+- `/profile` (student role via `StudentProfileView`) → `My profile`
+- `/student/results/:sessionCode` & `/student-test-results/:sessionCode` → `Test Results`
 
-If a future student shell page needs a different tab title from its mobile header, the shell API must be expanded deliberately instead of setting `document.title` ad hoc inside the page body.
+> **Post-PRD-0064 prop note:** `StudentMobileChrome` renders the editorial wordmark and formatted date rather than `mobileTitle`. The `mobileTitle` prop on `StudentLayout` is now strictly the shell-level browser document title source (its prop name is preserved for existing callers). Do not set `document.title` ad hoc inside student page bodies; pass the intended page title through `StudentLayout`.
+
+Standalone student/runtime routes outside `StudentLayout` (`StudentPracticePage`, `SubmissionCompletePage`, `StudentWaitingRoomPage`, `TestPageRouter`, `RetiredMaterialNoticePage`) and unauthenticated routes (`LoginPage`, `GuestJoinPage`, `GuestResultsPage`, `AccessDeniedPage`, `BlockedUserPage`) currently keep the brand fallback (`MySTUdent Workspace`) until given an explicit `useDocumentTitle(...)` owner.
 
 ## Implementation Rules
 
@@ -65,5 +79,6 @@ If a future student shell page needs a different tab title from its mobile heade
 
 ## Related Docs
 
-- `documentation/architecture/student-experience-architecture.md`
-- `documentation/design/student-view-design-standard.md`
+- `documentation/student-view/README.md`
+- `documentation/student-view/shell-navigation-and-overlays.md`
+- `documentation/student-view/pages-and-journeys.md`

@@ -1,18 +1,21 @@
 # Firebase Hosting And Worker Endpoint Policy
 
 Status: Active
-Last Updated: 2026-07-07
+Last Updated: 2026-12-09
 Owner: Frontend Platform
 
 ## Decision
 
-Firebase Hosting serves the React app only. Cloudflare Workers own trusted upload and Listening media backend calls.
+Firebase Hosting serves the React app only. Cloudflare Workers own trusted backend calls across upload/Listening media, in-app notification commands, external notifications (Zalo/email), and student personal agenda/study reminders.
 
 ```text
-Frontend hosts: https://kahut1.web.app and https://hocthem.net
+Frontend hosts: https://kahut1.web.app and https://hocthem.net (spare QA: https://luyentap-pdf-qa-20261021.web.app)
 Firebase project: temp-a1437
 Firebase Hosting target: kahut1
 Upload/listening Worker: https://r2-upload-signer.iamhuwng.workers.dev
+External notifications Worker: https://luyentap-external-notifications.iamhuwng.workers.dev
+Student agenda Worker (PRD 0064): luyentap-student-agenda (`cloudflare/wrangler.student-agenda.jsonc`)
+Notification command bridge Worker: luyentap-notification-command (`cloudflare/notification-firestore-bridge.ts`)
 ```
 
 The browser app must use the deployed Worker URL for local dev and hosted builds. Do not use `http://localhost:8787` as an app/runtime fallback.
@@ -57,6 +60,33 @@ It is not allowed as:
 - fallback behavior when a browser env var is absent;
 - documentation advice for real teacher/student usage.
 
+## Student Personal Agenda & External Notification Workers (PRD 0064 / Zalo)
+
+Two additional Cloudflare Workers serve student workspace capabilities and follow the same no-`localhost:8787`-fallback rule:
+
+### 1. Student Agenda & Study Reminders (`luyentap-student-agenda`)
+
+- **Source & config:** `cloudflare/student-agenda-worker.ts`, `cloudflare/student-agenda-object.ts` (`StudentAgendaObject` SQLite Durable Object), `cloudflare/wrangler.student-agenda.jsonc`.
+- **Browser env var:** `VITE_STUDENT_AGENDA_WORKER_URL` (resolved in `src/services/studentAgenda.service.ts`).
+- **Fail-closed capability contract:** Unlike the R2 upload Worker, `getAgendaWorkerBaseUrl()` intentionally has **no default URL** when `VITE_STUDENT_AGENDA_WORKER_URL` is unset. `checkAgendaCapability()` probes `GET /health` and fails closed to `{ agendaAvailable: false, remindersEnabled: false }` so `/student/agenda` and `/student/settings` never expose nonfunctional personal-event or study-reminder controls before Worker deployment.
+- **CORS origins:** Allows production (`https://kahut1.web.app`, `https://hocthem.net`), local dev (`http://localhost:5173`–`5182`), plus comma-separated `STUDENT_AGENDA_ALLOWED_ORIGINS` (configured for spare QA `https://luyentap-pdf-qa-20261021.web.app`).
+- **Internal study-reminder bridge:** `StudentAgendaObject` dispatches in-app study reminders via Durable Object binding `NOTIFICATION_BRIDGE_OBJECT` (`luyentap-notification-command`) to `/internal/study-reminder` and probes `/internal/study-reminder/health` using `X-Internal-Study-Reminder-Secret` (`STUDY_REMINDER_INTERNAL_SECRET`). Browser `Origin` headers are rejected (`403 origin_denied`).
+- **RTDB mirror & backup:** The Worker mirrors student agenda snapshots to `/student_agenda/$studentId` (`database.rules.json`: owner `.read`, browser `.write: false`). `r2-backup-worker` includes `student_agenda` in `RTDB_REQUIRED_NODES`.
+
+### 2. External Notifications (`luyentap-external-notifications`)
+
+- **Source & config:** `cloudflare/external-notifications-worker.ts`, `cloudflare/wrangler.external-notifications.jsonc`.
+- **Browser env vars:** `VITE_EXTERNAL_NOTIFICATIONS_ENABLED`, `VITE_EXTERNAL_NOTIFICATION_WORKER_URL` (resolved in `src/services/externalNotifications/clientTransport.ts`).
+- **Default behavior:** Enabled by default for production builds targeting `temp-a1437` (`https://luyentap-external-notifications.iamhuwng.workers.dev`) unless `VITE_EXTERNAL_NOTIFICATIONS_ENABLED=false`; disabled on local/spare builds unless explicitly enabled.
+
+> **Env template reminder:** Keep `env.example.txt` synchronized with `VITE_STUDENT_AGENDA_WORKER_URL`, `VITE_EXTERNAL_NOTIFICATIONS_ENABLED`, and `VITE_EXTERNAL_NOTIFICATION_WORKER_URL`.
+
 ## Deploy Note
 
 Changing local `.env` or app code does not update Firebase Hosting by itself. A hosting release still requires a verified build and `npm run deploy:hosting` or an equivalent `firebase deploy --only hosting:kahut1 --project temp-a1437`.
+
+## Related Docs
+
+- `documentation/student-view/README.md`
+- `documentation/student-view/data-loading-caching-and-security.md`
+- `documentation/prd/prd-zalo-notifications.md`
