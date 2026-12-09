@@ -125,7 +125,7 @@ this pause is an instruction lookup, not a request for user confirmation.
 | When you are... | READ this file |
 |----------------|----------------|
 | Creating or changing a feature/workflow, or replacing its backend, when shared notifications, announcements, reporting, or admin monitoring may apply | [`rules/shared-feature-integration.md`](documentation/rules/shared-feature-integration.md) |
-| Writing `navigate()`, `<Link>`, redirect URLs, notification links, or adding/modifying routes in `studentRoutes.tsx`, `ROUTES`, or `routeSecurity.ts` | [`rules/navigation.md`](documentation/rules/navigation.md) |
+| Writing `navigate()`, `<Link>`, redirect URLs, notification links, or adding/modifying routes in `App.jsx`, `PublicRoutes.tsx`, `AuthenticatedRoutes.tsx`, `studentRoutes.tsx`, `ROUTES`, or `routeSecurity.ts` | [`rules/navigation.md`](documentation/rules/navigation.md) + [`architecture/app-routing-architecture.md`](documentation/architecture/app-routing-architecture.md) |
 | Writing `useEffect` with `setInterval`/`setTimeout` + state deps | [`rules/react-patterns.md`](documentation/rules/react-patterns.md) |
 | Creating state initialized as `'pending'` or `'loading'` | [`rules/react-patterns.md`](documentation/rules/react-patterns.md) |
 | Creating a new component for use in another page | [`rules/react-patterns.md`](documentation/rules/react-patterns.md) |

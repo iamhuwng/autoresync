@@ -14,7 +14,6 @@ Canonical documentation hub for the **LuyenTap / MySTUdent Student Workspace** (
 | 2 | [Shell, Navigation & Overlays](./shell-navigation-and-overlays.md) | `StudentLayout`, desktop floating bar + left nav popover + right-side cascading `Classes` flyout, mobile bottom dock + `More`/`Avatar` sheets, `StudentOverlaySurface`, `Ctrl+K` Global Search, Notification Bell, full student route table |
 | 3 | [Pages & Journeys](./pages-and-journeys.md) | Surface-by-surface contracts for Home, Homework, Library & All Books, Academic Record & `ResultSlidePanel`, Personal Agenda & Study Reminders, Profile, Settings (including Zalo), Courses & Classes |
 | 4 | [Data Loading, Caching & Security](./data-loading-caching-and-security.md) | `StudentShellDataContext`, fail-closed allowlists, `PERMISSION_DENIED` cache invalidation, `studentViewState.service.ts` sanitization, `Asia/Ho_Chi_Minh` time authority, `StudentAgendaObject` Worker & `/student_agenda/$studentId` RTDB rules, testing gates |
-| 5 | [Audit & Gap Report (2026-12-09)](./audit-and-gap-report-2026-12-09.md) | Consolidated findings from the post-PRD-0064 documentation swarm: code/doc discrepancies, regressed/missing safeguards, outdated rules, and retirement manifest |
 
 ---
 

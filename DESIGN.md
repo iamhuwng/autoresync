@@ -37,8 +37,8 @@ Out of scope:
 
 | Attribute | Meaning in UI | Source anchors |
 | --- | --- | --- |
-| Academic | Layout supports reading, study, grading, and evidence. | `documentation/design/student-view-design-standard.md`; Reading V2 design packets |
-| Composed | Quiet surfaces, tonal layers, restrained color, no default gradients/glass. | `documentation/design/student-view-design-standard.md`; `documentation/architecture/ui-design-standards.md` |
+| Academic | Layout supports reading, study, grading, and evidence. | `documentation/student-view/design-system-and-tokens.md`; Reading V2 design packets |
+| Composed | Quiet surfaces, tonal layers, restrained color, no default gradients/glass. | `documentation/student-view/design-system-and-tokens.md`; `documentation/architecture/ui-design-standards.md` |
 | Precise | Labels, states, columns, and routes map to actual product workflows. | teacher and student architecture docs |
 | Scan-friendly | Lists, tables, tabs, and rails reveal status without heavy decoration. | `teacher-materials-list-view-contract.md`; student shell docs |
 | Durable | Shared shells own shared chrome; feature packets cannot redefine the whole app. | `teacher-lobby-authoring-and-navigation.md`; student architecture docs |
@@ -60,7 +60,7 @@ Out of scope:
 
 ## Design Tokens
 
-Tokens are source-scoped. Student shell tokens are canonical where `student-view-design-standard.md` and `studentLayoutStyles.ts` define values. Teacher tokens remain current-state and surface-owned until a teacher design token doc exists. Reading V2 tokens are feature-specific.
+Tokens are source-scoped. Student shell tokens are canonical where `documentation/student-view/design-system-and-tokens.md` and `src/styles/studentWorkspaceTokens.ts` define values. Teacher tokens remain current-state and surface-owned until a teacher design token doc exists. Reading V2 tokens are feature-specific.
 
 ### Color
 
@@ -477,7 +477,7 @@ Canonical source packet:
 | --- | --- |
 | Root and rules | `AGENTS.md`; `documentation/architecture/ui-design-standards.md`; `documentation/rules/codebase-hygiene.md`; `documentation/rules/student-mobile-design.md`; `documentation/rules/student-data-loading.md`; `documentation/rules/mobile-portability.md`; `documentation/rules/observability.md` |
 | Teacher docs | `documentation/architecture/teacher-lobby-authoring-and-navigation.md`; `documentation/architecture/teacher-materials-listing-and-diagnostics.md`; `documentation/architecture/teacher-materials-list-view-contract.md`; `documentation/architecture/teacher-material-visual-taxonomy.md`; `documentation/architecture/teacher-route-runtime-resilience.md`; `documentation/architecture/teacher-test-creation-parsing-and-review.md`; `documentation/tasks/PRD0048/reading-v2-teacher-lobby-integration.md` |
-| Student docs | `documentation/student-view/README.md`; `documentation/student-view/design-system-and-tokens.md`; `documentation/student-view/shell-navigation-and-overlays.md`; `documentation/student-view/pages-and-journeys.md`; `documentation/student-view/data-loading-caching-and-security.md`; `documentation/student-view/audit-and-gap-report-2026-12-09.md`; `documentation/architecture/browser-document-title-architecture.md`; `documentation/architecture/academic-record/page-architecture.md`; `documentation/architecture/academic-record/README.md` |
+| Student docs | `documentation/student-view/README.md`; `documentation/student-view/design-system-and-tokens.md`; `documentation/student-view/shell-navigation-and-overlays.md`; `documentation/student-view/pages-and-journeys.md`; `documentation/student-view/data-loading-caching-and-security.md`; `documentation/architecture/app-routing-architecture.md`; `documentation/architecture/browser-document-title-architecture.md`; `documentation/architecture/academic-record/page-architecture.md`; `documentation/architecture/academic-record/README.md` |
 | Shared assessment docs | `documentation/architecture/ielts-reading-v2-listening-unification.md`; `documentation/architecture/reading-v2-runtime-integrations.md`; `documentation/architecture/mobile-ielts-listening-audio-navigation.md`; `documentation/architecture/mobile-ielts-listening-runtime-diagnostics.md` |
 | Reading V2 docs | `documentation/tasks/0048-prd-reading-v2-studio-and-runtime.md`; `documentation/tasks/PRD0048/reading-v2-page-schema-studio.md`; `documentation/tasks/PRD0048/reading-v2-studio-ui-assessment.md`; `documentation/tasks/PRD0048/design/reading-v2-build-workspace-handoff.md`; `documentation/tasks/PRD0048/design/stitch/reading-v2-build-workspace/design.md`; `documentation/tasks/PRD0048/design/stitch/reading-v2-build-workspace/academic_precision/DESIGN.md`; `documentation/tasks/PRD0048/design/stitch/reading-v2-build-workspace/each_question_task_type_design/academic_precision/DESIGN.md` |
 | Teacher code anchors | `src/components/navigation/TeacherHeader.tsx`; `src/components/navigation/TeacherNavigation.tsx`; `src/components/navigation/MobileMenu.tsx`; `src/pages/TeacherLobbyPage.jsx`; `src/components/modern/SearchFilterBar.jsx`; `src/components/modern/SearchFilterBar.css`; `src/components/modern/MaterialListView.jsx`; `src/components/modern/MaterialListRow.jsx`; `src/components/modern/materialListAdapter.js`; `src/components/modern/materialVisualTaxonomy.js`; `src/components/test-creation/TestCreationModal.tsx`; `src/routes/teacherRoutes.tsx` |
@@ -498,7 +498,7 @@ Teacher drift:
 | `src/components/navigation/TeacherHeader.tsx` | Teacher setup and navigation iconography uses SVG icon art, not emoji labels as primary icon treatment. | Mobile drawer item data still uses emoji icon strings. | known drift, not approved baseline |
 | `src/pages/TeacherLobbyPage.jsx`; `src/components/modern/SearchFilterBar.css` | Mobile workspace pages must avoid unintended horizontal overflow unless a row explicitly owns horizontal scrolling. | Browser check at `/lobby` 375px found `documentElement.scrollWidth=369` and `clientWidth=365`; `.content-tabs` and `button.modern-btn.btn-glass.btn-sm` (`Drafts`) extend to `right=369`. Screenshot: `output/playwright/teacher-lobby-375.png`. | known drift, not approved baseline |
 
-Student drift (see full inventory in [`documentation/student-view/audit-and-gap-report-2026-12-09.md`](documentation/student-view/audit-and-gap-report-2026-12-09.md)):
+Student drift (dated audit trail archived in `documentation/legacy-reference/loose-historical-docs/student-view-audit-and-gap-report-2026-12-09.md`):
 
 | File | Design says | Code does now | Status |
 | --- | --- | --- | --- |

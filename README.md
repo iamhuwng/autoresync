@@ -1,17 +1,6 @@
 # Kahoot — Interactive Learning & Assessment Platform
 
-> Stable maintenance baseline: the October 18 Book catalog correction is deployed
-> from `091a1746`, tagged `stable-2026-10-18-books`. Start future work from
-> `main`; use the tag to reproduce the exact deployed source. PDF Book stays on
-> its separate feature branch. Read [the current release record](documentation/release-audits/2026-10-18-book-hosting-release.md),
-> [local setup](documentation/system/local-live-deployment.md), and
-> [release safety](documentation/system/release-safety.md) before running or deploying.
-> The Homework Worker has its own published release tag; use the
-> [service release map](documentation/system/stable-clone-reproducibility-20261018.md)
-> to reproduce each live component. A main-based Worker build includes newer
-> Book backup checks and is not the deployed Worker artifact.
-> The earlier failed release/rollback history, reconstruction limits, and deferred work are retained in
-> [the maintenance baseline](documentation/system/maintenance-baseline-20261017.md).
+> **Operational entry points:** Start development from `main` using [native development](documentation/system/native-development.md), [release safety](documentation/system/release-safety.md), and [integration releases](documentation/system/integration-releases.md). Dated deployment records live in [`documentation/release-audits/`](documentation/release-audits/), and historical baselines live in [`documentation/legacy-reference/`](documentation/legacy-reference/RETIREMENT.md).
 
 A full-featured, real-time educational platform built with **React 19**, **Firebase**, and **Vite**. Supports IELTS and THCS (Vietnamese middle-school) test creation, live classroom sessions, AI-powered content extraction, course management, and comprehensive academic tracking — all in a single SPA.
 
@@ -65,14 +54,15 @@ A full-featured, real-time educational platform built with **React 19**, **Fireb
 - **Results & Analytics** — Per-student history, class reports, PDF export with `jspdf`
 - **Material Library** — Upload and link materials to courses with Cloudflare R2 storage
 
-### Student Features
+### Student Features (PRD 0064 — [Student View Docs](./documentation/student-view/README.md))
 
-- **Activity Stream Dashboard** — Twitter/X-style 3-column social feed layout
-- **Real-time Notifications** — Paginated activity feed with per-user Firebase paths
-- **Academic Record** — Consolidated results across all test types and skills
-- **Course Discovery** — Browse catalog, request enrollment, track progress
-- **Homework Management** — View assignments, track deadlines, submit & review
-- **Practice Mode** — Self-study with auto-save and resume
+- **Student Home & Attention Pyramid** — Warm Ambient Editorial Minimalism workspace with live-session/overdue priority tiles, interactive Week Board agenda, assigned work, and cold-start resume recovery
+- **Personal Study Agenda & Reminders** — Hourly desktop Week grid / mobile Day & Week views backed by `StudentAgendaObject` Durable Object with fail-closed `PR-4` gating and `Asia/Ho_Chi_Minh` time authority
+- **Homework Timeline & Detail** — Status/urgency tabs, filter & quick-inspect overlays, Book/Reading V2/Listening/Writing/THCS launch, and attempt history
+- **Library & All Books** — Search-first material discovery, preview overlays, and fail-closed authorized Books catalog
+- **Academic Record & Result Slide Panel** — Overview, IELTS/THCS/Book lenses, full history sub-route, and `100dvh` mobile-ready saved-result slide panel
+- **Profile, Settings, Courses & Classes** — Contextual profile editing, dedicated `/student/settings` (credentials, study reminders, Zalo notifications), enrolled courses/catalog, and right-side cascading `Classes` flyout
+- **Shared Notifications & Global Search** — `NotificationBell` inbox and `Ctrl+K` Global Search across the floating desktop bar and phone dock/sheets
 
 ### Admin Features
 
@@ -456,11 +446,11 @@ npm run enforce:check
 - Tabler Icons for iconography
 - Modal-heavy workflows (test creation, editing, grading)
 
-### Student View — [Social Feed Paradigm](./documentation/design/student-view-design-standard.md)
-- 3-column layout: Left sidebar (256px) · Center feed (600px) · Right panel (320px)
-- Flat gray (`#f3f4f6`) backgrounds — no gradients, no glassmorphism
-- Inter font family, SVG icons, pill-shaped buttons
-- Off-canvas mobile sidebars with mutual exclusion
+### Student View — [Warm Ambient Editorial Minimalism](./documentation/student-view/README.md)
+- Scoped strictly under `.student-view-root` ([`src/styles/studentWorkspaceTokens.ts`](./src/styles/studentWorkspaceTokens.ts), [`src/styles/studentWorkspace.css`](./src/styles/studentWorkspace.css))
+- Warm paper (`#F6F2E9`), soft surface (`#FFFDF7`), sage (`#DCE5D5`), forest accent (`#4C6547`), `Noto Serif` headings + `Inter` UI copy, WCAG 2.1 AA contrast verified
+- Single canonical `768px` breakpoint: desktop floating top bar + left nav popover + right-side cascading `Classes` flyout + `Ctrl+K` Search + `NotificationBell`; phone compact header + temporary `inert` bottom dock (`>= 44px` touch targets) + `More`/`Avatar` bottom sheets (fixed 3-column sidebar & right rail are retired)
+- Canonical specification: [`documentation/student-view/`](./documentation/student-view/README.md) and root [`DESIGN.md`](./DESIGN.md)
 
 ### Critical UI Rules
 - **No Mantine** — All new UI must use vanilla HTML/CSS. Existing Mantine imports remain transitional residue.
@@ -472,65 +462,37 @@ npm run enforce:check
 
 ## 🛡️ Coding Safety Rules
 
-Integration safety rules are category-indexed production bug guardrails. Full reference: [`documentation/integration-safety-rules.md`](./documentation/integration-safety-rules.md)
+Canonical trigger-indexed integration safety rules live in [`AGENTS.md`](./AGENTS.md) and [`documentation/rules/`](./documentation/rules/):
 
-| # | Trigger Condition | Rule |
-|---|-------------------|------|
-| 1 | Writing `navigate()`, links, redirects | Route/Path Registry Validation |
-| 2 | Navigating to page needing prerequisite state | Page-Entry Prerequisite Handshake |
-| 3 | New nav handler, auth flow, or session entry | Pattern-First Research |
-| 4 | Layout shift during dnd-kit drag | Force Re-measurement After Paint |
-| 5 | Custom pointer handlers on draggables | No setPointerCapture on Draggables |
-| 6 | `useEffect` with `setInterval` + state deps | Hot Values → Refs in Intervals |
-| 7 | State initialized as `'pending'`/`'loading'` | Guaranteed Resolution for All Branches |
-| 8 | New component intended for use in another page | Component Exists ≠ Component Integrated |
-| 9 | PRD says "replace ALL" or "every" | Codebase-Wide Grep Audit |
-| 10 | Before any `git pull` or sync operation | Git Sync Safety Protocol |
-| 11 | Service writing to DB as side effect | Restore Guard Middleware |
-| 12 | Adding a new RTDB node or Firestore collection | Backup Coverage Check |
-| 13 | Serverless function with heavy workloads | Client-Driven Multi-Step |
-| 14 | Shared ID between creator and consumer | Never Regenerate Shared IDs |
-| 15 | Writing ANY `import` or `npm install` | No Mantine — Absolute Import Ban |
-| 16 | WebMCP tool registration | Retired; WebMCP removed 2026-03-14 |
+- **Navigation & Routing:** [`documentation/rules/navigation.md`](./documentation/rules/navigation.md) — Route registry, security parity, page-entry handshakes, live-session checks
+- **Student Workspace:** [`documentation/student-view/README.md`](./documentation/student-view/README.md), [`documentation/rules/student-mobile-design.md`](./documentation/rules/student-mobile-design.md), [`documentation/rules/student-data-loading.md`](./documentation/rules/student-data-loading.md)
+- **Codebase Hygiene & No-Mantine (Rule 15):** [`documentation/rules/codebase-hygiene.md`](./documentation/rules/codebase-hygiene.md)
+- **React Patterns & Mobile Portability:** [`documentation/rules/react-patterns.md`](./documentation/rules/react-patterns.md), [`documentation/rules/mobile-portability.md`](./documentation/rules/mobile-portability.md)
+- **Observability, Announcements & Shared Features:** [`documentation/rules/observability.md`](./documentation/rules/observability.md), [`documentation/rules/announcements.md`](./documentation/rules/announcements.md), [`documentation/rules/shared-feature-integration.md`](./documentation/rules/shared-feature-integration.md)
+- **Infrastructure, Workers & RTDB Rules:** [`documentation/rules/infrastructure.md`](./documentation/rules/infrastructure.md)
+- **Result View Governance (PRD-0040/0041):** [`documentation/rules/result-view-reuse.md`](./documentation/rules/result-view-reuse.md), [`documentation/rules/result-visibility-review-checklist.md`](./documentation/rules/result-visibility-review-checklist.md)
 
 ---
 
 ## 📚 Documentation
 
-Current documentation lives in [`documentation/`](documentation/). Older reference documents are in [`documentation/legacy-reference/`](documentation/legacy-reference/).
+Canonical documentation hub: [`documentation/README.md`](./documentation/README.md). Central historical archive (retired docs, old SOPs, exploration artifacts, session logs): [`documentation/legacy-reference/RETIREMENT.md`](./documentation/legacy-reference/RETIREMENT.md).
 
-### Architecture Docs
+### Key Active Documentation
 | Document | Description |
 |----------|-------------|
-| `architecture` | System overview, layer diagram, data flow |
-| `architecture/test-system-architecture` | Complete test lifecycle: creation → sessions → grading → results |
-| `architecture/database-schema-reference` | Full RTDB schema, TypeScript types, security rules |
-| `architecture/routing-navigation` | Route map, PrivateRoute, useNavigation hook |
-| `architecture/auth-rbac-architecture` | Auth flow, role-based access, route protection |
-| `architecture/session-test-modes` | Live/offline/solo/homework modes, timer sync |
-| `architecture/session-lifecycle-authority` | Current no-cron session expiry authority, owner index, Spark/Workers-Free boundary |
-| `architecture/teacher-class-management-lifecycle` | Current class delete boundary, projection cleanup, and legacy `game_sessions` shadow rules |
-| `architecture/student-experience-architecture` | 20 student pages, design standard, UX patterns |
-| `architecture/ui-design-standards` | Teacher & student design systems, CSS enforcement |
-| `architecture/firebase-infrastructure` | RTDB schema, deployment, backup/restore |
-| `architecture/media-storage-architecture` | R2 storage strategy, upload patterns |
-| `architecture/ai-parsing-extraction` | Dual AI provider, extraction pipeline |
-| `architecture/notification-system` | In-app & email notifications |
-| `architecture/webmcp-architecture` | Dev-only AI agent tool system |
-
-### Guides
-- `guides/cloudflare-setup-guide` — R2 storage & Workers setup
-- `guides/firebase-storage-rules` — Security rules documentation
-- `guides/ai-test-extraction-prompt` — AI prompt templates
-
-### Design
-- `design/student-view-design-standard` — Student UI specification
-- `design/design-thcs-edit-test-modal-metadata-panel-step-1` — THCS editor UI spec
-
-### Other
-- `conventions` — Naming patterns, critical rules, code style
-- `integration-safety-rules` — 16 production bug-derived safety rules
-- `logs/` — 30+ development session logs (historical context)
+| [`AGENTS.md`](./AGENTS.md) | Canonical agent instructions & integration safety trigger table |
+| [`DESIGN.md`](./DESIGN.md) | App-level design system authority & drift ledger |
+| [`documentation/student-view/README.md`](./documentation/student-view/README.md) | Canonical Student View documentation system (PRD 0064) |
+| [`documentation/architecture/app-routing-architecture.md`](./documentation/architecture/app-routing-architecture.md) | Central app routing, role-split lazy loading, `ROUTES` & `routeSecurity.ts` |
+| [`documentation/architecture/ui-design-standards.md`](./documentation/architecture/ui-design-standards.md) | Global teacher & student UI design safety standards |
+| [`documentation/architecture/teacher-lobby-authoring-and-navigation.md`](./documentation/architecture/teacher-lobby-authoring-and-navigation.md) | Teacher header, Lobby, and authoring navigation |
+| [`documentation/architecture/result-view/surface-map.md`](./documentation/architecture/result-view/surface-map.md) | Canonical 3-shell saved-result surface map & visibility policy |
+| [`documentation/architecture/session-lifecycle-authority.md`](./documentation/architecture/session-lifecycle-authority.md) | Derived no-cron live-session expiry & owner index |
+| [`documentation/architecture/upload-storage-authority.md`](./documentation/architecture/upload-storage-authority.md) | Cloudflare R2 upload & delivery authority |
+| [`documentation/architecture/firebase-hosting-worker-endpoint-policy.md`](./documentation/architecture/firebase-hosting-worker-endpoint-policy.md) | Hosting & Worker endpoint contracts (`r2-upload-signer`, `luyentap-student-agenda`, `luyentap-external-notifications`) |
+| [`documentation/system/release-safety.md`](./documentation/system/release-safety.md) | Release safety, Hosting promotion, Worker & Firebase rules deployment |
+| [`documentation/system/native-development.md`](./documentation/system/native-development.md) | Local Windows x64 dev & spare QA setup |
 
 ---
 
