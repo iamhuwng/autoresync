@@ -448,20 +448,24 @@ const Group = ({ children, gap = 'md', justify, align = 'center', mt, mb, style 
     </div>
 );
 
-const Text = ({ children, size, fw, c, style, mt, mb }: any) => (
-    <span
-        style={{
-            fontSize: resolveTextSize(size),
-            fontWeight: fw,
-            color: resolveTextColor(c),
-            marginTop: resolveSpace(mt),
-            marginBottom: resolveSpace(mb),
-            ...style,
-        }}
-    >
-        {children}
-    </span>
-);
+const Text = ({ children, size, fw, c, style, mt, mb, span }: any) => {
+    const Tag = span ? 'span' : 'div';
+    return (
+        <Tag
+            style={{
+                display: span ? undefined : 'block',
+                fontSize: resolveTextSize(size),
+                fontWeight: fw,
+                color: resolveTextColor(c),
+                marginTop: resolveSpace(mt),
+                marginBottom: resolveSpace(mb),
+                ...style,
+            }}
+        >
+            {children}
+        </Tag>
+    );
+};
 
 const Loader = ({ size = 'xl', color = '#4C6547' }: any) => {
     const resolvedSize = typeof size === 'number' ? size : size === 'xl' ? 40 : 32;
