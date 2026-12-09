@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { StudentOverlaySurface } from '../../student/ui';
 import { GlobalSearchOverlay } from '../../student/GlobalSearchOverlay';
 import type { RouteName, RouteParams } from '../../../constants/routes';
@@ -37,6 +37,8 @@ export interface StudentShellOverlaysProps {
   avatarTriggerRef: React.RefObject<HTMLButtonElement | null>;
 }
 
+const DESKTOP_NAV_WIDTH = 256;
+const DESKTOP_POPOVER_GAP = 10;
 const DESKTOP_CLASSES_FLYOUT_SELECTORS = ['[data-testid="student-desktop-classes-flyout"]'] as const;
 
 const DESKTOP_NAV_ITEMS: Array<{ label: string; route: RouteName; matchPrefix: string }> = [
@@ -79,6 +81,10 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
 }) => {
   const [desktopClassesOpen, setDesktopClassesOpen] = useState(false);
   const [mobileClassesOpen, setMobileClassesOpen] = useState(false);
+  // Measured from the floating control card so the nav popover always sits just below it
+  // (the card grows/shrinks with its join-code row) and the Classes flyout cascades from the
+  // nav panel's top-right edge, instead of using hard-coded pixel offsets.
+  const [desktopAnchor, setDesktopAnchor] = useState({ top: 118, left: 30 });
 
   const desktopClassesBtnRef = useRef<HTMLButtonElement | null>(null);
   const mobileClassesBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -90,6 +96,22 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
       setDesktopClassesOpen(false);
     }
   }, [navOpen]);
+
+  useLayoutEffect(() => {
+    if (!navOpen) return;
+    const measure = () => {
+      const trigger = navTriggerRef.current;
+      const card = trigger?.closest('.student-float-card') ?? trigger;
+      if (!card) return;
+      const cardRect = card.getBoundingClientRect();
+      const navTop = Math.round(cardRect.bottom + DESKTOP_POPOVER_GAP);
+      const navLeft = Math.round(cardRect.left);
+      setDesktopAnchor((prev) => (prev.top === navTop && prev.left === navLeft ? prev : { top: navTop, left: navLeft }));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [navOpen, navTriggerRef]);
 
   useEffect(() => {
     if (!moreOpen) {
@@ -149,7 +171,13 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
             returnFocusTo={navTriggerRef}
             ignoreOutsideSelectors={DESKTOP_CLASSES_FLYOUT_SELECTORS}
             testId="student-desktop-nav-overlay"
-            surfaceStyle={{ position: 'fixed', top: 102, left: 20, width: 256 }}
+            surfaceStyle={{
+              position: 'fixed',
+              top: desktopAnchor.top,
+              left: desktopAnchor.left,
+              width: DESKTOP_NAV_WIDTH,
+              maxHeight: `calc(100dvh - ${desktopAnchor.top}px - 12px)`,
+            }}
           >
             <div className="student-menu-list" role="menu" onKeyDown={handleMenuKeyDown}>
               {DESKTOP_NAV_ITEMS.map((item) => {
@@ -240,9 +268,10 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
               testId="student-desktop-classes-flyout"
               surfaceStyle={{
                 position: 'fixed',
-                top: 102,
-                left: 284,
-                width: 'min(296px, calc(100vw - 300px))',
+                top: desktopAnchor.top,
+                left: desktopAnchor.left + DESKTOP_NAV_WIDTH + DESKTOP_POPOVER_GAP,
+                width: `min(296px, calc(100vw - ${desktopAnchor.left + DESKTOP_NAV_WIDTH + DESKTOP_POPOVER_GAP + 12}px))`,
+                maxHeight: `calc(100dvh - ${desktopAnchor.top}px - 12px)`,
                 zIndex: 1160,
               }}
             >
