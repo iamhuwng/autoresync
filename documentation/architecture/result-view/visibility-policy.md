@@ -1,5 +1,9 @@
 # Result View Visibility Policy
 
+## 2026-12-09 Result governance documentation migration
+
+The checked-in visibility policy remains authoritative. Moving historical documentation does not alter ownership checks, release gates, or datastore access rules.
+
 ## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
 
 The Listening V2 Master Editor saves pending visibility with the owner draft. Publishing applies it to the catalog and Master metadata using the existing Worker rules. `listeningV2M4Rules.emulator.test.ts` exercises collection draft writes and verifies pending visibility leaves catalog metadata private. Saved-result visibility continues to use the result ownership and release rules below.

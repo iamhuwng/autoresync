@@ -1,5 +1,9 @@
 # PRD-0040 Preflight Ledger
 
+## 2026-12-09 Result governance documentation migration
+
+Active result-governance change records now live under `documentation/`. Migrated material under `documentation/legacy-reference/` is historical, not an active source of rule or runtime authority. This change does not move a result surface or alter its visibility.
+
 ## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor change record
 
 The Listening V2 Master Collection Editor changes teacher authoring. It stores collection intent and pending visibility in the owner draft and publishes through the Listening V2 Worker. Coverage includes draft reopen and Worker retries in `listeningV2MasterComposition.service.test.ts` and `useListeningV2MasterModal.test.ts`, pin reuse and provenance in `listeningV2Repository.service.test.ts`, both direct routes in `ListeningV2StudioPage.test.tsx`, and current RTDB draft write rules in `listeningV2M4Rules.emulator.test.ts`. Saved-result shells, routes, and storage paths are outside this change.
