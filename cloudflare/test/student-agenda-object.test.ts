@@ -34,7 +34,9 @@ import {
 } from '../student-agenda-object.ts';
 import { createStudentAgendaWorker } from '../student-agenda-worker.ts';
 
-class MemoryDoStorage implements StudentAgendaStateContextLike['storage'] {
+type StudentAgendaStorageLike = StudentAgendaStateContextLike['storage'];
+
+class MemoryDoStorage implements StudentAgendaStorageLike {
   readonly kv = new Map<string, unknown>();
   alarmAtMs: number | null = null;
   readonly alarmHistory: Array<number | null> = [];

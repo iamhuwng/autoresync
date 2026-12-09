@@ -236,7 +236,8 @@ export const studentResumeService = {
       }
 
       const hasProgress = await hasLocalPracticeProgress(record.materialId, studentId, record.locationState);
-      if (!hasProgress) {
+      const isRecentPractice = Date.now() - record.updatedAt <= LIVE_RESUME_TTL_MS;
+      if (!hasProgress && !isRecentPractice) {
         await this.clearResume();
         return null;
       }
