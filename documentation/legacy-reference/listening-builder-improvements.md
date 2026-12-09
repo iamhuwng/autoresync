@@ -1,18 +1,10 @@
----
-title: Listening Builder Improvements
-createdAt: '2026-02-27T15:25:21.895Z'
-updatedAt: '2026-02-27T15:25:23.203Z'
-description: Documentation of listening test builder improvements and enhancements
-tags:
-  - listening
-  - builder
-  - improvements
----
 # Listening Test Builder - Comprehensive Improvements
 
-> **Retired Feature Notice (2026-12-07, PR #363):** Legacy Listening text-mode authoring and Google Drive upload flows described below are retired. Active interactive IELTS Listening authoring lives in `documentation/architecture/listening-v2-architecture.md`; preserved image-mode Listening lives in `documentation/architecture/listening-authoring-editor.md`. Historical text below is preserved as archive only.
+> **Retired Feature Notice (2026-12-07, PR #363):** This legacy historical document describes obsolete Google Drive uploads and retired Legacy Listening Text Mode / `documentParser` flows. For active interactive IELTS Listening authoring, see **[IELTS Listening V2 Architecture](architecture/listening-v2-architecture.md)**; for preserved Legacy Listening Image Mode, see [Listening Authoring Editor](architecture/listening-authoring-editor.md); for retirement rules, see [Retired Features Current State](architecture/retired-features-current-state.md). Historical text below is retained as archive only.
 
-> Google Drive portions obsolete as of 2026-07-05: Google Drive upload/playback/import/streaming is retired. Current storage authority is R2 and @doc/architecture/retired-features-current-state. Historical Google Drive-specific content below is retained as implementation history only.
+> **Google Drive portions obsolete as of 2026-07-05:** Google Drive upload/playback/import/streaming is retired. Current storage authority is R2 and [Retired Features Current State](architecture/retired-features-current-state.md). Historical Google Drive-specific content below is retained as implementation history only.
+
+> **Obsolete Google Drive notice:** This is a historical implementation record. Google Drive is no longer used by any supported feature. All active uploads use Cloudflare R2. Google Drive text and code examples below are obsolete implementation history; source cleanup is deferred to a separate audit.
 
 ## 📋 Summary
 

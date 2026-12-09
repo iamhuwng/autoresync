@@ -1,8 +1,8 @@
 # DESIGN.md
 
-## Approved student redesign target
+## Shipped Student Workspace Authority (PRD 0064)
 
-For conversion of the student workspace, follow [Student Experience Design System — Warm Ambient Editorial Minimalism](documentation/design/student-experience-design-system.md) and its [single Design Lab entry](documentation/mockups/student-design-lab.html). The user approved this target on 2026-12-08. It supersedes conflicting student-only visual prescriptions below (fixed three-column shell/right rail, old palette, display typography and associated composition constraints) for the redesign. Existing implementation descriptions remain current-state evidence until migration; preserve nonvisual contracts and reconcile the owning architecture/rules during conversion. Teacher, Admin, exam/test-taking, grading, authoring and reader standards are unaffected.
+The student workspace redesign (**Warm Ambient Editorial Minimalism**) shipped on `main` (`cb490069`, PR #387). For all student workspace surfaces, follow the canonical [Student View Documentation System](documentation/student-view/README.md) ([Design System & Tokens](documentation/student-view/design-system-and-tokens.md), [Shell, Navigation & Overlays](documentation/student-view/shell-navigation-and-overlays.md), [Pages & Journeys](documentation/student-view/pages-and-journeys.md), [Data Loading, Caching & Security](documentation/student-view/data-loading-caching-and-security.md)) and the [Student Design Lab](documentation/mockups/student-design-lab.html). It supersedes all legacy pre-PRD-0064 student-only visual prescriptions (fixed three-column shell/right rail, `#4d44e3`/`#f8f9fa` v2.0 palette, Inter-only headings, `>= 1025px` / `769–1024px` split). Teacher, Admin, exam/test-taking, grading, authoring, and Book reader standards are unaffected.
 
 ## Product Design Thesis
 
@@ -16,7 +16,7 @@ This file is the root design system and source authority map for teacher and stu
 
 In scope:
 - Teacher view surfaces: Teacher Lobby, teacher navigation/header, material listing, material creation entry, teacher route chrome, and teacher-facing Reading V2 entry points.
-- Student view surfaces: shared student shell pages, Dashboard, Homework, Courses, Library, Academic Record, result pages, and shell-owned right rail behavior.
+- Student view surfaces: shared student shell pages (`StudentLayout`), Home, Personal Agenda, Homework, Library & All Books, Courses & Classes, Academic Record & History, Saved Result Slide Panel, Profile, and Settings.
 - Reading V2 design packets only as feature-specific addenda for Reading V2 Studio, Build Workspace, runtime, review, and preview surfaces.
 
 Out of scope:
@@ -29,7 +29,7 @@ Out of scope:
 | Audience | Primary jobs | UI implication |
 | --- | --- | --- |
 | Teacher | Find materials, create tests, choose skill/family, inspect summaries, launch or revise work, review outcomes. | Prioritize stable header chrome, searchable material lists, clear creation entry, compact controls, and predictable action placement. |
-| Student | Resume study, see assignments, review academic history, understand next work, inspect results. | Prioritize shared shell continuity, readable center canvas, quiet right rail context, mobile drawer ergonomics, and academic record clarity. |
+| Student | Resume study, plan personal study blocks, see assignments, browse materials/books, review academic history, inspect results, manage profile/settings. | Prioritize Warm Ambient Editorial Minimalism (`.student-view-root`), single `768px` breakpoint, floating desktop chrome + right-side cascading `Classes` flyout, phone temporary `inert` bottom dock + `More`/`Avatar` sheets, and `0px` horizontal overflow. |
 | Teacher authoring for Reading V2 | Build IELTS Reading tests from passages, task groups, answer keys, validation, preview, and publish flow. | Use the Reading V2 Build Workspace design packet only inside Reading V2 authoring. Hide unsupported controls instead of faking editor capability. |
 | AI agent or engineer | Make UI changes without averaging conflicting docs or copying drift. | Start from this file, then follow owning architecture docs and code anchors named here. Treat `Known Drift` as non-baseline. |
 
@@ -37,8 +37,8 @@ Out of scope:
 
 | Attribute | Meaning in UI | Source anchors |
 | --- | --- | --- |
-| Academic | Layout supports reading, study, grading, and evidence. | `documentation/design/student-view-design-standard.md`; Reading V2 design packets |
-| Composed | Quiet surfaces, tonal layers, restrained color, no default gradients/glass. | `documentation/design/student-view-design-standard.md`; `documentation/architecture/ui-design-standards.md` |
+| Academic | Layout supports reading, study, grading, and evidence. | `documentation/student-view/design-system-and-tokens.md`; Reading V2 design packets |
+| Composed | Quiet surfaces, tonal layers, restrained color, no default gradients/glass. | `documentation/student-view/design-system-and-tokens.md`; `documentation/architecture/ui-design-standards.md` |
 | Precise | Labels, states, columns, and routes map to actual product workflows. | teacher and student architecture docs |
 | Scan-friendly | Lists, tables, tabs, and rails reveal status without heavy decoration. | `teacher-materials-list-view-contract.md`; student shell docs |
 | Durable | Shared shells own shared chrome; feature packets cannot redefine the whole app. | `teacher-lobby-authoring-and-navigation.md`; student architecture docs |
@@ -60,7 +60,7 @@ Out of scope:
 
 ## Design Tokens
 
-Tokens are source-scoped. Student shell tokens are canonical where `student-view-design-standard.md` and `studentLayoutStyles.ts` define values. Teacher tokens remain current-state and surface-owned until a teacher design token doc exists. Reading V2 tokens are feature-specific.
+Tokens are source-scoped. Student shell tokens are canonical where `documentation/student-view/design-system-and-tokens.md` and `src/styles/studentWorkspaceTokens.ts` define values. Teacher tokens remain current-state and surface-owned until a teacher design token doc exists. Reading V2 tokens are feature-specific.
 
 ### Color
 
@@ -407,14 +407,13 @@ In-app explanations:
 
 | Surface | Owner and route | Core layout | Allowed visual language | Forbidden drift | Verification |
 | --- | --- | --- | --- | --- | --- |
-| Student shared shell | `StudentLayout.tsx`; `StudentShellRoute.tsx` | Left nav, center canvas, right contextual rail; drawers on mobile | Student v2 tokens, Inter, flat tonal surfaces | AppShell, gradients, glass, emoji nav, duplicate shell data loaders | `.student-view-root`; `[data-testid="student-layout-right-rail"]` |
-| Dashboard | `StudentDashboardPage.jsx`; `StudentDashboardFeedView.jsx`; `/student/dashboard` | Sticky masthead, frameless metrics, recent grades chart where present, tabs, vertical feed | Editorial feed companion to Academic Record | Social feed clone, KPI-heavy dashboard, retail/toy styling | dashboard route at desktop/mobile |
-| Right rail | `StudentRightRail.tsx`; `PendingReviewsWidget.tsx` | `Live Now`, `Up Next`, `My Classes`, supplemental `Pending Reviews` | Quiet context rail, date/initial badges | Emoji squares, gradient thumbnails as baseline | right rail selector and drawer checks |
-| Homework | `StudentHomeworkListPage.tsx`; `/student/homework` | List-first workboard | Academic assignment scanning | Card-heavy storefront layout | mobile route at 375 |
-| Courses | `StudentCoursesPage.tsx`; `/student/courses` | Restrained academic resource page | Study context and class/course status | Marketplace/storefront pattern | mobile route at 375 |
-| Library | `StudentLibraryPage.tsx`; `/student/library` | Restrained resource catalog | Academic browsing and review | Retail merchandising pattern | mobile route at 375 |
-| Academic Record | `AcademicRecordPage.tsx`; `/student/academic-record` | Primary visual anchor; center-column history dataset | Progress history and study evidence | Right rail as primary IA | mobile route at 375 |
-| Detail/result pages | route-owned student pages | Detail-first vertical reading flows | Shared shell where architecture says shell applies | Legacy delivery chrome defining shared shell baseline | targeted student tests |
+| Student shared shell | `StudentLayout.tsx`; `StudentShellRoute.tsx`; `student-shell/*` | Single `768px` breakpoint: desktop floating top bar + left nav popover + right-side cascading `Classes` flyout + `Ctrl+K` Search + `NotificationBell`; phone compact header + temporary `inert` bottom dock + `More`/`Avatar` sheets | Warm Ambient Editorial Minimalism (`.student-view-root`, `studentWorkspaceTokens.ts`, `Noto Serif` + `Inter`, `#F6F2E9`/`#FFFDF7`/`#DCE5D5`/`#4C6547`) | Retired 3-column fixed right rail, Mantine, `AppShell`, legacy `#4d44e3`/`#f8f9fa` overrides, emoji nav, duplicate shell data loaders | `.student-view-root`; `[data-testid="student-desktop-classes-flyout"]`; `0px` overflow at `1366`/`375`/`320` |
+| Home | `StudentDashboardPage.jsx`; `src/components/student/home/*`; `/student`, `/student/dashboard` | Attention Pyramid, interactive Week Board Agenda, Assigned Work, Independent Learning, Review & Improve, `StudentResumeBootstrap` (`HM-9`) | Quiet warm-paper editorial modules | Social feed clone, KPI-heavy dashboard, legacy Stitch feed | Home load + hard reload at `1366`/`375`/`320` |
+| Personal Agenda | `StudentAgendaPage.tsx`; `src/components/student/agenda/*`; `/student/agenda` | Desktop wide hourly Week grid + Day split; phone Day/Week list; fail-closed `PR-4` gating behind `StudentAgendaObject` `/health` | Warm paper calendar + explicit `Asia/Ho_Chi_Minh` time | Dead personal-event controls when Worker unavailable, redundant `< Home` link | `/student/agenda` desktop + `375`/`320` |
+| Homework | `StudentHomeworkListPage.tsx`; `StudentHomeworkDetailPage.tsx`; `/student/homework` | Urgency/status timeline tabs, filter & inspect overlays, full detail view + `ObligationReminderControl` | Editorial scanning with semantic status tokens + text/icon cues | Card-heavy storefront layout, inline `<span>` metadata collapse | `/student/homework` & detail at `1366`/`375` |
+| Library & All Books | `StudentLibraryPage.tsx`; `StudentAllBooksPage.tsx`; `/student/library`, `/student/library/books` | Search-first discovery, filter overlay, preview overlay before launch, fail-closed authorized books | Quiet catalog & editorial title-card fallback | Retail merchandising pattern, exposing unauthorized books | `/student/library` & `/books` at `1366`/`375` |
+| Academic Record & Result Panel | `AcademicRecordPage.tsx`; `AcademicRecordHistoryPage.tsx`; `ResultSlidePanel.tsx`; `/student/academic-record` | Editorial overview, `IELTS`/`THCS`/Book lenses, full history sub-route, `ResultSlidePanel` (`100dvh` mobile, URL-synced attempts) | Progress evidence + preserved PRD-0040 3-shell boundary | Introducing a fourth saved-result shell, leaking teacher controls | `/student/academic-record` & panel at `1366`/`375` |
+| Profile, Settings, Courses & Classes | `ProfilePage.tsx`; `StudentSettingsPage.tsx`; `StudentCoursesPage.tsx`; `CourseCatalogPage.tsx`; `StudentClassDetailPage.jsx` | Contextual profile edit dialogs, dedicated `/student/settings` (credentials, study reminders, Zalo), enrolled courses/catalog/class detail | Shared `.student-view-root` primitives & shared toast announcements | Mixing `Join a class` into Avatar menu, Mantine imports | Routes at `1366`/`375`/`320` |
 
 ### Reading V2 And Feature-Specific Design Packets
 
@@ -456,8 +455,8 @@ Admin design is excluded from this file. Add a separate source if admin design b
 Use this order when design sources conflict:
 
 1. This root `DESIGN.md` is app-level design system index and conflict ledger.
-2. `documentation/design/student-view-design-standard.md` is canonical for student visual language.
-3. Student architecture docs are canonical for student ownership, layout behavior, routing, data ownership, and mobile contracts.
+2. `documentation/student-view/README.md` (and `design-system-and-tokens.md`, `shell-navigation-and-overlays.md`, `pages-and-journeys.md`, `data-loading-caching-and-security.md`) is canonical for the shipped PRD 0064 student visual language, shell, layout, routing, data ownership, and mobile contracts.
+3. Domain architecture docs (`results-academic-record.md`, `homework-solo-practice-architecture.md`, `course-class-management.md`, `student-startup-bundle-segmentation.md`, `student-test-delivery-projections.md`) remain canonical for cross-cutting domain invariants.
 4. `documentation/architecture/ui-design-standards.md` is canonical for global teacher/student UI safety rules.
 5. `documentation/architecture/teacher-lobby-authoring-and-navigation.md` is canonical for teacher header, lobby, and creation entry.
 6. Teacher architecture docs are canonical for teacher material listing, list view, visual taxonomy, route resilience, and creation parsing/review.
@@ -478,11 +477,11 @@ Canonical source packet:
 | --- | --- |
 | Root and rules | `AGENTS.md`; `documentation/architecture/ui-design-standards.md`; `documentation/rules/codebase-hygiene.md`; `documentation/rules/student-mobile-design.md`; `documentation/rules/student-data-loading.md`; `documentation/rules/mobile-portability.md`; `documentation/rules/observability.md` |
 | Teacher docs | `documentation/architecture/teacher-lobby-authoring-and-navigation.md`; `documentation/architecture/teacher-materials-listing-and-diagnostics.md`; `documentation/architecture/teacher-materials-list-view-contract.md`; `documentation/architecture/teacher-material-visual-taxonomy.md`; `documentation/architecture/teacher-route-runtime-resilience.md`; `documentation/architecture/teacher-test-creation-parsing-and-review.md`; `documentation/tasks/PRD0048/reading-v2-teacher-lobby-integration.md` |
-| Student docs | `documentation/design/student-view-design-standard.md`; `documentation/architecture/student-experience-architecture.md`; `documentation/architecture/student-dashboard-architecture.md`; `documentation/architecture/student-mobile-responsiveness-architecture.md`; `documentation/architecture/student-shell-right-rail-architecture.md`; `documentation/architecture/student-shell-data-loading.md`; `documentation/architecture/browser-document-title-architecture.md`; `documentation/architecture/academic-record/page-architecture.md`; `documentation/architecture/academic-record/README.md` |
+| Student docs | `documentation/student-view/README.md`; `documentation/student-view/design-system-and-tokens.md`; `documentation/student-view/shell-navigation-and-overlays.md`; `documentation/student-view/pages-and-journeys.md`; `documentation/student-view/data-loading-caching-and-security.md`; `documentation/architecture/app-routing-architecture.md`; `documentation/architecture/browser-document-title-architecture.md`; `documentation/architecture/academic-record/page-architecture.md`; `documentation/architecture/academic-record/README.md` |
 | Shared assessment docs | `documentation/architecture/ielts-reading-v2-listening-unification.md`; `documentation/architecture/reading-v2-runtime-integrations.md`; `documentation/architecture/mobile-ielts-listening-audio-navigation.md`; `documentation/architecture/mobile-ielts-listening-runtime-diagnostics.md` |
 | Reading V2 docs | `documentation/tasks/0048-prd-reading-v2-studio-and-runtime.md`; `documentation/tasks/PRD0048/reading-v2-page-schema-studio.md`; `documentation/tasks/PRD0048/reading-v2-studio-ui-assessment.md`; `documentation/tasks/PRD0048/design/reading-v2-build-workspace-handoff.md`; `documentation/tasks/PRD0048/design/stitch/reading-v2-build-workspace/design.md`; `documentation/tasks/PRD0048/design/stitch/reading-v2-build-workspace/academic_precision/DESIGN.md`; `documentation/tasks/PRD0048/design/stitch/reading-v2-build-workspace/each_question_task_type_design/academic_precision/DESIGN.md` |
 | Teacher code anchors | `src/components/navigation/TeacherHeader.tsx`; `src/components/navigation/TeacherNavigation.tsx`; `src/components/navigation/MobileMenu.tsx`; `src/pages/TeacherLobbyPage.jsx`; `src/components/modern/SearchFilterBar.jsx`; `src/components/modern/SearchFilterBar.css`; `src/components/modern/MaterialListView.jsx`; `src/components/modern/MaterialListRow.jsx`; `src/components/modern/materialListAdapter.js`; `src/components/modern/materialVisualTaxonomy.js`; `src/components/test-creation/TestCreationModal.tsx`; `src/routes/teacherRoutes.tsx` |
-| Student code anchors | `src/components/layout/StudentLayout.tsx`; `src/components/layout/studentLayoutStyles.ts`; `src/components/layout/StudentSidebar.tsx`; `src/components/layout/StudentRightRail.tsx`; `src/context/StudentShellDataContext.tsx`; `src/hooks/useStudentShellData.ts`; `src/pages/StudentDashboardPage.jsx`; `src/components/dashboard/StudentDashboardFeedView.jsx`; `src/components/dashboard/PendingReviewsWidget.tsx`; `src/pages/AcademicRecordPage.tsx`; `src/pages/StudentHomeworkListPage.tsx`; `src/pages/StudentCoursesPage.tsx`; `src/pages/StudentLibraryPage.tsx`; `src/pages/StudentTestResultsPage.tsx`; `src/routes/StudentShellRoute.tsx`; `src/routes/studentRoutes.tsx`; `src/styles/student-view-override.css`; `src/constants/routes.ts` |
+| Student code anchors | `src/styles/studentWorkspaceTokens.ts`; `src/styles/studentWorkspace.css`; `src/components/layout/StudentLayout.tsx`; `src/components/layout/student-shell/StudentDesktopFloatingBar.tsx`; `src/components/layout/student-shell/StudentMobileChrome.tsx`; `src/components/layout/student-shell/StudentShellOverlays.tsx`; `src/components/student/ui/StudentOverlaySurface.tsx`; `src/context/StudentShellDataContext.tsx`; `src/hooks/useStudentShellData.ts`; `src/hooks/useStudentAgenda.ts`; `src/pages/StudentDashboardPage.jsx`; `src/pages/StudentAgendaPage.tsx`; `src/pages/AcademicRecordPage.tsx`; `src/pages/AcademicRecordHistoryPage.tsx`; `src/pages/StudentHomeworkListPage.tsx`; `src/pages/StudentHomeworkDetailPage.tsx`; `src/pages/StudentLibraryPage.tsx`; `src/pages/StudentAllBooksPage.tsx`; `src/pages/StudentCoursesPage.tsx`; `src/pages/CourseCatalogPage.tsx`; `src/pages/StudentCourseDetailPage.tsx`; `src/pages/StudentClassDetailPage.jsx`; `src/pages/StudentSettingsPage.tsx`; `src/components/profile/ProfilePage.tsx`; `src/routes/StudentShellRoute.tsx`; `src/routes/studentRoutes.tsx`; `src/constants/routes.ts` |
 | Shared assessment code anchors | `src/features/assessment/shared/components/AssessmentAuthoringSection.tsx`; `src/features/assessment/shared/components/AssessmentStatusState.tsx`; `src/features/assessment/shared/components/AssessmentValidationSummary.tsx`; `src/pages/ReadingV2StudioPage.tsx`; `src/skills/listening/builders/ListeningTestBuilder.tsx` |
 
 ## Known Drift
@@ -499,16 +498,16 @@ Teacher drift:
 | `src/components/navigation/TeacherHeader.tsx` | Teacher setup and navigation iconography uses SVG icon art, not emoji labels as primary icon treatment. | Mobile drawer item data still uses emoji icon strings. | known drift, not approved baseline |
 | `src/pages/TeacherLobbyPage.jsx`; `src/components/modern/SearchFilterBar.css` | Mobile workspace pages must avoid unintended horizontal overflow unless a row explicitly owns horizontal scrolling. | Browser check at `/lobby` 375px found `documentElement.scrollWidth=369` and `clientWidth=365`; `.content-tabs` and `button.modern-btn.btn-glass.btn-sm` (`Drafts`) extend to `right=369`. Screenshot: `output/playwright/teacher-lobby-375.png`. | known drift, not approved baseline |
 
-Student drift:
+Student drift (dated audit trail archived in `documentation/legacy-reference/loose-historical-docs/student-view-audit-and-gap-report-2026-12-09.md`):
 
 | File | Design says | Code does now | Status |
 | --- | --- | --- | --- |
-| `src/components/layout/StudentRightRail.tsx` | Student right-rail item conventions use date/initial badges and no emoji squares. | Uses gradient thumbnail squares and emoji-like glyph treatments for some rail rows. | known drift, not approved baseline |
-| `src/components/navigation/StudentHeader.tsx` | `StudentLayout` is current shared shell authority. | Legacy `StudentHeader` remains in repo and includes older glass/emoji-era patterns. | known drift, not approved baseline |
-| `src/pages/StudentCourseDetailPage.tsx` | Student shell pages must not add or preserve Mantine as future design language. | Imports `Badge`, `Loader`, and `Progress` from `@mantine/core` while using `StudentLayout`. | known drift, not approved baseline |
-| `src/pages/StudentTestResultsPage.tsx` | Shared shell result pages use current student token/shell language without legacy compatibility defining baseline. | Uses `StudentLayout` and `studentTokens`, but retains legacy result/session lookup behavior and compatibility styling pockets. | known drift, not approved baseline |
-| `src/pages/StudentWaitingRoomPage.jsx` | Shared student shell pages ban Mantine AppShell, glassmorphism, and gradient backgrounds; standalone delivery surfaces cannot define shared shell baseline. | File documents legacy styling, imports Mantine `AppShell`, and uses glass/gradient delivery styling. | known drift, not approved baseline |
-| Standalone delivery routes such as `/student-wait/:gameSessionId`, `/student-quiz/:gameSessionId`, `/student-test/:sessionCode`, and related result/review routes | Shared student shell pages define student baseline; intentional delivery chrome follows its own architecture. | Some standalone delivery surfaces remain visually divergent from shared student shell. | known drift, not approved baseline |
+| `src/index.css`; `src/styles/student-view-override.css` | Student workspace canvas uses warm paper `#F6F2E9` scoped to `.student-view-root`. | Global import still forces `body:has(.student-view-root) { background: #f8f9fa !important; }` and obsolete `--sv-*` tokens. | known drift, not approved baseline |
+| `src/components/profile/ProfilePage.tsx`; `src/pages/StudentSettingsPage.tsx` | Student pages ban `@mantine/*` imports and use shared `toast`. | `ProfilePage` statically imports `TeacherProfileView` (`@mantine/core`) and calls `errorHandling.ts` (`@mantine/notifications`); `StudentSettingsPage` transitively imports `errorHandling.ts` and uses off-token hex `#9B5648`. | known drift, not approved baseline |
+| `src/pages/StudentHomeworkDetailPage.tsx`; `src/pages/StudentTestResultsPage.tsx`; `src/components/results/BookResultAdapter.tsx` | Student shell pages use `.student-view-root` tokens and drop retired `StudentSidebar` props. | Still import legacy `studentLayoutStyles.ts` and/or pass ignored `sidebar={<StudentSidebar />}` props; `StudentTestResultsPage` calls `useMediaQuery` instead of `useScreenSize()`. | known drift, not approved baseline |
+| `src/components/layout/StudentRightRail.tsx`; `src/components/navigation/StudentHeader.tsx`; `src/pages/AcademicRecordPage.backup.tsx` | Retired pre-PRD-0064 shell/backup files should not remain as active code. | Dead/unmounted legacy files and Mantine `.backup.tsx` file remain in `src/` pending cleanup. | known drift, not approved baseline |
+| `src/pages/StudentWaitingRoomPage.jsx` | Shared student shell pages ban Mantine `AppShell`, glassmorphism, and gradient backgrounds; standalone delivery surfaces cannot define shared shell baseline. | Retains legacy Mantine `AppShell` and glass/gradient delivery styling. | known drift, not approved baseline |
+| Standalone delivery routes such as `/student-wait/:gameSessionId`, `/student-test/:sessionCode`, and related result/review routes | Shared student shell pages define student baseline; intentional delivery chrome follows its own architecture. | Some standalone delivery surfaces remain visually divergent from shared student shell. | known drift, not approved baseline |
 
 Scan-derived guardrail:
 - Repo-wide token and component scans contain many one-off colors, gradients, shadows, Mantine imports, AppShell usage, and emoji/glyph treatments. Those findings are evidence of local code state only. They are not promoted to root design tokens unless named in canonical sources above.
@@ -533,7 +532,7 @@ rg -n "Color|Typography|Spacing|Radius|Elevation|Motion|Buttons|Navigation|Forms
 Source-grounding checks:
 
 ```powershell
-rg -n "student-view-design-standard|teacher-lobby-authoring-and-navigation|ui-design-standards|student-experience-architecture|student-dashboard-architecture|student-mobile-responsiveness-architecture|student-shell-right-rail-architecture|teacher-materials-list-view-contract|teacher-material-visual-taxonomy|reading-v2-build-workspace-handoff" DESIGN.md
+rg -n "documentation/student-view|teacher-lobby-authoring-and-navigation|ui-design-standards|teacher-materials-list-view-contract|teacher-material-visual-taxonomy|reading-v2-build-workspace-handoff" DESIGN.md
 rg -n "Known Drift|Source Hierarchy|Teacher View|Student View|Reading V2 And Feature-Specific Design Packets|not approved baseline|unresolved|source-backed|Implementation Sources|Update Rules" DESIGN.md
 ```
 
@@ -556,13 +555,13 @@ Market-standard AI rubric:
 Targeted teacher test command:
 
 ```powershell
-cmd /c "cd /d C:\Users\The Lord\Desktop\luyentap-writing-import-rebased && npx vitest run src/components/navigation/TeacherHeader.test.tsx src/components/navigation/TeacherNavigation.test.tsx src/components/modern/SearchFilterBar.test.jsx src/components/modern/MaterialListRow.test.jsx src/components/modern/MaterialListView.test.jsx src/components/test-creation/TestCreationModal.test.tsx --reporter=basic"
+npx vitest run src/components/navigation/TeacherHeader.test.tsx src/components/navigation/TeacherNavigation.test.tsx src/components/modern/SearchFilterBar.test.jsx src/components/modern/MaterialListRow.test.jsx src/components/modern/MaterialListView.test.jsx src/components/test-creation/TestCreationModal.test.tsx
 ```
 
 Targeted student test command:
 
 ```powershell
-cmd /c "cd /d C:\Users\The Lord\Desktop\luyentap-writing-import-rebased && npx vitest run src/components/layout/StudentLayout.test.tsx src/components/layout/StudentSidebar.test.tsx src/pages/StudentDashboardPage.navigation.test.jsx src/pages/StudentHomeworkListPage.test.tsx src/pages/StudentCoursesPage.test.tsx src/pages/AcademicRecordPage.test.tsx src/pages/StudentTestResultsPage.test.tsx --reporter=basic"
+npx vitest run src/styles/studentWorkspaceTokens.test.ts src/components/layout/StudentLayout.test.tsx src/components/layout/student-shell/StudentShellOverlays.test.tsx src/pages/StudentAgendaPage.test.tsx src/pages/StudentHomeworkListPage.test.tsx src/pages/StudentCoursesPage.test.tsx src/pages/AcademicRecordPage.test.tsx src/pages/StudentSettingsPage.test.tsx
 ```
 
 Browser verification matrix:
@@ -576,10 +575,9 @@ Teacher checks:
 - Compact nav button exists when expected: `button[aria-label="Open teacher navigation menu"]`.
 
 Student checks:
-- `/student/dashboard` at 1440px: shared shell with left nav, center canvas, right rail.
-- `/student/dashboard` at 375px and 320px: mobile header visible, drawers open/close, no unintended horizontal overflow.
+- `/student` and `/student/agenda` at `1366×768` and `1440×900`: floating desktop bar, left nav popover, right-side cascading `Classes` flyout (`[data-testid="student-desktop-classes-flyout"]`), `Ctrl+K` global search, no horizontal overflow.
+- `/student`, `/student/agenda`, `/student/homework`, `/student/library`, `/student/academic-record`, `/profile`, `/student/settings` at `375×812` and `320×812`: compact mobile header, temporary `inert` bottom dock (`>= 44px` touch targets), `More`/`Avatar` sheets open/close cleanly, zero unintended horizontal overflow.
 - Student shell selector exists: `.student-view-root`.
-- Right rail selector exists: `[data-testid="student-layout-right-rail"]`.
 - Overflow assertion passes:
 
 ```javascript

@@ -13,7 +13,13 @@ tags:
 
 # Shared Zalo Notification PRD
 
-> **Status:** Product decisions revised after multi-model review. Public Zalo Bot Platform documentation was verified on 2026-11-26. Bot account eligibility, the controlled test group, private-chat consent, and recipient limits remain before implementation sign-off.
+> **Status:** Product decisions revised after multi-model review. Public Zalo Bot Platform documentation was verified on 2026-11-26, and live Bot Basic account validation + delayed 24h+ proactive sends passed on 2026-12-06/2026-12-07 (see [zalo-capability-spike-2026-11-26.md](../research/zalo-capability-spike-2026-11-26.md)).
+>
+> **Post-PRD-0064 Student Surface Integration (2026-12-09):**
+> - **Student Settings host:** The live student private-Zalo consent, disconnect, and opt-out/mute card (`StudentExternalNotificationCard`) is now hosted at `/student/settings#external-notifications` (`src/pages/StudentSettingsPage.tsx`, Section 3 *Notifications & reminders*). Legacy `/profile#external-notifications` links redirect automatically (`src/components/profile/ProfilePage.tsx`), and teacher setup links resolve to `/student/settings#external-notifications` (`resolveSafeStudentSetupUrl()`).
+> - **Separation from personal study reminders:** PRD 0064's optional student study reminders (`StudentAgendaObject` → `/internal/study-reminder`) are strictly in-app only and never send Zalo or email messages, remaining separate from teacher 24h homework deadline reminders.
+> - **UI gating & Worker:** `StudentExternalNotificationCard` is gated by `externalNotificationClient.isEnabled()` (`src/services/externalNotifications/clientTransport.ts`) talking to `luyentap-external-notifications` (`cloudflare/wrangler.external-notifications.jsonc`). Production builds on `temp-a1437` default to enabled unless `VITE_EXTERNAL_NOTIFICATIONS_ENABLED=false`; local/spare builds default to disabled unless `VITE_EXTERNAL_NOTIFICATIONS_ENABLED=true` and `VITE_EXTERNAL_NOTIFICATION_WORKER_URL` are configured.
+> - **Student workspace docs:** See [Student View Documentation System](../student-view/README.md) and [Pages & Journeys](../student-view/pages-and-journeys.md).
 >
 > **Purpose:** Turn the existing Zalo notification idea into user stories and product decisions before implementation.
 >
@@ -220,8 +226,8 @@ Numeric targets and the acceptable rate of unresolved destinations remain open u
 These are not product decisions. They must be verified before any production rollout.
 
 - **Public documentation evidence completed 2026-11-26:** Zalo documents the Bot Basic plan, Bot group interaction, and `sendMessage` delivery by conversation ID. The evidence and source links are recorded in [zalo-capability-spike-2026-11-26.md](../research/zalo-capability-spike-2026-11-26.md), and `npm run zalo:capability-spike` refreshes the check.
-- Create a Zalo Bot Basic bot through Zalo Bot Manager, invite it to the teacher-controlled ordinary group, complete the group-owner confirmation, and confirm that a group interaction exposes `chat.id` for a send.
-- Confirm that each pilot student can initiate a private Bot interaction, that the resulting chat identity can be linked with consent, and whether scheduled proactive private sends are accepted after that interaction.
+- **Live Bot Basic account & delayed 24h+ proactive send validation completed 2026-12-06/2026-12-07:** Confirmed `getMe`, `getUpdates` private/group `chat.id` capture, immediate sends, and >24h unprompted proactive sends (`ACCEPTED`) for the pilot private chat and ordinary group; see [zalo-capability-spike-2026-11-26.md](../research/zalo-capability-spike-2026-11-26.md).
+- Confirm that a second pilot student account (`sky5`) and any minor-account constraints behave cleanly before expanding beyond the controlled pilot.
 - **Local preparation completed 2026-11-26:** Three pilot student fixtures and a deny-by-default spare-project destination allowlist are checked in. Zalo user and group entries remain empty until the intended account and controlled group are verified. Run `npm run spare:provision-dev-accounts` only against the spare project, then add the consented destination identifiers to `config/pilot-destination-allowlist.json`.
 - Confirm that the local pilot can link the teacher dev account, the Zalo-linked student dev accounts, and the teacher-controlled Zalo group.
 - Confirm that Bot Basic's 50-user, three-group, and 3,000-message limits cover the controlled pilot. Larger classes require a separate plan decision.

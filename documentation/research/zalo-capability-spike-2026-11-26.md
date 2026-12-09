@@ -84,3 +84,7 @@ Ran >24 hours after the 2026-12-06 interaction with no preceding user or group m
 - **Private (`zalo-user`, `0963f6f23dbad4e48dab`):** `ACCEPTED` (`messageId: 2e691abc8f7aad23f46c`).
 - **Group (`zalo-group`, `zgr-e050696aa3074a591316`):** `ACCEPTED` (`messageId: 8a0e6351f797d5ce8c81`).
 - Neither chat returned `422`; Bot Basic accepted unprompted delayed sends to both the consented private chat and the onboarded ordinary group. Visual delivery confirmation in Zalo remains separate from API acceptance.
+
+## Post-PRD-0064 Student Surface Reference (2026-12-09)
+
+Following PRD 0064 (`cb490069`), the student-facing Zalo private connection, disconnect, and opt-out/mute controls (`StudentExternalNotificationCard`) live on `/student/settings#external-notifications` (`src/pages/StudentSettingsPage.tsx`), with `/profile#external-notifications` redirecting automatically (`src/components/profile/ProfilePage.tsx`). See [Shared Zalo Notification PRD](../prd/prd-zalo-notifications.md) and [Student View Documentation System](../student-view/README.md).

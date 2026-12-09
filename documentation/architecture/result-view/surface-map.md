@@ -189,3 +189,11 @@ Reading V2 saved-result review displays one prompt spanning multiple answer slot
 ## 2026-12-09 PRD 0064 Student Experience Reimagining
 
 PRD 0064 (`feat/student-view-overhaul`) refreshes the student workspace chrome across `ResultSlidePanel`, `SharedSavedResultCore`, `OverviewTab`, `AttemptHistory`, `BookResultAdapter`, `AcademicRecordPage`, `AcademicRecordHistoryPage`, `ResultDetailPage`, `StudentDashboardPage`, `StudentHomeworkListPage`, `StudentHomeworkDetailPage`, and `SubmissionCompletePage`, and registers `/student/agenda` and `/student/settings` plus student-shell actions in `src/config/featureRegistry.ts` and `src/config/routeSecurity.ts`. The three canonical saved-result shells (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), their entry owners, and canonical `test_results/{resultId}` storage remain intact; `ResultSlidePanel` gains `100dvh` mobile height, URL-synced attempt switching, Reading V2 grouped answer-map jump, and Writing mobile phrase-comment sync without creating a fourth shell or altering teacher/admin shells (`ResultDetailModal`, `LegacyResultDetailView`).
+
+## 2026-12-09 Student View Documentation System Consolidation
+
+Documentation-only update (`docs/student-view-documentation-system`) adds `documentation/student-view/` and lists existing host `AcademicRecordHistoryPage` in `documentation/rules/result-view-reuse.md`. No saved-result shell, route, runtime code, or data path changed.
+
+## 2026-12-09 Student Home Layout Preference (`Beside Agenda` + `Above Agenda` + `Random`)
+
+`feat/student-home-layout-preference` adds desktop Home layout selection (`random` default, `beside`, `above`) in `StudentDashboardPage.jsx`, `HomeAttentionPyramid.tsx`, `StudentSettingsPage.tsx`, and registers `updateHomeLayoutPreference` in `src/config/featureRegistry.ts`. No saved-result shell, result route, or `test_results/{resultId}` path changed.

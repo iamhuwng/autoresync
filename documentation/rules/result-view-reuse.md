@@ -45,6 +45,7 @@ You must state whether the target is:
 
 You must also name the existing host owners:
 - `AcademicRecordPage`
+- `AcademicRecordHistoryPage`
 - `StudentDashboardPage`
 - `StudentHomeworkListPage`
 - `StudentHomeworkDetailPage`
@@ -118,6 +119,7 @@ At minimum, choose the relevant anchors:
 - `src/components/results/LegacyResultDetailView.test.tsx`
 - `src/pages/ResultDetailPage.test.tsx`
 - `src/pages/AcademicRecordPage.test.tsx`
+- `src/pages/AcademicRecordHistoryPage.test.tsx`
 - `src/pages/StudentDashboardPage.teachers.test.jsx`
 - `src/pages/StudentHomeworkListPage.test.tsx`
 - `src/pages/StudentHomeworkDetailPage.test.tsx`

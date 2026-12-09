@@ -194,3 +194,11 @@ Server-owned `result-completed`, `result-reviewed`, and `feedback-saved` notific
 ## 2026-12-09 PRD 0064 Student Experience Reimagining
 
 PRD 0064 (`feat/student-view-overhaul`) updates student-shell saved-result presentation (`ResultSlidePanel`, `SharedSavedResultCore`, `OverviewTab`, `AttemptHistory`, `BookResultAdapter`, `AcademicRecordPage`, `AcademicRecordHistoryPage`, `StudentDashboardPage`, `StudentHomeworkListPage`, `StudentHomeworkDetailPage`) and adds an isolated, Worker-written `/student_agenda/$studentId` subtree (`.write: false`, owner-only `.read`) in `database.rules.json`. RTDB `test_results/{resultId}` rules, the two-step teacher visibility gate, live-session `reviewState` release gating, `ResultDetailPage` student redirect + teacher/admin `LegacyResultDetailView` ownership checks, solo-practice analytics exclusion, and Book Public vs Homework visibility rules remain unchanged.
+
+## 2026-12-09 Student View Documentation System Consolidation
+
+Documentation-only update (`docs/student-view-documentation-system`) lists existing host `AcademicRecordHistoryPage` in `documentation/rules/result-view-reuse.md` and consolidates student docs under `documentation/student-view/`. No result visibility, ownership, release-gate, or Firebase rule policy changed.
+
+## 2026-12-09 Student Home Layout Preference (`Beside Agenda` + `Above Agenda` + `Random`)
+
+`feat/student-home-layout-preference` persists only a client-side desktop Home layout preference (`random` | `beside` | `above`) via `src/core/platform/storage.ts` and updates `StudentDashboardPage.jsx` / `StudentSettingsPage.tsx` / `featureRegistry.ts`. No result visibility, ownership, release-gate, or Firebase rule policy changed.

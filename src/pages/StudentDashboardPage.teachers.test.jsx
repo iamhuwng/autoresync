@@ -9,6 +9,10 @@ import * as platformHooks from '../core/platform';
 import * as testResultsService from '../services/testResults.service';
 import { sessionService } from '../services/sessionService';
 import { storage } from '../core/platform/storage';
+import {
+  resetStudentHomeLayoutPreferenceCacheForTest,
+  saveStudentHomeLayoutPreference,
+} from '../services/studentHomeLayoutPreference.service';
 
 const { mockNavigateTo, mockRefreshClasses, mockRefreshHomeworkData, mockGetDocs } = vi.hoisted(() => ({
   mockNavigateTo: vi.fn(),
@@ -136,6 +140,7 @@ describe('StudentDashboardPage (PRD 0064 Home)', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     await storage.clear();
+    resetStudentHomeLayoutPreferenceCacheForTest();
     vi.mocked(platformHooks.useScreenSize).mockReturnValue({
       isMobile: false,
       isTablet: false,
@@ -152,6 +157,7 @@ describe('StudentDashboardPage (PRD 0064 Home)', () => {
   });
 
   it('renders Beside-agenda desktop Home with caught-up states and no Create Event button (HM-1, HM-2, HM-6, PR-4)', async () => {
+    await saveStudentHomeLayoutPreference('beside', 'student-123');
     renderWithProviders(<StudentDashboardPage />);
 
     await waitFor(() => {
@@ -164,6 +170,38 @@ describe('StudentDashboardPage (PRD 0064 Home)', () => {
 
     // PR-4: no nonfunctional Create Event button
     expect(screen.queryByRole('button', { name: /create event|add event|\+ study/i })).not.toBeInTheDocument();
+  });
+
+  it('renders Above-agenda desktop Home with flanking flourishes when selected, and supports Random default per visit', async () => {
+    await saveStudentHomeLayoutPreference('above', 'student-123');
+    const { unmount } = renderWithProviders(<StudentDashboardPage />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('home-desktop-above-agenda')).toBeInTheDocument();
+      expect(screen.getByTestId('home-attention-flourish-left')).toBeInTheDocument();
+      expect(screen.getByTestId('home-attention-flourish-right')).toBeInTheDocument();
+      expect(screen.getByTestId('home-attention-pyramid')).toHaveAttribute('data-layout-mode', 'above');
+    });
+
+    unmount();
+
+    // Default 'random' resolves cleanly to 'above' when random roll >= 0.5 and 'beside' when < 0.5
+    await storage.clear();
+    resetStudentHomeLayoutPreferenceCacheForTest();
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.8);
+    const second = renderWithProviders(<StudentDashboardPage />);
+    await waitFor(() => {
+      expect(screen.getByTestId('home-desktop-above-agenda')).toBeInTheDocument();
+    });
+    second.unmount();
+
+    randomSpy.mockReturnValue(0.2);
+    renderWithProviders(<StudentDashboardPage />);
+    await waitFor(() => {
+      expect(screen.getByTestId('home-desktop-beside-agenda')).toBeInTheDocument();
+      expect(screen.queryByTestId('home-attention-flourish-left')).not.toBeInTheDocument();
+    });
+    randomSpy.mockRestore();
   });
 
   it('ranks live sessions first in Attention pyramid, supports multi-live discovery, and preserves setPlayerData handshake (HM-3, HM-4)', async () => {

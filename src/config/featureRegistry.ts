@@ -1163,6 +1163,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
       'studentExternalNotificationRevoke',
       'studentExternalNotificationSavePreferences',
       'updateStudyReminderDefaults',
+      'updateHomeLayoutPreference',
     ],
     description: 'Student account sign-in details, external notifications, and session settings',
   },

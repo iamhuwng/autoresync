@@ -208,3 +208,11 @@ See [the dated remaining-work record](../../release-audits/2026-10-18-remaining-
 ## 2026-12-09 PRD 0064 Student Experience Reimagining
 
 PRD 0064 (`feat/student-view-overhaul`) updates the student saved-result shell (`ResultSlidePanel`, `SharedSavedResultCore`, `OverviewTab`, `AttemptHistory`, `BookResultAdapter`) and student entry hosts (`AcademicRecordPage`, `AcademicRecordHistoryPage`, `ResultDetailPage`, `StudentDashboardPage`, `StudentHomeworkListPage`, `StudentHomeworkDetailPage`, `SubmissionCompletePage`) while preserving all three canonical saved-result shells, release-state gating, teacher/admin shell isolation, and `test_results/{resultId}` ownership rules. Every PRD-0040/PRD-0041 FR closure row remains at its recorded `verified` status; no FR is reopened or newly closed. Regression anchors include `ResultSlidePanel.test.tsx`, `SharedSavedResultCore.test.tsx`, `LegacyResultDetailView.test.tsx`, `ResultDetailModal.test.tsx`, `AcademicRecordPage.test.tsx`, `AcademicRecordHistoryPage.test.tsx`, `ResultDetailPage.test.tsx`, `StudentDashboardPage.teachers.test.jsx`, `StudentDashboardPage.feedFilters.test.jsx`, `StudentHomeworkListPage.test.tsx`, `StudentHomeworkDetailPage.test.tsx`, `StudentClassDetailPage.test.tsx`, `featureRegistry.test.ts`, and `cloudflare/test/student-agenda-rules.test.ts`.
+
+## 2026-12-09 Student View Documentation System Consolidation
+
+Documentation-only update (`docs/student-view-documentation-system`) records `AcademicRecordHistoryPage` and `AcademicRecordHistoryPage.test.tsx` in `documentation/rules/result-view-reuse.md` alongside the new `documentation/student-view/` documentation hub. No PRD-0040/PRD-0041 FR closure status changed.
+
+## 2026-12-09 Student Home Layout Preference (`Beside Agenda` + `Above Agenda` + `Random`)
+
+`feat/student-home-layout-preference` updates `StudentDashboardPage.jsx` and `src/config/featureRegistry.ts` (`updateHomeLayoutPreference`) with regression tests in `studentHomeLayoutPreference.service.test.ts`, `StudentSettingsPage.test.tsx`, and `StudentDashboardPage.teachers.test.jsx`. No PRD-0040/PRD-0041 FR closure status changed.

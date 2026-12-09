@@ -58,6 +58,7 @@ export default defineConfig([
     'dist/**',
     'documentation/archive/**',
     'documentation/backup_old_grading/**',
+    'documentation/legacy-reference/**',
     'logs/**',
     'node_modules/**',
     'old-dashboard.jsx',
