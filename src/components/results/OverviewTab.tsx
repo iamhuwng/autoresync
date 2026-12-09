@@ -64,6 +64,12 @@ function getPerformanceLevel(percentage: number): {
   return { label: 'Keep Practicing!', icon: '\u{1F4DA}', bgClass: 'ov-perf--needs-work' };
 }
 
+/** Round to at most 2 decimals so float noise (3.0763999999999996) never reaches the UI. */
+const formatPoints = (value: number | undefined | null): string => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '0';
+  return String(Math.round(value * 100) / 100);
+};
+
 interface ScoreRingProps {
   value: number;
   color: string;
@@ -168,7 +174,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   let statCards: Array<{ value: string; label: string }>;
   const ringPercentage = `${Math.round(result.percentage)}%`;
   const ringScore = result.maxScore
-    ? `${result.totalScore}/${result.maxScore}`
+    ? `${formatPoints(result.totalScore)}/${formatPoints(result.maxScore)}`
     : `${result.correct}/${result.totalQuestions}`;
 
   if (category === 'thcs' && result.thcsData) {
@@ -178,7 +184,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     ringCenter = ringPercentage;
     ringSub = ringScore;
     statCards = [
-      { value: `${result.totalScore}/${result.maxScore}`, label: 'Points Earned' },
+      { value: `${formatPoints(result.totalScore)}/${formatPoints(result.maxScore)}`, label: 'Points Earned' },
       { value: scaledScore.toFixed(1), label: 'Scaled Score' },
       { value: timeSpent, label: 'Time Spent' },
     ];
@@ -198,7 +204,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     ringCenter = ringPercentage;
     ringSub = ringScore;
     statCards = [
-      { value: `${result.totalScore}/${result.maxScore}`, label: 'Score' },
+      { value: `${formatPoints(result.totalScore)}/${formatPoints(result.maxScore)}`, label: 'Score' },
       { value: `${result.correct}/${result.totalQuestions}`, label: 'Correct' },
       { value: timeSpent, label: 'Time Spent' },
     ];

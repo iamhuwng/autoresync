@@ -376,7 +376,7 @@ export const TestResultsModal: React.FC<TestResultsModalProps> = ({
                         <div style={cardStyle}>
                             <div style={cardLabel}>{isTHCS ? 'Số điểm đạt' : 'Points Achieved'}</div>
                             <div style={{ fontSize: '1.75rem', fontWeight: 800, color: '#8b5cf6', margin: '0.25rem 0' }}>
-                                {result.totalScore} / {result.maxScore}
+                                {Math.round(result.totalScore * 100) / 100} / {Math.round(result.maxScore * 100) / 100}
                             </div>
                             <div style={{ fontSize: '0.875rem', fontWeight: 700, color: '#94a3b8' }}>
                                 {result.percentage.toFixed(1)}%
