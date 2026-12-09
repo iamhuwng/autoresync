@@ -10,12 +10,19 @@ import {
   type ReadingV2MatchingHeadingsDisplayMode,
 } from '../../../../services/reading-v2/readingV2MatchingHeadingsLayout';
 import {
+  isReadingV2MatrixCapableTaskType,
+  parseReadingV2MatchingLayout,
+  serializeReadingV2MatchingLayout,
+  type ReadingV2MatchingDisplayMode,
+} from '../../../../services/reading-v2/readingV2MatchingLayout';
+import {
   applyInlineParagraphSelection,
   applyMatchingHeadingsDisplayMode,
   getInlineParagraphLinkStatus,
   MatchingHeadingParagraphPicker,
   MatchingHeadingPlacementControl,
 } from './MatchingHeadingPlacementControl';
+import { MatchingDisplayModeControl, MatchingReuseBar } from './MatchingDisplayModeControl';
 import { MatchingOptionBank } from './MatchingOptionBank';
 import {
   answerMatchesOption,
@@ -81,31 +88,6 @@ const DEFAULT_MATCHING_COPY: MatchingCopy = {
   answerLabel: 'Correct option',
   addQuestionLabel: 'Add row',
 };
-
-function MatchingReuseBar({
-  label,
-  optionReuse,
-  editingLocked,
-  onChange,
-}: {
-  readonly label: string;
-  readonly optionReuse: 'allowed' | 'disallowed';
-  readonly editingLocked: boolean;
-  readonly onChange: (nextReuse: 'allowed' | 'disallowed') => void;
-}) {
-  return (
-    <div className="rv2-ed-row" aria-label="Option reuse">
-      <span className="rv2-ed-field" style={{ flex: '0 0 auto' }}>{label}</span>
-      <div className="rv2-ed-seg-group" role="group" aria-label="Allow option reuse">
-        {(['allowed', 'disallowed'] as const).map((reuse) => (
-          <button key={reuse} type="button" className="rv2-ed-seg-btn" data-selected={optionReuse === reuse ? 'true' : 'false'} aria-pressed={optionReuse === reuse} disabled={editingLocked} onClick={() => onChange(reuse)}>
-            {reuse === 'allowed' ? 'Allowed' : 'No reuse'}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 interface MatchingQuestionRowProps {
   readonly interaction: ReadingV2Interaction;
@@ -262,6 +244,10 @@ export function MatchingEditor({
   const optionReuse = taskGroup.answerRule.optionReuse
     ?? (taskType === 'matching-headings' || taskType === 'matching-sentence-endings' ? 'disallowed' : 'allowed');
   const isMatchingHeadings = taskType === 'matching-headings';
+  const isMatrixCapable = isReadingV2MatrixCapableTaskType(taskType);
+  const matchingDisplayMode: ReadingV2MatchingDisplayMode = isMatrixCapable
+    ? parseReadingV2MatchingLayout(taskGroup.layoutHint).display
+    : 'drag-and-drop';
   const headingDisplayMode: ReadingV2MatchingHeadingsDisplayMode = isMatchingHeadings
     ? parseMatchingHeadingsLayout(taskGroup.layoutHint).display
     : 'right-pane';
@@ -273,6 +259,14 @@ export function MatchingEditor({
         (interaction) => getInlineParagraphLinkStatus(interaction, interactions, availableParagraphs) === 'valid',
       ).length
     : 0;
+
+  const handleMatchingDisplayModeChange = (nextMode: ReadingV2MatchingDisplayMode) => {
+    if (editingLocked || nextMode === matchingDisplayMode) return;
+    onTaskGroupChange({
+      ...taskGroup,
+      layoutHint: serializeReadingV2MatchingLayout(nextMode),
+    });
+  };
 
   const handleHeadingDisplayModeChange = (nextMode: ReadingV2MatchingHeadingsDisplayMode) => {
     if (editingLocked || nextMode === headingDisplayMode) return;
@@ -355,6 +349,14 @@ export function MatchingEditor({
             onChangeDisplayMode={handleHeadingDisplayModeChange}
           />
         )
+      ) : null}
+
+      {isMatrixCapable ? (
+        <MatchingDisplayModeControl
+          displayMode={matchingDisplayMode}
+          editingLocked={editingLocked}
+          onChangeDisplayMode={handleMatchingDisplayModeChange}
+        />
       ) : null}
 
       <section className="rv2-ed-root reading-v2-matching-editor__mapping" aria-label={`${copy.questionSectionLabel} for ${READING_V2_EDITOR_TASK_LABELS[taskType]}`}>

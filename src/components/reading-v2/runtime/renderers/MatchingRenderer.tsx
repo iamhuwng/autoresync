@@ -1,6 +1,10 @@
 import { HighlightableRuntimeText } from '../components/ReadingV2HighlightContext';
 import { useReadingV2OptionAssignment } from '../hooks/useReadingV2OptionAssignment';
 import {
+  isReadingV2MatrixCapableTaskType,
+  parseReadingV2MatchingLayout,
+} from '../../../../services/reading-v2/readingV2MatchingLayout';
+import {
   ReadingV2QuestionBadge,
 } from '../task-type-components/ReadingV2TaskTypeComponents';
 import type { FamilyRendererProps } from '../readingV2Runtime.types';
@@ -13,6 +17,27 @@ import {
   isAnswered,
   isTaskGroupOptionReuseAllowed,
 } from '../readingV2RuntimeHelpers';
+
+const revealMatrixRadioInScrollWrap = (radio: HTMLInputElement | null): void => {
+  if (!radio) return;
+  const wrap = radio.closest<HTMLElement>('.reading-v2-runtime__matrix-wrap');
+  const row = radio.closest<HTMLTableRowElement>('tr');
+  const cell = radio.closest<HTMLElement>('td');
+  const stickyHeader = row?.querySelector<HTMLElement>('.reading-v2-runtime__matrix-row-header');
+  if (!wrap || !cell || wrap.scrollWidth <= wrap.clientWidth) return;
+
+  const wrapRect = wrap.getBoundingClientRect();
+  const cellRect = cell.getBoundingClientRect();
+  const visibleLeft = (stickyHeader ? stickyHeader.getBoundingClientRect().right : wrapRect.left) + 4;
+  const visibleRight = wrapRect.right - 4;
+
+  if (cellRect.left < visibleLeft) {
+    wrap.scrollLeft = Math.max(0, wrap.scrollLeft - (visibleLeft - cellRect.left));
+  } else if (cellRect.right > visibleRight) {
+    const maxScroll = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
+    wrap.scrollLeft = Math.min(maxScroll, wrap.scrollLeft + (cellRect.right - visibleRight));
+  }
+};
 
 export function MatchingRuntime({
   taskGroup,
@@ -67,7 +92,10 @@ export function MatchingRuntime({
   } = inlineHeadingsController ?? localController;
 
   const isPassageInline = Boolean(inlineHeadingsController);
-  const isReferenceOnlyBank = isMobile;
+  const isRadioMatrix = !isPassageInline
+    && isReadingV2MatrixCapableTaskType(taskGroup.officialTaskType)
+    && parseReadingV2MatchingLayout(taskGroup.layoutHint).display === 'radio-matrix';
+  const isReferenceOnlyBank = isMobile || isRadioMatrix;
 
   if (!firstMatchingInteraction || firstMatchingInteraction.responseShape.kind !== 'matching' || !optionSet) {
     return null;
@@ -75,18 +103,47 @@ export function MatchingRuntime({
 
   const bankTitle = getMatchingReferenceLabel(taskGroup.officialTaskType).replace(' reference list', '');
   const bankAriaLabel = getMatchingReferenceLabel(taskGroup.officialTaskType);
+  const isTrivialParagraphBank = isRadioMatrix
+    && taskGroup.officialTaskType === 'matching-information'
+    && optionSet.options.every((option) => {
+      const normalizedText = (option.text ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const normalizedLabel = option.label.trim().toLowerCase();
+      return !normalizedText
+        || normalizedText === normalizedLabel
+        || normalizedText === `paragraph ${normalizedLabel}`
+        || normalizedText === `section ${normalizedLabel}`;
+    });
+
+  if (optionSet.options.length === 0) {
+    return (
+      <section
+        className="reading-v2-runtime__matching-task"
+        aria-label="Matching answer task"
+        data-matching-layout={isPassageInline ? 'passage-inline' : isRadioMatrix ? 'radio-matrix' : 'drag-and-drop'}
+      >
+        <p className="reading-v2-runtime__inline-headings-hint" role="status" data-testid="reading-v2-matching-empty">
+          No matching options configured yet.
+        </p>
+      </section>
+    );
+  }
 
   return (
-    <section className="reading-v2-runtime__matching-task" aria-label="Matching answer task">
+    <section
+      className="reading-v2-runtime__matching-task"
+      aria-label="Matching answer task"
+      data-matching-layout={isPassageInline ? 'passage-inline' : isRadioMatrix ? 'radio-matrix' : 'drag-and-drop'}
+    >
       <section
         className="reading-v2-runtime__reference-bank"
+        data-compact={isTrivialParagraphBank ? 'true' : 'false'}
         aria-label={bankAriaLabel}
         onDragOver={(event) => {
-          if (!disabled) {
+          if (!disabled && !isReferenceOnlyBank) {
             event.preventDefault();
           }
         }}
-        onDrop={handleBankDrop}
+        onDrop={isReferenceOnlyBank ? undefined : handleBankDrop}
       >
         <h3>{bankTitle}</h3>
         <ul>
@@ -158,6 +215,108 @@ export function MatchingRuntime({
             ? 'Use the heading picker above each paragraph in the passage to choose your answers.'
             : 'Drag or select a heading from the list above, then place it into the boxes above each paragraph in the passage.'}
         </p>
+      ) : isRadioMatrix ? (
+        <div
+          className="reading-v2-runtime__matrix-wrap"
+          data-testid="reading-v2-matching-matrix"
+          role="region"
+          aria-label={`${bankTitle} answer matrix`}
+          tabIndex={0}
+        >
+          <table className="reading-v2-runtime__matrix-table" aria-label={bankTitle}>
+            <thead>
+              <tr>
+                <th scope="col" className="reading-v2-runtime__matrix-corner">
+                  Question
+                </th>
+                {optionSet.options.map((option) => (
+                  <th
+                    key={option.optionId}
+                    scope="col"
+                    className="reading-v2-runtime__matrix-opt-col"
+                    title={option.text || option.label}
+                  >
+                    {option.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {taskGroup.interactions.map((interaction) => {
+                const rawValue = answers[interaction.interactionId];
+                const value = typeof rawValue === 'string' ? rawValue : '';
+                const prompt = getPromptText(interaction, taskGroup, stimulus);
+                return (
+                  <tr
+                    key={interaction.interactionId}
+                    id={getQuestionAnchorId(interaction.displayNumber)}
+                    ref={(element) => registerQuestionAnchor?.(interaction, element)}
+                    aria-label={`Question ${interaction.displayNumber}`}
+                  >
+                    <th scope="row" className="reading-v2-runtime__matrix-row-header">
+                      <div className="reading-v2-runtime__matrix-question">
+                        <ReadingV2QuestionBadge
+                          className="reading-v2-runtime__question-number"
+                          number={interaction.displayNumber}
+                          state={isAnswered(value) ? 'answered' : 'empty'}
+                        />
+                        <span className="reading-v2-runtime__matrix-prompt">
+                          <HighlightableRuntimeText
+                            nodeId={`rv2-q-prompt-${interaction.interactionId}`}
+                            text={prompt}
+                          />
+                        </span>
+                        {value && !disabled ? (
+                          <button
+                            type="button"
+                            className="reading-v2-runtime__slot-clear reading-v2-runtime__matrix-clear"
+                            aria-label={`Clear Question ${interaction.displayNumber}`}
+                            onClick={(event) => {
+                              const row = event.currentTarget.closest('tr');
+                              clearSlot(interaction);
+                              const nextRadio = row?.querySelector<HTMLInputElement>('input[type="radio"]:not(:disabled)') ?? null;
+                              nextRadio?.focus({ preventScroll: true });
+                            }}
+                          >
+                            ×
+                          </button>
+                        ) : null}
+                      </div>
+                    </th>
+                    {optionSet.options.map((option) => {
+                      const isChecked = value === option.optionId;
+                      const usedElsewhere = !allowReuse && usedOptionIds.has(option.optionId) && !isChecked;
+                      return (
+                        <td key={option.optionId} className="reading-v2-runtime__matrix-opt-col">
+                          <label
+                            className="reading-v2-runtime__matrix-cell"
+                            data-checked={isChecked ? 'true' : 'false'}
+                            data-used-elsewhere={usedElsewhere ? 'true' : 'false'}
+                            title={usedElsewhere ? 'Assigned to another question — select to move here' : (option.text || option.label)}
+                          >
+                            <input
+                              type="radio"
+                              name={`rv2-matrix-${interaction.interactionId}`}
+                              value={option.optionId}
+                              checked={isChecked}
+                              disabled={disabled}
+                              aria-label={`Question ${interaction.displayNumber}: ${option.label}${option.text ? `. ${option.text}` : ''}`}
+                              onFocus={(event) => {
+                                onFocusInteraction(interaction);
+                                revealMatrixRadioInScrollWrap(event.currentTarget);
+                              }}
+                              onChange={() => assignOption(interaction, option.optionId)}
+                            />
+                          </label>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       ) : (
       <div className="reading-v2-runtime__matching-rows">
         {taskGroup.interactions.map((interaction) => {

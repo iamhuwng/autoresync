@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { storage } from '../../../core/platform/storage';
 import {
@@ -9,6 +10,7 @@ import type { ReadingV2DerivedProjection } from '../../../services/reading-v2/re
 import type { ReadingV2RuntimeDraft } from '../../../services/reading-v2/readingV2RuntimeDraft.service';
 import { mergeReadingV2Highlights } from './readingV2RuntimeHighlights';
 import { hasOverlappingDiagramHotspots } from './renderers/StructuredEntryRenderers';
+import { serializeReadingV2MatchingLayout } from '../../../services/reading-v2/readingV2MatchingLayout';
 import { ReadingV2RuntimeShell } from './ReadingV2RuntimeShell';
 
 const setViewport = (width: number, height: number) => {
@@ -383,6 +385,119 @@ describe('ReadingV2RuntimeShell Slice A2 (Notes, Highlights, DnD, Sheet Ergonomi
     expect(screen.queryByTestId('reading-v2-summary-slot-1')).not.toBeInTheDocument();
     const mobileSummaryBank = screen.getByLabelText('Summary completion option list');
     expect(within(mobileSummaryBank).queryAllByRole('button')).toHaveLength(0);
+  });
+
+  it('renders an Inspera Radio Matrix with zero duplicate drop slots or dropdowns when radio-matrix layout is selected', async () => {
+    setViewport(1366, 900);
+    const baseInfo = READING_V2_PROJECTION_FIXTURES_BY_TASK_TYPE['matching-information'].studentSafe;
+    const baseGroup = baseInfo.content.taskGroups[0]!;
+    const matrixProjection: ReadingV2DerivedProjection = {
+      ...baseInfo,
+      content: {
+        ...baseInfo.content,
+        optionSets: baseInfo.content.optionSets.map((set, idx) =>
+          idx === 0
+            ? {
+                ...set,
+                options: set.options.map((opt, optIdx) =>
+                  optIdx === 0 ? { ...opt, label: 'A(', text: 'Paragraph A(' } : opt,
+                ),
+              }
+            : set,
+        ),
+        taskGroups: [
+          {
+            ...baseGroup,
+            layoutHint: serializeReadingV2MatchingLayout('radio-matrix'),
+            optionReuse: 'disallowed',
+            interactions: baseGroup.interactions.map((interaction) => ({
+              ...interaction,
+              responseShape: interaction.responseShape.kind === 'matching'
+                ? { ...interaction.responseShape, optionReuse: 'disallowed' }
+                : interaction.responseShape,
+            })),
+          },
+        ],
+      },
+    };
+
+    const onSubmit = vi.fn();
+    let container!: HTMLElement;
+    let unmount!: () => void;
+    await act(async () => {
+      const rendered = render(<ReadingV2RuntimeShell projection={matrixProjection} onSubmit={onSubmit} />);
+      container = rendered.container;
+      unmount = rendered.unmount;
+    });
+
+    const matrix = screen.getByTestId('reading-v2-matching-matrix');
+    expect(matrix).toBeInTheDocument();
+    // Strict whole-group single-control invariants across all rows
+    expect(container.querySelectorAll('.reading-v2-runtime__drop-slot')).toHaveLength(0);
+    expect(screen.queryAllByRole('combobox')).toHaveLength(0);
+    expect(within(screen.getByLabelText('Paragraph reference list')).queryAllByRole('button')).toHaveLength(0);
+
+    const q1RadioA = within(matrix).getByRole('radio', { name: /Question 1: A\(/i });
+    const q2RadioA = within(matrix).getByRole('radio', { name: /Question 2: A\(/i });
+    fireEvent.click(q1RadioA);
+    expect(q1RadioA).toBeChecked();
+
+    // Disallowed reuse atomically moves A( from Q1 to Q2
+    fireEvent.click(q2RadioA);
+    expect(q1RadioA).not.toBeChecked();
+    expect(q2RadioA).toBeChecked();
+
+    // Simulate a horizontally scrolled wide matrix where radio A is hidden behind the sticky prompt
+    Object.defineProperty(matrix, 'scrollWidth', { configurable: true, value: 900 });
+    Object.defineProperty(matrix, 'clientWidth', { configurable: true, value: 360 });
+    matrix.scrollLeft = 240;
+    const q2Row = q2RadioA.closest('tr')!;
+    const stickyHeader = q2Row.querySelector<HTMLElement>('.reading-v2-runtime__matrix-row-header')!;
+    const q2CellA = q2RadioA.closest<HTMLElement>('td')!;
+    vi.spyOn(matrix, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 360, 200));
+    vi.spyOn(stickyHeader, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 170, 44));
+    vi.spyOn(q2CellA, 'getBoundingClientRect').mockReturnValue(new DOMRect(90, 0, 48, 44));
+
+    // Keyboard Clear (Enter key) removes Q2 answer, restores focus to radio A, and scrolls it clear of the sticky prompt
+    const user = userEvent.setup();
+    const clearQ2Btn = within(matrix).getByRole('button', { name: 'Clear Question 2' });
+    act(() => {
+      clearQ2Btn.focus();
+    });
+    await user.keyboard('{Enter}');
+    expect(q2RadioA).not.toBeChecked();
+    expect(document.activeElement).toBe(q2RadioA);
+    expect(matrix.scrollLeft).toBe(156);
+
+    // Re-select Q1 only and verify exact full submission payload (no stale Q2 value)
+    fireEvent.click(q1RadioA);
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm Submit' }));
+    });
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByLabelText('Pre-submit review summary')).not.toBeInTheDocument());
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+      answers: [
+        expect.objectContaining({ visibleNumber: 1, value: 'A(' }),
+      ],
+    }));
+
+    unmount();
+
+    // Empty option set renders a clean empty-state notice instead of a dead matrix
+    const emptyOptionsProjection: ReadingV2DerivedProjection = {
+      ...matrixProjection,
+      content: {
+        ...matrixProjection.content,
+        optionSets: matrixProjection.content.optionSets.map((set) => ({ ...set, options: [] })),
+      },
+    };
+    await act(async () => {
+      render(<ReadingV2RuntimeShell projection={emptyOptionsProjection} />);
+    });
+    expect(screen.getByTestId('reading-v2-matching-empty')).toHaveTextContent('No matching options configured yet.');
+    expect(screen.queryByTestId('reading-v2-matching-matrix')).not.toBeInTheDocument();
   });
 
   it('supports Clear Answer, MCQ option strikethrough, mobile table scroll hint, and diagram zoom + overlapping pin fallback', () => {

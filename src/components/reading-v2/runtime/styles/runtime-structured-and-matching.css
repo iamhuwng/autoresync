@@ -523,3 +523,219 @@
 .reading-v2-runtime__structured-overview li .reading-v2-runtime__blank-marker {
   margin-right: 8px;
 }
+
+/* Inspera Radio Matrix for Matching Information / Features / Sentence Endings */
+.reading-v2-runtime__reference-bank[data-compact="true"] ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.reading-v2-runtime__reference-bank[data-compact="true"] .reading-v2-runtime__bank-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.reading-v2-runtime__matrix-wrap {
+  --rv2-matrix-target: 36px;
+  container-type: inline-size;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  scroll-padding-left: 185px;
+  -webkit-overflow-scrolling: touch;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--rv2-border-strong, #9ca3af);
+  border-radius: 3px;
+  background: var(--rv2-surface, #ffffff);
+}
+
+.reading-v2-runtime__matrix-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 1em;
+}
+
+.reading-v2-runtime__matrix-table th,
+.reading-v2-runtime__matrix-table td {
+  border-right-width: 1px;
+  border-right-style: solid;
+  border-right-color: var(--rv2-border, #d1d5db);
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--rv2-border, #d1d5db);
+  vertical-align: middle;
+}
+
+.reading-v2-runtime__matrix-table tr > *:last-child {
+  border-right-width: 0;
+}
+
+.reading-v2-runtime__matrix-table tbody tr:last-child > * {
+  border-bottom-width: 0;
+}
+
+.reading-v2-runtime__matrix-table thead th {
+  background: var(--rv2-surface-alt, #f1f2ec);
+  color: var(--rv2-fg, #111827);
+  font-weight: 700;
+  padding: 8px 6px;
+}
+
+.reading-v2-runtime__matrix-corner {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  text-align: left;
+  padding-left: 10px;
+  min-width: 170px;
+  box-shadow: inset -1px 0 0 var(--rv2-border-strong, #9ca3af);
+}
+
+.reading-v2-runtime__matrix-row-header {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  text-align: left;
+  font-weight: 400;
+  padding: 8px 10px;
+  min-width: 170px;
+  background: var(--rv2-surface, #ffffff);
+  color: var(--rv2-fg, #111827);
+  box-shadow: inset -1px 0 0 var(--rv2-border-strong, #9ca3af);
+}
+
+.reading-v2-runtime__matrix-question {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+
+.reading-v2-runtime__matrix-prompt {
+  line-height: var(--rv2-line-height, 1.55);
+}
+
+.reading-v2-runtime__matrix-opt-col {
+  text-align: center;
+  padding: 0;
+  width: 44px;
+  min-width: calc(var(--rv2-matrix-target) + 6px);
+}
+
+.reading-v2-runtime__matrix-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: var(--rv2-matrix-target);
+  min-height: var(--rv2-matrix-target);
+  padding: 6px 4px;
+  cursor: pointer;
+}
+
+.reading-v2-runtime__matrix-cell:hover {
+  background: var(--rv2-surface-alt, #f5f5f4);
+}
+
+.reading-v2-runtime__matrix-cell[data-checked="true"] {
+  background: var(--rv2-accent-soft, #eff6ff);
+}
+
+.reading-v2-runtime__matrix-cell[data-used-elsewhere="true"] {
+  opacity: 0.65;
+  background: var(--rv2-surface-alt, #f5f5f4);
+}
+
+.reading-v2-runtime__matrix-cell input[type="radio"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border-width: 2px;
+  border-style: solid;
+  border-color: var(--rv2-border-strong, #374151);
+  border-radius: 9999px;
+  background: var(--rv2-surface, #ffffff);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.reading-v2-runtime__matrix-cell input[type="radio"]::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: transparent;
+}
+
+.reading-v2-runtime__matrix-cell input[type="radio"]:checked {
+  border-color: var(--rv2-accent, #1d4ed8);
+}
+
+.reading-v2-runtime__matrix-cell input[type="radio"]:checked::before {
+  background: var(--rv2-accent, #1d4ed8);
+}
+
+@media (forced-colors: active) {
+  .reading-v2-runtime__matrix-cell input[type="radio"] {
+    border-color: ButtonText;
+    background: Canvas;
+  }
+
+  .reading-v2-runtime__matrix-cell input[type="radio"]:checked {
+    border-color: Highlight;
+  }
+
+  .reading-v2-runtime__matrix-cell input[type="radio"]:checked::before {
+    width: 0;
+    height: 0;
+    border-width: 4px;
+    border-style: solid;
+    border-color: Highlight;
+    background: Highlight;
+  }
+}
+
+.reading-v2-runtime__matrix-cell input[type="radio"]:focus-visible {
+  outline: 2px solid var(--rv2-accent, #1d4ed8);
+  outline-offset: 2px;
+}
+
+.reading-v2-runtime__matrix-cell input[type="radio"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+@container (max-width: 540px) {
+  .reading-v2-runtime__matrix-corner,
+  .reading-v2-runtime__matrix-row-header {
+    width: 150px;
+    min-width: 145px;
+    max-width: 165px;
+  }
+}
+
+.reading-v2-runtime[data-layout="phone"] .reading-v2-runtime__matrix-wrap {
+  --rv2-matrix-target: 44px;
+  scroll-padding-left: 168px;
+}
+
+.reading-v2-runtime[data-layout="phone"] .reading-v2-runtime__matrix-corner,
+.reading-v2-runtime[data-layout="phone"] .reading-v2-runtime__matrix-row-header {
+  width: 148px;
+  min-width: 140px;
+  max-width: 160px;
+}
+
+@media (any-hover: none) and (any-pointer: coarse) {
+  .reading-v2-runtime__matrix-wrap {
+    --rv2-matrix-target: 44px;
+  }
+}
