@@ -200,3 +200,7 @@ See [the dated remaining-work record](../../release-audits/2026-10-18-remaining-
 ## 2026-12-08 Reading V2 Modernization Phase 0c orphan Studio cleanup
 
 `src/config/featureRegistry.ts` removes the unused `toolbarMoreMenu` action under Teacher Reading V2 Studio observability. No result shell or PRD-0040 FR closure status changed.
+
+## 2026-12-09 PRD 0064 Student Experience Reimagining
+
+PRD 0064 (`feat/student-view-overhaul`) updates the student saved-result shell (`ResultSlidePanel`, `SharedSavedResultCore`, `OverviewTab`, `AttemptHistory`, `BookResultAdapter`) and student entry hosts (`AcademicRecordPage`, `AcademicRecordHistoryPage`, `ResultDetailPage`, `StudentDashboardPage`, `StudentHomeworkListPage`, `StudentHomeworkDetailPage`, `SubmissionCompletePage`) while preserving all three canonical saved-result shells, release-state gating, teacher/admin shell isolation, and `test_results/{resultId}` ownership rules. Every PRD-0040/PRD-0041 FR closure row remains at its recorded `verified` status; no FR is reopened or newly closed. Regression anchors include `ResultSlidePanel.test.tsx`, `SharedSavedResultCore.test.tsx`, `LegacyResultDetailView.test.tsx`, `ResultDetailModal.test.tsx`, `AcademicRecordPage.test.tsx`, `AcademicRecordHistoryPage.test.tsx`, `ResultDetailPage.test.tsx`, `StudentDashboardPage.teachers.test.jsx`, `StudentDashboardPage.feedFilters.test.jsx`, `StudentHomeworkListPage.test.tsx`, `StudentHomeworkDetailPage.test.tsx`, `StudentClassDetailPage.test.tsx`, `featureRegistry.test.ts`, and `cloudflare/test/student-agenda-rules.test.ts`.

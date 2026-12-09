@@ -1,0 +1,1298 @@
+/* Student Home — Warm Ambient Editorial Minimalism (PRD 0064 HM-1..HM-9)
+ * Strictly scoped under `.student-view-root.student-workspace-shell`.
+ * Paper-first editorial composition matching approved-1366x768.png & home-375.png.
+ */
+
+.student-view-root.student-workspace-shell .student-home {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding-bottom: 36px;
+}
+
+/* Centered editorial serif greeting + top-right date (approved-1366x768.png) */
+.student-view-root.student-workspace-shell .student-home__header {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  text-align: center;
+  gap: 4px;
+  padding: 6px 140px 2px;
+}
+
+.student-view-root.student-workspace-shell .student-home__greeting-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-home__greeting {
+  font-size: clamp(1.65rem, 2.5vw, 2.15rem);
+  color: var(--student-ink, #333C32);
+  line-height: 1.16;
+}
+
+.student-view-root.student-workspace-shell .student-home__subline {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #737A69;
+  line-height: 1.4;
+}
+
+.student-view-root.student-workspace-shell .student-home__date {
+  position: absolute;
+  top: -18px;
+  right: 0;
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 400;
+  color: #706F61;
+  letter-spacing: 0.01em;
+}
+
+/* Beside-agenda desktop composition (>= 768px, HM-2) */
+.student-view-root.student-workspace-shell .student-home__top-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 1.48fr) minmax(280px, 1fr);
+  gap: 24px;
+  align-items: center;
+}
+
+.student-view-root.student-workspace-shell .student-home__mid-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+/* Borderless editorial sections directly on paper canvas */
+.student-view-root.student-workspace-shell .student-home__section-editorial {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-home__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.student-view-root.student-workspace-shell .student-home__section-head .student-marked-heading {
+  font-size: 1.38rem;
+}
+
+.student-view-root.student-workspace-shell .student-home__quiet-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 2px 4px;
+  border: none;
+  background: transparent;
+  color: var(--student-accent, #4C6547);
+  font-family: var(--student-font-body);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.student-view-root.student-workspace-shell .student-home__quiet-link:hover {
+  text-decoration: underline;
+}
+
+.student-view-root.student-workspace-shell .student-home__empty-inline {
+  margin: 0;
+  padding: 10px 0;
+  font-size: 0.85rem;
+  color: var(--student-ink-secondary, #756F64);
+  line-height: 1.45;
+}
+
+/* Agenda elevated soft card (approved-1366x768.png) */
+.student-view-root.student-workspace-shell .student-home__agenda-card {
+  background: rgba(255, 253, 247, 0.91);
+  border: 1px solid #E0DACD;
+  border-radius: 17px;
+  box-shadow: 0 4px 22px rgba(62, 65, 46, 0.035);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda__toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda__toolbar .student-marked-heading {
+  font-size: clamp(1.22rem, 2vw, 1.55rem);
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda__full-link {
+  justify-self: end;
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda__sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda__day-label {
+  margin: 2px 0 0;
+  font-size: 0.75rem;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+/* Segmented control tray (Today | Week — inspired by TavrixUI segmented-control tray) */
+.student-view-root.student-workspace-shell .student-home-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 22px;
+  background: #EAE7DD;
+  gap: 2px;
+  justify-self: center;
+}
+
+.student-view-root.student-workspace-shell .student-home-segmented__btn {
+  min-height: 29px;
+  padding: 3px 14px;
+  border-radius: 18px;
+  border: none;
+  background: transparent;
+  color: var(--student-ink-secondary, #756F64);
+  font-family: var(--student-font-body);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--student-motion-fast) var(--student-ease),
+    color var(--student-motion-fast) var(--student-ease);
+}
+
+.student-view-root.student-workspace-shell .student-home-segmented__btn--active {
+  background: var(--student-surface, #FFFDF7);
+  color: var(--student-ink, #333C32);
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(52, 47, 33, 0.08);
+}
+
+/* 7-day strip (Mon–Sun) */
+.student-view-root.student-workspace-shell .student-home-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin: 4px 0 2px;
+}
+
+@media (max-width: 374.98px) {
+  .student-view-root.student-workspace-shell .student-home-days {
+    margin-inline: -16px;
+    gap: 0;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+}
+
+.student-view-root.student-workspace-shell .student-home-day-btn {
+  min-width: 0;
+  min-height: 50px;
+  padding: 4px 0;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: var(--student-ink, #333C32);
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 1px;
+  cursor: pointer;
+  transition: background-color var(--student-motion-fast) var(--student-ease);
+}
+
+.student-view-root.student-workspace-shell .student-home-day-btn:hover {
+  background: #EEEDE4;
+}
+
+.student-view-root.student-workspace-shell .student-home-day-btn--selected {
+  background: #DCE5D4;
+  color: #3B5234;
+}
+
+.student-view-root.student-workspace-shell .student-home-day-btn__dow {
+  font-size: 0.68rem;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-home-day-btn--selected .student-home-day-btn__dow {
+  color: #3B5234;
+}
+
+.student-view-root.student-workspace-shell .student-home-day-btn__num {
+  font-size: 0.92rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.student-view-root.student-workspace-shell .student-home-day-btn__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #718964;
+}
+
+.student-view-root.student-workspace-shell .student-home-day-btn__dot--empty {
+  visibility: hidden;
+}
+
+/* Quiet hairline agenda rows */
+.student-view-root.student-workspace-shell .student-home-agenda-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda-row {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 4px;
+  border: none;
+  border-top: 1px solid var(--student-border-quiet, #E1DBCF);
+  background: transparent;
+  display: grid;
+  grid-template-columns: 54px 26px minmax(0, 1fr) 12px;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--student-ink, #333C32);
+  transition: background-color var(--student-motion-fast) var(--student-ease);
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda-row:hover {
+  background: rgba(238, 234, 225, 0.45);
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda-row__time {
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda-row__icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: #F0E1D2;
+  color: #956447;
+  display: grid;
+  place-items: center;
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda-row__body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda-row__title {
+  font-size: 0.85rem;
+  font-weight: 550;
+  color: var(--student-ink, #333C32);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda-row__meta {
+  font-size: 0.72rem;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda-row__chev {
+  color: #858576;
+  font-size: 1rem;
+  justify-self: end;
+}
+
+/* Protected Attention Pyramid (HM-3 — calm translucent cards, soft hairline borders) */
+.student-view-root.student-workspace-shell .student-home-attention {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+}
+
+.student-view-root.student-workspace-shell .student-home-attention__head {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.student-view-root.student-workspace-shell .student-home-attention__heading {
+  grid-column: 2;
+  text-align: center;
+  font-family: var(--student-font-display);
+  color: var(--student-ink, #333C32);
+  font-weight: 400;
+  font-size: 1.32rem;
+  margin: 0;
+}
+
+.student-view-root.student-workspace-shell .student-home-attention__meta {
+  grid-column: 3;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.student-view-root.student-workspace-shell .student-home-attention__more {
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px solid #D6D5C7;
+  border-radius: 16px;
+  background: rgba(255, 253, 247, 0.7);
+  color: var(--student-accent, #4C6547);
+  font-family: var(--student-font-body);
+  font-size: 0.72rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.student-view-root.student-workspace-shell .student-home-attention__more:hover {
+  background: var(--student-surface, #FFFDF7);
+}
+
+.student-view-root.student-workspace-shell .student-home-attention__live-pill {
+  min-height: 30px;
+  padding: 3px 12px;
+  border-radius: 16px;
+  border: 1px solid #D0DCC9;
+  background: #E4E9DC;
+  color: #3F523A;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.student-view-root.student-workspace-shell .student-home-pyramid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+}
+
+.student-view-root.student-workspace-shell .student-home-pyramid__item {
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid #D8DDCF;
+  background: #E4E9DC;
+  color: var(--student-ink, #333C32);
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 10px;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--student-font-body);
+  box-shadow: 0 1px 4px rgba(57, 61, 42, 0.055);
+  transition: transform 140ms var(--student-ease), box-shadow 140ms var(--student-ease);
+}
+
+.student-view-root.student-workspace-shell .student-home-pyramid__item:hover {
+  box-shadow: 0 3px 10px rgba(57, 61, 42, 0.1);
+}
+
+.student-view-root.student-workspace-shell .student-home-pyramid__item--tier-0 {
+  width: 78%;
+}
+
+.student-view-root.student-workspace-shell .student-home-pyramid__item--tier-1 {
+  width: 89%;
+}
+
+.student-view-root.student-workspace-shell .student-home-pyramid__item--tier-2 {
+  width: 100%;
+}
+
+.student-view-root.student-workspace-shell .student-home-pyramid__item--live,
+.student-view-root.student-workspace-shell .student-home-pyramid__item--urgent {
+  background: #EADFCE;
+  border-color: #E2D3BE;
+}
+
+.student-view-root.student-workspace-shell .student-home-pyramid__item--feedback {
+  background: #EEEBE1;
+  border-color: #E2DED2;
+}
+
+.student-view-root.student-workspace-shell .student-home-pyramid__icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 253, 249, 0.72);
+  color: #69795B;
+}
+
+.student-view-root.student-workspace-shell .student-home-pyramid__item--urgent .student-home-pyramid__icon,
+.student-view-root.student-workspace-shell .student-home-pyramid__item--live .student-home-pyramid__icon {
+  color: #865338;
+}
+
+.student-view-root.student-workspace-shell .student-home-pyramid__content {
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.student-view-root.student-workspace-shell .student-home-pyramid__title {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 0.84rem;
+  font-weight: 550;
+  color: var(--student-ink, #333C32);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.student-view-root.student-workspace-shell .student-home-pyramid__status {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 0.7rem;
+  color: #646B5A;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+}
+
+.student-view-root.student-workspace-shell .student-home-pyramid__item--urgent .student-home-pyramid__status,
+.student-view-root.student-workspace-shell .student-home-pyramid__item--live .student-home-pyramid__status {
+  color: #865338;
+}
+
+.student-view-root.student-workspace-shell .student-home-pyramid__chev {
+  color: #77836C;
+  font-size: 0.95rem;
+  justify-self: end;
+}
+
+.student-view-root.student-workspace-shell .student-home-attention__caught-up {
+  padding: 12px 16px;
+  border-radius: 11px;
+  background: #E4E9DC;
+  border: 1px solid #D8DDCF;
+  color: #3F523A;
+  font-size: 0.85rem;
+  font-weight: 500;
+  text-align: center;
+  width: 89%;
+}
+
+/* Assigned work: borderless editorial hairline strip on desktop (approved-1366x768.png) */
+.student-view-root.student-workspace-shell .student-home-counts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  border-top: 1px solid #DAD8CB;
+  border-bottom: 1px solid #DAD8CB;
+  padding: 8px 0;
+}
+
+.student-view-root.student-workspace-shell .student-home-count-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 4px 10px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color var(--student-motion-fast) var(--student-ease);
+}
+
+.student-view-root.student-workspace-shell .student-home-count-tile + .student-home-count-tile {
+  border-left: 1px solid #DAD8CB;
+}
+
+.student-view-root.student-workspace-shell .student-home-count-tile:hover {
+  background: rgba(255, 253, 247, 0.55);
+}
+
+.student-view-root.student-workspace-shell .student-home-count-tile__num {
+  font-family: var(--student-font-display);
+  font-size: 2.15rem;
+  font-weight: 400;
+  color: #4E6147;
+  line-height: 1;
+}
+
+.student-view-root.student-workspace-shell .student-home-count-tile__num--due {
+  color: #996347;
+}
+
+.student-view-root.student-workspace-shell .student-home-count-tile__label {
+  font-size: 0.78rem;
+  color: #666C5C;
+  font-weight: 400;
+}
+
+.student-view-root.student-workspace-shell .student-home-caught-line {
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 4px;
+  border: none;
+  border-top: 1px solid #DAD8CB;
+  border-bottom: 1px solid #DAD8CB;
+  background: transparent;
+  color: var(--student-accent, #4C6547);
+  font-size: 0.85rem;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  text-align: left;
+}
+
+/* Independent learning: circular SVG progress ring tile + quiet switcher + hairline Library entry */
+.student-view-root.student-workspace-shell .student-home-independent__stack,
+.student-view-root.student-workspace-shell .student-home-independent__empty {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-tile {
+  position: relative;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) 12px;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 15px 13px 10px;
+  background: #F9F8F0;
+  border: 1px solid #DCDED1;
+  border-radius: 13px;
+  box-shadow: 0 3px 13px rgba(58, 66, 42, 0.035);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--student-motion-fast) var(--student-ease),
+    border-color var(--student-motion-fast) var(--student-ease);
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-tile:hover {
+  background: #EEF2E6;
+  border-color: #C7D1BE;
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-tile::after {
+  content: '';
+  position: absolute;
+  left: 84px;
+  top: 12px;
+  bottom: 12px;
+  border-left: 1px dashed #C8CDBD;
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-tile__medallion {
+  display: grid;
+  place-items: center;
+  gap: 3px;
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-tile__ring {
+  width: 50px;
+  height: 50px;
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-tile__ring-label {
+  font-size: 0.65rem;
+  color: #69745F;
+  text-align: center;
+  line-height: 1.15;
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-tile__body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-tile__kicker {
+  font-size: 0.65rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #737A69;
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-tile__title {
+  font-family: var(--student-font-display);
+  font-size: 1.08rem;
+  font-weight: 400;
+  color: #3E5039;
+  line-height: 1.22;
+  overflow-wrap: anywhere;
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-tile__action {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #526B46;
+  margin-top: 4px;
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-tile__chev {
+  color: #77836C;
+  font-size: 1rem;
+  justify-self: end;
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-switcher {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 30px;
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-switcher__step {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  min-height: 28px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #647858;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-switcher__step:hover {
+  background: #E4E8DA;
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-switcher__dot {
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  min-height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-switcher__dot span {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #C5CBBD;
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-switcher__dot--active span {
+  width: 8px;
+  height: 8px;
+  background: #718B65;
+}
+
+.student-view-root.student-workspace-shell .student-home-resume-switcher__pos {
+  font-size: 0.68rem;
+  color: #737A69;
+  min-width: 26px;
+  text-align: center;
+}
+
+.student-view-root.student-workspace-shell .student-home-library-entry {
+  width: 100%;
+  min-height: 40px;
+  padding: 5px 2px;
+  border: none;
+  border-bottom: 1px solid #D9D8CC;
+  background: transparent;
+  color: #53694C;
+  font-size: 0.8rem;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.student-view-root.student-workspace-shell .student-home-library-entry:hover {
+  color: #3B5234;
+}
+
+.student-view-root.student-workspace-shell .student-home-library-entry__icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: rgba(255, 253, 249, 0.72);
+  color: #69795B;
+  display: grid;
+  place-items: center;
+}
+
+.student-view-root.student-workspace-shell .student-home-library-entry__arrow {
+  margin-left: auto;
+  color: #77836C;
+}
+
+/* Review & improve full-width hairline band on paper canvas (approved-1366x768.png) */
+.student-view-root.student-workspace-shell .student-home-review-band {
+  border-top: 1px solid #D9D7CA;
+  padding-top: 14px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px;
+}
+
+.student-view-root.student-workspace-shell .student-home-review-band__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.student-view-root.student-workspace-shell .student-home-review-band__head .student-marked-heading {
+  font-size: 1.38rem;
+}
+
+.student-view-root.student-workspace-shell .student-home-review-band__center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-home-review-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 12px 6px 6px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: #4E6447;
+  text-align: left;
+  cursor: pointer;
+  max-width: 100%;
+  transition: background-color var(--student-motion-fast) var(--student-ease);
+}
+
+.student-view-root.student-workspace-shell .student-home-review-cue:hover {
+  background: rgba(229, 231, 217, 0.55);
+}
+
+.student-view-root.student-workspace-shell .student-home-review-cue__icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #E5E7D9;
+  color: #53694C;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.student-view-root.student-workspace-shell .student-home-review-cue__copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.student-view-root.student-workspace-shell .student-home-review-cue__title {
+  font-size: 0.85rem;
+  font-weight: 550;
+  color: var(--student-ink, #333C32);
+}
+
+.student-view-root.student-workspace-shell .student-home-review-cue__meta {
+  font-size: 0.72rem;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-home-review-cue__score {
+  font-family: var(--student-font-display);
+  font-size: 1.25rem;
+  color: var(--student-ink-heading, #3F523A);
+  white-space: nowrap;
+}
+
+.student-view-root.student-workspace-shell .student-home-review-cue__chev {
+  color: #77836C;
+  font-size: 1rem;
+}
+
+.student-view-root.student-workspace-shell .student-home-review-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.student-view-root.student-workspace-shell .student-home-review-tab {
+  min-height: 30px;
+  padding: 2px 10px;
+  border: 1px solid var(--student-border-quiet, #E1DBCF);
+  border-radius: 16px;
+  background: rgba(255, 253, 247, 0.7);
+  color: var(--student-ink-secondary, #756F64);
+  font-size: 0.72rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.student-view-root.student-workspace-shell .student-home-review-tab--active {
+  background: var(--student-sage, #DCE5D5);
+  border-color: #C2D0B8;
+  color: var(--student-ink-heading, #3F523A);
+}
+
+/* Phone (< 768px — home-375.png & navigation-open-375.png) */
+@media (max-width: 767.98px) {
+  .student-view-root.student-workspace-shell .student-home {
+    gap: 18px;
+  }
+
+  .student-view-root.student-workspace-shell .student-home__header {
+    padding: 0;
+    justify-items: start;
+    text-align: left;
+  }
+
+  .student-view-root.student-workspace-shell .student-home__greeting-group {
+    align-items: flex-start;
+  }
+
+  .student-view-root.student-workspace-shell .student-home__greeting {
+    font-size: 1.55rem;
+  }
+
+  .student-view-root.student-workspace-shell .student-home__top-grid,
+  .student-view-root.student-workspace-shell .student-home__mid-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-agenda-mobile-card {
+    background: var(--student-surface, #FFFDF7);
+    border: 1px solid var(--student-border-quiet, #E1DBCF);
+    border-radius: 13px;
+    padding: 4px 10px;
+    box-shadow: 0 3px 12px rgba(72, 70, 58, 0.04);
+  }
+
+  .student-view-root.student-workspace-shell .student-home-agenda-mobile-card .student-home-agenda-row:first-child {
+    border-top: 0;
+  }
+
+  /* Phone pyramid: centered heading with right-aligned +N more on same row (home-375.png) */
+  .student-view-root.student-workspace-shell .student-home-attention__head {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-attention__heading {
+    grid-column: 2;
+    text-align: center;
+    font-size: 1.38rem;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-attention__meta {
+    grid-column: 3;
+    justify-self: end;
+    gap: 4px;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-attention__more {
+    border: none;
+    background: transparent;
+    padding: 0 4px;
+    font-weight: 600;
+    font-size: 0.76rem;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-pyramid__item {
+    min-height: 52px;
+    padding: 8px 10px;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-pyramid__content {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-pyramid__title,
+  .student-view-root.student-workspace-shell .student-home-pyramid__status {
+    width: 100%;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-pyramid__item--tier-0 {
+    width: 78%;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-pyramid__item--tier-1 {
+    width: 89%;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-pyramid__item--tier-2 {
+    width: 100%;
+  }
+
+  .student-view-root.student-workspace-shell .student-home__quiet-link,
+  .student-view-root.student-workspace-shell .student-home-attention__more,
+  .student-view-root.student-workspace-shell .student-home-attention__live-pill {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  /* Phone Assigned work: split warm-tinted two-column bar (navigation-open-375.png) */
+  .student-view-root.student-workspace-shell .student-home-counts {
+    border: 1px solid var(--student-border-quiet, #E1DBCF);
+    border-radius: 13px;
+    overflow: hidden;
+    padding: 0;
+    background: var(--student-surface, #FFFDF7);
+  }
+
+  .student-view-root.student-workspace-shell .student-home-count-tile {
+    padding: 12px 12px;
+    min-height: 60px;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-count-tile--upcoming {
+    background: #F2EAD7;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-count-tile--upcoming .student-home-count-tile__num {
+    color: #67522E;
+  }
+
+  /* Phone Independent learning: sage-tinted resume card */
+  .student-view-root.student-workspace-shell .student-home-resume-tile {
+    grid-template-columns: 52px minmax(0, 1fr) 12px;
+    background: linear-gradient(115deg, #DCE7D5, #E9EBDF);
+    border-color: #C6D3BC;
+    padding: 11px 12px;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-resume-tile::after {
+    display: none;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-resume-switcher__step,
+  .student-view-root.student-workspace-shell .student-home-resume-switcher__dot {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Phone Review & improve */
+  .student-view-root.student-workspace-shell .student-home-review-band {
+    grid-template-columns: minmax(0, 1fr);
+    border-top: 0;
+    padding-top: 0;
+    gap: 10px;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-review-band__center {
+    justify-content: stretch;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-review-cue {
+    width: 100%;
+    padding: 10px 12px;
+    background: #EEE1DF;
+    border: 1px solid #DED0CC;
+    border-radius: 12px;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-review-cue__copy {
+    flex: 1;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-review-tabs {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-review-tab {
+    min-height: 36px;
+    padding: 4px 12px;
+  }
+}
+
+/* Shared /student/agenda route (agenda-day-375.png & agenda-week-375.png) */
+.student-view-root.student-workspace-shell .student-agenda-page {
+  max-width: 760px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-bottom: 40px;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__back {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--student-accent, #4C6547);
+  font-size: 0.85rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__title {
+  font-size: clamp(1.75rem, 3vw, 2.25rem);
+  color: var(--student-ink-heading, #3F523A);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__sub {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__segmented {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  background: #EAE0D1;
+  border-radius: 12px;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__seg-btn {
+  flex: 1;
+  min-height: 44px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--student-ink-secondary, #756F64);
+  font-family: var(--student-font-body);
+  font-size: 0.86rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__seg-btn--active {
+  background: var(--student-surface, #FFFDF7);
+  color: #405B38;
+  font-weight: 650;
+  box-shadow: 0 1px 4px rgba(51, 47, 35, 0.08);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__day-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__day-heading {
+  font-size: 1.42rem;
+  color: var(--student-ink-heading, #3F523A);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__empty-card {
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--student-border-quiet, #E1DBCF);
+  background: rgba(255, 253, 247, 0.72);
+  color: var(--student-ink-secondary, #756F64);
+  font-size: 0.88rem;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__card {
+  width: 100%;
+  min-height: 62px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #E9D8C4;
+  background: #F1E5D8;
+  color: var(--student-ink, #333C32);
+  display: grid;
+  grid-template-columns: 52px 32px minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__card--past {
+  grid-template-columns: 58px minmax(0, 1fr) 14px;
+  background: rgba(255, 253, 247, 0.82);
+  border-color: var(--student-border-quiet, #E1DBCF);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__card-time {
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__card-time strong {
+  font-size: 0.8rem;
+  color: #8A593E;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__card-time small {
+  font-size: 0.72rem;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__card-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: #E4D0B9;
+  color: #80543E;
+  display: grid;
+  place-items: center;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__card-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__card-body strong {
+  font-size: 0.88rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__card-body small {
+  font-size: 0.76rem;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__card-chev {
+  color: #87927B;
+  font-size: 1.05rem;
+  justify-self: end;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__week-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__week-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--student-border-quiet, #E1DBCF);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__week-label {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--student-ink, #333C32);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__week-group--free .student-agenda-page__week-label {
+  font-weight: 400;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__week-today {
+  color: #405B38;
+  font-weight: 600;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__week-today::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #71896A;
+  margin-right: 7px;
+  vertical-align: 1px;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__footnote {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  color: var(--student-ink-secondary, #756F64);
+  line-height: 1.5;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__past summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--student-ink-secondary-paper, #656056);
+}

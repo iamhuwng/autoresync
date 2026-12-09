@@ -122,6 +122,7 @@ function LocationReader() {
     return (
         <div data-testid="academic-record-redirect">
             <span data-testid="redirect-search">{location.search}</span>
+            <span data-testid="redirect-state">{JSON.stringify(location.state ?? null)}</span>
             Redirected
         </div>
     );
@@ -155,6 +156,38 @@ describe('ResultDetailPage', () => {
             renderPage('abc123');
 
             expect(screen.queryByTestId('legacy-result-detail-view')).not.toBeInTheDocument();
+        });
+
+        it('preserves location.state.returnContext across student redirect to academic-record', () => {
+            mockProfile = { role: 'student' };
+            render(
+                <MemoryRouter
+                    initialEntries={[{
+                        pathname: '/result/class-result-42',
+                        state: {
+                            returnContext: {
+                                route: 'STUDENT_CLASS_DETAIL',
+                                params: { classId: 'class-9' },
+                                originLabel: 'IELTS 7A',
+                            },
+                        },
+                    }]}
+                >
+                    <Routes>
+                        <Route path="/result/:resultId" element={<ResultDetailPage />} />
+                        <Route path="/student/academic-record" element={<LocationReader />} />
+                    </Routes>
+                </MemoryRouter>,
+            );
+
+            expect(screen.getByTestId('redirect-search')).toHaveTextContent('?result=class-result-42');
+            expect(JSON.parse(screen.getByTestId('redirect-state').textContent || 'null')).toEqual({
+                returnContext: {
+                    route: 'STUDENT_CLASS_DETAIL',
+                    params: { classId: 'class-9' },
+                    originLabel: 'IELTS 7A',
+                },
+            });
         });
     });
 
@@ -281,6 +314,29 @@ describe('ResultDetailPage', () => {
                 groupKey: 'g_WyJ1c2VyLTEiLCJhY3Rpdml0eS0xIl0', contextKind: 'public', contextId: 'public-1' }));
             screen.getByTestId('book-result-back').click();
             expect(mockNavigate).toHaveBeenCalledWith('/student/library', expect.any(Object));
+        });
+
+        it('honors validated returnContext on student Book result (RP-8, CJ-1)', () => {
+            mockProfile = { role: 'student' };
+            render(
+                <MemoryRouter
+                    initialEntries={[{
+                        pathname: `/result/${bookHandle}`,
+                        state: {
+                            returnContext: {
+                                route: 'STUDENT_ACADEMIC_RECORD_HISTORY',
+                                originLabel: 'Result History',
+                            },
+                        },
+                    }]}
+                >
+                    <Routes>
+                        <Route path="/result/:resultId" element={<ResultDetailPage />} />
+                    </Routes>
+                </MemoryRouter>,
+            );
+            screen.getByTestId('book-result-back').click();
+            expect(mockNavigate).toHaveBeenCalledWith('/student/academic-record/history');
         });
 
         it('does not grant super-admin access to the teacher-only Book adapter', () => {

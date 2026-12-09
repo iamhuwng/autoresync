@@ -1,8 +1,10 @@
 # Student Mobile Design Rule
 
-Use this rule for every change that touches student shell layout, responsive styles, headers, tabs, cards, drawers, right-rail composition, routed shell placement, or any mobile-specific fix on Dashboard, Homework, Courses, Library, Academic Record, Class Detail, Course Detail, or other student shell pages.
+> **Reconciled with PRD 0064 (2026-12-09):** [Student Experience Design System](../design/student-experience-design-system.md) is the active canonical design system for the student workspace. The fixed 3-column shell, permanent sidebar, permanent right rail, and `<= 1024px` drawer branch have been retired in favor of the single adaptable floating `StudentLayout` shell (`>= 768px` desktop, `< 768px` phone).
 
-The goal is to keep mobile as a supplementary presentation of the desktop student workspace, not a separate product with its own information architecture.
+Use this rule for every change that touches student shell layout, responsive styles, headers, tabs, cards, bottom sheets, floating controls, routed shell placement, or any mobile-specific fix on Home, Agenda, Homework, Courses, Library, All Books, Academic Record, Result History, Profile, Settings, Class Detail, Course Detail, or other student shell pages.
+
+The goal is deliberate phone composition of the same shared student routes and data owners, never phone-only routes or a second student shell (`SH-9`, `SH-10`).
 
 Companion docs:
 - `documentation/design/student-view-design-standard.md`
@@ -11,13 +13,14 @@ Companion docs:
 
 ## 0. Core Principle
 
-Mobile student UI is a compressed form of the desktop student workspace.
+Phone student UI is a deliberate narrow-viewport composition of the same shared student routes, data owners, and warm ambient editorial design system.
 
 That means:
-- preserve the same route, page purpose, data owner, and interaction contract unless a PRD explicitly changes them
-- preserve the 3-part shell language: left navigation, center work canvas, right contextual rail
-- preserve the same design tokens, typography, and visual family as desktop
-- solve mobile constraints by stacking, collapsing, truncating, or drawerizing; reorganizing layout is allowed when the same route semantics and user goal remain intact inside the shared shell language
+- preserve the same shared routes (`/student`, `/student/agenda`, `/student/homework`, `/student/library`, `/student/library/books`, `/student/academic-record`, `/student/academic-record/history`, `/student/settings`, `/profile`) and data owners (`StudentShellDataProvider`) across desktop and phone — zero phone-only routes (`SH-10`)
+- enforce one canonical breakpoint: `STUDENT_MOBILE_BREAKPOINT_PX = 768` (`< 768px` phone, `>= 768px` desktop; CSS `max-width: 767.98px`) (`SH-9`)
+- desktop (`>= 768px`) uses the adaptable floating top-left nav card (minimizing on scroll while keeping centered Search pill and top-right Bell visible) with zero bounding-box collision over headings or controls
+- phone (`< 768px`) uses the compact header (hamburger, wordmark/date, Search, Avatar with unread dot), temporary auto-hiding bottom dock (`~5s` fade, scroll/toggle/selection/Escape dismiss, focus pause, `inert` when closed, reduced motion), and distinct More & Avatar sheets (`SH-1`–`SH-7`)
+- preserve the approved deliberate phone compositions: situational Home ordering (Attention-first when urgent, Today-first when clear), neutral phone attempt segments with active highlight, intentional horizontal Bookshelf scroll contained inside its shelf element, and the 3-column phone All Books grid (`/student/library/books`) (`LB-8`, `Q161`)
 
 If a mobile change would create a different product experience from desktop, stop and justify it explicitly.
 
@@ -45,13 +48,11 @@ Minimum verification widths:
 ## 2. Shared Shell Contract
 
 Student shell work must keep these invariants:
-- use the shared `StudentLayout` shell for shell pages
-- keep left and right mobile drawers mutually exclusive
-- keep the right rail structurally present on shell pages, even if its content is quiet
-- preserve the same page title and IA from desktop; mobile may compress presentation, not semantics
-- do not create mobile-only routes, page variants, or duplicate shell implementations unless the PRD explicitly requires them
-- preserve public canonical and legacy student URLs unless the PRD explicitly approves a route contract change
-- if shell placement changes, keep route constants, route security, feature registry entries, and focused route tests synchronized in the same change
+- use the single shared `StudentLayout` shell and `StudentShellDataProvider` for all student shell pages (including student `/profile`, leaving Teacher/Admin `TeacherProfileView` untouched)
+- never reintroduce the retired fixed sidebar, retired `StudentRightRail`, or `<= 1024px` drawer branch
+- keep phone overlays, temporary bottom dock, More sheet, Avatar sheet, and Search overlay mutually exclusive, keyboard-accessible (`Escape`, visibility-filtered focus trap, focus restore), and `inert` when closed
+- preserve the same routes and workflows across desktop and phone; zero phone-only routes or duplicate shell implementations (`SH-10`)
+- preserve canonical and legacy student entry URLs (`/profile`, `/student/dashboard`, `/result/:resultId`, `?result=`) and synchronize `routes.ts`, `routeSecurity.ts`, `studentRoutes.tsx`, `featureRegistry.ts`, and route tests atomically when routes change
 
 ## 3. Header And Title Contract
 
@@ -77,9 +78,9 @@ Required rules:
 - default to a single-column reading flow on narrow widths
 - stack summary strips, metric rows, and card groups vertically before inventing new containers
 - convert side-by-side desktop groups into `1fr` mobile layouts
-- card, grid, list, metric, and detail surfaces should collapse to a single-column flow by default at `<=768px` unless the PRD explicitly preserves a multi-column mobile layout
-- apply the shared student mobile inset and spacing helpers before adding page-specific overrides
-- only tabs and filter bars may intentionally scroll horizontally
+- card, grid, list, metric, and detail surfaces should collapse to a single-column flow by default at `< 768px` (`max-width: 767.98px`) except for PRD-approved compact phone compositions (such as the 3-column All Books grid on `/student/library/books` and the 7-day calendar strip)
+- apply the shared student workspace tokens (`.student-view-root.student-workspace-shell`) and responsive helpers before adding page-specific overrides
+- only tabs, filter bars, and the intentional Library Bookshelf may scroll horizontally (contained inside their own element, never causing `document.documentElement` horizontal overflow)
 - intentional horizontal rows must use hidden scrollbars and keep every option reachable
 - tab and filter options in those rows must still satisfy the `44px` touch-target floor
 - avoid fixed `repeat(N, 1fr)` or fixed pixel-column grids on student mobile surfaces
@@ -99,16 +100,15 @@ Required rules:
 - primary narrow-screen actions should become full-width when stacking improves tap accuracy
 - if a control is intentionally smaller visually, its interactive box must still satisfy the `44px` floor
 
-## 6. Drawer And Right-Rail Rules
+## 6. Phone Dock, Sheets & Floating-Control Rules
 
-Student mobile drawers and the right rail must stay readable without destabilizing the page.
+Student floating controls, bottom dock, and bottom sheets must stay readable without obstructing page content.
 
 Required rules:
-- mobile drawer width must stay within the shared contract: `width: min(320px, 85vw)`, `minWidth: 0`, `maxWidth: 85vw`
-- closed drawers must not intercept taps or pointer events
-- opening either drawer must not create horizontal page overflow
-- right-rail modules must stay readable and tappable at `375px` and `320px`
-- do not drop the right rail just because the mobile layout is tight; compress it, drawerize it, or quiet it
+- desktop floating controls (`.student-float-card`) must maintain `0px` bounding-box overlap with page headings, back links, and toolbars across `1440×900`, `1366×768`, `1366×650`, `1024×768`, and `768×1024`
+- closed phone bottom dock must be `inert` (non-tabbable, zero pointer interception), pause its inactivity timer on focus, and dismiss immediately on scroll/toggle/selection/`Escape`
+- bottom sheets and dialogs use `StudentOverlaySurface` with `100dvh` / `max-height: calc(100dvh - ...)` safe scrolling, `env(safe-area-inset-*)` padding, `prefers-reduced-motion: reduce`, and `0px` horizontal overflow at `375px` and `320px`
+- legacy right-rail capabilities live in their approved PRD 0064 destinations: Live Now → Home Attention; Upcoming homework → Home + Agenda + Homework; Enrolled classes → desktop nav contextual list & phone More; Pending reviews → Attention + Academic Record; Teacher invitation & external Zalo settings → `/student/settings` (`SH-7`, `ST-2`)
 
 ## 7. Overlay And Modal Rules
 
@@ -126,7 +126,7 @@ Required rules:
 
 When implementing student mobile work:
 - reuse the shared student tokens and `mobileStyles` layout helpers
-- derive breakpoint state through the student shell's approved responsive hook (`useMediaQuery('(max-width: 768px)')` today) instead of direct browser measurement
+- derive breakpoint state through `useScreenSize` (`STUDENT_MOBILE_BREAKPOINT_PX = 768`, `< 768px` phone vs `>= 768px` desktop) instead of direct `window.innerWidth` or ad-hoc `matchMedia`
 - use `useNavigation('student')` instead of direct router hooks when rewriting or adding student navigation flows
 - stay within the existing native HTML/CSS and inline SVG approach used by current student pages
 - do not add new `@mantine/*` imports or alternate mobile-only UI frameworks
@@ -146,11 +146,10 @@ Before review, prove all relevant items below:
 - focused route regressions are updated when a routed student page or alias path changes placement or shell behavior
 
 Recommended live check sequence on this repo:
-1. open `http://localhost:5174/`
-2. use the Student quick-login from the index page
-3. verify the touched route at `1440px` if desktop relationship changed
-4. verify the touched route at `375px`
-5. verify the touched route at `320px` when headers, drawers, overlays, or dense actions changed
+1. open `http://localhost:5174/login`
+2. click the bottom-right dev quick-login settings button and use `Student` quick-login
+3. verify desktop & tablet widths (`1440×900`, `1366×768`, `1366×650`, `768×1024`) with `0px` floating-box collision
+4. verify phone widths (`375×812` and `320×812`) with `0px` document horizontal overflow and `>= 44px` touch targets
 
 Useful overflow assertion when no intentional horizontal row exists:
 - `document.documentElement.scrollWidth === document.documentElement.clientWidth`

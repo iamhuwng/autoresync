@@ -1,0 +1,769 @@
+/* Student Homework Timeline & Contextual Inspection (PRD 0064 HW-1..HW-9)
+ * Strictly scoped under `.student-view-root.student-workspace-shell`.
+ * Matches versions-1366x768.png & homework-375.png.
+ */
+
+.student-view-root.student-workspace-shell .student-hw {
+  max-width: 990px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 40px;
+}
+
+.student-view-root.student-workspace-shell .student-hw__header {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.student-view-root.student-workspace-shell .student-hw__title-desktop {
+  font-size: clamp(1.85rem, 3vw, 2.35rem);
+}
+
+.student-view-root.student-workspace-shell .student-hw__header-mobile {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.student-view-root.student-workspace-shell .student-hw__title-mobile {
+  font-size: 2rem;
+}
+
+.student-view-root.student-workspace-shell .student-hw__subtitle {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+/* Single inline toolbar row on desktop (versions-1366x768.png) */
+.student-view-root.student-workspace-shell .student-hw__toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.student-view-root.student-workspace-shell .student-hw__toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--student-border-quiet, #E1DBCF);
+  padding-bottom: 12px;
+}
+
+.student-view-root.student-workspace-shell .student-hw__tabs-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-hw__tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.student-view-root.student-workspace-shell .student-hw__tab {
+  flex: none;
+  min-height: 36px;
+  padding: 5px 12px;
+  border-radius: 22px;
+  border: none;
+  background: transparent;
+  color: #6C7566;
+  font-family: var(--student-font-body);
+  font-size: 0.78rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background-color var(--student-motion-fast) var(--student-ease),
+    color var(--student-motion-fast) var(--student-ease);
+}
+
+.student-view-root.student-workspace-shell .student-hw__tab:hover {
+  background: #E6E8DC;
+}
+
+.student-view-root.student-workspace-shell .student-hw__tab--active {
+  background: #DBE5D3;
+  color: #40553B;
+  font-weight: 650;
+}
+
+.student-view-root.student-workspace-shell .student-hw__tab-count {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.72rem;
+  opacity: 0.88;
+}
+
+.student-view-root.student-workspace-shell .student-hw__controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.student-view-root.student-workspace-shell .student-hw__search {
+  width: 148px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 20px;
+  border: 1px solid #DFDBCE;
+  background: rgba(255, 253, 247, 0.62);
+  color: var(--student-ink, #333C32);
+  font-family: var(--student-font-body);
+  font-size: 0.78rem;
+}
+
+.student-view-root.student-workspace-shell .student-hw__search::placeholder {
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-hw__filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 12px;
+  border-radius: 20px;
+  border: 1px solid #DFDBCE;
+  background: rgba(255, 253, 247, 0.62);
+  color: var(--student-ink, #333C32);
+  font-family: var(--student-font-body);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.student-view-root.student-workspace-shell .student-hw__filter-btn:hover {
+  background: #E6E8DC;
+}
+
+.student-view-root.student-workspace-shell .student-hw__chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.student-view-root.student-workspace-shell .student-hw__chip {
+  min-height: 30px;
+  padding: 2px 10px;
+  border-radius: 20px;
+  border: none;
+  background: #E3E8DA;
+  color: #53654B;
+  font-size: 0.74rem;
+  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+/* Two-column desktop timeline with vertical hairline & dots (versions-1366x768.png) */
+.student-view-root.student-workspace-shell .student-hw__timeline {
+  display: flex;
+  flex-direction: column;
+}
+
+.student-view-root.student-workspace-shell .student-hw__group {
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr);
+  gap: 20px;
+  position: relative;
+  align-items: start;
+  padding: 18px 0 8px;
+}
+
+.student-view-root.student-workspace-shell .student-hw__group::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 134px;
+  width: 1px;
+  background: #C8D1BD;
+}
+
+.student-view-root.student-workspace-shell .student-hw__group:first-child::after {
+  top: 30px;
+}
+
+.student-view-root.student-workspace-shell .student-hw__group:last-child::after {
+  bottom: calc(100% - 30px);
+}
+
+.student-view-root.student-workspace-shell .student-hw__group-margin {
+  position: relative;
+  text-align: right;
+  padding-right: 8px;
+}
+
+.student-view-root.student-workspace-shell .student-hw__group-margin::after {
+  content: '';
+  position: absolute;
+  right: -15px;
+  top: 9px;
+  width: 9px;
+  height: 9px;
+  background: #90A383;
+  border-radius: 50%;
+  border: 2px solid var(--student-paper, #F6F2E9);
+  z-index: 1;
+}
+
+.student-view-root.student-workspace-shell .student-hw__group--urgent .student-hw__group-margin::after {
+  background: #B48870;
+}
+
+.student-view-root.student-workspace-shell .student-hw__group-toggle {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  min-height: 32px;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  text-align: right;
+  color: var(--student-ink, #333C32);
+}
+
+.student-view-root.student-workspace-shell .student-hw__group--urgent .student-hw__group-title {
+  color: #94664D;
+}
+
+.student-view-root.student-workspace-shell .student-hw__group-title {
+  font-family: var(--student-font-display);
+  font-size: 1.28rem;
+  font-weight: 400;
+  line-height: 1.15;
+}
+
+.student-view-root.student-workspace-shell .student-hw__group-count {
+  font-size: 0.72rem;
+  color: #777C6D;
+}
+
+.student-view-root.student-workspace-shell .student-hw__group-content {
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-hw__list {
+  display: grid;
+  gap: 7px;
+}
+
+.student-view-root.student-workspace-shell .student-hw__collapsed-summary {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--student-border-quiet, #E1DBCF);
+  border-radius: 10px;
+  background: rgba(255, 253, 247, 0.55);
+  color: #596B4E;
+  font-size: 0.8rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+
+/* Quiet editorial timeline row */
+.student-view-root.student-workspace-shell .student-hw-row {
+  background: rgba(255, 253, 247, 0.72);
+  border: 1px solid #E0DCCF;
+  border-radius: 12px;
+  overflow: hidden;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row:hover {
+  background: var(--student-surface, #FFFDF7);
+  box-shadow: 0 3px 15px rgba(57, 61, 42, 0.04);
+}
+
+.student-view-root.student-workspace-shell .student-hw-row--graded {
+  background: #E1E9DC;
+  border-color: #D0DCC9;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row--graded:hover {
+  background: #D7E4D1;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row--overdue {
+  background: rgba(238, 229, 214, 0.68);
+  border-color: #E4D8C7;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row--overdue:hover {
+  background: #F4EADD;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row--closed,
+.student-view-root.student-workspace-shell .student-hw-row--pending {
+  background: #EEECE3;
+  border-color: #E1DED3;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row--selected {
+  box-shadow: var(--student-focus-ring);
+}
+
+.student-view-root.student-workspace-shell .student-hw-row__main {
+  width: 100%;
+  min-height: 58px;
+  padding: 9px 13px;
+  border: none;
+  background: transparent;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto 10px;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font-family: var(--student-font-body);
+}
+
+.student-view-root.student-workspace-shell .student-hw-row__icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: #E5EADC;
+  color: #6C805F;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row__icon svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row--graded .student-hw-row__icon {
+  background: #F4F7ED;
+  color: #58724C;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row--overdue .student-hw-row__icon {
+  background: #E7D9C8;
+  color: #91674E;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row--closed .student-hw-row__icon {
+  background: #E5E1D6;
+  color: #77796D;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row__lead-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row__title {
+  font-size: 0.88rem;
+  font-weight: 550;
+  color: var(--student-ink, #333C32);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row__sub {
+  font-size: 0.72rem;
+  color: #75796A;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row__end {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+  font-size: 0.76rem;
+  color: #596B4E;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row--graded .student-hw-row__end {
+  color: #4C6742;
+  font-weight: 550;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row--closed .student-hw-row__end {
+  color: #77796D;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row__status--late {
+  color: #976248;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row__time {
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  color: #73786B;
+  font-weight: 400;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row__chev {
+  color: #829176;
+  font-size: 1rem;
+  justify-self: end;
+}
+
+/* Multi-attempt contiguous split bar (HW-5, versions-1366x768.png) */
+.student-view-root.student-workspace-shell .student-hw-row--versioned {
+  display: flex;
+  align-items: stretch;
+  min-height: 62px;
+  border-color: #CDD9C6;
+  background: #E1E9DC;
+}
+
+.student-view-root.student-workspace-shell .student-hw-row__version-lead {
+  flex: 1 1 42%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 13px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font-family: var(--student-font-body);
+}
+
+.student-view-root.student-workspace-shell .student-hw-segments {
+  display: grid;
+  flex: 1 1 58%;
+  min-width: 0;
+  gap: 2px;
+  background: var(--student-paper, #F6F2E9);
+}
+
+.student-view-root.student-workspace-shell .student-hw-segment {
+  border: 0;
+  padding: 6px 10px;
+  min-height: 58px;
+  min-width: 0;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  color: #364C31;
+  font-family: var(--student-font-body);
+  cursor: pointer;
+}
+
+.student-view-root.student-workspace-shell .student-hw-segment:hover {
+  box-shadow: inset 0 0 0 2px #78936C;
+}
+
+.student-view-root.student-workspace-shell .student-hw-segment__ver {
+  font-size: 0.65rem;
+  color: #50664A;
+  line-height: 1.2;
+}
+
+.student-view-root.student-workspace-shell .student-hw-segment__outcome {
+  font-size: 0.82rem;
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.student-view-root.student-workspace-shell .student-hw-segment__date {
+  font-size: 0.65rem;
+  color: #50664A;
+  line-height: 1.2;
+}
+
+/* Desktop stepped distinct tones of the same sage family (Round 16) */
+.student-view-root.student-workspace-shell .student-hw-segment--desktop-tone-0 {
+  background: #D3E0CC;
+}
+
+.student-view-root.student-workspace-shell .student-hw-segment--desktop-tone-1 {
+  background: #BED1B4;
+}
+
+.student-view-root.student-workspace-shell .student-hw-segment--desktop-tone-2 {
+  background: #E4ECDF;
+}
+
+.student-view-root.student-workspace-shell .student-hw-segment--desktop-tone-3 {
+  background: #C7D8BE;
+}
+
+.student-view-root.student-workspace-shell .student-hw-segment--selected,
+.student-view-root.student-workspace-shell .student-hw-segment--progress {
+  box-shadow: inset 0 -3px 0 #78936C;
+}
+
+/* Phone neutral unselected + highlighted selected (Q174a) */
+.student-view-root.student-workspace-shell .student-hw-segment--phone {
+  background: transparent;
+  color: var(--student-ink, #333C32);
+  border-right: 1px solid var(--student-border-quiet, #E1DBCF);
+}
+
+.student-view-root.student-workspace-shell .student-hw-segment--phone:last-child {
+  border-right: 0;
+}
+
+.student-view-root.student-workspace-shell .student-hw-segment--phone.student-hw-segment--selected {
+  background: var(--student-sage, #DCE5D5);
+  color: #405B38;
+  box-shadow: inset 0 -3px 0 #71896A;
+}
+
+/* Homework Filter Overlay (homework-filters-375.png) */
+.student-view-root.student-workspace-shell .student-hw-filter__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.student-view-root.student-workspace-shell .student-hw-filter__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-hw-filter__label {
+  font-size: 0.78rem;
+  font-weight: 550;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-hw-filter__select {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #D8D9CC;
+  background: #F8F6EF;
+  color: var(--student-ink, #333C32);
+  font-family: var(--student-font-body);
+  font-size: 0.94rem;
+}
+
+.student-view-root.student-workspace-shell .student-hw-filter__footer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.student-view-root.student-workspace-shell .student-hw-filter__apply,
+.student-view-root.student-workspace-shell .student-hw-filter__reset {
+  width: 100%;
+}
+
+/* Inspect overlay hairline facts & sections (homework-attempt-375.png) */
+.student-view-root.student-workspace-shell .student-hw-inspect__facts {
+  margin: 0;
+  border-top: 1px solid var(--student-border-quiet, #E1DBCF);
+}
+
+.student-view-root.student-workspace-shell .student-hw-inspect__fact-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--student-border-quiet, #E1DBCF);
+  font-size: 0.86rem;
+}
+
+.student-view-root.student-workspace-shell .student-hw-inspect__fact-row dt {
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-hw-inspect__fact-row dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 550;
+  color: var(--student-ink, #333C32);
+}
+
+.student-view-root.student-workspace-shell .student-hw-inspect__note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-hw-inspect__section {
+  padding: 14px 16px;
+  border-radius: var(--student-radius-md);
+  background: var(--student-paper);
+  border: 1px solid var(--student-border-quiet);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.student-view-root.student-workspace-shell .student-hw-inspect__kv {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 0.85rem;
+}
+
+.student-view-root.student-workspace-shell .student-hw-inspect__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Phone (< 768px — homework-375.png) */
+@media (max-width: 767.98px) {
+  .student-view-root.student-workspace-shell .student-hw__toolbar-row {
+    border-bottom: 0;
+    padding-bottom: 0;
+    gap: 10px;
+  }
+
+  .student-view-root.student-workspace-shell .student-hw__tabs-wrap,
+  .student-view-root.student-workspace-shell .student-hw__controls {
+    width: 100%;
+  }
+
+  .student-view-root.student-workspace-shell .student-hw__tab {
+    min-height: 44px;
+    font-size: 0.82rem;
+    padding: 6px 14px;
+  }
+
+  .student-view-root.student-workspace-shell .student-hw__search {
+    flex: 1;
+    width: 0;
+    min-height: 46px;
+    border-radius: 12px;
+    background: var(--student-surface, #FFFDF7);
+    font-size: 1rem;
+  }
+
+  .student-view-root.student-workspace-shell .student-hw__filter-btn {
+    min-height: 46px;
+    border-radius: 12px;
+    background: #F2EAD7;
+    border-color: #E3D8BE;
+    color: #67522E;
+    padding: 8px 14px;
+    font-size: 0.84rem;
+  }
+
+  /* Vertical left timeline rail with dots connecting day groups (homework-375.png) */
+  .student-view-root.student-workspace-shell .student-hw__timeline {
+    border-left: 1px solid #BDCBB3;
+    padding-left: 14px;
+    margin-left: 5px;
+    gap: 16px;
+  }
+
+  .student-view-root.student-workspace-shell .student-hw__group {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 0;
+  }
+
+  .student-view-root.student-workspace-shell .student-hw__group::after {
+    display: none;
+  }
+
+  .student-view-root.student-workspace-shell .student-hw__group-margin {
+    text-align: left;
+    padding-right: 0;
+  }
+
+  .student-view-root.student-workspace-shell .student-hw__group-margin::after {
+    right: auto;
+    left: -19px;
+    top: 8px;
+  }
+
+  .student-view-root.student-workspace-shell .student-hw__group-toggle {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+    text-align: left;
+  }
+
+  .student-view-root.student-workspace-shell .student-hw-row:not(.student-hw-row--graded) {
+    background: var(--student-surface, #FFFDF7);
+  }
+
+  .student-view-root.student-workspace-shell .student-hw-row--versioned {
+    flex-direction: column;
+  }
+
+  .student-view-root.student-workspace-shell .student-hw-row--versioned:not(.student-hw-row--graded) {
+    background: var(--student-surface, #FFFDF7);
+  }
+
+  .student-view-root.student-workspace-shell .student-hw-segments {
+    flex: auto;
+    gap: 0;
+    background: transparent;
+    border-top: 1px solid var(--student-border-quiet, #E1DBCF);
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(76px, 1fr);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .student-view-root.student-workspace-shell .student-hw-segments::-webkit-scrollbar {
+    display: none;
+  }
+
+  .student-view-root.student-workspace-shell .student-hw-segment {
+    min-width: 76px;
+    min-height: 54px;
+  }
+
+  .student-view-root.student-workspace-shell .student-hw-row__main {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 10px;
+    min-height: 64px;
+  }
+
+  .student-view-root.student-workspace-shell .student-hw-row__chev {
+    display: none;
+  }
+
+  .student-view-root.student-workspace-shell .student-hw-row__icon {
+    width: 32px;
+    height: 32px;
+  }
+
+  .student-view-root.student-workspace-shell .student-hw-inspect__actions > button {
+    flex: 1 1 100%;
+  }
+}

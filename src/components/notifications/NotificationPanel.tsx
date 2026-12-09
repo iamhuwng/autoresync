@@ -102,9 +102,9 @@ const NotificationItem = ({
             role="button"
             tabIndex={0}
             aria-label={`${hasDestination ? 'Open' : 'Read'} notification: ${notification.title}`}
-            className="notification-item"
+            className={`notification-item ${notification.read ? '' : 'notification-item--unread'}`.trim()}
         >
-            <div style={{
+            <div className={`notification-item-icon notification-item-icon--${notification.type || 'info'}`} style={{
                 color: getColor(),
                 backgroundColor: `${getColor()}20`,
                 borderRadius: '50%',
@@ -116,15 +116,15 @@ const NotificationItem = ({
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
-                    <div style={{ fontSize: '0.875rem', fontWeight: 600, lineHeight: 1.2, color: '#1e293b' }}>
+                    <div className="notification-item-title" style={{ fontSize: '0.875rem', fontWeight: 600, lineHeight: 1.2, color: '#1e293b' }}>
                         {notification.title}
                     </div>
-                    {!notification.read && <div style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#3b82f6', flexShrink: 0, marginTop: 4 }} />}
+                    {!notification.read && <div className="notification-item-unread-dot" style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#3b82f6', flexShrink: 0, marginTop: 4 }} />}
                 </div>
-                <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: 4, lineHeight: 1.4 }}>
+                <div className="notification-item-message" style={{ fontSize: '0.75rem', color: '#64748b', marginTop: 4, lineHeight: 1.4 }}>
                     {notification.message}
                 </div>
-                <div style={{ fontSize: '0.65rem', color: '#94a3b8', marginTop: 8 }}>
+                <div className="notification-item-time" style={{ fontSize: '0.65rem', color: '#94a3b8', marginTop: 8 }}>
                     {new Date(notification.createdAt).toLocaleString()}
                 </div>
             </div>
@@ -150,14 +150,15 @@ export function NotificationPanel({
     const displayList = notifications;
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', width: '100%', maxHeight: 'min(600px, 80dvh)' }}>
+        <div className="notification-panel-root" style={{ display: 'flex', flexDirection: 'column', width: '100%', maxHeight: 'min(600px, 80dvh)' }}>
             {/* Header */}
-            <div style={{ padding: '0.75rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
-                <div style={{ fontWeight: 700, fontSize: '0.875rem', color: '#0f172a', overflowWrap: 'anywhere' }}>{title}</div>
+            <div className="notification-panel-header" style={{ padding: '0.75rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+                <div className="notification-panel-title" style={{ fontWeight: 700, fontSize: '0.875rem', color: '#0f172a', overflowWrap: 'anywhere' }}>{title}</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     {unreadCount > 0 && (
                         <button
                             type="button"
+                            className="notification-panel-mark-all"
                             onClick={onMarkAllRead}
                             style={{
                                 display: 'flex', alignItems: 'center', gap: '0.25rem',
@@ -214,7 +215,7 @@ export function NotificationPanel({
                 )}
             </div>
 
-            <div style={{ padding: '0.5rem', borderTop: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column' }}>
+            <div className="notification-panel-footer" style={{ padding: '0.5rem', borderTop: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column' }}>
                 {onLoadMore && <button type="button" disabled={loading} onClick={onLoadMore} style={{ minHeight: 44, cursor: 'pointer' }}>{title === 'Notification history' ? 'Load 20 more' : 'Load 10 more'}</button>}
                 {onSeeAll && <button type="button" disabled={loading} onClick={onSeeAll} style={{ minHeight: 44, cursor: 'pointer' }}>View notification history</button>}
                 {onBack && <button type="button" onClick={onBack} style={{ minHeight: 44, cursor: 'pointer' }}>Back to latest notifications</button>}

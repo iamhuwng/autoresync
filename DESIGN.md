@@ -1,5 +1,9 @@
 # DESIGN.md
 
+## Approved student redesign target
+
+For conversion of the student workspace, follow [Student Experience Design System — Warm Ambient Editorial Minimalism](documentation/design/student-experience-design-system.md) and its [single Design Lab entry](documentation/mockups/student-design-lab.html). The user approved this target on 2026-12-08. It supersedes conflicting student-only visual prescriptions below (fixed three-column shell/right rail, old palette, display typography and associated composition constraints) for the redesign. Existing implementation descriptions remain current-state evidence until migration; preserve nonvisual contracts and reconcile the owning architecture/rules during conversion. Teacher, Admin, exam/test-taking, grading, authoring and reader standards are unaffected.
+
 ## Product Design Thesis
 
 LuyenTap is an academic workspace for teachers and students. Teachers create, manage, review, and publish study materials. Students study, complete assigned work, review results, and track academic progress.

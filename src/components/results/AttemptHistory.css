@@ -126,7 +126,7 @@
   color: #586064;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767.98px) {
   .ah-root {
     align-items: flex-start;
     flex-wrap: wrap;

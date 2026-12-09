@@ -269,7 +269,7 @@ function StudentPreferencesForm({
 }
 
 function StudentExternalNotificationCardInner({ studentId }: StudentExternalNotificationCardProps) {
-  const { trackAction } = useFeatureTracking(FEATURE_IDS.profile, { trackPageView: false });
+  const { trackAction } = useFeatureTracking(FEATURE_IDS.studentSettings, { trackPageView: false });
   const state = useStudentExternalNotifications(studentId);
   const sectionRef = useRef<HTMLElement>(null);
 

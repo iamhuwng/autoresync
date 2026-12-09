@@ -12,9 +12,11 @@ import { get, ref } from 'firebase/database';
 import { useHomeworkSubmission } from '../hooks/useHomeworkSubmission';
 import { useAuth } from '../contexts/AuthContext';
 import { useNavigation } from '../hooks/useNavigation';
-import { useMediaQuery } from '../hooks/useMediaQuery';
+import { useScreenSize } from '../core/platform';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
+import { useStudentAgenda } from '../hooks/useStudentAgenda';
 import { FEATURE_IDS } from '../config/featureRegistry';
+import { ObligationReminderControl } from '../components/student/agenda';
 import { getTestFromFirebase, TestData } from '../services/testStorage';
 import { database } from '../services/firebase';
 import { getBookHomeworkProgress } from '../services/homeworkSubmissionService';
@@ -461,7 +463,7 @@ const Text = ({ children, size, fw, c, style, mt, mb }: any) => (
     </span>
 );
 
-const Loader = ({ size = 'xl', color = studentTokens.accent }: any) => {
+const Loader = ({ size = 'xl', color = '#4C6547' }: any) => {
     const resolvedSize = typeof size === 'number' ? size : size === 'xl' ? 40 : 32;
     return (
         <span
@@ -470,7 +472,7 @@ const Loader = ({ size = 'xl', color = studentTokens.accent }: any) => {
                 width: resolvedSize,
                 height: resolvedSize,
                 borderRadius: '50%',
-                border: '3px solid rgba(77, 68, 227, 0.18)',
+                border: '3px solid #DCE5D5',
                 borderTopColor: color,
                 display: 'inline-block',
                 animation: 'studentSpin 0.8s linear infinite',
@@ -902,7 +904,12 @@ export const StudentHomeworkDetailPage: React.FC = () => {
     const { user, profile, logout } = useAuth();
     const { navigateTo } = useNavigation('student');
     const { trackAction } = useFeatureTracking(FEATURE_IDS.homework);
-    const isMobile = useMediaQuery('(max-width: 768px)');
+    const { isMobile } = useScreenSize();
+    const {
+        capability: agendaCapability,
+        agenda: personalAgenda,
+        refresh: refreshPersonalAgenda,
+    } = useStudentAgenda(user?.uid || '');
     const resolvedStudentName = user?.displayName || user?.email || 'Student';
     const sidebar = <StudentSidebar activePage="homework" />;
 
@@ -934,6 +941,9 @@ export const StudentHomeworkDetailPage: React.FC = () => {
         attemptsRemaining,
         isLoading,
         error,
+        effectiveDueDate,
+        isExempted,
+        canViewFeedback,
         isOverdue,
         isAvailable,
         canStartAttempt,
@@ -944,6 +954,19 @@ export const StudentHomeworkDetailPage: React.FC = () => {
         studentId: user?.uid || '',
         studentName: resolvedStudentName,
     });
+
+    const resolvedEffectiveDueDate =
+        typeof effectiveDueDate === 'number' && effectiveDueDate > 0
+            ? effectiveDueDate
+            : (homework?.scheduling?.dueDate ?? 0);
+
+    const resolvedCanViewFeedback = (() => {
+        if (typeof canViewFeedback === 'boolean') return canViewFeedback;
+        const timing = homework?.config?.feedbackTiming;
+        if (timing === 'never') return false;
+        if (timing === 'after_deadline') return Date.now() > resolvedEffectiveDueDate;
+        return true;
+    })();
 
     const isBookCompatibilityHomework = isBookHomeworkCompatibilityProjection(homework);
     const isExistingBookHomework = Boolean(
@@ -1126,11 +1149,22 @@ export const StudentHomeworkDetailPage: React.FC = () => {
                 timerMinutes: homework.config?.timerMinutes,
                 maxAttempts: homework.config?.maxAttempts,
                 startedAt: submission?.startedAt || currentSubmission?.startedAt,
+                returnContext: {
+                    route: 'STUDENT_HOMEWORK_DETAIL',
+                    params: { homeworkId },
+                    originLabel: 'Homework details',
+                },
             },
         });
     };
 
     const handleStartClick = () => {
+        const requiresConfirmation =
+            Boolean(homework?.config?.timerMinutes) || homework?.config?.maxAttempts !== null;
+        if (!requiresConfirmation) {
+            void handleConfirmStart();
+            return;
+        }
         setShowStartModal(true);
     };
 
@@ -1187,16 +1221,16 @@ export const StudentHomeworkDetailPage: React.FC = () => {
 
     const tokenizedBackButtonStyle: React.CSSProperties = {
         minHeight: 44,
-        borderRadius: studentTokens.radiusSoft,
-        border: `1px solid ${studentTokens.borderSoft}`,
-        background: studentTokens.bgSurface,
-        color: studentTokens.textBody,
+        borderRadius: 'var(--student-radius-sm, 8px)',
+        border: '1px solid var(--student-border-control, #858074)',
+        background: 'var(--student-surface, #FFFDF7)',
+        color: 'var(--student-ink, #333C32)',
         boxShadow: 'none',
     };
     const quietSurfaceStyle: React.CSSProperties = {
-        background: studentTokens.bgSurface,
-        border: `1px solid ${studentTokens.borderWhisper}`,
-        borderRadius: studentTokens.radiusPanel,
+        background: 'var(--student-surface, #FFFDF7)',
+        border: '1px solid var(--student-border-quiet, #E1DBCF)',
+        borderRadius: 'var(--student-radius-md, 12px)',
         boxShadow: 'none',
         backdropFilter: 'none',
         WebkitBackdropFilter: 'none',
@@ -1238,8 +1272,8 @@ export const StudentHomeworkDetailPage: React.FC = () => {
             ? (
                 <Center style={{ minHeight: '45vh' }}>
                     <Stack align="center" gap="md">
-                        <Loader size="xl" color={studentTokens.accent} type="bars" />
-                        <Text c={studentTokens.textBody} fw={500}>Loading Book progress...</Text>
+                        <Loader size="xl" color="#4C6547" type="bars" />
+                        <Text c="#333C32" fw={500}>Loading Book progress...</Text>
                     </Stack>
                 </Center>
             )
@@ -1274,8 +1308,8 @@ export const StudentHomeworkDetailPage: React.FC = () => {
             <StudentLayout sidebar={sidebar} mobileTitle="Homework Details">
                 <Center style={{ minHeight: '60vh' }}>
                     <Stack align="center" gap="md">
-                        <Loader size="xl" color={studentTokens.accent} type="bars" />
-                        <Text c={studentTokens.textBody} fw={500}>Loading homework...</Text>
+                        <Loader size="xl" color="#4C6547" type="bars" />
+                        <Text c="#333C32" fw={500}>Loading homework...</Text>
                     </Stack>
                 </Center>
             </StudentLayout>
@@ -1319,7 +1353,7 @@ export const StudentHomeworkDetailPage: React.FC = () => {
         );
     }
 
-    const timeInfo = getTimeRemaining(homework.scheduling.dueDate);
+    const timeInfo = getTimeRemaining(resolvedEffectiveDueDate);
     const readingPassageSummary = getReadingPassageHomeworkSummary(homework);
     const completedSubmissions = allSubmissions.filter(s => s.status === 'submitted' || s.status === 'graded');
 
@@ -1381,33 +1415,6 @@ export const StudentHomeworkDetailPage: React.FC = () => {
                         >
                             Back
                         </Button>
-                        <Button
-                            variant="outline"
-                            onClick={() => navigateTo('STUDENT_DASHBOARD')}
-                            leftSection={<IconHome size={18} />}
-                            style={secondaryButtonStyle}
-                        >
-                            Dashboard
-                        </Button>
-                        <Button
-                            variant="outline"
-                            onClick={() => navigateTo('STUDENT_LIBRARY')}
-                            leftSection={<IconBooks size={18} />}
-                            style={secondaryButtonStyle}
-                        >
-                            Library
-                        </Button>
-                        <span
-                            style={{
-                                fontSize: '0.875rem',
-                                color: studentTokens.textBody,
-                                padding: '0 0.25rem',
-                                width: isMobile ? '100%' : 'auto',
-                            }}
-                        >
-                            {profile?.displayName || user?.displayName || profile?.email || user?.email}
-                        </span>
-                        <Button variant="outline" onClick={handleLogout} style={secondaryButtonStyle}>Logout</Button>
                     </div>
                 </div>
 
@@ -1481,7 +1488,7 @@ export const StudentHomeworkDetailPage: React.FC = () => {
                                                 </ThemeIcon>
                                                 <div>
                                                     <Text size="sm" c="dimmed">Due Date</Text>
-                                                    <Text fw={600}>{formatDate(homework.scheduling.dueDate)}</Text>
+                                                    <Text fw={600}>{formatDate(resolvedEffectiveDueDate)}</Text>
                                                 </div>
                                             </Group>
                                         </Grid.Col>
@@ -1497,6 +1504,28 @@ export const StudentHomeworkDetailPage: React.FC = () => {
                                             </Group>
                                         </Grid.Col>
                                     </Grid>
+
+                                    <ObligationReminderControl
+                                        studentId={user?.uid || ''}
+                                        homeworkId={homework.id}
+                                        homeworkTitle={homework.title || homework.materialTitle || 'Homework'}
+                                        effectiveDueDateMs={resolvedEffectiveDueDate}
+                                        isActionable={
+                                            !isExempted
+                                            && homework.status !== 'closed'
+                                            && homework.status !== 'draft'
+                                            && completedSubmissions.length === 0
+                                            && resolvedEffectiveDueDate > Date.now()
+                                        }
+                                        remindersEnabled={agendaCapability.remindersEnabled}
+                                        currentReminder={
+                                            personalAgenda.obligationReminders.find((r) => r.homeworkId === homework.id) ?? null
+                                        }
+                                        onSaved={() => {
+                                            void refreshPersonalAgenda();
+                                        }}
+                                        onTrackAction={(metadata) => trackAction('updateHomeworkStudyReminder', metadata)}
+                                    />
                                 </Stack>
                             </CardBody>
                         </Card>
@@ -1655,13 +1684,19 @@ export const StudentHomeworkDetailPage: React.FC = () => {
                                                         <Text size="sm" c="dimmed">
                                                             {new Date(submission.submittedAt || 0).toLocaleString()}
                                                         </Text>
-                                                        {formatSubmissionOutcome(submission) && (
-                                                            <Text size="lg" fw={700} c="blue">
-                                                                {formatSubmissionOutcome(submission)}
+                                                        {resolvedCanViewFeedback ? (
+                                                            formatSubmissionOutcome(submission) && (
+                                                                <Text size="lg" fw={700} c="blue">
+                                                                    {formatSubmissionOutcome(submission)}
+                                                                </Text>
+                                                            )
+                                                        ) : (
+                                                            <Text size="sm" c="dimmed">
+                                                                {submission.status === 'graded' ? 'Awaiting release' : 'Pending Review'}
                                                             </Text>
                                                         )}
                                                     </div>
-                                                    {submission.resultId && (
+                                                    {submission.resultId && resolvedCanViewFeedback && (
                                                         <Button
                                                             variant="outline"
                                                             size="sm"
@@ -1680,7 +1715,7 @@ export const StudentHomeworkDetailPage: React.FC = () => {
                                         ))}
                                     </Timeline>
 
-                                    {bestSubmission && completedSubmissions.length > 1 && (
+                                    {bestSubmission && completedSubmissions.length > 1 && resolvedCanViewFeedback && (
                                         <div style={{ ...quietInsetStyle, marginTop: '1rem' }}>
                                             <Group gap="xs">
                                                 <ThemeIcon color="blue" variant="light">
@@ -1700,6 +1735,11 @@ export const StudentHomeworkDetailPage: React.FC = () => {
                         )}
 
                         {/* Alerts */}
+                        {isExempted && (
+                            <Alert icon={<IconInfoCircle size={16} />} color="gray">
+                                You have been exempted from this homework assignment.
+                            </Alert>
+                        )}
                         {!isAvailable && homework.scheduling.availableFrom && (
                             <Alert icon={<IconInfoCircle size={16} />} color="blue">
                                 This homework will be available starting {formatDate(homework.scheduling.availableFrom)}
@@ -1927,6 +1967,26 @@ export const StudentHomeworkDetailPage: React.FC = () => {
             {selectedResultId && (
                 <DeferredResultSlidePanel
                     resultId={selectedResultId}
+                    presentation="student"
+                    homeworkReleaseReady={!isLoading && Boolean(homework)}
+                    releasedResultIds={
+                        resolvedCanViewFeedback
+                            ? new Set(
+                                completedSubmissions
+                                    .map((submission) => submission.resultId)
+                                    .filter((id): id is string => Boolean(id)),
+                            )
+                            : new Set<string>()
+                    }
+                    lockedResultIds={
+                        !resolvedCanViewFeedback
+                            ? new Set(
+                                completedSubmissions
+                                    .map((submission) => submission.resultId)
+                                    .filter((id): id is string => Boolean(id)),
+                            )
+                            : new Set<string>()
+                    }
                     onClose={() => setSelectedResultId(null)}
                 />
             )}

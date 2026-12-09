@@ -1,6 +1,8 @@
-# Student Shell Right Rail Architecture
+# Student Shell Right Rail Architecture (Retired by PRD 0064)
 
-## Overview
+> **Supersession Notice (2026-12-09):** The fixed 3-column student shell, permanent sidebar, and `StudentRightRail` were retired in PRD 0064 (`SH-1`, `SH-7`). The active shell is the single adaptable floating `StudentLayout` (`>= 768px` desktop, `< 768px` phone) backed by `StudentShellDataProvider` (`StudentShellDataContext`). All useful rail capabilities were relocated (Live Now → Home Attention; Upcoming homework → Home, Agenda & Homework; Enrolled classes → desktop nav list & phone More; Pending reviews → Attention & Academic Record; Teacher invitation & external Zalo settings → `/student/settings`). See [Student Experience Design System](../design/student-experience-design-system.md) and [Student Mobile Design Rule](../rules/student-mobile-design.md).
+
+## Overview (Historical)
 
 The student shell is a shared platform feature owned by `StudentLayout`, not by any individual page. Every page that uses the student shell gets the same desktop 3-column structure, the same mobile and tablet drawer pattern, and the same shell-owned right-rail data boundary.
 

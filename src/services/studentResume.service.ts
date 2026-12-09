@@ -28,6 +28,7 @@ type PracticeLocationState = {
   resumeFrom?: unknown;
   autoResume?: boolean;
   supportsAutoResume?: boolean;
+  voluntaryExit?: boolean;
   readingV2ProjectionId?: string;
   context?: {
     type: string;
@@ -213,6 +214,11 @@ export const studentResumeService = {
     }
 
     if (isHomeworkPractice(record.locationState)) {
+      if (record.locationState.voluntaryExit === true) {
+        await this.clearResume();
+        return null;
+      }
+
       const submission = await getSubmissionById(record.locationState.submissionId);
       const isValidSubmission = submission
         && submission.studentId === studentId
@@ -224,14 +230,13 @@ export const studentResumeService = {
         return null;
       }
     } else {
-      if (record.locationState.supportsAutoResume !== true) {
+      if (record.locationState.voluntaryExit === true || record.locationState.supportsAutoResume !== true) {
         await this.clearResume();
         return null;
       }
 
       const hasProgress = await hasLocalPracticeProgress(record.materialId, studentId, record.locationState);
-      const isRecentPractice = Date.now() - record.updatedAt <= LIVE_RESUME_TTL_MS;
-      if (!hasProgress && !isRecentPractice) {
+      if (!hasProgress) {
         await this.clearResume();
         return null;
       }

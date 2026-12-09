@@ -22,7 +22,40 @@ import {
     AcademicRecordFilters
 } from '../types/academicRecord.types';
 
+export class AcademicRecordAccessError extends Error {
+    readonly code = 'PERMISSION_DENIED' as const;
+    readonly isPermissionDenied = true as const;
+
+    constructor(message = 'Permission denied while reading academic records.') {
+        super(message);
+        this.name = 'AcademicRecordAccessError';
+    }
+}
+
+export function isPermissionDeniedError(error: unknown): boolean {
+    if (!error) return false;
+    if (error instanceof AcademicRecordAccessError) return true;
+    if (typeof error === 'object') {
+        const record = error as { code?: unknown; isPermissionDenied?: unknown; message?: unknown };
+        if (record.isPermissionDenied === true) return true;
+        if (typeof record.code === 'string') {
+            const normalizedCode = record.code.toLowerCase();
+            if (normalizedCode === 'permission_denied' || normalizedCode === 'permission-denied') {
+                return true;
+            }
+        }
+        if (typeof record.message === 'string' && /permission[_ -]?denied|access[_ -]?denied|unauthorized/i.test(record.message)) {
+            return true;
+        }
+    }
+    if (typeof error === 'string' && /permission[_ -]?denied|access[_ -]?denied|unauthorized/i.test(error)) {
+        return true;
+    }
+    return false;
+}
+
 export interface ThcsScoreHistoryEntry {
+    resultId?: string;
     testId: string;
     testTitle: string;
     scaledScore: number;
@@ -84,6 +117,11 @@ export async function getResultsByStudent(
         // Fetch all results — gracefully skip any that throw Permission denied
     } catch (error) {
         console.error('Error fetching student results:', error);
+        if (isPermissionDeniedError(error)) {
+            throw error instanceof AcademicRecordAccessError
+                ? error
+                : new AcademicRecordAccessError('You no longer have permission to view these academic records.');
+        }
         throw new Error('Failed to fetch student results');
     }
 }
@@ -105,6 +143,11 @@ export async function getResultsByCourse(
         return allResults.filter(result => result.courseId === courseId);
     } catch (error) {
         console.error('Error fetching course results:', error);
+        if (isPermissionDeniedError(error)) {
+            throw error instanceof AcademicRecordAccessError
+                ? error
+                : new AcademicRecordAccessError('You no longer have permission to view these course results.');
+        }
         throw new Error('Failed to fetch course results');
     }
 }
@@ -126,6 +169,11 @@ export async function getResultsBySkill(
         return allResults.filter(result => result.testSkill === skill);
     } catch (error) {
         console.error('Error fetching skill results:', error);
+        if (isPermissionDeniedError(error)) {
+            throw error instanceof AcademicRecordAccessError
+                ? error
+                : new AcademicRecordAccessError('You no longer have permission to view these skill results.');
+        }
         throw new Error('Failed to fetch skill results');
     }
 }
@@ -235,6 +283,11 @@ export async function getFilteredResults(
         return results;
     } catch (error) {
         console.error('Error fetching filtered results:', error);
+        if (isPermissionDeniedError(error)) {
+            throw error instanceof AcademicRecordAccessError
+                ? error
+                : new AcademicRecordAccessError('You no longer have permission to view these academic records.');
+        }
         throw new Error('Failed to fetch filtered results');
     }
 }
@@ -658,6 +711,7 @@ const QUESTION_TYPE_TO_SKILL: Record<string, string> = {
 export async function updateThcsProgress(
     studentId: string,
     testResult: {
+        resultId?: string;
         testId: string;
         testTitle: string;
         scaledScore: number;
@@ -691,6 +745,7 @@ export async function updateThcsProgress(
                     testsCompleted: 1,
                     averageScore: testResult.scaledScore,
                     scoreHistory: [{
+                        ...(testResult.resultId ? { resultId: testResult.resultId } : {}),
                         testId: testResult.testId,
                         testTitle: testResult.testTitle,
                         scaledScore: testResult.scaledScore,
@@ -711,6 +766,7 @@ export async function updateThcsProgress(
             // Append to score history (keep last 100)
             const history = Array.isArray(current.scoreHistory) ? [...current.scoreHistory] : [];
             history.push({
+                ...(testResult.resultId ? { resultId: testResult.resultId } : {}),
                 testId: testResult.testId,
                 testTitle: testResult.testTitle,
                 scaledScore: testResult.scaledScore,
@@ -756,7 +812,12 @@ export async function getThcsProgress(studentId: string): Promise<ThcsProgressDa
         return snapshot.exists() ? snapshot.val() as ThcsProgressData : null;
     } catch (error) {
         console.error('Error fetching THCS progress:', error);
-        return null;
+        if (isPermissionDeniedError(error)) {
+            throw error instanceof AcademicRecordAccessError
+                ? error
+                : new AcademicRecordAccessError('You no longer have permission to view THCS progress.');
+        }
+        throw new Error('Failed to fetch THCS progress');
     }
 }
 

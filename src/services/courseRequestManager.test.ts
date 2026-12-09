@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
     createCourseRequest,
+    getRequestsByStudent,
     getRequestsByTeacher,
     processCourseRequest,
     approveCourseRequest,
@@ -165,6 +166,27 @@ describe('courseRequestManager', () => {
         expect(fetchImpl).not.toHaveBeenCalled();
         vi.unstubAllEnvs();
         vi.unstubAllGlobals();
+    });
+
+    describe('getRequestsByStudent', () => {
+        it('skips RTDB writes in skipAutoExpire mode while marking expired requests in memory', async () => {
+            const pastTime = Date.now() - 10_000;
+            const futureTime = Date.now() + 60_000;
+            (get as any).mockResolvedValue({
+                exists: () => true,
+                val: () => ({
+                    r_expired: { id: 'r_expired', studentId: 's1', status: 'pending', expiresAt: pastTime },
+                    r_active: { id: 'r_active', studentId: 's1', status: 'pending', expiresAt: futureTime },
+                }),
+            });
+
+            const results = await getRequestsByStudent('s1', { skipAutoExpire: true });
+            expect(update).not.toHaveBeenCalled();
+            expect(results).toEqual([
+                expect.objectContaining({ id: 'r_expired', status: 'expired' }),
+                expect.objectContaining({ id: 'r_active', status: 'pending' }),
+            ]);
+        });
     });
 
     describe('cleanupExpiredRequests', () => {

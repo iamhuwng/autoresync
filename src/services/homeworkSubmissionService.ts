@@ -307,7 +307,8 @@ export function isLateSubmission(
 export async function createSubmission(
     homeworkId: string,
     studentId: string,
-    studentName?: string
+    studentName?: string,
+    options?: { operationId?: string }
 ): Promise<HomeworkSubmission> {
     // Get homework to validate
     const homework = await getHomeworkById(homeworkId);
@@ -316,7 +317,10 @@ export async function createSubmission(
     }
 
     if (homework.materialType === 'test' && (homework.materialSkill === 'listening' || homework.contentRef?.contentKind === 'ielts_listening')) {
-        return startListeningHomework({ homeworkId, operationId: crypto.randomUUID() });
+        return startListeningHomework({
+            homeworkId,
+            operationId: options?.operationId ?? crypto.randomUUID(),
+        });
     }
 
     if (isStudentExempted(homework, studentId)) {
@@ -337,6 +341,16 @@ export async function createSubmission(
     // Check attempt count
     const previousAttempts = await getStudentSubmissionsForHomework(homeworkId, studentId);
     const completedAttempts = previousAttempts.filter(s => s.status === 'submitted' || s.status === 'graded');
+
+    // Reconcile idempotent retry by operationId before consuming another attempt (HW-4, PR-2)
+    if (options?.operationId) {
+        const matchedByOp = previousAttempts.find(
+            (s) => (s as HomeworkSubmission & { operationId?: string }).operationId === options.operationId,
+        );
+        if (matchedByOp) {
+            return matchedByOp;
+        }
+    }
 
     // PRD-0036: Check if attempts were nullified by anti-cheat system
     const hasNullified = previousAttempts.some(s => s.attemptsNullified === true);
@@ -365,11 +379,16 @@ export async function createSubmission(
         throw new HomeworkSubmissionError('This homework is past due and does not accept late submissions', 'HOMEWORK_CLOSED');
     }
 
-    // Create new submission
-    const submissionId = `${homeworkId}_${studentId}_${Date.now()}`;
-    const attemptNumber = completedAttempts.length + 1;
+    // Create new submission atomically with deterministic attempt ID so concurrent tabs/retries
+    // cannot create duplicate attempts for the same attemptNumber (HW-4).
+    const maxPreviousAttempt = previousAttempts.reduce(
+        (max, sub) => Math.max(max, sub.attemptNumber || 0),
+        0,
+    );
+    const attemptNumber = Math.max(completedAttempts.length, maxPreviousAttempt) + 1;
+    const submissionId = `${homeworkId}_${studentId}_attempt_${attemptNumber}`;
 
-    const submission: HomeworkSubmission = {
+    const submission: HomeworkSubmission & { operationId?: string } = {
         id: submissionId,
         homeworkId,
         studentId,
@@ -378,17 +397,40 @@ export async function createSubmission(
         attemptNumber,
         startedAt: now,
         isLate,
-        status: 'in_progress' as HomeworkSubmissionStatus
+        status: 'in_progress' as HomeworkSubmissionStatus,
+        ...(options?.operationId ? { operationId: options.operationId } : {}),
     };
 
-    // Save to Firestore
     const submissionRef = doc(db, SUBMISSION_COLLECTION, submissionId);
-    await setDoc(submissionRef, submission);
+    const { created, record } = await runTransaction(db, async (transaction) => {
+        const existingSnap = await transaction.get(submissionRef);
+        if (existingSnap.exists()) {
+            const existingData = existingSnap.data() as HomeworkSubmission;
+            if (existingData.status !== 'in_progress') {
+                throw new HomeworkSubmissionError(
+                    'This attempt was already completed. Refresh and try again.',
+                    'ATTEMPT_CONFLICT',
+                );
+            }
+            return {
+                created: false,
+                record: {
+                    ...existingData,
+                    id: existingData.id || submissionId,
+                },
+            };
+        }
 
-    // Update homework stats
-    await updateHomeworkStats(homeworkId, 'started');
+        transaction.set(submissionRef, submission);
+        return { created: true, record: submission };
+    });
 
-    return submission;
+    if (created) {
+        // Update homework stats only when a new attempt was actually created
+        await updateHomeworkStats(homeworkId, 'started');
+    }
+
+    return record;
 }
 
 // ============================================================================
@@ -789,6 +831,7 @@ export async function getBestSubmission(
 export interface StudentHomeworkListRecord {
     homework: HomeworkAssignment;
     submission: HomeworkSubmission | null;
+    submissions?: HomeworkSubmission[];
     attemptsUsed: number;
     attemptsRemaining: number | null;
     attemptsNullified: boolean;
@@ -872,6 +915,7 @@ export function buildStudentHomeworkListRecords(
         return {
             homework,
             submission: latestSubmission,
+            submissions,
             attemptsUsed,
             attemptsRemaining,
             attemptsNullified,

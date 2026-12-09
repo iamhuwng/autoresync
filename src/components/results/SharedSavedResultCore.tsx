@@ -96,6 +96,12 @@ export interface SharedSavedResultCoreProps {
   /** Navigation callbacks — shells wire these to their own tab/scroll behavior */
   onNavigateToQuestion?: (questionNumber: number) => void;
 
+  /** Optional externally controlled highlighted question number (e.g. from slide-panel tab switch). */
+  highlightedQuestionNumber?: number | null;
+
+  /** Optional callback once the temporary question highlight completes. */
+  onHighlightComplete?: () => void;
+
   /** feedbackTiming from homework context — controls question breakdown visibility */
   feedbackTiming?: 'after_completion' | 'after_deadline' | 'never';
 
@@ -288,6 +294,8 @@ export const SharedSavedResultCore: React.FC<SharedSavedResultCoreProps> = ({
   sections: sectionsProp,
   feedbackState,
   onNavigateToQuestion,
+  highlightedQuestionNumber: highlightedQuestionProp,
+  onHighlightComplete: onHighlightCompleteProp,
   feedbackTiming = 'after_completion',
   canNavigateToReview = true,
   reviewVariant = 'teacher',
@@ -302,6 +310,7 @@ export const SharedSavedResultCore: React.FC<SharedSavedResultCoreProps> = ({
 
   // Internal navigation state for cross-section question highlighting
   const [highlightedQuestion, setHighlightedQuestion] = useState<number | null>(null);
+  const effectiveHighlightedQuestion = highlightedQuestionProp ?? highlightedQuestion;
 
   const handleNavigateToQuestion = useCallback(
     (questionNumber: number | null) => {
@@ -315,7 +324,8 @@ export const SharedSavedResultCore: React.FC<SharedSavedResultCoreProps> = ({
 
   const handleHighlightComplete = useCallback(() => {
     setHighlightedQuestion(null);
-  }, []);
+    onHighlightCompleteProp?.();
+  }, [onHighlightCompleteProp]);
 
   // Derive feedback props
   const feedbackLoading = feedbackState?.feedbackLoading ?? false;
@@ -445,11 +455,29 @@ export const SharedSavedResultCore: React.FC<SharedSavedResultCoreProps> = ({
           />
         </div>
       )}
-      {showQuestionReview && !isListeningV2Result && !sourceMaterialRemoved && result.materialVersionId && (result.listeningReviewSections ?? []).filter((section) => Boolean(section.assetId)).map((section) =>
-        <ListeningSavedSectionAudio key={`${result.resultId}:${section.sectionNumber}`} resultId={result.resultId}
-          versionId={result.materialVersionId!} viewer={result.studentId} section={section}
-          issuer={listeningResultReviewDeliveryIssuer ?? defaultListeningResultReviewDeliveryIssuer} onAction={trackAction} />
-      )}
+      {showQuestionReview && !isListeningV2Result && !sourceMaterialRemoved && result.materialVersionId && (() => {
+        const savedSections = (result.listeningReviewSections ?? []).filter((section) => Boolean(section.assetId));
+        if (savedSections.length === 0) return null;
+        const questions = result.questionResults ?? [];
+        const hasSectionTaggedQuestions = questions.some((q) => {
+          const rec = q as { sectionNumber?: number; partNumber?: number; section?: number };
+          return typeof (rec.sectionNumber ?? rec.partNumber ?? rec.section) === 'number';
+        });
+        if (hasSectionTaggedQuestions) {
+          return null;
+        }
+        return savedSections.map((section) => (
+          <ListeningSavedSectionAudio
+            key={`${result.resultId}:${section.sectionNumber}`}
+            resultId={result.resultId}
+            versionId={result.materialVersionId!}
+            viewer={result.studentId}
+            section={section}
+            issuer={listeningResultReviewDeliveryIssuer ?? defaultListeningResultReviewDeliveryIssuer}
+            onAction={trackAction}
+          />
+        ));
+      })()}
       {showQuestionReview && !sourceMaterialRemoved && result.testType === 'THCS-THPT' && result.materialVersionId &&
         <ThcsSavedAudio key={result.resultId} testId={result.testId} resultId={result.resultId} onAction={trackAction} />}
 
@@ -460,6 +488,8 @@ export const SharedSavedResultCore: React.FC<SharedSavedResultCoreProps> = ({
             resultId={result.resultId}
             variant={reviewVariant}
             reviewPayload={result.readingV2.reviewPayload}
+            highlightedQuestionNumber={effectiveHighlightedQuestion}
+            onHighlightComplete={handleHighlightComplete}
           />
         ) : isListeningV2SavedResult(result) ? (
           <ListeningV2ReviewContentAdapter
@@ -467,14 +497,62 @@ export const SharedSavedResultCore: React.FC<SharedSavedResultCoreProps> = ({
             testId={result.testId}
             recordedAt={result.submittedAt}
             reviewPayload={result.listeningV2ReviewPayload}
+            scrollToQuestionNumber={effectiveHighlightedQuestion}
+            onScrollHandled={handleHighlightComplete}
           />
-        ) : (
-          <ReviewTab
-            result={result}
-            highlightedQuestionNumber={highlightedQuestion}
-            onHighlightComplete={handleHighlightComplete}
-          />
-        )
+        ) : (() => {
+          const savedSections = (!sourceMaterialRemoved && result.materialVersionId)
+            ? (result.listeningReviewSections ?? []).filter((section) => Boolean(section.assetId))
+            : [];
+          const questions = result.questionResults ?? [];
+          const hasSectionTaggedQuestions = savedSections.length > 0 && questions.some((q) => {
+            const rec = q as { sectionNumber?: number; partNumber?: number; section?: number };
+            return typeof (rec.sectionNumber ?? rec.partNumber ?? rec.section) === 'number';
+          });
+          if (!hasSectionTaggedQuestions) {
+            return (
+              <ReviewTab
+                result={result}
+                highlightedQuestionNumber={effectiveHighlightedQuestion}
+                onHighlightComplete={handleHighlightComplete}
+              />
+            );
+          }
+
+          return (
+            <div className="ssrc-inline-listening-sections" data-testid="ssrc-inline-listening-sections">
+              {savedSections.map((section) => {
+                const sectionQuestions = questions.filter((q) => {
+                  const rec = q as { sectionNumber?: number; partNumber?: number; section?: number };
+                  const num = rec.sectionNumber ?? rec.partNumber ?? rec.section;
+                  return num === section.sectionNumber;
+                });
+                return (
+                  <section
+                    key={`${result.resultId}:inline-section:${section.sectionNumber}`}
+                    data-testid={`ssrc-listening-section-${section.sectionNumber}`}
+                  >
+                    <ListeningSavedSectionAudio
+                      resultId={result.resultId}
+                      versionId={result.materialVersionId!}
+                      viewer={result.studentId}
+                      section={section}
+                      issuer={listeningResultReviewDeliveryIssuer ?? defaultListeningResultReviewDeliveryIssuer}
+                      onAction={trackAction}
+                    />
+                    {sectionQuestions.length > 0 && (
+                      <ReviewTab
+                        result={{ ...result, questionResults: sectionQuestions }}
+                        highlightedQuestionNumber={effectiveHighlightedQuestion}
+                        onHighlightComplete={handleHighlightComplete}
+                      />
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          );
+        })()
       )}
 
       {/* ── Per-Question Teacher Feedback (full-page shell only) ── */}

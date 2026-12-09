@@ -143,7 +143,7 @@ export const StudentTestResultsPage: React.FC = () => {
   const { navigateTo } = useNavigation('student');
   const { trackAction } = useFeatureTracking(FEATURE_IDS.results);
   const sidebar = <StudentSidebar activePage="records" />;
-  const isMobile = useMediaQuery('(max-width: 768px)');
+  const isMobile = useMediaQuery('(max-width: 767.98px)');
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

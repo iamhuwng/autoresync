@@ -51,6 +51,19 @@ If source, tests, browser behavior, task docs, findings, traceability, or handof
 
 Before any UI or UX work, read [`documentation/architecture/ui-design-standards.md`](documentation/architecture/ui-design-standards.md) plus the matching rule-linked architecture doc for the surface being edited. If root [`DESIGN.md`](DESIGN.md) exists, read it first; if it is absent, do not block on it.
 
+## Implementation & Verification Procedure (MANDATORY — 5-Stage Zero-Backtrack Slice Protocol)
+
+Every implementation slice (direct or delegated) MUST execute these 5 sequential stages cleanly before claiming completion:
+
+1. **Stage 1 — Pre-Code Contract Lock:** Before editing, list every PRD requirement, numbered `Q#` user decision, and **every approved mockup PNG** (default, overlays, filters, secondary tabs, phone `375px`) for the slice; inspect each mockup PNG directly; consult `documentation/architecture/tavrixui.md` / `https://tavrixui.vercel.app/r/registry.json` (`@tavrixui`) for nontrivial UI; and grep **100% of callers** for any shared component or service being changed.
+2. **Stage 2 — Invariant-First Implementation:**
+   - *Auth & Data:* Enforce fail-closed positive allowlists (`ready && allowedIds.has(id)`) inside shared boundaries; clear cached rows on `PERMISSION_DENIED` (preserve cache + Retry only on transient errors); reconcile/close stale open previews on refresh; keep period-independent features independent of period filters; update 100% of callers atomically.
+   - *Navigation, Time & State:* Use explicit `Asia/Ho_Chi_Minh` formatting/grouping on Vietnam-time views; use React state (never silent `useRef`) for post-hydration effects; force same-URL intent handoffs (`force: true`); preserve `returnContext`; never ship stub/nonfunctional controls (`PR-4`).
+   - *Overlays & Shell:* Anchor desktop popovers to trigger `getBoundingClientRect()` with `max-height: calc(100dvh - ...)` scrollable body; filter CSS-hidden elements out of Tab/Shift+Tab traps; bind global `Escape` + focus restore; blur focus before applying `inert`; close parent overlays before opening sibling panels; enforce `>= 44px` touch targets.
+3. **Stage 3 — Code & Adversarial Test Gate:** Add adversarial unit tests for slice invariants (auth/permission loss, locked siblings, timezone boundary, focus trap/Escape, repeat intent, short viewports), then run `npx tsc --noEmit` (0 errors in touched/imported files), the **full domain Vitest suite**, and `npm.cmd run build` (including bundle budget).
+4. **Stage 4 — Live Browser Visual & Geometry Gate:** Start spare Vite via `node scripts/spare-dev.mjs dev --port <port>` (`http://localhost:<port>/login`, Dev Quick Login, never `127.0.0.1`), run a `.mjs` Playwright check (never inline PowerShell `node -e`) waiting past spinners and animations to verify **0px overflow**, **0px floating-box bounding-box collision**, and **0 page errors** across `1440×900`, `1366×768`, `1366×650`, `1024×768`, `768×1024`, `375×812`, `320×812` plus slice interactions, capture every slice state, open EVERY live PNG side-by-side against its exact mockup PNG to fix any craft/legacy-style leaks before handback, and stop Vite afterward.
+5. **Stage 5 — Single-Pass Manager & Independent Audit Sign-Off:** Manager independently inspects every live PNG, verifies full build/test/collision proof, and runs one read-only traceability audit against the slice's `Q#` contract before marking taskboxes complete.
+
 ## Teacher Header Shell Boundary (MANDATORY)
 
 For teacher pages, `TeacherHeader` owns shared header design and must stay attached to the top page/shell edge. Put page padding, max-width, and content spacing inside `main` or a content wrapper, never around `TeacherHeader`.

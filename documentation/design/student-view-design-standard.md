@@ -1,5 +1,17 @@
-# Student View Design Standard v2.0
-## Editorial Academic Workspace For Student-Facing Pages
+# Student View Design Standard (Reconciled to PRD 0064)
+
+> **Active Authority (Reconciled 2026-12-09):** [Student Experience Design System](student-experience-design-system.md) and [Student Workspace Tokens](../../src/styles/studentWorkspaceTokens.ts) are the active canonical design standard for all converted student surfaces in PRD 0064.
+>
+> **Shipped PRD 0064 Visual System (supersedes v2.0 `#4d44e3` indigo / 3-column rail below):**
+> - **Scope:** Strictly under `.student-view-root.student-workspace-shell` (`src/styles/studentWorkspace.css`, `src/styles/studentWorkspaceTokens.ts`). Never leaks into Teacher, Admin, or protected test/book runtimes.
+> - **Palette:** Warm paper `#F6F2E9`, soft surface `#FFFDF7`, sage `#DCE5D5`, forest primary accent `#4C6547`, ink `#333C32`, secondary ink `#756F64`, quiet border `#E1DBCF`, lavender `#C5BFD8`, muted warm error surface `#E9D3C7`, plus WCAG-AA-verified additive warm accents (Apricot `#DFC2AD`, Dusty rose `#CFADA8`, Honey `#DAC69D`, Rosewood `#AC8270`).
+> - **Typography:** Editorial serif display headings (Vietnamese-verified) paired with functional sans-serif UI text and tabular numerals.
+> - **Shell & Breakpoint:** Single adaptable `StudentLayout` (`>= 768px` floating top-left nav card, top-center Search pill, top-right Bell; `< 768px` compact header, temporary auto-hiding bottom dock, distinct More & Avatar sheets). Fixed sidebar & right rail are retired.
+> - **Primitives:** Zero `@mantine/*` imports, zero `alert()` calls (all durable outcomes use the shared bottom-right announcement system).
+>
+> The historical v2.0 specification below is preserved for reference on unaffected non-visual preservation principles only.
+
+## Historical v2.0 Reference (Superseded Visual Spec)
 
 **Established:** 2026-03-31
 **Status:** ACTIVE - Mandatory for all student views
