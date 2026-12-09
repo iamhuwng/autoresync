@@ -201,8 +201,14 @@ describe('StudentLayout (PRD 0064 adaptable shell)', () => {
     const classItem = within(flyout).getByRole('menuitem', { name: /IELTS Class A/i });
     expect(document.activeElement).toBe(classItem);
 
+    // Popovers are anchored to the measured control card: nav sits just below it and the
+    // Classes flyout cascades from the nav panel's top edge (jsdom has no layout, so assert alignment).
+    const reopenedClassItem = classItem;
+    expect(screen.getByTestId('student-desktop-classes-flyout').style.top)
+      .toBe(screen.getByTestId('student-desktop-nav-overlay').style.top);
+
     // Pressing ArrowLeft closes ONLY the right flyout and restores focus to Classes button in left nav
-    fireEvent.keyDown(classItem, { key: 'ArrowLeft' });
+    fireEvent.keyDown(reopenedClassItem, { key: 'ArrowLeft' });
     expect(screen.queryByTestId('student-desktop-classes-flyout')).not.toBeInTheDocument();
     expect(screen.getByTestId('student-desktop-nav-overlay')).toBeInTheDocument();
     expect(document.activeElement).toBe(classesBtn);
