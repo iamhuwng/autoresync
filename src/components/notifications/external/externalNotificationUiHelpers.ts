@@ -112,11 +112,11 @@ export function resolveSafeHomeworkLink(homeworkId: string): string {
 export const STUDENT_EXTERNAL_NOTIFICATIONS_SECTION_ID = 'external-notifications';
 
 /**
- * Builds a standard role-authenticated URL to the student's Profile External Notifications card.
+ * Builds a standard role-authenticated URL to the student's Settings External Notifications card.
  * Never includes pre-authenticated tokens or student-identifying query parameters.
  */
 export function resolveSafeStudentSetupUrl(): string {
-  const pathWithHash = `${ROUTES.PROFILE}#${STUDENT_EXTERNAL_NOTIFICATIONS_SECTION_ID}`;
+  const pathWithHash = `${ROUTES.STUDENT_SETTINGS}#${STUDENT_EXTERNAL_NOTIFICATIONS_SECTION_ID}`;
   const origin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin.trim().replace(/\/+$/, '')

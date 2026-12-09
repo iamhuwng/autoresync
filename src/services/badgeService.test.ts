@@ -84,6 +84,14 @@ describe('BadgeService', () => {
             const badges = await getStudentBadges('student-1');
             expect(badges).toEqual([]);
         });
+
+        it('rethrows read errors when throwOnError is true so callers can distinguish failures from 0 badges', async () => {
+            vi.mocked(get).mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+
+            await expect(getStudentBadges('student-1', { throwOnError: true })).rejects.toThrow(
+                'PERMISSION_DENIED',
+            );
+        });
     });
 
     describe('hasBadge', () => {

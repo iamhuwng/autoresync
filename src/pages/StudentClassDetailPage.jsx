@@ -1,37 +1,34 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { getClass, subscribeToClass, subscribeToActiveSessions } from '../services/classManager';
 import { getSession } from '../services/sessionManager';
 import { sessionService } from '../services/sessionService';
 import { StudentLayout } from '../components/layout/StudentLayout';
-import { StudentSidebar } from '../components/layout/StudentSidebar';
-import { S, studentTokens, mobileStyles } from '../components/layout/studentLayoutStyles';
-import { useResolvedStudentHomeworkList } from '../context/StudentShellDataContext';
+import { StudentSectionState } from '../components/student/ui';
 import { useNavigation } from '../hooks/useNavigation';
+import { useFeatureTracking } from '../hooks/useFeatureTracking';
+import { FEATURE_IDS } from '../config/featureRegistry';
 import { createClassBookPlacementBrowserClient } from '../services/book-delivery/classBookPlacement.browser';
 import { buildBookPlacementPracticeRouteParams } from '../services/book-delivery/bookPlacementLaunch.browser';
 
-const localStyles = {
-  card: { background: studentTokens.bgSurface, borderRadius: 12, border: `1px solid ${studentTokens.borderWhisper}`, padding: 24, marginBottom: 16 },
-  badgeSuccess: { background: '#edf5f9', color: '#4c5458', border: `1px solid ${studentTokens.borderWhisper}` },
-  badgeProgress: { background: studentTokens.accentSoft, color: studentTokens.accentHover, border: `1px solid ${studentTokens.borderWhisper}` },
-  badgeAvailable: { background: '#dce4e8', color: studentTokens.textPrimary, border: `1px solid ${studentTokens.borderWhisper}` },
-  badgeDefault: { background: studentTokens.bgSurfaceAlt, color: studentTokens.textBody, border: `1px solid ${studentTokens.borderWhisper}` },
-  primaryBtn: { ...mobileStyles.touchTarget, background: studentTokens.accent, color: 'white', border: 'none', borderRadius: 8, padding: '8px 16px', fontWeight: 700, cursor: 'pointer', fontSize: '0.75rem', letterSpacing: '0.08em', textTransform: 'uppercase' },
-  successBtn: { ...mobileStyles.touchTarget, background: '#4c5458', color: 'white', border: 'none', borderRadius: 8, padding: '8px 16px', fontWeight: 700, cursor: 'pointer', fontSize: '0.75rem', letterSpacing: '0.08em', textTransform: 'uppercase' },
-  disabledBtn: { ...mobileStyles.touchTarget, background: studentTokens.bgSurfaceAlt, color: studentTokens.textDim, border: 'none', borderRadius: 8, padding: '8px 16px', fontWeight: 700, cursor: 'not-allowed', fontSize: '0.75rem', letterSpacing: '0.08em', textTransform: 'uppercase' },
-  liveSessionCard: { background: studentTokens.bgSurface, border: `1px solid ${studentTokens.borderWhisper}`, borderRadius: 12, padding: '16px 24px', marginBottom: 16 },
-  testTag: { background: studentTokens.accentSoft, color: studentTokens.accentHover, padding: '4px 12px', borderRadius: 999, fontSize: '0.6875rem', fontWeight: 700, textTransform: 'uppercase' }
+const touchActionStyle = {
+  minHeight: '44px',
+  minWidth: '44px',
+  whiteSpace: 'nowrap',
 };
 
 const getClassBookPlacement = (assignment, classId) => {
   const placement = assignment?.bookPlacement;
-  if (!placement || placement.status !== 'active' || placement.classId !== classId
+  if (
+    !placement
+    || placement.status !== 'active'
+    || placement.classId !== classId
     || typeof placement.copyId !== 'string'
     || typeof placement.classPlacementId !== 'string'
     || typeof placement.courseMaterialId !== 'string'
-    || typeof placement.pins?.bookId !== 'string') {
+    || typeof placement.pins?.bookId !== 'string'
+  ) {
     return null;
   }
   return placement;
@@ -40,19 +37,20 @@ const getClassBookPlacement = (assignment, classId) => {
 const StudentClassDetailPage = () => {
   const { classId } = useParams();
   const { navigateTo } = useNavigation('student');
-  const { user, profile } = useAuth();
+  const { trackAction } = useFeatureTracking(FEATURE_IDS.classes);
+  const { user } = useAuth();
   const [classData, setClassData] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('assignments'); // 'assignments' or 'self-study'
+  const [loadError, setLoadError] = useState(null);
+  const [retryToken, setRetryToken] = useState(0);
+  const [activeTab, setActiveTab] = useState('assignments');
   const [, setSelfStudyContent] = useState({ tests: [], quizzes: [] });
   const [, setIsLoadingSelfStudy] = useState(false);
-  const [activeSessions, setActiveSessions] = useState([]);
+  const [, setActiveSessions] = useState([]);
   const [launchingBookAssignmentId, setLaunchingBookAssignmentId] = useState(null);
   const [bookLaunchError, setBookLaunchError] = useState(null);
-  const { notStarted } = useResolvedStudentHomeworkList(user?.uid || '');
   const classBookClient = useMemo(() => createClassBookPlacementBrowserClient(), []);
 
-  // Subscribe to active sessions (Live Sessions)
   useEffect(() => {
     if (!classId) return;
 
@@ -71,12 +69,14 @@ const StudentClassDetailPage = () => {
           try {
             const sessionData = await getSession(code);
 
-            if (sessionData &&
-              sessionData.status !== 'completed' &&
-              sessionData.status !== 'expired') {
+            if (
+              sessionData
+              && sessionData.status !== 'completed'
+              && sessionData.status !== 'expired'
+            ) {
               validSessions.push({
                 code,
-                ...sessionData
+                ...sessionData,
               });
             }
           } catch (e) {
@@ -87,45 +87,79 @@ const StudentClassDetailPage = () => {
         setActiveSessions(validSessions);
       };
 
-      verifyAndFetchSessions();
+      void verifyAndFetchSessions();
     });
 
     return () => unsubscribeClassSessions();
   }, [classId]);
 
-  // Load class data and subscribe to updates
   useEffect(() => {
     if (!classId) return;
+    let cancelled = false;
 
     const loadClass = async () => {
       setIsLoading(true);
+      setLoadError(null);
       try {
         const data = await getClass(classId);
-        setClassData(data);
+        if (cancelled) return;
+        if (!data || data.status === 'deleted') {
+          setClassData(null);
+          setLoadError("This class doesn't exist or you don't have access to it.");
+        } else {
+          setClassData(data);
+          setLoadError(null);
+        }
       } catch (error) {
+        if (cancelled) return;
         console.error('Error loading class:', error);
+        setClassData(null);
+        setLoadError('Could not load this class right now. Check your access or try again.');
       } finally {
-        setIsLoading(false);
+        if (!cancelled) {
+          setIsLoading(false);
+        }
       }
     };
 
-    loadClass();
+    void loadClass();
 
-    const unsubscribe = subscribeToClass(classId, (data) => {
-      setClassData(data);
-    });
+    const unsubscribe = subscribeToClass(
+      classId,
+      (data) => {
+        if (cancelled) return;
+        if (!data || data.status === 'deleted') {
+          setClassData(null);
+          setActiveSessions([]);
+          setLoadError("This class doesn't exist or you no longer have access to it.");
+        } else {
+          setClassData(data);
+          setLoadError(null);
+        }
+        setIsLoading(false);
+      },
+      (error) => {
+        if (cancelled) return;
+        console.error('Class subscription revoked or failed:', error);
+        setClassData(null);
+        setActiveSessions([]);
+        setLoadError('You no longer have access to this class, or it is currently unavailable.');
+        setIsLoading(false);
+      },
+    );
 
-    return () => unsubscribe();
-  }, [classId]);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [classId, retryToken]);
 
-  // Load self-study content if enabled
   useEffect(() => {
     if (!classData?.settings?.allowSelfStudy || activeTab !== 'self-study') return;
 
     const loadSelfStudyContent = async () => {
       setIsLoadingSelfStudy(true);
       try {
-        // Placeholder
         setSelfStudyContent({ tests: [], quizzes: [] });
       } catch (error) {
         console.error('Error loading self-study content:', error);
@@ -134,7 +168,7 @@ const StudentClassDetailPage = () => {
       }
     };
 
-    loadSelfStudyContent();
+    void loadSelfStudyContent();
   }, [classData, activeTab]);
 
   const getStudentAssignments = () => {
@@ -157,10 +191,19 @@ const StudentClassDetailPage = () => {
     });
   };
 
+  const buildClassReturnContext = () => ({
+    route: 'STUDENT_CLASS_DETAIL',
+    params: classId ? { classId } : undefined,
+    originLabel: classData?.name || 'Class',
+  });
+
   const handleStartTest = (assignment) => {
+    trackAction('startClassAssignment', { classId, assignmentId: assignment.id });
+    const returnContext = buildClassReturnContext();
+
     if (assignment.testType === 'quiz') {
       navigateTo('STUDENT_QUIZ', { gameSessionId: assignment.testId }, {
-        state: { classId, assignmentId: assignment.id },
+        state: { classId, assignmentId: assignment.id, returnContext },
         reason: 'class_assignment_started',
       });
       return;
@@ -175,14 +218,17 @@ const StudentClassDetailPage = () => {
     }
 
     navigateTo('STUDENT_TEST', { sessionCode: assignment.testId }, {
-      state: { classId, assignmentId: assignment.id },
+      state: { classId, assignmentId: assignment.id, returnContext },
       reason: 'class_assignment_started',
     });
   };
 
   const handleStartClassBook = async (assignment, placement) => {
     const membershipStatus = classData?.students?.[user?.uid]?.status;
-    if (!classId || !user?.uid || !placement || (membershipStatus && membershipStatus !== 'active')) return;
+    if (!classId || !user?.uid || !placement || (membershipStatus && membershipStatus !== 'active')) {
+      return;
+    }
+    trackAction('openClassBookAssignment', { classId, assignmentId: assignment.id });
     setLaunchingBookAssignmentId(assignment.id);
     setBookLaunchError(null);
     try {
@@ -193,9 +239,12 @@ const StudentClassDetailPage = () => {
         classPlacementId: placement.classPlacementId,
         classCourseMaterialId: placement.courseMaterialId,
       });
-      if (projection?.projectionKind !== 'book-runtime-delivery' || typeof projection.bindingId !== 'string'
+      if (
+        projection?.projectionKind !== 'book-runtime-delivery'
+        || typeof projection.bindingId !== 'string'
         || projection.recipientId !== user.uid
-        || projection.context?.kind !== 'class') {
+        || projection.context?.kind !== 'class'
+      ) {
         throw new Error('class_book_canonical_projection_required');
       }
       navigateTo(
@@ -209,7 +258,11 @@ const StudentClassDetailPage = () => {
           classCourseMaterialId: placement.courseMaterialId,
           bindingId: projection.bindingId,
         }),
-        { force: true, reason: 'class_book_runtime_launch' },
+        {
+          force: true,
+          reason: 'class_book_runtime_launch',
+          state: { returnContext: buildClassReturnContext() },
+        },
       );
     } catch (error) {
       setBookLaunchError(error instanceof Error ? error.message : 'class_book_launch_unavailable');
@@ -222,25 +275,29 @@ const StudentClassDetailPage = () => {
     const progress = classData?.students?.[user?.uid]?.assignments?.[assignment.id];
     const resultId = progress?.resultId;
     if (!resultId) return;
-    navigateTo('RESULT_DETAIL', { resultId }, { reason: 'class_result_viewed' });
+    trackAction('viewClassAssignmentResult', { classId, assignmentId: assignment.id });
+    navigateTo('RESULT_DETAIL', { resultId }, {
+      reason: 'class_result_viewed',
+      state: { returnContext: buildClassReturnContext() },
+    });
   };
 
   const getAssignmentStatusBadge = (assignment) => {
     const { status, studentProgress } = assignment;
 
     if (studentProgress?.status === 'submitted' || studentProgress?.status === 'graded') {
-      return { text: 'Completed', color: localStyles.badgeSuccess };
+      return { text: 'Completed', pillClass: 'student-pill student-pill--sage' };
     }
     if (studentProgress?.status === 'in_progress') {
-      return { text: 'In Progress', color: localStyles.badgeProgress };
+      return { text: 'In Progress', pillClass: 'student-pill student-pill--honey' };
     }
     if (status === 'available') {
-      return { text: 'Available', color: localStyles.badgeAvailable };
+      return { text: 'Available', pillClass: 'student-pill student-pill--lavender' };
     }
     if (status === 'scheduled') {
-      return { text: 'Scheduled', color: localStyles.badgeDefault };
+      return { text: 'Scheduled', pillClass: 'student-pill student-pill--neutral' };
     }
-    return { text: 'Not Started', color: localStyles.badgeDefault };
+    return { text: 'Not Started', pillClass: 'student-pill student-pill--neutral' };
   };
 
   const formatDeadline = (timestamp) => {
@@ -253,27 +310,21 @@ const StudentClassDetailPage = () => {
 
     if (diffMs < 0) {
       return { text: 'Overdue', urgent: true };
-    } else if (diffHours < 24) {
-      return { text: `Due in ${diffHours}h`, urgent: true };
-    } else if (diffDays < 7) {
-      return { text: `Due in ${diffDays}d`, urgent: false };
-    } else {
-      return { text: date.toLocaleDateString(), urgent: false };
     }
+    if (diffHours < 24) {
+      return { text: `Due in ${diffHours}h`, urgent: true };
+    }
+    if (diffDays < 7) {
+      return { text: `Due in ${diffDays}d`, urgent: false };
+    }
+    return { text: date.toLocaleDateString(), urgent: false };
   };
-
-
-
 
   if (isLoading) {
     return (
-      <StudentLayout
-        mobileTitle="Loading..."
-        sidebar={<StudentSidebar user={user ? { ...user, avatarUrl: profile?.avatarUrl } : undefined} activePage="courses" pendingHomeworkCount={notStarted.length} />}
-      >
-        <div style={{ textAlign: 'center', padding: '60px 24px' }}>
-          <span aria-hidden="true" style={{ display: 'inline-block', width: 28, height: 28, border: `3px solid ${studentTokens.accentSoft}`, borderTopColor: studentTokens.accent, borderRadius: '50%' }} />
-          <p style={{ color: studentTokens.textMuted, marginTop: 16 }}>Loading class...</p>
+      <StudentLayout mobileTitle="Loading...">
+        <div className="student-delegated-page">
+          <StudentSectionState kind="loading" title="Loading class" rows={4} />
         </div>
       </StudentLayout>
     );
@@ -281,19 +332,25 @@ const StudentClassDetailPage = () => {
 
   if (!classData) {
     return (
-      <StudentLayout
-        mobileTitle="Not Found"
-        sidebar={<StudentSidebar user={user ? { ...user, avatarUrl: profile?.avatarUrl } : undefined} activePage="courses" pendingHomeworkCount={notStarted.length} />}
-      >
-        <div style={{ textAlign: 'center', padding: '60px 24px' }}>
-          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', margin: '0 auto 16px' }}>
-            <circle cx="12" cy="12" r="10"></circle>
-            <line x1="15" y1="9" x2="9" y2="15"></line>
-            <line x1="9" y1="9" x2="15" y2="15"></line>
-          </svg>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: studentTokens.textPrimary, margin: '0 0 8px' }}>Class Not Found</h2>
-          <p style={{ color: studentTokens.textMuted, fontSize: '1rem', margin: '0 0 24px' }}>This class doesn't exist or you don't have access to it.</p>
-          <button style={localStyles.primaryBtn} onClick={() => navigateTo('STUDENT_DASHBOARD', {}, { reason: 'class_not_found_return' })}>Back to Dashboard</button>
+      <StudentLayout mobileTitle="Class not found">
+        <div className="student-delegated-page">
+          <StudentSectionState
+            kind="error"
+            title="Class Not Found"
+            message={loadError || "This class doesn't exist or you don't have access to it."}
+            onRetry={() => setRetryToken((count) => count + 1)}
+            retryLabel="Retry"
+            action={
+              <button
+                type="button"
+                className="student-btn student-btn--primary"
+                style={touchActionStyle}
+                onClick={() => navigateTo('STUDENT_DASHBOARD', {}, { reason: 'class_not_found_return' })}
+              >
+                Back to Dashboard
+              </button>
+            }
+          />
         </div>
       </StudentLayout>
     );
@@ -303,191 +360,225 @@ const StudentClassDetailPage = () => {
   const allowSelfStudy = classData.settings?.allowSelfStudy;
 
   return (
-    <StudentLayout
-      mobileTitle={classData.name || 'Class Details'}
-      sidebar={<StudentSidebar user={user ? { ...user, avatarUrl: profile?.avatarUrl } : undefined} activePage="courses" pendingHomeworkCount={notStarted.length} />}
-    >
-      <div style={S.feedHeader}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+    <StudentLayout mobileTitle={classData.name || 'Class Details'}>
+      <div className="student-delegated-page">
+        <header style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <button
+            type="button"
+            className="student-btn student-btn--ghost"
+            style={{ padding: '0 10px', minWidth: 44 }}
             onClick={() => navigateTo('STUDENT_COURSES', {}, { reason: 'class_detail_back' })}
-            style={{ ...mobileStyles.touchTarget, background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', padding: 8, borderRadius: 8, color: studentTokens.textMuted }}
-            onMouseEnter={e => e.currentTarget.style.background = studentTokens.bgSurfaceStrong}
-            onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+            aria-label="Back to courses"
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M19 12H5M12 19l-7-7 7-7" />
             </svg>
           </button>
-          <div style={S.feedHeaderText}>
-            <h2 style={{ ...S.feedHeaderTitle, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ minWidth: 0 }}>
+            <h1
+              className="student-heading-display"
+              style={{ fontSize: 'clamp(1.55rem, 2.6vw, 2.05rem)' }}
+            >
               {classData.name}
-            </h2>
-            <p style={S.feedHeaderSubtitle}>Code: {classData.classCode}</p>
+            </h1>
+            <p className="student-muted-on-paper" style={{ margin: '4px 0 0', fontSize: '0.875rem' }}>
+              Code: <span style={{ fontFamily: 'var(--student-font-mono)' }}>{classData.classCode}</span>
+            </p>
           </div>
-        </div>
-      </div>
+        </header>
 
-      {allowSelfStudy && (
-        <div style={S.filterBar}>
-          <button
-            onClick={() => setActiveTab('assignments')}
-            style={{ ...S.filterTab, ...mobileStyles.touchTarget, ...(activeTab === 'assignments' ? S.filterTabActive : {}) }}
-          >
-            Assignments ({assignments.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('self-study')}
-            style={{ ...S.filterTab, ...mobileStyles.touchTarget, ...(activeTab === 'self-study' ? S.filterTabActive : {}) }}
-          >
-            Self-Study
-          </button>
-        </div>
-      )}
-
-      <div style={{ padding: 16 }}>
-        {false && activeSessions.length > 0 && (
-          <div style={{ marginBottom: 24, animation: 'dashFadeIn 0.3s ease-out' }}>
-            <h3 style={{ fontSize: '1.125rem', fontWeight: 700, color: studentTokens.textPrimary, marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#ef4444', boxShadow: '0 0 0 3px rgba(239, 68, 68, 0.2)', animation: 'pulse 2s infinite' }}></div>
-              Live Sessions Happening Now
-            </h3>
-            {activeSessions.map((session) => (
-              <div key={session.code} style={localStyles.liveSessionCard}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                  <span style={localStyles.testTag}>
-                    Test
-                  </span>
-                  <span style={{ fontFamily: 'monospace', fontWeight: 700, color: studentTokens.textPrimary, fontSize: '0.875rem' }}>
-                    Code: {session.code}
-                  </span>
-                </div>
-                <div style={{ marginBottom: 16 }}>
-                  <h4 style={{ fontSize: '1.125rem', fontWeight: 700, color: studentTokens.textPrimary, margin: '0 0 4px' }}>
-                    {session.status === 'in-progress' ? 'Session In Progress' : 'Waiting for Players'}
-                  </h4>
-                  <p style={{ fontSize: '0.875rem', color: studentTokens.textMuted, margin: 0 }}>Join now to participate.</p>
-                </div>
-                <button
-                  style={{ ...localStyles.primaryBtn, width: '100%', padding: '10px' }}
-                  onClick={() => {
-                    if (user) {
-                      sessionService.setPlayerData(user.uid, user.displayName || user.email || 'Student', session.code);
-                    }
-                    navigateTo('STUDENT_WAITING', { gameSessionId: session.code }, { reason: 'class_live_session_joined' });
-                  }}
-                >
-                  Join Session →
-                </button>
-              </div>
-            ))}
+        {allowSelfStudy ? (
+          <div role="tablist" aria-label="Class sections" className="student-tab-bar">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'assignments'}
+              className="student-tab-btn"
+              onClick={() => {
+                trackAction('switchClassDetailTab', { classId, tab: 'assignments' });
+                setActiveTab('assignments');
+              }}
+            >
+              Assignments ({assignments.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'self-study'}
+              className="student-tab-btn"
+              onClick={() => {
+                trackAction('switchClassDetailTab', { classId, tab: 'self-study' });
+                setActiveTab('self-study');
+              }}
+            >
+              Self-Study
+            </button>
           </div>
-        )}
+        ) : null}
 
-        {activeTab === 'assignments' && (
-          <div style={{ animation: 'dashFadeIn 0.3s ease-out' }}>
-            {assignments.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '60px 24px' }}>
-                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ margin: '0 auto 16px' }}>
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                  <polyline points="14 2 14 8 20 8"></polyline>
-                  <line x1="16" y1="13" x2="8" y2="13"></line>
-                  <line x1="16" y1="17" x2="8" y2="17"></line>
-                  <polyline points="10 9 9 9 8 9"></polyline>
-                </svg>
-                <h4 style={{ fontSize: '1.25rem', fontWeight: 600, color: studentTokens.textPrimary, margin: '0 0 8px' }}>No Assignments Yet</h4>
-                <p style={{ color: studentTokens.textMuted, fontSize: '1rem', margin: 0 }}>Your teacher hasn't assigned any tests yet. Check back later.</p>
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {assignments.map((assignment, index) => {
-                  const statusBadge = getAssignmentStatusBadge(assignment);
-                  const deadline = assignment.deadline ? formatDeadline(assignment.deadline) : null;
-                  const isCompleted = assignment.studentProgress?.status === 'submitted' || assignment.studentProgress?.status === 'graded';
-                  const classBookPlacement = getClassBookPlacement(assignment, classId);
-                  const assignmentResultId = assignment.studentProgress?.resultId;
-                  const canViewResults = isCompleted && Boolean(assignmentResultId);
+        {activeTab === 'assignments' ? (
+          assignments.length === 0 ? (
+            <StudentSectionState
+              kind="empty"
+              title="No Assignments Yet"
+              message="Your teacher hasn't assigned any tests yet. Check back later."
+            />
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {assignments.map((assignment) => {
+                const statusBadge = getAssignmentStatusBadge(assignment);
+                const deadline = assignment.deadline ? formatDeadline(assignment.deadline) : null;
+                const isCompleted =
+                  assignment.studentProgress?.status === 'submitted'
+                  || assignment.studentProgress?.status === 'graded';
+                const classBookPlacement = getClassBookPlacement(assignment, classId);
+                const assignmentResultId = assignment.studentProgress?.resultId;
+                const canViewResults = isCompleted && Boolean(assignmentResultId);
 
-                  return (
-                    <div key={assignment.id} style={{ ...localStyles.card, animation: `dashFadeIn 300ms ease-out ${index * 50}ms both` }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
-                        <div style={{ flex: '1 1 min-content' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
-                            <span style={{ padding: '4px 12px', borderRadius: 999, fontSize: '0.75rem', fontWeight: 700, ...statusBadge.color }}>
-                              {statusBadge.text}
-                            </span>
-                            {deadline && (
-                              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: deadline.urgent ? '#9e3f4e' : studentTokens.textMuted, display: 'flex', alignItems: 'center', gap: 4 }}>
-                                {deadline.urgent && (
-                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-                                )}
-                                {deadline.text}
-                              </span>
-                            )}
-                          </div>
-                          <h4 style={{ fontSize: '1.125rem', fontWeight: 700, color: studentTokens.textPrimary, margin: '0 0 8px' }}>{classBookPlacement?.title || assignment.testTitle}</h4>
-                          <div style={{ display: 'flex', gap: 16, fontSize: '0.875rem', color: studentTokens.textMuted, flexWrap: 'wrap' }}>
-                            {assignment.timeLimit && <span>{assignment.timeLimit} minutes</span>}
-                            {assignment.maxAttempts && <span>{assignment.maxAttempts} {assignment.maxAttempts === 1 ? 'attempt' : 'attempts'}</span>}
-                            {assignment.studentProgress?.percentage !== undefined && (
-                              <span style={{ fontWeight: 700, color: '#4c5458' }}>Score: {assignment.studentProgress.percentage}%</span>
-                            )}
-                          </div>
-                        </div>
-                        <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                          {classBookPlacement ? (
-                            <button
-                              style={launchingBookAssignmentId === assignment.id ? localStyles.disabledBtn : localStyles.primaryBtn}
-                              disabled={launchingBookAssignmentId === assignment.id}
-                              onClick={() => handleStartClassBook(assignment, classBookPlacement)}
+                return (
+                  <article key={assignment.id} className="student-editorial-card">
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        gap: 16,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
+                          <span className={statusBadge.pillClass}>{statusBadge.text}</span>
+                          {deadline ? (
+                            <span
+                              style={{
+                                fontSize: '0.8rem',
+                                fontWeight: 600,
+                                color: deadline.urgent
+                                  ? 'var(--student-error-ink)'
+                                  : 'var(--student-ink-secondary-paper)',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4,
+                              }}
                             >
-                              {launchingBookAssignmentId === assignment.id ? 'Opening…' : 'Open Book'}
-                            </button>
-                          ) : canViewResults ? (
-                            <button style={localStyles.successBtn} onClick={() => handleViewResults(assignment)}>
-                              View Results
-                            </button>
-                          ) : isCompleted ? (
-                            <button style={localStyles.disabledBtn} disabled>Result Pending</button>
-                          ) : assignment.status === 'available' || assignment.studentProgress?.status === 'in_progress' ? (
-                            <button style={localStyles.primaryBtn} onClick={() => handleStartTest(assignment)}>
-                              {assignment.studentProgress?.status === 'in_progress' ? 'Continue' : 'Start'}
-                            </button>
-                          ) : (
-                            <button style={localStyles.disabledBtn} disabled>Not Available</button>
-                          )}
+                              {deadline.urgent ? (
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                                  <circle cx="12" cy="12" r="10" />
+                                  <polyline points="12 6 12 12 16 14" />
+                                </svg>
+                              ) : null}
+                              {deadline.text}
+                            </span>
+                          ) : null}
                         </div>
-                        {bookLaunchError && classBookPlacement && (
-                          <p role="alert" style={{ flexBasis: '100%', margin: '4px 0 0', color: '#9b2c2c' }}>
-                            This Book is currently unavailable. ({bookLaunchError})
-                          </p>
+
+                        <h2
+                          className="student-heading-section"
+                          style={{ fontSize: '1.12rem', marginBottom: 6 }}
+                        >
+                          {classBookPlacement?.title || assignment.testTitle}
+                        </h2>
+
+                        <div
+                          className="student-muted-on-surface"
+                          style={{ display: 'flex', gap: 14, fontSize: '0.85rem', flexWrap: 'wrap' }}
+                        >
+                          {assignment.timeLimit ? <span>{assignment.timeLimit} minutes</span> : null}
+                          {assignment.maxAttempts ? (
+                            <span>
+                              {assignment.maxAttempts} {assignment.maxAttempts === 1 ? 'attempt' : 'attempts'}
+                            </span>
+                          ) : null}
+                          {assignment.studentProgress?.percentage !== undefined ? (
+                            <span style={{ fontWeight: 600, color: 'var(--student-ink-heading)' }}>
+                              Score: {assignment.studentProgress.percentage}%
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        {classBookPlacement ? (
+                          <button
+                            type="button"
+                            className="student-btn student-btn--primary"
+                            style={touchActionStyle}
+                            disabled={launchingBookAssignmentId === assignment.id}
+                            onClick={() => {
+                              void handleStartClassBook(assignment, classBookPlacement);
+                            }}
+                          >
+                            {launchingBookAssignmentId === assignment.id ? 'Opening…' : 'Open Book'}
+                          </button>
+                        ) : canViewResults ? (
+                          <button
+                            type="button"
+                            className="student-btn"
+                            style={touchActionStyle}
+                            onClick={() => handleViewResults(assignment)}
+                          >
+                            View Results
+                          </button>
+                        ) : isCompleted ? (
+                          <button
+                            type="button"
+                            className="student-btn"
+                            style={touchActionStyle}
+                            disabled
+                          >
+                            Result Pending
+                          </button>
+                        ) : assignment.status === 'available' || assignment.studentProgress?.status === 'in_progress' ? (
+                          <button
+                            type="button"
+                            className="student-btn student-btn--primary"
+                            style={touchActionStyle}
+                            onClick={() => handleStartTest(assignment)}
+                          >
+                            {assignment.studentProgress?.status === 'in_progress' ? 'Continue' : 'Start'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="student-btn"
+                            style={touchActionStyle}
+                            disabled
+                          >
+                            Not Available
+                          </button>
                         )}
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
 
-        {activeTab === 'self-study' && (
-          <div style={{ textAlign: 'center', padding: '60px 24px', animation: 'dashFadeIn 0.3s ease-out' }}>
-            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ margin: '0 auto 16px' }}>
-              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
-              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
-            </svg>
-            <h4 style={{ fontSize: '1.25rem', fontWeight: 600, color: studentTokens.textPrimary, margin: '0 0 8px' }}>Self-Study Materials Coming Soon</h4>
-            <p style={{ color: studentTokens.textMuted, fontSize: '1rem', margin: 0 }}>Your teacher will enable access to practice materials here.</p>
-          </div>
-        )}
+                      {bookLaunchError && classBookPlacement ? (
+                        <p
+                          role="alert"
+                          style={{
+                            flexBasis: '100%',
+                            margin: '4px 0 0',
+                            color: 'var(--student-error-ink)',
+                            fontSize: '0.85rem',
+                          }}
+                        >
+                          This Book is currently unavailable. ({bookLaunchError})
+                        </p>
+                      ) : null}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )
+        ) : null}
+
+        {activeTab === 'self-study' ? (
+          <StudentSectionState
+            kind="empty"
+            title="Self-Study Materials Coming Soon"
+            message="Your teacher will enable access to practice materials here."
+          />
+        ) : null}
       </div>
-      <style>{`
-                @keyframes pulse {
-                    0%, 100% { opacity: 1; }
-                    50% { opacity: 0.5; }
-                }
-            `}</style>
     </StudentLayout>
   );
 };

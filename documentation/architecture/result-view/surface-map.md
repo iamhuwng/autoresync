@@ -185,3 +185,7 @@ Reading V2 saved-result review displays one prompt spanning multiple answer slot
 ## 2026-12-08 Reading V2 Modernization Phase 0c orphan Studio cleanup
 
 `src/config/featureRegistry.ts` removes the dead `toolbarMoreMenu` action from Teacher Reading V2 Studio observability. No result surface, shell owner, or result data path changed.
+
+## 2026-12-09 PRD 0064 Student Experience Reimagining
+
+PRD 0064 (`feat/student-view-overhaul`) refreshes the student workspace chrome across `ResultSlidePanel`, `SharedSavedResultCore`, `OverviewTab`, `AttemptHistory`, `BookResultAdapter`, `AcademicRecordPage`, `AcademicRecordHistoryPage`, `ResultDetailPage`, `StudentDashboardPage`, `StudentHomeworkListPage`, `StudentHomeworkDetailPage`, and `SubmissionCompletePage`, and registers `/student/agenda` and `/student/settings` plus student-shell actions in `src/config/featureRegistry.ts` and `src/config/routeSecurity.ts`. The three canonical saved-result shells (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), their entry owners, and canonical `test_results/{resultId}` storage remain intact; `ResultSlidePanel` gains `100dvh` mobile height, URL-synced attempt switching, Reading V2 grouped answer-map jump, and Writing mobile phrase-comment sync without creating a fourth shell or altering teacher/admin shells (`ResultDetailModal`, `LegacyResultDetailView`).

@@ -11,9 +11,10 @@ import {
     createSubmission,
     getStudentSubmissionsForHomework,
     HomeworkSubmissionError,
+    isStudentExempted,
     type StudentHomeworkListRecord,
 } from '../services/homeworkSubmissionService';
-import { getHomeworkById } from '../services/homeworkManager';
+import { getEffectiveHomeworkDueDate, getHomeworkById } from '../services/homeworkManager';
 import type { HomeworkSubmission, HomeworkAssignment } from '../types/homework.types';
 import type { ClassSummary } from '../types/class.types';
 import { isBookHomeworkCompatibilityProjection } from '../services/book-homework/bookHomeworkCompatibilityProjection.service';
@@ -48,6 +49,9 @@ export interface UseHomeworkSubmissionReturn {
     // Status flags
     isLoading: boolean;
     error: string | null;
+    effectiveDueDate: number;
+    isExempted: boolean;
+    canViewFeedback: boolean;
     isOverdue: boolean;
     isAvailable: boolean;
     canStartAttempt: boolean;
@@ -121,10 +125,28 @@ export function useHomeworkSubmission({
         : null;
 
     const now = Date.now();
-    const isOverdue = homework ? now > homework.scheduling.dueDate : false;
+    const effectiveDueDate = homework ? getEffectiveHomeworkDueDate(homework, studentId) : 0;
+    const isExempted = homework ? isStudentExempted(homework, studentId) : false;
+    const isOverdue = homework ? now > effectiveDueDate : false;
     const isAvailable = homework
         ? (!homework.scheduling.availableFrom || now >= homework.scheduling.availableFrom)
         : false;
+
+    let canViewFeedback = false;
+    if (homework && completedSubmissions.length > 0) {
+        switch (homework.config.feedbackTiming) {
+            case 'immediate':
+            case 'after_completion':
+                canViewFeedback = true;
+                break;
+            case 'after_deadline':
+                canViewFeedback = now > effectiveDueDate;
+                break;
+            case 'never':
+                canViewFeedback = false;
+                break;
+        }
+    }
 
     const hasInProgressAttempt = currentSubmission !== null;
     const isBookHomework = isBookHomeworkCompatibilityProjection(homework);
@@ -132,6 +154,7 @@ export function useHomeworkSubmission({
     const canStartAttempt =
         homework !== null &&
         !isBookHomework &&
+        !isExempted &&
         homework.status !== 'closed' &&
         isAvailable &&
         !hasInProgressAttempt &&
@@ -201,6 +224,19 @@ export function useHomeworkSubmission({
         }
 
         try {
+            // Safe retry reconciliation (HW-4): check for an existing active in_progress submission
+            // before creating a new attempt so retries after uncertain network errors never duplicate.
+            try {
+                const existing = await getStudentSubmissionsForHomework(homeworkId, studentId);
+                const activeInProgress = existing.find((s) => s.status === 'in_progress');
+                if (activeInProgress) {
+                    await loadData();
+                    return activeInProgress;
+                }
+            } catch {
+                // Proceed to createSubmission if pre-check read fails
+            }
+
             const submission = await createSubmission(homeworkId, studentId, studentName);
 
             // Refresh data after starting
@@ -273,6 +309,9 @@ export function useHomeworkSubmission({
         // Status flags
         isLoading,
         error,
+        effectiveDueDate,
+        isExempted,
+        canViewFeedback,
         isOverdue,
         isAvailable,
         canStartAttempt,
@@ -291,9 +330,13 @@ export function useHomeworkSubmission({
 export interface StudentHomeworkItem {
     homework: HomeworkAssignment;
     latestSubmission: HomeworkSubmission | null;
+    allSubmissions?: HomeworkSubmission[];
     bestSubmission: HomeworkSubmission | null;
     attemptsUsed: number;
     attemptsRemaining: number | null;
+    attemptsNullified?: boolean;
+    effectiveDueDate?: number;
+    isExempted?: boolean;
     isOverdue: boolean;
     canSubmit: boolean;
     canViewFeedback: boolean;
@@ -350,22 +393,33 @@ export function transformStudentHomeworkListRecords(
         const {
             homework,
             submission,
+            submissions,
             attemptsUsed,
             attemptsRemaining,
+            attemptsNullified,
+            effectiveDueDate,
+            isExempted,
             isOverdue,
             canSubmit,
             canViewFeedback,
         } = item;
         const status = deriveStudentHomeworkItemStatus(item);
+        const orderedSubmissions = Array.isArray(submissions)
+            ? submissions
+            : (submission ? [submission] : []);
 
         return {
             homework,
             latestSubmission: submission,
+            allSubmissions: orderedSubmissions,
             bestSubmission: submission?.status === 'submitted' || submission?.status === 'graded'
                 ? submission
                 : null,
             attemptsUsed,
             attemptsRemaining,
+            attemptsNullified: attemptsNullified ?? false,
+            effectiveDueDate: effectiveDueDate ?? homework.scheduling.dueDate,
+            isExempted: isExempted ?? false,
             isOverdue,
             canSubmit,
             canViewFeedback,
@@ -445,7 +499,16 @@ export function useStudentHomeworkList(
         } catch (err) {
             if (!isMounted.current || requestGeneration !== requestGenerationRef.current) return;
             console.error('Error loading student homework list:', err);
-            setError(err instanceof Error ? err.message : 'Failed to load homework');
+            const message = err instanceof Error ? err.message : 'Failed to load homework';
+            const code = typeof err === 'object' && err !== null && 'code' in err
+                ? String((err as { code?: unknown }).code ?? '')
+                : '';
+            if (/permission[_-]?denied/i.test(`${code} ${message}`)) {
+                // Fail closed on access revocation so stale canViewFeedback flags never linger
+                setHomeworkItems([]);
+                lastSuccessfulStudentIdRef.current = null;
+            }
+            setError(message);
         } finally {
             if (isMounted.current && requestGeneration === requestGenerationRef.current) {
                 setIsLoading(false);

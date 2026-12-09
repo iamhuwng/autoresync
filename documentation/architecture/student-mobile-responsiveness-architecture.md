@@ -1,5 +1,7 @@
 # Student Mobile Responsiveness Architecture
 
+> **Reconciled with PRD 0064 (2026-12-09):** PRD 0064 superseded the PRD-0044 `<= 1024px` drawer branch and fixed 3-column right-rail shell with the single canonical `< 768px` phone vs `>= 768px` desktop breakpoint (`STUDENT_MOBILE_BREAKPOINT_PX = 768`, `max-width: 767.98px`), floating desktop `StudentLayout`, compact phone header + temporary bottom dock + More/Avatar sheets, and shared new routes (`/student/agenda`, `/student/library/books`, `/student/academic-record/history`, `/student/settings`). See [Student Mobile Design Rule](../rules/student-mobile-design.md) and [Student Experience Design System](../design/student-experience-design-system.md) for the active contract.
+
 ## Purpose
 
 This document captures the durable architecture contract that came out of PRD-0044.

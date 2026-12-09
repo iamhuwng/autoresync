@@ -3,8 +3,8 @@
  * Student writing test interface for live sessions.
  */
 
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect, useCallback, useContext, useRef } from 'react';
+import { UNSAFE_LocationContext, useNavigate } from 'react-router-dom';
 import { ref, onValue, set } from 'firebase/database';
 // @ts-ignore - JS service file
 import { database } from '../../services/firebase';
@@ -75,6 +75,8 @@ function computeSessionRemainingSeconds(
 export default function WritingTestPage({ testData, sessionCode }: WritingTestPageProps) {
     const { user } = useAuth();
     const navigate = useNavigate();
+    const locationContext = useContext(UNSAFE_LocationContext);
+    const incomingReturnContext = (locationContext?.location?.state as { returnContext?: unknown } | null)?.returnContext;
     const { trackAction } = useFeatureTracking(FEATURE_IDS.testTaking);
     const studentId = user?.uid || '';
     const studentName = user?.displayName || user?.email || 'Anonymous';
@@ -194,6 +196,7 @@ export default function WritingTestPage({ testData, sessionCode }: WritingTestPa
                     sessionCode,
                     testId: testData.id,
                     studentName,
+                    ...(incomingReturnContext ? { returnContext: incomingReturnContext } : {}),
                 },
             });
         } catch (err) {
@@ -363,6 +366,7 @@ export default function WritingTestPage({ testData, sessionCode }: WritingTestPa
                 sessionCode,
                 testId: testData.id,
                 studentName,
+                ...(incomingReturnContext ? { returnContext: incomingReturnContext } : {}),
             },
         });
     }, [navigate, sessionCode, studentName, testData.id, trackAction]);

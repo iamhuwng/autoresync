@@ -1,0 +1,937 @@
+/* ─── Student-Scoped Warm Ambient Editorial Minimalism for ResultSlidePanel ───
+ * Strictly scoped under `.student-view-root .rsp-panel` so Teacher and Admin
+ * result panels remain 100% untouched.
+ * Matches approved mockups: reading-overview-1366x768, reading-review-1366x768,
+ * thcs-overview-1366x768, thcs-overview-375x812, writing-feedback-1366x768,
+ * writing-pending-1366x768, writing-annotation-375.
+ */
+
+.student-view-root .rsp-backdrop {
+  background: rgba(52, 60, 47, 0.22);
+}
+
+.student-view-root .rsp-panel {
+  background: #faf8f1;
+  box-shadow: -12px 0 50px rgba(47, 57, 40, 0.11);
+  border-left: 1px solid #deded2;
+  color: #333c32;
+}
+
+/* ── Header ── */
+
+.student-view-root .rsp-panel .rsp-header {
+  align-items: center;
+  gap: 16px;
+  padding: 17px 24px 13px;
+  border-bottom: 1px solid #deded2;
+  background: #fffdf7;
+  backdrop-filter: none;
+}
+
+.student-view-root .rsp-panel .rsp-back-btn {
+  display: none;
+}
+
+.student-view-root .rsp-panel .rsp-heading-inline {
+  flex-direction: column-reverse;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.student-view-root .rsp-panel .rsp-title {
+  font-family: var(--student-font-display, 'Noto Serif', Georgia, serif);
+  font-size: 1.55rem;
+  font-weight: 400;
+  line-height: 1.2;
+  color: #41553b;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.student-view-root .rsp-panel .rsp-subtitle-row {
+  gap: 6px;
+}
+
+.student-view-root .rsp-panel .rsp-type-badge {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #6b7d60;
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+.student-view-root .rsp-panel .rsp-type-badge::after {
+  content: ' ·';
+  color: #8a9782;
+  margin-left: 2px;
+}
+
+.student-view-root .rsp-panel .rsp-subtitle-text {
+  font-size: 0.72rem;
+  color: #6b7d60;
+}
+
+.student-view-root .rsp-panel .rsp-header-trailing {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.student-view-root .rsp-panel .rsp-header-score {
+  font-family: var(--student-font-display, 'Noto Serif', Georgia, serif);
+  font-size: 1.05rem;
+  font-weight: 500;
+  color: #41553b;
+  white-space: nowrap;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #edf1e5;
+  border: 1px solid #d9e0ce;
+}
+
+.student-view-root .rsp-panel .rsp-header-score--pending {
+  font-family: var(--student-font-body, inherit);
+  font-size: 0.76rem;
+  font-weight: 550;
+  color: #6a6354;
+  background: #ede9de;
+  border-color: #dfd9ca;
+}
+
+.student-view-root .rsp-panel .rsp-restricted-card {
+  background: #eaecdf;
+  border: 1px solid #d9dccc;
+  border-radius: 12px;
+  color: #4a5c43;
+  text-align: left;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.student-view-root .rsp-panel .rsp-restricted-message {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: #4a5c43;
+}
+
+.student-view-root .rsp-panel .lisv2-review-row--highlighted {
+  background: #edf2e6 !important;
+  box-shadow: inset 3px 0 0 #829b75;
+}
+
+.student-view-root .rsp-panel .ov-answer-map-toggle {
+  margin-top: 10px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid #d7dccd;
+  border-radius: 8px;
+  background: #fffdf7;
+  color: #49673e;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.student-view-root .rsp-panel .ov-answer-map-toggle:hover {
+  background: #edf1e5;
+}
+
+.student-view-root .rsp-panel .rsp-close-btn {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #637658;
+}
+
+.student-view-root .rsp-panel .rsp-close-btn:hover {
+  background: #e7ebdf;
+  color: #41553b;
+}
+
+/* ── Attempt Switcher (Stepped V1/V2/V3 & Warm Dropdown) ── */
+
+.student-view-root .rsp-panel .ah-improvement {
+  display: none;
+}
+
+.student-view-root .rsp-panel .ah-stepped {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.student-view-root .rsp-panel .ah-step-btn {
+  min-width: 38px;
+  min-height: 39px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: #e5ebde;
+  color: #4c6543;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.student-view-root .rsp-panel .ah-step-btn:hover {
+  background: #d5e0cb;
+}
+
+.student-view-root .rsp-panel .ah-step-btn[aria-pressed='true'] {
+  background: #bdcfb2;
+  color: #364e2f;
+  font-weight: 650;
+}
+
+.student-view-root .rsp-panel .ah-trigger {
+  background: #e5ebde;
+  border: 1px solid #d4ddcb;
+  border-radius: 8px;
+  color: #4c6543;
+  box-shadow: none;
+  font-size: 0.78rem;
+  padding: 6px 12px;
+  min-height: 39px;
+}
+
+.student-view-root .rsp-panel .ah-trigger:hover {
+  background: #d6e1cc;
+  border-color: #b7c8aa;
+}
+
+.student-view-root .rsp-panel .ah-dropdown {
+  background: #fffdf7;
+  border: 1px solid #deded2;
+  box-shadow: 0 14px 36px rgba(47, 57, 40, 0.14);
+}
+
+.student-view-root .rsp-panel .ah-option--active {
+  background: #e5ebde;
+}
+
+.student-view-root .rsp-panel .ah-option-num,
+.student-view-root .rsp-panel .ah-option-score {
+  color: #41553b;
+}
+
+/* ── Tabs (Zero Purple / Indigo!) ── */
+
+.student-view-root .rsp-panel .rsp-tab-bar {
+  gap: 22px;
+  padding: 0 24px;
+  background: #fffdf7;
+  border-bottom: 1px solid #deded2;
+}
+
+.student-view-root .rsp-panel .rsp-tab {
+  padding: 11px 1px;
+  min-height: 44px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: #687762;
+  border-bottom: 2px solid transparent;
+}
+
+.student-view-root .rsp-panel .rsp-tab:hover:not(.rsp-tab--active) {
+  color: #405d37;
+}
+
+.student-view-root .rsp-panel .rsp-tab--active {
+  color: #405d37;
+  font-weight: 600;
+  border-bottom-color: #78966b;
+}
+
+.student-view-root .rsp-panel .rsp-tab-body {
+  background: #faf8f1;
+  padding: 22px 24px 30px;
+}
+
+.student-view-root .rsp-panel .rsp-spinner {
+  border-color: #e1e4d8;
+  border-top-color: #78966b;
+}
+
+.student-view-root .rsp-panel .rsp-retry-btn {
+  background: #4c6547;
+  color: #fffdf7;
+}
+
+.student-view-root .rsp-panel .rsp-retry-btn:hover {
+  background: #3d5439;
+}
+
+/* ── Overview Tab (Warm Sage Ring + Borderless Hairline Strip + Soft Answer Map) ── */
+
+.student-view-root .rsp-panel .ov-root {
+  --accent: #78966b;
+  gap: 20px;
+}
+
+.student-view-root .rsp-panel .ov-score-header {
+  gap: 22px;
+  padding: 12px 0 18px;
+  border-bottom: 1px solid #dcded1;
+}
+
+.student-view-root .rsp-panel .ov-ring-wrap {
+  width: 116px;
+  height: 116px;
+}
+
+.student-view-root .rsp-panel .ov-ring-wrap svg {
+  width: 116px;
+  height: 116px;
+}
+
+.student-view-root .rsp-panel .ov-ring-wrap svg circle:first-child {
+  stroke: #e1e4d8 !important;
+}
+
+.student-view-root .rsp-panel .ov-ring-wrap svg circle:last-child {
+  stroke: #78966b !important;
+}
+
+.student-view-root .rsp-panel .ov-ring-main {
+  font-family: var(--student-font-display, 'Noto Serif', Georgia, serif);
+  font-size: 1.65rem;
+  font-weight: 400;
+  color: #4e6944;
+  font-variant-numeric: tabular-nums;
+}
+
+.student-view-root .rsp-panel .ov-ring-sub {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: #697762;
+}
+
+.student-view-root .rsp-panel .ov-stat-cards {
+  gap: 10px;
+}
+
+.student-view-root .rsp-panel .ov-stat-card {
+  background: transparent;
+  border: 0;
+  border-left: 1px solid #dbded0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 6px 14px;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.student-view-root .rsp-panel .ov-stat-value {
+  font-family: var(--student-font-display, 'Noto Serif', Georgia, serif);
+  font-size: 1.6rem;
+  font-weight: 400;
+  color: #4d6643;
+  font-variant-numeric: tabular-nums;
+}
+
+.student-view-root .rsp-panel .ov-stat-label {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: #697762;
+  text-transform: none;
+  letter-spacing: 0;
+  margin-top: 3px;
+}
+
+/* Answer Map — borderless directly on warm paper */
+.student-view-root .rsp-panel .ov-answer-map {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+  gap: 8px;
+}
+
+.student-view-root .rsp-panel .ov-answer-map-title {
+  font-family: var(--student-font-display, 'Noto Serif', Georgia, serif);
+  font-size: 1.32rem;
+  font-weight: 400;
+  color: #42543b;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.student-view-root .rsp-panel .ov-answer-map-summary {
+  font-size: 0.72rem;
+  color: #62715a;
+}
+
+.student-view-root .rsp-panel .ov-answer-map-dot--correct,
+.student-view-root .rsp-panel .ov-legend-dot--correct {
+  background: #b4cba8;
+}
+
+.student-view-root .rsp-panel .ov-answer-map-dot--incorrect,
+.student-view-root .rsp-panel .ov-legend-dot--incorrect {
+  background: #d8a895;
+}
+
+.student-view-root .rsp-panel .ov-legend {
+  display: none;
+}
+
+.student-view-root .rsp-panel .ov-pill-grid {
+  grid-template-columns: repeat(10, minmax(0, 1fr)) !important;
+  gap: 5px;
+}
+
+.student-view-root .rsp-panel .ov-pill {
+  border: 0;
+  border-radius: 6px;
+  aspect-ratio: auto !important;
+  height: auto !important;
+  min-height: 38px;
+  font-size: 0.78rem;
+  font-weight: 550;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1.15;
+  padding: 5px 2px;
+}
+
+.student-view-root .rsp-panel .ov-pill::after,
+.student-view-root .rsp-panel .ov-pill--clickable::after,
+.student-view-root .rsp-panel .ov-pill--clickable:hover::after {
+  position: static !important;
+  inset: auto !important;
+  transform: none !important;
+  background: transparent !important;
+  color: inherit !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0.85 !important;
+}
+
+.student-view-root .rsp-panel .ov-pill--correct {
+  background: #dce8d5;
+  color: #49673e;
+}
+
+.student-view-root .rsp-panel .ov-pill--correct::after {
+  content: '✓' !important;
+  font-size: 0.62rem;
+}
+
+.student-view-root .rsp-panel .ov-pill--incorrect {
+  background: #ead4c9;
+  color: #874d36;
+}
+
+.student-view-root .rsp-panel .ov-pill--incorrect::after {
+  content: '×' !important;
+  font-size: 0.7rem;
+}
+
+.student-view-root .rsp-panel .ov-pill--partial {
+  background: #eee4cf;
+  color: #7a5c32;
+}
+
+.student-view-root .rsp-panel .ov-pill--clickable:hover {
+  box-shadow: inset 0 0 0 2px #ad7d69;
+  transform: none;
+}
+
+/* Passage / Section Breakdown — borderless horizontal bars on warm paper */
+.student-view-root .rsp-panel .ov-section-title {
+  font-family: var(--student-font-display, 'Noto Serif', Georgia, serif);
+  font-size: 1.32rem;
+  font-weight: 400;
+  color: #42543b;
+  text-transform: none;
+  letter-spacing: 0;
+  margin: 4px 0 8px;
+}
+
+.student-view-root .rsp-panel .ov-section-card {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 5px 0;
+}
+
+.student-view-root .rsp-panel .ov-section-name {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: #576b4e;
+  min-width: 140px;
+}
+
+.student-view-root .rsp-panel .ov-section-bar-track {
+  background: #e1e4d8;
+  height: 6px;
+}
+
+.student-view-root .rsp-panel .ov-section-bar-fill {
+  background: #8aa17e !important;
+}
+
+.student-view-root .rsp-panel .ov-section-score {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #576b4e;
+}
+
+.student-view-root .rsp-panel .ov-section-toggle {
+  background: #fffdf7;
+  border-color: #d4d9ca;
+  color: #4c6543;
+}
+
+/* Calm Warm Notice (No neon green / no emoji) */
+.student-view-root .rsp-panel .ov-perf-card,
+.student-view-root .rsp-panel .ov-perf--excellent,
+.student-view-root .rsp-panel .ov-perf--good,
+.student-view-root .rsp-panel .ov-perf--needs-work {
+  background: #eaecdf;
+  border: 1px solid #d9dccc;
+  border-radius: 10px;
+  color: #55674c;
+  box-shadow: none;
+  padding: 13px 15px;
+}
+
+.student-view-root .rsp-panel .ov-perf-icon {
+  display: none;
+}
+
+.student-view-root .rsp-panel .ov-perf-label {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #41553b;
+}
+
+.student-view-root .rsp-panel .ov-perf-summary {
+  font-size: 0.82rem;
+  color: #55674c;
+}
+
+/* ── Review Mistakes Tab (Ordinary + Reading V2 + Listening V2) ── */
+
+.student-view-root .rsp-panel .rv-incorrect-banner {
+  border-bottom-color: #dcded1;
+}
+
+.student-view-root .rsp-panel .rv-banner-title {
+  font-family: var(--student-font-display, 'Noto Serif', Georgia, serif);
+  font-size: 1.25rem;
+  font-weight: 400;
+  color: #42543b;
+}
+
+.student-view-root .rsp-panel .rv-banner-count {
+  background: #ead4c9;
+  color: #874d36;
+}
+
+.student-view-root .rsp-panel .rv-card {
+  background: #fffdf8;
+  border: 1px solid #dcded1;
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.student-view-root .rsp-panel .rv-card--highlighted {
+  background: #edf2e6;
+  border-color: #829b75;
+  box-shadow: inset 3px 0 #829b75;
+}
+
+.student-view-root .rsp-panel .rv-q-badge--correct {
+  background: #dce8d5;
+  border: 0;
+  color: #49673e;
+}
+
+.student-view-root .rsp-panel .rv-q-badge--incorrect {
+  background: #ead4c9;
+  border: 0;
+  color: #874d36;
+}
+
+.student-view-root .rsp-panel [data-testid='reading-v2-review-adapter'] .reading-v2-review-summary {
+  background: #edf0e5 !important;
+  border-color: #dcded1 !important;
+  border-radius: 10px !important;
+}
+
+.student-view-root .rsp-panel [data-testid='reading-v2-review-adapter'] section {
+  background: #fffdf8 !important;
+  border-color: #dcded1 !important;
+  border-radius: 10px !important;
+}
+
+.student-view-root .rsp-panel [data-testid='reading-v2-review-adapter'] article {
+  background: #fffdf8;
+  border-color: #e5e1d5 !important;
+}
+
+/* Listening V2 review adapter inside student panel — ZERO blue/cold-white SaaS styling */
+.student-view-root .rsp-panel .lisv2-review {
+  gap: 14px;
+}
+
+.student-view-root .rsp-panel .lisv2-review-header {
+  background: #fffdf8;
+  border: 1px solid #dcded1;
+  border-radius: 10px;
+  padding: 13px 16px;
+  color: #42543b;
+}
+
+.student-view-root .rsp-panel .lisv2-review-header > div > strong {
+  font-family: var(--student-font-display, 'Noto Serif', Georgia, serif);
+  font-weight: 400;
+  font-size: 1.1rem;
+  color: #41553b;
+}
+
+.student-view-root .rsp-panel .lisv2-review-part {
+  background: #fffdf8;
+  border: 1px solid #dcded1;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.student-view-root .rsp-panel .lisv2-review-part-header {
+  background: #edf0e5;
+  border-bottom: 1px solid #dee2d5;
+  color: #42543b;
+  padding: 12px 15px;
+}
+
+.student-view-root .rsp-panel .lisv2-review-part-header strong {
+  font-family: var(--student-font-display, 'Noto Serif', Georgia, serif);
+  font-weight: 400;
+  font-size: 1.05rem;
+  color: #41553b;
+}
+
+.student-view-root .rsp-panel .lisv2-review-part-score {
+  background: #dce8d5;
+  color: #49673e;
+  border: 0;
+  font-weight: 600;
+}
+
+.student-view-root .rsp-panel .lisv2-review-group {
+  border-top: 1px solid #e5e1d5;
+}
+
+.student-view-root .rsp-panel .lisv2-review-group-meta {
+  background: #f6f4ec;
+  color: #55674c;
+  border-bottom: 1px solid #e5e1d5;
+}
+
+.student-view-root .rsp-panel .lisv2-review-audio {
+  background: #faf8f1;
+  border-bottom: 1px solid #e5e1d5;
+}
+
+.student-view-root .rsp-panel .lisv2-review-badge {
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: #edeae0;
+  color: #5c6855;
+}
+
+.student-view-root .rsp-panel .lisv2-review-badge[data-status='correct'] {
+  background: #dce8d5;
+  color: #49673e;
+}
+
+.student-view-root .rsp-panel .lisv2-review-badge[data-status='incorrect'],
+.student-view-root .rsp-panel .lisv2-review-badge[data-status='unanswered'] {
+  background: #ead4c9;
+  color: #874d36;
+}
+
+.student-view-root .rsp-panel .lisv2-review-badge[data-status='partial'] {
+  background: #eee4cf;
+  color: #7a5c32;
+}
+
+.student-view-root .rsp-panel table {
+  background: #fffdf8;
+}
+
+.student-view-root .rsp-panel th {
+  background: #edf0e5;
+  color: #55674c;
+  border-color: #dee2d5;
+}
+
+.student-view-root .rsp-panel td {
+  border-color: #e5e1d5;
+  color: #424e3b;
+}
+
+/* ── Feedback Tab ── */
+
+.student-view-root .rsp-panel .fb-analysis-card,
+.student-view-root .rsp-panel .fb-no-feedback {
+  background: #fffdf7;
+  border: 1px solid #dce0d2;
+  border-radius: 11px;
+  box-shadow: none;
+}
+
+.student-view-root .rsp-panel .fb-card-title {
+  font-family: var(--student-font-display, 'Noto Serif', Georgia, serif);
+  font-weight: 400;
+  font-size: 1.2rem;
+  color: #42543b;
+}
+
+.student-view-root .rsp-panel .fb-analysis-section--strengths .fb-analysis-title,
+.student-view-root .rsp-panel .fb-analysis-section--strengths .fb-analysis-bullet-icon {
+  color: #49673e;
+}
+
+.student-view-root .rsp-panel .fb-analysis-section--revision .fb-analysis-title,
+.student-view-root .rsp-panel .fb-analysis-section--revision .fb-analysis-bullet-icon {
+  color: #874d36;
+}
+
+.student-view-root .rsp-panel .fb-analysis-section--practice .fb-analysis-title,
+.student-view-root .rsp-panel .fb-analysis-section--practice .fb-analysis-bullet-icon {
+  color: #4c6547;
+}
+
+/* ── Writing Student Result Surface (Warm Paper + Editorial Summary Strip) ── */
+
+.student-view-root .rsp-panel .wsr-header-card {
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 1px solid #deded2 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 0 14px !important;
+}
+
+.student-view-root .rsp-panel .wsr-header-title,
+.student-view-root .rsp-panel .wsr-header-eyebrow,
+.student-view-root .rsp-panel .wsr-paper-eyebrow,
+.student-view-root .rsp-panel .wsr-meta-grid {
+  display: none !important;
+}
+
+.student-view-root .rsp-panel .wsr-plain-essay {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  padding: 0 !important;
+  font-family: var(--student-font-display, 'Noto Serif', Georgia, serif) !important;
+  font-size: 1.05rem !important;
+  line-height: 1.85 !important;
+  color: #424e3b !important;
+}
+
+.student-view-root .rsp-panel .wsr-paper-card .essay-editor-content {
+  font-family: var(--student-font-display, 'Noto Serif', Georgia, serif);
+  font-size: 1.05rem;
+  line-height: 1.85;
+  color: #424e3b;
+}
+
+.student-view-root .rsp-panel .wsr-pending-notice {
+  background: #eaecdf !important;
+  border: 1px solid #d9dccc !important;
+  border-radius: 10px !important;
+  padding: 12px 14px !important;
+  color: #55674c !important;
+}
+
+.student-view-root .rsp-panel .wsr-paper-card,
+.student-view-root .rsp-panel .wsr-side-card {
+  background: #fffdf8 !important;
+  border: 1px solid #deded2 !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+}
+
+.student-view-root .rsp-panel .wsr-paper-card h3,
+.student-view-root .rsp-panel .wsr-side-card h3 {
+  font-family: var(--student-font-display, 'Noto Serif', Georgia, serif) !important;
+  font-weight: 400 !important;
+  color: #40533a !important;
+}
+
+.student-view-root .rsp-panel .wsr-tab-bar {
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 1px solid #deded2 !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+}
+
+.student-view-root .rsp-panel .wsr-tab-btn {
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: #607258 !important;
+  font-weight: 500 !important;
+}
+
+.student-view-root .rsp-panel .wsr-tab-btn[data-active='true'] {
+  color: #48643d !important;
+  border-bottom-color: #80996f !important;
+  font-weight: 650 !important;
+}
+
+.student-view-root .rsp-panel .wsr-task-btn {
+  background: #e9eadf !important;
+  border: 0 !important;
+  border-radius: 7px !important;
+  color: #55674c !important;
+}
+
+.student-view-root .rsp-panel .wsr-task-btn[data-active='true'] {
+  background: #d4e1cc !important;
+  color: #4a653f !important;
+  font-weight: 600 !important;
+}
+
+.student-view-root .rsp-panel .wsr-muted-box {
+  background: #f5f2e8 !important;
+  border: 1px solid #e2dfd3 !important;
+  border-radius: 9px !important;
+}
+
+.student-view-root .rsp-panel .wsr-meta-tile {
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 1px solid #e2e2d5 !important;
+  border-radius: 0 !important;
+  padding: 8px 2px !important;
+}
+
+/* Published Feedback Cards inside Writing sidebar */
+.student-view-root .rsp-panel [data-feedback-card-id] {
+  background: #f1efe6 !important;
+  border: 0 !important;
+  border-left: 2px solid #c0c6af !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+}
+
+.student-view-root .rsp-panel [data-feedback-card-id][data-highlighted='true'] {
+  background: #e4eddd !important;
+  border-left: 3px solid #819b73 !important;
+}
+
+/* ── Phone Breakpoint (< 768px) ── */
+
+@media (max-width: 767.98px) {
+  .student-view-root .rsp-panel .rsp-header {
+    padding: 12px 14px;
+    gap: 8px;
+  }
+
+  .student-view-root .rsp-panel .rsp-title {
+    font-size: 1.25rem;
+  }
+
+  .student-view-root .rsp-panel .ah-step-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .student-view-root .rsp-panel .rsp-tab-bar {
+    padding: 0 14px;
+    gap: 16px;
+  }
+
+  .student-view-root .rsp-panel .rsp-tab {
+    flex: 0 0 auto;
+    padding: 11px 2px;
+    font-size: 0.8rem;
+  }
+
+  .student-view-root .rsp-panel .rsp-tab-body {
+    padding: 15px 14px 24px;
+  }
+
+  .student-view-root .rsp-panel .ov-score-header {
+    display: grid;
+    grid-template-columns: 88px minmax(0, 1fr);
+    gap: 10px;
+    align-items: center;
+  }
+
+  .student-view-root .rsp-panel .ov-ring-wrap,
+  .student-view-root .rsp-panel .ov-ring-wrap svg {
+    width: 84px;
+    height: 84px;
+  }
+
+  .student-view-root .rsp-panel .ov-ring-main {
+    font-size: 1.25rem;
+  }
+
+  .student-view-root .rsp-panel .ov-ring-sub {
+    font-size: 0.62rem;
+  }
+
+  .student-view-root .rsp-panel .ov-stat-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .student-view-root .rsp-panel .ov-stat-card {
+    padding: 3px 6px;
+  }
+
+  .student-view-root .rsp-panel .ov-stat-value {
+    font-size: 1.15rem;
+  }
+
+  .student-view-root .rsp-panel .ov-stat-label {
+    font-size: 0.62rem;
+  }
+
+  .student-view-root .rsp-panel .ov-pill-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
+    gap: 4px;
+  }
+
+  .student-view-root .rsp-panel .ov-pill {
+    min-height: 40px;
+  }
+
+  .student-view-root .rsp-panel .ov-section-name {
+    min-width: 96px;
+    font-size: 0.76rem;
+  }
+}

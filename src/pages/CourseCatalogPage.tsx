@@ -1,452 +1,580 @@
-import React, { useState, useEffect } from 'react';
-import {
-    AppShell, Group, Stack, Text, Badge, Center,
-    TextInput, Select, SimpleGrid, ThemeIcon, Alert, Button,
-    ActionIcon, Container, Skeleton, Modal, Box
-} from '@mantine/core';
-import {
-    IconSearch, IconFilter, IconBook, IconSchool,
-    IconChevronLeft, IconPlus, IconCheck, IconCertificate
-} from '@tabler/icons-react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
+import { useFeatureTracking } from '../hooks/useFeatureTracking';
+import { FEATURE_IDS } from '../config/featureRegistry';
 import { getPublicCourses, getCourseByCode } from '../services/courseManager';
 import { getEnrollmentsByStudent, enrollStudentInCourse } from '../services/enrollmentManager';
 import { createCourseRequest } from '../services/courseRequestManager';
 import { getUserById } from '../services/userService';
+import { toast } from '../components/modern';
+import { StudentLayout } from '../components/layout/StudentLayout';
+import { StudentOverlaySurface, StudentSectionState } from '../components/student/ui';
+import { useScreenSize } from '../core/platform';
 import type { Course } from '../types/course.types';
 
 interface CatalogCourse extends Course {
-    teacherName?: string;
-    isEnrolled?: boolean;
+  teacherName?: string;
+  isEnrolled?: boolean;
 }
 
 const CourseCatalogPage: React.FC = () => {
-    const { user } = useAuth();
-    const { navigateTo } = useNavigation('student');
+  const { user } = useAuth();
+  const { navigateTo } = useNavigation('student');
+  const { trackAction } = useFeatureTracking(FEATURE_IDS.courses);
+  const { isMobile } = useScreenSize();
+  const overlayVariant = isMobile ? 'bottom-sheet' : 'dialog';
 
-    const [courses, setCourses] = useState<CatalogCourse[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
+  const [courses, setCourses] = useState<CatalogCourse[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-    const [search, setSearch] = useState('');
-    const [searchCode, setSearchCode] = useState('');
-    const [joiningCode, setJoiningCode] = useState(false);
-    const [typeFilter, setTypeFilter] = useState<string | null>(null);
-    const [enrollProcessing, setEnrollProcessing] = useState<string | null>(null);
-    const [selectedCourse, setSelectedCourse] = useState<CatalogCourse | null>(null);
+  const [search, setSearch] = useState('');
+  const [searchCode, setSearchCode] = useState('');
+  const [joiningCode, setJoiningCode] = useState(false);
+  const [typeFilter, setTypeFilter] = useState<string>('');
+  const [enrollProcessing, setEnrollProcessing] = useState<string | null>(null);
+  const [selectedCourse, setSelectedCourse] = useState<CatalogCourse | null>(null);
 
-    useEffect(() => {
-        loadCatalogData();
-    }, [user]);
+  useEffect(() => {
+    void loadCatalogData();
+  }, [user]);
 
-    const loadCatalogData = async () => {
-        setLoading(true);
-        setError(null);
-        try {
-            const [publicCourses, studentEnrollments] = await Promise.all([
-                getPublicCourses(),
-                user ? getEnrollmentsByStudent(user.uid) : Promise.resolve([])
-            ]);
+  const loadCatalogData = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [publicCourses, studentEnrollments] = await Promise.all([
+        getPublicCourses(),
+        user ? getEnrollmentsByStudent(user.uid) : Promise.resolve([]),
+      ]);
 
-            // Populate with teacher names
-            const populated = await Promise.all(publicCourses.map(async (course) => {
-                const teacher = await getUserById(course.ownerId);
-                const isEnrolled = studentEnrollments.some(e => e.courseId === course.id && e.status === 'active');
-                return {
-                    ...course,
-                    teacherName: teacher?.displayName || 'Unknown Teacher',
-                    isEnrolled
-                };
-            }));
-
-            setCourses(populated);
-        } catch (err) {
-            setError('Failed to load course catalog');
-            console.error(err);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleEnroll = async (course: CatalogCourse) => {
-        if (!user) {
-            alert('Please login to enroll in courses');
-            return;
-        }
-
-        setEnrollProcessing(course.id);
-        try {
-            if (course.visibility === 'public') {
-                // Public courses allow immediate enrollment
-                let expiresAt = 0;
-                if (course.duration && course.duration.value > 0) {
-                    const now = Date.now();
-                    const multiplier = course.duration.unit === 'days' ? 86400000 :
-                        course.duration.unit === 'months' ? 2592000000 :
-                            31536000000;
-                    expiresAt = now + (course.duration.value * multiplier);
-                }
-
-                const res = await enrollStudentInCourse(user.uid, course.id, 'public', undefined, expiresAt);
-                if (res.success) {
-                    setCourses(prev => prev.map(c => c.id === course.id ? { ...c, isEnrolled: true } : c));
-                } else {
-                    alert('Enrollment failed: ' + res.error);
-                }
-            } else if (course.visibility === 'protected') {
-                // Protected courses require a request
-                const studentProfile = await getUserById(user.uid);
-                const res = await createCourseRequest(
-                    user.uid,
-                    studentProfile?.name || user.displayName || 'Unknown Student',
-                    course.id,
-                    course.name,
-                    course.ownerId,
-                    'join'
-                );
-
-                if (res.success) {
-                    alert(`Your request to join "${course.name}" has been sent for approval.`);
-                } else {
-                    alert(res.error || 'Failed to send request');
-                }
-            }
-        } catch (err) {
-            alert('An error occurred during enrollment');
-        } finally {
-            setEnrollProcessing(null);
-        }
-    };
-
-    const handleJoinByCode = async () => {
-        if (!user || !searchCode.trim()) return;
-        setJoiningCode(true);
-        try {
-            const course = await getCourseByCode(searchCode.trim());
-            if (!course) {
-                alert('Course not found. Please check the code.');
-                return;
-            }
-
-            if (course.visibility === 'private') {
-                alert('This course is private. Only teachers can enroll students.');
-                return;
-            }
-
-            // check if already enrolled
-            const studentEnrollments = await getEnrollmentsByStudent(user.uid);
-            if (studentEnrollments.some(e => e.courseId === course.id && e.status === 'active')) {
-                alert('You are already enrolled in this course!');
-                navigateTo('STUDENT_COURSE_DETAIL', { courseId: course.id });
-                return;
-            }
-
-            if (course.visibility === 'public' || (course.visibility === 'protected' && course.autoApproveWithCode)) {
-                // Public or Auto-approve Protected
-                await handleEnroll({ ...course, isEnrolled: false });
-                if (course.visibility === 'protected') {
-                    alert(`Correct code! You have been automatically enrolled in "${course.name}".`);
-                    setSearchCode('');
-                }
+      const teacherCache = new Map<string, string>();
+      const populated = await Promise.all(
+        publicCourses.map(async (course) => {
+          let teacherName = 'Unknown Teacher';
+          if (course.ownerId) {
+            if (teacherCache.has(course.ownerId)) {
+              teacherName = teacherCache.get(course.ownerId)!;
             } else {
-                // Protected - create request
-                const studentProfile = await getUserById(user.uid);
-                const res = await createCourseRequest(
-                    user.uid,
-                    studentProfile?.name || user.displayName || 'Unknown Student',
-                    course.id,
-                    course.name,
-                    course.ownerId,
-                    'join'
-                );
-
-                if (res.success) {
-                    alert(`"${course.name}" is a protected course. Your request to join has been sent to the teacher.`);
-                    setSearchCode('');
-                } else {
-                    alert(res.error || 'Failed to send request');
-                }
+              const teacher = await getUserById(course.ownerId);
+              teacherName = teacher?.displayName || 'Unknown Teacher';
+              teacherCache.set(course.ownerId, teacherName);
             }
-        } catch (err) {
-            console.error(err);
-        } finally {
-            setJoiningCode(false);
+          }
+          const isEnrolled = studentEnrollments.some(
+            (e) => e.courseId === course.id && e.status === 'active',
+          );
+          return {
+            ...course,
+            teacherName,
+            isEnrolled,
+          };
+        }),
+      );
+
+      setCourses(populated);
+    } catch (err) {
+      setError('Failed to load course catalog.');
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const enrollDirectly = async (course: CatalogCourse, successMessage?: string) => {
+    if (!user) {
+      toast.error('Please sign in to enroll in courses.');
+      return false;
+    }
+
+    let expiresAt = 0;
+    if (course.duration && course.duration.value > 0) {
+      const now = Date.now();
+      const multiplier =
+        course.duration.unit === 'days'
+          ? 86400000
+          : course.duration.unit === 'months'
+            ? 2592000000
+            : 31536000000;
+      expiresAt = now + course.duration.value * multiplier;
+    }
+
+    const res = await enrollStudentInCourse(user.uid, course.id, 'public', undefined, expiresAt);
+    if (res.success) {
+      setCourses((prev) =>
+        prev.map((c) => (c.id === course.id ? { ...c, isEnrolled: true } : c)),
+      );
+      toast.success(successMessage || `Enrolled in "${course.name}".`);
+      return true;
+    }
+
+    toast.error(`Enrollment failed: ${res.error || 'Please try again.'}`);
+    return false;
+  };
+
+  const handleEnroll = async (course: CatalogCourse) => {
+    if (!user) {
+      toast.error('Please sign in to enroll in courses.');
+      return;
+    }
+
+    trackAction('enrollStudent', { courseId: course.id, visibility: course.visibility });
+    setEnrollProcessing(course.id);
+    try {
+      if (course.visibility === 'public') {
+        await enrollDirectly(course);
+      } else if (course.visibility === 'protected') {
+        const studentProfile = await getUserById(user.uid);
+        const res = await createCourseRequest(
+          user.uid,
+          studentProfile?.name || user.displayName || 'Unknown Student',
+          course.id,
+          course.name,
+          course.ownerId,
+          'join',
+        );
+
+        if (res.success) {
+          toast.success(`Your request to join "${course.name}" has been sent for approval.`);
+        } else {
+          toast.error(res.error || 'Failed to send enrollment request.');
         }
-    };
+      }
+    } catch {
+      toast.error('An error occurred during enrollment. Please try again.');
+    } finally {
+      setEnrollProcessing(null);
+    }
+  };
 
-    const filteredCourses = courses.filter(c => {
-        const matchesSearch = c.name.toLowerCase().includes(search.toLowerCase()) ||
-            c.type.toLowerCase().includes(search.toLowerCase());
-        const matchesType = !typeFilter || c.type === typeFilter;
-        return matchesSearch && matchesType;
-    });
+  const handleJoinByCode = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const trimmed = searchCode.trim();
+    if (!user || !trimmed) {
+      toast.error('Please enter a course code.');
+      return;
+    }
 
-    const courseTypes = Array.from(new Set(courses.map(c => c.type)));
+    trackAction('joinCourseByCode', { codeLength: trimmed.length });
+    setJoiningCode(true);
+    try {
+      const course = await getCourseByCode(trimmed);
+      if (!course) {
+        toast.error('Course not found. Please check the course code and try again.');
+        return;
+      }
 
-    return (
-        <AppShell
-            header={{ height: 100 }}
-            padding="md"
-            style={{ background: '#f1f5f9' }}
-        >
-            <AppShell.Header style={{
-                background: 'rgba(255, 255, 255, 0.8)',
-                backdropFilter: 'blur(10px)',
-                borderBottom: '1px solid #e2e8f0',
-                padding: '0 2rem',
-                display: 'flex',
-                alignItems: 'center'
-            }}>
-                <Group justify="space-between" w="100%">
-                    <Group gap="md">
-                        <ActionIcon
-                            variant="subtle"
-                            color="gray"
-                            onClick={() => navigateTo('STUDENT_COURSES')}
-                            size="lg"
-                            aria-label="Back to My Courses"
-                        >
-                            <IconChevronLeft size={24} />
-                        </ActionIcon>
-                        <div>
-                            <Text size="xl" fw={800} style={{
-                                background: 'linear-gradient(45deg, #4f46e5, #9333ea)',
-                                WebkitBackgroundClip: 'text',
-                                WebkitTextFillColor: 'transparent'
-                            }}>Course Catalog</Text>
-                            <Text size="xs" color="dimmed" fw={600}>Discover knowledge, unlock your potential</Text>
-                        </div>
-                    </Group>
+      if (course.visibility === 'private') {
+        toast.error('This course is private. Only teachers can enroll students.');
+        return;
+      }
 
-                    <Group gap="sm">
-                        <Group gap={0} style={{
-                            background: 'white',
-                            borderRadius: '12px',
-                            padding: '2px',
-                            border: '1px solid #e2e8f0',
-                            boxShadow: '0 2px 4px rgba(0,0,0,0.05)'
-                        }}>
-                            <TextInput
-                                placeholder="Course Code"
-                                value={searchCode}
-                                onChange={(e) => setSearchCode(e.currentTarget.value)}
-                                variant="unstyled"
-                                px="md"
-                                w={140}
-                                styles={{ input: { height: '36px' } }}
-                            />
-                            <Button
-                                variant="filled"
-                                color="indigo"
-                                size="sm"
-                                radius="md"
-                                onClick={handleJoinByCode}
-                                loading={joiningCode}
-                            >
-                                Join
-                            </Button>
-                        </Group>
+      const studentEnrollments = await getEnrollmentsByStudent(user.uid);
+      if (studentEnrollments.some((e) => e.courseId === course.id && e.status === 'active')) {
+        toast.info(`You are already enrolled in "${course.name}". Opening course.`);
+        navigateTo('STUDENT_COURSE_DETAIL', { courseId: course.id });
+        return;
+      }
 
-                        <div style={{ height: '30px', borderLeft: '1px solid #e2e8f0', margin: '0 4px' }} />
-
-                        <TextInput
-                            placeholder="Search courses..."
-                            leftSection={<IconSearch size={16} />}
-                            value={search}
-                            onChange={(e) => setSearch(e.currentTarget.value)}
-                            radius="md"
-                            w={250}
-                        />
-                        <Select
-                            placeholder="Filter by type"
-                            leftSection={<IconFilter size={16} />}
-                            data={courseTypes}
-                            value={typeFilter}
-                            onChange={setTypeFilter}
-                            clearable
-                            radius="md"
-                            w={180}
-                        />
-                    </Group>
-                </Group>
-            </AppShell.Header>
-
-            <AppShell.Main>
-                <Container size="xl" py="xl">
-                    {loading ? (
-                        <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="xl">
-                            {[1, 2, 3, 4, 5, 6].map(i => (
-                                <Skeleton key={i} height={300} radius="xl" />
-                            ))}
-                        </SimpleGrid>
-                    ) : error ? (
-                        <Center py={100}>
-                            <Alert color="red" title="Error" icon={<IconSearch />}>
-                                {error}
-                            </Alert>
-                        </Center>
-                    ) : filteredCourses.length === 0 ? (
-                        <Center py={100}>
-                            <Stack align="center" gap="md">
-                                <ThemeIcon size={80} radius="xl" variant="light" color="gray">
-                                    <IconBook size={40} />
-                                </ThemeIcon>
-                                <Text fw={700} size="xl" color="dimmed">No courses found matching your criteria</Text>
-                                <Button variant="subtle" onClick={() => { setSearch(''); setTypeFilter(null); }}>
-                                    Clear Filters
-                                </Button>
-                            </Stack>
-                        </Center>
-                    ) : (
-                        <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="xl">
-                            {filteredCourses.map((course) => (
-                                <div key={course.id} style={{
-                                    background: 'white',
-                                    borderRadius: '24px',
-                                    border: '1px solid #e2e8f0',
-                                    overflow: 'hidden',
-                                    transition: 'transform 0.2s, box-shadow 0.2s',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    position: 'relative'
-                                }} className="catalog-card">
-                                    {/* Thumbnail / Header */}
-                                    <div style={{
-                                        height: '140px',
-                                        background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
-                                        padding: '1.5rem',
-                                        position: 'relative'
-                                    }}>
-                                        <Badge
-                                            variant="glass"
-                                            color="white"
-                                            style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: 'white' }}
-                                        >
-                                            {course.type}
-                                        </Badge>
-                                        <div style={{ position: 'absolute', bottom: '1rem', left: '1.5rem', right: '1.5rem' }}>
-                                            <Text color="white" fw={800} size="lg" style={{ lineHeight: 1.2 }}>{course.name}</Text>
-                                        </div>
-                                    </div>
-
-                                    {/* Body */}
-                                    <Stack p="xl" gap="md" style={{ flex: 1 }}>
-                                        <Text size="sm" color="dimmed" lineClamp={3} style={{ flex: 1 }}>
-                                            {course.description || 'No description available for this course. Start learning today!'}
-                                        </Text>
-
-                                        <Stack gap="xs">
-                                            <Group gap="xs">
-                                                <ThemeIcon size={24} radius="xl" variant="light" color="indigo">
-                                                    <IconSchool size={14} />
-                                                </ThemeIcon>
-                                                <Text size="xs" fw={700} color="#64748b">Instructor: {course.teacherName}</Text>
-                                            </Group>
-                                            <Group gap="xs">
-                                                <ThemeIcon size={24} radius="xl" variant="light" color="cyan">
-                                                    <IconCertificate size={14} />
-                                                </ThemeIcon>
-                                                <Text size="xs" fw={700} color="#64748b">
-                                                    Duration: {course.duration?.value ? `${course.duration.value} ${course.duration.unit}` : 'Flexible'}
-                                                </Text>
-                                            </Group>
-                                        </Stack>
-
-                                        <Group justify="space-between" mt="md">
-                                            <Group grow>
-                                                <Button
-                                                    variant="light"
-                                                    radius="xl"
-                                                    onClick={() => setSelectedCourse(course)}
-                                                >
-                                                    View Details
-                                                </Button>
-                                                <Button
-                                                    variant={course.isEnrolled ? "light" : "filled"}
-                                                    color={course.isEnrolled ? "green" : "indigo"}
-                                                    radius="xl"
-                                                    leftSection={course.isEnrolled ? <IconCheck size={18} /> : (course.visibility === 'public' ? <IconPlus size={18} /> : <IconSchool size={18} />)}
-                                                    onClick={() => !course.isEnrolled && handleEnroll(course)}
-                                                    loading={enrollProcessing === course.id}
-                                                    disabled={course.isEnrolled}
-                                                    style={{
-                                                        background: course.isEnrolled ? '' : 'linear-gradient(45deg, #4f46e5, #7c3aed)',
-                                                        boxShadow: course.isEnrolled ? 'none' : '0 4px 12px rgba(79, 70, 229, 0.3)'
-                                                    }}
-                                                >
-                                                    {course.isEnrolled ? 'Enrolled' : (course.visibility === 'public' ? 'Enroll' : 'Join')}
-                                                </Button>
-                                            </Group>
-                                        </Group>
-                                    </Stack>
-                                </div>
-                            ))}
-                        </SimpleGrid>
-                    )}
-                </Container>
-            </AppShell.Main>
-
-            <style>{`
-        .catalog-card:hover {
-          transform: translateY(-8px);
-          box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+      if (
+        course.visibility === 'public'
+        || (course.visibility === 'protected' && course.autoApproveWithCode)
+      ) {
+        const ok = await enrollDirectly(
+          { ...course, isEnrolled: false },
+          course.visibility === 'protected'
+            ? `Code accepted. You have been enrolled in "${course.name}".`
+            : `Enrolled in "${course.name}".`,
+        );
+        if (ok) {
+          setSearchCode('');
         }
-      `}</style>
-            <Modal
-                opened={!!selectedCourse}
-                onClose={() => setSelectedCourse(null)}
-                title={<Text fw={700} size="lg">{selectedCourse?.name}</Text>}
-                centered
-                size="lg"
-                radius="md"
+      } else {
+        const studentProfile = await getUserById(user.uid);
+        const res = await createCourseRequest(
+          user.uid,
+          studentProfile?.name || user.displayName || 'Unknown Student',
+          course.id,
+          course.name,
+          course.ownerId,
+          'join',
+        );
+
+        if (res.success) {
+          toast.success(`"${course.name}" is a protected course. Your request to join has been sent to the teacher.`);
+          setSearchCode('');
+        } else {
+          toast.error(res.error || 'Failed to send course enrollment request.');
+        }
+      }
+    } catch (err) {
+      console.error(err);
+      toast.error('Could not look up that course code right now. Please try again.');
+    } finally {
+      setJoiningCode(false);
+    }
+  };
+
+  const filteredCourses = courses.filter((c) => {
+    const q = search.trim().toLowerCase();
+    const matchesSearch =
+      !q
+      || c.name.toLowerCase().includes(q)
+      || (c.type || '').toLowerCase().includes(q);
+    const matchesType = !typeFilter || c.type === typeFilter;
+    return matchesSearch && matchesType;
+  });
+
+  const courseTypes = Array.from(new Set(courses.map((c) => c.type).filter(Boolean)));
+
+  return (
+    <StudentLayout mobileTitle="Course Catalog">
+      <div className="student-delegated-page">
+        <header style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button
+              type="button"
+              className="student-btn student-btn--ghost"
+              style={{ padding: '0 10px', minWidth: 44 }}
+              onClick={() => navigateTo('STUDENT_COURSES', undefined, { reason: 'course_catalog_back' })}
+              aria-label="Back to My Courses"
             >
-                {selectedCourse && (
-                    <Stack gap="md">
-                        <Group justify="space-between">
-                            <Badge size="lg" radius="sm">{selectedCourse.type}</Badge>
-                            <Group gap="xs">
-                                <IconSchool size={16} />
-                                <Text size="sm">{selectedCourse.visibility.toUpperCase()}</Text>
-                            </Group>
-                        </Group>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M19 12H5M12 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <div style={{ minWidth: 0 }}>
+              <h1
+                className="student-heading-display"
+                style={{ fontSize: 'clamp(1.65rem, 2.8vw, 2.15rem)' }}
+              >
+                Course Catalog
+              </h1>
+              <p className="student-muted-on-paper" style={{ margin: '4px 0 0', fontSize: '0.875rem' }}>
+                Browse available courses or enroll with a course code.
+              </p>
+            </div>
+          </div>
 
-                        <Text size="sm" c="dimmed">{selectedCourse.description || 'No description provided.'}</Text>
+          {/* Search, Type filter, and Course code enrollment (distinct from Join Class — DL-2) */}
+          <div
+            className="student-editorial-card"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+              padding: 16,
+            }}
+          >
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: isMobile ? '1fr' : 'minmax(0, 1.4fr) minmax(0, 0.9fr)',
+                gap: 10,
+              }}
+            >
+              <input
+                type="search"
+                className="student-field__input"
+                placeholder="Search courses..."
+                aria-label="Search courses"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              <select
+                className="student-field__select"
+                aria-label="Filter by type"
+                value={typeFilter}
+                onChange={(event) => setTypeFilter(event.target.value)}
+              >
+                <option value="">All course types</option>
+                {courseTypes.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-                        {selectedCourse.entranceRequirements && (
-                            <Box p="sm" style={{ backgroundColor: '#f8fafc', borderRadius: '8px', borderLeft: '4px solid #4f46e5' }}>
-                                <Text size="xs" fw={700} tt="uppercase" c="indigo" mb={4}>Requirements</Text>
-                                <Text size="sm">{selectedCourse.entranceRequirements}</Text>
-                            </Box>
-                        )}
+            <form
+              onSubmit={(event) => {
+                void handleJoinByCode(event);
+              }}
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 8,
+                paddingTop: 10,
+                borderTop: '1px solid var(--student-border-quiet)',
+              }}
+            >
+              <label
+                htmlFor="catalog-course-code"
+                style={{ fontSize: '0.8rem', color: 'var(--student-ink-secondary-paper)', flexBasis: isMobile ? '100%' : 'auto' }}
+              >
+                Have a course code? (Not a class code)
+              </label>
+              <input
+                id="catalog-course-code"
+                type="text"
+                className="student-field__input"
+                style={{ flex: '1 1 160px', maxWidth: isMobile ? '100%' : 220 }}
+                placeholder="Course Code"
+                value={searchCode}
+                onChange={(event) => setSearchCode(event.target.value)}
+                disabled={joiningCode}
+              />
+              <button
+                type="submit"
+                className="student-btn student-btn--primary"
+                disabled={joiningCode || !searchCode.trim()}
+              >
+                {joiningCode ? 'Joining…' : 'Join'}
+              </button>
+            </form>
+          </div>
+        </header>
 
-                        {selectedCourse.graduateTarget && (
-                            <Box p="sm" style={{ backgroundColor: '#f0fdf4', borderRadius: '8px', borderLeft: '4px solid #10b981' }}>
-                                <Text size="xs" fw={700} tt="uppercase" c="green" mb={4}>Target Outcome</Text>
-                                <Text size="sm">{selectedCourse.graduateTarget}</Text>
-                            </Box>
-                        )}
+        {error && courses.length > 0 ? (
+          <div
+            role="alert"
+            data-testid="catalog-refresh-error-banner"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 12,
+              padding: '12px 16px',
+              background: 'var(--student-error-surface)',
+              color: 'var(--student-error-ink)',
+              borderRadius: 'var(--student-radius-md)',
+              border: '1px solid var(--student-error-border)',
+              fontSize: '0.88rem',
+            }}
+          >
+            <span>{error}</span>
+            <button
+              type="button"
+              className="student-btn"
+              onClick={() => {
+                void loadCatalogData();
+              }}
+            >
+              Retry
+            </button>
+          </div>
+        ) : null}
 
-                        <Group justify="flex-end" mt="xl">
-                            <Button variant="outline" color="gray" onClick={() => setSelectedCourse(null)}>Close</Button>
-                            {!selectedCourse.isEnrolled && (
-                                <Button
-                                    color="indigo"
-                                    onClick={() => {
-                                        handleEnroll(selectedCourse);
-                                        setSelectedCourse(null);
-                                    }}
-                                    loading={enrollProcessing === selectedCourse.id}
-                                >
-                                    {selectedCourse.visibility === 'public' ? 'Enroll Now' : 'Request to Join'}
-                                </Button>
-                            )}
-                        </Group>
-                    </Stack>
-                )}
-            </Modal>
-        </AppShell>
-    );
+        {loading && courses.length === 0 ? (
+          <StudentSectionState kind="loading" title="Loading course catalog" rows={4} />
+        ) : error && courses.length === 0 ? (
+          <StudentSectionState
+            kind="error"
+            title="Unable to load catalog"
+            message={error}
+            onRetry={() => {
+              void loadCatalogData();
+            }}
+          />
+        ) : filteredCourses.length === 0 ? (
+          <StudentSectionState
+            kind="empty"
+            title="No courses found matching your criteria"
+            message="Try adjusting your search or clearing the type filter."
+            action={
+              <button
+                type="button"
+                className="student-btn"
+                onClick={() => {
+                  setSearch('');
+                  setTypeFilter('');
+                }}
+              >
+                Clear Filters
+              </button>
+            }
+          />
+        ) : (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(290px, 1fr))',
+              gap: 16,
+            }}
+          >
+            {filteredCourses.map((course) => (
+              <article
+                key={course.id}
+                className="student-editorial-card"
+                style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="student-pill student-pill--lavender">{course.type || 'Course'}</span>
+                  <span className="student-pill student-pill--neutral">
+                    {course.visibility === 'public' ? 'Open enrollment' : 'Approval required'}
+                  </span>
+                </div>
+
+                <div style={{ minWidth: 0 }}>
+                  <h2
+                    className="student-heading-section"
+                    style={{ fontSize: '1.18rem', lineHeight: 1.25 }}
+                  >
+                    {course.name}
+                  </h2>
+                  <p
+                    className="student-muted-on-surface"
+                    style={{ margin: '6px 0 0', fontSize: '0.86rem', lineHeight: 1.5 }}
+                  >
+                    {course.description || 'No description available for this course.'}
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.82rem', color: 'var(--student-ink-secondary-paper)' }}>
+                  <span>Instructor: {course.teacherName}</span>
+                  <span>
+                    Duration:{' '}
+                    {course.duration?.value
+                      ? `${course.duration.value} ${course.duration.unit}`
+                      : 'Flexible'}
+                  </span>
+                </div>
+
+                <div
+                  style={{
+                    marginTop: 'auto',
+                    paddingTop: 12,
+                    borderTop: '1px solid var(--student-border-quiet)',
+                    display: 'flex',
+                    gap: 8,
+                    flexDirection: isMobile ? 'column' : 'row',
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="student-btn"
+                    style={{ flex: 1 }}
+                    onClick={() => {
+                      trackAction('viewCourseDetails', { courseId: course.id });
+                      setSelectedCourse(course);
+                    }}
+                  >
+                    View Details
+                  </button>
+                  <button
+                    type="button"
+                    className={course.isEnrolled ? 'student-btn' : 'student-btn student-btn--primary'}
+                    style={{ flex: 1 }}
+                    disabled={course.isEnrolled || enrollProcessing === course.id}
+                    onClick={() => {
+                      if (!course.isEnrolled) {
+                        void handleEnroll(course);
+                      }
+                    }}
+                  >
+                    {enrollProcessing === course.id
+                      ? 'Enrolling…'
+                      : course.isEnrolled
+                        ? 'Enrolled'
+                        : course.visibility === 'public'
+                          ? 'Enroll'
+                          : 'Request to Join'}
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+
+        <StudentOverlaySurface
+          open={Boolean(selectedCourse)}
+          onClose={() => setSelectedCourse(null)}
+          variant={overlayVariant}
+          title={selectedCourse?.name}
+          description={
+            selectedCourse
+              ? `${selectedCourse.type || 'Course'} · ${selectedCourse.visibility.toUpperCase()}`
+              : undefined
+          }
+          testId="course-catalog-detail-overlay"
+          footer={
+            <div style={{ display: 'flex', gap: 10, flexDirection: isMobile ? 'column' : 'row' }}>
+              <button
+                type="button"
+                className="student-btn"
+                style={{ flex: 1 }}
+                onClick={() => setSelectedCourse(null)}
+              >
+                Close
+              </button>
+              {selectedCourse && !selectedCourse.isEnrolled ? (
+                <button
+                  type="button"
+                  className="student-btn student-btn--primary"
+                  style={{ flex: 1 }}
+                  disabled={enrollProcessing === selectedCourse.id}
+                  onClick={() => {
+                    const target = selectedCourse;
+                    setSelectedCourse(null);
+                    void handleEnroll(target);
+                  }}
+                >
+                  {selectedCourse.visibility === 'public' ? 'Enroll Now' : 'Request to Join'}
+                </button>
+              ) : null}
+            </div>
+          }
+        >
+          {selectedCourse ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.55, color: 'var(--student-ink)' }}>
+                {selectedCourse.description || 'No description provided.'}
+              </p>
+
+              {selectedCourse.entranceRequirements ? (
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    background: 'var(--student-lavender-wash)',
+                    borderLeft: '3px solid var(--student-lavender-ink)',
+                  }}
+                >
+                  <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--student-lavender-ink)', marginBottom: 4 }}>
+                    Requirements
+                  </div>
+                  <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--student-ink)' }}>
+                    {selectedCourse.entranceRequirements}
+                  </p>
+                </div>
+              ) : null}
+
+              {selectedCourse.graduateTarget ? (
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    background: 'var(--student-status-graded-surface)',
+                    borderLeft: '3px solid var(--student-status-graded-ink)',
+                  }}
+                >
+                  <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--student-status-graded-ink)', marginBottom: 4 }}>
+                    Target Outcome
+                  </div>
+                  <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--student-ink)' }}>
+                    {selectedCourse.graduateTarget}
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </StudentOverlaySurface>
+      </div>
+    </StudentLayout>
+  );
 };
 
 export default CourseCatalogPage;

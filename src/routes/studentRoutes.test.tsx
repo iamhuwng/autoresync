@@ -1,9 +1,28 @@
 import React from 'react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../hooks/useAuth', () => ({
+  useAuth: () => ({ user: null, profile: null, loading: false }),
+}));
+
+vi.mock('../services/auditService', () => ({
+  logSecurityEvent: { accessDenied: vi.fn() },
+}));
+
+vi.mock('../context/StudentShellDataContext.tsx', () => ({
+  StudentShellDataProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
+
+vi.mock('./StudentResumeBootstrap.tsx', () => ({
+  default: () => null,
+}));
 
 import { studentRoutes } from './studentRoutes';
+import { ROUTES } from '../constants/routes';
+import { ROUTE_SECURITY_CONFIG } from '../config/routeSecurity';
+import { resolveFeatureFromRoute } from '../config/featureRegistry';
 
 const findRoute = (path: string) =>
   studentRoutes.find((route) => route.path === path);
@@ -76,5 +95,23 @@ describe('studentRoutes', () => {
     });
     expect(findElementByTypeName(route?.element, 'PrivateRoute')?.props.allowedRoles)
       .toEqual(['student']);
+  });
+
+  it('registers the four PRD 0064 shared student routes atomically across routes, security, and observability', () => {
+    const shellRoute = findRoute('/student');
+    const childPaths = new Set((shellRoute?.children ?? []).map((child) => child.path));
+
+    const expected = [
+      { childPath: 'agenda', fullPath: ROUTES.STUDENT_AGENDA, featureId: 'studentAgenda' },
+      { childPath: 'library/books', fullPath: ROUTES.STUDENT_LIBRARY_BOOKS, featureId: 'materials' },
+      { childPath: 'academic-record/history', fullPath: ROUTES.STUDENT_ACADEMIC_RECORD_HISTORY, featureId: 'academicRecords' },
+      { childPath: 'settings', fullPath: ROUTES.STUDENT_SETTINGS, featureId: 'studentSettings' },
+    ];
+
+    for (const entry of expected) {
+      expect(childPaths.has(entry.childPath)).toBe(true);
+      expect(ROUTE_SECURITY_CONFIG[entry.fullPath]?.allowedRoles).toEqual(['student']);
+      expect(resolveFeatureFromRoute(entry.fullPath)).toBe(entry.featureId);
+    }
   });
 });

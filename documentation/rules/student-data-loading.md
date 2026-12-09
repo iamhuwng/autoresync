@@ -42,11 +42,11 @@ Shell-owned shared data must not be fetched again in page code.
 
 Required rules:
 - shell-shared data has one owner
-- the shell owner lives in `StudentLayout` or a dedicated shell provider consumed by `StudentLayout`
-- `StudentRightRail` and page-level widgets consume the same owner for the same dataset
+- the shell owner lives in `StudentShellDataProvider` (`StudentShellDataContext`, mounted in `StudentShellRoute` and the student `/profile` wrapper) and is consumed by `StudentLayout`
+- floating shell widgets (enrolled classes, live session badge, notifications) and page-level consumers (Home, Agenda, Homework, Academic Record, Global Search) read from the same shell owner for the same dataset (the legacy `StudentRightRail` has been retired in PRD 0064)
 - page code may derive selectors from shell-owned data, but it must not instantiate a second overlapping loader for the same source
 
-If the same student dataset is shown in the right rail and in page content, the read happens once.
+If the same student dataset is shown in shell chrome and in page content, the read happens once.
 
 ## 3. Host Owns Tab And List Data
 
