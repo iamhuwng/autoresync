@@ -23,6 +23,14 @@ import {
   type ReminderLeadMinutes,
 } from '../services/studentAgenda.service';
 import { REMINDER_LEAD_OPTIONS } from '../components/student/agenda/agendaUiModel';
+import {
+  DEFAULT_STUDENT_HOME_LAYOUT_PREFERENCE,
+  STUDENT_HOME_LAYOUT_OPTIONS,
+  getCachedStudentHomeLayoutPreference,
+  loadStudentHomeLayoutPreference,
+  saveStudentHomeLayoutPreference,
+  type StudentHomeLayoutPreference,
+} from '../services/studentHomeLayoutPreference.service';
 import '../components/student/agenda/studentAgenda.css';
 
 /**
@@ -90,6 +98,12 @@ export default function StudentSettingsPage() {
   } = useStudentAgenda(user?.uid || '');
   const [reminderSaving, setReminderSaving] = useState(false);
 
+  // Desktop Home layout preference ('random' default, 'beside', or 'above')
+  const [homeLayoutPreference, setHomeLayoutPreference] = useState<StudentHomeLayoutPreference>(
+    () => getCachedStudentHomeLayoutPreference(user?.uid) ?? DEFAULT_STUDENT_HOME_LAYOUT_PREFERENCE,
+  );
+  const [homeLayoutSaving, setHomeLayoutSaving] = useState(false);
+
   const credentialTriggerRef = useRef<HTMLButtonElement | null>(null);
   const inviteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -113,6 +127,39 @@ export default function StudentSettingsPage() {
   useEffect(() => {
     void checkDeletionStatus();
   }, [checkDeletionStatus]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadStudentHomeLayoutPreference(user?.uid).then((preference) => {
+      if (!cancelled) {
+        setHomeLayoutPreference(preference);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid]);
+
+  const handleSelectHomeLayoutPreference = async (mode: StudentHomeLayoutPreference) => {
+    if (homeLayoutSaving || mode === homeLayoutPreference) return;
+    setHomeLayoutSaving(true);
+    try {
+      const saved = await saveStudentHomeLayoutPreference(mode, user?.uid);
+      setHomeLayoutPreference(saved);
+      trackAction('updateHomeLayoutPreference', { mode: saved });
+      const chosenOption = STUDENT_HOME_LAYOUT_OPTIONS.find((option) => option.value === saved);
+      toast.success(
+        saved === 'random'
+          ? 'Home layout set to Surprise me (Random). Home will randomly alternate layouts.'
+          : `Home layout set to ${chosenOption?.label ?? saved}.`,
+      );
+    } catch (error) {
+      console.error('Failed to save Home layout preference:', error);
+      toast.error('Could not save Home layout preference right now.');
+    } finally {
+      setHomeLayoutSaving(false);
+    }
+  };
 
   const handleCopyStudentId = async () => {
     if (!studentId) return;
@@ -569,7 +616,73 @@ export default function StudentSettingsPage() {
           </div>
         </section>
 
-        {/* 4. Account (ST-2, ST-3) — Sign out then Delete account LAST */}
+        {/* 4. Home layout (desktop layout preference — random default, Beside Agenda, or Above Agenda) */}
+        <section aria-label="Home layout" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h2 className="student-heading-section" style={{ fontSize: '1.3rem', color: '#43563B' }}>
+            Home layout
+          </h2>
+
+          <div
+            className="student-settings__surface"
+            style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}
+          >
+            <div
+              role="radiogroup"
+              aria-label="Desktop Home layout"
+              className="student-settings__radio-group"
+              data-testid="settings-home-layout-radiogroup"
+            >
+              {STUDENT_HOME_LAYOUT_OPTIONS.map((option) => {
+                const isSelected = homeLayoutPreference === option.value;
+                return (
+                  <label
+                    key={option.value}
+                    className={
+                      isSelected
+                        ? 'student-settings__radio-option student-settings__radio-option--active'
+                        : 'student-settings__radio-option'
+                    }
+                    data-testid={`settings-home-layout-option-${option.value}`}
+                  >
+                    <input
+                      type="radio"
+                      name="student-home-layout"
+                      className="student-settings__radio-input"
+                      value={option.value}
+                      checked={isSelected}
+                      disabled={homeLayoutSaving}
+                      aria-labelledby={`home-layout-title-${option.value}`}
+                      aria-describedby={`home-layout-desc-${option.value}`}
+                      onChange={() => {
+                        void handleSelectHomeLayoutPreference(option.value);
+                      }}
+                    />
+                    <span className="student-settings__radio-copy">
+                      <span
+                        id={`home-layout-title-${option.value}`}
+                        className="student-settings__radio-title"
+                      >
+                        {option.label}
+                      </span>
+                      <span
+                        id={`home-layout-desc-${option.value}`}
+                        className="student-settings__radio-desc"
+                      >
+                        {option.description}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <p className="student-muted-on-surface" style={{ margin: 0, fontSize: '0.78rem', lineHeight: 1.48 }}>
+              Applies to desktop screens (768px and wider). Phone view keeps situational ordering for live and urgent work.
+            </p>
+          </div>
+        </section>
+
+        {/* 5. Account (ST-2, ST-3) — Sign out then Delete account LAST */}
         <section aria-label="Account" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <h2 className="student-heading-section" style={{ fontSize: '1.3rem', color: '#43563B' }}>
             Account

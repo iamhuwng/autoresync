@@ -198,3 +198,7 @@ PRD 0064 (`feat/student-view-overhaul`) updates student-shell saved-result prese
 ## 2026-12-09 Student View Documentation System Consolidation
 
 Documentation-only update (`docs/student-view-documentation-system`) lists existing host `AcademicRecordHistoryPage` in `documentation/rules/result-view-reuse.md` and consolidates student docs under `documentation/student-view/`. No result visibility, ownership, release-gate, or Firebase rule policy changed.
+
+## 2026-12-09 Student Home Layout Preference (`Beside Agenda` + `Above Agenda` + `Random`)
+
+`feat/student-home-layout-preference` persists only a client-side desktop Home layout preference (`random` | `beside` | `above`) via `src/core/platform/storage.ts` and updates `StudentDashboardPage.jsx` / `StudentSettingsPage.tsx` / `featureRegistry.ts`. No result visibility, ownership, release-gate, or Firebase rule policy changed.

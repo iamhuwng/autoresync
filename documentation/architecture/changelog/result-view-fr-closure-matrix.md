@@ -212,3 +212,7 @@ PRD 0064 (`feat/student-view-overhaul`) updates the student saved-result shell (
 ## 2026-12-09 Student View Documentation System Consolidation
 
 Documentation-only update (`docs/student-view-documentation-system`) records `AcademicRecordHistoryPage` and `AcademicRecordHistoryPage.test.tsx` in `documentation/rules/result-view-reuse.md` alongside the new `documentation/student-view/` documentation hub. No PRD-0040/PRD-0041 FR closure status changed.
+
+## 2026-12-09 Student Home Layout Preference (`Beside Agenda` + `Above Agenda` + `Random`)
+
+`feat/student-home-layout-preference` updates `StudentDashboardPage.jsx` and `src/config/featureRegistry.ts` (`updateHomeLayoutPreference`) with regression tests in `studentHomeLayoutPreference.service.test.ts`, `StudentSettingsPage.test.tsx`, and `StudentDashboardPage.teachers.test.jsx`. No PRD-0040/PRD-0041 FR closure status changed.

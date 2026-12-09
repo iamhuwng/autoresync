@@ -1032,3 +1032,7 @@ Domain: saved-result student shell and student workspace entry owners (`ResultSl
 ## 2026-12-09 Student View Documentation System Consolidation change record
 
 Documentation-only update (`docs/student-view-documentation-system`) creates `documentation/student-view/`, adds existing host `AcademicRecordHistoryPage` + `AcademicRecordHistoryPage.test.tsx` to `documentation/rules/result-view-reuse.md`, reconciles active rules/docs with shipped PRD 0064, and relocates 318 historical/unimportant docs into `documentation/legacy-reference/`. Zero runtime code, routes, shells, rules, or PRD-0040 closure states changed.
+
+## 2026-12-09 Student Home Layout Preference change record
+
+`feat/student-home-layout-preference` adds both approved desktop Home layouts (`Beside Agenda` and `Above Agenda`), defaulting to per-visit `Surprise me (Random)` selectable in `/student/settings`, and registers `updateHomeLayoutPreference` in `src/config/featureRegistry.ts`. Saved-result shells, result visibility, RTDB rules, and PRD-0040 FR closure rows are unchanged.

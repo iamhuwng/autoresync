@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { collection, getDocs, limit, orderBy, query, where } from 'firebase/firestore';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
@@ -17,6 +17,11 @@ import { StudentLayout } from '../components/layout/StudentLayout';
 import { DeferredResultSlidePanel } from '../components/results/DeferredResultSlidePanel';
 import { useStudentAgenda } from '../hooks/useStudentAgenda';
 import { getVietnamTodayDateKey } from '../services/studentAgenda.service';
+import {
+  getCachedStudentHomeLayoutPreference,
+  loadStudentHomeLayoutPreference,
+  resolveDesktopHomeLayout,
+} from '../services/studentHomeLayoutPreference.service';
 import { AgendaEventDetailSheet, PersonalEventFormSheet } from '../components/student/agenda';
 import {
   HomeAgendaModule,
@@ -98,6 +103,28 @@ const StudentDashboardPage = () => {
   const [quickAddStartMinute, setQuickAddStartMinute] = useState(null);
   const [editingAgendaTarget, setEditingAgendaTarget] = useState(null);
   const [detailOccurrenceId, setDetailOccurrenceId] = useState(null);
+
+  // Per-visit random roll stays stable across data refreshes so 'random' never flips mid-visit.
+  const visitRandomRollRef = useRef(Math.random());
+  const [desktopHomeLayout, setDesktopHomeLayout] = useState(() =>
+    resolveDesktopHomeLayout(
+      getCachedStudentHomeLayoutPreference(studentId) ?? 'random',
+      () => visitRandomRollRef.current,
+    ),
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    loadStudentHomeLayoutPreference(studentId).then((preference) => {
+      if (cancelled) return;
+      setDesktopHomeLayout(
+        resolveDesktopHomeLayout(preference, () => visitRandomRollRef.current),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [studentId]);
 
   const {
     capability: agendaCapability,
@@ -455,6 +482,7 @@ const StudentDashboardPage = () => {
   const attentionElement = (
     <HomeAttentionPyramid
       isMobile={isMobile}
+      layoutMode={desktopHomeLayout}
       attention={attention}
       error={attentionError}
       onRetry={() => {
@@ -481,7 +509,7 @@ const StudentDashboardPage = () => {
           {!isMobile && <p className="student-home__date">{formattedDate}</p>}
         </header>
 
-        {/* Desktop: Beside-agenda (HM-2). Phone: Situational order (HM-5). */}
+        {/* Desktop: Beside-agenda or Above-agenda (default Random per visit, selectable in Settings). Phone: Situational order (HM-5). */}
         {isMobile ? (
           <div className="student-home__top-grid" data-testid="home-mobile-situational-stack" data-order={attention.hasUrgentOrLive ? 'attention-first' : 'today-first'}>
             {attention.hasUrgentOrLive ? (
@@ -497,9 +525,30 @@ const StudentDashboardPage = () => {
             )}
           </div>
         ) : (
-          <div className="student-home__top-grid" data-testid="home-desktop-beside-agenda">
-            {agendaElement}
-            {attentionElement}
+          <div
+            className={
+              desktopHomeLayout === 'above'
+                ? 'student-home__top-grid student-home__top-grid--above'
+                : 'student-home__top-grid'
+            }
+            data-testid={
+              desktopHomeLayout === 'above'
+                ? 'home-desktop-above-agenda'
+                : 'home-desktop-beside-agenda'
+            }
+            data-home-layout={desktopHomeLayout}
+          >
+            {desktopHomeLayout === 'above' ? (
+              <>
+                {attentionElement}
+                {agendaElement}
+              </>
+            ) : (
+              <>
+                {agendaElement}
+                {attentionElement}
+              </>
+            )}
           </div>
         )}
 

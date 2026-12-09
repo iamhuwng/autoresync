@@ -7,6 +7,10 @@ Surface-by-surface architectural and behavioral contracts for every page in the 
 ## 1. Home (`/student`, `/student/dashboard`)
 
 - **Owner:** [`src/pages/StudentDashboardPage.jsx`](../../src/pages/StudentDashboardPage.jsx) + [`src/components/student/home/`](../../src/components/student/home/)
+- **Desktop Layout Modes (`>= 768px`, `studentHomeLayoutPreference.service.ts`):**
+  - Supports **both** approved desktop compositions: **Beside Agenda** (Study agenda left, Attention pyramid centered right) and **Above Agenda** (centered Attention pyramid with flanking quiet SVG flourishes above a full-width Study agenda).
+  - Defaults to **`Surprise me (Random)`** (picks Beside Agenda or Above Agenda once per Home visit and stays stable during the visit) and can be explicitly pinned to `Beside Agenda`, `Above Agenda`, or `Surprise me (Random)` in `/student/settings`.
+  - Phone (`< 768px`) always keeps situational ordering (`HM-5`: Attention first when urgent/live, Today first otherwise).
 - **Key Modules:**
   - **Attention Pyramid (`HomeAttentionPyramid`):** Prioritizes active live sessions (`Live now`) and urgent/overdue homework above secondary items; caps visible tiles cleanly with an overflow sheet.
   - **Home Agenda Module (`HomeAgendaModule`):**
@@ -71,7 +75,7 @@ Surface-by-surface architectural and behavioral contracts for every page in the 
 ## 6. Profile, Settings, Courses & Classes
 
 - **Profile (`/profile`):** [`src/components/profile/ProfilePage.tsx`](../../src/components/profile/ProfilePage.tsx) — Student identity header, avatar upload/preview, contextual native edit dialogs (identity, school/personal info, private contact details with unsaved-discard confirmation), and earned badges/achievements (`badgeService.ts`).
-- **Settings (`/student/settings`):** [`src/pages/StudentSettingsPage.tsx`](../../src/pages/StudentSettingsPage.tsx) — Dedicated account settings route (entered via Avatar personal menu, not top-level nav): login credentials / Google-student password setup, personal study-reminder preferences (gated on `remindersEnabled`), Zalo external homework notification connection panel (`ExternalConnectionManagePanel`, gated by `VITE_EXTERNAL_NOTIFICATIONS_ENABLED`), role upgrade, and account deletion workflow.
+- **Settings (`/student/settings`):** [`src/pages/StudentSettingsPage.tsx`](../../src/pages/StudentSettingsPage.tsx) — Dedicated account settings route (entered via Avatar personal menu, not top-level nav): login credentials / Google-student password setup, Teacher invitation upgrade, Notifications & reminders (personal study-reminder defaults gated on `remindersEnabled` + Zalo external homework notification connection panel gated by `VITE_EXTERNAL_NOTIFICATIONS_ENABLED`), desktop **Home layout** preference (`Surprise me (Random)` default, `Beside Agenda`, `Above Agenda`), and Account (Sign out + 30-day Delete account last).
 - **Courses & Classes (`/student/courses`, `/student/courses/catalog`, `/student/courses/:courseId`, `/student/classes/:classId`):**
   - Enrolled course tabs (`Active`, `Expired`, `Pending`, `All Courses`), protected-course unenrollment confirmation, and public course catalog.
   - Class detail (`StudentClassDetailPage.jsx`) renders class assignments (canonical `RESULT_DETAIL` links with fail-closed pending state when `resultId` is unresolved) and class book placements (`createClassBookPlacementBrowserClient()` with safe default options resolving worker origin and Firebase ID token lazily).

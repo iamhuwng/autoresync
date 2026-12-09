@@ -193,3 +193,7 @@ PRD 0064 (`feat/student-view-overhaul`) refreshes the student workspace chrome a
 ## 2026-12-09 Student View Documentation System Consolidation
 
 Documentation-only update (`docs/student-view-documentation-system`) adds `documentation/student-view/` and lists existing host `AcademicRecordHistoryPage` in `documentation/rules/result-view-reuse.md`. No saved-result shell, route, runtime code, or data path changed.
+
+## 2026-12-09 Student Home Layout Preference (`Beside Agenda` + `Above Agenda` + `Random`)
+
+`feat/student-home-layout-preference` adds desktop Home layout selection (`random` default, `beside`, `above`) in `StudentDashboardPage.jsx`, `HomeAttentionPyramid.tsx`, `StudentSettingsPage.tsx`, and registers `updateHomeLayoutPreference` in `src/config/featureRegistry.ts`. No saved-result shell, result route, or `test_results/{resultId}` path changed.

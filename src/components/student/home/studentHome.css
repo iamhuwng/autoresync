@@ -61,6 +61,14 @@
   align-items: center;
 }
 
+/* Above-agenda desktop composition (>= 768px — optional/random alternate) */
+.student-view-root.student-workspace-shell .student-home__top-grid--above {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  align-items: stretch;
+}
+
 .student-view-root.student-workspace-shell .student-home__mid-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
@@ -338,6 +346,130 @@
   gap: 8px;
   min-width: 0;
   width: 100%;
+}
+
+.student-view-root.student-workspace-shell .student-home-attention__center {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Above-agenda desktop attention band with flanking flourishes (Round 12 visual review) */
+.student-view-root.student-workspace-shell .student-home-attention--above {
+  display: grid;
+  grid-template-columns: minmax(36px, 1fr) minmax(0, 560px) minmax(36px, 1fr);
+  grid-template-areas:
+    'left cards right'
+    '. more .';
+  column-gap: clamp(12px, 3vw, 44px);
+  row-gap: 6px;
+  align-items: center;
+  padding: 6px 0 16px;
+  border-bottom: 1px solid var(--student-border-quiet, #E1DBCF);
+}
+
+.student-view-root.student-workspace-shell .student-home-attention--above .student-home-attention__center {
+  grid-area: cards;
+}
+
+.student-view-root.student-workspace-shell .student-home-attention--above .student-home-attention__head {
+  grid-area: more;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  margin: 0;
+  min-height: 0;
+}
+
+.student-view-root.student-workspace-shell .student-home-attention--above .student-home-attention__head--empty {
+  height: 0;
+  overflow: hidden;
+}
+
+.student-view-root.student-workspace-shell .student-home-attention--above .student-home-attention__heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.student-view-root.student-workspace-shell .student-home-attention--above .student-home-attention__meta {
+  justify-self: center;
+  justify-content: center;
+}
+
+.student-view-root.student-workspace-shell .student-home-attention__flourish {
+  display: block;
+  justify-self: center;
+  width: clamp(38px, 5.5vw, 76px);
+  height: auto;
+  pointer-events: none;
+  opacity: 0.82;
+  overflow: visible;
+}
+
+.student-view-root.student-workspace-shell .student-home-attention__flourish path,
+.student-view-root.student-workspace-shell .student-home-attention__flourish circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.student-view-root.student-workspace-shell .student-home-attention__flourish--left {
+  grid-area: left;
+  color: #B59168;
+}
+
+.student-view-root.student-workspace-shell .student-home-attention__flourish--left[data-urgent='true'] {
+  color: #B58A62;
+}
+
+.student-view-root.student-workspace-shell .student-home-attention__flourish--right {
+  grid-area: right;
+  color: #87997A;
+}
+
+@keyframes student-attention-wiggle {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-7deg);
+  }
+  65% {
+    transform: rotate(6deg);
+  }
+}
+
+@keyframes student-attention-pulse {
+  0%,
+  100% {
+    opacity: 0.82;
+  }
+  50% {
+    opacity: 0.42;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .student-view-root.student-workspace-shell .student-home-attention--above .student-home-attention__flourish--left {
+    animation: student-attention-wiggle 0.8s ease-in-out 2;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-attention--above .student-home-attention__flourish--right {
+    animation: student-attention-pulse 1.1s ease-in-out 2;
+  }
 }
 
 .student-view-root.student-workspace-shell .student-home-attention__head {

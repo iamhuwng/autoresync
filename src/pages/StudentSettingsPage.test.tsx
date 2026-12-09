@@ -3,6 +3,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom';
 import StudentSettingsPage from './StudentSettingsPage';
+import { storage } from '../core/platform/storage';
+import {
+  loadStudentHomeLayoutPreference,
+  resetStudentHomeLayoutPreferenceCacheForTest,
+} from '../services/studentHomeLayoutPreference.service';
 
 const mocks = vi.hoisted(() => ({
   user: {
@@ -103,8 +108,10 @@ vi.mock('../services/studentAgenda.service', async () => {
 });
 
 describe('StudentSettingsPage (PRD 0064 Phase 5.2 — ST-1 to ST-5, NT-3, PR-4)', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
+    await storage.clear();
+    resetStudentHomeLayoutPreferenceCacheForTest();
     mocks.user.providerData = [{ providerId: 'google.com' }];
     mocks.hasPendingDeletion.mockResolvedValue(false);
     mocks.getDaysUntilDeletion.mockResolvedValue(30);
@@ -150,6 +157,7 @@ describe('StudentSettingsPage (PRD 0064 Phase 5.2 — ST-1 to ST-5, NT-3, PR-4)'
       'Sign-in & security',
       'Teacher invitation',
       'Notifications & reminders',
+      'Home layout',
       'Account',
     ]);
 
@@ -303,5 +311,41 @@ describe('StudentSettingsPage (PRD 0064 Phase 5.2 — ST-1 to ST-5, NT-3, PR-4)'
         academicObligationLeadMinutes: 30,
       }),
     );
+  });
+
+  it('defaults desktop Home layout to Random and lets students switch between Above Agenda, Beside Agenda, and Random', async () => {
+    render(
+      <MemoryRouter>
+        <StudentSettingsPage />
+      </MemoryRouter>,
+    );
+
+    const randomRadio = screen.getByRole('radio', { name: /Surprise me \(Random\)/i });
+    const besideRadio = screen.getByRole('radio', { name: /Beside Agenda/i });
+    const aboveRadio = screen.getByRole('radio', { name: /Above Agenda/i });
+
+    expect(randomRadio).toBeChecked();
+    expect(besideRadio).not.toBeChecked();
+    expect(aboveRadio).not.toBeChecked();
+
+    fireEvent.click(aboveRadio);
+    await waitFor(() => expect(aboveRadio).toBeChecked());
+    expect(mocks.trackAction).toHaveBeenCalledWith('updateHomeLayoutPreference', { mode: 'above' });
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('Home layout set to Above Agenda.');
+    expect(await loadStudentHomeLayoutPreference('student-1')).toBe('above');
+
+    fireEvent.click(besideRadio);
+    await waitFor(() => expect(besideRadio).toBeChecked());
+    expect(mocks.trackAction).toHaveBeenCalledWith('updateHomeLayoutPreference', { mode: 'beside' });
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('Home layout set to Beside Agenda.');
+    expect(await loadStudentHomeLayoutPreference('student-1')).toBe('beside');
+
+    fireEvent.click(randomRadio);
+    await waitFor(() => expect(randomRadio).toBeChecked());
+    expect(mocks.trackAction).toHaveBeenCalledWith('updateHomeLayoutPreference', { mode: 'random' });
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      'Home layout set to Surprise me (Random). Home will randomly alternate layouts.',
+    );
+    expect(await loadStudentHomeLayoutPreference('student-1')).toBe('random');
   });
 });
