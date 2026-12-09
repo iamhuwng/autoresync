@@ -56,6 +56,8 @@
 
 .ov-stat-card {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
   background: #ffffff;
   border: 1px solid #e5e7eb;
   border-radius: 12px;
@@ -68,6 +70,8 @@
 }
 
 .ov-stat-value {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-size: 1.5rem;
   font-weight: 700;
   color: #111827;

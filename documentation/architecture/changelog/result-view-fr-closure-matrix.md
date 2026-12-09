@@ -216,3 +216,7 @@ Documentation-only update (`docs/student-view-documentation-system`) records `Ac
 ## 2026-12-09 Student Home Layout Preference (`Beside Agenda` + `Above Agenda` + `Random`)
 
 `feat/student-home-layout-preference` updates `StudentDashboardPage.jsx` and `src/config/featureRegistry.ts` (`updateHomeLayoutPreference`) with regression tests in `studentHomeLayoutPreference.service.test.ts`, `StudentSettingsPage.test.tsx`, and `StudentDashboardPage.teachers.test.jsx`. No PRD-0040/PRD-0041 FR closure status changed.
+
+## 2026-12-09 Result score display rounding
+
+`fix/score-display-rounding` changes `OverviewTab.tsx`, `OverviewTab.css`, and `StudentTestResultsPage.tsx` with a regression test in `OverviewTab.test.tsx`. No PRD-0040/PRD-0041 FR closure status changed.

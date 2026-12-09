@@ -150,6 +150,19 @@ describe('OverviewTab', () => {
       expect(screen.getByText('15m 30s')).toBeInTheDocument();
     });
 
+    it('rounds floating-point noise in points so long fractions never render', () => {
+      render(
+        <OverviewTab
+          result={makeResult({ totalScore: 3.0763999999999996, maxScore: 10.000000000000007 })}
+          onTabSwitch={onTabSwitch}
+          onHighlightQuestion={onHighlight}
+        />,
+      );
+      expect(screen.getAllByText('3.08/10').length).toBeGreaterThanOrEqual(2);
+      expect(screen.queryByText(/3\.0763999/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/10\.0000000/)).not.toBeInTheDocument();
+    });
+
     it('renders THCS section cards', () => {
       render(<OverviewTab result={makeResult()} onTabSwitch={onTabSwitch} onHighlightQuestion={onHighlight} />);
       expect(screen.getByText('Phonetics')).toBeInTheDocument();

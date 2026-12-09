@@ -202,3 +202,7 @@ Documentation-only update (`docs/student-view-documentation-system`) lists exist
 ## 2026-12-09 Student Home Layout Preference (`Beside Agenda` + `Above Agenda` + `Random`)
 
 `feat/student-home-layout-preference` persists only a client-side desktop Home layout preference (`random` | `beside` | `above`) via `src/core/platform/storage.ts` and updates `StudentDashboardPage.jsx` / `StudentSettingsPage.tsx` / `featureRegistry.ts`. No result visibility, ownership, release-gate, or Firebase rule policy changed.
+
+## 2026-12-09 Result score display rounding
+
+`fix/score-display-rounding` is a display-only formatting change (2-decimal rounding of points in `OverviewTab.tsx` and `StudentTestResultsPage.tsx`). No result visibility, ownership, release-gate, or Firebase rule policy changed.
