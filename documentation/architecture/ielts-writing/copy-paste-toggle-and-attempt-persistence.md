@@ -100,4 +100,4 @@ Coverage anchors:
 - `contracts-and-governance.md`
 - `lifecycle-and-surfaces.md`
 - `../homework-solo-practice-architecture.md`
-- `../../../.knowns/docs/architecture/scheme/ielts-writing-current-state-scheme.md`
+- `../../../documentation/legacy-reference/architecture/scheme/ielts-writing-current-state-scheme.md`

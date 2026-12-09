@@ -142,7 +142,7 @@ The main residual risk is legacy content that already contains older overlap com
 - `README.md`
 - `grading-editor-state-and-compatibility.md`
 - `contracts-and-governance.md`
-- `../../../.knowns/docs/specs/ielts-writing-grading-editor-finalization-2026-03-30.md`
+- `../../../documentation/legacy-reference/specs/ielts-writing-grading-editor-finalization-2026-03-30.md`
 ## 2026-04-03 Amendment - Internal Suggestion Range Focus
 
 The essay editor still supports non-mutating internal range focus for suggestion approval flows, but that focus is no longer exposed as a separate user action in the review modal.

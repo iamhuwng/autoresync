@@ -15,9 +15,9 @@
 | 2 | [course_sync_implementation_summary.md](file:///C:/Users/The%20Lord/.gemini/antigravity/brain/12483d91-68f7-4172-b31a-a9320fc8a702/course_sync_implementation_summary.md) | Antigravity Brain | Implementation log from build session |
 | 3 | [course_materials_bug_analysis.md](file:///C:/Users/The%20Lord/.gemini/antigravity/brain/12483d91-68f7-4172-b31a-a9320fc8a702/course_materials_bug_analysis.md) | Antigravity Brain | Root cause analysis of the original "materials not showing" bug that triggered this feature |
 | 4 | [timestamp_based_additive_sync.md](file:///C:/Users/The%20Lord/.gemini/antigravity/knowledge/course_sync_and_polymorphic_data/artifacts/sync/timestamp_based_additive_sync.md) | Antigravity Knowledge | Extracted pattern document for the sync algorithm |
-| 5 | [course-class-management.md](file:///c:/Users/The%20Lord/Desktop/luyentap/.knowns/docs/architecture/course-class-management.md) | Knowns Architecture Doc | Course/class architecture, services map, sync system overview |
-| 6 | [pattern-course-class-sync-thcs-title-resolution.md](file:///c:/Users/The%20Lord/Desktop/luyentap/.knowns/docs/patterns/pattern-course-class-sync-thcs-title-resolution.md) | Knowns Pattern Doc | Lessons learned, 5 moving-forward standards, event timeline |
-| 7 | [homework-test-sync-architecture.md](file:///c:/Users/The%20Lord/Desktop/luyentap/.knowns/docs/patterns/homework-test-sync-architecture.md) | Knowns Pattern Doc | Related sync pattern (homework ↔ test), fire-and-forget standard |
+| 5 | [course-class-management.md](legacy-reference/architecture/course-class-management.md) | Knowns Architecture Doc | Course/class architecture, services map, sync system overview |
+| 6 | [pattern-course-class-sync-thcs-title-resolution.md](legacy-reference/patterns/pattern-course-class-sync-thcs-title-resolution.md) | Knowns Pattern Doc | Lessons learned, 5 moving-forward standards, event timeline |
+| 7 | [homework-test-sync-architecture.md](legacy-reference/patterns/homework-test-sync-architecture.md) | Knowns Pattern Doc | Related sync pattern (homework ↔ test), fire-and-forget standard |
 | 8 | [PRD-0014](file:///c:/Users/The%20Lord/Desktop/luyentap/documentation/tasks/0014-prd-student-teacher-assignment-and-course-system.md) | PRD | Original product requirements (§4.18.6: "Sync with original" option) |
 
 ---
@@ -407,7 +407,7 @@ Comparing the [original detailed spec](file:///C:/Users/The%20Lord/.gemini/antig
 
 ## Conformance with Established Standards
 
-The [Knowns pattern doc](file:///c:/Users/The%20Lord/Desktop/luyentap/.knowns/docs/patterns/pattern-course-class-sync-thcs-title-resolution.md) established 5 moving-forward standards after the initial sync implementation. Checking conformance:
+The [Knowns pattern doc](legacy-reference/patterns/pattern-course-class-sync-thcs-title-resolution.md) established 5 moving-forward standards after the initial sync implementation. Checking conformance:
 
 | Standard | Status | Notes |
 |----------|--------|-------|
@@ -426,7 +426,7 @@ From the [original bug analysis](file:///C:/Users/The%20Lord/.gemini/antigravity
 - **Bug 1** ("Materials Not Showing in Teacher View") was diagnosed as likely a UX issue (modules collapsed by default), NOT a code bug
 - **Bug 2** ("Student View Not Getting Updates After Course Linked") was confirmed as a **deliberate architectural gap** — the deep-copy model doesn't support live sync
 - The sync feature was designed as **Option A: Material Sync Function** from the four proposed solutions
-- The [Knowns pattern doc](file:///c:/Users/The%20Lord/Desktop/luyentap/.knowns/docs/patterns/pattern-course-class-sync-thcs-title-resolution.md) records that the **"wrong component" bug** (Lesson 1) caused significant delay — sync was built into `ModuleList` but the user was viewing `TeacherClassDetailPage` which had its own inline rendering. This was fixed by integrating the shared `ModuleList` component into the class detail page.
+- The [Knowns pattern doc](legacy-reference/patterns/pattern-course-class-sync-thcs-title-resolution.md) records that the **"wrong component" bug** (Lesson 1) caused significant delay — sync was built into `ModuleList` but the user was viewing `TeacherClassDetailPage` which had its own inline rendering. This was fixed by integrating the shared `ModuleList` component into the class detail page.
 
 ---
 

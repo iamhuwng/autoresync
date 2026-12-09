@@ -71,8 +71,5 @@
     "deny": [],
     "ask": []
   },
-  "enableAllProjectMcpServers": true,
-  "enabledMcpjsonServers": [
-    "knowns"
-  ]
+  "enableAllProjectMcpServers": true
 }

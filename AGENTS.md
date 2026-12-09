@@ -2,6 +2,10 @@
 
 `AGENTS.md` is the single canonical instruction file for all AI coding agents working in this repository (Codex, Gemini, Claude, etc.).
 
+## Documentation workflow
+
+Use repository-native Markdown under `documentation/` for new documentation, discovery, specifications and handoffs. Knowns is retired; do not install, invoke, configure or recreate it. Historical references under `documentation/legacy-reference/` are not active instructions.
+
 ## Integration Safety Rules (24 rules - ZERO BYPASS)
 
 When your action matches a trigger below, pause editing and read every
@@ -166,14 +170,3 @@ this pause is an instruction lookup, not a request for user confirmation.
 - With the DevSpace plugin, open the canonical checkout using `mode="checkout"` and reuse the returned `workspaceId`. Use `mode="worktree"` only when the user explicitly needs parallel isolation.
 
 ---
-
-## Knowns Guidelines
-
-Knowns MCP and Knowns CLI are unavailable in this repo state.
-
-- Edit relevant `.knowns/docs/**/*.md` and `.knowns/tasks/**/*.md` directly when an approved task requires Knowns updates.
-- Do not edit generated `.knowns/.search/**` files.
-- Do not edit `.knowns/versions/**` unless a later explicit tooling/registry task approves version-store maintenance.
-- Preserve historical task/log text. Append current truth or add obsolescence notes instead of rewriting history.
-- Validate with `rg`, scoped UTF-8 checks, and `git diff --check`.
-- For observability/page-action work, still load `.agent/skills/observability-tracking/SKILL.md`.
