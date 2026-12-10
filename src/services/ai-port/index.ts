@@ -35,3 +35,12 @@ export type {
   ParsedAnswerKeyResult,
   SuggestedAlternative,
 } from './answer-key';
+export {
+  runThcsAnswerInferenceViaPort,
+  runThcsCompromiseViaPort,
+  runThcsRepairViaPort,
+} from './thcs';
+export type {
+  ThcsGatewayTaskId,
+  ThcsPortCallOptions,
+} from './thcs';
