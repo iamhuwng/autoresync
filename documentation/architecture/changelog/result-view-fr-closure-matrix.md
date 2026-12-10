@@ -1,5 +1,12 @@
 # Result View FR Closure Matrix
 
+## 2026-12-10 AI Gateway admin controls
+
+PR #386 adds AI gateway actions under `FEATURE_IDS.adminPanel` in the shared
+registry. The action registration is covered by `featureRegistry.test.ts` and the
+settings integration by `AdminSettingsPage.test.tsx`. The PRD-0040 and PRD-0041
+result requirements retain their recorded status.
+
 ## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
 
 The Listening V2 Master Collection Editor changes teacher authoring. Existing PRD-0040/PRD-0041 result rows retain their recorded status. Coverage includes `ListeningV2MasterEditModal.test.tsx` for validation, repair, refresh, discard, and numbering, `useListeningV2MasterModal.test.ts` for editor sessions and retries, `ListeningV2StudioPage.test.tsx` for Master handoffs, and `ListeningPartsPanel.m5a.test.tsx` for creation from selected Parts.

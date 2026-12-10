@@ -1,5 +1,12 @@
 # Result View Surface Map
 
+## 2026-12-10 AI Gateway admin controls
+
+`AdminSettingsPage` hosts `AiGatewayControlsPanel` at `/admin/settings`. The five
+new `adminPanel` actions in `src/config/featureRegistry.ts` cover model switches,
+gateway health refresh, and the key reconciliation confirmation flow. The
+result-view hosts and entry points are listed below.
+
 ## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
 
 Teacher Lobby hosts `ListeningV2MasterEditModal` for published Listening V2 Masters and collection drafts. Studio's /revise and /drafts routes hand off editing to Lobby. `ListeningV2StudioPage.test.tsx`, `TeacherLobbyPage.test.jsx`, and `ListeningV2CrossBrowserCss.test.ts` cover the authoring routes, Lobby integration baseline, and modal stylesheet. The saved-result surface inventory below describes the result routes.
