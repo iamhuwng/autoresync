@@ -94,10 +94,8 @@ const AIQuestionSchema = z.object({
 /**
  * Zod schema for answer key
  */
-const AnswerKeySchema = z.record(
-  z.string(),
-  z.union([z.string(), z.array(z.string())])
-);
+const AnswerKeyValueSchema = z.union([z.string(), z.array(z.string())]);
+const AnswerKeySchema = z.record(z.string(), AnswerKeyValueSchema);
 
 /**
  * Zod schema for AI parse result (combined)
@@ -113,7 +111,7 @@ const AIParseResultSchema = z.object({
  * Zod schema for passages-only response (2-call split parsing - Call 1)
  */
 const AIPassagesOnlySchema = z.object({
-  passages: z.array(AIPassageSchema),
+  passages: z.array(AIPassageSchema).min(1),
   confidence: z.number().min(0).max(100).optional().default(0),
 });
 
@@ -121,8 +119,8 @@ const AIPassagesOnlySchema = z.object({
  * Zod schema for questions+answers response (2-call split parsing - Call 2)
  */
 const AIQuestionsAndAnswersSchema = z.object({
-  questions: z.array(AIQuestionSchema),
-  answerKey: AnswerKeySchema.optional().default({}),
+  questions: z.array(AIQuestionSchema).min(1),
+  answerKey: z.record(z.string().regex(/^0*[1-9]\d*$/), AnswerKeyValueSchema).optional().default({}),
   confidence: z.number().min(0).max(100).optional().default(0),
 });
 

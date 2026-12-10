@@ -110,13 +110,13 @@ describe('§10 Item 2: Legacy 429 key_rate_limited vs user_rate_limited acceptan
     [429, 'rate_limited', 'user_rate_limited'],
     [401, 'Unauthorized', 'user_unauthorized'],
     [403, 'account_disabled', 'user_account_disabled'],
-  ])('stops Gemini structured generation on %s %s without benching or rotating', async (status, error, mapped) => {
+  ])('stops Gemini writing suggestions on %s %s without benching or rotating', async (status, error, mapped) => {
     const keys = [`structured-${mapped}-a`, `structured-${mapped}-b`];
     mockActiveKeys.mockResolvedValue(keys);
     fetchMock.mockImplementation(async () => Response.json({ error }, { status }));
 
     const provider = new GeminiProvider();
-    const result = await provider.generateStructuredJson('Return {"ok":true}');
+    const result = await provider.generateWritingSuggestionBatch(sampleWritingRequest, { preferredKeyIndex: 0 });
 
     expect(result).toEqual({ success: false, error: expect.stringContaining(mapped) });
     expect(fetchMock).toHaveBeenCalledOnce();

@@ -20,6 +20,8 @@ export interface AiPortRunOptions<TOutput = string> {
   readonly responseFormat?: ResponseFormat;
   readonly validate?: (parsed: unknown) => OutputValidatorResult<TOutput>;
   readonly signal?: AbortSignal;
+  /** Authenticated session supplied by a non-browser caller. */
+  readonly gatewaySession?: { readonly baseUrl: string; readonly token: string };
 }
 
 export type AiPortResult<TOutput = string> =
@@ -140,14 +142,14 @@ export async function run<TOutput = string>(
 ): Promise<AiPortResult<TOutput>> {
   let response: Response;
   try {
-    const auth = await getBearerToken();
+    const auth = opts.gatewaySession ?? await getBearerToken();
     if (!auth) return { ok: false, error: 'unavailable', meta: { attempts: [] } };
 
     const requestBody: Record<string, unknown> = { taskId, input };
     if (opts.exclude && opts.exclude.length > 0) {
       requestBody.exclude = [...opts.exclude];
     }
-    response = await fetch(`${auth.baseUrl}/ai/run`, {
+    response = await fetch(`${auth.baseUrl.replace(/\/+$/, '')}/ai/run`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${auth.token}`,

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildReadingV2AutoLedgerPromptSummary,
   buildReadingV2ImportSourceArtifact,
   buildReadingV2AutoSourceLedger,
   readReadingV2SourceBank,
@@ -747,20 +746,5 @@ describe('readingV2AutoImportSourceLedger.service', () => {
     expect(issues).toEqual(expect.arrayContaining([
       expect.objectContaining({ code: 'source-passage-extra', severity: 'error' }),
     ]));
-  });
-
-  it('serializes ledger constraints for the Gemini prompt without raw source', () => {
-    const ledger = buildReadingV2AutoSourceLedger({
-      rawText: fullSyntheticSource,
-      sourceName: 'synthetic-full-test.md',
-    });
-    const summary = buildReadingV2AutoLedgerPromptSummary(ledger, 2);
-
-    expect(summary).toContain('SOURCE_LEDGER_EXPECTATIONS');
-    expect(summary).toContain('current passage number: 2');
-    expect(summary).toContain('expected question numbers: 14-26');
-    expect(summary).toContain('detected reference banks: none');
-    expect(summary).toContain('visible answer-key row count: 40');
-    expect(summary).not.toContain('answer-14');
   });
 });

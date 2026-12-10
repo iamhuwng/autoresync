@@ -138,7 +138,7 @@ describe('TestCreationModal', () => {
             answerKeyText: '1 TRUE',
             diagnostics: [],
             provider: 'gemini',
-            model: 'gemini-2.5-flash+auto-v4-staged-adapter',
+            model: 'gemini/gemini-3.5-flash-lite',
             passageCount: 1,
             questionCount: 1,
             candidate: {
@@ -191,8 +191,7 @@ describe('TestCreationModal', () => {
         it('shows step indicator with correct initial state', () => {
             renderModal();
 
-            // Step indicator should show 5 steps (pill indicators)
-            const stepIndicator = screen.getByText(/Step 1 of 5/i);
+            const stepIndicator = screen.getByText(/Step 1 of 3/i);
             expect(stepIndicator).toBeInTheDocument();
         });
 
@@ -543,8 +542,6 @@ describe('TestCreationModal', () => {
                         sourceName: 'V2 Auto Metadata',
                     },
                     expect.objectContaining({
-                        pipelineLane: 'v4-full-doc',
-                        forceV4Pipeline: true,
                         onDiagnosticEvent: expect.any(Function),
                     }),
                 );
@@ -576,7 +573,7 @@ describe('TestCreationModal', () => {
             expect(onAction).toHaveBeenCalledWith('completeReadingV2AutoImport', expect.objectContaining({
                 provider: 'gemini',
                 pipelineLane: 'v4-full-doc',
-                model: 'gemini-2.5-flash+auto-v4-staged-adapter',
+                model: 'gemini/gemini-3.5-flash-lite',
                 passageCount: 1,
                 questionCount: 1,
             }));
@@ -597,7 +594,7 @@ describe('TestCreationModal', () => {
                     },
                 ],
                 provider: 'gemini',
-                model: 'gemini-2.5-flash+auto-v4-staged-adapter',
+                model: 'gemini/gemini-3.5-flash-lite',
             });
             renderModal({ onClose, onAction });
 
@@ -640,7 +637,7 @@ describe('TestCreationModal', () => {
                     },
                 ],
                 provider: 'gemini',
-                model: 'gemini-2.5-flash+auto-v4-staged-adapter',
+                model: 'gemini/gemini-3.5-flash-lite',
             });
             renderModal({ onClose, onAction });
 
@@ -683,7 +680,7 @@ describe('TestCreationModal', () => {
                     },
                 ],
                 provider: 'gemini',
-                model: 'gemini-2.5-flash+auto-v4-staged-adapter',
+                model: 'gemini/gemini-3.5-flash-lite',
             });
             renderModal({ onClose, onAction });
 

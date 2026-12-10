@@ -31,6 +31,7 @@ export interface AIQuestion {
   labeledOptions?: ReadingLabeledOption[] | null;
   optionLabelFormat?: ReadingOptionLabelFormat | null;
   sectionReferences?: ReadingSectionReference[] | null;
+  summaryGroupId?: string;
   answer: string | string[];
   /** Structured Studio-ready variants returned by answer-key interpretation. */
   acceptedAnswers?: string[];
@@ -197,16 +198,6 @@ export interface IAIService {
   parseChunk(chunk: Chunk): Promise<Result<AIParseResult>>;
 
   /**
-   * Parse passages only (2-call split parsing - Call 1)
-   */
-  parsePassagesOnly(text: string): Promise<Result<AIPassagesOnlyResult>>;
-
-  /**
-   * Parse questions and answers (2-call split parsing - Call 2)
-   */
-  parseQuestionsAndAnswers(text: string): Promise<Result<AIQuestionsAndAnswersResult>>;
-
-  /**
    * Get provider status
    */
   getStatus(): ProviderStatus;
@@ -230,14 +221,6 @@ export interface IAIService {
     originalSentence: string,
     context?: { sentenceStarter?: string; keyword?: string }
   ): Promise<Result<{ score: number; confidence: number; feedback: string }>>;
-
-  /**
-   * Generate arbitrary structured JSON output.
-   */
-  generateStructuredJson(
-    prompt: string,
-    options?: AIStructuredGenerationOptions
-  ): Promise<Result<unknown>>;
 
   generateWritingSuggestionBatch(
     request: WritingSuggestionBatchRequest,
