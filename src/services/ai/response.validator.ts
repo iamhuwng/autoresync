@@ -120,7 +120,7 @@ const AIPassagesOnlySchema = z.object({
  */
 const AIQuestionsAndAnswersSchema = z.object({
   questions: z.array(AIQuestionSchema).min(1),
-  answerKey: z.record(z.string().regex(/^0*[1-9]\d*$/), AnswerKeyValueSchema).optional().default({}),
+  answerKey: AnswerKeySchema.optional().default({}),
   confidence: z.number().min(0).max(100).optional().default(0),
 });
 

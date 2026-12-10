@@ -458,7 +458,6 @@ const diagnosticGroupForAutoCode = (code: string): ReadingV2TeacherImportDiagnos
   if (
     code.includes('trim')
     || code.includes('passage')
-    || code.includes('source-repair')
     || code.includes('source-ledger')
     || code.includes('source-proof')
     || code.includes('source-passage-drift')
