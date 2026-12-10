@@ -12,6 +12,11 @@
       {
         "name": "STUDENT_AGENDA_OBJECT",
         "class_name": "StudentAgendaObject"
+      },
+      {
+        "name": "NOTIFICATION_BRIDGE_OBJECT",
+        "class_name": "NotificationBridgeObject",
+        "script_name": "luyentap-notification-command-spare"
       }
     ]
   },
@@ -22,7 +27,7 @@
     }
   ],
   "secrets": {
-    "required": ["STUDENT_AGENDA_GOOGLE_SA_KEY"]
+    "required": ["STUDENT_AGENDA_GOOGLE_SA_KEY", "STUDY_REMINDER_INTERNAL_SECRET"]
   },
   "vars": {
     "FIREBASE_PROJECT_ID": "luyentap-pdf-qa-20261021",

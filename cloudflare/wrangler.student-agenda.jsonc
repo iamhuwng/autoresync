@@ -47,7 +47,8 @@
   ],
   "secrets": {
     "required": [
-      "STUDENT_AGENDA_GOOGLE_SA_KEY"
+      "STUDENT_AGENDA_GOOGLE_SA_KEY",
+      "STUDY_REMINDER_INTERNAL_SECRET"
     ]
   },
   "vars": {
