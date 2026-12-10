@@ -32,11 +32,16 @@
 }
 
 /* Unified elevated search console (discovery-1366x768.png) */
-.student-view-root.student-workspace-shell .student-lib__console {
-  position: relative;
+.student-view-root.student-workspace-shell .student-lib__console-anchor {
   width: 100%;
   max-width: 900px;
   margin: 0 auto;
+}
+
+.student-view-root.student-workspace-shell .student-lib__console {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
   background: #FFFDF8;
   border: 1px solid #DBDACC;
   border-radius: 19px;
@@ -123,46 +128,6 @@
 
 .student-view-root.student-workspace-shell .student-lib__submit-btn:hover {
   background: #4E6746;
-}
-
-/* Concise query suggestions dropdown (LB-6) */
-.student-view-root.student-workspace-shell .student-lib__suggestions {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  z-index: 25;
-  background: #FFFDF8;
-  border: 1px solid #DCDACF;
-  border-radius: 14px;
-  box-shadow: 0 14px 45px rgba(53, 67, 45, 0.14);
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.student-view-root.student-workspace-shell .student-lib__suggestion-item {
-  width: 100%;
-  min-height: 39px;
-  padding: 7px 10px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: #52634B;
-  text-align: left;
-  font-family: var(--student-font-body);
-  font-size: 0.85rem;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.student-view-root.student-workspace-shell .student-lib__suggestion-item:hover,
-.student-view-root.student-workspace-shell .student-lib__suggestion-item[aria-selected='true'] {
-  background: #E8EDDF;
-  color: #3F523A;
 }
 
 /* Bottom row inside unified console: borderless text category tabs + quiet Filters trigger */
@@ -947,5 +912,135 @@
   .student-view-root.student-workspace-shell .student-lib-row__icon {
     width: 34px;
     height: 34px;
+  }
+}
+
+/* Keep Library controls in reach while the catalog scrolls. */
+.student-view-root.student-workspace-shell .student-lib[data-search-workspace] {
+  --library-workspace-gap: 1rem;
+  --library-result-gap: .75rem;
+}
+
+.student-lib__workspace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 var(--library-workspace-gap);
+}
+
+.student-view-root.student-workspace-shell .student-lib__workspace-actions .student-lib__back-link {
+  min-block-size: 44px;
+  align-self: end;
+  width: auto;
+}
+
+.student-lib__content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--library-workspace-gap);
+  min-inline-size: 0;
+}
+
+.student-lib__content:focus-visible {
+  outline: 2px solid var(--student-accent);
+  outline-offset: 2px;
+}
+
+.student-view-root.student-workspace-shell .student-lib[data-search-workspace="true"] {
+  display: grid;
+  align-content: start;
+  gap: var(--library-workspace-gap);
+  padding-block-end: 0;
+}
+
+.student-view-root.student-workspace-shell .student-lib[data-search-workspace="true"] .student-lib__content {
+  gap: var(--library-result-gap);
+}
+
+.student-view-root.student-workspace-shell .student-lib[data-search-workspace="true"] .student-lib__results-bar {
+  flex-wrap: wrap;
+}
+
+.student-view-root.student-workspace-shell .student-lib[data-search-workspace="true"] .student-lib__console-anchor {
+  align-self: start;
+  min-inline-size: 0;
+}
+
+@media (min-width: 768px) {
+  .student-view-root.student-workspace-shell .student-lib[data-search-workspace="true"] {
+    grid-template-columns: minmax(14rem, 1fr) minmax(0, 2fr);
+  }
+
+  .student-view-root.student-workspace-shell .student-lib[data-search-workspace="true"] .student-lib__header { grid-column: 1 / -1; }
+
+  .student-view-root.student-workspace-shell .student-lib[data-search-workspace="true"] .student-lib__browse-line {
+    flex-wrap: wrap;
+  }
+
+  .student-view-root.student-workspace-shell .student-lib[data-search-workspace="true"] .student-lib__browse-line .student-scroll-fade {
+    flex-basis: 100%;
+  }
+
+  .student-view-root.student-workspace-shell .student-lib[data-search-workspace="true"] .student-lib__family-row {
+    flex-wrap: wrap;
+  }
+}
+
+@media (min-width: 80rem) and (min-height: 51rem) {
+  .student-view-root.student-workspace-shell .student-lib[data-search-workspace] {
+    --library-workspace-gap: 1.375rem;
+    --library-result-gap: 1rem;
+  }
+}
+
+@media (max-width: 767.98px), (max-height: 44rem) {
+  .student-view-root.student-workspace-shell .student-lib[data-search-workspace] {
+    --library-workspace-gap: .75rem;
+    --library-result-gap: .625rem;
+  }
+
+  .student-view-root.student-workspace-shell .student-lib[data-search-workspace="true"] .student-lib__title {
+    font-size: 1.85rem;
+  }
+}
+
+@media (min-width: 768px) and (min-height: 36rem),
+       (max-width: 767.98px) and (min-height: 44rem) {
+  .student-view-root.student-workspace-shell .student-shell-main:has(.student-lib[data-search-workspace="true"]) {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    block-size: 100vh;
+    block-size: 100dvh;
+    padding-block-end: max(20px, env(safe-area-inset-bottom));
+  }
+
+  .student-view-root.student-workspace-shell .student-lib[data-search-workspace="true"] {
+    flex: 1 0 0;
+    min-block-size: 0;
+    width: 100%;
+    grid-template-rows: auto minmax(9rem, 1fr);
+  }
+
+  .student-view-root.student-workspace-shell .student-lib[data-search-workspace="true"] .student-lib__content {
+    min-block-size: 9rem;
+    overflow-y: auto;
+    overscroll-behavior-block: contain;
+    scrollbar-gutter: stable;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .student-view-root.student-workspace-shell .student-lib[data-search-workspace="true"] {
+    grid-template-rows: auto auto minmax(9rem, 1fr);
+  }
+
+  .student-lib__workspace-actions .student-lib__back-link,
+  .student-view-root.student-workspace-shell .student-lib[data-search-workspace="true"] .student-lib__sort-select,
+  .student-view-root.student-workspace-shell .student-lib[data-search-workspace="true"] .student-lib__chip,
+  .student-view-root.student-workspace-shell .student-lib[data-search-workspace="true"] .student-lib__clear-chips-btn {
+    min-height: 44px;
+    min-width: 44px;
   }
 }

@@ -255,6 +255,7 @@ describe('StudentLibraryPage (PRD 0064 Task 3.3, LB-1..LB-10)', () => {
     vi.mocked(viewStateService.loadStudentViewState).mockResolvedValue({
       query: 'old remembered query',
       sort: 'title_asc',
+      lens: 'browse',
     });
 
     render(
@@ -267,5 +268,40 @@ describe('StudentLibraryPage (PRD 0064 Task 3.3, LB-1..LB-10)', () => {
       expect(screen.getByTestId('library-search-input')).toHaveValue('cam18');
     });
     expect(screen.getByTestId('library-row-cam18-r2')).toBeInTheDocument();
+  });
+
+  it('opens search on focus, and typing after Back reopens it', async () => {
+    render(
+      <MemoryRouter initialEntries={['/student/library']}>
+        <StudentLibraryPage />
+      </MemoryRouter>,
+    );
+
+    await screen.findByTestId('library-bookshelf-section');
+    const input = screen.getByTestId('library-search-input');
+    fireEvent.focus(input);
+    expect(await screen.findByTestId('library-results-section')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to browse' }));
+    expect(input).toHaveFocus();
+    expect(screen.queryByTestId('library-results-section')).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: 'cam18' } });
+    expect(await screen.findByTestId('library-row-cam18-r2')).toBeInTheDocument();
+  });
+
+  it('restores the search workspace when the saved search has an empty query', async () => {
+    vi.mocked(viewStateService.loadStudentViewState).mockResolvedValue({
+      query: '',
+      lens: 'search',
+    });
+    render(
+      <MemoryRouter initialEntries={['/student/library']}>
+        <StudentLibraryPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId('library-results-section')).toBeInTheDocument();
+    expect(screen.getByTestId('library-search-input')).toHaveValue('');
   });
 });
