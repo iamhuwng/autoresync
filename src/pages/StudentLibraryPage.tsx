@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useMaterialLibrary, preloadMaterialLibraryData } from '../hooks/useMaterialLibrary';
 import { useAuth } from '../hooks/useAuth';
@@ -27,6 +27,7 @@ import {
   buildPublicBookLaunchMaterialId,
   countActiveFacetSelections,
 } from '../components/student/library';
+import { useLibraryWorkspaceMotion } from '../components/student/library/useLibraryWorkspaceMotion';
 import '../components/student/library/studentLibrary.css';
 
 function areKindListsEqual(a: readonly string[] | undefined, b: readonly string[]): boolean {
@@ -62,10 +63,10 @@ export const StudentLibraryPage: React.FC = () => {
     isLoading,
     error,
     isBrowseMode,
+    setBrowseMode,
     searchQuery,
     setSearchQuery,
     commitSearchQuery,
-    suggestions,
     relaxationHints,
     facets,
     toggleFacet,
@@ -95,8 +96,6 @@ export const StudentLibraryPage: React.FC = () => {
   });
 
   const [filterOpen, setFilterOpen] = useState(false);
-  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
-  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
   const [previewItem, setPreviewItem] = useState<StudentMaterialSearchItem | null>(null);
 
   const [resumeModalOpen, setResumeModalOpen] = useState(false);
@@ -104,10 +103,19 @@ export const StudentLibraryPage: React.FC = () => {
   const [pendingProgress, setPendingProgress] = useState<SoloSessionProgress | null>(null);
 
   const filterBtnRef = useRef<HTMLButtonElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchConsoleRef = useRef<HTMLDivElement>(null);
+  const resultsPaneRef = useRef<HTMLDivElement>(null);
+  const restoringInputFocusRef = useRef(false);
+  const browseScrollRef = useRef(0);
+  const resultsScrollRef = useRef({ pane: 0, page: 0 });
+  const workspaceTransitionPendingRef = useRef(false);
   const familyScrollRef = useRef<HTMLDivElement | null>(null);
   const hasRestoredScrollRef = useRef(false);
   const handledPreviewIdRef = useRef<string | null>(null);
   const familyScrollFade = useScrollFade(familyScrollRef, [isMobile]);
+  const { capture: captureWorkspaceMotion, play: playWorkspaceMotion, finish: finishWorkspaceMotion } =
+    useLibraryWorkspaceMotion(searchConsoleRef, resultsPaneRef, '.student-lib__back-link');
 
   // Close open previews immediately if access is revoked or the previewed item is unpublished (LB-6)
   useEffect(() => {
@@ -166,6 +174,20 @@ export const StudentLibraryPage: React.FC = () => {
     }
   }, [authorizedCatalogItems, location.key, location.search, location.state]);
 
+  useLayoutEffect(() => {
+    if (!workspaceTransitionPendingRef.current) return;
+    workspaceTransitionPendingRef.current = false;
+
+    const pane = resultsPaneRef.current;
+    if (pane && !isBrowseMode) pane.scrollTop = resultsScrollRef.current.pane;
+    const scrollY = isBrowseMode ? browseScrollRef.current : resultsScrollRef.current.page;
+    if (window.scrollY !== scrollY) {
+      window.scrollTo({ top: scrollY, behavior: 'instant' });
+    }
+
+    playWorkspaceMotion(!isBrowseMode);
+  }, [isBrowseMode, playWorkspaceMotion]);
+
   // Restore scroll position once when returning to Library (LB-10)
   useEffect(() => {
     if (
@@ -178,15 +200,20 @@ export const StudentLibraryPage: React.FC = () => {
       return;
     }
     hasRestoredScrollRef.current = true;
-    window.scrollTo({ top: restoredScrollY, behavior: 'auto' });
-  }, [restoredScrollY, isLoading]);
+    const pane = resultsPaneRef.current;
+    if (!isBrowseMode && pane && pane.scrollHeight > pane.clientHeight) {
+      pane.scrollTop = restoredScrollY;
+    } else {
+      window.scrollTo({ top: restoredScrollY, behavior: 'auto' });
+    }
+  }, [restoredScrollY, isLoading, isBrowseMode]);
 
   const activeFilterCount = countActiveFacetSelections(facets);
   const activeFilterChips = useMemo(() => buildActiveFilterChips(facets), [facets]);
 
   const buildReturnContext = () => {
     if (typeof window !== 'undefined') {
-      saveScrollPosition(window.scrollY);
+      saveScrollPosition(resultsPaneRef.current?.scrollTop || window.scrollY);
     }
     // Omit `?q=` on returnContext so returning from practice restores full remembered view state
     // (query, filters, sort, loaded extent, scroll) via studentViewState.service.ts (LB-10),
@@ -274,41 +301,61 @@ export const StudentLibraryPage: React.FC = () => {
     navigateToLibraryPractice(materialId, title);
   };
 
-  const showSuggestions = suggestionsOpen && searchQuery.trim().length > 0 && suggestions.length > 0;
+  const resetResultsScroll = () => {
+    resultsScrollRef.current = { pane: 0, page: 0 };
+    if (resultsPaneRef.current) resultsPaneRef.current.scrollTop = 0;
+  };
 
-  const handleSelectSuggestion = (suggestion: string) => {
-    commitSearchQuery(suggestion);
-    setSuggestionsOpen(false);
-    setActiveSuggestionIndex(-1);
-    trackAction('selectLibrarySuggestion', { suggestion });
+  const prepareWorkspaceTransition = () => {
+    captureWorkspaceMotion();
+    workspaceTransitionPendingRef.current = true;
+  };
+
+  const openSearchWorkspace = () => {
+    if (!isBrowseMode) return;
+    browseScrollRef.current = window.scrollY;
+    prepareWorkspaceTransition();
+    setBrowseMode(false);
+  };
+
+  const returnToBrowse = () => {
+    if (isBrowseMode) return;
+    resultsScrollRef.current = {
+      pane: resultsPaneRef.current?.scrollTop ?? 0,
+      page: window.scrollY,
+    };
+    prepareWorkspaceTransition();
+    setBrowseMode(true);
+  };
+
+  const restoreInputFocus = () => {
+    restoringInputFocusRef.current = true;
+    searchInputRef.current?.focus({ preventScroll: true });
+    restoringInputFocusRef.current = false;
+  };
+
+  const openOnInputFocus = () => {
+    if (!isBrowseMode || restoringInputFocusRef.current) return;
+    openSearchWorkspace();
+    trackAction('openLibrarySearchOnFocus');
+  };
+
+  const submitSearch = () => {
+    openSearchWorkspace();
+    commitSearchQuery();
+    trackAction('submitLibrarySearch', { queryLength: searchQuery.trim().length });
   };
 
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'ArrowDown' && showSuggestions) {
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      setActiveSuggestionIndex((prev) => (prev + 1) % suggestions.length);
-    } else if (event.key === 'ArrowUp' && showSuggestions) {
-      event.preventDefault();
-      setActiveSuggestionIndex((prev) => (prev <= 0 ? suggestions.length - 1 : prev - 1));
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      if (showSuggestions && activeSuggestionIndex >= 0 && suggestions[activeSuggestionIndex]) {
-        handleSelectSuggestion(suggestions[activeSuggestionIndex]);
-        return;
-      }
-      commitSearchQuery();
-      setSuggestionsOpen(false);
-      setActiveSuggestionIndex(-1);
-      trackAction('submitLibrarySearch', { queryLength: searchQuery.trim().length });
-    } else if (event.key === 'Escape') {
-      setSuggestionsOpen(false);
-      setActiveSuggestionIndex(-1);
+      submitSearch();
     }
   };
 
   return (
     <StudentLayout mobileTitle="Library">
-      <div className="student-lib" data-testid="student-library-page">
+      <div className="student-lib" data-search-workspace={!isBrowseMode} data-testid="student-library-page">
         <header className="student-lib__header">
           <StudentMarkedHeading
             as="h1"
@@ -319,22 +366,34 @@ export const StudentLibraryPage: React.FC = () => {
           >
             Library
           </StudentMarkedHeading>
-          <p className="student-lib__subtitle">
-            Find something worth learning.
-          </p>
+          {isBrowseMode && <p className="student-lib__subtitle">Find something worth learning.</p>}
+          {!isBrowseMode && (
+            <div className="student-lib__workspace-actions">
+              <button
+                type="button"
+                className="student-lib__back-link"
+                onClick={() => {
+                  trackAction('returnToLibraryBrowse');
+                  returnToBrowse();
+                  restoreInputFocus();
+                }}
+              >
+                <span aria-hidden="true">←</span> Back to browse
+              </button>
+            </div>
+          )}
         </header>
 
         {/* Unified elevated search-first console (LB-1, LB-4, LB-6, discovery-1366x768.png) */}
-        <section className="student-lib__console" aria-label="Search library">
+        <section className="student-lib__console-anchor" aria-label="Search library">
+          <div className="student-lib__console" ref={searchConsoleRef}>
           <form
             className="student-lib__search-field"
             role="search"
             onSubmit={(event) => {
               event.preventDefault();
-              commitSearchQuery();
-              setSuggestionsOpen(false);
-              setActiveSuggestionIndex(-1);
-              trackAction('submitLibrarySearch', { queryLength: searchQuery.trim().length });
+              submitSearch();
+              restoreInputFocus();
             }}
           >
             <svg
@@ -353,31 +412,21 @@ export const StudentLibraryPage: React.FC = () => {
               <path d="m16 16 4 4" />
             </svg>
             <input
+              ref={searchInputRef}
               type="search"
-              role="combobox"
+              name="q"
+              enterKeyHint="search"
+              autoComplete="off"
               className="student-lib__search-input"
               placeholder="Find a book, test, topic or unit..."
               aria-label="Search library materials"
-              aria-expanded={showSuggestions}
-              aria-controls="library-suggestions-listbox"
-              aria-activedescendant={
-                showSuggestions && activeSuggestionIndex >= 0
-                  ? `library-suggestion-${activeSuggestionIndex}`
-                  : undefined
-              }
-              aria-autocomplete="list"
               value={searchQuery}
-              onFocus={() => setSuggestionsOpen(true)}
-              onBlur={() => {
-                setTimeout(() => {
-                  setSuggestionsOpen(false);
-                  setActiveSuggestionIndex(-1);
-                }, 150);
-              }}
+              onFocus={openOnInputFocus}
+              onClick={openOnInputFocus}
               onChange={(event) => {
+                resetResultsScroll();
+                openSearchWorkspace();
                 setSearchQuery(event.target.value);
-                setSuggestionsOpen(true);
-                setActiveSuggestionIndex(-1);
               }}
               onKeyDown={handleSearchKeyDown}
               data-testid="library-search-input"
@@ -388,9 +437,10 @@ export const StudentLibraryPage: React.FC = () => {
                 className="student-lib__clear-btn"
                 aria-label="Clear search"
                 onClick={() => {
+                  trackAction('clearLibraryQuery');
+                  resetResultsScroll();
                   commitSearchQuery('');
-                  setSuggestionsOpen(false);
-                  setActiveSuggestionIndex(-1);
+                  restoreInputFocus();
                 }}
               >
                 ×
@@ -417,33 +467,6 @@ export const StudentLibraryPage: React.FC = () => {
             </button>
           </form>
 
-          {showSuggestions && (
-            <div
-              id="library-suggestions-listbox"
-              className="student-lib__suggestions"
-              role="listbox"
-              aria-label="Search suggestions"
-              data-testid="library-search-suggestions"
-            >
-              {suggestions.map((suggestion, index) => (
-                <button
-                  key={suggestion}
-                  id={`library-suggestion-${index}`}
-                  type="button"
-                  role="option"
-                  aria-selected={index === activeSuggestionIndex}
-                  className="student-lib__suggestion-item"
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                  }}
-                  onClick={() => handleSelectSuggestion(suggestion)}
-                >
-                  <span>{suggestion}</span>
-                </button>
-              ))}
-            </div>
-          )}
-
           {/* Hairline-separated category tabs + quiet Filters button inside the same console */}
           <div className="student-lib__browse-line">
             <div
@@ -451,7 +474,7 @@ export const StudentLibraryPage: React.FC = () => {
               className="student-scroll-fade"
               data-fade-left={familyScrollFade.fadeLeft ? 'true' : 'false'}
               data-fade-right={familyScrollFade.fadeRight ? 'true' : 'false'}
-              style={{ flex: '1 1 auto', minWidth: 0 }}
+              style={{ flexGrow: 1, minWidth: 0 }}
             >
               <div className="student-lib__family-row" role="group" aria-label="Material types">
                 {MATERIAL_FAMILY_QUICK_FILTERS.map((family) => {
@@ -467,6 +490,8 @@ export const StudentLibraryPage: React.FC = () => {
                       className={`student-lib__family-pill ${isActive ? 'student-lib__family-pill--active' : ''}`}
                       onClick={() => {
                         trackAction('selectLibraryFamily', { family: family.id });
+                        resetResultsScroll();
+                        if (family.id !== 'all' || !isBrowseMode) openSearchWorkspace();
                         setMaterialKinds(family.materialKinds);
                       }}
                     >
@@ -483,6 +508,9 @@ export const StudentLibraryPage: React.FC = () => {
               className={`student-lib__filter-btn ${activeFilterCount > 0 ? 'student-lib__filter-btn--active' : ''}`}
               aria-expanded={filterOpen}
               onClick={() => {
+                // Let the desktop popover measure the settled filter button.
+                finishWorkspaceMotion();
+                if (isBrowseMode) setBrowseMode(true);
                 trackAction('toggleLibraryFilters', { open: !filterOpen });
                 setFilterOpen((prev) => !prev);
               }}
@@ -533,8 +561,14 @@ export const StudentLibraryPage: React.FC = () => {
               </button>
             </div>
           )}
+          </div>
         </section>
 
+        <div className="student-lib__content" ref={resultsPaneRef}
+          role={!isBrowseMode ? 'region' : undefined}
+          aria-label={!isBrowseMode ? 'Library results' : undefined}
+          tabIndex={!isBrowseMode ? 0 : undefined}
+        >
         {/* Distinct status states (LB-6, CJ-5) */}
         {status === 'loading' && (
           <StudentSectionState kind="loading" title="Loading Library" rows={4} />
@@ -766,7 +800,7 @@ export const StudentLibraryPage: React.FC = () => {
           && !isBrowseMode && (
             <section className="student-lib__section" aria-label="Search results" data-testid="library-results-section">
               <div className="student-lib__results-bar">
-                <span className="student-muted-on-paper" style={{ fontSize: '0.88rem', fontWeight: 600 }}>
+                <span role="status" className="student-muted-on-paper" style={{ fontSize: '0.88rem', fontWeight: 600 }}>
                   {totalMatches} {totalMatches === 1 ? 'material' : 'materials'} found
                 </span>
 
@@ -779,6 +813,7 @@ export const StudentLibraryPage: React.FC = () => {
                     onChange={(event) => {
                       const next = event.target.value as StudentMaterialSearchSort;
                       trackAction('changeLibrarySort', { sort: next });
+                      resetResultsScroll();
                       setSort(next);
                     }}
                     data-testid="library-sort-select"
@@ -814,7 +849,12 @@ export const StudentLibraryPage: React.FC = () => {
                       <button
                         type="button"
                         className="student-btn student-btn--primary"
-                        onClick={clearAll}
+                        onClick={() => {
+                          trackAction('resetLibrarySearch');
+                          resetResultsScroll();
+                          clearAll();
+                          restoreInputFocus();
+                        }}
                       >
                         Reset search
                       </button>
@@ -848,12 +888,16 @@ export const StudentLibraryPage: React.FC = () => {
               )}
             </section>
           )}
+        </div>
       </div>
 
       <LibraryFilterOverlay
         open={filterOpen}
         isMobile={isMobile}
-        onClose={() => setFilterOpen(false)}
+        onClose={() => {
+          setFilterOpen(false);
+          if (activeFilterCount > 0) openSearchWorkspace();
+        }}
         facets={facets}
         availableCounts={availableFacetCounts}
         totalMatches={totalMatches}

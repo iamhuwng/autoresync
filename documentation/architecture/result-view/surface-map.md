@@ -201,3 +201,7 @@ Documentation-only update (`docs/student-view-documentation-system`) adds `docum
 ## 2026-12-09 Result score display rounding
 
 `fix/score-display-rounding` rounds displayed points to at most 2 decimals in `OverviewTab.tsx` (shared by `ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`) and `StudentTestResultsPage.tsx`, and lets Overview stat cards shrink/wrap. No result surface, shell owner, or result data path changed; stored `totalScore`/`maxScore` are untouched.
+
+## 2026-12-10 Student Library On-Focus Search Workspace
+
+`feat/student-view-design` transitions `/student/library` into an anchored search workspace on focus/typing (`StudentLibraryPage.tsx`, `useLibraryWorkspaceMotion.ts`, `useMaterialLibrary.ts`), drops the redundant suggestions popover, and updates Library action IDs in `src/config/featureRegistry.ts`. No saved-result shell, result route, or `test_results/{resultId}` path changed.

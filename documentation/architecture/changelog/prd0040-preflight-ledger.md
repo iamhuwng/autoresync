@@ -1040,3 +1040,7 @@ Documentation-only update (`docs/student-view-documentation-system`) creates `do
 ## 2026-12-09 Result score display rounding change record
 
 `fix/score-display-rounding` rounds float noise (e.g. `3.0763999999999996/10.000000000000007`) out of displayed points in the Overview tab and the post-submit results page. Saved-result shells, result visibility, RTDB rules, and FR closure rows are unchanged. `TestResultsModal.tsx` is intentionally untouched because it still imports `@mantine/core` (Rule 15 boundary).
+
+## 2026-12-10 Student Library On-Focus Search Workspace change record
+
+`feat/student-view-design` makes **On focus** the single Student Library search workspace trigger with FLIP/staggered transition (`useLibraryWorkspaceMotion.ts`), removes the redundant query suggestions popover, and updates Student Library action IDs in `src/config/featureRegistry.ts` (`openLibrarySearchOnFocus`, `returnToLibraryBrowse`, `clearLibraryQuery`, `resetLibrarySearch`; removes `selectLibrarySuggestion`). Saved-result shells, result visibility, RTDB rules, and PRD-0040 FR closure rows are unchanged.

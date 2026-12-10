@@ -62,12 +62,12 @@ export interface UseMaterialLibraryReturn {
   isRefreshing: boolean;
   error: string | null;
   isBrowseMode: boolean;
+  setBrowseMode: (browse: boolean) => void;
 
-  // Query & suggestions
+  // Query
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   commitSearchQuery: (query?: string) => void;
-  suggestions: readonly string[];
   relaxationHints: readonly string[];
 
   // Facets & sort
@@ -154,6 +154,7 @@ export function useMaterialLibrary({
 
   const [searchQuery, setSearchQueryState] = useState(initialQuery);
   const [committedQuery, setCommittedQuery] = useState(initialQuery);
+  const [workspaceView, setWorkspaceView] = useState<{ key: string; browse: boolean } | null>(null);
   const [facets, setFacets] = useState<StudentMaterialSearchFacets>({});
   const [sort, setSortState] = useState<StudentMaterialSearchSort>('best_match');
   const [loadedCount, setLoadedCount] = useState(pageStep);
@@ -192,6 +193,9 @@ export function useMaterialLibrary({
       .then((saved) => {
         if (cancelled) return;
         if (saved) {
+          if (saved.lens === 'browse' || saved.lens === 'search') {
+            setWorkspaceView({ key: incomingIntentKey, browse: saved.lens === 'browse' });
+          }
           if (typeof saved.query === 'string') {
             setSearchQueryState(saved.query);
             setCommittedQuery(saved.query);
@@ -226,20 +230,26 @@ export function useMaterialLibrary({
     return () => {
       cancelled = true;
     };
-  }, [studentId, hasExplicitIncomingIntent, pageStep]);
+  }, [studentId, hasExplicitIncomingIntent, incomingIntentKey, pageStep]);
 
-  // Debounce search query smoothly (120ms) while Enter commits immediately
+  const isBrowseMode = workspaceView?.key === incomingIntentKey
+    ? workspaceView.browse
+    : committedQuery.trim().length === 0 && !hasAnyFacet(facets);
+
+  const setBrowseMode = (browse: boolean) => setWorkspaceView({ key: incomingIntentKey, browse });
+
+  // Keep a draft on the browse surface. Once search is open, keep results live.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setCommittedQuery(searchQuery);
-    }, 120);
+    if (isBrowseMode || searchQuery === committedQuery) return;
+    const timer = setTimeout(() => setCommittedQuery(searchQuery), 120);
     return () => clearTimeout(timer);
-  }, [searchQuery]);
+  }, [committedQuery, isBrowseMode, searchQuery]);
 
   // Persist lightweight view state (LB-10, CJ-6)
   useEffect(() => {
     if (!viewStateReady || !studentId.trim()) return;
     void saveStudentViewState(studentId, 'library', {
+      lens: isBrowseMode ? 'browse' : 'search',
       query: committedQuery,
       filters: {
         skillIds: [...(facets.skillIds ?? [])],
@@ -251,7 +261,7 @@ export function useMaterialLibrary({
       loadedCount,
       scrollY: scrollYRef.current,
     });
-  }, [viewStateReady, studentId, committedQuery, facets, sort, loadedCount]);
+  }, [viewStateReady, studentId, isBrowseMode, committedQuery, facets, sort, loadedCount]);
 
   const fetchCatalogue = useCallback(
     async (forceRefresh = false) => {
@@ -419,8 +429,6 @@ export function useMaterialLibrary({
     return searchResult.status;
   }, [accessRevoked, loadError, isLoading, catalogue.length, searchResult.status]);
 
-  const isBrowseMode = committedQuery.trim().length === 0 && !hasAnyFacet(facets);
-
   const visibleItems = useMemo(
     () => searchResult.items.slice(0, loadedCount),
     [searchResult.items, loadedCount],
@@ -519,6 +527,7 @@ export function useMaterialLibrary({
       scrollYRef.current = Math.max(0, Math.round(scrollY));
       if (!viewStateReady || !studentId.trim()) return;
       void saveStudentViewState(studentId, 'library', {
+        lens: isBrowseMode ? 'browse' : 'search',
         query: committedQuery,
         filters: {
           skillIds: [...(facets.skillIds ?? [])],
@@ -531,7 +540,7 @@ export function useMaterialLibrary({
         scrollY: scrollYRef.current,
       });
     },
-    [viewStateReady, studentId, committedQuery, facets, sort, loadedCount],
+    [viewStateReady, studentId, isBrowseMode, committedQuery, facets, sort, loadedCount],
   );
 
   const retry = useCallback(async () => {
@@ -544,10 +553,10 @@ export function useMaterialLibrary({
     isRefreshing,
     error: loadError,
     isBrowseMode,
+    setBrowseMode,
     searchQuery,
     setSearchQuery,
     commitSearchQuery,
-    suggestions: searchResult.suggestions,
     relaxationHints: searchResult.relaxationHints,
     facets,
     toggleFacet,
