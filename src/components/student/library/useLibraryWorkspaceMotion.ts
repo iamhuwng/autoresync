@@ -20,7 +20,6 @@ function motionAllowed(element: HTMLElement | null): element is HTMLElement {
 export function useLibraryWorkspaceMotion(
   consoleRef: RefObject<HTMLElement | null>,
   paneRef: RefObject<HTMLElement | null>,
-  enteringControlSelector: string,
 ) {
   const captured = useRef<DOMRect | null>(null);
   const running = useRef<Animation[]>([]);
@@ -55,16 +54,6 @@ export function useLibraryWorkspaceMotion(
       ], { duration: MOVE_MS, easing: EASE }));
     }
 
-    const control = toSearch
-      ? element.ownerDocument.querySelector<HTMLElement>(enteringControlSelector)
-      : null;
-    if (control) {
-      animations.push(control.animate(
-        [{ opacity: 0 }, { opacity: 1 }],
-        { duration: ENTER_MS, delay: 60, easing: EASE, fill: 'backwards' },
-      ));
-    }
-
     const pane = paneRef.current;
     if (pane) {
       // Result rows cascade in search; whole sections settle back in browse.
@@ -80,7 +69,7 @@ export function useLibraryWorkspaceMotion(
     }
 
     running.current = animations;
-  }, [consoleRef, paneRef, enteringControlSelector]);
+  }, [consoleRef, paneRef]);
 
   return { capture, play, finish };
 }
