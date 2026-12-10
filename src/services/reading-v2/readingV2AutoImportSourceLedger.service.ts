@@ -1165,43 +1165,6 @@ export const buildReadingV2ImportSourceArtifact = async (input: {
   };
 };
 
-export const buildReadingV2AutoLedgerPromptSummary = (
-  ledger: ReadingV2AutoSourceLedger,
-  passageNumber?: number,
-): string => {
-  const ranges = passageNumber
-    ? ledger.questionRanges.filter((range) => range.passageNumber === passageNumber)
-    : ledger.questionRanges;
-  const questionNumbers = ranges.length > 0
-    ? numbersFromRanges(ranges)
-    : ledger.questionNumbers;
-
-  return [
-    'SOURCE_LEDGER_EXPECTATIONS:',
-    `- local ledger is an inferred topology guide; preserve supplied content when labels or boundaries are ambiguous`,
-    `- source hash: ${ledger.sourceHash}`,
-    `- category: ${ledger.category}`,
-    `- expected passage count: ${ledger.passages.length}`,
-    passageNumber ? `- current passage number: ${passageNumber}` : undefined,
-    `- expected question numbers: ${formatReadingV2AutoSourceNumberRanges(questionNumbers) || 'unknown'}`,
-    `- source question ranges: ${
-      ranges.map((range) => `${range.start}-${range.end}`).join(', ') || 'unknown'
-    }`,
-    `- detected reference banks: ${
-      ledger.referenceBanks
-        .map((bank) => `${bank.kind} ${bank.labelSummary}${bank.questionRange ? ` Q${bank.questionRange.start}-${bank.questionRange.end}` : ''}`)
-        .join('; ') || 'none'
-    }`,
-    `- visible answer-key row count: ${ledger.answerKeyRows.length}`,
-    `- source issue codes: ${ledger.issues.map((issue) => issue.code).join(', ') || 'none'}`,
-    'Rules from ledger:',
-    '1. Do not create extra passages or question numbers absent from the ledger.',
-    '2. Do not omit any expected question number from this source unit.',
-    '3. If source content is unclear, return diagnostics instead of guessing topology.',
-    '4. Copy answer-key rows only from visible source answer-key rows.',
-  ].filter((line): line is string => Boolean(line)).join('\n');
-};
-
 const questionNumberFor = (question: ReadingV2AutoLedgerPayloadQuestion): number =>
   typeof question.questionNumber === 'number'
     ? question.questionNumber

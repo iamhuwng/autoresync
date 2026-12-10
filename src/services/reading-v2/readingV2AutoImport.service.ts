@@ -1,13 +1,13 @@
 // @ts-nocheck
+import type { ProviderName } from '../../../cloudflare/src/ai-gateway/tasks/index.ts';
 import type {
   AIQuestion,
   AIPassage,
   AIPassagesOnlyResult,
   AIQuestionsAndAnswersResult,
-  AIStructuredGenerationOptions,
 } from '../ai/ai.service';
-import { geminiProvider } from '../ai/gemini.provider';
-import type { Result } from '../../types/result.types';
+import type { AiPortResult } from '../ai-port/client';
+import { runReadingPassagesViaPort, runReadingQuestionsViaPort } from '../ai-port/reading';
 import {
   READING_V2_STRUCTURED_MATERIALS_END,
   READING_V2_STRUCTURED_MATERIALS_START,
@@ -22,10 +22,6 @@ import {
 import { validateReadingV2Draft } from './readingV2Validation.service';
 import { assertValidReadingV2CanonicalDocument } from './readingV2ContractGuards.service';
 import {
-  buildReadingV2AutoImportPrompt,
-  READING_V2_AUTO_IMPORT_SYSTEM_INSTRUCTION,
-} from './readingV2AutoImportPrompt';
-import {
   READING_V2_CANONICAL_TASK_TYPES,
   normalizeReadingV2TaskType,
   type ReadingV2CanonicalTaskType,
@@ -35,7 +31,6 @@ import {
 } from '../../types/readingV2.types';
 import {
   buildReadingV2ImportSourceArtifact,
-  buildReadingV2AutoLedgerPromptSummary,
   buildReadingV2AutoSourceLedger,
   readingV2AutoSourceLedgerEvidence,
   verifyReadingV2AutoPayloadAgainstLedger,
@@ -58,13 +53,9 @@ import {
   readingV2TaskUsesSharedLabeledOptionBank,
 } from './readingV2TaskComponentContracts.service';
 
-const GEMINI_MODEL_NAME = 'gemini-2.5-flash';
-const AUTO_V4_MODEL_LABEL = `${GEMINI_MODEL_NAME}+auto-v4-staged-adapter`;
 const DEFAULT_MAX_INPUT_CHARS = 120_000;
 const DEFAULT_MIN_INPUT_CHARS = 80;
 const DEFAULT_CHUNK_WAIT_MS = 6_500;
-const DEFAULT_MAX_REPAIR_ATTEMPTS = 1;
-const GEMINI_MAX_OUTPUT_TOKENS = 65_536;
 const READING_V2_AUTO_IMPORT_DIAG_PREFIX = '[Diag][ReadingV2AutoImport]';
 const ANSWER_KEY_HEADING_PATTERN = /^\s*(?:#{1,6}\s*)?(?:answers?|answer\s+key|key|solutions?)(?:\s+(?:(?:cam(?:bridge)?(?:\s+ielts)?\s+\d+\s+)?(?:reading\s+)?test\s+\d+))?\s*:?\s*$/i;
 const ANSWER_KEY_HEADING_SIGNAL_PATTERN = /\b(?:answers?|answer\s+key|key|solutions?)\b/i;
@@ -169,7 +160,7 @@ const emitCanonicalAnchorDiagnosticEvents = (
 
 export type ReadingV2AutoImportDiagnosticSeverity = 'info' | 'warning' | 'error';
 export type ReadingV2AutoImportReviewStatus = 'ready' | 'needs_review' | 'blocked';
-export type ReadingV2AutoPipelineLane = 'v4-full-doc' | 'legacy-gemini-chunk';
+export type ReadingV2AutoPipelineLane = 'v4-full-doc';
 
 export type ReadingV2AutoRepairScope =
   | 'passage'
@@ -211,9 +202,6 @@ export type ReadingV2AutoImportDiagnosticCode =
   | 'orphan-anchor-reference'
   | 'duplicate-structured-layout-question'
   | 'duplicate-stimulus-anchor'
-  | 'source-repair-attempted'
-  | 'source-repair-failed'
-  | 'source-repair-succeeded'
   | 'provider-quota-exhausted'
   | 'topology-marker-failed'
   | 'auto-pipeline-lane-selected'
@@ -314,103 +302,21 @@ export interface ReadingV2GroupQualityRecord {
   readonly sourceSpan?: ReadingV2GroupSourceSpan;
 }
 
-const isProviderQuotaFailure = (value: string | undefined): boolean => {
-  const text = String(value ?? '').toLowerCase();
-  if (!text) {
-    return false;
-  }
-
-  return (
-    text.includes('429')
-    || text.includes('rate limit')
-    || text.includes('rate-limit')
-    || text.includes('quota')
-    || text.includes('all gemini api keys exhausted')
-    || text.includes('all groq api keys exhausted')
-    || text.includes('all ai api keys exhausted')
-    || text.includes('all keys exhausted')
-    || text.includes('requests_per_day')
-    || text.includes('per day')
-    || text.includes('per_day')
-    || text.includes('perday')
-    || text.includes('limit: 0')
-    || text.includes('retrydelay')
-  );
-};
-
-const autoPipelineLaneMessage = (lane: ReadingV2AutoPipelineLane): string => {
-  switch (lane) {
-    case 'v4-full-doc':
-      return 'Auto pipeline lane selected: V4 full-document staged parser.';
-    case 'legacy-gemini-chunk':
-      return 'Auto pipeline lane selected: legacy Gemini chunk importer.';
-    default:
-      return 'Auto pipeline lane selected.';
-  }
-};
-
-const autoPipelineLaneDiagnostic = (lane: ReadingV2AutoPipelineLane): ReadingV2AutoImportDiagnostic => ({
-  code: 'auto-pipeline-lane-selected',
-  severity: 'info',
-  message: autoPipelineLaneMessage(lane),
-});
-
-const resolveAutoPipelineLane = (
-  options: Pick<ReadingV2AutoImportOptions, 'pipelineLane' | 'forceV4Pipeline' | 'generator' | 'v4Extractor'>,
-): ReadingV2AutoPipelineLane => {
-  if (options.pipelineLane) {
-    return options.pipelineLane;
-  }
-
-  if (options.forceV4Pipeline === true || options.v4Extractor) {
-    return 'v4-full-doc';
-  }
-
-  if (!options.generator) {
-    return 'v4-full-doc';
-  }
-
-  return 'legacy-gemini-chunk';
-};
-
-const providerQuotaDiagnosticsFor = (
-  error: string | undefined,
-): readonly ReadingV2AutoImportDiagnostic[] =>
-  isProviderQuotaFailure(error)
-    ? [{
-        code: 'provider-quota-exhausted',
-        severity: 'error',
-        message: 'AI provider quota, rate limit, or key-slot exhaustion was detected. Stop live probing until keys recover or more capacity is configured.',
-        providerResult: 'failure',
-      }]
-    : [];
-
 export interface ReadingV2AutoImportRequest {
   readonly rawTestText: string;
   readonly sourceName?: string;
 }
 
-export interface ReadingV2AutoStructuredGenerator {
-  generateStructuredJson(
-    prompt: string,
-    options?: AIStructuredGenerationOptions,
-  ): Promise<Result<unknown>>;
-}
-
 export interface ReadingV2AutoV4Extractor {
-  parsePassagesOnly(text: string): Promise<Result<AIPassagesOnlyResult>>;
-  parseQuestionsAndAnswers(text: string): Promise<Result<AIQuestionsAndAnswersResult>>;
+  parsePassagesOnly(text: string): Promise<AiPortResult<AIPassagesOnlyResult>>;
+  parseQuestionsAndAnswers(text: string): Promise<AiPortResult<AIQuestionsAndAnswersResult>>;
 }
 
 export interface ReadingV2AutoImportOptions {
-  readonly generator?: ReadingV2AutoStructuredGenerator;
   readonly v4Extractor?: ReadingV2AutoV4Extractor;
-  readonly pipelineLane?: ReadingV2AutoPipelineLane;
   readonly waitBetweenChunksMs?: number;
   readonly maxInputChars?: number;
   readonly minInputChars?: number;
-  readonly maxRepairAttempts?: number;
-  readonly forceV4Pipeline?: boolean;
   readonly captureRawProviderDebug?: boolean;
   readonly onDiagnosticEvent?: (event: string, payload: Record<string, unknown>) => void;
 }
@@ -442,7 +348,7 @@ export type ReadingV2AutoImportResult =
       readonly diagnostics: readonly ReadingV2AutoImportDiagnostic[];
       readonly sourceArtifact?: ReadingV2ImportSourceArtifact;
       readonly groupQualityRecords?: readonly ReadingV2GroupQualityRecord[];
-      readonly provider: 'gemini';
+      readonly provider: ProviderName;
       readonly model: string;
       readonly candidate: ReadingV2ImportCandidate;
       readonly passageCount: number;
@@ -455,7 +361,7 @@ export type ReadingV2AutoImportResult =
       readonly diagnostics: readonly ReadingV2AutoImportDiagnostic[];
       readonly sourceArtifact?: ReadingV2ImportSourceArtifact;
       readonly groupQualityRecords?: readonly ReadingV2GroupQualityRecord[];
-      readonly provider: 'gemini';
+      readonly provider: ProviderName;
       readonly model?: string;
     };
 
@@ -837,31 +743,6 @@ const splitSourceIntoChunks = (
       text: rawText.slice(start, nextStart).trim(),
     };
   });
-};
-
-const coercePayload = (data: unknown): AutoPayload | null => {
-  if (!data || typeof data !== 'object') {
-    return null;
-  }
-
-  const candidate = data as AutoPayload & {
-    structuredPayload?: AutoPayload;
-    payload?: AutoPayload;
-  };
-
-  if (Array.isArray(candidate.materials)) {
-    return candidate;
-  }
-
-  if (candidate.structuredPayload && Array.isArray(candidate.structuredPayload.materials)) {
-    return candidate.structuredPayload;
-  }
-
-  if (candidate.payload && Array.isArray(candidate.payload.materials)) {
-    return candidate.payload;
-  }
-
-  return null;
 };
 
 const stripAnswersWhenNoSourceKey = (payload: AutoPayload): AutoPayload => ({
@@ -1914,48 +1795,60 @@ const answerKeyTextCoversQuestionNumbers = (
   return questionNumbers.every((questionNumber) => valuesByQuestionNumber.has(questionNumber));
 };
 
-const providerNameFromStageResult = (data: unknown): string =>
-  typeof data === 'object'
-    && data !== null
-    && 'provider' in data
-    && typeof (data as { readonly provider?: unknown }).provider === 'string'
-    ? (data as { readonly provider: string }).provider
-    : 'custom-extractor';
+type ReadingStageFailure = Extract<AiPortResult<unknown>, { ok: false }>;
+type ReadingQuestionSuccess = Extract<AiPortResult<AIQuestionsAndAnswersResult>, { ok: true }>;
 
 type AutoV4QuestionStageResult =
   | {
       readonly success: true;
       readonly data: AIQuestionsAndAnswersResult;
+      readonly meta: ReadingQuestionSuccess['meta'];
       readonly diagnostics: readonly ReadingV2AutoImportDiagnostic[];
       readonly usedChunkRecovery: boolean;
     }
   | {
       readonly success: false;
       readonly error: string;
+      readonly failure?: ReadingStageFailure;
       readonly passageNumber?: number;
     };
 
-const autoV4QuestionFailureCanRecover = (error: string | undefined): boolean => {
-  const text = String(error ?? '').toLowerCase();
-  if (
-    /\b(?:401|403)\b/.test(text)
-    || text.includes('api_key_http_referrer_blocked')
-    || text.includes('invalid api key')
-    || text.includes('permission denied')
-  ) {
-    return false;
-  }
+const isProviderQuotaFailure = (failure: ReadingStageFailure | undefined): boolean =>
+  failure?.error === 'rate_limited' && failure.meta.attempts.length > 0;
 
-  if (text.includes('truncated-json')) {
-    return true;
-  }
+const providerQuotaMessage = 'The AI provider quota is exhausted. Try again after capacity recovers.';
 
-  return (
-    text.includes('413')
-    && (text.includes('request too large') || text.includes('reduce your message size'))
-    && !/\b(?:tpm|tpd|429|quota|rate limit|tokens per minute|tokens per day)\b/.test(text)
-  );
+const providerQuotaDiagnosticsFor = (
+  failure: ReadingStageFailure | undefined,
+): readonly ReadingV2AutoImportDiagnostic[] =>
+  isProviderQuotaFailure(failure)
+    ? [{
+        code: 'provider-quota-exhausted',
+        severity: 'error',
+        message: providerQuotaMessage,
+        providerResult: 'failure',
+      }]
+    : [];
+
+const readingStageFailureMessage = (failure: ReadingStageFailure): string => {
+  switch (failure.error) {
+    case 'rate_limited':
+      if (isProviderQuotaFailure(failure)) return providerQuotaMessage;
+      return `Too many AI requests. Wait ${failure.retryAfter ?? 60} seconds and try again.`;
+    case 'unavailable': return 'The AI service is temporarily unavailable. Try again later.';
+    case 'too_large': return 'The Reading source is too large for this AI request.';
+    case 'truncated': return 'The AI response reached its output limit.';
+    case 'invalid_output':
+      return failure.truncatedJson ? 'The AI returned incomplete JSON.' : 'The AI returned an invalid Reading response.';
+    case 'blocked': return 'The AI could not complete the Reading response.';
+    case 'denied': return 'You do not have access to Auto Import.';
+    case 'invalid_request': return 'The AI service rejected the Reading request.';
+  }
 };
+
+const autoV4QuestionFailureCanRecover = (failure: ReadingStageFailure): boolean =>
+  failure.error === 'truncated' || failure.error === 'too_large'
+  || (failure.error === 'invalid_output' && failure.truncatedJson === true);
 
 const autoV4ChunksHaveDisjointQuestionOwnership = (chunks: readonly SourceChunk[]): boolean => {
   if (chunks.length <= 1 || chunks.some((chunk) => !chunk.expectedQuestionNumbers?.length)) {
@@ -1973,22 +1866,24 @@ const autoV4QuestionsWithChunkRecovery = async (input: {
   readonly options: Pick<ReadingV2AutoImportOptions, 'onDiagnosticEvent' | 'waitBetweenChunksMs'>;
 }): Promise<AutoV4QuestionStageResult> => {
   const fullDocumentResult = await input.extractor.parseQuestionsAndAnswers(input.fullText);
-  if (fullDocumentResult.success) {
+  if (fullDocumentResult.ok) {
     return {
       success: true,
       data: fullDocumentResult.data,
+      meta: fullDocumentResult.meta,
       diagnostics: [],
       usedChunkRecovery: false,
     };
   }
 
   if (
-    !autoV4QuestionFailureCanRecover(fullDocumentResult.error)
+    !autoV4QuestionFailureCanRecover(fullDocumentResult)
     || !autoV4ChunksHaveDisjointQuestionOwnership(input.chunks)
   ) {
     return {
       success: false,
-      error: fullDocumentResult.error ?? 'Auto V4 question parser failed.',
+      error: readingStageFailureMessage(fullDocumentResult),
+      failure: fullDocumentResult,
     };
   }
 
@@ -1997,14 +1892,14 @@ const autoV4QuestionsWithChunkRecovery = async (input: {
     chunkCount: input.chunks.length,
   });
 
-  const recoveredResults: AIQuestionsAndAnswersResult[] = [];
+  const recoveredResults: ReadingQuestionSuccess[] = [];
   for (let chunkIndex = 0; chunkIndex < input.chunks.length; chunkIndex += 1) {
     const chunk = input.chunks[chunkIndex]!;
     await wait(input.options.waitBetweenChunksMs ?? DEFAULT_CHUNK_WAIT_MS);
     const chunkResult = await input.extractor.parseQuestionsAndAnswers(chunk.text);
-    if (!chunkResult.success) {
+    if (!chunkResult.ok) {
       const passageNumber = chunk.passageNumber ?? chunkIndex + 1;
-      const error = `Auto V4 question recovery failed for Passage ${passageNumber}: ${chunkResult.error ?? 'question parser failed.'}`;
+      const error = `Auto V4 question recovery failed for Passage ${passageNumber}: ${readingStageFailureMessage(chunkResult)}`;
       emitReadingV2AutoImportDiag(input.options, 'auto_v4_question_chunk_recovery_failed', {
         outcome: 'failure',
         chunkCount: input.chunks.length,
@@ -2014,6 +1909,7 @@ const autoV4QuestionsWithChunkRecovery = async (input: {
       return {
         success: false,
         error,
+        failure: chunkResult,
         passageNumber,
       };
     }
@@ -2051,22 +1947,17 @@ const autoV4QuestionsWithChunkRecovery = async (input: {
       };
     }
 
-    recoveredResults.push({
-      ...chunkResult.data,
-      questions: chunkResult.data.questions.map((question) => ({
-        ...question,
-        passageId: null,
-      })),
-    });
+    recoveredResults.push(chunkResult);
   }
 
-  const providers = [...new Set(recoveredResults.map(providerNameFromStageResult))];
-  const data = {
-    questions: recoveredResults.flatMap((result) => result.questions),
+  const data: AIQuestionsAndAnswersResult = {
+    questions: recoveredResults.flatMap(({ data }) => data.questions.map((question) => ({
+      ...question,
+      passageId: null,
+    }))),
     answerKey: {},
-    confidence: Math.min(...recoveredResults.map((result) => result.confidence)),
-    provider: providers.join('+'),
-  } satisfies AIQuestionsAndAnswersResult & { readonly provider: string };
+    confidence: Math.min(...recoveredResults.map(({ data }) => data.confidence)),
+  };
 
   emitReadingV2AutoImportDiag(input.options, 'auto_v4_question_chunk_recovery_completed', {
     outcome: 'success',
@@ -2077,6 +1968,7 @@ const autoV4QuestionsWithChunkRecovery = async (input: {
   return {
     success: true,
     data,
+    meta: recoveredResults[0]!.meta,
     diagnostics: [{
       code: 'auto-v4-question-chunk-recovery',
       severity: 'warning',
@@ -2969,135 +2861,6 @@ const verifierIssueDiagnostics = (
     questionNumber: issue.questionNumber,
   }));
 
-const retryableVerifierIssueCodes = new Set<ReadingV2AutoSourceVerifierIssue['code']>([
-  'source-passage-missing',
-  'source-question-missing',
-  'source-answer-row-unbound',
-  'source-question-range-missing',
-  'source-reference-bank-missing',
-  'source-reference-bank-mismatch',
-  'source-instruction-task-type-mismatch',
-  'source-instruction-word-limit-mismatch',
-  'source-instruction-vocabulary-mismatch',
-  'source-instruction-reuse-mismatch',
-  'source-passage-trim-risk',
-]);
-
-const chunkIndexForPassageNumber = (
-  passageNumber: number | undefined,
-  chunks: readonly SourceChunk[],
-): number | undefined => {
-  if (!passageNumber) {
-    return undefined;
-  }
-
-  const index = chunks.findIndex((chunk) => chunk.passageNumber === passageNumber);
-  return index >= 0 ? index : undefined;
-};
-
-const chunkIndexForQuestionNumber = (
-  questionNumber: number | undefined,
-  chunks: readonly SourceChunk[],
-): number | undefined => {
-  if (!questionNumber) {
-    return undefined;
-  }
-
-  const index = chunks.findIndex((chunk) => chunk.expectedQuestionNumbers?.includes(questionNumber));
-  return index >= 0 ? index : undefined;
-};
-
-const retryChunkIndexesForVerifierIssues = (
-  issues: readonly ReadingV2AutoSourceVerifierIssue[],
-  chunks: readonly SourceChunk[],
-  payload: AutoPayload,
-): readonly number[] => {
-  const indexes = new Set<number>();
-  const generatedQuestionNumbers = new Set<number>();
-
-  (payload.materials ?? []).forEach((material) => {
-    (material.questions ?? []).forEach((question) => {
-      const questionNumber = questionNumberFor(question);
-      if (questionNumber > 0) {
-        generatedQuestionNumbers.add(questionNumber);
-      }
-    });
-  });
-
-  issues
-    .filter((issue) => issue.severity === 'error' && retryableVerifierIssueCodes.has(issue.code))
-    .forEach((issue) => {
-      const index =
-        chunkIndexForPassageNumber(issue.passageNumber, chunks)
-        ?? chunkIndexForQuestionNumber(issue.questionNumber, chunks)
-        ?? (chunks.length === 1 ? 0 : undefined);
-
-      if (index !== undefined) {
-        indexes.add(index);
-      }
-
-      if (
-        issue.code === 'source-question-missing'
-        || issue.code === 'source-answer-row-unbound'
-        || issue.code === 'source-question-range-missing'
-      ) {
-        chunks.forEach((chunk, chunkIndex) => {
-          if (chunk.expectedQuestionNumbers?.some((questionNumber) => !generatedQuestionNumbers.has(questionNumber))) {
-            indexes.add(chunkIndex);
-          }
-        });
-      }
-    });
-
-  return [...indexes].sort((left, right) => left - right);
-};
-
-const verifierIssueSourceRange = (issue: ReadingV2AutoSourceVerifierIssue): string => {
-  if (issue.questionNumber) {
-    return `Q${issue.questionNumber}`;
-  }
-
-  if (issue.passageNumber) {
-    return `P${issue.passageNumber}`;
-  }
-
-  return 'source';
-};
-
-const repairScopeForVerifierIssue = (issue: ReadingV2AutoSourceVerifierIssue): ReadingV2AutoRepairScope => {
-  switch (issue.code) {
-    case 'source-passage-missing':
-    case 'source-passage-extra':
-    case 'source-passage-trim-risk':
-      return 'passage';
-    case 'source-answer-row-unbound':
-      return 'answer-key-region';
-    case 'source-question-missing':
-    case 'source-question-extra':
-    case 'source-question-range-missing':
-      return 'question-range';
-    case 'source-reference-bank-missing':
-    case 'source-reference-bank-mismatch':
-    case 'source-instruction-task-type-mismatch':
-    case 'source-instruction-word-limit-mismatch':
-    case 'source-instruction-vocabulary-mismatch':
-    case 'source-instruction-reuse-mismatch':
-      return 'task-group';
-  }
-};
-
-const verifierIssueSummary = (
-  issues: readonly ReadingV2AutoSourceVerifierIssue[],
-): {
-  readonly sourceRange: string;
-  readonly verifierIssueCodes: readonly ReadingV2AutoSourceVerifierIssue['code'][];
-  readonly repairScopes: readonly ReadingV2AutoRepairScope[];
-} => ({
-  sourceRange: [...new Set(issues.map(verifierIssueSourceRange))].join(', '),
-  verifierIssueCodes: [...new Set(issues.map((issue) => issue.code))],
-  repairScopes: [...new Set(issues.map(repairScopeForVerifierIssue))],
-});
-
 const reviewableGuardrailDiagnosticCodes = new Set<ReadingV2AutoImportDiagnosticCode>([
   'answer-key-missing',
   'question-count-mismatch',
@@ -3290,13 +3053,11 @@ const finalizeAutoImportPayload = (input: {
   readonly answerKeyText?: string;
   readonly diagnostics: readonly ReadingV2AutoImportDiagnostic[];
   readonly verifierIssues?: readonly ReadingV2AutoSourceVerifierIssue[];
-  readonly provider?: ReadingV2AutoImportResult['provider'];
-  readonly model?: string;
-  readonly extraEvidence?: readonly string[];
+  readonly provider: ReadingV2AutoImportResult['provider'];
+  readonly model: string;
   readonly onDiagnosticEvent?: ReadingV2AutoImportOptions['onDiagnosticEvent'];
 }): ReadingV2AutoImportResult => {
-  const provider = input.provider ?? 'gemini';
-  const model = input.model ?? GEMINI_MODEL_NAME;
+  const { provider, model } = input;
   const groupQualityRecords = buildReadingV2GroupQualityRecords(input.payload, input.sourceLedger);
   const verifierIssues = input.verifierIssues
     ?? verifyReadingV2AutoPayloadAgainstLedger(ledgerPayloadFromAutoPayload(input.payload), input.sourceLedger);
@@ -3345,10 +3106,7 @@ const finalizeAutoImportPayload = (input: {
     text,
     answerKeyText: input.answerKeyText,
     sourceKind: 'auto-gemini',
-    fileName: input.request.sourceName
-      ?? (model === AUTO_V4_MODEL_LABEL
-        ? 'Auto V4 import'
-        : 'Auto Gemini import'),
+    fileName: input.request.sourceName ?? 'Auto V4 import',
   });
   const candidateWithLedger: ReadingV2ImportCandidate = {
     ...candidate,
@@ -3370,7 +3128,6 @@ const finalizeAutoImportPayload = (input: {
       `Source ledger line index: ${input.sourceLedger.lineIndex.length}`,
       `Group quality records: ${groupQualityRecords.length}`,
       ...generatedDraftEvidence(input.payload),
-      ...(input.extraEvidence ?? []),
     ],
     uncertaintyMarkers: [
       ...candidate.uncertaintyMarkers,
@@ -3537,202 +3294,6 @@ const validatePayload = (
   return diagnostics;
 };
 
-const callGeminiForChunk = async (
-  generator: ReadingV2AutoStructuredGenerator,
-  chunk: SourceChunk,
-  request: ReadingV2AutoImportRequest,
-  answerKeyText: string | undefined,
-  sourceLedger: ReadingV2AutoSourceLedger,
-  options: Pick<ReadingV2AutoImportOptions, 'captureRawProviderDebug' | 'onDiagnosticEvent'>,
-): Promise<Result<AutoPayload>> => {
-  const prompt = buildReadingV2AutoImportPrompt({
-    rawTestText: chunk.text,
-    sourceName: request.sourceName,
-    passageNumber: chunk.passageNumber,
-    answerKeyText,
-    sourceLedgerSummary: buildReadingV2AutoLedgerPromptSummary(sourceLedger, chunk.passageNumber),
-  });
-  emitReadingV2AutoImportDiag(options, 'gemini_chunk_requested', {
-    passageNumber: chunk.passageNumber,
-    sourceLength: chunk.text.length,
-    answerKeyDetected: Boolean(answerKeyText),
-    expectedQuestionNumbers: chunk.expectedQuestionNumbers ?? [],
-  });
-  const result = await generator.generateStructuredJson(prompt, {
-    systemInstruction: READING_V2_AUTO_IMPORT_SYSTEM_INSTRUCTION,
-    temperature: 0,
-    maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
-  });
-
-  if (!result.success) {
-    emitReadingV2AutoRawDebug(options, 'gemini_chunk_debug_capture', {
-      stage: 'gemini-chunk',
-      passageNumber: chunk.passageNumber,
-      prompt,
-      providerResult: 'failure',
-      error: result.error ?? 'Gemini structured generation failed.',
-    });
-    emitReadingV2AutoImportDiag(options, 'gemini_chunk_failed', {
-      passageNumber: chunk.passageNumber,
-      error: result.error ?? 'Gemini structured generation failed.',
-    });
-    return {
-      success: false,
-      error: result.error ?? 'Gemini structured generation failed.',
-    };
-  }
-
-  const payload = coercePayload(result.data);
-  if (!payload) {
-    emitReadingV2AutoRawDebug(options, 'gemini_chunk_debug_capture', {
-      stage: 'gemini-chunk',
-      passageNumber: chunk.passageNumber,
-      prompt,
-      providerResult: 'success',
-      providerPayload: result.data,
-      payloadResult: 'malformed-json',
-    });
-    emitReadingV2AutoImportDiag(options, 'gemini_chunk_malformed_json', {
-      passageNumber: chunk.passageNumber,
-    });
-    return {
-      success: false,
-      error: 'Gemini returned malformed Reading V2 JSON.',
-    };
-  }
-
-  emitReadingV2AutoRawDebug(options, 'gemini_chunk_debug_capture', {
-    stage: 'gemini-chunk',
-    passageNumber: chunk.passageNumber,
-    prompt,
-    providerResult: 'success',
-    providerPayload: result.data,
-  });
-  emitReadingV2AutoImportDiag(options, 'gemini_chunk_succeeded', {
-    passageNumber: chunk.passageNumber,
-    materialCount: payload.materials?.length ?? 0,
-    questionCount: questionCountFor(payload),
-  });
-  return { success: true, data: payload };
-};
-
-const repairPayloadAgainstLedger = async (
-  generator: ReadingV2AutoStructuredGenerator,
-  request: ReadingV2AutoImportRequest,
-  extractedAnswerKeyText: string | undefined,
-  sourceLedger: ReadingV2AutoSourceLedger,
-  chunks: readonly SourceChunk[],
-  initialChunkPayloads: readonly ChunkPayload[],
-  options: {
-    readonly maxRepairAttempts: number;
-    readonly waitBetweenChunksMs: number;
-    readonly captureRawProviderDebug?: boolean;
-    readonly onDiagnosticEvent?: (event: string, payload: Record<string, unknown>) => void;
-  },
-): Promise<AutoPayloadState & { readonly diagnostics: readonly ReadingV2AutoImportDiagnostic[] }> => {
-  const chunkPayloads = [...initialChunkPayloads];
-  const diagnostics: ReadingV2AutoImportDiagnostic[] = [];
-  let state = buildAutoPayloadState(request, extractedAnswerKeyText, sourceLedger, chunkPayloads);
-  let attemptedRepair = false;
-
-  for (let attempt = 1; attempt <= options.maxRepairAttempts; attempt += 1) {
-    const blockingIssues = state.verifierIssues.filter((issue) =>
-      issue.severity === 'error' && retryableVerifierIssueCodes.has(issue.code),
-    );
-    const issueSummary = verifierIssueSummary(blockingIssues);
-
-    if (blockingIssues.length === 0) {
-      return { ...state, diagnostics };
-    }
-
-    const retryIndexes = retryChunkIndexesForVerifierIssues(blockingIssues, chunks, state.payload);
-    if (retryIndexes.length === 0) {
-      diagnostics.push({
-        code: 'source-repair-failed',
-        severity: 'warning',
-        message: 'Source ledger requested repair, but no specific source chunk could be selected for retry.',
-        attempt,
-        sourceRange: issueSummary.sourceRange,
-        verifierIssueCodes: issueSummary.verifierIssueCodes,
-        repairScopes: issueSummary.repairScopes,
-        verifierResult: 'failed',
-      });
-      return { ...state, diagnostics };
-    }
-
-    attemptedRepair = true;
-    diagnostics.push({
-      code: 'source-repair-attempted',
-      severity: 'info',
-      message: `Retrying source chunks ${retryIndexes.map((index) => chunks[index]?.passageNumber ?? index + 1).join(', ')} after ledger verification failed.`,
-      attempt,
-      sourceRange: issueSummary.sourceRange,
-      verifierIssueCodes: issueSummary.verifierIssueCodes,
-      repairScopes: issueSummary.repairScopes,
-    });
-
-    for (const [retryOrder, chunkIndex] of retryIndexes.entries()) {
-      const chunk = chunks[chunkIndex];
-      if (!chunk) {
-        continue;
-      }
-
-      if (retryOrder > 0) {
-        await wait(options.waitBetweenChunksMs);
-      }
-
-      const chunkResult = await callGeminiForChunk(generator, chunk, request, extractedAnswerKeyText, sourceLedger, options);
-      if (!chunkResult.success) {
-        diagnostics.push({
-          code: 'source-repair-failed',
-          severity: 'warning',
-          message: chunkResult.error ?? 'Gemini repair retry failed for a source chunk.',
-          passageNumber: chunk.passageNumber,
-          attempt,
-          sourceRange: chunk.passageNumber ? `P${chunk.passageNumber}` : issueSummary.sourceRange,
-          verifierIssueCodes: issueSummary.verifierIssueCodes,
-          repairScopes: issueSummary.repairScopes,
-          providerResult: 'failure',
-        });
-        continue;
-      }
-
-      chunkPayloads[chunkIndex] = { chunk, payload: chunkResult.data };
-    }
-
-    state = buildAutoPayloadState(request, extractedAnswerKeyText, sourceLedger, chunkPayloads);
-    if (!state.verifierIssues.some((issue) => issue.severity === 'error' && retryableVerifierIssueCodes.has(issue.code))) {
-      diagnostics.push({
-        code: 'source-repair-succeeded',
-        severity: 'info',
-        message: 'Source ledger repair retry resolved the missing/trimmed source coverage.',
-        attempt,
-        sourceRange: issueSummary.sourceRange,
-        verifierIssueCodes: issueSummary.verifierIssueCodes,
-        repairScopes: issueSummary.repairScopes,
-        providerResult: 'success',
-        verifierResult: 'passed',
-      });
-      return { ...state, diagnostics };
-    }
-  }
-
-  if (attemptedRepair) {
-    diagnostics.push({
-      code: 'source-repair-failed',
-      severity: 'warning',
-      message: 'Source ledger repair retry did not resolve the source coverage mismatch.',
-      attempt: options.maxRepairAttempts,
-      sourceRange: verifierIssueSummary(state.verifierIssues).sourceRange,
-      verifierIssueCodes: verifierIssueSummary(state.verifierIssues).verifierIssueCodes,
-      repairScopes: verifierIssueSummary(state.verifierIssues).repairScopes,
-      verifierResult: 'failed',
-    });
-  }
-
-  return { ...state, diagnostics };
-};
-
 const generateReadingV2AutoImportCandidateV4 = async (input: {
   readonly request: ReadingV2AutoImportRequest;
   readonly extractor: ReadingV2AutoV4Extractor;
@@ -3759,8 +3320,8 @@ const generateReadingV2AutoImportCandidateV4 = async (input: {
   });
 
   const passagesResult = await input.extractor.parsePassagesOnly(input.sourceLedger.normalizedText);
-  if (!passagesResult.success) {
-    const error = passagesResult.error ?? 'Auto V4 passage parser failed.';
+  if (!passagesResult.ok) {
+    const error = readingStageFailureMessage(passagesResult);
     emitReadingV2AutoRawDebug(input.options, 'auto_v4_passages_debug_capture', {
       stage: 'auto-v4-passages',
       providerResult: 'failure',
@@ -3770,7 +3331,7 @@ const generateReadingV2AutoImportCandidateV4 = async (input: {
       success: false,
       error,
       diagnostics: [
-        ...providerQuotaDiagnosticsFor(error),
+        ...providerQuotaDiagnosticsFor(passagesResult),
         {
           code: 'gemini-request-failed',
           severity: 'error',
@@ -3780,7 +3341,6 @@ const generateReadingV2AutoImportCandidateV4 = async (input: {
       ],
       sourceArtifact: input.sourceArtifact,
       provider: 'gemini',
-      model: AUTO_V4_MODEL_LABEL,
     };
   }
 
@@ -3801,7 +3361,7 @@ const generateReadingV2AutoImportCandidateV4 = async (input: {
       success: false,
       error,
       diagnostics: [
-        ...providerQuotaDiagnosticsFor(error),
+        ...providerQuotaDiagnosticsFor(questionsResult.failure),
         {
           code: 'gemini-request-failed',
           severity: 'error',
@@ -3812,7 +3372,6 @@ const generateReadingV2AutoImportCandidateV4 = async (input: {
       ],
       sourceArtifact: input.sourceArtifact,
       provider: 'gemini',
-      model: AUTO_V4_MODEL_LABEL,
     };
   }
 
@@ -3850,7 +3409,11 @@ const generateReadingV2AutoImportCandidateV4 = async (input: {
   );
   const sourcePassageDiagnostics = autoV4PassageSourceDiagnostics(passagesResult.data, input.sourceLedger);
   const diagnostics: ReadingV2AutoImportDiagnostic[] = [
-    autoPipelineLaneDiagnostic('v4-full-doc'),
+    {
+      code: 'auto-pipeline-lane-selected',
+      severity: 'info',
+      message: 'Auto pipeline lane selected: V4 full-document staged parser.',
+    },
     {
       code: 'auto-v4-staged-parser-used',
       severity: 'info',
@@ -3859,14 +3422,14 @@ const generateReadingV2AutoImportCandidateV4 = async (input: {
     {
       code: 'auto-v4-provider-stage',
       severity: 'info',
-      message: `Auto V4 passage stage completed with ${providerNameFromStageResult(passagesResult.data)}.`,
+      message: `Auto V4 passage stage completed with ${passagesResult.meta.provider}.`,
       stage: 'auto-v4-passages',
       providerResult: 'success',
     },
     {
       code: 'auto-v4-provider-stage',
       severity: 'info',
-      message: `Auto V4 question/answer stage completed with ${providerNameFromStageResult(questionsResult.data)}.`,
+      message: `Auto V4 question/answer stage completed with ${questionsResult.meta.provider}.`,
       stage: 'auto-v4-questions',
       providerResult: 'success',
     },
@@ -3896,8 +3459,8 @@ const generateReadingV2AutoImportCandidateV4 = async (input: {
     answerKeyText: payloadState.answerKeyText,
     diagnostics,
     verifierIssues: payloadState.verifierIssues,
-    provider: 'gemini',
-    model: AUTO_V4_MODEL_LABEL,
+    provider: questionsResult.meta.provider,
+    model: questionsResult.meta.model,
     onDiagnosticEvent: input.options.onDiagnosticEvent,
   });
 };
@@ -3913,12 +3476,6 @@ export const generateReadingV2AutoImportCandidate = async (
   const rawTestText = request.rawTestText.trim();
   const maxInputChars = options.maxInputChars ?? DEFAULT_MAX_INPUT_CHARS;
   const minInputChars = options.minInputChars ?? DEFAULT_MIN_INPUT_CHARS;
-  const waitBetweenChunksMs = options.waitBetweenChunksMs ?? DEFAULT_CHUNK_WAIT_MS;
-  const maxRepairAttempts = Number.isFinite(options.maxRepairAttempts)
-    ? Math.max(0, Math.floor(options.maxRepairAttempts ?? 0))
-    : DEFAULT_MAX_REPAIR_ATTEMPTS;
-  const generator = options.generator ?? geminiProvider;
-
   if (rawTestText.length < minInputChars) {
     return {
       success: false,
@@ -3930,7 +3487,6 @@ export const generateReadingV2AutoImportCandidate = async (
       }],
       sourceArtifact,
       provider: 'gemini',
-      model: GEMINI_MODEL_NAME,
     };
   }
 
@@ -3945,7 +3501,6 @@ export const generateReadingV2AutoImportCandidate = async (
       }],
       sourceArtifact,
       provider: 'gemini',
-      model: GEMINI_MODEL_NAME,
     };
   }
 
@@ -3962,252 +3517,25 @@ export const generateReadingV2AutoImportCandidate = async (
       diagnostics: sourceLedgerDiagnostics,
       sourceArtifact,
       provider: 'gemini',
-      model: GEMINI_MODEL_NAME,
     };
   }
 
-  const pipelineLane = resolveAutoPipelineLane(options);
   emitReadingV2AutoImportDiag(options, 'auto_pipeline_lane_selected', {
-    pipelineLane,
-    forceV4Pipeline: options.forceV4Pipeline === true,
-    hasStructuredGenerator: Boolean(options.generator),
+    pipelineLane: 'v4-full-doc',
     hasV4Extractor: Boolean(options.v4Extractor),
     sourceLength: sourceLedger.normalizedText.length,
     sourceLedgerPassageCount: sourceLedger.passages.length,
     sourceLedgerQuestionCount: sourceLedger.questionNumbers.length,
   });
 
-  if (pipelineLane === 'v4-full-doc') {
-    return generateReadingV2AutoImportCandidateV4({
-      request,
-      extractor: options.v4Extractor ?? geminiProvider,
-      sourceLedger,
-      sourceArtifact,
-      options,
-    });
-  }
-
-  const extractedAnswerKeyText = extractAnswerKeyTextFromRaw(sourceLedger.normalizedText);
-  const chunks = splitSourceIntoChunks(sourceLedger.normalizedText, sourceLedger);
-  const chunkPayloads: ChunkPayload[] = [];
-  emitReadingV2AutoImportDiag(options, 'preflight_complete', {
-    sourceLength: rawTestText.length,
-    chunkCount: chunks.length,
-    answerKeyDetected: Boolean(extractedAnswerKeyText),
-    sourceLedgerCategory: sourceLedger.category,
-    sourceLedgerPassageCount: sourceLedger.passages.length,
-    sourceLedgerQuestionCount: sourceLedger.questionNumbers.length,
-    sourceLedgerAnswerKeyRowCount: sourceLedger.answerKeyRows.length,
-    sourceName: request.sourceName ?? null,
+  return generateReadingV2AutoImportCandidateV4({
+    request,
+    extractor: options.v4Extractor ?? {
+      parsePassagesOnly: runReadingPassagesViaPort,
+      parseQuestionsAndAnswers: runReadingQuestionsViaPort,
+    },
+    sourceLedger,
+    sourceArtifact,
+    options,
   });
-
-  for (const [index, chunk] of chunks.entries()) {
-    if (index > 0) {
-      await wait(waitBetweenChunksMs);
-    }
-
-    const chunkResult = await callGeminiForChunk(generator, chunk, request, extractedAnswerKeyText, sourceLedger, options);
-    if (!chunkResult.success) {
-      return {
-        success: false,
-        error: chunkResult.error ?? 'Gemini failed to process the Reading V2 source.',
-        diagnostics: [
-          autoPipelineLaneDiagnostic('legacy-gemini-chunk'),
-          {
-            code: chunkResult.error?.includes('malformed')
-              ? 'malformed-json'
-              : 'gemini-request-failed',
-            severity: 'error',
-            message: chunkResult.error ?? 'Gemini failed to process the Reading V2 source.',
-            passageNumber: chunk.passageNumber,
-          },
-        ],
-        provider: 'gemini',
-        model: GEMINI_MODEL_NAME,
-      };
-    }
-
-    chunkPayloads.push({ chunk, payload: chunkResult.data });
-  }
-
-  const repaired = await repairPayloadAgainstLedger(generator, request, extractedAnswerKeyText, sourceLedger, chunks, chunkPayloads, {
-    maxRepairAttempts,
-    waitBetweenChunksMs,
-    captureRawProviderDebug: options.captureRawProviderDebug,
-    onDiagnosticEvent: options.onDiagnosticEvent,
-  });
-  const { answerKeyText, payload } = repaired;
-  const rawDiagnostics: ReadingV2AutoImportDiagnostic[] = [
-    autoPipelineLaneDiagnostic('legacy-gemini-chunk'),
-    ...(extractedAnswerKeyText
-      ? [{
-          code: 'answer-key-extracted' as const,
-          severity: 'info' as const,
-          message: 'Auto extracted answer-key rows from the raw source.',
-        }]
-      : answerKeyText
-        ? [{
-            code: 'answer-key-returned-by-gemini' as const,
-            severity: 'info' as const,
-            message: 'Gemini returned copied answer-key rows from the raw source.',
-          }]
-      : [{
-          code: 'answer-key-missing' as const,
-          severity: 'warning' as const,
-          message: 'No source answer-key section was detected. Answers stay empty for Studio review.',
-        }]),
-    ...repaired.diagnostics,
-    ...validatePayload(payload, chunks, sourceLedger, repaired.verifierIssues),
-  ];
-  const guardrail = normalizeGuardrailDiagnosticsForStudio(rawDiagnostics);
-  const diagnostics = guardrail.diagnostics;
-
-  const blocking = guardrail.reviewStatus === 'blocked';
-  emitReadingV2AutoImportDiag(options, 'guardrail_result', {
-    blocking,
-    reviewStatus: guardrail.reviewStatus,
-    diagnosticCount: diagnostics.length,
-    diagnosticCodes: diagnostics.map((diagnostic) => diagnostic.code),
-    blockingDiagnosticCount: guardrail.blockingDiagnostics.length,
-    reviewDiagnosticCount: guardrail.reviewDiagnostics.length,
-    diagnosticDetails: diagnosticLogDetailsFor(diagnostics),
-    passageCount: payload.materials?.length ?? 0,
-    questionCount: questionCountFor(payload),
-  });
-  if (blocking) {
-    return {
-      success: false,
-      reviewStatus: 'blocked',
-      error: diagnostics.find((diagnostic) => diagnostic.severity === 'error')?.message ?? 'Auto import failed guardrails.',
-      diagnostics,
-      provider: 'gemini',
-      model: GEMINI_MODEL_NAME,
-    };
-  }
-
-  const text = structuredPayloadText(payload);
-  const candidate = createReadingV2ImportCandidateFromText({
-    text,
-    answerKeyText,
-    sourceKind: 'auto-gemini',
-    fileName: request.sourceName ?? 'Auto Gemini import',
-  });
-  const candidateWithLedger: ReadingV2ImportCandidate = {
-    ...candidate,
-    sourceLedgerCategory: sourceLedger.category,
-    sourceRawText: sourceLedger.normalizedText,
-    importSourceArtifact: sourceArtifact,
-    autoImportDiagnostics: diagnostics,
-    evidence: [
-      ...candidate.evidence,
-      ...readingV2AutoSourceLedgerEvidence(sourceLedger),
-      ...generatedDraftEvidence(payload),
-    ],
-    uncertaintyMarkers: [
-      ...candidate.uncertaintyMarkers,
-      ...sourceLedger.issues
-        .filter((issue) => issue.severity !== 'info')
-        .map((issue) => `Source ledger: ${issue.message}`),
-      ...guardrail.uncertaintyMarkers,
-    ],
-    publishBlockingPlaceholders: [
-      ...candidate.publishBlockingPlaceholders,
-      ...guardrail.publishBlockingPlaceholders,
-    ].filter((message, index, messages) => messages.indexOf(message) === index),
-  };
-  let candidateForStudio = candidateWithLedger;
-  const canonicalValidationDiagnostics: ReadingV2AutoImportDiagnostic[] = [];
-
-  try {
-    const normalized = normalizeReadingV2ImportCandidate(candidateWithLedger);
-    assertValidReadingV2CanonicalDocument(normalized.document);
-    const validation = validateReadingV2Draft(normalized.document);
-    const canonicalBlockers = validation.blockingIssues.map((issue) =>
-      `Draft validation: ${issue.message}`,
-    );
-
-    if (canonicalBlockers.length > 0) {
-      candidateForStudio = {
-        ...candidateWithLedger,
-        publishBlockingPlaceholders: [
-          ...candidateWithLedger.publishBlockingPlaceholders,
-          ...canonicalBlockers,
-        ].filter((message, index, messages) => messages.indexOf(message) === index),
-      };
-      canonicalValidationDiagnostics.push(...validation.blockingIssues.map(canonicalValidationDiagnosticForIssue));
-      candidateForStudio = {
-        ...candidateForStudio,
-        autoImportDiagnostics: [
-          ...diagnostics,
-          ...canonicalValidationDiagnostics,
-        ],
-      };
-    }
-  } catch (error) {
-    emitReadingV2AutoImportDiag(
-      options,
-      'canonical_anchor_guard_failed',
-      compactDiagnosticPayload({
-        outcome: 'failure',
-        issueCode: 'guardrail-normalization-failed',
-        importAttemptId: sourceArtifact.artifactId,
-        sourceTitleSlug: sourceTitleSlugFor(request),
-      }),
-    );
-
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Auto import could not normalize into Reading V2.',
-      diagnostics: [
-        ...diagnostics,
-        {
-          code: 'guardrail-normalization-failed',
-          severity: 'error',
-          message: 'Gemini output could not normalize into the Reading V2 draft model.',
-        },
-      ],
-      provider: 'gemini',
-      model: GEMINI_MODEL_NAME,
-    };
-  }
-  const hardCanonicalValidationDiagnostics = nonEditableCanonicalValidationDiagnostics(canonicalValidationDiagnostics);
-  if (hardCanonicalValidationDiagnostics.length > 0) {
-    emitCanonicalAnchorDiagnosticEvents(
-      options,
-      request,
-      hardCanonicalValidationDiagnostics,
-      sourceArtifact,
-    );
-    return {
-      success: false,
-      reviewStatus: 'blocked',
-      error: hardCanonicalValidationDiagnostics[0]?.message ?? 'Auto import failed canonical validation before Studio handoff.',
-      diagnostics: [
-        ...diagnostics,
-        ...canonicalValidationDiagnostics,
-      ],
-      provider: 'gemini',
-      model: GEMINI_MODEL_NAME,
-    };
-  }
-  const reviewStatus: ReadingV2AutoImportReviewStatus =
-    guardrail.reviewStatus === 'ready' && canonicalValidationDiagnostics.length > 0
-      ? 'needs_review'
-      : guardrail.reviewStatus;
-
-  return {
-    success: true,
-    reviewStatus,
-    structuredPayloadText: text,
-    answerKeyText,
-    diagnostics: [
-      ...diagnostics,
-      ...canonicalValidationDiagnostics,
-    ],
-    provider: 'gemini',
-    model: GEMINI_MODEL_NAME,
-    candidate: candidateForStudio,
-    passageCount: payload.materials?.length ?? 0,
-    questionCount: questionCountFor(payload),
-  };
 };

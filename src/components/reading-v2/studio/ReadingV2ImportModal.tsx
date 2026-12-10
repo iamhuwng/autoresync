@@ -197,11 +197,10 @@ export function ReadingV2ImportModal({
     try {
       const result = await generateReadingV2AutoImportCandidate(
         { rawTestText, sourceName: autoSourceName.trim() || undefined },
-        { pipelineLane: 'v4-full-doc', forceV4Pipeline: true },
       );
       if (requestSeqRef.current !== reqId) return;
       setAutoDiagnostics(result.diagnostics ?? []);
-      if (!result.success || !result.candidate) {
+      if (!result.success) {
         const message = result.error ?? 'Auto Import could not process this reading text.';
         setAutoError(message);
         toast.error(message);

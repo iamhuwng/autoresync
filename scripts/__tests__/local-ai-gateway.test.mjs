@@ -3,8 +3,21 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { createLocalAiGatewayServer } from '../local-ai-gateway.mjs';
+import { getTask } from '../../cloudflare/src/ai-gateway/tasks/index.ts';
 
 const projectId = 'demo-luyentap-local';
+
+test('native Node strips and renders both shared Reading tasks used by the local gateway', () => {
+  const text = 'READING PASSAGE 1\nĐề đọc có dấu.';
+  for (const id of ['reading.passages', 'reading.questions']) {
+    const task = getTask(id);
+    assert.ok(task);
+    assert.equal(task.requestedOutputTokens, 65_536);
+    const input = task.validateInput({ text });
+    assert.equal(input.ok, true);
+    assert.ok(task.buildPrompt(input.value).user.includes(text));
+  }
+});
 
 async function listen(t, server) {
   server.listen(0, 'localhost');

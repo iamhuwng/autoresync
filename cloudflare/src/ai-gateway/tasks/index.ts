@@ -4,6 +4,7 @@ import {
   answerKeyParseTask,
   answerKeySuggestAlternativesTask,
 } from './answer-key.ts';
+import { readingPassagesTask, readingQuestionsTask } from './reading.ts';
 import {
   thcsAnswerInferenceTask,
   thcsCompromiseTask,
@@ -15,6 +16,8 @@ export {
   answerKeyParseTask,
   answerKeySuggestAlternativesTask,
 } from './answer-key.ts';
+export { readingPassagesTask, readingQuestionsTask } from './reading.ts';
+export type { ReadingExtractionInput } from './reading.ts';
 
 export {
   THCS_COMPROMISE_TEMPLATES,
@@ -93,6 +96,8 @@ export const TASK_REGISTRY: Readonly<Record<string, TaskDefinition<unknown>>> = 
   [thcsRepairTask.id]: thcsRepairTask as TaskDefinition<unknown>,
   [thcsCompromiseTask.id]: thcsCompromiseTask as TaskDefinition<unknown>,
   [thcsAnswerInferenceTask.id]: thcsAnswerInferenceTask as TaskDefinition<unknown>,
+  [readingPassagesTask.id]: readingPassagesTask as TaskDefinition<unknown>,
+  [readingQuestionsTask.id]: readingQuestionsTask as TaskDefinition<unknown>,
 });
 
 export function getTask(
