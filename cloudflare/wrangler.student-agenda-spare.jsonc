@@ -1,0 +1,40 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "luyentap-student-agenda-spare",
+  "account_id": "e41db829dabe9993f03674afdfd56510",
+  "main": "student-agenda-worker.ts",
+  "compatibility_date": "2026-09-19",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "STUDENT_AGENDA_OBJECT",
+        "class_name": "StudentAgendaObject"
+      },
+      {
+        "name": "NOTIFICATION_BRIDGE_OBJECT",
+        "class_name": "NotificationBridgeObject",
+        "script_name": "luyentap-notification-command-spare"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "student-agenda-v1",
+      "new_sqlite_classes": ["StudentAgendaObject"]
+    }
+  ],
+  "secrets": {
+    "required": ["STUDENT_AGENDA_GOOGLE_SA_KEY", "STUDY_REMINDER_INTERNAL_SECRET"]
+  },
+  "vars": {
+    "FIREBASE_PROJECT_ID": "luyentap-pdf-qa-20261021",
+    "FIREBASE_DB_URL": "https://luyentap-pdf-qa-20261021-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "STUDENT_AGENDA_SERVICE_IDENTITY": "student-agenda-runtime@luyentap-pdf-qa-20261021.iam.gserviceaccount.com",
+    "STUDENT_AGENDA_ALLOWED_ORIGINS": "https://luyentap-pdf-qa-20261021.web.app",
+    "AGENDA_ALLOW_INTERNAL_DISPATCH": "false",
+    "AGENDA_ALLOW_TEST_CLOCK": "false"
+  }
+}
