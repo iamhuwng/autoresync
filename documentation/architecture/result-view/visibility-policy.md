@@ -206,3 +206,7 @@ Documentation-only update (`docs/student-view-documentation-system`) lists exist
 ## 2026-12-09 Result score display rounding
 
 `fix/score-display-rounding` is a display-only formatting change (2-decimal rounding of points in `OverviewTab.tsx` and `StudentTestResultsPage.tsx`). No result visibility, ownership, release-gate, or Firebase rule policy changed.
+
+## 2026-12-10 Student Library On-Focus Search Workspace
+
+`feat/student-view-design` updates client-side Student Library search workspace transitions and `src/config/featureRegistry.ts` action IDs only. No result visibility, ownership, release-gate, or Firebase rule policy changed.

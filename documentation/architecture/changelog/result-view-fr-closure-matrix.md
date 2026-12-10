@@ -220,3 +220,7 @@ Documentation-only update (`docs/student-view-documentation-system`) records `Ac
 ## 2026-12-09 Result score display rounding
 
 `fix/score-display-rounding` changes `OverviewTab.tsx`, `OverviewTab.css`, and `StudentTestResultsPage.tsx` with a regression test in `OverviewTab.test.tsx`. No PRD-0040/PRD-0041 FR closure status changed.
+
+## 2026-12-10 Student Library On-Focus Search Workspace
+
+`feat/student-view-design` updates `StudentLibraryPage.tsx`, `useMaterialLibrary.ts`, `useLibraryWorkspaceMotion.ts`, `studentLibrary.css`, and `src/config/featureRegistry.ts` (`openLibrarySearchOnFocus`, `returnToLibraryBrowse`, `clearLibraryQuery`, `resetLibrarySearch`) with regression tests in `StudentLibraryPage.test.tsx` and `featureRegistry.test.ts`. No PRD-0040/PRD-0041 FR closure status changed.
