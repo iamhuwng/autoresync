@@ -219,7 +219,7 @@ describe('StudentLayout (PRD 0064 adaptable shell)', () => {
     expect(mockNavigateTo).toHaveBeenCalledWith(
       'STUDENT_CLASS_DETAIL',
       { classId: 'cls-1' },
-      { reason: 'student_shell_student_class_detail' },
+      { reason: 'student_shell_student_class_detail', userInitiated: true },
     );
   });
 
@@ -399,6 +399,7 @@ describe('StudentLayout (PRD 0064 adaptable shell)', () => {
       undefined,
       {
         reason: 'student_shell_student_dashboard',
+        userInitiated: true,
         state: expect.objectContaining({ intentionalHomeVisit: true }),
       },
     );

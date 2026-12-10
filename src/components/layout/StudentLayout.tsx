@@ -172,12 +172,18 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
       const isHomeRoute = route === 'STUDENT_DASHBOARD';
       navigateTo(route, params, {
         reason: `student_shell_${route.toLowerCase()}`,
+        userInitiated: true,
         ...(isHomeRoute ? { state: buildIntentionalHomeVisitState() } : {}),
         ...options,
       });
     },
     [navigateTo, trackAction],
   );
+
+  const handleCloseNav = useCallback(() => setNavOpen(false), []);
+  const handleCloseAvatar = useCallback(() => setAvatarOpen(false), []);
+  const handleCloseMore = useCallback(() => setMoreOpen(false), []);
+  const handleCloseSearch = useCallback(() => setSearchOpen(false), []);
 
   const handleNavigateToSettings = useCallback(() => {
     navigateTo('STUDENT_SETTINGS', undefined, { reason: 'student_notifications_settings' });
@@ -375,13 +381,13 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
         studentId={user?.uid || ''}
         currentPath={currentPath}
         navOpen={navOpen}
-        onCloseNav={() => setNavOpen(false)}
+        onCloseNav={handleCloseNav}
         avatarOpen={avatarOpen}
-        onCloseAvatar={() => setAvatarOpen(false)}
+        onCloseAvatar={handleCloseAvatar}
         moreOpen={moreOpen}
-        onCloseMore={() => setMoreOpen(false)}
+        onCloseMore={handleCloseMore}
         searchOpen={searchOpen}
-        onCloseSearch={() => setSearchOpen(false)}
+        onCloseSearch={handleCloseSearch}
         enrolledClasses={enrolledClasses}
         classLiveSessions={classLiveSessions}
         homeworkItems={homeworkItems}

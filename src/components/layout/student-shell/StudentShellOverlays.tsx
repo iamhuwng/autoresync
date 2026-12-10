@@ -40,6 +40,7 @@ export interface StudentShellOverlaysProps {
 const DESKTOP_NAV_WIDTH = 256;
 const DESKTOP_POPOVER_GAP = 10;
 const DESKTOP_CLASSES_FLYOUT_SELECTORS = ['[data-testid="student-desktop-classes-flyout"]'] as const;
+const DESKTOP_NAV_OVERLAY_SELECTORS = ['[data-testid="student-desktop-nav-overlay"]'] as const;
 
 const DESKTOP_NAV_ITEMS: Array<{ label: string; route: RouteName; matchPrefix: string }> = [
   { label: 'Home', route: 'STUDENT_DASHBOARD', matchPrefix: '/student/dashboard' },
@@ -265,6 +266,7 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
               title="Classes"
               ariaLabel="Classes"
               returnFocusTo={desktopClassesBtnRef}
+              ignoreOutsideSelectors={DESKTOP_NAV_OVERLAY_SELECTORS}
               testId="student-desktop-classes-flyout"
               surfaceStyle={{
                 position: 'fixed',
