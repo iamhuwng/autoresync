@@ -115,7 +115,7 @@ export const StudentLibraryPage: React.FC = () => {
   const handledPreviewIdRef = useRef<string | null>(null);
   const familyScrollFade = useScrollFade(familyScrollRef, [isMobile]);
   const { capture: captureWorkspaceMotion, play: playWorkspaceMotion, finish: finishWorkspaceMotion } =
-    useLibraryWorkspaceMotion(searchConsoleRef, resultsPaneRef, '.student-lib__back-link');
+    useLibraryWorkspaceMotion(searchConsoleRef, resultsPaneRef);
 
   // Close open previews immediately if access is revoked or the previewed item is unpublished (LB-6)
   useEffect(() => {
@@ -318,15 +318,39 @@ export const StudentLibraryPage: React.FC = () => {
     setBrowseMode(false);
   };
 
-  const returnToBrowse = () => {
-    if (isBrowseMode) return;
-    resultsScrollRef.current = {
-      pane: resultsPaneRef.current?.scrollTop ?? 0,
-      page: window.scrollY,
+  useEffect(() => {
+    const input = searchInputRef.current;
+    if (!input || isBrowseMode || filterOpen || previewItem || resumeModalOpen) return;
+
+    const page = input.ownerDocument;
+    const dismissEmptySearch = (event: MouseEvent) => {
+      if (input.value.trim()) return;
+      // Clear search removes its button during the click. Use the original event path.
+      const path = event.composedPath();
+      const console = searchConsoleRef.current;
+      if (console && path.includes(console)) return;
+
+      const target = event.target;
+      const pane = resultsPaneRef.current;
+      if (pane && path.includes(pane) && target instanceof Element && target.closest('button, a, select')) return;
+
+      resultsScrollRef.current = {
+        pane: pane?.scrollTop ?? 0,
+        page: page.defaultView?.scrollY ?? 0,
+      };
+      captureWorkspaceMotion();
+      workspaceTransitionPendingRef.current = true;
+      commitSearchQuery('');
+      setBrowseMode(true);
+      trackAction('returnToLibraryBrowse');
     };
-    prepareWorkspaceTransition();
-    setBrowseMode(true);
-  };
+
+    page.addEventListener('click', dismissEmptySearch);
+    return () => page.removeEventListener('click', dismissEmptySearch);
+  }, [
+    captureWorkspaceMotion, commitSearchQuery, filterOpen, isBrowseMode, previewItem,
+    resumeModalOpen, setBrowseMode, trackAction,
+  ]);
 
   const restoreInputFocus = () => {
     restoringInputFocusRef.current = true;
@@ -367,21 +391,6 @@ export const StudentLibraryPage: React.FC = () => {
             Library
           </StudentMarkedHeading>
           {isBrowseMode && <p className="student-lib__subtitle">Find something worth learning.</p>}
-          {!isBrowseMode && (
-            <div className="student-lib__workspace-actions">
-              <button
-                type="button"
-                className="student-lib__back-link"
-                onClick={() => {
-                  trackAction('returnToLibraryBrowse');
-                  returnToBrowse();
-                  restoreInputFocus();
-                }}
-              >
-                <span aria-hidden="true">←</span> Back to browse
-              </button>
-            </div>
-          )}
         </header>
 
         {/* Unified elevated search-first console (LB-1, LB-4, LB-6, discovery-1366x768.png) */}

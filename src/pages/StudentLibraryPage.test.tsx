@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
 import { StudentLibraryPage } from './StudentLibraryPage';
@@ -270,7 +271,8 @@ describe('StudentLibraryPage (PRD 0064 Task 3.3, LB-1..LB-10)', () => {
     expect(screen.getByTestId('library-row-cam18-r2')).toBeInTheDocument();
   });
 
-  it('opens search on focus, and typing after Back reopens it', async () => {
+  it('dismisses search on an outside click only when the query is empty', async () => {
+    const student = userEvent.setup();
     render(
       <MemoryRouter initialEntries={['/student/library']}>
         <StudentLibraryPage />
@@ -279,15 +281,26 @@ describe('StudentLibraryPage (PRD 0064 Task 3.3, LB-1..LB-10)', () => {
 
     await screen.findByTestId('library-bookshelf-section');
     const input = screen.getByTestId('library-search-input');
-    fireEvent.focus(input);
+    const heading = screen.getByRole('heading', { name: 'Library', level: 1 });
+    await student.click(input);
     expect(await screen.findByTestId('library-results-section')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Back to browse' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Back to browse' }));
-    expect(input).toHaveFocus();
+    await student.click(input);
+    expect(screen.getByTestId('library-results-section')).toBeInTheDocument();
+    await student.click(heading);
     expect(screen.queryByTestId('library-results-section')).not.toBeInTheDocument();
 
-    fireEvent.change(input, { target: { value: 'cam18' } });
+    await student.type(input, 'cam18');
+    expect(input).toHaveValue('cam18');
     expect(await screen.findByTestId('library-row-cam18-r2')).toBeInTheDocument();
+    await student.click(heading);
+    expect(screen.getByTestId('library-results-section')).toBeInTheDocument();
+
+    await student.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByTestId('library-results-section')).toBeInTheDocument();
+    await student.click(heading);
+    expect(screen.queryByTestId('library-results-section')).not.toBeInTheDocument();
   });
 
   it('restores the search workspace when the saved search has an empty query', async () => {
