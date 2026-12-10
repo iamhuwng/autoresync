@@ -1197,8 +1197,6 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
         const requestId = readingV2AutoRequestIdRef.current + 1;
         const providerLabel = 'auto-v4';
         const autoImportOptions = {
-            pipelineLane: READING_V2_AUTO_ACTIVE_PIPELINE_LANE,
-            forceV4Pipeline: true,
             onDiagnosticEvent: appendReadingV2AutoDiagnosticLog,
         };
         readingV2AutoRequestIdRef.current = requestId;

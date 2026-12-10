@@ -1,67 +1,21 @@
-import { describe, expect, it, vi } from 'vitest';
-import { readingV2Ids } from '../../types/readingV2.types';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assertValidReadingV2CanonicalDocument } from './readingV2ContractGuards.service';
 import {
   generateReadingV2AutoImportCandidate,
-  type ReadingV2AutoStructuredGenerator,
   type ReadingV2AutoV4Extractor,
 } from './readingV2AutoImport.service';
-import { aiService } from '../ai/router.service';
-import { geminiProvider } from '../ai/gemini.provider';
+import type { AiRunMetaSuccess } from '../../../cloudflare/src/ai-gateway/tasks/index.ts';
 import { normalizeReadingV2ImportCandidate } from './readingV2ImportNormalization.service';
 import { generateReadingV2StudentSafeProjection } from './readingV2Projection.service';
 import { validateReadingV2Draft } from './readingV2Validation.service';
 import { publishReadingV2StudioDraft, resolveReadingV2StudioWorkflowContext } from './readingV2StudioWorkflow.service';
 
 vi.mock('../firebase', () => ({ database: {} }));
+vi.mock('firebase/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('firebase/auth')>(),
+  getAuth: () => ({ currentUser: { getIdToken: async () => 'fixture-id-token' } }),
+}));
 
-const autoPayload = (overrides: Record<string, unknown> = {}) => ({
-  sourceFile: 'auto-fixture.txt',
-  materials: [
-    {
-      passageNumber: 1,
-      title: 'Auto passage',
-      passages: [
-        {
-          title: 'Auto passage',
-          content: [
-            'This generated passage preserves the teacher source text with enough length for the Reading V2 importer.',
-            '',
-            'The second paragraph keeps context for Studio review and teacher repair after Gemini processing.',
-          ].join('\n'),
-        },
-      ],
-      sectionInstructions: [
-        {
-          id: 'p1-q1-2',
-          taskType: 'true-false-not-given',
-          questionRange: { start: 1, end: 2 },
-          sourceInstructionEvidence: 'Do the following statements agree with the information given in Reading Passage 1?',
-          vocabulary: 'TFNG',
-          answerSource: 'passage',
-        },
-      ],
-      questions: [
-        {
-          questionNumber: 1,
-          type: 'true-false-not-given',
-          sectionInstructionId: 'p1-q1-2',
-          questionText: 'The first statement is supported by the passage.',
-          answer: 'TRUE',
-        },
-        {
-          questionNumber: 2,
-          type: 'true-false-not-given',
-          sectionInstructionId: 'p1-q1-2',
-          questionText: 'The second statement is contradicted by the passage.',
-          answer: 'FALSE',
-        },
-      ],
-    },
-  ],
-  diagnostics: [],
-  ...overrides,
-});
 const rawSourceWithAnswerKey = [
   'READING PASSAGE 1',
   'This raw teacher source contains enough passage text for Auto Gemini import and Studio review.',
@@ -168,21 +122,6 @@ const rawSourceWithNumberedQuestionsOnly = [
   '40 Which plan shows the stages in which Monticello was built?',
 ].join('\n');
 
-const rawSourceWithQPrefixAnswerKey = [
-  'READING PASSAGE 1',
-  'This raw teacher source contains enough passage text for Auto Gemini import and Studio review.',
-  'It has a second sentence to avoid being too tiny for guardrails.',
-  '',
-  'Questions 1-2',
-  'Do the following statements agree with the information given in Reading Passage 1?',
-  '1 The first statement is supported by the passage.',
-  '2 The second statement is contradicted by the passage.',
-  '',
-  'Answer key',
-  'Q1: TRUE',
-  'Q2: FALSE',
-].join('\n');
-
 const syntheticPassageText = (passageNumber: number): string => [
   `READING PASSAGE ${passageNumber}`,
   `Synthetic passage ${passageNumber} paragraph A has enough teacher source text for Auto import ledger validation.`,
@@ -209,42 +148,66 @@ const rawThreePassageSourceWithAnswerKey = [
   syntheticAnswers(1, 40),
 ].join('\n\n');
 
-const autoMaterial = (
-  passageNumber: number,
-  start: number,
-  end: number,
-  includeQuestions = true,
-) => ({
-  passageNumber,
-  title: `Synthetic passage ${passageNumber}`,
-  passages: [
-    {
-      title: `Synthetic passage ${passageNumber}`,
-      content: `Synthetic generated passage ${passageNumber} keeps enough text for validation and Studio review.`,
-    },
-  ],
-  sectionInstructions: [
-    {
-      id: `p${passageNumber}-q${start}-${end}`,
-      taskType: 'sentence-completion',
-      questionRange: { start, end },
-      sourceInstructionEvidence: 'Complete the synthetic IELTS Reading task.',
-      wordLimit: 3,
-    },
-  ],
-  questions: includeQuestions
-    ? Array.from({ length: end - start + 1 }, (_, index) => ({
-      questionNumber: start + index,
-      type: 'sentence-completion',
-      sectionInstructionId: `p${passageNumber}-q${start}-${end}`,
-      questionText: `Synthetic generated question ${start + index} ___.`,
-      answer: 'TRUE',
-    }))
-    : [],
-});
+const readingStageMeta: AiRunMetaSuccess = {
+  provider: 'gemini',
+  model: 'gemini/gemini-3.5-flash-lite',
+  taskVersion: 1,
+  attempts: [{ model: 'gemini/gemini-3.5-flash-lite', outcome: 'ok' }],
+};
 
-const generatorFor = (data: unknown): ReadingV2AutoStructuredGenerator => ({
-  generateStructuredJson: vi.fn().mockResolvedValue({ success: true, data }),
+const fullTestRanges = [
+  { passage: 1, start: 1, end: 13 },
+  { passage: 2, start: 14, end: 26 },
+  { passage: 3, start: 27, end: 40 },
+];
+
+const gatewayReply = (text: string): Response => Response.json({ text, meta: readingStageMeta });
+
+async function successfulStageReply(stage: ReadingV2AutoV4Extractor[keyof ReadingV2AutoV4Extractor]) {
+  const result = await stage('');
+  if (!result.ok) throw new Error('Expected a successful staged extraction fixture.');
+  return gatewayReply(JSON.stringify(result.data));
+}
+
+const rangeExtractorFor = (
+  ranges: readonly { passage: number; start: number; end: number }[],
+): ReadingV2AutoV4Extractor => ({
+  parsePassagesOnly: vi.fn().mockResolvedValue({
+    ok: true,
+    meta: readingStageMeta,
+    text: '',
+    data: {
+      passages: ranges.map(({ passage, start, end }) => ({
+        id: 'passage-' + passage,
+        title: 'Synthetic passage ' + passage,
+        content: 'Synthetic passage content for Studio review.',
+        type: 'text',
+        questionStart: start,
+        questionEnd: end,
+        wordCount: 6,
+      })),
+      confidence: 95,
+    },
+  }),
+  parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
+    ok: true,
+    meta: readingStageMeta,
+    text: '',
+    data: {
+      questions: ranges.flatMap(({ passage, start, end }) =>
+        Array.from({ length: end - start + 1 }, (_, index) => ({
+          questionNumber: start + index,
+          questionText: 'Synthetic question ' + (start + index) + ' ___.',
+          type: 'sentence-completion',
+          answer: '',
+          passageId: 'passage-' + passage,
+          confidence: 95,
+        })),
+      ),
+      answerKey: {},
+      confidence: 95,
+    },
+  }),
 });
 
 const v4ExtractorFor = (overrides: {
@@ -253,7 +216,9 @@ const v4ExtractorFor = (overrides: {
   readonly passageTitle?: string;
 } = {}): ReadingV2AutoV4Extractor => ({
   parsePassagesOnly: vi.fn().mockResolvedValue({
-    success: true,
+    ok: true,
+    meta: readingStageMeta,
+    text: '',
     data: {
       passages: [{
         id: 'passage-1',
@@ -272,7 +237,9 @@ const v4ExtractorFor = (overrides: {
     },
   }),
   parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
-    success: true,
+    ok: true,
+    meta: readingStageMeta,
+    text: '',
     data: {
       questions: [
         {
@@ -299,22 +266,6 @@ const v4ExtractorFor = (overrides: {
     },
   }),
 });
-
-const singleSlotQuestionAreaNormalizerFor = (
-  responses: readonly Result<unknown>[],
-) => {
-  let responseIndex = 0;
-  return {
-    getAvailableStructuredJsonKeySlots: async () => [{
-      index: 0,
-      fingerprint: 'groq-slot-0',
-      available: true,
-    }],
-    generateStructuredJson: vi.fn().mockImplementation(() =>
-      Promise.resolve(responses[Math.min(responseIndex++, responses.length - 1)] ?? responses[responses.length - 1]!),
-    ),
-  };
-};
 
 const buildSharedInlineSummaryFixture = () => {
   const sharedSummaryLine = [
@@ -391,40 +342,203 @@ const buildSharedInlineSummaryFixture = () => {
   };
 };
 
-describe('readingV2AutoImport.service', () => {
-  it('creates an Auto Gemini import candidate from structured Gemini JSON', async () => {
-    const generator = generatorFor(autoPayload());
-
-    const result = await generateReadingV2AutoImportCandidate(
-      { rawTestText: rawSourceWithAnswerKey, sourceName: 'Auto fixture' },
-      { generator, waitBetweenChunksMs: 0, minInputChars: 10 },
-    );
-
-    if (!result.success) {
-      throw new Error(JSON.stringify(result, null, 2));
-    }
-    if (!result.success) {
-      throw new Error(JSON.stringify(result, null, 2));
-    }
-    expect(result.success).toBe(true);
-    expect(result.provider).toBe('gemini');
-    expect(result.model).toBe('gemini-2.5-flash');
-    expect(result.candidate.sourceKind).toBe('auto-gemini');
-    expect(result.candidate.rawText).toContain('CODEX_IELTS_READING_MATERIALS_START');
-    expect(result.candidate.answerKeyText).toBe('1 TRUE\n2 FALSE');
-    expect(result.candidate.evidence).toEqual(expect.arrayContaining([
-      'Source ledger passages: 1',
-      'Source ledger question ranges: 1-2',
-      'Source ledger task groups: 1',
-      'Generated draft passages: 1',
-      'Generated draft task groups: 1',
-      'Generated draft questions: 2',
-    ]));
-    expect(result.passageCount).toBe(1);
-    expect(result.questionCount).toBe(2);
+describe('Auto V4 through the authenticated AI port', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  const endpoint = 'https://gateway.example.test/ai/run';
+  const request = { rawTestText: rawThreePassageSourceWithAnswerKey };
+  const options = { waitBetweenChunksMs: 0 };
+  const calls = () => fetchMock.mock.calls.map(([url, init]) => {
+    expect(url).toBe(endpoint);
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer fixture-id-token');
+    return JSON.parse(String(init?.body));
   });
 
-  it('uses Auto V4 staged parser output as the default V2 Auto path when no structured generator is injected', async () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubEnv('VITE_THCS_GEMMA_WORKER_URL', 'https://gateway.example.test');
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('builds the normal review candidate after two ordered full-source calls', async () => {
+    const extractor = v4ExtractorFor();
+    fetchMock.mockResolvedValueOnce(await successfulStageReply(extractor.parsePassagesOnly));
+    fetchMock.mockResolvedValueOnce(await successfulStageReply(extractor.parseQuestionsAndAnswers));
+
+    const result = await generateReadingV2AutoImportCandidate({ rawTestText: rawSourceWithAnswerKey });
+    expect(result).toMatchObject({
+      success: true,
+      provider: 'gemini',
+      model: readingStageMeta.model,
+      candidate: { sourceKind: 'auto-gemini', answerKeyText: '1 TRUE\n2 FALSE' },
+      sourceArtifact: { rawTextOriginal: rawSourceWithAnswerKey },
+    });
+    expect(calls()).toEqual(['reading.passages', 'reading.questions'].map((taskId) => ({
+      taskId,
+      input: { text: rawSourceWithAnswerKey },
+    })));
+  });
+
+  it.each([
+    { status: 413, error: 'too_large', message: /too large/i },
+    { status: 422, error: 'truncated', message: /output limit/i },
+  ])('ends the import after the full passage request reports $error', async ({ status, error, message }) => {
+    fetchMock.mockResolvedValueOnce(Response.json({ error, meta: { attempts: [] } }, { status }));
+    const result = await generateReadingV2AutoImportCandidate(request, options);
+    expect(result).toMatchObject({
+      success: false,
+      error: expect.stringMatching(message),
+      sourceArtifact: { rawTextOriginal: request.rawTestText },
+      diagnostics: [{ code: 'gemini-request-failed' }],
+    });
+    expect(calls()).toEqual([{ taskId: 'reading.passages', input: { text: request.rawTestText } }]);
+  });
+
+  it('rejects invalid passage output before running the question stage', async () => {
+    const invalidPassage = { content: 'A passage', questionStart: 'unknown' };
+    fetchMock.mockResolvedValueOnce(gatewayReply(JSON.stringify({ passages: [invalidPassage] })));
+    const result = await generateReadingV2AutoImportCandidate(request, options);
+    expect(result).toMatchObject({ success: false, error: expect.stringMatching(/invalid Reading response/) });
+    expect(calls()).toHaveLength(1);
+  });
+
+  it('calls the same question task with fresh exclusions for each disjoint chunk after structurally truncated JSON', async () => {
+    const extractor = rangeExtractorFor(fullTestRanges);
+    fetchMock.mockResolvedValueOnce(await successfulStageReply(extractor.parsePassagesOnly));
+    fetchMock.mockResolvedValueOnce(gatewayReply('{"questions":[{"questionNumber":1'));
+    for (const range of fullTestRanges) {
+      const chunkExtractor = rangeExtractorFor([range]);
+      fetchMock.mockResolvedValueOnce(await successfulStageReply(chunkExtractor.parseQuestionsAndAnswers));
+    }
+
+    const result = await generateReadingV2AutoImportCandidate(request, options);
+    expect(result).toMatchObject({
+      success: true,
+      questionCount: 40,
+      passageCount: 3,
+      answerKeyText: syntheticAnswers(1, 40),
+      provider: 'gemini',
+      model: readingStageMeta.model,
+    });
+    const requests = calls();
+    expect(requests.slice(0, 2)).toEqual([
+      { taskId: 'reading.passages', input: { text: request.rawTestText } },
+      { taskId: 'reading.questions', input: { text: request.rawTestText } },
+    ]);
+    expect(requests.slice(2)).toEqual(fullTestRanges.map(({ passage }) => ({
+      taskId: 'reading.questions',
+      input: { text: expect.stringMatching(new RegExp('^READING PASSAGE ' + passage)) },
+    })));
+  });
+
+  it.each([
+    {
+      name: 'balanced malformed JSON',
+      source: rawThreePassageSourceWithAnswerKey,
+      text: '{"questions":[,]}',
+    },
+    {
+      name: 'valid JSON with an invalid question shape',
+      source: rawThreePassageSourceWithAnswerKey,
+      text: '{"questions":[{"questionNumber":"1"}]}',
+    },
+    {
+      name: 'structurally truncated JSON when source chunks share question ownership',
+      source: rawThreePassageSourceWithAnswerKey.replace('14 Synthetic question 14', '13 Synthetic question 14'),
+      text: '{"questions":[',
+    },
+    {
+      name: 'structurally truncated JSON for a single source chunk',
+      source: rawSourceWithAnswerKey,
+      text: '{"questions":[',
+    },
+  ])('ends the import on $name', async ({ source, text }) => {
+    const extractor = rangeExtractorFor(fullTestRanges);
+    fetchMock.mockResolvedValueOnce(await successfulStageReply(extractor.parsePassagesOnly));
+    fetchMock.mockResolvedValueOnce(gatewayReply(text));
+    const result = await generateReadingV2AutoImportCandidate({ rawTestText: source }, options);
+    expect(result.success).toBe(false);
+    expect(calls().map(({ taskId }) => taskId)).toEqual(['reading.passages', 'reading.questions']);
+  });
+
+  it('fails closed when a recovery chunk returns duplicate question numbers', async () => {
+    const extractor = rangeExtractorFor(fullTestRanges);
+    fetchMock.mockResolvedValueOnce(await successfulStageReply(extractor.parsePassagesOnly));
+    fetchMock.mockResolvedValueOnce(Response.json({
+      error: 'truncated', meta: { attempts: [{ model: readingStageMeta.model, outcome: 'truncated' }] },
+    }, { status: 422 }));
+    const chunk = await rangeExtractorFor(fullTestRanges.slice(0, 1)).parseQuestionsAndAnswers('');
+    if (!chunk.ok) throw new Error('Expected a successful recovery fixture.');
+    fetchMock.mockResolvedValueOnce(gatewayReply(JSON.stringify({
+      ...chunk.data,
+      questions: [...chunk.data.questions, chunk.data.questions[0]],
+    })));
+
+    const result = await generateReadingV2AutoImportCandidate(request, options);
+    expect(result).toMatchObject({
+      success: false,
+      error: expect.stringMatching(/Passage 1.*ownership/),
+      diagnostics: [{ code: 'gemini-request-failed', passageNumber: 1 }],
+    });
+    expect(calls()).toHaveLength(3);
+  });
+
+  it('retains a recovery chunk’s provider-quota outcome alongside its passage number', async () => {
+    const extractor = rangeExtractorFor(fullTestRanges);
+    fetchMock.mockResolvedValueOnce(await successfulStageReply(extractor.parsePassagesOnly));
+    fetchMock.mockResolvedValueOnce(Response.json({ error: 'too_large', meta: { attempts: [] } }, { status: 413 }));
+    fetchMock.mockResolvedValueOnce(Response.json({
+      error: 'rate_limited', meta: { attempts: [{ model: readingStageMeta.model, outcome: 'daily_exhausted' }] },
+    }, { status: 429 }));
+
+    const result = await generateReadingV2AutoImportCandidate(request, options);
+    expect(result).toMatchObject({
+      success: false,
+      error: expect.stringMatching(/Passage 1.*quota/),
+      diagnostics: [
+        { code: 'provider-quota-exhausted' },
+        { code: 'gemini-request-failed', passageNumber: 1 },
+      ],
+    });
+    expect(calls()).toHaveLength(3);
+  });
+
+  it.each([
+    { stage: 'passages', status: 429, error: 'rate_limited', outcomes: ['daily_exhausted'], message: /quota is exhausted/i },
+    { stage: 'questions', status: 429, error: 'rate_limited', outcomes: ['rate_limited'], message: /quota is exhausted/i },
+    { stage: 'questions', status: 429, error: 'rate_limited', outcomes: [], message: /wait 60 seconds/i },
+    { stage: 'questions', status: 503, error: 'unavailable', outcomes: ['rate_limited', 'server'], message: /unavailable/i },
+    { stage: 'questions', status: 504, error: 'unavailable', outcomes: ['timeout'], message: /unavailable/i },
+  ])('distinguishes $stage stage $error from quota and per-user waits ($outcomes)', async ({
+    stage, status, error, outcomes, message,
+  }) => {
+    if (stage === 'questions') {
+      const extractor = rangeExtractorFor(fullTestRanges);
+      fetchMock.mockResolvedValueOnce(await successfulStageReply(extractor.parsePassagesOnly));
+    }
+    fetchMock.mockResolvedValueOnce(Response.json({
+      error,
+      ...(status === 429 ? { retryAfter: 60 } : {}),
+      meta: { attempts: outcomes.map((outcome) => ({ model: readingStageMeta.model, outcome })) },
+    }, { status }));
+
+    const result = await generateReadingV2AutoImportCandidate(request, options);
+    expect(result).toMatchObject({ success: false, error: expect.stringMatching(message) });
+    expect(result.diagnostics.map(({ code }) => code)).toEqual(
+      status === 429 && outcomes.length
+        ? ['provider-quota-exhausted', 'gemini-request-failed']
+        : ['gemini-request-failed'],
+    );
+    expect(calls()).toHaveLength(stage === 'questions' ? 2 : 1);
+  });
+});
+
+describe('readingV2AutoImport.service', () => {
+  it('creates a canonical-safe candidate from the staged Auto V4 results', async () => {
     const v4Extractor = v4ExtractorFor();
     const events: Array<{ event: string; payload: Record<string, unknown> }> = [];
 
@@ -443,7 +557,7 @@ describe('readingV2AutoImport.service', () => {
     }
     expect(result.success).toBe(true);
     expect(result.provider).toBe('gemini');
-    expect(result.model).toBe('gemini-2.5-flash+auto-v4-staged-adapter');
+    expect(result.model).toBe(readingStageMeta.model);
     expect(v4Extractor.parsePassagesOnly).toHaveBeenCalledTimes(1);
     expect(v4Extractor.parseQuestionsAndAnswers).toHaveBeenCalledTimes(1);
     expect(result.diagnostics).toEqual(expect.arrayContaining([
@@ -472,81 +586,11 @@ describe('readingV2AutoImport.service', () => {
     expect(validateReadingV2Draft(normalized.document).blockingIssues).toEqual([]);
   });
 
-  it('uses Gemini directly instead of the shared AI router for default Auto V4 extraction', async () => {
-    const geminiPassagesSpy = vi.spyOn(geminiProvider, 'parsePassagesOnly').mockResolvedValue({
-      success: true,
-      data: {
-        passages: [{
-          id: 'passage-1',
-          title: 'Direct Gemini passage',
-          content: 'Provider passage boundary evidence.',
-          type: 'text',
-          imageUrl: null,
-          questionStart: 1,
-          questionEnd: 2,
-          wordCount: 4,
-        }],
-        confidence: 0.95,
-      },
-    });
-    const geminiQuestionsSpy = vi.spyOn(geminiProvider, 'parseQuestionsAndAnswers').mockResolvedValue({
-      success: true,
-      data: {
-        questions: [
-          {
-            questionNumber: 1,
-            questionText: '1 The first statement is supported by the passage.',
-            type: 'true-false-not-given',
-            answer: 'TRUE',
-            passageId: 'passage-1',
-            confidence: 0.95,
-            sectionInstruction: 'Do the following statements agree with the information given in Reading Passage 1?',
-          },
-          {
-            questionNumber: 2,
-            questionText: '2 The second statement is contradicted by the passage.',
-            type: 'true-false-not-given',
-            answer: 'FALSE',
-            passageId: 'passage-1',
-            confidence: 0.95,
-            sectionInstruction: 'Do the following statements agree with the information given in Reading Passage 1?',
-          },
-        ],
-        answerKey: { 1: 'TRUE', 2: 'FALSE' },
-        confidence: 0.95,
-      },
-    });
-    const routerPassagesSpy = vi.spyOn(aiService, 'parsePassagesOnly').mockResolvedValue({
-      success: false,
-      error: 'Shared router should not be used for Auto V4 extraction.',
-    });
-    const routerQuestionsSpy = vi.spyOn(aiService, 'parseQuestionsAndAnswers').mockResolvedValue({
-      success: false,
-      error: 'Shared router should not be used for Auto V4 extraction.',
-    });
-
-    try {
-      const result = await generateReadingV2AutoImportCandidate(
-        { rawTestText: rawSourceWithAnswerKey, sourceName: 'Auto V4 direct Gemini fixture' },
-        { waitBetweenChunksMs: 0, minInputChars: 10 },
-      );
-
-      if (!result.success) {
-        throw new Error(JSON.stringify(result, null, 2));
-      }
-      expect(result.success).toBe(true);
-      expect(geminiPassagesSpy).toHaveBeenCalledTimes(1);
-      expect(geminiQuestionsSpy).toHaveBeenCalledTimes(1);
-      expect(routerPassagesSpy).not.toHaveBeenCalled();
-      expect(routerQuestionsSpy).not.toHaveBeenCalled();
-      expect(result.provider).toBe('gemini');
-      expect(result.model).toBe('gemini-2.5-flash+auto-v4-staged-adapter');
-    } finally {
-      vi.restoreAllMocks();
-    }
-  });
-
-  it('recovers Auto V4 questions by passage chunk when the full-document question stage fails', async () => {
+  it.each([
+    { error: 'truncated' },
+    { error: 'too_large' },
+    { error: 'invalid_output', truncatedJson: true },
+  ] as const)('recovers questions by passage chunk after full-document $error', async (failure) => {
     const questionsForRange = (passageNumber: number, start: number, end: number) =>
       Array.from({ length: end - start + 1 }, (_, index) => {
         const questionNumber = start + index;
@@ -568,7 +612,9 @@ describe('readingV2AutoImport.service', () => {
     let questionCall = 0;
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: chunkResults.map(({ passageNumber, start, end }) => ({
             id: `passage-${passageNumber}`,
@@ -587,13 +633,16 @@ describe('readingV2AutoImport.service', () => {
         questionCall += 1;
         if (questionCall === 1) {
           return Promise.resolve({
-            success: false,
-            error: 'All AI providers failed to parse questions and answers. gemini: temporary demand 503 | groq: Questions+Answers parsing failed: No valid JSON found in AI response (truncated-json)',
+            ok: false,
+            ...failure,
+            meta: { attempts: [{ model: readingStageMeta.model, outcome: 'ok' }] },
           });
         }
         const chunk = chunkResults[questionCall - 2]!;
         return Promise.resolve({
-          success: true,
+          ok: true,
+          meta: readingStageMeta,
+          text: '',
           data: {
             questions: questionsForRange(chunk.passageNumber, chunk.start, chunk.end),
             answerKey: Object.fromEntries(
@@ -652,7 +701,9 @@ describe('readingV2AutoImport.service', () => {
     let questionCall = 0;
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [
             { id: 'passage-1', title: 'Synthetic passage 1', content: 'Provider passage 1.', type: 'text', imageUrl: null, questionStart: 1, questionEnd: 13, wordCount: 3 },
@@ -666,7 +717,9 @@ describe('readingV2AutoImport.service', () => {
         questionCall += 1;
         if (questionCall === 2) {
           return Promise.resolve({
-            success: true,
+            ok: true,
+            meta: readingStageMeta,
+            text: '',
             data: {
               questions: Array.from({ length: 13 }, (_, index) => ({
                 questionNumber: index + 1,
@@ -683,10 +736,9 @@ describe('readingV2AutoImport.service', () => {
           });
         }
         return Promise.resolve({
-          success: false,
-          error: questionCall === 3
-            ? 'Passage 2 recovery provider failed'
-            : 'All AI providers failed to parse questions and answers. gemini: temporary demand 503 | groq: Questions+Answers parsing failed: No valid JSON found in AI response (truncated-json)',
+          ok: false,
+          error: questionCall === 3 ? 'unavailable' : 'truncated',
+          meta: { attempts: [] },
         });
       }),
     };
@@ -728,7 +780,9 @@ describe('readingV2AutoImport.service', () => {
     let questionCall = 0;
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [
             { id: 'passage-1', title: 'Synthetic passage 1', content: 'Provider passage 1.', type: 'text', imageUrl: null, questionStart: 1, questionEnd: 13, wordCount: 3 },
@@ -742,8 +796,9 @@ describe('readingV2AutoImport.service', () => {
         questionCall += 1;
         if (questionCall === 1) {
           return Promise.resolve({
-            success: false,
-            error: 'All AI providers failed to parse questions and answers. groq: Questions+Answers parsing failed: No valid JSON found in AI response (truncated-json)',
+            ok: false,
+            error: 'truncated',
+            meta: { attempts: [] },
           });
         }
         const ranges = [
@@ -753,7 +808,9 @@ describe('readingV2AutoImport.service', () => {
         ];
         const range = ranges[questionCall - 2]!;
         return Promise.resolve({
-          success: true,
+          ok: true,
+          meta: readingStageMeta,
+          text: '',
           data: {
             questions: Array.from({ length: range.end - range.start + 1 }, (_, index) => {
               const questionNumber = range.start + index;
@@ -788,7 +845,9 @@ describe('readingV2AutoImport.service', () => {
   it('does not chunk-recover Auto V4 questions after a non-recoverable provider failure', async () => {
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [
             { id: 'passage-1', title: 'Synthetic passage 1', content: 'Provider passage 1.', type: 'text', imageUrl: null, questionStart: 1, questionEnd: 13, wordCount: 3 },
@@ -799,8 +858,9 @@ describe('readingV2AutoImport.service', () => {
         },
       }),
       parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
-        success: false,
-        error: 'All AI providers failed to parse questions and answers. gemini: 403 API_KEY_HTTP_REFERRER_BLOCKED | groq: 403 invalid API key',
+        ok: false,
+        error: 'denied',
+        meta: { attempts: [] },
       }),
     };
 
@@ -831,7 +891,9 @@ describe('readingV2AutoImport.service', () => {
     ].join('\n');
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [{
             id: 'passage-1',
@@ -847,7 +909,9 @@ describe('readingV2AutoImport.service', () => {
         },
       }),
       parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           questions: [
             {
@@ -914,7 +978,9 @@ describe('readingV2AutoImport.service', () => {
     ].join('\n');
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [{
             id: 'passage-1',
@@ -930,7 +996,9 @@ describe('readingV2AutoImport.service', () => {
         },
       }),
       parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           questions: [{
             questionNumber: 1,
@@ -991,7 +1059,9 @@ describe('readingV2AutoImport.service', () => {
     ].join('\n');
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [{
             id: 'passage-1',
@@ -1007,7 +1077,9 @@ describe('readingV2AutoImport.service', () => {
         },
       }),
       parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           questions: [
             {
@@ -1078,7 +1150,9 @@ describe('readingV2AutoImport.service', () => {
     ].join('\n');
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [{
             id: 'passage-1',
@@ -1094,7 +1168,9 @@ describe('readingV2AutoImport.service', () => {
         },
       }),
       parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           questions: [
             {
@@ -1160,7 +1236,9 @@ describe('readingV2AutoImport.service', () => {
     ].join('\n');
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [{
             id: 'passage-1',
@@ -1176,7 +1254,9 @@ describe('readingV2AutoImport.service', () => {
         },
       }),
       parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           questions: [
             {
@@ -1278,7 +1358,9 @@ describe('readingV2AutoImport.service', () => {
       : plainSource;
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [{
             id: 'passage-1',
@@ -1295,7 +1377,9 @@ describe('readingV2AutoImport.service', () => {
         },
       }),
       parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           questions: [
             ...[1, 2, 3, 4].map((questionNumber) => ({
@@ -1397,7 +1481,9 @@ describe('readingV2AutoImport.service', () => {
     ].join('\n');
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [{
             id: 'passage-1',
@@ -1414,7 +1500,9 @@ describe('readingV2AutoImport.service', () => {
         },
       }),
       parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           questions: [
             {
@@ -1549,7 +1637,9 @@ describe('readingV2AutoImport.service', () => {
     ].join('\n');
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [{
             id: 'passage-1',
@@ -1566,7 +1656,9 @@ describe('readingV2AutoImport.service', () => {
         },
       }),
       parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           questions: [{
             questionNumber: 1,
@@ -1622,7 +1714,9 @@ describe('readingV2AutoImport.service', () => {
     ].join('\n');
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [{
             id: 'passage-1',
@@ -1639,7 +1733,9 @@ describe('readingV2AutoImport.service', () => {
         },
       }),
       parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           questions: [{
             questionNumber: 1,
@@ -1694,7 +1790,9 @@ describe('readingV2AutoImport.service', () => {
     ].join('\n');
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [{
             id: 'passage-1',
@@ -1711,7 +1809,9 @@ describe('readingV2AutoImport.service', () => {
         },
       }),
       parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           questions: [
             {
@@ -1790,7 +1890,9 @@ describe('readingV2AutoImport.service', () => {
     ].join('\n');
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [{
             id: 'passage-1',
@@ -1807,7 +1909,9 @@ describe('readingV2AutoImport.service', () => {
         },
       }),
       parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           questions: [{
             questionNumber: 1,
@@ -1883,7 +1987,9 @@ describe('readingV2AutoImport.service', () => {
     ];
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [{
             id: 'passage-1',
@@ -1900,7 +2006,9 @@ describe('readingV2AutoImport.service', () => {
         },
       }),
       parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           questions: [{
             questionNumber: 1,
@@ -1983,7 +2091,9 @@ describe('readingV2AutoImport.service', () => {
     });
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [{
             id: 'passage-2',
@@ -1999,7 +2109,9 @@ describe('readingV2AutoImport.service', () => {
         },
       }),
       parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           questions: summaryQuestions,
           answerKey: {
@@ -2067,7 +2179,9 @@ describe('readingV2AutoImport.service', () => {
     ];
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [{
             id: 'passage-1',
@@ -2084,7 +2198,9 @@ describe('readingV2AutoImport.service', () => {
         },
       }),
       parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           questions: [1, 2, 3].map((questionNumber) => ({
             questionNumber,
@@ -2251,14 +2367,14 @@ describe('readingV2AutoImport.service', () => {
   });
 
   it('extracts escaped markdown answer-key rows from pasted source', async () => {
-    const generator = generatorFor(autoPayload());
+    const v4Extractor = v4ExtractorFor();
 
     const result = await generateReadingV2AutoImportCandidate(
       {
         rawTestText: rawSourceWithAnswerKey.replace('1 TRUE\n2 FALSE', '1\\. TRUE\n2\\. FALSE'),
         sourceName: 'Escaped key fixture',
       },
-      { generator, waitBetweenChunksMs: 0, minInputChars: 10 },
+      { v4Extractor, waitBetweenChunksMs: 0, minInputChars: 10 },
     );
 
     if (!result.success) {
@@ -2270,25 +2386,14 @@ describe('readingV2AutoImport.service', () => {
   });
 
   it('extracts book-style answer-key headings with reading test page labels', async () => {
-    const material = autoMaterial(3, 31, 40);
-    const generator = generatorFor(autoPayload({
-      materials: [{
-        ...material,
-        sectionInstructions: [{
-          ...material.sectionInstructions[0],
-          taskType: 'table-completion',
-          sourceInstructionEvidence: 'Complete the table below. Write NO MORE THAN TWO WORDS OR A DATE for each answer.',
-          wordLimit: 2,
-        }],
-      }],
-    }));
+    const v4Extractor = rangeExtractorFor([{ passage: 3, start: 31, end: 40 }]);
 
     const result = await generateReadingV2AutoImportCandidate(
       {
         rawTestText: rawSourceWithBookStyleAnswerKey,
         sourceName: 'Book-style key fixture',
       },
-      { generator, waitBetweenChunksMs: 0, minInputChars: 10 },
+      { v4Extractor, waitBetweenChunksMs: 0, minInputChars: 10 },
     );
 
     expect(result.success).toBe(true);
@@ -2334,7 +2439,9 @@ describe('readingV2AutoImport.service', () => {
     ].join('\n');
     const v4Extractor: ReadingV2AutoV4Extractor = {
       parsePassagesOnly: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           passages: [
             { id: 'passage-1', title: 'Passage 1', content: 'This raw teacher source contains enough passage text for Auto Gemini import and Studio review.', type: 'text', imageUrl: null, questionStart: 1, questionEnd: 2, wordCount: 12 },
@@ -2344,7 +2451,9 @@ describe('readingV2AutoImport.service', () => {
         },
       }),
       parseQuestionsAndAnswers: vi.fn().mockResolvedValue({
-        success: true,
+        ok: true,
+        meta: readingStageMeta,
+        text: '',
         data: {
           questions: [
             { questionNumber: 1, questionText: '1 Synthetic question 1 ___.', type: 'sentence-completion', answer: 'TRUE', passageId: 'passage-1', confidence: 0.95, sectionInstruction: 'Complete the synthetic IELTS Reading task.' },
@@ -2375,24 +2484,14 @@ describe('readingV2AutoImport.service', () => {
   });
 
   it('extracts dense unheaded answer-key blocks near the end without adding heading exceptions', async () => {
-    const material = autoMaterial(1, 1, 10);
-    const generator = generatorFor(autoPayload({
-      materials: [{
-        ...material,
-        sectionInstructions: [{
-          ...material.sectionInstructions[0],
-          taskType: 'multiple-choice',
-          sourceInstructionEvidence: 'Choose the correct letter, A, B, C or D.',
-        }],
-      }],
-    }));
+    const v4Extractor = rangeExtractorFor([{ passage: 1, start: 1, end: 10 }]);
 
     const result = await generateReadingV2AutoImportCandidate(
       {
         rawTestText: rawSourceWithUnheadedAnswerKey,
         sourceName: 'Unheaded key fixture',
       },
-      { generator, waitBetweenChunksMs: 0, minInputChars: 10 },
+      { v4Extractor, waitBetweenChunksMs: 0, minInputChars: 10 },
     );
 
     expect(result.success).toBe(true);
@@ -2412,16 +2511,14 @@ describe('readingV2AutoImport.service', () => {
   });
 
   it('does not treat trailing numbered question text as an answer key', async () => {
-    const generator = generatorFor(autoPayload({
-      materials: [autoMaterial(3, 31, 40)],
-    }));
+    const v4Extractor = rangeExtractorFor([{ passage: 3, start: 31, end: 40 }]);
 
     const result = await generateReadingV2AutoImportCandidate(
       {
         rawTestText: rawSourceWithNumberedQuestionsOnly,
         sourceName: 'Numbered questions only fixture',
       },
-      { generator, waitBetweenChunksMs: 0, minInputChars: 10 },
+      { v4Extractor, waitBetweenChunksMs: 0, minInputChars: 10 },
     );
 
     expect(result.success).toBe(true);
@@ -2434,7 +2531,7 @@ describe('readingV2AutoImport.service', () => {
   });
 
   it('stops extracted answer-key rows before trailing explanation prose', async () => {
-    const generator = generatorFor(autoPayload());
+    const v4Extractor = v4ExtractorFor();
 
     const result = await generateReadingV2AutoImportCandidate(
       {
@@ -2446,7 +2543,7 @@ describe('readingV2AutoImport.service', () => {
         ].join('\n'),
         sourceName: 'Trailing explanation fixture',
       },
-      { generator, waitBetweenChunksMs: 0, minInputChars: 10 },
+      { v4Extractor, waitBetweenChunksMs: 0, minInputChars: 10 },
     );
 
     expect(result.success).toBe(true);
@@ -2456,10 +2553,10 @@ describe('readingV2AutoImport.service', () => {
   });
 
   it('strips Gemini answers when the raw source has no visible answer key', async () => {
-    const generator = generatorFor(autoPayload());
+    const v4Extractor = v4ExtractorFor();
     const result = await generateReadingV2AutoImportCandidate(
       { rawTestText: rawSourceWithAnswerKey.replace(/\nAnswers[\s\S]+$/, ''), sourceName: 'No key fixture' },
-      { generator, waitBetweenChunksMs: 0, minInputChars: 10 },
+      { v4Extractor, waitBetweenChunksMs: 0, minInputChars: 10 },
     );
 
     expect(result.success).toBe(true);
@@ -2473,124 +2570,8 @@ describe('readingV2AutoImport.service', () => {
     ]));
   });
 
-  it('keeps Gemini-copied answerKeyText when local row extraction misses the source key format', async () => {
-    const generator = generatorFor(autoPayload({ answerKeyText: 'Q1: TRUE\nQ2: FALSE' }));
-
-    const result = await generateReadingV2AutoImportCandidate(
-      { rawTestText: rawSourceWithQPrefixAnswerKey, sourceName: 'Q-prefix key fixture' },
-      { generator, waitBetweenChunksMs: 0, minInputChars: 10 },
-    );
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.answerKeyText).toBe('Q1: TRUE\nQ2: FALSE');
-    expect(result.candidate.answerKeyText).toBe('Q1: TRUE\nQ2: FALSE');
-    expect(result.candidate.rawText).toContain('"answerKeyText":"Q1: TRUE\\nQ2: FALSE"');
-    expect(result.diagnostics).toEqual(expect.arrayContaining([
-      expect.objectContaining({ code: 'answer-key-returned-by-gemini', severity: 'info' }),
-    ]));
-
-    const normalized = normalizeReadingV2ImportCandidate(result.candidate);
-    const firstInteraction = Object.values(normalized.document.interactions).find(
-      (interaction) => interaction.reviewLabel.displayNumber === 1,
-    );
-    expect(firstInteraction?.scoringRule.acceptableAnswers.map((answer) => answer.toLowerCase())).toEqual(['true']);
-  });
-
-  it('synthesizes answerKeyText from Gemini question answers only when the raw source has an answer-key heading', async () => {
-    const generator = generatorFor(autoPayload({ answerKeyText: '' }));
-
-    const result = await generateReadingV2AutoImportCandidate(
-      { rawTestText: rawSourceWithQPrefixAnswerKey, sourceName: 'Heading fallback fixture' },
-      { generator, waitBetweenChunksMs: 0, minInputChars: 10 },
-    );
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.answerKeyText).toBe('1 TRUE\n2 FALSE');
-    expect(result.candidate.answerKeyText).toBe('1 TRUE\n2 FALSE');
-    expect(result.candidate.rawText).toContain('"answerKeyText":"1 TRUE\\n2 FALSE"');
-  });
-
-  it('fails closed when Gemini returns malformed JSON', async () => {
-    const generator = generatorFor({ notMaterials: [] });
-
-    const result = await generateReadingV2AutoImportCandidate(
-      { rawTestText: rawSourceWithAnswerKey, sourceName: 'Malformed fixture' },
-      { generator, waitBetweenChunksMs: 0, minInputChars: 10 },
-    );
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error).toMatch(/malformed/i);
-    expect(result.diagnostics).toEqual(expect.arrayContaining([
-      expect.objectContaining({ code: 'malformed-json', severity: 'error' }),
-    ]));
-  });
-
-  it('repairs copied Gemini passage numbers while merging multi-passage chunks', async () => {
-    const generator: ReadingV2AutoStructuredGenerator = {
-      generateStructuredJson: vi.fn().mockImplementation((prompt: string) => Promise.resolve({
-        success: true,
-        data: autoPayload({
-          materials: [
-            {
-              ...autoPayload().materials[0],
-              passageNumber: 1,
-              title: prompt.includes('Reading Passage 2') ? 'Second auto passage' : 'First auto passage',
-              questions: [
-                {
-                  questionNumber: prompt.includes('Reading Passage 2') ? 2 : 1,
-                  type: 'true-false-not-given',
-                  sectionInstructionId: 'p1-q1-2',
-                  questionText: 'A merged Auto question.',
-                  answer: prompt.includes('Reading Passage 2') ? 'FALSE' : 'TRUE',
-                },
-              ],
-            },
-          ],
-        }),
-      })),
-    };
-    const raw = [
-      'READING PASSAGE 1',
-      'First passage source text with enough words for the Auto Gemini import service.',
-      'Questions 1-1',
-      '1 First statement.',
-      '',
-      'READING PASSAGE 2',
-      'Second passage source text with enough words for the Auto Gemini import service.',
-      'Questions 2-2',
-      '2 Second statement.',
-      '',
-      'Answers',
-      '1 TRUE',
-      '2 FALSE',
-    ].join('\n');
-
-    const result = await generateReadingV2AutoImportCandidate(
-      { rawTestText: raw, sourceName: 'Two passage fixture' },
-      { generator, waitBetweenChunksMs: 0, minInputChars: 10 },
-    );
-
-    expect(generator.generateStructuredJson).toHaveBeenCalledTimes(2);
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.passageCount).toBe(2);
-    expect(result.questionCount).toBe(2);
-    expect(result.candidate.rawText).toContain('"passageNumber":2');
-    const normalized = normalizeReadingV2ImportCandidate(result.candidate);
-    assertValidReadingV2CanonicalDocument(normalized.document);
-    expect(normalized.document.sectionIds).toHaveLength(2);
-  });
-
   it('keeps an inferred extra material actionable when the prose boundary is uncertain', async () => {
-    const generator = generatorFor(autoPayload({
-      materials: [
-        autoMaterial(1, 1, 2),
-        autoMaterial(2, 3, 4),
-      ],
-    }));
+    const v4Extractor = rangeExtractorFor([{ passage: 1, start: 1, end: 2 }, { passage: 2, start: 3, end: 4 }]);
     const raw = [
       'READING PASSAGE 1',
       'This source has one strict passage heading and enough text for Auto import.',
@@ -2608,7 +2589,7 @@ describe('readingV2AutoImport.service', () => {
 
     const result = await generateReadingV2AutoImportCandidate(
       { rawTestText: raw, sourceName: 'Loose prose extra material fixture' },
-      { generator, waitBetweenChunksMs: 0, minInputChars: 10 },
+      { v4Extractor, waitBetweenChunksMs: 0, minInputChars: 10 },
     );
 
     expect(result.success).toBe(true);
@@ -2617,26 +2598,14 @@ describe('readingV2AutoImport.service', () => {
     expect(result.questionCount).toBe(4);
   });
 
-  it('keeps canonical IDs stable from local source name instead of Gemini sourceFile drift', async () => {
-    const sourceFiles = ['gemini-random-title-a.md', 'gemini-random-title-b.md'];
-    const generator: ReadingV2AutoStructuredGenerator = {
-      generateStructuredJson: vi.fn().mockImplementation(() => {
-        const sourceFile = sourceFiles.shift() ?? 'gemini-random-title-c.md';
-
-        return Promise.resolve({
-          success: true,
-          data: autoPayload({ sourceFile }),
-        });
-      }),
-    };
-
+  it('keeps canonical IDs stable when provider passage titles differ', async () => {
     const first = await generateReadingV2AutoImportCandidate(
       { rawTestText: rawSourceWithAnswerKey, sourceName: 'Stable local source name.md' },
-      { generator, waitBetweenChunksMs: 0, minInputChars: 10 },
+      { v4Extractor: v4ExtractorFor({ passageTitle: 'Provider title' }), waitBetweenChunksMs: 0, minInputChars: 10 },
     );
     const second = await generateReadingV2AutoImportCandidate(
       { rawTestText: rawSourceWithAnswerKey, sourceName: 'Stable local source name.md' },
-      { generator, waitBetweenChunksMs: 0, minInputChars: 10 },
+      { v4Extractor: v4ExtractorFor({ passageTitle: 'Different provider title' }), waitBetweenChunksMs: 0, minInputChars: 10 },
     );
 
     expect(first.success).toBe(true);
@@ -2654,14 +2623,14 @@ describe('readingV2AutoImport.service', () => {
   });
 
   it('carries canonical validation blockers into the Auto Studio candidate when answers are not source-visible', async () => {
-    const generator = generatorFor(autoPayload());
+    const v4Extractor = v4ExtractorFor();
 
     const result = await generateReadingV2AutoImportCandidate(
       {
         rawTestText: rawSourceWithAnswerKey.split('\n').slice(0, 8).join('\n'),
         sourceName: 'No visible answer key fixture',
       },
-      { generator, waitBetweenChunksMs: 0, minInputChars: 10 },
+      { v4Extractor, waitBetweenChunksMs: 0, minInputChars: 10 },
     );
 
     expect(result.success).toBe(true);
@@ -2674,224 +2643,5 @@ describe('readingV2AutoImport.service', () => {
     ]));
     expect(result.candidate.answerKeyText).toBeUndefined();
   });
-
-  it('opens an editable Auto V4 review draft when a localized table conflict can be canonical-safe', async () => {
-    const generator = generatorFor(autoPayload({
-      sourceFile: 'cambridge-ielts-10-test-1-reading-table-1-2',
-      materials: [
-        {
-          passageNumber: 1,
-          title: 'Auto duplicate table anchor',
-          passages: [
-            {
-              title: 'Auto duplicate table anchor',
-              content: [
-                'This raw teacher source contains enough passage text for Auto Gemini import and Studio review.',
-                'It has a second sentence to avoid being too tiny for guardrails.',
-              ].join('\n'),
-            },
-          ],
-          sectionInstructions: [
-            {
-              id: 'p1-q1-2',
-              taskType: 'table-completion',
-              questionRange: { start: 1, end: 2 },
-              sourceInstructionEvidence: 'Complete the table below.',
-              table: {
-                rows: [
-                  [{ text: 'Feature', role: 'header' }, { text: 'Detail', role: 'header' }],
-                  [{ text: 'First row' }, { text: 'First duplicate blank _____.', questionNumber: 1 }],
-                  [{ text: 'Second row' }, { text: 'Second duplicate blank _____.', questionNumber: 1 }],
-                  [{ text: 'Third row' }, { text: 'Valid second blank _____.', questionNumber: 2 }],
-                ],
-              },
-            },
-          ],
-          questions: [
-            {
-              questionNumber: 1,
-              type: 'table-completion',
-              sectionInstructionId: 'p1-q1-2',
-              questionText: 'First duplicate blank.',
-              answer: 'alpha',
-            },
-            {
-              questionNumber: 2,
-              type: 'table-completion',
-              sectionInstructionId: 'p1-q1-2',
-              questionText: 'Valid second blank.',
-              answer: 'beta',
-            },
-          ],
-        },
-      ],
-    }));
-    const events: Array<{ event: string; payload: Record<string, unknown> }> = [];
-
-    const result = await generateReadingV2AutoImportCandidate(
-      {
-        rawTestText: [
-          'READING PASSAGE 1',
-          'This raw teacher source contains enough passage text for Auto Gemini import and Studio review.',
-          'It has a second sentence to avoid being too tiny for guardrails.',
-          '',
-          'Questions 1-2',
-          'Complete the table below.',
-          '1 First duplicate blank.',
-          '2 Valid second blank.',
-          '',
-          'Answers',
-          '1 alpha',
-          '2 beta',
-        ].join('\n'),
-        sourceName: 'Duplicate structured table fixture',
-      },
-      {
-        generator,
-        waitBetweenChunksMs: 0,
-        minInputChars: 10,
-        onDiagnosticEvent: (event, payload) => events.push({ event, payload }),
-      },
-    );
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.reviewStatus).toBe('needs_review');
-    expect(result.diagnostics).toEqual(expect.arrayContaining([
-      expect.objectContaining({ code: 'canonical-validation-blocked', severity: 'warning' }),
-    ]));
-    const normalized = normalizeReadingV2ImportCandidate(result.candidate);
-    assertValidReadingV2CanonicalDocument(normalized.document);
-    expect(validateReadingV2Draft(normalized.document).blockingIssues.map((issue) => issue.message).join(' '))
-      .toContain('Blank table cell');
-    expect(events.map((entry) => entry.event)).not.toContain('canonical_anchor_guard_failed');
-    expect(JSON.stringify(events)).not.toContain('READING PASSAGE 1');
-    expect(JSON.stringify(events)).not.toContain('alpha');
-  });
-
-  it('fails closed when source ledger detects missing later question ranges before Studio handoff', async () => {
-    const generator: ReadingV2AutoStructuredGenerator = {
-      generateStructuredJson: vi.fn().mockImplementation((prompt: string) => {
-        const passageNumber = prompt.includes('current passage number: 2')
-          ? 2
-          : prompt.includes('current passage number: 3')
-            ? 3
-            : 1;
-        const range = passageNumber === 1
-          ? [1, 13] as const
-          : passageNumber === 2
-            ? [14, 26] as const
-            : [27, 40] as const;
-
-        return Promise.resolve({
-          success: true,
-          data: autoPayload({
-            answerKeyText: syntheticAnswers(1, 40),
-            materials: [autoMaterial(passageNumber, range[0], range[1], passageNumber === 1)],
-          }),
-        });
-      }),
-    };
-
-    const result = await generateReadingV2AutoImportCandidate(
-      { rawTestText: rawThreePassageSourceWithAnswerKey, sourceName: 'Ledger missing ranges fixture' },
-      { generator, waitBetweenChunksMs: 0, minInputChars: 10 },
-    );
-
-    expect(generator.generateStructuredJson).toHaveBeenCalledTimes(5);
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.reviewStatus).toBe('needs_review');
-    expect(result.questionCount).toBe(13);
-    expect(result.diagnostics).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        code: 'source-repair-attempted',
-        severity: 'info',
-        attempt: 1,
-        sourceRange: expect.stringContaining('Q14'),
-        verifierIssueCodes: expect.arrayContaining(['source-question-missing']),
-        repairScopes: expect.arrayContaining(['question-range', 'answer-key-region']),
-      }),
-      expect.objectContaining({
-        code: 'source-repair-failed',
-        severity: 'warning',
-        attempt: 1,
-        verifierResult: 'failed',
-      }),
-      expect.objectContaining({ code: 'source-question-missing', severity: 'warning' }),
-      expect.objectContaining({ code: 'source-answer-row-unbound', severity: 'warning' }),
-    ]));
-    expect(result.diagnostics).not.toEqual(expect.arrayContaining([
-      expect.objectContaining({ severity: 'error' }),
-    ]));
-    expect(result.candidate.publishBlockingPlaceholders).toEqual(expect.arrayContaining([
-      expect.stringContaining('questions 14-40'),
-      expect.stringContaining('answer-key rows cannot bind'),
-    ]));
-  });
-
-  it('retries only bad ledger chunks and succeeds when repair returns omitted ranges', async () => {
-    const attemptsByPassage = new Map<number, number>();
-    const generator: ReadingV2AutoStructuredGenerator = {
-      generateStructuredJson: vi.fn().mockImplementation((prompt: string) => {
-        const passageNumber = prompt.includes('current passage number: 2')
-          ? 2
-          : prompt.includes('current passage number: 3')
-            ? 3
-            : 1;
-        const attempt = (attemptsByPassage.get(passageNumber) ?? 0) + 1;
-        attemptsByPassage.set(passageNumber, attempt);
-        const range = passageNumber === 1
-          ? [1, 13] as const
-          : passageNumber === 2
-            ? [14, 26] as const
-            : [27, 40] as const;
-        const includeQuestions = passageNumber === 1 || attempt > 1;
-
-        return Promise.resolve({
-          success: true,
-          data: autoPayload({
-            answerKeyText: syntheticAnswers(1, 40),
-            materials: [autoMaterial(passageNumber, range[0], range[1], includeQuestions)],
-          }),
-        });
-      }),
-    };
-
-    const result = await generateReadingV2AutoImportCandidate(
-      { rawTestText: rawThreePassageSourceWithAnswerKey, sourceName: 'Ledger repair success fixture' },
-      { generator, waitBetweenChunksMs: 0, minInputChars: 10 },
-    );
-
-    expect(generator.generateStructuredJson).toHaveBeenCalledTimes(5);
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.questionCount).toBe(40);
-    expect(result.diagnostics).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        code: 'source-repair-attempted',
-        severity: 'info',
-        attempt: 1,
-        verifierIssueCodes: expect.arrayContaining(['source-question-missing']),
-        repairScopes: expect.arrayContaining(['question-range', 'answer-key-region']),
-      }),
-      expect.objectContaining({
-        code: 'source-repair-succeeded',
-        severity: 'info',
-        attempt: 1,
-        repairScopes: expect.arrayContaining(['question-range', 'answer-key-region']),
-        providerResult: 'success',
-        verifierResult: 'passed',
-      }),
-    ]));
-    expect(result.candidate.autoImportDiagnostics).toEqual(expect.arrayContaining([
-      expect.objectContaining({ code: 'source-repair-succeeded', severity: 'info' }),
-    ]));
-    const normalized = normalizeReadingV2ImportCandidate(result.candidate);
-    assertValidReadingV2CanonicalDocument(normalized.document);
-    expect(normalized.document.sectionIds).toHaveLength(3);
-    expect(Object.values(normalized.document.interactions)).toHaveLength(40);
-  });
-
 
 });
