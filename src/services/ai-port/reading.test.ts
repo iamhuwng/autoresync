@@ -71,17 +71,17 @@ it('preserves passage metadata and question evidence through strict JSON validat
   })));
 });
 
-it('keeps a provider answer keyed by a zero-padded question number', async () => {
+it('keeps zero-padded answer keys and tolerates non-numeric ones', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
     text: JSON.stringify({
       questions: [{ questionNumber: 1, questionText: 'A question', type: 'short-answer', answer: '' }],
-      answerKey: { '01': 'A' },
+      answerKey: { '01': 'A', '25&26': ['B', 'D'] },
     }),
     meta,
   })));
 
   await expect(runReadingQuestionsViaPort('Question source', { gatewaySession })).resolves.toMatchObject({
-    ok: true, data: { answerKey: { '01': 'A' } },
+    ok: true, data: { answerKey: { '01': 'A', '25&26': ['B', 'D'] } },
   });
 });
 
