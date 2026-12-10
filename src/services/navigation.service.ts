@@ -84,8 +84,8 @@ class NavigationService {
     params?: RouteParams,
     options?: NavigationOptions
   ): NavigationResult {
-    // Guard: Check if already navigating
-    if (this.context.isNavigating && !options?.force) {
+    // Guard: Check if already navigating (explicit user clicks always win)
+    if (this.context.isNavigating && !options?.force && !options?.userInitiated) {
       this.log('⚠️ Navigation blocked - already navigating', { destination });
 
       // For session status changes, queue for retry instead of just failing
@@ -110,7 +110,7 @@ class NavigationService {
     const normalizedSearch = options?.search
       ? (options.search.startsWith('?') ? options.search : `?${options.search}`)
       : '';
-    const from = `${window.location.pathname}${window.location.search}`;
+    const from = `${window.location.pathname}${window.location.search || ''}`;
     const baseTo = buildRoute(destination, params);
 
     if (typeof baseTo !== 'string' || baseTo.length === 0) {
@@ -142,8 +142,8 @@ class NavigationService {
       return { success: true, destination: to, reason: 'already_at_destination' };
     }
 
-    // Guard: Check for navigation loops
-    const loopDetected = this.isNavigationLoop(from, to);
+    // Guard: Check for programmatic navigation loops (never block explicit user clicks)
+    const loopDetected = !options?.userInitiated && this.isNavigationLoop(from, to);
     if (loopDetected) {
       this.log('🔴 Navigation loop detected!', {
         from,
