@@ -38,9 +38,11 @@ export const HomeReviewImproveModule: React.FC<HomeReviewImproveModuleProps> = (
   if (isLoading && programs.length === 0) {
     return (
       <section className="student-home-review-band" aria-label="Review and improve" data-testid="home-review-improve">
-        <StudentMarkedHeading as="h2" marked markTone="apricot" variant={markVariant}>
-          Review &amp; improve
-        </StudentMarkedHeading>
+        <div className="student-home-review-band__head">
+          <StudentMarkedHeading as="h2" marked markTone="apricot" variant={markVariant}>
+            Review &amp; improve
+          </StudentMarkedHeading>
+        </div>
         <StudentSectionState kind="loading" title="Loading recent results" rows={2} />
       </section>
     );
@@ -49,9 +51,11 @@ export const HomeReviewImproveModule: React.FC<HomeReviewImproveModuleProps> = (
   if (error && programs.length === 0) {
     return (
       <section className="student-home-review-band" aria-label="Review and improve" data-testid="home-review-improve">
-        <StudentMarkedHeading as="h2" marked markTone="apricot" variant={markVariant}>
-          Review &amp; improve
-        </StudentMarkedHeading>
+        <div className="student-home-review-band__head">
+          <StudentMarkedHeading as="h2" marked markTone="apricot" variant={markVariant}>
+            Review &amp; improve
+          </StudentMarkedHeading>
+        </div>
         <StudentSectionState kind="error" message={error} onRetry={onRetry} />
       </section>
     );

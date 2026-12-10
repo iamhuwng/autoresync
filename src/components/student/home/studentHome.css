@@ -18,7 +18,7 @@
   justify-items: center;
   text-align: center;
   gap: 4px;
-  padding: 6px 140px 2px;
+  padding: 6px 24px 2px;
 }
 
 .student-view-root.student-workspace-shell .student-home__greeting-group {
@@ -89,10 +89,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  min-height: 36px;
 }
 
 .student-view-root.student-workspace-shell .student-home__section-head .student-marked-heading {
-  font-size: 1.38rem;
+  font-size: clamp(1.12rem, 1.45vw, 1.38rem);
+  white-space: nowrap;
 }
 
 .student-view-root.student-workspace-shell .student-home__quiet-link {
@@ -154,7 +156,7 @@
 .student-view-root.student-workspace-shell .student-home-agenda__sub {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   font-size: 0.74rem;
   color: var(--student-ink-secondary, #756F64);
@@ -540,8 +542,8 @@
 .student-view-root.student-workspace-shell .student-home-pyramid__item {
   width: 100%;
   max-width: 100%;
-  min-height: 44px;
-  padding: 7px 10px;
+  min-height: 50px;
+  padding: 8px 11px;
   border-radius: 9px;
   border: 1px solid #D8DDCF;
   background: #E4E9DC;
@@ -549,7 +551,7 @@
   display: grid;
   grid-template-columns: 26px minmax(0, 1fr) 10px;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   overflow: hidden;
   text-align: left;
   cursor: pointer;
@@ -604,18 +606,20 @@
   min-width: 0;
   width: 100%;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
   overflow: hidden;
 }
 
 .student-view-root.student-workspace-shell .student-home-pyramid__title {
   display: block;
+  width: 100%;
   min-width: 0;
   max-width: 100%;
-  font-size: 0.84rem;
-  font-weight: 550;
+  font-size: 0.87rem;
+  font-weight: 600;
+  line-height: 1.25;
   color: var(--student-ink, #333C32);
   white-space: nowrap;
   overflow: hidden;
@@ -624,14 +628,16 @@
 
 .student-view-root.student-workspace-shell .student-home-pyramid__status {
   display: block;
+  width: 100%;
   min-width: 0;
   max-width: 100%;
-  font-size: 0.7rem;
+  font-size: 0.69rem;
+  line-height: 1.2;
   color: #646B5A;
+  opacity: 0.82;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  flex-shrink: 0;
 }
 
 .student-view-root.student-workspace-shell .student-home-pyramid__item--urgent .student-home-pyramid__status,
@@ -674,6 +680,7 @@
 .student-view-root.student-workspace-shell .student-home-ticket {
   --ticket-notch: 9px;
   position: relative;
+  flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr);
   min-height: 116px;
@@ -1086,14 +1093,21 @@
 }
 
 .student-view-root.student-workspace-shell .student-home-review-band__head {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
 }
 
 .student-view-root.student-workspace-shell .student-home-review-band__head .student-marked-heading {
+  grid-column: 2;
+  justify-self: center;
   font-size: 1.38rem;
+}
+
+.student-view-root.student-workspace-shell .student-home-review-band__record-link {
+  grid-column: 3;
+  justify-self: end;
 }
 
 .student-view-root.student-workspace-shell .student-home-review-band__sheet {
@@ -1420,6 +1434,21 @@
   }
 
   /* Phone Review & improve sheet */
+  .student-view-root.student-workspace-shell .student-home__section-head .student-marked-heading {
+    font-size: 1.3rem;
+    white-space: normal;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-review-band__head {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-review-band__head .student-marked-heading {
+    font-size: 1.3rem;
+    text-align: center;
+  }
+
   .student-view-root.student-workspace-shell .student-home-review-band__sheet {
     --sheet-margin: 30px;
     padding: 12px 12px 12px calc(var(--sheet-margin) + 10px);

@@ -8,6 +8,7 @@ export interface AcademicRecordBookResultRow {
     readonly homeworkId: string;
     readonly homeworkTitle: string;
     readonly bookId: string | null;
+    readonly bookTitle?: string;
     readonly activityId: string;
     readonly activityLabel: string;
     readonly order: number;
@@ -154,6 +155,7 @@ export function deriveAcademicRecordBookResults(input: {
                 homeworkId: homework.id,
                 homeworkTitle,
                 bookId,
+                bookTitle: homework.materialTitle?.trim() || homeworkTitle,
                 activityId: activity.activityId,
                 activityLabel,
                 order,

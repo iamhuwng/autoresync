@@ -448,6 +448,9 @@ describe('AcademicRecordPage (PRD 0064 Phase 4)', () => {
     });
 
     fireEvent.click(screen.getByTestId('overview-book-row-book-hw-1-act-3'));
+    expect(screen.getByRole('button', { name: 'Book activities' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'English Workbook, 1 activity' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('books-row-book:book-hw-1:act-3'));
     expect(navigateToMock).toHaveBeenCalledWith(
       'RESULT_DETAIL',
       expect.objectContaining({ resultId: expect.stringMatching(/^br_/) }),

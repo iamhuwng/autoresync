@@ -15,6 +15,7 @@ export interface StudentDesktopFloatingBarProps {
   displayName?: string;
   avatarInitials: string;
   avatarSrc: string | null;
+  desktopDate?: string;
   notificationSlot: React.ReactNode;
   navTriggerRef: React.RefObject<HTMLButtonElement | null>;
   avatarTriggerRef: React.RefObject<HTMLButtonElement | null>;
@@ -45,6 +46,7 @@ export const StudentDesktopFloatingBar: React.FC<StudentDesktopFloatingBarProps>
   displayName = 'Student',
   avatarInitials,
   avatarSrc,
+  desktopDate,
   notificationSlot,
   navTriggerRef,
   avatarTriggerRef,
@@ -205,6 +207,11 @@ export const StudentDesktopFloatingBar: React.FC<StudentDesktopFloatingBarProps>
         </div>
 
         <div className="student-desktop-bar__right">
+          {desktopDate && (
+            <p className="student-desktop-bar__date" data-testid="student-desktop-bar-date">
+              {desktopDate}
+            </p>
+          )}
           <div className="student-float-pill student-float-pill--bell">{notificationSlot}</div>
         </div>
       </header>

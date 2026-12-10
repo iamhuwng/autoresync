@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
@@ -24,6 +24,7 @@ import {
   refreshProgressiveFeedback,
 } from '../services/progressiveFeedback.service';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
+import { FEATURE_IDS } from '../config/featureRegistry';
 import { DeferredResultSlidePanel } from '../components/results/DeferredResultSlidePanel';
 import AIMaintenanceBanner from '../components/ai/AIMaintenanceBanner';
 import { useAIStatus } from '../hooks/useAIStatus';
@@ -44,25 +45,31 @@ import {
   academicRecordResultsCache,
   academicRecordThcsCache,
   clearAcademicRecordCachesForStudent,
+  buildAcademicActivity,
+  buildAcademicProgramTrends,
   computeOverviewMetrics,
   fetchAcademicRecordResults,
   filterAuthorizedAcademicResults,
   getAcademicRecordResultsCacheKey,
+  getAcademicBookKey,
   getIeltsSkill,
   preloadAcademicRecordPageData,
   type AcademicRecordPeriod,
+  type AcademicBookStatus,
   type IeltsSkillFilter,
 } from '../components/student/academic-record';
+import { useAcademicRecordSheet } from '../components/student/academic-record/useAcademicRecordSheet';
 import '../components/student/academic-record/studentAcademicRecord.css';
 
 export { preloadAcademicRecordPageData };
 
 type AcademicRecordLens = 'overview' | 'thcs' | 'ielts' | 'course' | 'books';
 
-const PRIMARY_LENSES: ReadonlyArray<{ readonly value: 'overview' | 'thcs' | 'ielts'; readonly label: string }> = [
+const PRIMARY_LENSES: ReadonlyArray<{ readonly value: Exclude<AcademicRecordLens, 'course'>; readonly label: string }> = [
   { value: 'overview', label: 'Overview' },
   { value: 'thcs', label: 'THCS' },
   { value: 'ielts', label: 'IELTS' },
+  { value: 'books', label: 'Book activities' },
 ];
 
 const LENS_TITLES: Record<AcademicRecordLens, string> = {
@@ -159,7 +166,7 @@ export const AcademicRecordPage: React.FC = () => {
   } = useResolvedStudentHomeworkList(user?.uid || '');
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { trackAction } = useFeatureTracking('academicRecords');
+  const { trackAction } = useFeatureTracking(FEATURE_IDS.academicRecords);
   const [{ maintenance: aiMaintenance, loaded: aiStatusLoaded }] = useAIStatus();
   const { isMobile } = useScreenSize();
 
@@ -196,10 +203,15 @@ export const AcademicRecordPage: React.FC = () => {
   const [dateRange, setDateRange] = useState<AcademicRecordPeriod>('all');
   const [activeLens, setActiveLens] = useState<AcademicRecordLens>('overview');
   const [selectedIeltsSkill, setSelectedIeltsSkill] = useState<IeltsSkillFilter>('all');
+  const [selectedBook, setSelectedBook] = useState('');
+  const [bookStatus, setBookStatus] = useState<AcademicBookStatus>('all');
+  const [selectedCourse, setSelectedCourse] = useState('');
+  const [lastResults, setLastResults] = useState<Partial<Record<AcademicRecordLens, string>>>({});
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [periodSheetOpen, setPeriodSheetOpen] = useState(false);
   const [feedbackOverlayOpen, setFeedbackOverlayOpen] = useState(false);
   const [viewStateHydrated, setViewStateHydrated] = useState(false);
+  const [returnScroll, setReturnScroll] = useState<number | null>(null);
 
   const moreAnchorRef = useRef<HTMLDivElement>(null);
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
@@ -207,6 +219,16 @@ export const AcademicRecordPage: React.FC = () => {
   const feedbackTriggerRef = useRef<HTMLButtonElement>(null);
   const periodButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const fetchRequestIdRef = useRef(0);
+  const historyTriggerRef = useRef<HTMLButtonElement>(null);
+  const pendingTriggerRef = useRef<HTMLButtonElement>(null);
+  const booksTriggerRef = useRef<HTMLButtonElement>(null);
+  const bookPreviewTriggerRef = useRef<HTMLButtonElement>(null);
+  const bookShortcutUsed = useRef<'all' | 'preview' | null>(null);
+  const lensButtons = useRef<Partial<Record<AcademicRecordLens, HTMLButtonElement | null>>>({});
+  const historyReturnHandled = useRef(false);
+  const { ref: sheetRef, getPosition: getSheetPosition, restore: restoreSheet } =
+    useAcademicRecordSheet(activeLens, !loading || results.length > 0);
+  const resetRecordsView = Boolean((location.state as { resetRecordsView?: boolean } | null)?.resetRecordsView);
 
   // Restore lightweight view state (lens, period, skill) — explicit URL/state overrides (CJ-2, CJ-6)
   useEffect(() => {
@@ -219,8 +241,7 @@ export const AcademicRecordPage: React.FC = () => {
     void loadStudentViewState(user.uid, 'academic-record')
       .then((stored) => {
         if (cancelled || !stored) return;
-        const navState = location.state as { resetRecordsView?: boolean } | null;
-        if (navState?.resetRecordsView) return;
+        if (resetRecordsView) return;
 
         if (
           stored.lens === 'overview'
@@ -244,6 +265,12 @@ export const AcademicRecordPage: React.FC = () => {
         ) {
           setSelectedIeltsSkill(storedSkill);
         }
+        if (typeof stored.filters?.book === 'string') setSelectedBook(stored.filters.book);
+        if (stored.filters?.bookStatus === 'graded' || stored.filters?.bookStatus === 'pending' || stored.filters?.bookStatus === 'all') {
+          setBookStatus(stored.filters.bookStatus);
+        }
+        if (typeof stored.filters?.course === 'string') setSelectedCourse(stored.filters.course);
+        if (typeof stored.scrollY === 'number') setReturnScroll(stored.scrollY);
       })
       .finally(() => {
         if (!cancelled) setViewStateHydrated(true);
@@ -252,16 +279,24 @@ export const AcademicRecordPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [location.state, user?.uid]);
+  }, [resetRecordsView, user?.uid]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (returnScroll === null || loading || !sheetRef.current) return;
+    restoreSheet(returnScroll);
+    setReturnScroll(null);
+  }, [loading, restoreSheet, returnScroll, sheetRef]);
+
+  const persistView = useCallback(() => {
     if (!user?.uid || !viewStateHydrated) return;
     void saveStudentViewState(user.uid, 'academic-record', {
       lens: activeLens,
       period: dateRange,
-      filters: { skill: selectedIeltsSkill },
+      scrollY: getSheetPosition(),
+      filters: { skill: selectedIeltsSkill, book: selectedBook, bookStatus, course: selectedCourse },
     });
-  }, [activeLens, dateRange, selectedIeltsSkill, user?.uid, viewStateHydrated]);
+  }, [activeLens, bookStatus, dateRange, getSheetPosition, selectedBook, selectedCourse, selectedIeltsSkill, user?.uid, viewStateHydrated]);
+  useEffect(persistView, [persistView]);
 
   // Close "More" popover on outside click or Escape (TavrixUI Popover interaction contract)
   useEffect(() => {
@@ -577,6 +612,11 @@ export const AcademicRecordPage: React.FC = () => {
     () => computeOverviewMetrics(visibleResults, latestResults),
     [latestResults, visibleResults],
   );
+  const academicActivity = useMemo(() => buildAcademicActivity(
+    filterAuthorizedAcademicResults(allTimeResults, homeworkItems, isHomeworkLoading, homeworkError).visibleResults,
+    new Date(),
+  ), [allTimeResults, homeworkItems, isHomeworkLoading, homeworkError]);
+  const programTrends = useMemo(() => buildAcademicProgramTrends(visibleResults), [visibleResults]);
 
   const ieltsResults = useMemo(
     () => latestResults.filter((result) => getIeltsSkill(result) !== null),
@@ -598,10 +638,11 @@ export const AcademicRecordPage: React.FC = () => {
         toast.info('This homework result will be available once your teacher releases feedback.');
         return;
       }
+      setLastResults((previous) => ({ ...previous, [activeLens]: resultId }));
       setSearchParams({ result: resultId });
       trackAction('openSlidePanel', { resultId });
     },
-    [lockedResultIds, setSearchParams, trackAction],
+    [activeLens, lockedResultIds, setSearchParams, trackAction],
   );
 
   const handleAttemptSelect = useCallback(
@@ -632,6 +673,7 @@ export const AcademicRecordPage: React.FC = () => {
 
   const handleOpenBookActivityResult = useCallback(
     (row: AcademicRecordBookResultRow) => {
+      persistView();
       trackAction('openBookActivityResult', {
         homeworkId: row.homeworkId,
         activityId: row.activityId,
@@ -652,22 +694,59 @@ export const AcademicRecordPage: React.FC = () => {
         reason: 'student_academic_record_book_activity_homework',
       });
     },
-    [navigateTo, trackAction],
+    [navigateTo, persistView, trackAction],
   );
 
-  const handleOpenHistory = useCallback(() => {
+  const handleOpenHistory = (source: 'recent' | 'pending' | 'more') => {
+    persistView();
+    trackAction('openRecordHistory', { source });
     navigateTo('STUDENT_ACADEMIC_RECORD_HISTORY', undefined, {
       reason: 'academic_record_open_history',
+      ...(source === 'pending' ? { query: { status: 'pending', period: dateRange } } : {}),
+      state: { recordReturn: { source, position: getSheetPosition() } },
     });
-  }, [navigateTo]);
+  };
+
+  const historyReturn = (location.state as {
+    recordReturn?: { source: 'recent' | 'pending' | 'more'; position?: number };
+  } | null)?.recordReturn;
+  useLayoutEffect(() => {
+    if (!historyReturn || historyReturnHandled.current || loading || !viewStateHydrated) return;
+    const target = historyReturn.source === 'more' ? moreTriggerRef
+      : historyReturn.source === 'pending' ? pendingTriggerRef : historyTriggerRef;
+    if (target.current) {
+      restoreSheet(historyReturn.position ?? 0);
+      target.current.focus({ preventScroll: true });
+      historyReturnHandled.current = true;
+    }
+  }, [historyReturn, loading, restoreSheet, viewStateHydrated]);
+
+  useLayoutEffect(() => {
+    if (activeLens === 'overview' && bookShortcutUsed.current) {
+      const source = bookShortcutUsed.current === 'preview' ? bookPreviewTriggerRef.current : null;
+      (source ?? booksTriggerRef.current)?.focus({ preventScroll: true });
+      bookShortcutUsed.current = null;
+    }
+  }, [activeLens]);
+
+  const handleFilter = (filter: string, value: string) => {
+    restoreSheet(0);
+    trackAction('filterAcademicRecord', { filter, value: filter === 'book' || filter === 'course' ? undefined : value });
+  };
+
+  const handlePeriodChange = (period: AcademicRecordPeriod) => {
+    handleFilter('period', period);
+    setDateRange(period);
+  };
 
   const handleSelectLens = useCallback(
     (lens: AcademicRecordLens) => {
+      if (lens === 'course' && moreMenuOpen) moreTriggerRef.current?.focus({ preventScroll: true });
       setActiveLens(lens);
       setMoreMenuOpen(false);
       trackAction('switchResultTab', { tab: lens, surface: 'main_view' });
     },
-    [trackAction],
+    [moreMenuOpen, trackAction],
   );
 
   const handleRefreshProgressiveFeedback = useCallback(async () => {
@@ -709,7 +788,7 @@ export const AcademicRecordPage: React.FC = () => {
       event.preventDefault();
       const nextOption = ACADEMIC_RECORD_PERIOD_OPTIONS[nextIndex];
       if (nextOption) {
-        setDateRange(nextOption.value);
+        handlePeriodChange(nextOption.value);
         periodButtonRefs.current[nextIndex]?.focus();
       }
     }
@@ -727,11 +806,7 @@ export const AcademicRecordPage: React.FC = () => {
       ? 'Refresh progressive feedback now'
       : 'Manual refresh becomes available 24 hours after the last manual refresh';
 
-  const moreButtonLabel = activeLens === 'course'
-    ? 'By course'
-    : activeLens === 'books'
-      ? 'Book activities'
-      : 'More';
+  const moreButtonLabel = activeLens === 'course' ? 'By course' : 'More';
 
   const periodScopeNote = dateRange === 'quarter'
     ? 'Showing recorded assessments from the last 90 days.'
@@ -762,6 +837,7 @@ export const AcademicRecordPage: React.FC = () => {
                 {PRIMARY_LENSES.map((lens) => (
                   <button
                     key={lens.value}
+                    ref={(node) => { lensButtons.current[lens.value] = node; }}
                     type="button"
                     className="student-rec__lens-btn"
                     aria-pressed={activeLens === lens.value}
@@ -778,10 +854,14 @@ export const AcademicRecordPage: React.FC = () => {
                 ref={moreTriggerRef}
                 type="button"
                 className="student-rec__lens-btn"
-                data-active={activeLens === 'course' || activeLens === 'books' ? 'true' : 'false'}
+                data-active={activeLens === 'course' ? 'true' : 'false'}
                 aria-expanded={moreMenuOpen}
-                aria-haspopup="menu"
-                onClick={() => setMoreMenuOpen((prev) => !prev)}
+                aria-haspopup={isMobile ? 'dialog' : undefined}
+                aria-controls={moreMenuOpen && !isMobile ? 'academic-record-more-options' : undefined}
+                onClick={() => {
+                  trackAction('toggleRecordControls', { control: 'more', open: !moreMenuOpen });
+                  setMoreMenuOpen(!moreMenuOpen);
+                }}
                 data-testid="academic-record-more-btn"
               >
                 {moreButtonLabel}
@@ -791,12 +871,12 @@ export const AcademicRecordPage: React.FC = () => {
               {!isMobile && moreMenuOpen && (
                 <div
                   className="student-rec__more-popover"
-                  role="menu"
+                  id="academic-record-more-options"
+                  role="group"
                   aria-label="More record lenses"
                 >
                   <button
                     type="button"
-                    role="menuitem"
                     className="student-rec__more-option"
                     aria-current={activeLens === 'course' ? 'true' : undefined}
                     onClick={() => handleSelectLens('course')}
@@ -806,12 +886,10 @@ export const AcademicRecordPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    role="menuitem"
                     className="student-rec__more-option"
-                    aria-current={activeLens === 'books' ? 'true' : undefined}
-                    onClick={() => handleSelectLens('books')}
+                    onClick={() => handleOpenHistory('more')}
                   >
-                    <span>Book activities</span>
+                    <span>Full history</span>
                     <span aria-hidden="true">›</span>
                   </button>
                 </div>
@@ -826,7 +904,10 @@ export const AcademicRecordPage: React.FC = () => {
               className="student-rec__period-trigger"
               aria-haspopup="dialog"
               aria-expanded={periodSheetOpen}
-              onClick={() => setPeriodSheetOpen(true)}
+              onClick={() => {
+                trackAction('toggleRecordControls', { control: 'period', open: true });
+                setPeriodSheetOpen(true);
+              }}
               data-testid="academic-record-period-trigger"
             >
               <span>{activePeriodLabel}</span>
@@ -847,7 +928,7 @@ export const AcademicRecordPage: React.FC = () => {
                   type="button"
                   className="student-rec__period-btn"
                   aria-pressed={dateRange === option.value}
-                  onClick={() => setDateRange(option.value)}
+                  onClick={() => handlePeriodChange(option.value)}
                   onKeyDown={(event) => handlePeriodKeyDown(event, index)}
                 >
                   {option.label}
@@ -858,14 +939,12 @@ export const AcademicRecordPage: React.FC = () => {
         </div>
 
         {periodScopeNote && (
-          <p className="student-rec__scope-note" role="status">
+          <p className="sr-only" role="status">
             {periodScopeNote}
           </p>
         )}
 
-        <AIMaintenanceBanner
-          style={isMobile ? { padding: '0.875rem 1rem', gap: '0.75rem' } : undefined}
-        />
+        {activeLens === 'overview' && <AIMaintenanceBanner className="student-rec__maintenance" style={{ padding: '0.45rem 0.75rem', gap: '0.6rem', marginBottom: 0 }} />}
 
         {accessDenied ? (
           <StudentSectionState
@@ -880,7 +959,10 @@ export const AcademicRecordPage: React.FC = () => {
                 kind="error"
                 title="Could not load academic records"
                 message={error}
-                onRetry={() => void fetchResults()}
+                onRetry={() => {
+                  trackAction('retryAcademicRecord', { surface: 'overview' });
+                  void fetchResults();
+                }}
               />
             )}
 
@@ -891,21 +973,48 @@ export const AcademicRecordPage: React.FC = () => {
                 {activeLens === 'overview' && (
                   <AcademicRecordOverview
                     metrics={overviewMetrics}
+                    activity={academicActivity}
+                    trends={programTrends}
                     latestResults={latestResults}
                     bookActivityResults={bookActivityResults}
                     progressiveFeedback={visibleProgressiveFeedback}
                     progressiveFeedbackLoading={progressiveFeedbackLoading}
                     progressiveFeedbackError={progressiveFeedbackError}
-                    onRetryProgressiveFeedback={() => void loadProgressiveFeedback()}
+                    onRetryProgressiveFeedback={() => {
+                      trackAction('retryAiFeedback', { source: 'academic_record', outcome: 'retry_load' });
+                      void loadProgressiveFeedback();
+                    }}
                     onOpenResult={handleOpenResult}
                     onOpenBookActivity={handleOpenBookActivityResult}
                     onOpenHistory={handleOpenHistory}
-                    onOpenBookLens={() => handleSelectLens('books')}
+                    onOpenBookLens={(row) => {
+                      bookShortcutUsed.current = row ? 'preview' : 'all';
+                      if (row) {
+                        setSelectedBook(getAcademicBookKey(row));
+                        setBookStatus('all');
+                      }
+                      trackAction('openRecordShortcut', { target: row ? 'book' : 'books' });
+                      lensButtons.current.books?.focus();
+                      handleSelectLens('books');
+                    }}
+                    onOpenTrend={(key) => {
+                      trackAction('openRecordShortcut', { target: key });
+                      if (key !== 'thcs') setSelectedIeltsSkill(key);
+                      const next = key === 'thcs' ? 'thcs' : 'ielts';
+                      lensButtons.current[next]?.focus();
+                      handleSelectLens(next);
+                    }}
                     onOpenFullFeedback={() => {
                       setFeedbackOverlayOpen(true);
                       trackAction('viewFeedback', { source: 'progressive_feedback_overlay' });
                     }}
                     feedbackTriggerRef={feedbackTriggerRef}
+                    historyTriggerRef={historyTriggerRef}
+                    pendingTriggerRef={pendingTriggerRef}
+                    booksTriggerRef={booksTriggerRef}
+                    bookPreviewTriggerRef={bookPreviewTriggerRef}
+                    sheetRef={sheetRef}
+                    selectedId={lastResults.overview ?? selectedResultId}
                   />
                 )}
 
@@ -914,28 +1023,48 @@ export const AcademicRecordPage: React.FC = () => {
                     thcsProgress={thcsProgress}
                     thcsLoading={thcsLoading}
                     thcsError={thcsError}
-                    onRetryThcs={() => void loadThcsProgress()}
+                    onRetryThcs={() => {
+                      trackAction('retryAcademicRecord', { surface: 'thcs' });
+                      void loadThcsProgress();
+                    }}
                     allRawResults={results}
                     allAuthorizedResults={visibleResults}
                     lockedResultIds={lockedResultIds}
                     hasAnyLockedThcsHomework={hasLockedThcsHomework}
                     onOpenResult={handleOpenResult}
+                    sheetRef={sheetRef}
+                    selectedId={lastResults.thcs ?? selectedResultId}
+                    onToggleSkills={(expanded) => trackAction('toggleRecordControls', { control: 'thcsSkills', open: expanded })}
                   />
                 )}
 
                 {activeLens === 'ielts' && (
                   <AcademicRecordIeltsLens
                     results={ieltsResults}
+                    attempts={visibleResults}
+                    trends={programTrends}
                     selectedSkill={selectedIeltsSkill}
-                    onSelectSkill={setSelectedIeltsSkill}
+                    onSelectSkill={(skill) => {
+                      handleFilter('skill', skill);
+                      setSelectedIeltsSkill(skill);
+                    }}
                     onOpenResult={handleOpenResult}
+                    sheetRef={sheetRef}
+                    selectedId={lastResults.ielts ?? selectedResultId}
                   />
                 )}
 
                 {activeLens === 'course' && (
                   <AcademicRecordCourseLens
                     results={latestResults}
+                    selectedCourse={selectedCourse}
+                    onSelectCourse={(key) => {
+                      handleFilter('course', key);
+                      setSelectedCourse(key);
+                    }}
                     onOpenResult={handleOpenResult}
+                    sheetRef={sheetRef}
+                    selectedId={lastResults.course ?? selectedResultId}
                   />
                 )}
 
@@ -943,6 +1072,17 @@ export const AcademicRecordPage: React.FC = () => {
                   <AcademicRecordBooksLens
                     bookActivityResults={bookActivityResults}
                     onOpenBookActivity={handleOpenBookActivityResult}
+                    selectedBook={selectedBook}
+                    onSelectBook={(key) => {
+                      handleFilter('book', key);
+                      setSelectedBook(key);
+                    }}
+                    status={bookStatus}
+                    onSelectStatus={(status) => {
+                      handleFilter('bookStatus', status);
+                      setBookStatus(status);
+                    }}
+                    sheetRef={sheetRef}
                   />
                 )}
               </>
@@ -970,7 +1110,7 @@ export const AcademicRecordPage: React.FC = () => {
                 aria-checked={isActive}
                 className={`student-rec__period-sheet-row ${isActive ? 'student-rec__period-sheet-row--active' : ''}`}
                 onClick={() => {
-                  setDateRange(option.value);
+                  handlePeriodChange(option.value);
                   setPeriodSheetOpen(false);
                 }}
                 data-testid={`academic-record-period-option-${option.value}`}
@@ -999,24 +1139,23 @@ export const AcademicRecordPage: React.FC = () => {
           <button
             type="button"
             className="student-rec__more-sheet-row"
-            aria-current={activeLens === 'books' ? 'true' : undefined}
-            onClick={() => handleSelectLens('books')}
+            aria-current={activeLens === 'course' ? 'true' : undefined}
+            onClick={() => handleSelectLens('course')}
           >
             <span>
-              <strong>Book activities</strong>
-              <small>Results from book units and activities</small>
+              <strong>By course</strong>
+              <small>Progress in your enrolled courses</small>
             </span>
             <span aria-hidden="true">›</span>
           </button>
           <button
             type="button"
             className="student-rec__more-sheet-row"
-            aria-current={activeLens === 'course' ? 'true' : undefined}
-            onClick={() => handleSelectLens('course')}
+            onClick={() => handleOpenHistory('more')}
           >
             <span>
-              <strong>Course progress</strong>
-              <small>Progress in your enrolled courses</small>
+              <strong>Full history</strong>
+              <small>Search and filter all your recorded results</small>
             </span>
             <span aria-hidden="true">›</span>
           </button>

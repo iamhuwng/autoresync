@@ -51,7 +51,8 @@ Surface-by-surface architectural and behavioral contracts for every page in the 
 
 - **Owners:** [`src/pages/AcademicRecordPage.tsx`](../../src/pages/AcademicRecordPage.tsx), [`src/pages/AcademicRecordHistoryPage.tsx`](../../src/pages/AcademicRecordHistoryPage.tsx), [`src/components/student/academic-record/`](../../src/components/student/academic-record/), [`src/components/results/ResultSlidePanel.tsx`](../../src/components/results/ResultSlidePanel.tsx)
 - **Academic Record & History:**
-  - Calm editorial overview (`AcademicRecordOverview`), skill/exam lens switcher (`Overview`, `IELTS`, `THCS`, `More` / Book Activity Results), period filter, progressive feedback overlay (`ProgressiveFeedbackOverlay`), and dedicated full-history list at `/student/academic-record/history`.
+  - Overview shows the record ledger, recent results, progressive feedback, program trends, and Book Activities. The lens controls open Overview, THCS, IELTS, Book activities, and More (By course and Full History).
+  - At 900×600 and larger, the result paper scrolls inside the viewport while the active filters and context stay in place. Narrow or short screens use document scrolling and compact controls. See the [Academic Record workspace contract](../architecture/academic-record/page-architecture.md).
   - Deep-link `?result={resultId}` opens `ResultSlidePanel` directly and stays URL-synchronized when switching attempts (`onResultIdChange`).
 - **Saved Result Slide Panel (`ResultSlidePanel`):**
   - Remains one of the **exactly three canonical PRD-0040 saved-result shells** (alongside teacher-only `ResultDetailModal` and teacher/admin `LegacyResultDetailView` — never introduce a fourth shell).

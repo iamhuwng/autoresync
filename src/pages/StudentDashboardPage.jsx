@@ -497,7 +497,7 @@ const StudentDashboardPage = () => {
   );
 
   return (
-    <StudentLayout mobileTitle="Home" shellData={shellData}>
+    <StudentLayout mobileTitle="Home" desktopDate={formattedDate} shellData={shellData}>
       <div className="student-home" data-testid="student-home-workspace">
         <header className="student-home__header">
           <div className="student-home__greeting-group">
@@ -506,7 +506,6 @@ const StudentDashboardPage = () => {
             </h1>
             <p className="student-home__subline">{greetingSubline}</p>
           </div>
-          {!isMobile && <p className="student-home__date">{formattedDate}</p>}
         </header>
 
         {/* Desktop: Beside-agenda or Above-agenda (default Random per visit, selectable in Settings). Phone: Situational order (HM-5). */}

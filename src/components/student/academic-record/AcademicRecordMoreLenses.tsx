@@ -1,150 +1,107 @@
-import React, { useMemo, useState } from 'react';
+import type { Ref } from 'react';
 import type { AcademicRecordBookResultRow } from '@/services/academicRecordBookResults.service';
 import type { EnhancedTestResultRecord } from '@/types/results.types';
-import { StudentSectionState } from '../ui';
-import { AcademicRecordResultRow } from './AcademicRecordResultRow';
-import {
-  buildResultSubtitle,
-  formatNativeResultScore,
-  formatShortRecordDate,
-  getResultSigil,
-} from './academicRecordSelectors';
+import { AcademicRecordMonthRows, AcademicRecordPaper, AcademicRecordSplit } from './AcademicRecordPaper';
+import { buildMonthGroupedHistoryItems, groupAcademicActivitiesByBook, isAcademicBookPending } from './academicRecordSelectors';
 
-export const AcademicRecordCourseLens: React.FC<{
+export type AcademicBookStatus = 'all' | 'graded' | 'pending';
+
+export function AcademicRecordCourseLens({
+  results, onOpenResult, selectedCourse, onSelectCourse, sheetRef, selectedId,
+}: {
   readonly results: readonly EnhancedTestResultRecord[];
   readonly onOpenResult: (resultId: string) => void;
-}> = ({ results, onOpenResult }) => {
-  const courseGroups = useMemo(() => {
-    const map = new Map<string, { label: string; rows: EnhancedTestResultRecord[] }>();
-    for (const result of results) {
-      const key = result.courseId || result.courseName || '__uncategorized__';
-      const label = result.courseName || 'Independent & Uncategorized';
-      const existing = map.get(key);
-      if (existing) {
-        existing.rows.push(result);
-      } else {
-        map.set(key, { label, rows: [result] });
-      }
-    }
-    return Array.from(map.entries()).map(([key, group]) => ({
-      key,
-      label: group.label,
-      rows: group.rows.sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0)),
-    }));
-  }, [results]);
-
-  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(
-    () => new Set(courseGroups.slice(0, 2).map((g) => g.key)),
-  );
-
-  if (courseGroups.length === 0) {
-    return (
-      <StudentSectionState
-        kind="empty"
-        title="No course results yet"
-        message="Assessments linked to your courses will appear grouped here."
-      />
-    );
+  readonly selectedCourse: string;
+  readonly onSelectCourse: (key: string) => void;
+  readonly sheetRef: Ref<HTMLDivElement>;
+  readonly selectedId: string | null;
+}) {
+  const courses = new Map<string, { key: string; label: string; rows: EnhancedTestResultRecord[] }>();
+  for (const result of results) {
+    const rawName = result.courseName?.trim() || '';
+    const isUncategorized = !result.courseId && (!rawName || /^independent\b/i.test(rawName) || /^uncategorized$/i.test(rawName));
+    const key = isUncategorized ? '__uncategorized__' : (result.courseId || rawName);
+    const label = isUncategorized ? 'Independent & Uncategorized' : (rawName || 'Unnamed course');
+    const course = courses.get(key);
+    if (course) course.rows.push(result);
+    else courses.set(key, { key, label, rows: [result] });
   }
-
-  const toggleGroup = (key: string) => {
-    setExpandedKeys((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
-
+  const course = courses.get(selectedCourse) ?? courses.values().next().value;
+  const groups = buildMonthGroupedHistoryItems({ results: course?.rows ?? [], bookRows: [], track: 'all', skill: 'all' });
   return (
-    <section aria-labelledby="rec-course-heading">
-      <div className="student-rec__zone-head">
-        <h2 id="rec-course-heading" className="student-rec__zone-title">
-          By course
-        </h2>
+    <AcademicRecordSplit label="Course filters" filters={
+      <>
+      <p className="student-rec__anchor-label">Courses</p>
+      <div className="student-rec__folders student-rec__filter-strip" role="group" aria-label="Select a course">
+        {[...courses.values()].map(({ key, label, rows }) => (
+          <button type="button" key={key} aria-pressed={course?.key === key} aria-label={`${label}, ${rows.length} ${rows.length === 1 ? 'result' : 'results'}`} className="student-rec__folder" onClick={() => onSelectCourse(key)}>
+            <span>{label}</span><small>{rows.length}</small>
+          </button>
+        ))}
       </div>
-      <div>
-        {courseGroups.map((group) => {
-          const isOpen = expandedKeys.has(group.key);
-          return (
-            <div key={group.key} className="student-rec__course-group">
-              <button
-                type="button"
-                className="student-rec__course-summary"
-                aria-expanded={isOpen}
-                onClick={() => toggleGroup(group.key)}
-              >
-                <span className="student-rec__course-name">{group.label}</span>
-                <span className="student-rec__course-meta">
-                  {group.rows.length} {group.rows.length === 1 ? 'result' : 'results'} {isOpen ? '⌄' : '›'}
-                </span>
-              </button>
-              {isOpen && (
-                <div className="student-rec__list" style={{ padding: '6px 0 10px' }}>
-                  {group.rows.map((result) => {
-                    const { sigil, tone } = getResultSigil(result);
-                    return (
-                      <AcademicRecordResultRow
-                        key={result.resultId}
-                        title={result.testTitle || 'Assessment'}
-                        subtitle={buildResultSubtitle(result)}
-                        sigil={sigil}
-                        sigilTone={tone}
-                        score={formatNativeResultScore(result)}
-                        onClick={() => onOpenResult(result.resultId)}
-                      />
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </section>
+      </>
+    }>
+      <AcademicRecordPaper title={course?.label ?? 'By course'} count={course?.rows.length ?? 0} sheetRef={sheetRef}>
+        <AcademicRecordMonthRows groups={groups} prefix="course" selectedId={selectedId}
+          onOpen={(entry) => { if (entry.kind === 'assessment') onOpenResult(entry.resultId); }}
+          emptyTitle="No course results yet" emptyMessage="Assessments linked to your courses will appear grouped here." />
+      </AcademicRecordPaper>
+    </AcademicRecordSplit>
   );
-};
+}
 
-export const AcademicRecordBooksLens: React.FC<{
+const BOOK_STATUSES = [
+  { key: 'all', label: 'All statuses' },
+  { key: 'graded', label: 'Graded' },
+  { key: 'pending', label: 'Awaiting grading' },
+] as const;
+
+export function AcademicRecordBooksLens({
+  bookActivityResults, onOpenBookActivity, selectedBook, onSelectBook, status, onSelectStatus, sheetRef,
+}: {
   readonly bookActivityResults: readonly AcademicRecordBookResultRow[];
   readonly onOpenBookActivity: (row: AcademicRecordBookResultRow) => void;
-}> = ({ bookActivityResults, onOpenBookActivity }) => {
+  readonly selectedBook: string;
+  readonly onSelectBook: (key: string) => void;
+  readonly status: AcademicBookStatus;
+  readonly onSelectStatus: (status: AcademicBookStatus) => void;
+  readonly sheetRef: Ref<HTMLDivElement>;
+}) {
+  const books = groupAcademicActivitiesByBook(bookActivityResults);
+  const book = books.find(({ key }) => key === selectedBook);
+  const rows = (book?.rows ?? bookActivityResults).filter((row) => {
+    if (status === 'all') return true;
+    const pending = isAcademicBookPending(row);
+    return status === 'pending' ? pending : !pending && (row.gradingState === 'scored' || Boolean(row.scoreLabel));
+  });
+  const groups = buildMonthGroupedHistoryItems({ results: [], bookRows: rows, track: 'books', skill: 'all' });
   return (
-    <section aria-labelledby="rec-books-lens-heading">
-      <div className="student-rec__zone-head">
-        <h2 id="rec-books-lens-heading" className="student-rec__zone-title">
-          Book activity results
-        </h2>
-      </div>
-      {bookActivityResults.length === 0 ? (
-        <StudentSectionState
-          kind="empty"
-          title="No book activity results yet"
-          message="Submitted Book homework activities in this period will appear here."
-        />
-      ) : (
-        <div className="student-rec__list">
-          {bookActivityResults.map((row) => {
-            const isPending = row.gradingState === 'review_required' || (!row.scoreLabel && row.gradingState !== 'scored');
-            return (
-              <AcademicRecordResultRow
-                key={`${row.homeworkId}:${row.activityId}`}
-                title={`${row.homeworkTitle} · ${row.activityLabel}`}
-                subtitle={`Book homework · ${row.statusLabel} · ${formatShortRecordDate(row.submittedAt)}`}
-                sigil="B"
-                sigilTone="book"
-                score={{
-                  label: row.scoreLabel ?? (isPending ? 'Pending' : row.statusLabel),
-                  compactValue: row.scoreLabel ?? row.statusLabel,
-                  unit: null,
-                  isPending,
-                }}
-                onClick={() => onOpenBookActivity(row)}
-              />
-            );
-          })}
+    <AcademicRecordSplit label="Book activity filters" filters={
+      <div className="student-rec__book-controls">
+        <p className="student-rec__anchor-label">Your shelf</p>
+        <div className="student-rec__bookcase student-rec__filter-strip" role="group" aria-label="Filter by book">
+          <button type="button" aria-pressed={!book} data-all="true" onClick={() => onSelectBook('')} className="student-rec__book-filter">
+            <span>All books</span>
+            <small>{bookActivityResults.length}</small>
+          </button>
+          {books.map(({ key, label, rows: activities }) => (
+            <button type="button" key={key} aria-pressed={book?.key === key} aria-label={`${label}, ${activities.length} ${activities.length === 1 ? 'activity' : 'activities'}`} onClick={() => onSelectBook(key)} className="student-rec__book-filter" title={label}>
+              <span>{label}</span><small>{activities.length}</small>
+            </button>
+          ))}
         </div>
-      )}
-    </section>
+        <div className="student-rec__chip-row student-rec__filter-strip" role="group" aria-label="Filter book activities by status">
+          {BOOK_STATUSES.map(({ key, label }) => (
+            <button type="button" key={key} aria-pressed={status === key} data-tone={key === 'pending' ? 'pending' : undefined} className="student-rec__filter-chip" onClick={() => onSelectStatus(key)}>{label}</button>
+          ))}
+        </div>
+      </div>
+    }>
+      <AcademicRecordPaper title={book?.label ?? 'Book activity results'} count={rows.length} sheetRef={sheetRef}>
+        <AcademicRecordMonthRows groups={groups} prefix="books"
+          onOpen={(entry) => { if (entry.kind === 'book') onOpenBookActivity(entry.bookRow); }}
+          emptyTitle="No book activity results yet" emptyMessage="Submitted Book homework activities matching these filters will appear here." />
+      </AcademicRecordPaper>
+    </AcademicRecordSplit>
   );
-};
+}

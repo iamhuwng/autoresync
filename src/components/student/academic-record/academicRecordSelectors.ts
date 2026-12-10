@@ -51,6 +51,88 @@ export interface AcademicOverviewMetrics {
   readonly awaitingGrading: number;
 }
 
+/** Calendar activity stays independent of the selected record period. */
+export function buildAcademicActivity(
+  authorizedAttempts: readonly EnhancedTestResultRecord[],
+  now: Date,
+) {
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const monthStart = new Date(year, month, 1).getTime();
+  const previousMonthStart = new Date(year, month - 1, 1).getTime();
+  const day = now.getDate();
+  // Use local calendar days so daylight-saving changes cannot move an attempt to another bucket.
+  const boundaries = Array.from({ length: 13 }, (_, index) =>
+    new Date(year, month, day + 1 - (12 - index) * 7).getTime(),
+  );
+  const weeklyActivity = Array<number>(12).fill(0);
+  let thisMonthCount = 0;
+  let lastMonthCount = 0;
+
+  for (const { submittedAt } of authorizedAttempts) {
+    if (!Number.isFinite(submittedAt) || submittedAt <= 0 || submittedAt > now.getTime()) continue;
+    if (submittedAt >= monthStart) thisMonthCount++;
+    else if (submittedAt >= previousMonthStart) lastMonthCount++;
+    const upper = boundaries.findIndex((boundary) => submittedAt < boundary);
+    if (upper > 0) weeklyActivity[upper - 1]++;
+  }
+  return { thisMonthCount, lastMonthCount, weeklyActivity };
+}
+
+export function summarizeAcademicTrend(
+  attempts: readonly EnhancedTestResultRecord[],
+  track: 'ielts' | 'thcs',
+) {
+  const nativeAttempts = attempts.filter((result) =>
+    track === 'ielts' ? getIeltsSkill(result) !== null : isThcsResult(result),
+  );
+  const pendingCount = nativeAttempts.filter(isResultPendingGrading).length;
+  const points = nativeAttempts
+    .filter((result) => !isResultPendingGrading(result))
+    .sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0))
+    .map(track === 'ielts' ? getResultBandScore : getThcsScaledScore)
+    .filter((score): score is number => score !== null)
+    .slice(0, 8)
+    .reverse();
+  return {
+    points,
+    attempts: nativeAttempts.length,
+    pendingCount,
+    scaleLabel: track === 'ielts' ? 'Band' : '/10',
+    average: points.length ? points.reduce((sum, score) => sum + score, 0) / points.length : null,
+  };
+}
+
+export function buildAcademicProgramTrends(attempts: readonly EnhancedTestResultRecord[]) {
+  return [
+    ...IELTS_SKILL_META.map(({ skill, label }) => ({
+      key: skill,
+      label: `IELTS ${label}`,
+      ...summarizeAcademicTrend(attempts.filter((result) => getIeltsSkill(result) === skill), 'ielts'),
+    })),
+    { key: 'thcs' as const, label: 'THCS / THPT', ...summarizeAcademicTrend(attempts, 'thcs') },
+  ];
+}
+
+export function getAcademicBookKey(row: AcademicRecordBookResultRow) {
+  return row.bookId || `assignment:${row.homeworkId}`;
+}
+
+export function isAcademicBookPending(row: AcademicRecordBookResultRow) {
+  return row.gradingState === 'review_required' || (!row.scoreLabel && row.gradingState !== 'scored');
+}
+
+export function groupAcademicActivitiesByBook(rows: readonly AcademicRecordBookResultRow[]) {
+  const groups = new Map<string, { key: string; label: string; rows: AcademicRecordBookResultRow[] }>();
+  for (const row of [...rows].sort((a, b) => b.submittedAt - a.submittedAt)) {
+    const key = getAcademicBookKey(row);
+    const group = groups.get(key);
+    if (group) group.rows.push(row);
+    else groups.set(key, { key, label: row.bookTitle || row.homeworkTitle, rows: [row] });
+  }
+  return [...groups.values()];
+}
+
 export interface IeltsSkillSummaryTile {
   readonly skill: IeltsSkillKey;
   readonly label: string;
@@ -471,6 +553,17 @@ function formatMonthKeyAndLabel(timestamp: number): { monthKey: string; monthLab
   return { monthKey: `${year}-${month}`, monthLabel };
 }
 
+export function groupAcademicRowsByMonth<T>(entries: readonly T[], dateFor: (entry: T) => number) {
+  const groups = new Map<string, { monthKey: string; monthLabel: string; entries: T[] }>();
+  for (const entry of entries) {
+    const { monthKey, monthLabel } = formatMonthKeyAndLabel(dateFor(entry));
+    const group = groups.get(monthKey);
+    if (group) group.entries.push(entry);
+    else groups.set(monthKey, { monthKey, monthLabel, entries: [entry] });
+  }
+  return [...groups.values()];
+}
+
 /**
  * Combines canonical results + authorized Book Activity rows into chronological
  * month-grouped sections for `/student/academic-record/history` (AR-6, AR-7).
@@ -480,6 +573,8 @@ export function buildMonthGroupedHistoryItems(input: {
   readonly bookRows: readonly AcademicRecordBookResultRow[];
   readonly track: AcademicRecordTrackFilter;
   readonly skill: IeltsSkillFilter;
+  readonly query?: string;
+  readonly status?: 'all' | 'pending';
 }): AcademicHistoryMonthGroup[] {
   const { results, bookRows, track, skill } = input;
   const entries: AcademicHistoryEntry[] = [];
@@ -499,7 +594,7 @@ export function buildMonthGroupedHistoryItems(input: {
         kind: 'assessment',
         id: `res:${result.resultId}`,
         resultId: result.resultId,
-        title: result.testTitle || 'Assessment',
+        title: result.visibility?.sourceNameSnapshot || result.testTitle || 'Assessment',
         submittedAt: result.submittedAt || 0,
         track: itemTrack,
         skill: ieltsSkill,
@@ -514,7 +609,7 @@ export function buildMonthGroupedHistoryItems(input: {
 
   if (track === 'all' || track === 'books') {
     for (const row of bookRows) {
-      const isPending = row.gradingState === 'review_required' || (!row.scoreLabel && row.gradingState !== 'scored');
+      const isPending = isAcademicBookPending(row);
       entries.push({
         kind: 'book',
         id: `book:${row.homeworkId}:${row.activityId}`,
@@ -526,8 +621,8 @@ export function buildMonthGroupedHistoryItems(input: {
         sigilTone: 'book',
         subtitle: `Book homework · ${row.statusLabel} · ${formatShortRecordDate(row.submittedAt)}`,
         score: {
-          label: row.scoreLabel ?? (isPending ? 'Pending' : row.statusLabel),
-          compactValue: row.scoreLabel ?? (isPending ? 'Pending' : row.statusLabel),
+          label: isPending ? 'Pending' : row.scoreLabel ?? row.statusLabel,
+          compactValue: isPending ? 'Pending' : row.scoreLabel ?? row.statusLabel,
           unit: null,
           isPending,
         },
@@ -538,20 +633,9 @@ export function buildMonthGroupedHistoryItems(input: {
 
   entries.sort((left, right) => right.submittedAt - left.submittedAt || left.id.localeCompare(right.id));
 
-  const groupMap = new Map<string, { monthLabel: string; entries: AcademicHistoryEntry[] }>();
-  for (const entry of entries) {
-    const { monthKey, monthLabel } = formatMonthKeyAndLabel(entry.submittedAt);
-    const existing = groupMap.get(monthKey);
-    if (existing) {
-      existing.entries.push(entry);
-    } else {
-      groupMap.set(monthKey, { monthLabel, entries: [entry] });
-    }
-  }
-
-  return Array.from(groupMap.entries()).map(([monthKey, group]) => ({
-    monthKey,
-    monthLabel: group.monthLabel,
-    entries: group.entries,
-  }));
+  const query = input.query?.trim().toLocaleLowerCase();
+  return groupAcademicRowsByMonth(entries.filter((entry) => (
+    (input.status !== 'pending' || entry.score.isPending)
+    && (!query || `${entry.title} ${entry.subtitle}`.toLocaleLowerCase().includes(query))
+  )), (entry) => entry.submittedAt);
 }

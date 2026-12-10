@@ -96,7 +96,6 @@
 .student-view-root.student-workspace-shell .student-rec__lens-btn:focus-visible,
 .student-view-root.student-workspace-shell .student-rec__period-btn:focus-visible,
 .student-view-root.student-workspace-shell .student-rec__row:focus-visible,
-.student-view-root.student-workspace-shell .student-rec__skill-tile:focus-visible,
 .student-view-root.student-workspace-shell .student-rec__quiet-link:focus-visible,
 .student-view-root.student-workspace-shell .student-rec__more-option:focus-visible,
 .student-view-root.student-workspace-shell .student-rec__filter-chip:focus-visible {
@@ -200,8 +199,6 @@
   color: var(--student-ink-secondary, #68745f);
 }
 
-/* ── Open 3-column Metric Strip (NO boxed cards — editorial hairlines only) ── */
-
 .student-view-root.student-workspace-shell .student-rec__metric-strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -252,22 +249,6 @@
   color: var(--student-ink-secondary, #6e7967);
 }
 
-/* ── 2-Column Editorial Overview Body ── */
-
-.student-view-root.student-workspace-shell .student-rec__body {
-  display: grid;
-  grid-template-columns: 1.25fr 1fr;
-  gap: 24px;
-  align-items: start;
-}
-
-.student-view-root.student-workspace-shell .student-rec__col {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
 .student-view-root.student-workspace-shell .student-rec__zone-head {
   display: flex;
   align-items: center;
@@ -306,11 +287,6 @@
 }
 
 /* ── Slim Editorial Result Rows ── */
-
-.student-view-root.student-workspace-shell .student-rec__list {
-  display: grid;
-  gap: 6px;
-}
 
 .student-view-root.student-workspace-shell .student-rec__row {
   width: 100%;
@@ -431,18 +407,6 @@
   font-size: 0.95rem;
 }
 
-/* ── Compact Progressive Feedback Sage Card ── */
-
-.student-view-root.student-workspace-shell .student-rec__feedback-card {
-  background: #e5e9dc;
-  border: 1px solid #d8e0cf;
-  border-radius: 13px;
-  padding: 16px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
 .student-view-root.student-workspace-shell .student-rec__feedback-excerpt {
   margin: 0;
   font-family: var(--student-font-display, 'Noto Serif', Georgia, serif);
@@ -453,139 +417,6 @@
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-
-.student-view-root.student-workspace-shell .student-rec__feedback-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: nowrap;
-}
-
-.student-view-root.student-workspace-shell .student-rec__feedback-meta {
-  font-size: 0.7rem;
-  color: #5c6a55;
-  min-width: 0;
-}
-
-.student-view-root.student-workspace-shell .student-rec__feedback-footer .student-rec__quiet-link {
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.student-view-root.student-workspace-shell .student-rec__book-zone {
-  border-top-width: 1px;
-  border-top-style: solid;
-  border-top-color: var(--student-border-quiet, #dad8cc);
-  padding-top: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.student-view-root.student-workspace-shell .student-rec__book-zone .student-rec__row {
-  background: #f9f6ed;
-}
-
-/* ── IELTS 4-Skill Summary Filter Tiles (No Accordion!) ── */
-
-.student-view-root.student-workspace-shell .student-rec__skill-tiles {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 18px;
-}
-
-.student-view-root.student-workspace-shell .student-rec__skill-tile {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  text-align: left;
-  padding: 12px 14px;
-  border-width: 1px;
-  border-style: solid;
-  border-color: var(--student-border-quiet, #dcdacf);
-  border-radius: 11px;
-  background: rgba(255, 253, 247, 0.72);
-  color: var(--student-accent, #4b5e43);
-  cursor: pointer;
-  font-family: var(--student-font-body, inherit);
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.student-view-root.student-workspace-shell .student-rec__skill-tile:hover {
-  background: var(--student-surface, #fffdf7);
-  border-color: #a6b69b;
-}
-
-.student-view-root.student-workspace-shell .student-rec__skill-tile[aria-pressed='true'] {
-  background: #dce7d4;
-  border-color: #91a985;
-}
-
-.student-view-root.student-workspace-shell .student-rec__skill-name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.84rem;
-  font-weight: 600;
-  color: var(--student-ink, #333c32);
-}
-
-.student-view-root.student-workspace-shell .student-rec__skill-symbol {
-  width: 25px;
-  height: 25px;
-  display: grid;
-  place-items: center;
-  border-radius: 6px;
-  background: #e2e8d9;
-  color: var(--student-accent, #4b5e43);
-  font-size: 0.72rem;
-  font-weight: 700;
-}
-
-.student-view-root.student-workspace-shell .student-rec__skill-band {
-  font-family: var(--student-font-display, 'Noto Serif', Georgia, serif);
-  font-size: 1.65rem;
-  line-height: 1.1;
-  color: var(--student-accent, #54714a);
-  font-variant-numeric: tabular-nums;
-}
-
-.student-view-root.student-workspace-shell .student-rec__skill-band small {
-  font-family: var(--student-font-body, inherit);
-  font-size: 0.68rem;
-  color: var(--student-ink-secondary, #6b7563);
-  margin-left: 4px;
-}
-
-.student-view-root.student-workspace-shell .student-rec__skill-meta {
-  font-size: 0.72rem;
-  color: var(--student-ink-secondary, #65715e);
-  line-height: 1.4;
-}
-
-.student-view-root.student-workspace-shell .student-rec__ielts-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 8px;
-  flex-wrap: wrap;
-}
-
-.student-view-root.student-workspace-shell .student-rec__ielts-head h2 {
-  margin: 0;
-  flex: 1;
-  font-family: var(--student-font-display, 'Noto Serif', Georgia, serif);
-  font-size: 1.35rem;
-  font-weight: 400;
-  color: var(--student-accent, #45563b);
-}
-
-.student-view-root.student-workspace-shell .student-rec__ielts-count {
-  font-size: 0.74rem;
-  color: var(--student-ink-secondary, #687363);
 }
 
 .student-view-root.student-workspace-shell .student-rec__filter-chip {
@@ -643,14 +474,6 @@
 .student-view-root.student-workspace-shell .student-rec__history-back {
   align-self: flex-start;
   margin-bottom: -4px;
-}
-
-.student-view-root.student-workspace-shell .student-rec__history-controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
 }
 
 .student-view-root.student-workspace-shell .student-rec__history-mobile-bar {
@@ -840,12 +663,6 @@
   flex-wrap: wrap;
 }
 
-.student-view-root.student-workspace-shell .student-rec__month-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
 .student-view-root.student-workspace-shell .student-rec__month-label {
   margin: 0;
   font-size: 0.72rem;
@@ -853,73 +670,6 @@
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--student-ink-secondary, #6b7563);
-}
-
-.student-view-root.student-workspace-shell .student-rec__month-card {
-  background: rgba(255, 253, 247, 0.85);
-  border-width: 1px;
-  border-style: solid;
-  border-color: var(--student-border-quiet, #e2ded2);
-  border-radius: 14px;
-  overflow: hidden;
-}
-
-.student-view-root.student-workspace-shell .student-rec__month-card .student-rec__row {
-  background: transparent;
-  border: 0;
-  border-bottom-width: 1px;
-  border-bottom-style: solid;
-  border-bottom-color: var(--student-border-quiet, #ebe7dc);
-  border-radius: 0;
-  padding: 11px 14px;
-}
-
-.student-view-root.student-workspace-shell .student-rec__month-card .student-rec__row:last-child {
-  border-bottom: 0;
-}
-
-.student-view-root.student-workspace-shell .student-rec__month-card .student-rec__row:hover {
-  background: var(--student-surface, #fffdf7);
-}
-
-/* ── Course Groups ── */
-
-.student-view-root.student-workspace-shell .student-rec__course-group {
-  border-bottom-width: 1px;
-  border-bottom-style: solid;
-  border-bottom-color: var(--student-border-quiet, #dedbcf);
-  padding: 6px 0;
-}
-
-.student-view-root.student-workspace-shell .student-rec__course-summary {
-  width: 100%;
-  min-height: 48px;
-  border: 0;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 6px 8px;
-  border-radius: 8px;
-  cursor: pointer;
-  text-align: left;
-  font-family: var(--student-font-body, inherit);
-}
-
-.student-view-root.student-workspace-shell .student-rec__course-summary:hover {
-  background: rgba(255, 253, 247, 0.7);
-}
-
-.student-view-root.student-workspace-shell .student-rec__course-name {
-  font-family: var(--student-font-display, 'Noto Serif', Georgia, serif);
-  font-size: 1.15rem;
-  color: var(--student-accent, #43533b);
-}
-
-.student-view-root.student-workspace-shell .student-rec__course-meta {
-  font-size: 0.78rem;
-  color: var(--student-ink-secondary, #687363);
 }
 
 /* ── Progressive Feedback Overlay Body ── */
@@ -1015,27 +765,9 @@
     font-size: 0.66rem;
   }
 
-  .student-view-root.student-workspace-shell .student-rec__body {
-    grid-template-columns: 1fr;
-    gap: 16px;
-  }
-
   .student-view-root.student-workspace-shell .student-rec__quiet-link,
   .student-view-root.student-workspace-shell .student-rec__filter-chip {
     min-height: 44px;
-  }
-
-  .student-view-root.student-workspace-shell .student-rec__skill-tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .student-view-root.student-workspace-shell .student-rec__skill-tile {
-    padding: 10px;
-  }
-
-  .student-view-root.student-workspace-shell .student-rec__skill-band {
-    font-size: 1.35rem;
   }
 
   .student-view-root.student-workspace-shell .student-rec__row {
@@ -1059,4 +791,1133 @@
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* Academic Record workspace: report-card ledger, marked paper, taped note, reading slip. */
+.student-view-root.student-workspace-shell .student-rec {
+  --rec-paper: var(--student-surface, #fffdf7);
+  --rec-border: var(--student-border-quiet, #e1dbcf);
+  --rec-muted: var(--student-ink-secondary, #6d685e);
+  --rec-heading: #3f523a;
+  --rec-accent: var(--student-accent, #4c6547);
+  --rec-sage: #dce5d5;
+  --rec-sage-wash: #eef2e8;
+  --rec-apricot: #f3e7dd;
+  --rec-rust: #8a4f33;
+  --rec-honey: #f1e4c3;
+  --rec-lavender: #e6e2f0;
+  --rec-serif: var(--student-font-display, "Noto Serif", Georgia, serif);
+  --rec-red: #b4573f;
+  --rec-rule: #e5c1b8;
+  --rec-line: linear-gradient(to right, transparent 49px, var(--rec-rule) 49px 50.5px, transparent 50.5px);
+  --rec-pin: 78px;
+  width: min(1140px, 100%);
+  gap: 12px;
+  padding-bottom: 14px;
+  min-inline-size: 0;
+}
+
+.student-view-root.student-workspace-shell .student-rec__overview,
+.student-view-root.student-workspace-shell .student-rec__overview-grid,
+.student-view-root.student-workspace-shell .student-rec__split {
+  display: grid;
+  min-inline-size: 0;
+  min-block-size: 0;
+  gap: 16px;
+}
+
+.student-view-root.student-workspace-shell .student-rec__history-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.student-view-root.student-workspace-shell .student-rec__history-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.student-view-root.student-workspace-shell .student-rec__history-title h1 {
+  font-size: clamp(1.55rem, 1.2rem + 1.3vw, 2.05rem);
+}
+
+/* ── Report-card ledger ── */
+.student-view-root.student-workspace-shell .student-rec__ledger {
+  display: grid;
+  grid-template-columns: 1.18fr 0.96fr 1.04fr 1.22fr;
+  background: var(--rec-paper);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--rec-border);
+  border-radius: 16px;
+  box-shadow: 0 6px 18px rgba(72, 64, 42, 0.045);
+  overflow: hidden;
+}
+
+.student-view-root.student-workspace-shell .student-rec__ledger > * {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 12px clamp(12px, 1.6vw, 20px);
+}
+
+.student-view-root.student-workspace-shell .student-rec__ledger > * + * {
+  border-inline-start: 1px dashed #d9d0be;
+}
+
+.student-view-root.student-workspace-shell .student-rec__ledger > button {
+  border: 0;
+  border-inline-start: 1px dashed #d9d0be;
+  background: var(--rec-apricot);
+  color: var(--rec-rust);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+  box-shadow: inset 4px 0 0 #a46450;
+  transition: background 0.15s ease;
+}
+
+.student-view-root.student-workspace-shell .student-rec__ledger > button:hover {
+  background: #efdfd2;
+}
+
+.student-view-root.student-workspace-shell .student-rec__label,
+.student-view-root.student-workspace-shell .student-rec__muted {
+  color: var(--rec-muted);
+  font-size: 0.75rem;
+}
+
+.student-view-root.student-workspace-shell .student-rec__label {
+  text-transform: uppercase;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.student-view-root.student-workspace-shell .student-rec__anchor-label {
+  display: block;
+  margin: 0 0 6px;
+  color: var(--rec-muted);
+  text-transform: uppercase;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.085em;
+}
+
+.student-view-root.student-workspace-shell .student-rec__ledger > button .student-rec__label,
+.student-view-root.student-workspace-shell .student-rec__ledger > button strong {
+  color: var(--rec-rust);
+}
+
+.student-view-root.student-workspace-shell .student-rec__ledger strong {
+  font: 400 clamp(1.65rem, 1.25rem + 1.3vw, 2.2rem)/1.05 var(--rec-serif);
+  color: var(--rec-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.student-view-root.student-workspace-shell .student-rec__ledger small {
+  color: var(--rec-muted);
+  font-size: 0.72rem;
+}
+
+.student-view-root.student-workspace-shell .student-rec__ledger small b {
+  font-weight: 600;
+  color: var(--student-ink, #333c32);
+}
+
+.student-view-root.student-workspace-shell .student-rec__activity {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  align-items: end;
+  gap: 4px;
+  block-size: 34px;
+  inline-size: 100%;
+  max-inline-size: 184px;
+  padding-block-start: 2px;
+}
+
+.student-view-root.student-workspace-shell .student-rec__activity > span {
+  background: #b9c7ae;
+  border-radius: 3px;
+  transition: block-size 0.2s ease;
+}
+
+.student-view-root.student-workspace-shell .student-rec__activity > span:last-child {
+  background: #556f4b;
+}
+
+.student-view-root.student-workspace-shell .student-rec__activity > span[data-empty] {
+  background: #eae6da;
+}
+
+.student-view-root.student-workspace-shell .student-rec__overview-aside,
+.student-view-root.student-workspace-shell .student-rec__anchor,
+.student-view-root.student-workspace-shell .student-rec__paper-column,
+.student-view-root.student-workspace-shell .student-rec__paper-section,
+.student-view-root.student-workspace-shell .student-rec__paper-stack {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+
+.student-view-root.student-workspace-shell .student-rec__overview-aside {
+  gap: 14px;
+  padding-inline: 3px;
+}
+
+.student-view-root.student-workspace-shell .student-rec__anchor {
+  gap: 14px;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper-section,
+.student-view-root.student-workspace-shell .student-rec__paper-stack {
+  flex: 1 1 auto;
+}
+
+/* ── Stack of marked papers ── */
+.student-view-root.student-workspace-shell .student-rec__paper-stack {
+  position: relative;
+  isolation: isolate;
+  margin: 0 0 13px 0;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper-stack::before,
+.student-view-root.student-workspace-shell .student-rec__paper-stack::after {
+  position: absolute;
+  content: "";
+  z-index: -1;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--rec-border);
+  border-radius: 14px;
+  background: var(--rec-paper);
+  pointer-events: none;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper-stack::before {
+  inset: 6px 6px -6px 6px;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper-stack::after {
+  inset: 12px 12px -12px 12px;
+  z-index: -2;
+  opacity: 0.72;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: visible;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--rec-border);
+  border-radius: 14px;
+  background: var(--rec-line), var(--rec-paper);
+  background-attachment: local;
+  box-shadow: 0 4px 14px rgba(72, 64, 42, 0.035);
+  scroll-margin-top: var(--rec-pin);
+  scroll-padding-block-start: 30px;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper-count {
+  color: var(--rec-muted);
+  flex-shrink: 0;
+  font-size: 0.74rem;
+  font-weight: 500;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper .student-rec__month-label {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 9px 16px 6px 64px;
+  font-family: var(--student-font-body, inherit);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.085em;
+  text-transform: uppercase;
+  color: var(--rec-muted);
+  background: var(--rec-line), rgba(255, 253, 247, 0.96);
+  border-block-end: 1px solid #f1ece1;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper > section:first-child > h3 {
+  border-radius: 13px 13px 0 0;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper .student-rec__row {
+  grid-template-columns: 36px minmax(0, 1fr) auto 12px;
+  background: transparent;
+  border: 0;
+  border-block-end: 1px solid #efe9dd;
+  border-radius: 0;
+  padding: 10px 16px 10px 7px;
+  gap: 16px;
+  min-block-size: 56px;
+  transition: background 0.14s ease;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper .student-rec__row:hover {
+  background: rgba(238, 242, 232, 0.58);
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper .student-rec__row[aria-current="true"] {
+  background: rgba(220, 229, 213, 0.56);
+  box-shadow: inset 3px 0 0 var(--rec-accent);
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper .student-rec__row:focus-visible {
+  outline-offset: -3px;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper .student-rec__row-title {
+  font-size: 0.88rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper .student-rec__row-score {
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper .student-rec__sigil {
+  width: 30px;
+  height: 30px;
+  margin-inline-start: 3px;
+  border-radius: 50%;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper .student-rec__sigil[data-tone="listening"] {
+  background: var(--rec-lavender);
+  color: #5a5378;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper .student-rec__sigil[data-tone="thcs"] {
+  background: var(--rec-honey);
+  color: #7a5a1f;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper .student-rec__sigil[data-tone="book"] {
+  background: #e9dfcf;
+  color: #775f44;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper .student-rec__marked-score {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  position: relative;
+}
+
+.student-view-root.student-workspace-shell .student-rec__paper .student-rec__marked-score[data-graded] {
+  min-inline-size: 84px;
+  padding: 5px 14px;
+  color: var(--rec-red);
+}
+
+.student-view-root.student-workspace-shell .student-rec__marked-score[data-graded] :is(.student-rec__score-val, .student-rec__score-unit) {
+  color: var(--rec-red);
+  font-family: var(--rec-serif);
+  font-style: italic;
+  font-size: 1.12rem;
+  line-height: 1.1;
+}
+
+.student-view-root.student-workspace-shell .student-rec__marked-score[data-graded] .student-rec__score-unit {
+  font-size: 0.92rem;
+}
+
+.student-view-root.student-workspace-shell .student-rec__marked-score[data-graded] .student-rec__score-unit:first-child {
+  margin-inline-end: 0.25em;
+}
+
+.student-view-root.student-workspace-shell .student-rec__marked-circle {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  color: var(--rec-red);
+  opacity: 0.88;
+  pointer-events: none;
+}
+
+/* ── Teacher's note (Progressive feedback) ── */
+.student-view-root.student-workspace-shell .student-rec__note {
+  position: relative;
+  margin-block-start: 6px;
+  border: 1px solid #e7dec9;
+  border-radius: 4px 14px 14px 14px;
+  background: #fbf7ec;
+  box-shadow: 0 8px 22px rgba(72, 64, 42, 0.075);
+  padding: 16px 18px 13px;
+  font-size: 0.78rem;
+  transform: rotate(-0.5deg);
+}
+
+.student-view-root.student-workspace-shell .student-rec__note::before {
+  position: absolute;
+  content: "";
+  inline-size: 66px;
+  block-size: 19px;
+  inset: -9px auto auto 26px;
+  transform: rotate(-3.5deg);
+  background: rgba(216, 228, 207, 0.88);
+  border: 1px solid rgba(190, 206, 179, 0.82);
+  pointer-events: none;
+}
+
+.student-view-root.student-workspace-shell .student-rec__note-footer {
+  margin-block-start: 10px;
+  padding-block-start: 8px;
+  border-block-start: 1px dashed #e2d8c2;
+  font-size: 0.7rem;
+  color: var(--rec-muted);
+}
+
+.student-view-root.student-workspace-shell .student-rec__note .student-rec__feedback-excerpt {
+  font-family: var(--rec-serif);
+  font-style: normal;
+  font-size: 0.94rem;
+  line-height: 1.5;
+  color: #464e41;
+}
+
+/* ── Shared interactive cards (trend rows, folders) ── */
+.student-view-root.student-workspace-shell .student-rec__trend,
+.student-view-root.student-workspace-shell .student-rec__folder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 86px auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-block-size: 46px;
+  padding: 8px 13px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--rec-border);
+  border-radius: 12px;
+  background: var(--rec-paper);
+  color: inherit;
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: start;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.student-view-root.student-workspace-shell .student-rec__trend strong {
+  display: block;
+  min-inline-size: 0;
+  font-weight: 600;
+  color: var(--student-ink, #333c32);
+  overflow-wrap: anywhere;
+}
+
+.student-view-root.student-workspace-shell .student-rec__trend small {
+  display: block;
+  margin-block-start: 2px;
+  color: var(--rec-muted);
+  font-size: 0.69rem;
+}
+
+.student-view-root.student-workspace-shell button.student-rec__trend,
+.student-view-root.student-workspace-shell .student-rec__folder,
+.student-view-root.student-workspace-shell .student-rec__book-filter {
+  cursor: pointer;
+}
+
+.student-view-root.student-workspace-shell :is(button.student-rec__trend, .student-rec__folder):hover {
+  border-color: #c2cfb9;
+  background: #fdfcf7;
+}
+
+.student-view-root.student-workspace-shell :is(.student-rec__trend, .student-rec__folder)[aria-pressed="true"] {
+  border-color: #9fb493;
+  background: var(--rec-sage-wash);
+  box-shadow: inset 3px 0 0 var(--rec-accent);
+}
+
+.student-view-root.student-workspace-shell .student-rec__sparkline {
+  display: block;
+  inline-size: 100%;
+  block-size: 26px;
+  color: #5e7a52;
+}
+
+.student-view-root.student-workspace-shell .student-rec__sparkline[data-direction="down"] {
+  color: var(--rec-red);
+}
+
+.student-view-root.student-workspace-shell .student-rec__sparkline[data-direction="flat"] {
+  color: #829177;
+}
+
+.student-view-root.student-workspace-shell .student-rec__trend-value {
+  grid-column: 3;
+  text-align: end;
+  white-space: nowrap;
+  font: 400 1.15rem/1.1 var(--rec-serif);
+  color: var(--rec-heading);
+  min-inline-size: 2.3ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.student-view-root.student-workspace-shell .student-rec__programs,
+.student-view-root.student-workspace-shell .student-rec__book-controls,
+.student-view-root.student-workspace-shell .student-rec__history-anchor {
+  display: grid;
+  min-inline-size: 0;
+  gap: 7px;
+}
+
+/* ── Overview Book Activities: Reading Slip / Library Bookmark Card ── */
+.student-view-root.student-workspace-shell .student-rec__book-slip {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-block-size: 54px;
+  padding: 10px 14px 10px 12px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #dfd7c5;
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, rgba(255, 253, 247, 0.96), rgba(251, 248, 240, 0.98));
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(72, 64, 42, 0.05);
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.student-view-root.student-workspace-shell .student-rec__book-slip[data-stacked]::after {
+  content: "";
+  position: absolute;
+  inset: 5px 7px -5px 7px;
+  z-index: -1;
+  border: 1px solid #e3dccb;
+  border-radius: 12px;
+  background: #f8f4ea;
+  pointer-events: none;
+}
+
+.student-view-root.student-workspace-shell .student-rec__book-slip:hover {
+  border-color: #b7c5ad;
+  box-shadow: 0 6px 16px rgba(72, 64, 42, 0.08);
+  transform: translateY(-1px);
+}
+
+.student-view-root.student-workspace-shell .student-rec__book-slip-ribbon {
+  position: absolute;
+  inset: -1px 16px auto auto;
+  inline-size: 13px;
+  block-size: 16px;
+  background: #c66b52;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+  opacity: 0.88;
+  pointer-events: none;
+}
+
+.student-view-root.student-workspace-shell .student-rec__book-slip-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 34px;
+  block-size: 34px;
+  border-radius: 9px;
+  background: #f3ead8;
+  border: 1px solid #e5d8bd;
+  color: #7a5f3b;
+}
+
+.student-view-root.student-workspace-shell .student-rec__book-slip-icon svg {
+  inline-size: 17px;
+  block-size: 17px;
+}
+
+.student-view-root.student-workspace-shell .student-rec__book-slip-body {
+  min-inline-size: 0;
+}
+
+.student-view-root.student-workspace-shell .student-rec__book-slip-body strong {
+  display: block;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--student-ink, #333c32);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.student-view-root.student-workspace-shell .student-rec__book-slip-body small {
+  display: block;
+  margin-block-start: 2px;
+  font-size: 0.7rem;
+  color: var(--rec-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.student-view-root.student-workspace-shell .student-rec__book-slip-stamp {
+  font-family: var(--rec-serif);
+  font-size: 0.96rem;
+  color: var(--rec-heading);
+  background: var(--rec-sage-wash);
+  border: 1px solid #d1dcc8;
+  border-radius: 8px;
+  padding: 3px 9px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.student-view-root.student-workspace-shell .student-rec__book-slip-stamp[data-pending] {
+  font-family: var(--student-font-body, inherit);
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--rec-rust);
+  background: var(--rec-apricot);
+  border-color: #e4cbb9;
+}
+
+/* ── Book Activities tab: standing bookcase ── */
+.student-view-root.student-workspace-shell .student-rec__bookcase {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: 168px;
+  padding: 14px 10px 0;
+  overflow-x: auto;
+  border-block-end: 7px solid #d6c8ac;
+  border-radius: 0 0 4px 4px;
+  box-shadow: 0 5px 0 -2px #c4b391;
+}
+
+.student-view-root.student-workspace-shell .student-rec__book-filter {
+  flex: 0 0 42px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  block-size: 148px;
+  overflow: hidden;
+  padding: 10px 4px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #dcc894;
+  border-radius: 5px 5px 2px 2px;
+  background: var(--rec-honey);
+  color: #5b4a2b;
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  box-shadow: inset 3px 0 rgba(138, 108, 48, 0.14);
+}
+
+.student-view-root.student-workspace-shell .student-rec__book-filter[data-all] {
+  block-size: 126px;
+  background: #ece8dd;
+  border-color: #d9d3c4;
+  color: var(--rec-muted);
+  box-shadow: inset 3px 0 rgba(90, 84, 70, 0.1);
+}
+
+.student-view-root.student-workspace-shell .student-rec__book-filter:not([data-all]):nth-child(3n + 2) {
+  block-size: 146px;
+  background: var(--rec-sage);
+  border-color: #c3d0b9;
+  color: var(--rec-heading);
+  box-shadow: inset 3px 0 rgba(63, 82, 58, 0.12);
+}
+
+.student-view-root.student-workspace-shell .student-rec__book-filter:not([data-all]):nth-child(3n + 3) {
+  block-size: 136px;
+  background: var(--rec-lavender);
+  border-color: #d3cde4;
+  color: #5a5378;
+  box-shadow: inset 3px 0 rgba(90, 83, 120, 0.12);
+}
+
+.student-view-root.student-workspace-shell .student-rec__book-filter[aria-pressed="true"] {
+  border-color: var(--rec-accent);
+  box-shadow: 0 8px 14px rgba(72, 64, 42, 0.16), inset 3px 0 rgba(63, 82, 58, 0.18);
+}
+
+.student-view-root.student-workspace-shell .student-rec__book-filter > span {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  max-block-size: 102px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.student-view-root.student-workspace-shell .student-rec__book-filter > small {
+  font-size: 0.68rem;
+  font-weight: 600;
+  opacity: 0.78;
+  line-height: 1;
+}
+
+/* ── By Course tab: manila folder tabs ── */
+.student-view-root.student-workspace-shell .student-rec__folders {
+  display: grid;
+  min-inline-size: 0;
+  gap: 11px;
+  padding-block-start: 7px;
+}
+
+.student-view-root.student-workspace-shell .student-rec__folder {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) auto;
+  border-color: var(--rec-border);
+  background: var(--rec-paper);
+  border-radius: 3px 12px 12px 12px;
+  padding: 10px 13px;
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
+.student-view-root.student-workspace-shell .student-rec__folder::before {
+  content: "";
+  position: absolute;
+  inset: -6px auto auto -1px;
+  inline-size: 46px;
+  block-size: 7px;
+  border: 1px solid var(--rec-border);
+  border-block-end: 0;
+  border-radius: 6px 6px 0 0;
+  background: inherit;
+  pointer-events: none;
+}
+
+.student-view-root.student-workspace-shell .student-rec__folder[aria-pressed="true"] {
+  border-color: #9fb493;
+  background: var(--rec-sage-wash);
+  color: var(--rec-heading);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.student-view-root.student-workspace-shell .student-rec__folder[aria-pressed="true"]::before {
+  border-color: #9fb493;
+}
+
+.student-view-root.student-workspace-shell .student-rec__folder > span {
+  overflow-wrap: anywhere;
+}
+
+.student-view-root.student-workspace-shell .student-rec__folder > small {
+  font-size: 0.72rem;
+  color: var(--rec-muted);
+  font-weight: 500;
+  background: rgba(235, 231, 220, 0.75);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+/* ── THCS vertical ledger & callout ── */
+.student-view-root.student-workspace-shell .student-rec__thcs-ledger {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding: 2px 14px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--rec-border);
+  border-radius: 14px;
+  background: var(--rec-paper);
+  box-shadow: 0 4px 12px rgba(72, 64, 42, 0.035);
+}
+
+.student-view-root.student-workspace-shell .student-rec__thcs-ledger .student-rec__metric {
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  border: 0;
+  padding: 9px 0;
+  gap: 8px;
+}
+
+.student-view-root.student-workspace-shell .student-rec__thcs-ledger .student-rec__metric + .student-rec__metric {
+  border-block-start: 1px dashed #d9d0be;
+}
+
+.student-view-root.student-workspace-shell .student-rec__thcs-ledger .student-rec__metric-label {
+  text-transform: uppercase;
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.075em;
+  margin: 0;
+}
+
+.student-view-root.student-workspace-shell .student-rec__thcs-ledger .student-rec__metric-value {
+  font-size: 1.4rem;
+  color: var(--rec-heading);
+  white-space: nowrap;
+}
+
+.student-view-root.student-workspace-shell .student-rec__thcs-ledger .student-rec__metric-hint {
+  display: none;
+}
+
+.student-view-root.student-workspace-shell .student-rec__callout-note {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed #d8ceb8;
+  border-radius: 10px;
+  background: rgba(251, 247, 236, 0.72);
+  color: var(--rec-muted);
+  font-size: 0.74rem;
+  line-height: 1.45;
+}
+
+.student-view-root.student-workspace-shell .student-rec__skill-details {
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--rec-border);
+  border-radius: 12px;
+  padding: 0 12px;
+  background: var(--rec-paper);
+  font-size: 0.8rem;
+}
+
+.student-view-root.student-workspace-shell .student-rec__skill-details summary {
+  align-content: center;
+  min-block-size: 42px;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--rec-heading);
+}
+
+.student-view-root.student-workspace-shell .student-rec__skill-details .student-rec__thcs-skills {
+  padding-block-end: 10px;
+}
+
+/* ── Filter chips & History anchor ── */
+.student-view-root.student-workspace-shell .student-rec__filter-group {
+  display: grid;
+  gap: 2px;
+}
+
+.student-view-root.student-workspace-shell .student-rec__chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.student-view-root.student-workspace-shell .student-rec__filter-chip {
+  min-height: 30px;
+  border: 1px solid #d9d3c5;
+  border-radius: 999px;
+  background: var(--rec-paper);
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--rec-muted);
+  padding: 4px 12px;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.student-view-root.student-workspace-shell .student-rec__filter-chip:hover {
+  border-color: #bcc8b3;
+  color: var(--student-ink, #333c32);
+}
+
+.student-view-root.student-workspace-shell .student-rec__filter-chip[aria-pressed='true'] {
+  background: var(--rec-sage);
+  border-color: #b4c4a8;
+  color: var(--rec-heading);
+  font-weight: 600;
+}
+
+.student-view-root.student-workspace-shell .student-rec__filter-chip[data-tone='pending'][aria-pressed='true'] {
+  background: var(--rec-apricot);
+  border-color: #e3c7b4;
+  color: var(--rec-rust);
+}
+
+.student-view-root.student-workspace-shell .student-rec__month-nav {
+  display: grid;
+  gap: 2px;
+}
+
+.student-view-root.student-workspace-shell .student-rec__month-nav-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-block-size: 30px;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--rec-muted);
+  font: inherit;
+  font-size: 0.78rem;
+  text-align: start;
+  cursor: pointer;
+}
+
+.student-view-root.student-workspace-shell .student-rec__month-nav-btn:hover {
+  background: #ece9df;
+  color: var(--student-ink, #333c32);
+}
+
+.student-view-root.student-workspace-shell .student-rec__month-nav-btn small {
+  font-size: 0.7rem;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+
+.student-view-root.student-workspace-shell .student-rec__history-search input {
+  width: 100%;
+  min-block-size: 40px;
+  padding: 7px 12px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--rec-border);
+  border-radius: 10px;
+  background: var(--rec-paper);
+  color: inherit;
+  font: inherit;
+  font-size: 0.86rem;
+}
+
+.student-view-root.student-workspace-shell .student-rec :is(.student-rec__paper, button, input, summary, select):focus-visible {
+  outline: 2px solid var(--rec-accent);
+  outline-offset: 2px;
+}
+
+@media (min-width: 900px) and (min-height: 600px) {
+  .student-view-root.student-workspace-shell .student-shell-main:has(> .student-rec) {
+    box-sizing: border-box;
+    block-size: 100dvh;
+    min-block-size: 0;
+    padding-block: clamp(72px, 10vh, 96px) 16px;
+  }
+
+  .student-view-root.student-workspace-shell .student-rec {
+    block-size: 100%;
+  }
+
+  .student-view-root.student-workspace-shell .student-rec__overview {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .student-view-root.student-workspace-shell .student-rec:has(.student-rec__maintenance) .student-rec__overview-grid {
+    min-block-size: 330px;
+  }
+
+  .student-view-root.student-workspace-shell :is(.student-rec__overview, .student-rec__split) {
+    flex: 1 1 0;
+  }
+
+  .student-view-root.student-workspace-shell .student-rec__overview-grid {
+    grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: clamp(16px, 2.4vw, 28px);
+  }
+
+  .student-view-root.student-workspace-shell .student-rec__split {
+    grid-template-columns: minmax(248px, 27%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: clamp(16px, 2.4vw, 28px);
+  }
+
+  .student-view-root.student-workspace-shell .student-rec__paper {
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .student-view-root.student-workspace-shell .student-rec__anchor {
+    overflow-y: auto;
+    padding: 3px 4px 6px 2px;
+  }
+}
+
+@media (min-width: 900px) and (min-height: 600px) and (max-height: 760px) {
+  .student-view-root.student-workspace-shell .student-rec { gap: 8px; }
+  .student-view-root.student-workspace-shell .student-rec__heading { margin: 0; }
+  .student-view-root.student-workspace-shell .student-rec__heading h1 { font-size: 1.72rem; }
+  .student-view-root.student-workspace-shell .student-rec__ledger > * { padding-block: 8px; }
+  .student-view-root.student-workspace-shell .student-rec__overview-aside { gap: 9px; }
+  .student-view-root.student-workspace-shell .student-rec__zone-head { margin-block-end: 4px; }
+  .student-view-root.student-workspace-shell .student-rec__zone-title { font-size: 1.18rem; }
+  .student-view-root.student-workspace-shell .student-rec__note { padding: 12px 15px 10px; }
+  .student-view-root.student-workspace-shell .student-rec__note .student-rec__feedback-excerpt { -webkit-line-clamp: 2; font-size: 0.88rem; }
+  .student-view-root.student-workspace-shell .student-rec__overview-aside .student-rec__trend { min-block-size: 38px; padding-block: 5px; }
+  .student-view-root.student-workspace-shell .student-rec__book-slip { min-block-size: 46px; padding-block: 7px; }
+}
+
+@media (min-width: 900px) and (min-height: 600px) and (max-height: 660px) {
+  .student-view-root.student-workspace-shell .student-shell-main:has(> .student-rec) { padding-block-start: 64px; }
+  .student-view-root.student-workspace-shell .student-rec { gap: 6px; }
+  .student-view-root.student-workspace-shell .student-rec__overview { gap: 8px; }
+  .student-view-root.student-workspace-shell .student-rec__ledger { line-height: 1.15; }
+  .student-view-root.student-workspace-shell .student-rec__ledger > * { gap: 3px; padding-block: 6px; }
+  .student-view-root.student-workspace-shell .student-rec__ledger strong { font-size: 1.55rem; }
+  .student-view-root.student-workspace-shell .student-rec__activity { block-size: 24px; }
+  .student-view-root.student-workspace-shell .student-rec__overview-aside { gap: 6px; }
+  .student-view-root.student-workspace-shell .student-rec__overview-aside .student-rec__zone-head { margin-block-end: 2px; }
+  .student-view-root.student-workspace-shell .student-rec__overview-aside .student-rec__quiet-link { min-block-size: 26px; line-height: 1.15; }
+  .student-view-root.student-workspace-shell .student-rec__overview-aside .student-rec__programs { gap: 4px; }
+  .student-view-root.student-workspace-shell .student-rec__overview-aside .student-rec__trend { line-height: 1.15; min-block-size: 34px; padding-block: 4px; }
+  .student-view-root.student-workspace-shell .student-rec__book-slip { min-block-size: 42px; padding-block: 5px; }
+  .student-view-root.student-workspace-shell .student-rec__anchor .student-rec__trend { line-height: 1.2; }
+  .student-view-root.student-workspace-shell .student-rec__note { padding-block: 8px; margin-block-start: 4px; }
+  .student-view-root.student-workspace-shell .student-rec__note .student-rec__feedback-excerpt { line-height: 1.3; }
+  .student-view-root.student-workspace-shell .student-rec__note-footer { margin-block-start: 4px; padding-block-start: 4px; line-height: 1.12; }
+}
+
+@media (max-width: 899.98px), (max-height: 599.98px) {
+  .student-view-root.student-workspace-shell .student-rec__split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .student-view-root.student-workspace-shell .student-rec__anchor {
+    position: sticky;
+    inset-block-start: var(--rec-pin);
+    z-index: 8;
+    background: var(--student-canvas, #f5f1e7);
+    padding: 6px 3px;
+    border-block-end: 1px solid var(--rec-border);
+    gap: 8px;
+  }
+
+  .student-view-root.student-workspace-shell .student-rec__anchor .student-rec__filter-strip {
+    display: flex;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    max-inline-size: 100%;
+    padding: 3px;
+    scrollbar-width: none;
+  }
+
+  .student-view-root.student-workspace-shell .student-rec__anchor .student-rec__filter-strip > * { flex: 0 0 auto; }
+  .student-view-root.student-workspace-shell .student-rec__anchor .student-rec__trend {
+    width: auto;
+    grid-template-columns: auto;
+    border-radius: 999px;
+    min-block-size: 36px;
+    padding: 4px 13px;
+  }
+
+  .student-view-root.student-workspace-shell .student-rec__anchor .student-rec__trend :is(small, .student-rec__sparkline, .student-rec__trend-value) { display: none; }
+  .student-view-root.student-workspace-shell .student-rec__thcs-ledger { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .student-view-root.student-workspace-shell .student-rec__thcs-ledger .student-rec__metric { flex-direction: column; align-items: start; }
+  .student-view-root.student-workspace-shell .student-rec__thcs-ledger .student-rec__metric + .student-rec__metric { border-block-start: 0; }
+  .student-view-root.student-workspace-shell .student-rec__split:has(.student-rec__thcs-ledger) .student-rec__anchor { position: static; }
+
+  .student-view-root.student-workspace-shell .student-rec__anchor-label,
+  .student-view-root.student-workspace-shell .student-rec__month-jump { display: none; }
+
+  .student-view-root.student-workspace-shell .student-rec__folders { padding-block-start: 0; gap: 6px; }
+  .student-view-root.student-workspace-shell .student-rec__folder {
+    width: auto;
+    border-radius: 999px;
+    padding: 5px 13px;
+    min-block-size: 36px;
+  }
+  .student-view-root.student-workspace-shell .student-rec__folder::before { display: none; }
+
+  .student-view-root.student-workspace-shell .student-rec__bookcase {
+    min-block-size: 0;
+    padding: 2px 3px 6px;
+    border-block-end: 0;
+    box-shadow: none;
+  }
+
+  .student-view-root.student-workspace-shell .student-rec__bookcase .student-rec__book-filter {
+    flex: 0 0 auto;
+    flex-direction: row;
+    block-size: auto;
+    border-radius: 999px;
+    max-inline-size: 190px;
+    padding: 5px 12px;
+    box-shadow: none;
+  }
+
+  .student-view-root.student-workspace-shell .student-rec__book-filter > span {
+    writing-mode: horizontal-tb;
+    transform: none;
+    max-block-size: none;
+  }
+
+  .student-view-root.student-workspace-shell .student-rec__split .student-rec__month-label { position: static; }
+  .student-view-root.student-workspace-shell .student-rec__paper-column section { scroll-margin-block-start: calc(var(--rec-pin) + 140px); }
+  .student-view-root.student-workspace-shell .student-rec__history-back { justify-self: start; }
+
+  .student-view-root.student-workspace-shell .student-rec__overview [data-desktop-preview] { display: none; }
+  .student-view-root.student-workspace-shell .student-rec__overview .student-rec__month-label { position: static; }
+  .student-view-root.student-workspace-shell .student-rec__note { transform: none; }
+}
+
+@media (max-width: 767.98px) {
+  .student-view-root.student-workspace-shell .student-rec {
+    --rec-pin: calc(62px + env(safe-area-inset-top));
+    --rec-line: linear-gradient(to right, transparent 43px, var(--rec-rule) 43px 44.5px, transparent 44.5px);
+  }
+
+  .student-view-root.student-workspace-shell .student-rec__ledger { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .student-view-root.student-workspace-shell .student-rec__ledger > button { border-inline-start: 0; }
+  .student-view-root.student-workspace-shell .student-rec__ledger > :nth-child(n+3) { border-block-start: 1px dashed #d9d0be; }
+  .student-view-root.student-workspace-shell .student-rec__ledger > * { padding: 9px 12px; }
+  .student-view-root.student-workspace-shell .student-rec__toolbar { flex-wrap: wrap; gap: 8px; }
+  .student-view-root.student-workspace-shell .student-rec__nav-group { flex-basis: 100%; }
+  .student-view-root.student-workspace-shell .student-rec__nav { gap: 2px; }
+  .student-view-root.student-workspace-shell .student-rec__lens-btn { font-size: 0.78rem; padding-inline: 10px; border-radius: 10px; }
+  .student-view-root.student-workspace-shell .student-rec__paper .student-rec__row { grid-template-columns: 30px minmax(0, 1fr) auto 8px; gap: 11px; padding-inline: 8px 10px; }
+  .student-view-root.student-workspace-shell .student-rec__paper .student-rec__sigil { width: 28px; height: 28px; margin-inline-start: 0; }
+  .student-view-root.student-workspace-shell .student-rec__paper .student-rec__month-label { padding-inline-start: 52px; }
+  .student-view-root.student-workspace-shell .student-rec__paper .student-rec__marked-score[data-graded] { min-inline-size: 72px; padding: 4px 10px; }
+  .student-view-root.student-workspace-shell .student-rec__history-mobile-bar { flex-wrap: wrap; }
+}
+
+@media (pointer: coarse) {
+  .student-view-root.student-workspace-shell .student-rec button,
+  .student-view-root.student-workspace-shell .student-rec select {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .student-view-root.student-workspace-shell .student-rec__paper-stack {
+    animation: student-record-paper-enter 190ms ease-out both;
+  }
+
+  .student-view-root.student-workspace-shell .student-rec__book-filter {
+    transition: translate 180ms ease-out, box-shadow 180ms ease-out;
+  }
+  .student-view-root.student-workspace-shell .student-rec__book-filter[aria-pressed="true"] { translate: 0 -9px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .student-view-root.student-workspace-shell .student-rec__note {
+    transform: none;
+  }
+}
+
+@keyframes student-record-paper-enter {
+  from { opacity: 0.7; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }

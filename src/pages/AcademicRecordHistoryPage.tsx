@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
@@ -19,7 +19,9 @@ import {
 import { isPermissionDeniedError } from '@/services/academicRecordService';
 import {
   ACADEMIC_RECORD_PERIOD_OPTIONS,
-  AcademicRecordResultRow,
+  AcademicRecordMonthRows,
+  AcademicRecordPaper,
+  AcademicRecordSplit,
   IELTS_SKILL_META,
   academicRecordResultsCache,
   buildMonthGroupedHistoryItems,
@@ -32,6 +34,7 @@ import {
   type AcademicRecordTrackFilter,
   type IeltsSkillFilter,
 } from '../components/student/academic-record';
+import { useAcademicRecordSheet } from '../components/student/academic-record/useAcademicRecordSheet';
 import '../components/student/academic-record/studentAcademicRecord.css';
 
 const TRACK_OPTIONS: ReadonlyArray<{ readonly value: AcademicRecordTrackFilter; readonly label: string }> = [
@@ -58,15 +61,28 @@ export default function AcademicRecordHistoryPage() {
     error: homeworkError,
   } = useResolvedStudentHomeworkList(user?.uid || '');
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const returnState = location.state as { recordReturn?: { source: string; position?: number } } | null;
   const { isMobile } = useScreenSize();
   const [filtersSheetOpen, setFiltersSheetOpen] = useState(false);
   const filtersTriggerRef = useRef<HTMLButtonElement>(null);
 
   const selectedResultId = searchParams.get('result');
 
-  const [dateRange, setDateRange] = useState<AcademicRecordPeriod>('all');
+  const [entryFilters] = useState<{ pending: boolean; period: AcademicRecordPeriod | null }>(() => {
+    const period = searchParams.get('period');
+    return {
+      pending: searchParams.get('status') === 'pending',
+      period: period === 'quarter' || period === 'year' || period === 'all' ? period : null,
+    };
+  });
+  const [dateRange, setDateRange] = useState<AcademicRecordPeriod>(entryFilters.period ?? 'all');
   const [trackFilter, setTrackFilter] = useState<AcademicRecordTrackFilter>('all');
   const [skillFilter, setSkillFilter] = useState<IeltsSkillFilter>('all');
+  const [status, setStatus] = useState<'all' | 'pending'>(entryFilters.pending ? 'pending' : 'all');
+  const [query, setQuery] = useState('');
+  const [selectedEntry, setSelectedEntry] = useState<string | null>(null);
+  const searchChanged = useRef(false);
   const [viewStateHydrated, setViewStateHydrated] = useState(false);
 
   const initialCache = user?.uid
@@ -80,6 +96,8 @@ export default function AcademicRecordHistoryPage() {
   const [pendingScrollY, setPendingScrollY] = useState<number | null>(null);
   const hasRestoredScrollRef = useRef(false);
   const fetchRequestIdRef = useRef(0);
+  const { ref: sheetRef, getPosition: getSheetPosition, restore: restoreSheet } =
+    useAcademicRecordSheet('history', !loading || results.length > 0);
 
   // Restore lightweight history filters & scroll position (CJ-6, AR-7)
   useEffect(() => {
@@ -92,7 +110,10 @@ export default function AcademicRecordHistoryPage() {
     void loadStudentViewState(user.uid, 'academic-record-history')
       .then((stored) => {
         if (cancelled || !stored) return;
-        if (stored.period === 'quarter' || stored.period === 'year' || stored.period === 'all') {
+        // A pending shortcut starts with the same scope as the Overview count.
+        // Restore search and scroll on revisits within that same filtered view.
+        if (entryFilters.pending && returnState?.recordReturn?.source === 'pending') return;
+        if (!entryFilters.period && (stored.period === 'quarter' || stored.period === 'year' || stored.period === 'all')) {
           setDateRange(stored.period);
         }
         const storedTrack = stored.filters?.track;
@@ -112,6 +133,10 @@ export default function AcademicRecordHistoryPage() {
         if (typeof stored.scrollY === 'number' && stored.scrollY > 0) {
           setPendingScrollY(stored.scrollY);
         }
+        if (typeof stored.query === 'string') setQuery(stored.query);
+        if (!entryFilters.pending && (stored.filters?.status === 'pending' || stored.filters?.status === 'all')) {
+          setStatus(stored.filters.status);
+        }
       })
       .finally(() => {
         if (!cancelled) setViewStateHydrated(true);
@@ -120,18 +145,21 @@ export default function AcademicRecordHistoryPage() {
     return () => {
       cancelled = true;
     };
-  }, [user?.uid]);
+  }, [entryFilters, returnState?.recordReturn?.source, user?.uid]);
 
   useEffect(() => {
     if (!user?.uid || !viewStateHydrated) return;
     void saveStudentViewState(user.uid, 'academic-record-history', {
       period: dateRange,
+      query,
+      scrollY: getSheetPosition(),
       filters: {
         track: trackFilter,
         skill: skillFilter,
+        status,
       },
     });
-  }, [dateRange, skillFilter, trackFilter, user?.uid, viewStateHydrated]);
+  }, [dateRange, getSheetPosition, query, skillFilter, status, trackFilter, user?.uid, viewStateHydrated]);
 
   const fetchResults = useCallback(async () => {
     if (!user?.uid) return;
@@ -197,27 +225,25 @@ export default function AcademicRecordHistoryPage() {
   }, [dateRange, fetchResults, user?.uid]);
 
   // Restore scroll position once both data and saved view state are ready
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (loading || hasRestoredScrollRef.current || pendingScrollY === null) return;
     hasRestoredScrollRef.current = true;
-    const targetY = pendingScrollY;
-    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-      window.scrollTo({ top: targetY, behavior: 'auto' });
-    }
-  }, [loading, pendingScrollY]);
+    restoreSheet(pendingScrollY);
+  }, [loading, pendingScrollY, restoreSheet]);
 
   const persistCurrentScroll = useCallback(() => {
     if (!user?.uid) return;
-    const currentY = typeof window !== 'undefined' ? Math.max(0, Math.round(window.scrollY || 0)) : 0;
     void saveStudentViewState(user.uid, 'academic-record-history', {
       period: dateRange,
-      scrollY: currentY,
+      scrollY: getSheetPosition(),
+      query,
       filters: {
         track: trackFilter,
         skill: skillFilter,
+        status,
       },
     });
-  }, [dateRange, skillFilter, trackFilter, user?.uid]);
+  }, [dateRange, getSheetPosition, query, skillFilter, status, trackFilter, user?.uid]);
 
   const homeworkReleaseReady = !isHomeworkLoading && !homeworkError;
   const { visibleResults, lockedResultIds, releasedResultIds } = useMemo(
@@ -240,17 +266,16 @@ export default function AcademicRecordHistoryPage() {
       bookRows: bookActivityResults,
       track: trackFilter,
       skill: skillFilter,
+      query,
+      status,
     }),
-    [bookActivityResults, skillFilter, trackFilter, visibleResults],
+    [bookActivityResults, query, skillFilter, status, trackFilter, visibleResults],
   );
 
   const totalCount = useMemo(
     () => monthGroups.reduce((sum, group) => sum + group.entries.length, 0),
     [monthGroups],
   );
-
-  const activePeriodLabel =
-    ACADEMIC_RECORD_PERIOD_OPTIONS.find((opt) => opt.value === dateRange)?.label ?? 'All Time';
 
   const handleOpenEntry = useCallback(
     (entry: AcademicHistoryEntry) => {
@@ -284,215 +309,228 @@ export default function AcademicRecordHistoryPage() {
         return;
       }
 
-      setSearchParams({ result: entry.resultId });
+      setSelectedEntry(entry.resultId);
+      setSearchParams((previous) => {
+        const next = new URLSearchParams(previous);
+        next.set('result', entry.resultId);
+        return next;
+      }, { state: location.state });
       trackAction('openSlidePanel', { resultId: entry.resultId, source: 'result_history' });
     },
-    [lockedResultIds, navigateTo, persistCurrentScroll, setSearchParams, trackAction],
+    [location.state, lockedResultIds, navigateTo, persistCurrentScroll, setSearchParams, trackAction],
   );
 
   const handleAttemptSelect = useCallback(
     (nextResultId: string) => {
       if (lockedResultIds.has(nextResultId)) return;
-      setSearchParams({ result: nextResultId }, { replace: true });
+      setSearchParams((previous) => {
+        const next = new URLSearchParams(previous);
+        next.set('result', nextResultId);
+        return next;
+      }, { replace: true, state: location.state });
       trackAction('selectAttempt', { resultId: nextResultId, surface: 'result_history' });
     },
-    [lockedResultIds, setSearchParams, trackAction],
+    [location.state, lockedResultIds, setSearchParams, trackAction],
   );
 
   const handleClosePanel = useCallback(() => {
-    setSearchParams({}, { replace: true });
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.delete('result');
+      return next;
+    }, { replace: true, state: location.state });
     trackAction('closeSlidePanel', { source: 'result_history' });
-  }, [setSearchParams, trackAction]);
+  }, [location.state, setSearchParams, trackAction]);
 
   // Allow `?result=<id>` (including locked homework IDs) to open ResultSlidePanel so the
   // fail-closed warm restricted-homework notice + Close button renders cleanly (RP-8, Q185).
   const canOpenSelectedResult = Boolean(selectedResultId) && !accessDenied;
 
+  const changeFilter = (filter: string, value?: string) => {
+    restoreSheet(0);
+    trackAction('filterAcademicRecord', { surface: 'history', filter, value });
+  };
+  const changeTrack = (track: AcademicRecordTrackFilter) => {
+    changeFilter('track', track);
+    setTrackFilter(track);
+    if (track !== 'ielts') setSkillFilter('all');
+  };
+  const changePeriod = (period: AcademicRecordPeriod) => {
+    changeFilter('period', period);
+    setDateRange(period);
+    if (searchParams.has('period')) {
+      const next = new URLSearchParams(searchParams);
+      next.set('period', period);
+      setSearchParams(next, { replace: true, state: location.state });
+    }
+  };
+  const changeStatus = (value: 'all' | 'pending') => {
+    changeFilter('status', value);
+    setStatus(value);
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      if (value === 'pending') next.set('status', value);
+      else next.delete('status');
+      return next;
+    }, { replace: true, state: location.state });
+  };
+  const jumpToMonth = (key: string) => {
+    const heading = sheetRef.current?.ownerDocument.getElementById(`history-month-${key}`);
+    const group = heading?.parentElement;
+    if (!heading || !group || !sheetRef.current) return;
+    trackAction('jumpToRecordMonth');
+    if (getComputedStyle(sheetRef.current).overflowY === 'auto') {
+      const position = group.getBoundingClientRect().top - sheetRef.current.getBoundingClientRect().top;
+      restoreSheet(Math.max(0, sheetRef.current.scrollTop + position - sheetRef.current.clientTop));
+    } else {
+      group.scrollIntoView({ block: 'start' });
+    }
+    heading.setAttribute('tabindex', '-1');
+    heading.focus({ preventScroll: true });
+  };
+
+  const statusFilters = (
+    <div className="student-rec__chip-row" role="group" aria-label="Filter history by status">
+      <button type="button" className="student-rec__filter-chip" aria-pressed={status === 'all'} onClick={() => changeStatus('all')}>All statuses</button>
+      <button type="button" className="student-rec__filter-chip" data-tone="pending" aria-pressed={status === 'pending'} onClick={() => changeStatus('pending')}>Awaiting grading</button>
+    </div>
+  );
+
   return (
     <StudentLayout mobileTitle="Result History">
-      <div className="student-rec">
-        <button
-          type="button"
-          className="student-rec__quiet-link student-rec__history-back"
-          onClick={() => {
-            trackAction('openAcademicRecordFromHistory');
-            navigateTo('STUDENT_ACADEMIC_RECORD', undefined, {
-              reason: 'history_back_to_academic_record',
-            });
-          }}
-        >
-          ‹ Academic Record
-        </button>
-
-        <header style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <StudentMarkedHeading as="h1" style={{ fontSize: '1.85rem' }}>
-            Result history
-          </StudentMarkedHeading>
-          <p className="student-rec__scope-note" style={{ margin: 0 }}>
-            {totalCount} {totalCount === 1 ? 'record' : 'records'} · {activePeriodLabel}
-          </p>
+      <div className="student-rec student-rec--history">
+        <header className="student-rec__history-heading">
+          <div className="student-rec__history-title">
+            <StudentMarkedHeading as="h1">Result history</StudentMarkedHeading>
+          </div>
         </header>
 
-        {isMobile ? (
-          <div className="student-rec__history-mobile-bar">
-            <label className="student-rec__period-select-wrap">
-              <span className="sr-only">Filter history by time period</span>
-              <select
-                className="student-rec__period-select"
-                value={dateRange}
-                onChange={(event) => setDateRange(event.target.value as AcademicRecordPeriod)}
-                aria-label="Filter history by time period"
-              >
-                {ACADEMIC_RECORD_PERIOD_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+        <AcademicRecordSplit label="History filters" filters={
+          <div className="student-rec__history-anchor">
+            <button type="button" className="student-rec__quiet-link student-rec__history-back" onClick={() => {
+              persistCurrentScroll();
+              trackAction('openAcademicRecordFromHistory');
+              navigateTo('STUDENT_ACADEMIC_RECORD', undefined, {
+                reason: 'history_back_to_academic_record',
+                ...(returnState?.recordReturn ? { state: returnState } : {}),
+              });
+            }}>‹ Academic Record</button>
+            <label className="student-rec__history-search">
+              <span className="sr-only">Search records</span>
+              <input type="search" placeholder="Search records" value={query} maxLength={200}
+                onChange={(event) => {
+                  searchChanged.current = true;
+                  restoreSheet(0);
+                  setQuery(event.target.value);
+                }}
+                onBlur={() => {
+                  if (!searchChanged.current) return;
+                  searchChanged.current = false;
+                  trackAction('filterAcademicRecord', { surface: 'history', filter: 'search', active: Boolean(query.trim()) });
+                }}
+              />
             </label>
 
-            <button
-              ref={filtersTriggerRef}
-              type="button"
-              className="student-rec__filters-btn"
-              onClick={() => setFiltersSheetOpen(true)}
-              data-testid="history-mobile-filters-btn"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <line x1="4" x2="20" y1="6" y2="6" />
-                <line x1="4" x2="20" y1="12" y2="12" />
-                <line x1="4" x2="20" y1="18" y2="18" />
-                <circle cx="9" cy="6" r="2" fill="currentColor" />
-                <circle cx="15" cy="12" r="2" fill="currentColor" />
-                <circle cx="11" cy="18" r="2" fill="currentColor" />
-              </svg>
-              <span>
-                Filters{trackFilter !== 'all' || skillFilter !== 'all' ? ' · Active' : ''}
-              </span>
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className="student-rec__history-controls">
-              <div className="student-rec__chip-row" role="group" aria-label="Filter by track">
-                {TRACK_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    className="student-rec__filter-chip"
-                    aria-pressed={trackFilter === opt.value}
-                    onClick={() => {
-                      setTrackFilter(opt.value);
-                      if (opt.value !== 'ielts') {
-                        setSkillFilter('all');
-                      }
-                    }}
-                    data-testid={`history-track-${opt.value}`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="student-rec__period" role="group" aria-label="Filter history by time period">
-                {ACADEMIC_RECORD_PERIOD_OPTIONS.map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    className="student-rec__period-btn"
-                    aria-pressed={dateRange === option.value}
-                    onClick={() => setDateRange(option.value)}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {trackFilter === 'ielts' && (
-              <div className="student-rec__chip-row" role="group" aria-label="Filter by IELTS skill">
-                <button
-                  type="button"
-                  className="student-rec__filter-chip"
-                  aria-pressed={skillFilter === 'all'}
-                  onClick={() => setSkillFilter('all')}
-                >
-                  All skills
+            {isMobile ? (
+              <div className="student-rec__history-mobile-bar">
+                <label className="student-rec__period-select-wrap">
+                  <span className="sr-only">Filter history by time period</span>
+                  <select className="student-rec__period-select" value={dateRange} onChange={(event) => changePeriod(event.target.value as AcademicRecordPeriod)}>
+                    {ACADEMIC_RECORD_PERIOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  </select>
+                </label>
+                <button ref={filtersTriggerRef} type="button" className="student-rec__filters-btn" data-testid="history-mobile-filters-btn"
+                  aria-haspopup="dialog" aria-expanded={filtersSheetOpen}
+                  onClick={() => {
+                    trackAction('toggleRecordControls', { control: 'historyFilters', open: true });
+                    setFiltersSheetOpen(true);
+                  }}>
+                  Filters{trackFilter !== 'all' || skillFilter !== 'all' || status !== 'all' ? ' · Active' : ''}
                 </button>
-                {IELTS_SKILL_META.map((meta) => (
-                  <button
-                    key={meta.skill}
-                    type="button"
-                    className="student-rec__filter-chip"
-                    aria-pressed={skillFilter === meta.skill}
-                    onClick={() => setSkillFilter(meta.skill)}
-                    data-testid={`history-skill-${meta.skill}`}
-                  >
-                    {meta.label}
-                  </button>
-                ))}
               </div>
-            )}
-          </>
-        )}
-
-        {accessDenied ? (
-          <StudentSectionState
-            kind="error"
-            title="Access unavailable"
-            message={error || 'You no longer have permission to view this result history.'}
-          />
-        ) : (
-          <>
-            {error && (
-              <StudentSectionState
-                kind="error"
-                title="Could not load result history"
-                message={error}
-                onRetry={() => void fetchResults()}
-              />
-            )}
-
-            {loading && totalCount === 0 ? (
-              <StudentSectionState kind="loading" title="Loading your result history…" />
-            ) : monthGroups.length === 0 ? (
-              <StudentSectionState
-                kind="empty"
-                title="No recorded results in this view"
-                message="Try widening the time period or switching the track filter."
-              />
             ) : (
-              monthGroups.map((group) => (
-                <section
-                  key={group.monthKey}
-                  className="student-rec__month-group"
-                  aria-labelledby={`history-month-${group.monthKey}`}
-                  data-testid={`history-month-${group.monthKey}`}
-                >
-                  <h2 id={`history-month-${group.monthKey}`} className="student-rec__month-label">
-                    {group.monthLabel}
-                  </h2>
-                  <div className="student-rec__month-card">
-                    {group.entries.map((entry) => (
-                      <AcademicRecordResultRow
-                        key={entry.id}
-                        title={entry.title}
-                        subtitle={entry.subtitle}
-                        sigil={entry.sigil}
-                        sigilTone={entry.sigilTone}
-                        score={entry.score}
-                        showUnit
-                        iconMode="icon"
-                        onClick={() => handleOpenEntry(entry)}
-                        testId={`history-row-${entry.id}`}
-                      />
+              <>
+                <div className="student-rec__filter-group">
+                  <span className="student-rec__anchor-label">Program</span>
+                  <div className="student-rec__chip-row" role="group" aria-label="Filter by track">
+                    {TRACK_OPTIONS.map(({ value, label }) => (
+                      <button type="button" key={value} className="student-rec__filter-chip" aria-pressed={trackFilter === value}
+                        onClick={() => changeTrack(value)} data-testid={`history-track-${value}`}>{label}</button>
                     ))}
                   </div>
-                </section>
-              ))
+                </div>
+
+                {trackFilter === 'ielts' && (
+                  <div className="student-rec__filter-group">
+                    <span className="student-rec__anchor-label">IELTS skill</span>
+                    <div className="student-rec__chip-row" role="group" aria-label="Filter by IELTS skill">
+                      {[{ skill: 'all' as const, label: 'All skills' }, ...IELTS_SKILL_META].map(({ skill, label }) => (
+                        <button type="button" key={skill} className="student-rec__filter-chip" aria-pressed={skillFilter === skill}
+                          data-testid={`history-skill-${skill}`} onClick={() => {
+                            changeFilter('skill', skill);
+                            setSkillFilter(skill);
+                          }}>{label}</button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="student-rec__filter-group">
+                  <span className="student-rec__anchor-label">Period</span>
+                  <div className="student-rec__chip-row" role="group" aria-label="Filter history by time period">
+                    {ACADEMIC_RECORD_PERIOD_OPTIONS.map(({ value, label }) => (
+                      <button type="button" key={value} className="student-rec__filter-chip" aria-pressed={dateRange === value} onClick={() => changePeriod(value)}>{label}</button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="student-rec__filter-group">
+                  <span className="student-rec__anchor-label">Status</span>
+                  {statusFilters}
+                </div>
+
+                {monthGroups.length > 1 && (
+                  <div className="student-rec__filter-group student-rec__month-jump">
+                    <span className="student-rec__anchor-label">Jump to</span>
+                    <nav className="student-rec__month-nav" aria-label="Jump to month">
+                      {monthGroups.map(({ monthKey, monthLabel, entries }) => (
+                        <button
+                          type="button"
+                          key={monthKey}
+                          className="student-rec__month-nav-btn"
+                          onClick={() => jumpToMonth(monthKey)}
+                        >
+                          <span>{monthLabel}</span>
+                          <small>{entries.length}</small>
+                        </button>
+                      ))}
+                    </nav>
+                  </div>
+                )}
+              </>
             )}
-          </>
-        )}
+          </div>
+        }>
+          <AcademicRecordPaper title="Full history" count={totalCount} sheetRef={sheetRef}>
+            {accessDenied ? (
+              <StudentSectionState kind="error" title="Access unavailable" message={error || 'You no longer have permission to view this result history.'} />
+            ) : (
+              <>
+                {error && <StudentSectionState kind="error" title="Could not load result history" message={error} onRetry={() => {
+                  trackAction('retryAcademicRecord', { surface: 'history' });
+                  void fetchResults();
+                }} />}
+                {loading && totalCount === 0 ? (
+                  <StudentSectionState kind="loading" title="Loading your result history…" />
+                ) : (
+                  <AcademicRecordMonthRows groups={monthGroups} prefix="history" selectedId={selectedEntry ?? selectedResultId}
+                    onOpen={handleOpenEntry} emptyTitle="No recorded results in this view"
+                    emptyMessage="Try changing your search or filters." />
+                )}
+              </>
+            )}
+          </AcademicRecordPaper>
+        </AcademicRecordSplit>
       </div>
 
       <StudentOverlaySurface
@@ -508,7 +546,10 @@ export default function AcademicRecordHistoryPage() {
               type="button"
               className="student-btn student-btn--primary"
               style={{ width: '100%' }}
-              onClick={() => setFiltersSheetOpen(false)}
+              onClick={() => {
+                trackAction('toggleRecordControls', { control: 'historyFilters', open: false });
+                setFiltersSheetOpen(false);
+              }}
             >
               Show {totalCount} {totalCount === 1 ? 'result' : 'results'}
             </button>
@@ -519,6 +560,8 @@ export default function AcademicRecordHistoryPage() {
               onClick={() => {
                 setTrackFilter('all');
                 setSkillFilter('all');
+                setQuery('');
+                changeStatus('all');
               }}
             >
               Clear filters
@@ -531,11 +574,7 @@ export default function AcademicRecordHistoryPage() {
             <span>Track</span>
             <select
               value={trackFilter}
-              onChange={(event) => {
-                const nextTrack = event.target.value as AcademicRecordTrackFilter;
-                setTrackFilter(nextTrack);
-                if (nextTrack !== 'ielts') setSkillFilter('all');
-              }}
+              onChange={(event) => changeTrack(event.target.value as AcademicRecordTrackFilter)}
             >
               {TRACK_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -551,6 +590,7 @@ export default function AcademicRecordHistoryPage() {
               disabled={trackFilter !== 'ielts' && trackFilter !== 'all'}
               onChange={(event) => {
                 const nextSkill = event.target.value as IeltsSkillFilter;
+                changeFilter('skill', nextSkill);
                 if (nextSkill !== 'all') setTrackFilter('ielts');
                 setSkillFilter(nextSkill);
               }}
@@ -563,6 +603,7 @@ export default function AcademicRecordHistoryPage() {
               ))}
             </select>
           </label>
+          {statusFilters}
         </div>
       </StudentOverlaySurface>
 

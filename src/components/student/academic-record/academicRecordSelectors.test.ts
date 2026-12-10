@@ -4,6 +4,8 @@ import type { AcademicRecordBookResultRow } from '@/services/academicRecordBookR
 import type { EnhancedTestResultRecord } from '@/types/results.types';
 import {
   buildIeltsSkillSummaries,
+  buildAcademicActivity,
+  buildAcademicProgramTrends,
   buildMonthGroupedHistoryItems,
   computeOverviewMetrics,
   filterAuthorizedAcademicResults,
@@ -35,6 +37,51 @@ function makeResult(overrides: Partial<EnhancedTestResultRecord> & Record<string
 }
 
 describe('academicRecordSelectors (PRD 0064 Phase 4)', () => {
+  it('counts local calendar months and emits twelve rolling week buckets', () => {
+    const now = new Date(2026, 0, 7, 12);
+    const entries = [
+      new Date(2025, 11, 31, 23, 59),
+      new Date(2026, 0, 1),
+      new Date(2026, 0, 7, 11, 59),
+      new Date(2026, 0, 7, 12, 1),
+    ].map((date) => makeResult({ submittedAt: date.getTime() }));
+    const activity = buildAcademicActivity(entries, now);
+    expect(activity.thisMonthCount).toBe(2);
+    expect(activity.lastMonthCount).toBe(1);
+    expect(activity.weeklyActivity).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2]);
+    expect(buildAcademicActivity([], now).weeklyActivity).toEqual(Array(12).fill(0));
+  });
+
+  it('uses the latest eight graded points in chronological order and separates native scoring scales', () => {
+    const attempts = Array.from({ length: 9 }, (_, index) => makeResult({
+      bandScore: index, submittedAt: index + 1,
+    }));
+    const mixed = [
+      ...attempts,
+      makeResult({ markingStatus: 'pending-review', bandScore: 9, submittedAt: 10 }),
+      makeResult({ testType: 'thcs-thpt', percentage: 92, bandScore: 9, submittedAt: 11 }),
+    ].reverse();
+    const trends = buildAcademicProgramTrends(mixed);
+    expect(trends.find(({ key }) => key === 'reading')).toMatchObject({
+      attempts: 10, pendingCount: 1, scaleLabel: 'Band', points: [1, 2, 3, 4, 5, 6, 7, 8], average: 4.5,
+    });
+    expect(trends.find(({ key }) => key === 'thcs')).toMatchObject({
+      attempts: 1, pendingCount: 0, scaleLabel: '/10', points: [9.2], average: 9.2,
+    });
+  });
+
+  it('applies the search, pending, and track filters together before grouping', () => {
+    const results = [
+      makeResult({ resultId: 'wanted', testTitle: 'Cambridge Map 1', markingStatus: 'pending-review' }),
+      makeResult({ resultId: 'graded', testTitle: 'Cambridge Map 2' }),
+      makeResult({ resultId: 'thcs', testTitle: 'Cambridge Map 3', testType: 'thcs-thpt', markingStatus: 'pending-review' }),
+      makeResult({ resultId: 'other', testTitle: 'Other reading', markingStatus: 'pending-review' }),
+    ];
+    const input = { results, bookRows: [], track: 'ielts', skill: 'reading', status: 'pending' } as const;
+    expect(buildMonthGroupedHistoryItems({ ...input, query: ' CAMBRIDGE map ' }).flatMap(({ entries }) => entries.map(({ id }) => id))).toEqual(['res:wanted']);
+    expect(buildMonthGroupedHistoryItems({ ...input, query: 'missing' })).toEqual([]);
+  });
+
   it('formats native scales strictly and never renders 0% for pending Writing (AR-3)', () => {
     const reading = makeResult({ testSkill: 'reading', bandScore: 6.5, percentage: 75 });
     const thcs = makeResult({
