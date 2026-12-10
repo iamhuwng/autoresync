@@ -50,6 +50,16 @@
 
 .student-view-root.student-workspace-shell .student-desktop-bar__right {
   justify-self: end;
+  gap: 10px;
+}
+
+.student-view-root.student-workspace-shell .student-desktop-bar__date {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 400;
+  color: #706F61;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 /* Approved 2-row rounded-rectangle floating control card (approved-1366x768.png) */
@@ -132,17 +142,40 @@
   gap: 4px;
   padding: 3px;
   border-radius: 14px;
-  background: rgba(255, 253, 247, 0.92);
-  border: 1px solid #E0DACD;
+  background: rgba(255, 253, 247, 0.36);
+  border: 1px solid rgba(224, 218, 205, 0.48);
+  box-shadow: 0 2px 12px rgba(65, 59, 37, 0.035);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition: background-color 180ms var(--student-ease),
+    border-color 180ms var(--student-ease),
+    box-shadow 180ms var(--student-ease);
+}
+
+.student-view-root.student-workspace-shell .student-float-pill:hover,
+.student-view-root.student-workspace-shell .student-float-pill:focus-within {
+  background: rgba(255, 253, 247, 0.88);
+  border-color: #E0DACD;
   box-shadow: 0 5px 22px rgba(65, 59, 37, 0.06);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
 }
 
 .student-view-root.student-workspace-shell .student-float-pill--bell {
-  border-radius: var(--student-radius-pill, 999px);
-  background: rgba(255, 253, 247, 0.72);
-  box-shadow: 0 3px 14px rgba(65, 59, 37, 0.05);
+  border-radius: 14px;
+}
+
+.student-view-root.student-workspace-shell .student-float-pill .student-icon-btn,
+.student-view-root.student-workspace-shell .student-float-pill--bell .notification-bell-trigger {
+  opacity: 0.62;
+  transition: opacity 180ms var(--student-ease),
+    background-color var(--student-motion-fast) var(--student-ease);
+}
+
+.student-view-root.student-workspace-shell .student-float-pill:hover .student-icon-btn,
+.student-view-root.student-workspace-shell .student-float-pill:focus-within .student-icon-btn,
+.student-view-root.student-workspace-shell .student-float-pill--bell:hover .notification-bell-trigger,
+.student-view-root.student-workspace-shell .student-float-pill--bell:focus-within .notification-bell-trigger,
+.student-view-root.student-workspace-shell .student-float-pill--bell .notification-bell-trigger--open {
+  opacity: 1;
 }
 
 .student-view-root.student-workspace-shell .student-icon-btn {
@@ -686,7 +719,7 @@
 /* Warm Ambient Editorial Minimalism override for shared NotificationBell inside student shell only */
 .student-view-root.student-workspace-shell .notification-bell-trigger {
   color: var(--student-ink, #333C32) !important;
-  border-radius: 50% !important;
+  border-radius: 11px !important;
 }
 
 .student-view-root.student-workspace-shell .notification-bell-trigger--open {

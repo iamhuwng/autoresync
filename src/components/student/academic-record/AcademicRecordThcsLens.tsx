@@ -2,12 +2,16 @@ import React, { useMemo } from 'react';
 import type { ThcsProgressData, ThcsScoreHistoryEntry } from '@/services/academicRecordService';
 import type { EnhancedTestResultRecord } from '@/types/results.types';
 import { StudentSectionState } from '../ui';
+import { AcademicRecordPaper, AcademicRecordSplit, AcademicRecordTrend } from './AcademicRecordPaper';
 import { AcademicRecordResultRow } from './AcademicRecordResultRow';
 import {
   formatShortRecordDate,
   getThcsScaledScore,
   isThcsResult,
+  isResultPendingGrading,
+  groupAcademicRowsByMonth,
   resolveThcsHistoryResultId,
+  summarizeAcademicTrend,
 } from './academicRecordSelectors';
 
 export interface AcademicRecordThcsLensProps {
@@ -20,7 +24,19 @@ export interface AcademicRecordThcsLensProps {
   readonly lockedResultIds: ReadonlySet<string>;
   readonly hasAnyLockedThcsHomework?: boolean;
   readonly onOpenResult: (resultId: string) => void;
+  readonly sheetRef: React.Ref<HTMLDivElement>;
+  readonly selectedId: string | null;
+  readonly onToggleSkills: (expanded: boolean) => void;
 }
+
+type ThcsHistoryRow = {
+  entry: Omit<ThcsScoreHistoryEntry, 'scaledScore' | 'gradeLevel'> & {
+    scaledScore: number | null;
+    gradeLevel: number | null;
+  };
+  idx: number;
+  resolvedResultId: string | null;
+};
 
 function formatExamType(value: string): string {
   return value
@@ -28,7 +44,7 @@ function formatExamType(value: string): string {
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-function getEntryDate(entry: ThcsScoreHistoryEntry): number {
+function getEntryDate(entry: Pick<ThcsScoreHistoryEntry, 'completedAt' | 'date'>): number {
   return entry.completedAt ?? entry.date ?? 0;
 }
 
@@ -42,6 +58,9 @@ export const AcademicRecordThcsLens: React.FC<AcademicRecordThcsLensProps> = ({
   lockedResultIds,
   hasAnyLockedThcsHomework = false,
   onOpenResult,
+  sheetRef,
+  selectedId,
+  onToggleSkills,
 }) => {
   const thcsRawResults = useMemo(
     () => allRawResults.filter(isThcsResult),
@@ -64,7 +83,7 @@ export const AcademicRecordThcsLens: React.FC<AcademicRecordThcsLensProps> = ({
 
   // Build visible history rows: resolve legacy scoreHistory entries against UNFILTERED raw THCS results
   // so a locked row can NEVER fall back to a different visible attempt (HW-8, OQ 7).
-  const visibleHistoryRows = useMemo(() => {
+  const visibleHistoryRows = useMemo<ThcsHistoryRow[]>(() => {
     const rawHistory = thcsProgress?.scoreHistory ?? [];
     if (rawHistory.length > 0) {
       return rawHistory
@@ -119,17 +138,26 @@ export const AcademicRecordThcsLens: React.FC<AcademicRecordThcsLensProps> = ({
       });
   }, [lockedResultIds, thcsAuthorizedResults, thcsProgress?.scoreHistory, thcsRawResults]);
 
+  const authorizedById = useMemo(
+    () => new Map(thcsAuthorizedResults.map((result) => [result.resultId, result])),
+    [thcsAuthorizedResults],
+  );
   const numericScores = useMemo(
     () => visibleHistoryRows
+      .filter(({ resolvedResultId }) => {
+        const result = resolvedResultId ? authorizedById.get(resolvedResultId) : undefined;
+        return result && !isResultPendingGrading(result);
+      })
       .map((row) => row.entry.scaledScore)
       .filter((score): score is number => typeof score === 'number' && Number.isFinite(score)),
-    [visibleHistoryRows],
+    [authorizedById, visibleHistoryRows],
   );
 
   const avgScore = numericScores.length > 0
     ? numericScores.reduce((sum, val) => sum + val, 0) / numericScores.length
     : null;
   const bestScore = numericScores.length > 0 ? Math.max(...numericScores) : null;
+  const trend = summarizeAcademicTrend(thcsAuthorizedResults, 'thcs');
   const skillEntries = Object.entries(thcsProgress?.skillBreakdown ?? {});
 
   if (thcsLoading && visibleHistoryRows.length === 0) {
@@ -158,16 +186,9 @@ export const AcademicRecordThcsLens: React.FC<AcademicRecordThcsLensProps> = ({
   }
 
   return (
-    <>
-      {thcsError && (
-        <StudentSectionState
-          kind="error"
-          title="Could not refresh THCS progress"
-          message={thcsError}
-          onRetry={onRetryThcs}
-        />
-      )}
-      <div className="student-rec__metric-strip" aria-label="THCS summary">
+    <AcademicRecordSplit label="THCS progress" filters={
+      <>
+      <div className="student-rec__metric-strip student-rec__thcs-ledger" aria-label="THCS summary">
         <div className="student-rec__metric">
           <span className="student-rec__metric-label">Recorded attempts</span>
           <strong className="student-rec__metric-value">{visibleHistoryRows.length}</strong>
@@ -189,18 +210,43 @@ export const AcademicRecordThcsLens: React.FC<AcademicRecordThcsLensProps> = ({
         </div>
       </div>
 
-      <div className="student-rec__body">
-        <section className="student-rec__col" aria-labelledby="rec-thcs-history-heading">
-          <div className="student-rec__zone-head">
-            <h2 id="rec-thcs-history-heading" className="student-rec__zone-title">
-              Assessment history
-            </h2>
+      <AcademicRecordTrend label="Recent THCS / THPT" trend={trend} />
+      {hasLockedThcsResults ? (
+        <p className="student-rec__callout-note">Skill accuracy breakdown is hidden while homework results are awaiting release.</p>
+      ) : (
+        <details className="student-rec__skill-details" onToggle={(event) => onToggleSkills(event.currentTarget.open)}>
+          <summary>Skill summary</summary>
+        <p className="student-rec__muted">All-time THCS skill accuracy across recorded attempts.</p>
+        {skillEntries.length > 0 ? (
+          <div className="student-rec__thcs-skills">
+            {skillEntries.map(([skill, summary]) => {
+              const pct = summary.total > 0 ? Math.round((summary.correct / summary.total) * 100) : 0;
+              return (
+                <div key={skill} className="student-rec__thcs-skill-line">
+                  <span>{skill}</span>
+                  <span>{pct}% ({summary.correct}/{summary.total})</span>
+                  <div className="student-rec__thcs-meter" aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
+                </div>
+              );
+            })}
           </div>
-          <div className="student-rec__list">
-            {visibleHistoryRows.map(({ entry, idx, resolvedResultId }) => {
+        ) : <p className="student-rec__muted">Skill breakdown will appear after graded THCS attempts are recorded.</p>}
+        </details>
+      )}
+      </>
+    }>
+      <AcademicRecordPaper title="Assessment history" count={visibleHistoryRows.length} sheetRef={sheetRef}>
+            {thcsError && <StudentSectionState kind="error" title="Could not refresh THCS progress" message={thcsError} onRetry={onRetryThcs} />}
+          {groupAcademicRowsByMonth(visibleHistoryRows, ({ entry }) => getEntryDate(entry)).map(({ monthKey, monthLabel, entries }) => (
+            <section key={monthKey} aria-labelledby={`thcs-month-${monthKey}`}>
+              <h3 className="student-rec__month-label" id={`thcs-month-${monthKey}`}>{monthLabel}</h3>
+              {entries.map(({ entry, idx, resolvedResultId }) => {
               const targetId = resolvedResultId;
-              const hasNumericScore = typeof entry.scaledScore === 'number' && Number.isFinite(entry.scaledScore);
-              const formattedScore = hasNumericScore ? entry.scaledScore.toFixed(1) : '—';
+              const result = targetId ? authorizedById.get(targetId) : undefined;
+              const pending = Boolean(result && isResultPendingGrading(result));
+              const scaledScore = entry.scaledScore;
+              const hasNumericScore = !pending && scaledScore !== null && Number.isFinite(scaledScore);
+              const formattedScore = hasNumericScore ? scaledScore.toFixed(1) : '—';
               const hasGrade = typeof entry.gradeLevel === 'number' && entry.gradeLevel > 0;
               const subtitleParts = [
                 hasGrade ? `Grade ${entry.gradeLevel}` : null,
@@ -210,66 +256,31 @@ export const AcademicRecordThcsLens: React.FC<AcademicRecordThcsLensProps> = ({
               return (
                 <AcademicRecordResultRow
                   key={`${entry.resultId || entry.testId}-${getEntryDate(entry)}-${idx}`}
-                  title={entry.testTitle}
+                  title={result?.visibility?.sourceNameSnapshot || entry.testTitle}
                   subtitle={subtitleParts.join(' · ')}
                   sigil={hasGrade ? `G${entry.gradeLevel}` : 'TH'}
                   sigilTone="thcs"
                   score={{
-                    label: hasNumericScore ? `${formattedScore}/10` : '—',
+                    label: pending ? 'Pending' : hasNumericScore ? `${formattedScore}/10` : '—',
                     compactValue: formattedScore,
                     unit: hasNumericScore ? '/10' : null,
-                    isPending: false,
+                    isPending: pending,
                   }}
+                  showUnit
+                  selected={targetId === selectedId}
                   onClick={targetId ? () => onOpenResult(targetId) : undefined}
                   ariaLabel={
                     hasNumericScore
                       ? `Open THCS result for ${entry.testTitle}, ${formattedScore}/10`
-                      : `Open THCS result for ${entry.testTitle}, unscored`
+                      : `Open THCS result for ${entry.testTitle}, ${pending ? 'pending' : 'unscored'}`
                   }
                   testId={`thcs-history-row-${targetId || entry.testId}-${idx}`}
                 />
               );
-            })}
-          </div>
-        </section>
-
-        <section className="student-rec__col" aria-labelledby="rec-thcs-skills-heading">
-          <div className="student-rec__zone-head">
-            <h2 id="rec-thcs-skills-heading" className="student-rec__zone-title">
-              Skill summary
-            </h2>
-          </div>
-          <p className="student-rec__scope-note">
-            All-time THCS skill accuracy across recorded attempts; not period filtered.
-          </p>
-          {hasLockedThcsResults ? (
-            <p className="student-rec__scope-note">
-              Skill accuracy breakdown is hidden while homework results are awaiting release.
-            </p>
-          ) : skillEntries.length > 0 ? (
-            <div className="student-rec__thcs-skills">
-              {skillEntries.map(([skill, summary]) => {
-                const pct = summary.total > 0 ? Math.round((summary.correct / summary.total) * 100) : 0;
-                return (
-                  <div key={skill} className="student-rec__thcs-skill-line">
-                    <span style={{ textTransform: 'capitalize', fontWeight: 500 }}>{skill}</span>
-                    <span>
-                      {pct}% ({summary.correct}/{summary.total})
-                    </span>
-                    <div className="student-rec__thcs-meter" aria-hidden="true">
-                      <span style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-                );
               })}
-            </div>
-          ) : (
-            <p className="student-rec__scope-note">
-              Skill breakdown will appear after graded THCS attempts are recorded.
-            </p>
-          )}
-        </section>
-      </div>
-    </>
+            </section>
+          ))}
+      </AcademicRecordPaper>
+    </AcademicRecordSplit>
   );
 };

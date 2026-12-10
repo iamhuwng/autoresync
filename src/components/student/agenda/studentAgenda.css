@@ -1076,6 +1076,17 @@
   background: rgba(76, 101, 71, 0.08);
 }
 
+.student-view-root.student-workspace-shell .student-home-agenda__add-study--icon {
+  justify-self: end;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 9px;
+}
+
 .student-view-root.student-workspace-shell .student-home-agenda__legend {
   display: flex;
   align-items: center;

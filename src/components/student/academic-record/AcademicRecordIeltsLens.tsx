@@ -1,147 +1,51 @@
-import React, { useMemo, useState } from 'react';
+import type { Ref } from 'react';
 import type { EnhancedTestResultRecord } from '@/types/results.types';
-import { StudentSectionState } from '../ui';
-import { AcademicRecordResultRow } from './AcademicRecordResultRow';
+import { AcademicRecordMonthRows, AcademicRecordPaper, AcademicRecordSplit, AcademicRecordTrend } from './AcademicRecordPaper';
 import {
-  buildIeltsSkillSummaries,
-  buildResultSubtitle,
-  formatNativeResultScore,
-  getIeltsSkill,
-  getResultSigil,
+  buildMonthGroupedHistoryItems,
   IELTS_SKILL_META,
+  summarizeAcademicTrend,
+  type buildAcademicProgramTrends,
   type IeltsSkillFilter,
 } from './academicRecordSelectors';
 
 export interface AcademicRecordIeltsLensProps {
   readonly results: readonly EnhancedTestResultRecord[];
+  readonly attempts: readonly EnhancedTestResultRecord[];
+  readonly trends: ReturnType<typeof buildAcademicProgramTrends>;
   readonly selectedSkill: IeltsSkillFilter;
   readonly onSelectSkill: (skill: IeltsSkillFilter) => void;
   readonly onOpenResult: (resultId: string) => void;
+  readonly sheetRef: Ref<HTMLDivElement>;
+  readonly selectedId: string | null;
 }
 
-const INITIAL_PAGE_SIZE = 10;
-
-export const AcademicRecordIeltsLens: React.FC<AcademicRecordIeltsLensProps> = ({
-  results,
-  selectedSkill,
-  onSelectSkill,
-  onOpenResult,
-}) => {
-  const [visibleLimit, setVisibleLimit] = useState(INITIAL_PAGE_SIZE);
-
-  const skillTiles = useMemo(() => buildIeltsSkillSummaries(results), [results]);
-
-  const filteredResults = useMemo(() => {
-    if (selectedSkill === 'all') return results;
-    return results.filter((result) => getIeltsSkill(result) === selectedSkill);
-  }, [results, selectedSkill]);
-
-  const visibleResults = filteredResults.slice(0, visibleLimit);
-  const activeSkillLabel = selectedSkill === 'all'
-    ? 'IELTS results'
-    : `${IELTS_SKILL_META.find((item) => item.skill === selectedSkill)?.label ?? 'IELTS'} results`;
-
-  const handleToggleSkill = (skill: IeltsSkillFilter) => {
-    setVisibleLimit(INITIAL_PAGE_SIZE);
-    onSelectSkill(selectedSkill === skill ? 'all' : skill);
-  };
-
+export function AcademicRecordIeltsLens({
+  results, attempts, trends, selectedSkill, onSelectSkill, onOpenResult, sheetRef, selectedId,
+}: AcademicRecordIeltsLensProps) {
+  const groups = buildMonthGroupedHistoryItems({ results, bookRows: [], track: 'ielts', skill: selectedSkill });
+  const title = IELTS_SKILL_META.find((item) => item.skill === selectedSkill)?.label;
   return (
-    <section aria-labelledby="rec-ielts-heading">
-      <div className="student-rec__skill-tiles" role="group" aria-label="IELTS skill filters">
-        {skillTiles.map((tile) => {
-          const isSelected = selectedSkill === tile.skill;
-          const metaParts = [
-            `${tile.assessmentCount} ${tile.assessmentCount === 1 ? 'assessment' : 'assessments'}`,
-            tile.bestBand !== null ? `Best ${tile.bestBand.toFixed(1)}` : null,
-            tile.pendingCount > 0 ? `${tile.pendingCount} pending` : null,
-          ].filter(Boolean);
-
-          return (
-            <button
-              key={tile.skill}
-              type="button"
-              className="student-rec__skill-tile"
-              aria-pressed={isSelected}
-              onClick={() => handleToggleSkill(tile.skill)}
-              data-testid={`ielts-skill-tile-${tile.skill}`}
-            >
-              <span className="student-rec__skill-name">
-                <span className="student-rec__skill-symbol" aria-hidden="true">
-                  {tile.symbol}
-                </span>
-                {tile.label}
-              </span>
-              <span className="student-rec__skill-band">
-                {tile.avgBand !== null ? tile.avgBand.toFixed(1) : '—'}
-                <small>Avg band</small>
-              </span>
-              <span className="student-rec__skill-meta">{metaParts.join(' · ')}</span>
-            </button>
+    <AcademicRecordSplit label="IELTS skill filters" filters={
+      <>
+      <p className="student-rec__anchor-label">Report card · IELTS bands</p>
+      <div className="student-rec__programs student-rec__filter-strip" role="group" aria-label="Filter by IELTS skill">
+        <AcademicRecordTrend label="All skills" trend={summarizeAcademicTrend(attempts, 'ielts')} pressed={selectedSkill === 'all'} onClick={() => onSelectSkill('all')} />
+        {IELTS_SKILL_META.map(({ skill, label }) => {
+          const trend = trends.find((item) => item.key === skill);
+          return trend && (
+            <AcademicRecordTrend key={skill} label={label} trend={trend} pressed={selectedSkill === skill}
+              onClick={() => onSelectSkill(selectedSkill === skill ? 'all' : skill)} testId={`ielts-skill-tile-${skill}`} />
           );
         })}
       </div>
-
-      <div className="student-rec__ielts-head">
-        <h2 id="rec-ielts-heading">{activeSkillLabel}</h2>
-        <span className="student-rec__ielts-count">
-          {filteredResults.length} {filteredResults.length === 1 ? 'assessment' : 'assessments'}
-        </span>
-        <button
-          type="button"
-          className="student-rec__filter-chip"
-          aria-pressed={selectedSkill === 'all'}
-          onClick={() => {
-            setVisibleLimit(INITIAL_PAGE_SIZE);
-            onSelectSkill('all');
-          }}
-        >
-          All skills
-        </button>
-      </div>
-
-      {visibleResults.length === 0 ? (
-        <StudentSectionState
-          kind="empty"
-          title="No IELTS results yet"
-          message={
-            selectedSkill === 'all'
-              ? 'Completed IELTS Reading, Listening, Writing, and Speaking assessments will appear here.'
-              : 'No assessments recorded for this skill in the selected period.'
-          }
-        />
-      ) : (
-        <>
-          <div className="student-rec__list">
-            {visibleResults.map((result) => {
-              const { sigil, tone } = getResultSigil(result);
-              return (
-                <AcademicRecordResultRow
-                  key={result.resultId}
-                  title={result.testTitle || 'IELTS Assessment'}
-                  subtitle={buildResultSubtitle(result)}
-                  sigil={sigil}
-                  sigilTone={tone}
-                  score={formatNativeResultScore(result)}
-                  onClick={() => onOpenResult(result.resultId)}
-                  testId={`ielts-row-${result.resultId}`}
-                />
-              );
-            })}
-          </div>
-          {filteredResults.length > visibleLimit && (
-            <div style={{ marginTop: 8 }}>
-              <button
-                type="button"
-                className="student-rec__quiet-link"
-                onClick={() => setVisibleLimit((prev) => prev + INITIAL_PAGE_SIZE)}
-              >
-                Show more results ›
-              </button>
-            </div>
-          )}
-        </>
-      )}
-    </section>
+      </>
+    }>
+      <AcademicRecordPaper title={title ? `${title} results` : 'IELTS results'} count={groups.reduce((sum, group) => sum + group.entries.length, 0)} sheetRef={sheetRef}>
+        <AcademicRecordMonthRows groups={groups} prefix="ielts" selectedId={selectedId}
+          onOpen={(entry) => { if (entry.kind === 'assessment') onOpenResult(entry.resultId); }}
+          emptyTitle="No IELTS results yet" emptyMessage="IELTS assessments in the selected skill and period will appear here." />
+      </AcademicRecordPaper>
+    </AcademicRecordSplit>
   );
-};
+}

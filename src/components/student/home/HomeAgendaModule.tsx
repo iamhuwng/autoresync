@@ -8,7 +8,6 @@ import {
   formatMinuteAs24h,
   formatVietnamLocalDate,
   formatVietnamTime24,
-  formatVietnamWeekShortRange,
   getVietnamStartOfDayUtcMs,
   getVietnamTodayDateKey,
   type PersonalAgendaOccurrence,
@@ -103,7 +102,6 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
 }) => {
   const [todayKey, setTodayKey] = useState<string>(() => getVietnamTodayDateKey());
   const sevenDays = useMemo(() => buildVietnamWeekDays(todayKey, todayKey), [todayKey]);
-  const weekRangeLabel = useMemo(() => formatVietnamWeekShortRange(sevenDays), [sevenDays]);
 
   const [mode, setMode] = useState<'today' | 'week'>('today');
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(() => getVietnamTodayDateKey());
@@ -451,19 +449,36 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
           </button>
         </div>
 
-        <button
-          type="button"
-          className="student-home__quiet-link student-home-agenda__full-link"
-          onClick={onOpenFullAgenda}
-        >
-          Open Agenda <span aria-hidden="true">↗</span>
-        </button>
+        {agendaAvailable && onQuickAddStudy ? (
+          <button
+            type="button"
+            className="student-home-agenda__add-study student-home-agenda__add-study--icon"
+            onClick={() => onQuickAddStudy(activeDayKey ?? todayKey)}
+            data-testid="home-agenda-quick-add-btn"
+            aria-label="Add study session"
+            title="Add study session"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
+        ) : (
+          <span aria-hidden="true" />
+        )}
       </div>
 
-      <div className="student-home-agenda__sub">
-        <span>{weekRangeLabel}</span>
-        <div className="student-home-agenda__sub-actions">
-          {activeDayKey !== todayKey && (
+      {activeDayKey !== todayKey && (
+        <div className="student-home-agenda__sub">
+          <div className="student-home-agenda__sub-actions">
             <button
               type="button"
               className="student-home__quiet-link"
@@ -476,19 +491,9 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
             >
               Today
             </button>
-          )}
-          {agendaAvailable && onQuickAddStudy && (
-            <button
-              type="button"
-              className="student-home-agenda__add-study"
-              onClick={() => onQuickAddStudy(activeDayKey ?? todayKey)}
-              data-testid="home-agenda-quick-add-btn"
-            >
-              + Study
-            </button>
-          )}
+          </div>
         </div>
-      </div>
+      )}
 
       {mode === 'week' && activeDayKey === null ? (
         <div

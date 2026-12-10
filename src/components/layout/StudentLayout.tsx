@@ -32,6 +32,7 @@ export interface StudentLayoutProps {
   rightPanel?: React.ReactNode;
   shellData?: StudentRightRailShellData;
   mobileTitle: string;
+  desktopDate?: string;
   mobileRightAction?: React.ReactNode;
   rightRailVariant?: 'default' | 'academic-record' | 'dashboard';
   /** Optional hook for Phase 3 GlobalSearchOverlay integration. */
@@ -67,6 +68,7 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
   children,
   shellData,
   mobileTitle,
+  desktopDate,
   onOpenSearch,
 }) => {
   const { user, profile, logout } = useAuth();
@@ -329,6 +331,7 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
           displayName={displayName}
           avatarInitials={avatarInitials}
           avatarSrc={avatarSrc}
+          desktopDate={desktopDate}
           notificationSlot={sharedNotificationBell}
           navTriggerRef={navTriggerRef}
           avatarTriggerRef={avatarTriggerRef}

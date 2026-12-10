@@ -210,3 +210,7 @@ Documentation-only update (`docs/student-view-documentation-system`) lists exist
 ## 2026-12-10 Student Library On-Focus Search Workspace
 
 `feat/student-view-design` updates client-side Student Library search workspace transitions and `src/config/featureRegistry.ts` action IDs only. No result visibility, ownership, release-gate, or Firebase rule policy changed.
+
+## 2026-12-11 Student Academic Record Redesign & Student Home Polish
+
+`feat/student-academic-record-redesign` updates client-side Academic Record / Result History and Student Home layout and presentation (`AcademicRecordPage.tsx`, `AcademicRecordHistoryPage.tsx`, `StudentDashboardPage.jsx`) and registers Academic Record telemetry actions in `src/config/featureRegistry.ts`. Existing homework release gating (`filterAuthorizedAcademicResults`), THCS locked-homework skill hiding, `DeferredResultSlidePanel` ownership/release checks, and Firebase rules remain unchanged.

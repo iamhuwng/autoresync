@@ -5,4 +5,6 @@ export { AcademicRecordOverview, type AcademicRecordOverviewProps } from './Acad
 export { AcademicRecordIeltsLens, type AcademicRecordIeltsLensProps } from './AcademicRecordIeltsLens';
 export { AcademicRecordThcsLens, type AcademicRecordThcsLensProps } from './AcademicRecordThcsLens';
 export { AcademicRecordCourseLens, AcademicRecordBooksLens } from './AcademicRecordMoreLenses';
+export type { AcademicBookStatus } from './AcademicRecordMoreLenses';
+export { AcademicRecordMonthRows, AcademicRecordPaper, AcademicRecordSplit } from './AcademicRecordPaper';
 export { ProgressiveFeedbackOverlay, type ProgressiveFeedbackOverlayProps } from './ProgressiveFeedbackOverlay';
