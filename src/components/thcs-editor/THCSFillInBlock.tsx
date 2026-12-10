@@ -5,6 +5,8 @@
 import React, { useState, useMemo } from 'react';
 import type { THCSQuestion, BlankAnswer } from '../../types/thcs-test.types';
 import { getContractionVariants } from '../../utils/thcsQuestionReadiness';
+import { formatAnswerKeyPortError, suggestAlternativesViaPort } from '../../services/ai-port';
+import { toast } from '../modern';
 import './THCSStudio.css';
 
 interface THCSFillInBlockProps {
@@ -55,31 +57,49 @@ const THCSFillInBlock: React.FC<THCSFillInBlockProps> = ({ question, readOnly = 
 
     const handleSuggestAlternatives = async () => {
         if (readOnly || isGeneratingSuggestions) return;
+        const sentenceTemplate = (question.sentenceTemplate || '').trim();
+        if (!sentenceTemplate) {
+            toast.error('Enter a sentence template before requesting AI suggestions.');
+            return;
+        }
         setIsGeneratingSuggestions(true);
         try {
-            const { aiService } = await import('../../services/ai/router.service');
-            if ('suggestAlternativeAnswers' in aiService) {
-                const existingAnswers = blankAnswers.flatMap((b) => b.acceptedAnswers);
-                const result = await (aiService as any).suggestAlternativeAnswers(
-                    question.sentenceTemplate || '',
-                    existingAnswers,
-                    'fill-in',
+            const existingAnswers = blankAnswers.flatMap((b) => b.acceptedAnswers);
+            const result = await suggestAlternativesViaPort({
+                originalSentence: sentenceTemplate,
+                existingAnswers,
+                questionType: 'fill-in',
+                context: { sentenceTemplate },
+            });
+            if (!result.ok) {
+                toast.error(
+                    formatAnswerKeyPortError(
+                        result,
+                        'Could not generate alternative answers. You can enter answers manually.',
+                    ),
                 );
-                if (result?.success && result.data) {
-                    const newBlankAnswers = [...blankAnswers];
-                    for (let i = 0; i < newBlankAnswers.length; i++) {
-                        const existing = { ...newBlankAnswers[i]! };
-                        existing.aiSuggestions = [
-                            ...(existing.aiSuggestions || []),
-                            ...result.data.map((s: any) => ({ answer: s.answer, confidence: s.confidence, approved: false })),
-                        ];
-                        newBlankAnswers[i] = existing;
-                    }
-                    onUpdate({ ...question, blankAnswers: newBlankAnswers });
-                }
+                return;
             }
+            if (result.data.length === 0) {
+                toast.info('No new alternative answers suggested. You can add answers manually.');
+                return;
+            }
+            const newBlankAnswers = [...blankAnswers];
+            for (let i = 0; i < newBlankAnswers.length; i++) {
+                const existing = { ...newBlankAnswers[i]! };
+                const existingSuggestionSet = new Set(
+                    (existing.aiSuggestions || []).map((s) => s.answer.trim().toLowerCase()),
+                );
+                const fresh = result.data
+                    .filter((s) => !existingSuggestionSet.has(s.answer.trim().toLowerCase()))
+                    .map((s) => ({ answer: s.answer, confidence: s.confidence, approved: false }));
+                existing.aiSuggestions = [...(existing.aiSuggestions || []), ...fresh];
+                newBlankAnswers[i] = existing;
+            }
+            onUpdate({ ...question, blankAnswers: newBlankAnswers });
         } catch (err) {
             console.warn('AI suggestion failed:', err);
+            toast.error('Could not generate alternative answers. You can enter answers manually.');
         } finally {
             setIsGeneratingSuggestions(false);
         }

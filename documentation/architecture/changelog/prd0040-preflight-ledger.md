@@ -1020,3 +1020,11 @@ Registers `internalCopy` and `internalPaste` under `FEATURE_IDS.testTaking` in `
 ## 2026-12-08 Reading V2 Modernization Phase 0c orphan Studio cleanup
 
 Removes the dead `toolbarMoreMenu` Reading V2 Studio action from `src/config/featureRegistry.ts` alongside orphaned Studio files with zero changes to result views, visibility policies, ownership rules, or stored result schemas. Regression coverage: `src/config/featureRegistry.test.ts`, `src/components/reading-v2/studio/ReadingV2StudioShell.test.tsx`, `src/components/reading-v2/studio/ReadingV2BuildWorkspace.test.tsx`.
+
+## 2026-12-10 AI Gateway admin action registration
+
+PR #386 registers model switches, health refresh, and key reconciliation under
+`FEATURE_IDS.adminPanel`. The Worker authorizes these actions against AI gateway
+permissions. The shared result scopes remain governed by the surface map and
+visibility policy. Coverage includes `src/config/featureRegistry.test.ts` and
+`src/pages/AdminSettingsPage.test.tsx`.

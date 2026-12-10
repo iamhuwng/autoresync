@@ -232,16 +232,6 @@ export interface IAIService {
   ): Promise<Result<{ score: number; confidence: number; feedback: string }>>;
 
   /**
-   * Suggest alternative correct answers for fill-in or writing questions (Phase 2 — Task 6.6)
-   */
-  suggestAlternativeAnswers(
-    originalSentence: string,
-    existingAnswers: string[],
-    questionType: 'fill-in' | 'writing',
-    context?: { sentenceStarter?: string; keyword?: string }
-  ): Promise<Result<Array<{ answer: string; confidence: number }>>>;
-
-  /**
    * Generate arbitrary structured JSON output.
    */
   generateStructuredJson(
