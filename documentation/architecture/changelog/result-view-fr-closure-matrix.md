@@ -224,3 +224,7 @@ Documentation-only update (`docs/student-view-documentation-system`) records `Ac
 ## 2026-12-10 Student Library On-Focus Search Workspace
 
 `feat/student-view-design` updates `StudentLibraryPage.tsx`, `useMaterialLibrary.ts`, `useLibraryWorkspaceMotion.ts`, `studentLibrary.css`, and `src/config/featureRegistry.ts` (`openLibrarySearchOnFocus`, `returnToLibraryBrowse`, `clearLibraryQuery`, `resetLibrarySearch`) with regression tests in `StudentLibraryPage.test.tsx` and `featureRegistry.test.ts`. No PRD-0040/PRD-0041 FR closure status changed.
+
+## 2026-12-11 Student Academic Record Redesign & Student Home Polish
+
+`feat/student-academic-record-redesign` updates `AcademicRecordPage.tsx`, `AcademicRecordHistoryPage.tsx`, `src/components/student/academic-record/*`, `StudentDashboardPage.jsx`, `StudentLayout.tsx`, and `src/config/featureRegistry.ts` with regression tests in `AcademicRecordPage.test.tsx`, `AcademicRecordHistoryPage.test.tsx`, `academicRecordSelectors.test.ts`, `academicRecordBookResults.service.test.ts`, `StudentLayout.test.tsx`, and `StudentDashboardPage.navigation.test.jsx`. No PRD-0040/PRD-0041 FR closure status changed.

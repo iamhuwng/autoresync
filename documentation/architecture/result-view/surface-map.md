@@ -205,3 +205,7 @@ Documentation-only update (`docs/student-view-documentation-system`) adds `docum
 ## 2026-12-10 Student Library On-Focus Search Workspace
 
 `feat/student-view-design` transitions `/student/library` into an anchored search workspace on focus/typing (`StudentLibraryPage.tsx`, `useLibraryWorkspaceMotion.ts`, `useMaterialLibrary.ts`), drops the redundant suggestions popover, and updates Library action IDs in `src/config/featureRegistry.ts`. No saved-result shell, result route, or `test_results/{resultId}` path changed.
+
+## 2026-12-11 Student Academic Record Redesign & Student Home Polish
+
+`feat/student-academic-record-redesign` updates the presentation and one-screen layout of `AcademicRecordPage.tsx`, `AcademicRecordHistoryPage.tsx`, `src/components/student/academic-record/*`, and `StudentDashboardPage.jsx` / Home polish components, and registers Academic Record interaction actions (`openPendingHistory`, `openProgramTrend`, `filterAcademicRecord`, `jumpToRecordMonth`, `toggleThcsSkillSummary`) in `src/config/featureRegistry.ts`. All three canonical saved-result shells (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), their entry owners (`DeferredResultSlidePanel` with `?result=<resultId>`), and `test_results/{resultId}` storage remain unchanged.
