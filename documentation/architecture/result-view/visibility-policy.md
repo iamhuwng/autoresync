@@ -1,8 +1,14 @@
-# Result View Visibility Policy
+﻿# Result View Visibility Policy
 
 ## 2026-12-09 Result governance documentation migration
 
 The checked-in visibility policy remains authoritative. Moving historical documentation does not alter ownership checks, release gates, or datastore access rules.
+## 2026-12-10 AI Gateway admin controls
+
+The Worker authorizes gateway switches, health, and key reconciliation through
+its super-admin checks. These controls manage the AI gateway's model and key
+metadata. Saved-result access continues to use the ownership and release rules
+below.
 
 ## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
 

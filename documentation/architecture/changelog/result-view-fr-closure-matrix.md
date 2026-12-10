@@ -1,8 +1,14 @@
-# Result View FR Closure Matrix
+﻿# Result View FR Closure Matrix
 
 ## 2026-12-09 Result governance documentation migration
 
 No PRD-0040 or PRD-0041 closure status changed. The migration removes retired documentation references without changing result behavior or existing verification evidence.
+## 2026-12-10 AI Gateway admin controls
+
+PR #386 adds AI gateway actions under `FEATURE_IDS.adminPanel` in the shared
+registry. The action registration is covered by `featureRegistry.test.ts` and the
+settings integration by `AdminSettingsPage.test.tsx`. The PRD-0040 and PRD-0041
+result requirements retain their recorded status.
 
 ## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
 
