@@ -1,32 +1,50 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import {
+    thcsAnswerInferenceTask,
+    type ModelId,
+    type ProviderName,
+    type ThcsRepairInput,
+} from '../../../../cloudflare/src/ai-gateway/tasks/index.ts';
+import type { AiPortResult } from '../../ai-port';
 
 const mocks = vi.hoisted(() => ({
-    groqCreate: vi.fn(),
-    geminiRotate: vi.fn(),
+    runRepair: vi.fn(),
+    runCompromise: vi.fn(),
+    runInference: vi.fn(),
 }));
 
-vi.mock('../../ai/browser-provider-clients', () => ({
-    default: class MockGroq {
-        chat = { completions: { create: mocks.groqCreate } };
-    },
-}));
+vi.mock('../../ai-port', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../ai-port')>();
+    return {
+        ...actual,
+        runThcsRepairViaPort: mocks.runRepair,
+        runThcsCompromiseViaPort: mocks.runCompromise,
+        runThcsAnswerInferenceViaPort: mocks.runInference,
+    };
+});
 
-vi.mock('../../ai/gemini-key-rotation.service', () => ({
-    executeGeminiWithKeyRotation: mocks.geminiRotate,
-}));
+function gatewayOk(text: string, model: ModelId = 'groq/qwen3.8-27b', provider: ProviderName = 'groq'): AiPortResult<string> {
+    return {
+        ok: true,
+        data: text,
+        text,
+        meta: {
+            provider,
+            model,
+            taskVersion: 1,
+            attempts: [{ model, outcome: 'ok' }],
+        },
+    };
+}
 
-vi.mock('../../../config/env.config', () => ({
-    getGroqApiKey: vi.fn(() => 'test-groq-key'),
-    loadAllGeminiApiKeys: vi.fn(() => ['test-gemini-key']),
-    getCloudflareWorkerUrl: vi.fn(() => null),
-}));
-
-vi.mock('../../api-keys.service', () => ({
-    getActiveKeyIds: vi.fn(async () => ['groq-key-1']),
-    getAPIKeyValue: vi.fn(async () => 'test-groq-key'),
-    recordKeySuccess: vi.fn(async () => undefined),
-    recordKeyFailure: vi.fn(async () => undefined),
-}));
+function gatewayUnavailable(): AiPortResult<string> {
+    return {
+        ok: false,
+        error: 'unavailable',
+        status: 503,
+        meta: { attempts: [] },
+    };
+}
 
 import { parseThcsText, convertParsedToThcsDraft } from '../thcsDocumentParser.service';
 import { parseThcsStructure } from '../thcs-block-parser';
@@ -34,7 +52,7 @@ import { classifyQuestionTypes } from '../thcs-type-classifier';
 import { auditParsedTest } from '../thcs-structural-audit';
 import { executeTargetedRepair } from '../thcs-ai-repair';
 import { classifyThcsImportAttention, resolveThcsImportAttention } from '../thcs-import-attention';
-import { executeAnswerInference, executeAnswerInferenceWithChain } from '../thcs-answer-inference';
+import { executeAnswerInference } from '../thcs-answer-inference';
 import type { THCSQuestionType } from '../../../types/thcs-test.types';
 
 const ALL_20_TYPES_FIXTURE = `TITLE: Comprehensive 20-Type Canonical THCS/THPT Exam
@@ -221,9 +239,7 @@ ANSWER KEY
 
 describe('All 20 canonical THCS question types end-to-end', () => {
     beforeEach(() => {
-        vi.clearAllMocks();
-        mocks.groqCreate.mockResolvedValue({ choices: [{ message: { content: '' } }] });
-        mocks.geminiRotate.mockResolvedValue({ success: false, error: 'disabled' });
+        vi.resetAllMocks();
     });
 
     it('parses, classifies, validates, and converts all 20 Step 0 types with ZERO AI calls and zero import issues', async () => {
@@ -232,8 +248,9 @@ describe('All 20 canonical THCS question types end-to-end', () => {
         if (!res.success) return;
 
         // Zero AI calls on canonical Step 0 input
-        expect(mocks.groqCreate).not.toHaveBeenCalled();
-        expect(mocks.geminiRotate).not.toHaveBeenCalled();
+        expect(mocks.runRepair).not.toHaveBeenCalled();
+        expect(mocks.runCompromise).not.toHaveBeenCalled();
+        expect(mocks.runInference).not.toHaveBeenCalled();
 
         const expectedTypes: THCSQuestionType[] = [
             'pronunciation', 'word-stress', 'mcq-grammar', 'mcq-vocabulary', 'mcq-sign-notice',
@@ -286,9 +303,10 @@ describe('All 20 canonical THCS question types end-to-end', () => {
 
 describe('In-place section isolation & real-world edge cases', () => {
     beforeEach(() => {
-        vi.clearAllMocks();
-        mocks.groqCreate.mockResolvedValue({ choices: [{ message: { content: '' } }] });
-        mocks.geminiRotate.mockResolvedValue({ success: false, error: 'disabled' });
+        vi.resetAllMocks();
+        mocks.runRepair.mockResolvedValue(gatewayUnavailable());
+        mocks.runCompromise.mockResolvedValue(gatewayUnavailable());
+        mocks.runInference.mockResolvedValue(gatewayUnavailable());
     });
 
     it('isolates Compromise in-place: headerless or ANSWER KEY replies cannot merge or truncate sibling sections', async () => {
@@ -320,18 +338,16 @@ describe('In-place section isolation & real-world edge cases', () => {
 
         // Provider 1 returns headerless reply (rejected); Provider 2 returns embedded ANSWER KEY (rejected);
         // Provider 3 returns valid headed conversion
-        mocks.groqCreate.mockResolvedValueOnce({
-            choices: [{ message: { content: 'Question 2. Fish can swim.\nA. True\nB. False' } }],
-        });
-        mocks.geminiRotate
-            .mockResolvedValueOnce({
-                success: true,
-                value: 'PART 2 [TYPE: reading-comprehension]\nPASSAGE:\nFish live in water.\nQuestion 2. Fish can swim.\nA. True\nB. False\nANSWER KEY\n2. B',
-            })
-            .mockResolvedValueOnce({
-                success: true,
-                value: 'PART 2 [TYPE: reading-comprehension]\nRead and choose.\nPASSAGE:\nFish live in water.\nQuestion 2. Fish can swim.\nA. True\nB. False',
-            });
+        mocks.runCompromise
+            .mockResolvedValueOnce(gatewayOk('Question 2. Fish can swim.\nA. True\nB. False'))
+            .mockResolvedValueOnce(gatewayOk(
+                'PART 2 [TYPE: reading-comprehension]\nPASSAGE:\nFish live in water.\nQuestion 2. Fish can swim.\nA. True\nB. False\nANSWER KEY\n2. B',
+                'cf/gemma-4-26b-a4b-it', 'workers-ai',
+            ))
+            .mockResolvedValueOnce(gatewayOk(
+                'PART 2 [TYPE: reading-comprehension]\nRead and choose.\nPASSAGE:\nFish live in water.\nQuestion 2. Fish can swim.\nA. True\nB. False',
+                'gemini/gemini-3.5-flash-lite', 'gemini',
+            ));
 
         const res = await parseThcsText(source);
         expect(res.success).toBe(true);
@@ -372,18 +388,11 @@ describe('In-place section isolation & real-world edge cases', () => {
         ].join('\n');
 
         // Matching (Part 1) fails -> raw-text-fallback; Part 3 repair succeeds -> A/B/C
-        mocks.groqCreate.mockImplementation(async ({ messages }: { messages: Array<{ content: string }> }) => {
-            const prompt = messages[1]?.content || '';
-            if (prompt.includes('Pick a pet')) {
-                return {
-                    choices: [{
-                        message: {
-                            content: 'PART 3 [TYPE: mcq-grammar]\nChoose the best answer.\nQuestion 3. Pick a pet.\nA. cat\nB. dog\nC. bird',
-                        },
-                    }],
-                };
+        mocks.runRepair.mockImplementation(async ({ text }: ThcsRepairInput) => {
+            if (text.includes('Pick a pet')) {
+                return gatewayOk('PART 3 [TYPE: mcq-grammar]\nChoose the best answer.\nQuestion 3. Pick a pet.\nA. cat\nB. dog\nC. bird');
             }
-            return { choices: [{ message: { content: '' } }] };
+            return gatewayUnavailable();
         });
 
         const res = await parseThcsText(source);
@@ -468,13 +477,9 @@ describe('In-place section isolation & real-world edge cases', () => {
             'ANSWER KEY',
             '1. B',
         ].join('\n');
-        mocks.groqCreate.mockResolvedValueOnce({
-            choices: [{
-                message: {
-                    content: 'PART 1 [TYPE: mcq-vocabulary]\nChoose the synonym.\nQuestion 1. Happy\nA. glad\nB. sad\nC. bored',
-                },
-            }],
-        });
+        mocks.runCompromise.mockResolvedValueOnce(gatewayOk(
+            'PART 1 [TYPE: mcq-vocabulary]\nChoose the synonym.\nQuestion 1. Happy\nA. glad\nB. sad\nC. bored',
+        ));
         const matchRes = await parseThcsText(matchingSource);
         expect(matchRes.success).toBe(true);
         if (!matchRes.success) return;
@@ -491,13 +496,9 @@ describe('In-place section isolation & real-world edge cases', () => {
             'ANSWER KEY',
             '2. B',
         ].join('\n');
-        mocks.groqCreate.mockResolvedValueOnce({
-            choices: [{
-                message: {
-                    content: 'PART 1 [TYPE: mcq-grammar]\nChoose the best answer.\nQuestion 2. Pick an animal.\nA. dog\nB. cat\nC. mouse',
-                },
-            }],
-        });
+        mocks.runRepair.mockResolvedValueOnce(gatewayOk(
+            'PART 1 [TYPE: mcq-grammar]\nChoose the best answer.\nQuestion 2. Pick an animal.\nA. dog\nB. cat\nC. mouse',
+        ));
         const invalidKeyRes = await parseThcsText(invalidKeySource);
         expect(invalidKeyRes.success).toBe(true);
         if (!invalidKeyRes.success) return;
@@ -529,14 +530,18 @@ describe('executeAnswerInference unit tests', () => {
         ].join('\n'));
 
         let capturedPrompt = '';
-        const result = await executeAnswerInference(parsed.sections, async (_sys, prompt) => {
-            capturedPrompt = prompt;
-            return [
-                '1. D [HIGH]',    // Out-of-range for 2-option Q1 -> rejected!
-                '2. C [HIGH]',    // Valid -> accepted
-                '3. ? [LOW]',     // Unknown -> skipped
-                '99. A [HIGH]',   // Unrequested Q99 -> rejected!
-            ].join('\n');
+        const result = await executeAnswerInference(parsed.sections, async (input) => {
+            capturedPrompt = thcsAnswerInferenceTask.buildPrompt(input).user;
+            return gatewayOk(
+                [
+                    '1. D [HIGH]',    // Out-of-range for 2-option Q1 -> rejected!
+                    '2. C [HIGH]',    // Valid -> accepted
+                    '3. ? [LOW]',     // Unknown -> skipped
+                    '99. A [HIGH]',   // Unrequested Q99 -> rejected!
+                ].join('\n'),
+                'gemini/gemini-3.5-flash-lite',
+                'gemini',
+            );
         });
 
         expect(capturedPrompt).toContain('Community volunteering builds empathy.');
@@ -546,7 +551,7 @@ describe('executeAnswerInference unit tests', () => {
         expect(result.answers).toEqual([{ questionNumber: 2, answer: 'C', confidence: 'high' }]);
     });
 
-    it('returns empty results gracefully when AI throws or returns null', async () => {
+    it('returns empty results gracefully when gateway throws or returns unavailable', async () => {
         const parsed = parseThcsStructure([
             'TITLE: Failure Test',
             'GRADE: 9',
@@ -555,7 +560,7 @@ describe('executeAnswerInference unit tests', () => {
             'A. One', 'B. Two',
         ].join('\n'));
 
-        const res1 = await executeAnswerInference(parsed.sections, async () => null);
+        const res1 = await executeAnswerInference(parsed.sections, async () => gatewayUnavailable());
         expect(res1).toEqual({ answers: [], totalAttempted: 1, totalInferred: 0 });
 
         const res2 = await executeAnswerInference(parsed.sections, async () => {
@@ -564,7 +569,7 @@ describe('executeAnswerInference unit tests', () => {
         expect(res2).toEqual({ answers: [], totalAttempted: 1, totalInferred: 0 });
     });
 
-    it('uses per-question passageContext, skips LOW-confidence guesses, and falls back across providers on unparseable output', async () => {
+    it('uses per-question passageContext, skips LOW-confidence guesses, and falls back via cumulative exclude on unparseable output', async () => {
         const parsed = parseThcsStructure([
             'TITLE: Multi Sign Inference',
             'GRADE: 8',
@@ -581,13 +586,30 @@ describe('executeAnswerInference unit tests', () => {
         ].join('\n'));
 
         const seenPrompts: string[] = [];
-        const res = await executeAnswerInferenceWithChain(parsed.sections, async (_sys, prompt, step) => {
-            seenPrompts.push(`${step.provider}:${prompt}`);
-            if (step.provider === 'gemini') return 'I cannot format answers right now.';
-            if (step.provider === 'cloudflare') return null;
-            return '1. A [HIGH]\n2. B [LOW]'; // Q2 is LOW -> must be skipped!
+        const seenExcludes: Array<readonly string[]> = [];
+        const res = await executeAnswerInference(parsed.sections, async (input, exclude) => {
+            seenExcludes.push(exclude);
+            const prompt = thcsAnswerInferenceTask.buildPrompt(input).user;
+            seenPrompts.push(prompt);
+            if (!exclude.includes('gemini/gemini-3.5-flash-lite')) {
+                return gatewayOk('I cannot format answers right now.', 'gemini/gemini-3.5-flash-lite', 'gemini');
+            }
+            if (!exclude.includes('cf/gemma-4-26b-a4b-it')) {
+                return {
+                    ok: false,
+                    error: 'truncated',
+                    status: 422,
+                    meta: { attempts: [{ model: 'cf/gemma-4-26b-a4b-it', outcome: 'truncated' }] },
+                };
+            }
+            return gatewayOk('1. A [HIGH]\n2. B [LOW]', 'groq/qwen3.8-27b', 'groq'); // Q2 is LOW -> must be skipped!
         });
 
+        expect(seenExcludes).toEqual([
+            [],
+            ['gemini/gemini-3.5-flash-lite'],
+            ['gemini/gemini-3.5-flash-lite', 'cf/gemma-4-26b-a4b-it'],
+        ]);
         expect(seenPrompts.some(p => p.includes('[Context for Question 1]') && p.includes('NO PARKING'))).toBe(true);
         expect(seenPrompts.some(p => p.includes('[Context for Question 2]') && p.includes('SILENCE PLEASE'))).toBe(true);
         expect(res.totalAttempted).toBe(2);
@@ -599,8 +621,9 @@ describe('executeAnswerInference unit tests', () => {
 describe('Top-down review regressions (Blockers 1–3, Shoulds 1–4, Minor)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mocks.groqCreate.mockResolvedValue({ choices: [{ message: { content: '' } }] });
-        mocks.geminiRotate.mockResolvedValue({ success: false, error: 'disabled' });
+        mocks.runRepair.mockResolvedValue(gatewayUnavailable());
+        mocks.runCompromise.mockResolvedValue(gatewayUnavailable());
+        mocks.runInference.mockResolvedValue(gatewayUnavailable());
     });
 
     it('B1: Strategy 2 document recovery preserves locked/skipped sections, metadata, and source-only keys', async () => {
@@ -629,46 +652,54 @@ describe('Top-down review regressions (Blockers 1–3, Shoulds 1–4, Minor)', (
         const audit = auditParsedTest(parsed, sourceWithMissingQ3, skipped);
         expect(audit.missingSourceQuestionNumbers).toEqual([3]);
 
-        // Provider 1 tries to add a section, change title, alter Listening, and invent answer 3. D -> REJECTED
-        // Provider 2 recovers Q3 in Part 2 while leaving Part 1 untouched -> ACCEPTED (metadata & answerKey preserved!)
+        // Model 1 tries to add a section, change title, alter Listening, and invent answer 3. D -> REJECTED
+        // Model 2 (with model 1 excluded) recovers Q3 in Part 2 while leaving Part 1 untouched -> ACCEPTED
         const repaired = await executeTargetedRepair(
             sourceWithMissingQ3,
             parsed,
             audit,
-            async (_sys, _prompt, step) => {
-                if (step.provider === 'groq') {
-                    return [
-                        'TITLE: Hijacked Title',
-                        'PART 1 [TYPE: mcq-grammar]',
-                        'Question 1. Hijacked?',
-                        'A. Yes', 'B. No',
+            async (_input, exclude) => {
+                if (!exclude.includes('groq/qwen3.8-27b')) {
+                    return gatewayOk(
+                        [
+                            'TITLE: Hijacked Title',
+                            'PART 1 [TYPE: mcq-grammar]',
+                            'Question 1. Hijacked?',
+                            'A. Yes', 'B. No',
+                            'PART 2 [TYPE: mcq-grammar]',
+                            'Question 2. She ______ here.',
+                            'A. live', 'B. lives',
+                            'PART 3 [TYPE: mcq-grammar]',
+                            'Question 3. He ______ home.',
+                            'A. go', 'B. goes',
+                            'ANSWER KEY',
+                            '3. D',
+                        ].join('\n'),
+                        'groq/qwen3.8-27b',
+                        'groq',
+                    );
+                }
+                return gatewayOk(
+                    [
+                        'TITLE: Altered Title Ignored',
+                        'PART 1',
+                        'Listen to the audio and answer.',
+                        'Question 1. Hijacked listening text should be ignored!',
+                        'A. Hue', 'B. Hanoi',
                         'PART 2 [TYPE: mcq-grammar]',
+                        'Choose the best answer.',
                         'Question 2. She ______ here.',
                         'A. live', 'B. lives',
-                        'PART 3 [TYPE: mcq-grammar]',
                         'Question 3. He ______ home.',
                         'A. go', 'B. goes',
                         'ANSWER KEY',
-                        '3. D',
-                    ].join('\n');
-                }
-                return [
-                    'TITLE: Altered Title Ignored',
-                    'PART 1',
-                    'Listen to the audio and answer.',
-                    'Question 1. Hijacked listening text should be ignored!',
-                    'A. Hue', 'B. Hanoi',
-                    'PART 2 [TYPE: mcq-grammar]',
-                    'Choose the best answer.',
-                    'Question 2. She ______ here.',
-                    'A. live', 'B. lives',
-                    'Question 3. He ______ home.',
-                    'A. go', 'B. goes',
-                    'ANSWER KEY',
-                    '1. B',
-                    '2. A',
-                    '3. B',
-                ].join('\n');
+                        '1. B',
+                        '2. A',
+                        '3. B',
+                    ].join('\n'),
+                    'gemini/gemini-3.5-flash-lite',
+                    'gemini',
+                );
             },
             skipped,
             locked,
@@ -697,13 +728,9 @@ describe('Top-down review regressions (Blockers 1–3, Shoulds 1–4, Minor)', (
             '1. A',
         ].join('\n');
 
-        mocks.groqCreate.mockResolvedValueOnce({
-            choices: [{
-                message: {
-                    content: 'PART 1 [TYPE: mcq-grammar]\nChoose the best answer.\nQuestion 1. She ______ home.\nA. go\nB. goes',
-                },
-            }],
-        });
+        mocks.runRepair.mockResolvedValueOnce(
+            gatewayOk('PART 1 [TYPE: mcq-grammar]\nChoose the best answer.\nQuestion 1. She ______ home.\nA. go\nB. goes'),
+        );
 
         const res = await parseThcsText(source);
         expect(res.success).toBe(true);
@@ -725,24 +752,22 @@ describe('Top-down review regressions (Blockers 1–3, Shoulds 1–4, Minor)', (
             '1. True',
         ].join('\n');
 
-        mocks.groqCreate.mockResolvedValue({
-            choices: [{
-                message: {
-                    content: [
-                        'PART 1 [TYPE: reading-comprehension]',
-                        'Read and choose.',
-                        'PASSAGE:',
-                        'Minh lives in Hue with his family.',
-                        'Question 1. Minh lives in Hanoi.',
-                        'A. True',
-                        'B. False',
-                        'Question 2. Invented extra question.',
-                        'A. True',
-                        'B. False',
-                    ].join('\n'),
-                },
-            }],
-        });
+        mocks.runCompromise.mockResolvedValue(
+            gatewayOk(
+                [
+                    'PART 1 [TYPE: reading-comprehension]',
+                    'Read and choose.',
+                    'PASSAGE:',
+                    'Minh lives in Hue with his family.',
+                    'Question 1. Minh lives in Hanoi.',
+                    'A. True',
+                    'B. False',
+                    'Question 2. Invented extra question.',
+                    'A. True',
+                    'B. False',
+                ].join('\n'),
+            ),
+        );
 
         const res = await parseThcsText(source);
         expect(res.success).toBe(true);
@@ -861,14 +886,25 @@ describe('Top-down review regressions (Blockers 1–3, Shoulds 1–4, Minor)', (
         expect(draft.sections[1]!.questions[0]!.questionText).toMatch(/^\[Text 1\]/);
         expect(draft.sections[1]!.questions[1]!.questionText).toMatch(/^\[Text 2\]/);
 
-        // Minor: thrown provider callback inside executeTargetedRepair falls back to next provider
+        // Minor: truncated first gateway reply inside executeTargetedRepair falls back via exclude to next model
         const broken = 'TITLE: Throw Fallback\nGRADE: 8\nPART 1 [TYPE: mcq-grammar]\nQuestion 1. Pick one.\nA. cat\nC. dog\nD. bird\nANSWER KEY\n1. A';
         const parsed = parseThcsStructure(broken, true);
         classifyQuestionTypes(parsed.sections);
         const audit = auditParsedTest(parsed, broken);
-        const repairRes = await executeTargetedRepair(broken, parsed, audit, async (_sys, _p, step) => {
-            if (step.provider === 'groq') throw new Error('Transient SDK error');
-            return 'PART 1 [TYPE: mcq-grammar]\nQuestion 1. Pick one.\nA. cat\nB. dog\nC. bird';
+        const repairRes = await executeTargetedRepair(broken, parsed, audit, async (_input, exclude) => {
+            if (!exclude.includes('groq/qwen3.8-27b')) {
+                return {
+                    ok: false,
+                    error: 'truncated',
+                    status: 422,
+                    meta: { attempts: [{ model: 'groq/qwen3.8-27b', outcome: 'truncated' }] },
+                };
+            }
+            return gatewayOk(
+                'PART 1 [TYPE: mcq-grammar]\nQuestion 1. Pick one.\nA. cat\nB. dog\nC. bird',
+                'cf/gemma-4-26b-a4b-it',
+                'workers-ai',
+            );
         });
         expect(repairRes.wasRepaired).toBe(true);
         expect(repairRes.parsed.sections[0]!.questions[0]!.optionLabels).toEqual(['A', 'B', 'C']);
@@ -981,18 +1017,11 @@ describe('Top-down review regressions (Blockers 1–3, Shoulds 1–4, Minor)', (
             'ANSWER KEY',
             '1. b',
         ].join('\n');
-        mocks.groqCreate.mockImplementation(async ({ messages }: { messages: Array<{ content: string }> }) => {
-            const prompt = messages[1]?.content || '';
-            if (prompt.includes('matching-alt')) {
-                return {
-                    choices: [{
-                        message: {
-                            content: 'PART 1 [TYPE: verb-form]\nFill in the matching meaning.\nQuestion 1. Happy means ______.',
-                        },
-                    }],
-                };
+        mocks.runCompromise.mockImplementation(async (input: { route: string }) => {
+            if (input.route === 'matching-alt') {
+                return gatewayOk('PART 1 [TYPE: verb-form]\nFill in the matching meaning.\nQuestion 1. Happy means ______.');
             }
-            return { choices: [{ message: { content: '' } }] };
+            return gatewayUnavailable();
         });
         const nonMcqRes = await parseThcsText(nonMcqMatchSource);
         expect(nonMcqRes.success).toBe(true);

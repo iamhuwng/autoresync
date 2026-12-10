@@ -1,32 +1,24 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const probe = vi.hoisted(() => ({
-    create: vi.fn(),
-    gemini: vi.fn(),
-    cloudflareFetch: vi.fn(),
-    bench: vi.fn(),
-    keys: [] as string[],
-}));
+const fetchMock = vi.fn();
 
-vi.mock('../ai/browser-provider-clients', () => ({
-    default: class {
-        chat = { completions: { create: probe.create } };
-        constructor(options: { apiKey: string }) { probe.keys.push(options.apiKey); }
-    },
+vi.mock('firebase/auth', () => ({
+    getAuth: () => ({
+        currentUser: {
+            uid: 'teacher-1',
+            getIdToken: async () => 'firebase-token',
+        },
+    }),
 }));
-vi.mock('../../config/env.config', () => ({ getEnv: () => ({}) }));
-vi.mock('../api-keys.service', () => ({ getActiveKeyIds: async () => ['groq-one', 'groq-two'] }));
-vi.mock('../key-cooldown.service', () => ({
-    benchKey: probe.bench,
-    filterBenchedKeys: (keys: string[]) => keys,
-    shouldBenchGeminiKeyError: () => false,
-}));
-vi.mock('../ai/gemini-key-rotation.service', () => ({ executeGeminiWithKeyRotation: probe.gemini }));
-vi.mock('firebase/auth', () => ({ getAuth: () => ({ currentUser: { getIdToken: async () => 'firebase-token' } }) }));
 
 import { parseThcsText } from './thcsDocumentParser.service';
+import { DEFAULT_MAX_SESSION_AI_CALLS } from './thcs-retry-manager';
+import {
+    INBOUND_MAX_BYTES,
+    thcsAnswerInferenceTask,
+    utf8ByteLength,
+} from '../../../cloudflare/src/ai-gateway/tasks/index.ts';
 
-// Defective Step 0 input (MCQ question missing options) that triggers targeted AI repair
 const DEFECTIVE_MCQ_SOURCE = [
     'TITLE: English Test',
     'GRADE: 8',
@@ -49,19 +41,16 @@ const REPAIRED_SECTION = [
 
 beforeEach(() => {
     vi.stubEnv('VITE_THCS_GEMMA_WORKER_URL', 'https://ai-worker.example');
-    probe.create.mockReset();
-    probe.gemini.mockReset();
-    probe.cloudflareFetch.mockReset();
-    probe.cloudflareFetch.mockResolvedValue({ ok: false, status: 503 });
-    vi.stubGlobal('fetch', probe.cloudflareFetch);
-    probe.bench.mockReset();
-    probe.keys.length = 0;
-    probe.gemini.mockResolvedValue({ success: true, value: REPAIRED_SECTION });
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
 });
 
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+});
 
-it('makes zero AI calls on clean canonical Step 0 input with an answer key', async () => {
+it('makes zero /ai/run calls on clean canonical Step 0 input with an answer key', async () => {
     const clean = [
         'TITLE: English Test',
         'GRADE: 8',
@@ -81,119 +70,110 @@ it('makes zero AI calls on clean canonical Step 0 input with an answer key', asy
 
     expect(result.success).toBe(true);
     if (!result.success) return;
-    expect(probe.create).not.toHaveBeenCalled();
-    expect(probe.cloudflareFetch).not.toHaveBeenCalled();
-    expect(probe.gemini).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(result.data.sections).toHaveLength(1);
     expect(result.data.sections[0]?.name).toBe('MULTIPLE CHOICE QUESTIONS');
     expect(result.data.sections[0]?.detectedType).toBe('mcq-grammar');
     expect(result.data.sections[0]?.questions[0]?.correctAnswer).toBe('B');
 });
 
-it('does not try every Groq key when the model is unavailable and falls back Groq -> Cloudflare -> Gemini', async () => {
-    probe.create.mockRejectedValue(new Error('404 {"error":{"message":"The model does not exist or you do not have access to it.","code":"model_not_found"}}'));
-
-    const result = await parseThcsText(DEFECTIVE_MCQ_SOURCE);
-
-    expect(result.success).toBe(true);
-    expect(probe.create).toHaveBeenCalledOnce();
-    expect(probe.create.mock.calls[0]?.[0].model).toBe('qwen/qwen3.8-27b');
-    expect(probe.create.mock.calls[0]?.[0].reasoning_effort).toBe('none');
-    expect(probe.cloudflareFetch).toHaveBeenCalledOnce();
-    expect(probe.gemini).toHaveBeenCalledOnce();
-    expect(probe.bench).not.toHaveBeenCalled();
-    expect(result.success && result.data.sections[0]?.questions[0]?.options).toEqual(['go', 'goes', 'going', 'gone']);
-});
-
-it('uses Cloudflare Gemma after Groq fails, before Gemini', async () => {
-    probe.create.mockRejectedValue(new Error('413 Request too large on input tokens per minute (ITPM): Limit 7000, Requested 8940'));
-    probe.cloudflareFetch.mockResolvedValue({ ok: true, json: async () => ({ text: REPAIRED_SECTION }) });
-
-    const result = await parseThcsText(DEFECTIVE_MCQ_SOURCE);
-
-    expect(result.success).toBe(true);
-    expect(probe.create).toHaveBeenCalledOnce();
-    expect(probe.cloudflareFetch).toHaveBeenCalledOnce();
-    expect(probe.cloudflareFetch.mock.calls[0]?.[0]).toContain('/thcs/gemma');
-    expect(probe.gemini).not.toHaveBeenCalled();
-    expect(result.success && result.data._pipelineDebug?.wasRepaired).toBe(true);
-});
-
-it('continues to the next key when only one Groq key is invalid', async () => {
-    probe.create
-        .mockRejectedValueOnce(new Error('401 {"error":{"code":"invalid_api_key"}}'))
-        .mockResolvedValueOnce({ choices: [{ message: { content: REPAIRED_SECTION } }] });
-
-    const result = await parseThcsText(DEFECTIVE_MCQ_SOURCE);
-
-    expect(result.success).toBe(true);
-    expect(probe.create).toHaveBeenCalledTimes(2);
-    expect(probe.gemini).not.toHaveBeenCalled();
-});
-
-it('reduces an oversized Groq request on the same key before rotating', async () => {
-    probe.create
-        .mockRejectedValueOnce(new Error('429 tokens per minute (TPM): Limit 8000, Used 0, Requested 9000'))
-        .mockResolvedValueOnce({ choices: [{ message: { content: REPAIRED_SECTION } }] });
-
-    await parseThcsText(DEFECTIVE_MCQ_SOURCE);
-
-    expect(probe.create).toHaveBeenCalledTimes(2);
-    expect(probe.keys).toEqual(['groq-one']);
-    expect(probe.create.mock.calls[1]?.[0].max_tokens).toBeLessThan(probe.create.mock.calls[0]?.[0].max_tokens);
-    expect(probe.bench).not.toHaveBeenCalled();
-    expect(probe.gemini).not.toHaveBeenCalled();
-});
-
-it('falls back after one input-token 413 instead of retrying output budgets', async () => {
-    probe.create.mockRejectedValue(new Error('413 Request too large on input tokens per minute (ITPM): Limit 7000, Requested 8940'));
-
-    await parseThcsText(DEFECTIVE_MCQ_SOURCE);
-
-    expect(probe.create).toHaveBeenCalledOnce();
-    expect(probe.keys).toEqual(['groq-one']);
-    expect(probe.gemini).toHaveBeenCalledOnce();
-    expect(probe.bench).not.toHaveBeenCalled();
-});
-
-it('rotates keys when a Groq rate limit is temporary', async () => {
-    probe.create
-        .mockRejectedValueOnce(new Error('429 tokens per minute (TPM): Limit 8000, Used 7900, Requested 1000'))
-        .mockResolvedValueOnce({ choices: [{ message: { content: REPAIRED_SECTION } }] });
-
-    await parseThcsText(DEFECTIVE_MCQ_SOURCE);
-
-    expect(probe.create).toHaveBeenCalledTimes(2);
-    expect(probe.keys).toEqual(['groq-one', 'groq-two']);
-    expect(probe.bench).toHaveBeenCalledOnce();
-    expect(probe.gemini).not.toHaveBeenCalled();
-});
-
-it('falls back instead of accepting a truncated Groq repair', async () => {
-    probe.create.mockResolvedValue({
-        choices: [{ finish_reason: 'length', message: { content: 'Question 1. Partial output...' } }],
-    });
-
-    const result = await parseThcsText(DEFECTIVE_MCQ_SOURCE);
-
-    expect(result.success).toBe(true);
-    expect(probe.create).toHaveBeenCalledOnce();
-    expect(probe.gemini).toHaveBeenCalledOnce();
-    expect(result.success && result.data._pipelineDebug?.wasRepaired).toBe(true);
-});
-
-it('restores original answers even when AI repair rewrites the section', async () => {
-    probe.create.mockResolvedValue({ choices: [{ message: { content: REPAIRED_SECTION } }] });
+it('dispatches thcs.repair to POST /ai/run (never /thcs/gemma) and retries with cumulative exclude on truncated response', async () => {
+    fetchMock
+        .mockResolvedValueOnce(
+            Response.json(
+                {
+                    error: 'truncated',
+                    meta: { attempts: [{ model: 'groq/qwen3.8-27b', outcome: 'truncated' }] },
+                },
+                { status: 422 },
+            ),
+        )
+        .mockResolvedValueOnce(
+            Response.json({
+                text: REPAIRED_SECTION,
+                meta: {
+                    provider: 'workers-ai',
+                    model: 'cf/gemma-4-26b-a4b-it',
+                    taskVersion: 1,
+                    attempts: [{ model: 'cf/gemma-4-26b-a4b-it', outcome: 'ok' }],
+                },
+            }),
+        );
 
     const result = await parseThcsText(DEFECTIVE_MCQ_SOURCE);
 
     expect(result.success).toBe(true);
     if (!result.success) return;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.every(([url]) => String(url) === 'https://ai-worker.example/ai/run')).toBe(true);
+
+    const call1 = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    const call2 = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+    expect(call1).toMatchObject({ taskId: 'thcs.repair', input: { scope: 'section' } });
+    expect(call1.exclude).toBeUndefined();
+    expect(call2).toMatchObject({
+        taskId: 'thcs.repair',
+        input: { scope: 'section' },
+        exclude: ['groq/qwen3.8-27b'],
+    });
+    expect(result.data._pipelineDebug?.wasRepaired).toBe(true);
+    expect(result.data.sections[0]?.questions[0]?.options).toEqual(['go', 'goes', 'going', 'gone']);
     expect(result.data.answerKey).toEqual({ 1: 'B' });
-    expect(result.data.sections[0]?.questions[0]?.correctAnswer).toBe('B');
 });
 
-it('runs AI answer inference only when no answer key is present', async () => {
+it('retries with cumulative deduplicated exclude when earlier models fail domain validation', async () => {
+    fetchMock
+        .mockResolvedValueOnce(
+            Response.json({
+                text: DEFECTIVE_MCQ_SOURCE, // unchanged -> rejected by repair fidelity validator
+                meta: {
+                    provider: 'groq',
+                    model: 'groq/qwen3.8-27b',
+                    taskVersion: 1,
+                    attempts: [{ model: 'groq/qwen3.8-27b', outcome: 'ok' }],
+                },
+            }),
+        )
+        .mockResolvedValueOnce(
+            Response.json({
+                text: 'not valid structure', // rejected
+                meta: {
+                    provider: 'workers-ai',
+                    model: 'cf/gemma-4-26b-a4b-it',
+                    taskVersion: 1,
+                    attempts: [
+                        { model: 'cf/gemma-4-26b-a4b-it', outcome: 'server' },
+                        { model: 'cf/gemma-4-26b-a4b-it', outcome: 'ok' },
+                    ],
+                },
+            }),
+        )
+        .mockResolvedValueOnce(
+            Response.json({
+                text: REPAIRED_SECTION,
+                meta: {
+                    provider: 'gemini',
+                    model: 'gemini/gemini-3.5-flash-lite',
+                    taskVersion: 1,
+                    attempts: [{ model: 'gemini/gemini-3.5-flash-lite', outcome: 'ok' }],
+                },
+            }),
+        );
+
+    const result = await parseThcsText(DEFECTIVE_MCQ_SOURCE);
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)).exclude).toEqual(['groq/qwen3.8-27b']);
+    expect(JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body)).exclude).toEqual([
+        'groq/qwen3.8-27b',
+        'cf/gemma-4-26b-a4b-it',
+    ]);
+    expect(result.data._pipelineDebug?.wasRepaired).toBe(true);
+});
+
+it('runs thcs.answerInference via /ai/run only when no answer key is present and filters out-of-range answers', async () => {
     const noKeySource = [
         'TITLE: English Test',
         'GRADE: 8',
@@ -205,14 +185,109 @@ it('runs AI answer inference only when no answer key is present', async () => {
         'C. going',
         'D. gone',
     ].join('\n');
-    probe.gemini.mockResolvedValue({ success: true, value: '1. B [HIGH]\n99. A [HIGH]' });
+
+    fetchMock.mockResolvedValueOnce(
+        Response.json({
+            text: '1. B [HIGH]\n99. A [HIGH]',
+            meta: {
+                provider: 'gemini',
+                model: 'gemini/gemini-3.5-flash-lite',
+                taskVersion: 1,
+                attempts: [{ model: 'gemini/gemini-3.5-flash-lite', outcome: 'ok' }],
+            },
+        }),
+    );
 
     const result = await parseThcsText(noKeySource);
 
     expect(result.success).toBe(true);
     if (!result.success) return;
-    expect(probe.gemini).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const reqBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(reqBody.taskId).toBe('thcs.answerInference');
     expect(result.data.answerKey).toEqual({ 1: 'B' });
     expect(result.data.answerKey[99]).toBeUndefined();
     expect(result.data._pipelineDebug?.inferredAnswerCount).toBe(1);
+});
+
+it('keeps shared passage context small on the wire and submits questions numbered zero', async () => {
+    const passage = `Birds build nests in trees. ${'They collect twigs and grass. '.repeat(320).trim()}`;
+    const source = [
+        'TITLE: Reading Test',
+        'GRADE: 9',
+        'PART 1 [TYPE: reading-comprehension]',
+        'Read the following passage and choose the best answer.',
+        'PASSAGE:',
+        passage,
+        ...Array.from({ length: 21 }, (_, number) => `Question ${number}. Where do birds build nests?\nA. In water\nB. In trees`),
+    ].join('\n');
+
+    fetchMock.mockResolvedValueOnce(Response.json({
+        text: '0. B [HIGH]\n1. B [HIGH]',
+        meta: { provider: 'gemini', model: 'gemini/gemini-3.5-flash-lite', taskVersion: 1, attempts: [] },
+    }));
+
+    const result = await parseThcsText(source);
+    expect(result.success && result.data.answerKey).toEqual({ 0: 'B', 1: 'B' });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const body = String(fetchMock.mock.calls[0]?.[1]?.body);
+    expect(utf8ByteLength(body)).toBeLessThan(INBOUND_MAX_BYTES);
+    expect(body.match(/Birds build nests in trees/g)).toHaveLength(1);
+    const { taskId, input } = JSON.parse(body);
+    expect(taskId).toBe('thcs.answerInference');
+    const validated = thcsAnswerInferenceTask.validateInput(input);
+    if (!validated.ok) throw new Error(validated.message);
+    const { user } = thcsAnswerInferenceTask.buildPrompt(validated.value);
+    expect(user.match(/\[Context for Question \d+\]/g)).toEqual(['[Context for Question 0]']);
+    expect(user).toContain(`${passage.slice(0, 2_500)}...`);
+    expect(user).toContain('Question 20. Where do birds build nests?');
+});
+
+it('bounds total /ai/run calls across compromise, repair, and answer inference to DEFAULT_MAX_SESSION_AI_CALLS (12)', async () => {
+    const multiSection = [
+        'TITLE: Heavy Multi Defect Test',
+        'GRADE: 9',
+        'PART 1',
+        'Decide whether the statements are True or False.',
+        'PASSAGE:',
+        'Fish live in water.',
+        'Question 1. Fish can swim.',
+        ...Array.from({ length: 3 }, (_, idx) => [
+            `PART ${idx + 2} [TYPE: mcq-grammar]`,
+            'Choose the best answer.',
+            `Question ${idx + 2}. She ______ every day.`,
+        ].join('\n')),
+        'PART 5 [TYPE: mcq-grammar]',
+        'Choose the best answer.',
+        'Question 5. They ______ home.',
+        'A. go', 'B. goes', 'C. going', 'D. gone',
+    ].join('\n');
+
+    const lightModels = ['groq/qwen3.8-27b', 'cf/gemma-4-26b-a4b-it', 'gemini/gemini-3.5-flash-lite'];
+    const taskIds: string[] = [];
+    fetchMock.mockImplementation(async (_url, init) => {
+        const { taskId, input, exclude = [] } = JSON.parse(String(init.body));
+        taskIds.push(taskId);
+        if (taskId === 'thcs.compromise') {
+            const model = lightModels[0];
+            return Response.json({
+                text: 'PART 1 [TYPE: reading-comprehension]\nPASSAGE:\nFish live in water.\nQuestion 1. Fish can swim.\nA. True\nB. False',
+                meta: { provider: 'groq', model, taskVersion: 1, attempts: [{ model, outcome: 'ok' }] },
+            });
+        }
+
+        const candidates = taskId === 'thcs.answerInference' ? [...lightModels].reverse() : lightModels;
+        const model = candidates.find(candidate => !exclude.includes(candidate));
+        if (!model || (taskId === 'thcs.repair' && input.text.includes('Question 4.') && exclude.length > 0)) {
+            return Response.json({ error: 'unavailable', meta: { attempts: [] } }, { status: 503 });
+        }
+        return Response.json({
+            error: 'truncated', meta: { attempts: [{ model, outcome: 'truncated' }] },
+        }, { status: 422 });
+    });
+
+    const result = await parseThcsText(multiSection);
+    expect(result.success).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(DEFAULT_MAX_SESSION_AI_CALLS);
+    expect(taskIds).toEqual(['thcs.compromise', ...Array(10).fill('thcs.repair'), 'thcs.answerInference']);
 });

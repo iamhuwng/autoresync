@@ -1,100 +1,40 @@
 /**
- * THCS Retry Manager — FR-8 (Internal Retry Escalation)
+ * THCS Retry Manager
  *
- * Pure orchestration module for AI call retry logic.
- * Zero dependencies — no Firebase, no SDK, no provider logic.
- * Receives a `callAI` callback and manages:
- *   - Model/temperature progression (configurable chains)
- *   - Better/worse comparison between retries
- *   - Escalation paths (teacher / skip)
- *   - Session-level call tracking
+ * Pure orchestration module for gateway-driven THCS AI calls.
+ * Manages:
+ *   - Shared session-wide AI call budget (`DEFAULT_MAX_SESSION_AI_CALLS = 12`)
+ *   - Cumulative deduplicated `exclude` escalation across `/ai/run` retries on:
+ *       - `truncated` (422)
+ *       - `invalid_output`
+ *       - domain/structural candidate rejection
+ *   - Session-level call logging for diagnostics
  */
 
+import { collectExcludedModels, type AiPortResult } from '../ai-port';
+
 // ── Types ─────────────────────────────────────────────────────
-
-/** A single step in a retry chain (provider + model + temperature). */
-export interface RetryStep {
-    provider: 'groq' | 'cloudflare' | 'gemini';
-    model: string;
-    temperature: number;
-}
-
-/** Configuration for a retry chain. */
-export interface RetryChainConfig {
-    steps: RetryStep[];
-    fallback: 'teacher' | 'skip';
-}
 
 /** Mutable session state — created once per `parseThcsText()` call. */
 export interface RetrySession {
     totalCalls: number;
     callLog: RetryCallEntry[];
     /** Session-wide AI call budget to prevent runaway calls across multi-section failures. */
-    maxCalls?: number;
+    maxCalls: number;
 }
 
 export const DEFAULT_MAX_SESSION_AI_CALLS = 12;
 
-/** Log entry for a single AI call within the session. */
+/** Log entry for a single `/ai/run` call within the session. */
 export interface RetryCallEntry {
     timestamp: number;
-    provider: string;
-    model: string;
-    temperature: number;
-    issueCountBefore: number;
-    issueCountAfter: number;
-    verdict: 'better' | 'worse' | 'same' | 'failed';
+    taskId: string;
+    provider?: string;
+    model?: string;
+    excludedModels: string[];
+    outcome: string;
+    verdict: 'accepted' | 'rejected' | 'failed';
 }
-
-/** Result returned by `executeRetryChain`. */
-export interface RetryResult<T> {
-    outcome: 'success' | 'escalated' | 'all-failed';
-    bestResult: T | null;
-    callLog: RetryCallEntry[];
-    escalatedTo?: 'teacher' | 'skip';
-}
-
-/** What the `callAI` callback must return (or null on failure). */
-export interface AICallOutcome<T> {
-    result: T;
-    issueCount: number;
-}
-
-export const THCS_GROQ_MODEL = 'qwen/qwen3.8-27b';
-export const THCS_CLOUDFLARE_MODEL = '@cf/google/gemma-4-26b-a4b-it';
-
-// ── Built-in Chains (FR-8) ────────────────────────────────────
-
-/** Repair chain: Groq → Cloudflare Gemma → Gemini Flash → teacher. */
-export const REPAIR_CHAIN: RetryChainConfig = {
-    steps: [
-        { provider: 'groq', model: THCS_GROQ_MODEL, temperature: 0.1 },
-        { provider: 'cloudflare', model: THCS_CLOUDFLARE_MODEL, temperature: 0.1 },
-        { provider: 'gemini', model: 'gemini-2.5-flash', temperature: 0.2 },
-    ],
-    fallback: 'teacher',
-};
-
-/** Compromise chain: Groq → Cloudflare Gemma → Flash (temp 0.15) → Flash (temp 0.3) → skip. */
-export const COMPROMISE_CHAIN: RetryChainConfig = {
-    steps: [
-        { provider: 'groq', model: THCS_GROQ_MODEL, temperature: 0.15 },
-        { provider: 'cloudflare', model: THCS_CLOUDFLARE_MODEL, temperature: 0.15 },
-        { provider: 'gemini', model: 'gemini-2.5-flash', temperature: 0.15 },
-        { provider: 'gemini', model: 'gemini-2.5-flash', temperature: 0.3 },
-    ],
-    fallback: 'skip',
-};
-
-/** Answer inference chain: Gemini Flash → Cloudflare Gemma → Groq. */
-export const ANSWER_INFERENCE_CHAIN: RetryChainConfig = {
-    steps: [
-        { provider: 'gemini', model: 'gemini-2.5-flash', temperature: 0.1 },
-        { provider: 'cloudflare', model: THCS_CLOUDFLARE_MODEL, temperature: 0.1 },
-        { provider: 'groq', model: THCS_GROQ_MODEL, temperature: 0.1 },
-    ],
-    fallback: 'teacher',
-};
 
 // ── Factory ───────────────────────────────────────────────────
 
@@ -107,104 +47,109 @@ export function createRetrySession(maxCalls = DEFAULT_MAX_SESSION_AI_CALLS): Ret
     };
 }
 
-// ── Core Orchestrator ─────────────────────────────────────────
+// ── Gateway Orchestrator (§6) ─────────────────────────────────
 
 /**
- * Execute a retry chain with model/temperature escalation.
+ * Execute a named THCS gateway task with cumulative deduplicated `exclude` retries
+ * bounded by the shared session AI call budget (`DEFAULT_MAX_SESSION_AI_CALLS`).
  *
- * @param session   Shared session (call tracking persists across chains)
- * @param chain     The chain config (steps + fallback)
- * @param callAI    Callback: receives a step, returns result+issueCount or null
- * @returns         RetryResult with the best outcome
+ * Retries with an expanded `exclude` list when:
+ * - the gateway returns `truncated` or `invalid_output`, or
+ * - `validate(text, model)` rejects the candidate (returning `null`).
+ *
+ * Stops immediately on terminal gateway errors (`unavailable`, `rate_limited`,
+ * `too_large`, `blocked`, `denied`, `invalid_request`), thrown exceptions, lack of
+ * newly recorded models to exclude, or session budget exhaustion.
  */
-export async function executeRetryChain<T>(
+export async function executeGatewayTaskWithExclude<T>(
     session: RetrySession,
-    chain: RetryChainConfig,
-    callAI: (step: RetryStep) => Promise<AICallOutcome<T> | null>,
-): Promise<RetryResult<T>> {
-    const localLog: RetryCallEntry[] = [];
-    let bestResult: T | null = null;
-    let bestIssueCount = Infinity;
+    taskId: string,
+    invoke: (exclude: readonly string[]) => Promise<AiPortResult<string>>,
+    validate: (text: string, model: string) => T | null,
+): Promise<T | null> {
+    const maxCalls = session.maxCalls ?? DEFAULT_MAX_SESSION_AI_CALLS;
+    let exclude: string[] = [];
 
-    for (const step of chain.steps) {
-        if (session.maxCalls !== undefined && session.totalCalls >= session.maxCalls) {
-            break;
-        }
-        // ── Call AI ──
-        const issueCountBefore = bestIssueCount === Infinity ? -1 : bestIssueCount;
-        session.totalCalls++;
+    while (session.totalCalls < maxCalls) {
+        const currentExclude = [...exclude];
+        session.totalCalls += 1;
 
-        let outcome: AICallOutcome<T> | null = null;
+        let result: AiPortResult<string>;
         try {
-            outcome = await callAI(step);
+            result = await invoke(currentExclude);
         } catch (err) {
-            console.warn(`[RetryManager] callAI threw:`, err);
-        }
-
-        // ── Handle failure ──
-        if (!outcome) {
-            const entry: RetryCallEntry = {
+            console.warn(`[RetryManager] gateway call (${taskId}) threw:`, err);
+            session.callLog.push({
                 timestamp: Date.now(),
-                provider: step.provider,
-                model: step.model,
-                temperature: step.temperature,
-                issueCountBefore: issueCountBefore === -1 ? 0 : issueCountBefore,
-                issueCountAfter: -1,
+                taskId,
+                excludedModels: currentExclude,
+                outcome: 'error',
                 verdict: 'failed',
-            };
-            localLog.push(entry);
-            session.callLog.push(entry);
-            continue; // try next step
+            });
+            return null;
         }
 
-        // ── Compare with best ──
-        const verdict = compareIssueCount(bestIssueCount, outcome.issueCount);
-        const entry: RetryCallEntry = {
+        if (!result.ok) {
+            session.callLog.push({
+                timestamp: Date.now(),
+                taskId,
+                excludedModels: currentExclude,
+                outcome: result.error,
+                verdict: 'failed',
+            });
+
+            if (result.error === 'truncated' || result.error === 'invalid_output') {
+                const nextExclude = collectExcludedModels(result.meta.attempts, exclude);
+                if (nextExclude.length <= exclude.length) {
+                    return null;
+                }
+                exclude = nextExclude;
+                continue;
+            }
+
+            return null;
+        }
+
+        let accepted: T | null = null;
+        try {
+            accepted = validate(result.text, result.meta.model);
+        } catch {
+            console.warn(`[RetryManager] candidate validation failed (${taskId}, ${result.meta.model})`);
+        }
+        if (accepted !== null) {
+            session.callLog.push({
+                timestamp: Date.now(),
+                taskId,
+                provider: result.meta.provider,
+                model: result.meta.model,
+                excludedModels: currentExclude,
+                outcome: 'ok',
+                verdict: 'accepted',
+            });
+            return accepted;
+        }
+
+        session.callLog.push({
             timestamp: Date.now(),
-            provider: step.provider,
-            model: step.model,
-            temperature: step.temperature,
-            issueCountBefore: bestIssueCount === Infinity ? 0 : bestIssueCount,
-            issueCountAfter: outcome.issueCount,
-            verdict,
-        };
-        localLog.push(entry);
-        session.callLog.push(entry);
+            taskId,
+            provider: result.meta.provider,
+            model: result.meta.model,
+            excludedModels: currentExclude,
+            outcome: 'rejected',
+            verdict: 'rejected',
+        });
 
-        if (verdict === 'better' || bestResult === null) {
-            // First success, or strictly better — adopt as new best
-            bestResult = outcome.result;
-            bestIssueCount = outcome.issueCount;
+        const attemptsWithWinner = result.meta.model
+            ? [...result.meta.attempts, { model: result.meta.model, outcome: 'ok' as const }]
+            : result.meta.attempts;
+        const nextExclude = collectExcludedModels(attemptsWithWinner, exclude);
+        if (nextExclude.length <= exclude.length) {
+            return null;
         }
-        // If worse or same: keep previous best, continue to next step (escalate)
-
-        // ── Early exit: zero issues = perfect ──
-        if (outcome.issueCount === 0) {
-            return {
-                outcome: 'success',
-                bestResult,
-                callLog: localLog,
-            };
-        }
+        exclude = nextExclude;
     }
 
-    // ── All steps exhausted ──
-    if (bestResult !== null) {
-        // We got something, even if not perfect
-        return {
-            outcome: 'success',
-            bestResult,
-            callLog: localLog,
-        };
-    }
-
-    // Nothing worked at all
-    return {
-        outcome: 'all-failed',
-        bestResult: null,
-        callLog: localLog,
-        escalatedTo: chain.fallback,
-    };
+    return null;
 }
 
 // ── Helpers ───────────────────────────────────────────────────
@@ -214,27 +159,10 @@ export function compareIssueCount(
     before: number,
     after: number,
 ): 'better' | 'worse' | 'same' {
-    if (before === Infinity) return 'better'; // first result is always "better"
+    if (before === Infinity) return 'better';
     if (after < before) return 'better';
     if (after > before) return 'worse';
     return 'same';
-}
-
-/**
- * Walk a provider chain and return the first valid candidate (catching provider errors per step).
- * Shared by Compromise, Targeted Repair, and Answer Inference so every AI step validates
- * provider replies before stopping fallback.
- */
-export async function executeFirstValidCandidate<T>(
-    session: RetrySession,
-    chain: RetryChainConfig,
-    attemptStep: (step: RetryStep) => Promise<T | null>,
-): Promise<T | null> {
-    const res = await executeRetryChain<T>(session, chain, async (step) => {
-        const value = await attemptStep(step);
-        return value === null ? null : { result: value, issueCount: 0 };
-    });
-    return res.bestResult;
 }
 
 /** Get diagnostic stats for the session. */

@@ -15,24 +15,47 @@
  *  M13: Lowercase rewrite keyword "(enough)" extracted and uppercased to "ENOUGH"
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import type { ModelId, ProviderName } from '../../../../cloudflare/src/ai-gateway/tasks/index.ts';
+import type { AiPortResult } from '../../ai-port';
 
 const probe = vi.hoisted(() => ({
-    groqCreate: vi.fn(),
-    geminiRotate: vi.fn(),
-    cloudflareFetch: vi.fn(),
+    runRepair: vi.fn(),
+    runCompromise: vi.fn(),
+    runInference: vi.fn(),
 }));
 
-vi.mock('../../ai/browser-provider-clients', () => ({
-    default: class { chat = { completions: { create: probe.groqCreate } }; },
-}));
-vi.mock('../../../config/env.config', () => ({ getEnv: () => ({}) }));
-vi.mock('../../api-keys.service', () => ({ getActiveKeyIds: async () => ['groq-key'] }));
-vi.mock('../../key-cooldown.service', () => ({
-    benchKey: vi.fn(),
-    filterBenchedKeys: (keys: string[]) => keys,
-}));
-vi.mock('../../ai/gemini-key-rotation.service', () => ({ executeGeminiWithKeyRotation: probe.geminiRotate }));
-vi.mock('firebase/auth', () => ({ getAuth: () => ({ currentUser: { getIdToken: async () => 'token' } }) }));
+vi.mock('../../ai-port', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../ai-port')>();
+    return {
+        ...actual,
+        runThcsRepairViaPort: probe.runRepair,
+        runThcsCompromiseViaPort: probe.runCompromise,
+        runThcsAnswerInferenceViaPort: probe.runInference,
+    };
+});
+
+function gatewayOk(text: string, model: ModelId = 'groq/qwen3.8-27b', provider: ProviderName = 'groq'): AiPortResult<string> {
+    return {
+        ok: true,
+        data: text,
+        text,
+        meta: {
+            provider,
+            model,
+            taskVersion: 1,
+            attempts: [{ model, outcome: 'ok' }],
+        },
+    };
+}
+
+function gatewayUnavailable(): AiPortResult<string> {
+    return {
+        ok: false,
+        error: 'unavailable',
+        status: 503,
+        meta: { attempts: [] },
+    };
+}
 
 import { parseThcsStructure } from '../thcs-block-parser';
 import { classifyQuestionTypes, reclassifyByContent } from '../thcs-type-classifier';
@@ -46,11 +69,12 @@ import { classifyThcsImportAttention, resolveThcsImportAttention } from '../thcs
 import { parseThcsText } from '../thcsDocumentParser.service';
 
 beforeEach(() => {
-    probe.groqCreate.mockReset();
-    probe.geminiRotate.mockReset();
-    probe.cloudflareFetch.mockReset();
-    probe.cloudflareFetch.mockResolvedValue({ ok: false, status: 503 });
-    vi.stubGlobal('fetch', probe.cloudflareFetch);
+    probe.runRepair.mockReset();
+    probe.runCompromise.mockReset();
+    probe.runInference.mockReset();
+    probe.runRepair.mockResolvedValue(gatewayUnavailable());
+    probe.runCompromise.mockResolvedValue(gatewayUnavailable());
+    probe.runInference.mockResolvedValue(gatewayUnavailable());
 });
 
 describe('Sol-loop Round 1 Regressions', () => {
@@ -117,8 +141,7 @@ describe('Sol-loop Round 1 Regressions', () => {
         expect(audit.defects.some(d => d.code === 'INVALID_OPTION_LABELS')).toBe(true);
 
         // If AI repair cannot fix it, import attention must block silent mis-grading
-        probe.groqCreate.mockResolvedValue({ choices: [{ message: { content: 'unchanged' } }] });
-        probe.geminiRotate.mockResolvedValue({ success: false, error: 'none' });
+        probe.runRepair.mockResolvedValueOnce(gatewayOk('unchanged')).mockResolvedValue(gatewayUnavailable());
         const result = await parseThcsText(source);
         expect(result.success).toBe(true);
         if (!result.success) return;
@@ -133,7 +156,9 @@ describe('Sol-loop Round 1 Regressions', () => {
             'Match column A with B\nQuestion 1. Happy',
             'original',
             createRetrySession(),
-            vi.fn().mockResolvedValue('Here is the converted test!'),
+            vi.fn()
+                .mockResolvedValueOnce(gatewayOk('Here is the converted test!'))
+                .mockResolvedValue(gatewayUnavailable()),
         );
         expect(badResult.compromisedSections[0]!.convertedType).toBe('raw-text-fallback');
 
@@ -169,7 +194,7 @@ describe('Sol-loop Round 1 Regressions', () => {
             'D. Not stated',
         ].join('\n');
 
-        probe.groqCreate.mockResolvedValue({ choices: [{ message: { content: convertedSection } }] });
+        probe.runCompromise.mockResolvedValueOnce(gatewayOk(convertedSection));
         const res = await parseThcsText(tfSource);
         expect(res.success).toBe(true);
         if (!res.success) return;
@@ -226,7 +251,9 @@ describe('Sol-loop Round 1 Regressions', () => {
         const res = await parseThcsText(wbSource);
         expect(res.success).toBe(true);
         if (!res.success) return;
-        expect(probe.groqCreate).not.toHaveBeenCalled();
+        expect(probe.runRepair).not.toHaveBeenCalled();
+        expect(probe.runCompromise).not.toHaveBeenCalled();
+        expect(probe.runInference).not.toHaveBeenCalled();
         expect(res.data.sections[0]!.questions).toHaveLength(3);
         expect(res.data.sections[0]!.questions.map(q => q.correctAnswer)).toEqual(['protect', 'pollution', 'harmful']);
 
@@ -257,21 +284,27 @@ describe('Sol-loop Round 1 Regressions', () => {
         expect(audit.defects).toHaveLength(2);
 
         const seenSlices: string[] = [];
-        const callStepAI = vi.fn().mockImplementation(async (_sys: string, prompt: string, step: { provider: string }) => {
-            if (prompt.includes('PART 2')) {
+        const callGateway = vi.fn().mockImplementation(async (input: { text: string }, exclude: readonly string[]) => {
+            if (input.text.includes('PART 2')) {
                 seenSlices.push('part2');
-                if (step.provider === 'groq') {
+                if (!exclude.includes('groq/qwen3.8-27b')) {
                     // Bad reply that omits PART 2 header (would merge into PART 1!)
-                    return 'Question 2. She is very ______.\nA. kind\nB. sad\nC. cold\nD. fast';
+                    return gatewayOk('Question 2. She is very ______.\nA. kind\nB. sad\nC. cold\nD. fast', 'groq/qwen3.8-27b', 'groq');
                 }
-                return 'PART 2 [TYPE: mcq-vocabulary]\nChoose the best word.\nQuestion 2. She is very ______.\nA. kind\nB. sad\nC. cold\nD. fast';
+                return gatewayOk(
+                    'PART 2 [TYPE: mcq-vocabulary]\nChoose the best word.\nQuestion 2. She is very ______.\nA. kind\nB. sad\nC. cold\nD. fast',
+                    'cf/gemma-4-26b-a4b-it',
+                    'workers-ai',
+                );
             }
             seenSlices.push('part1');
-            expect(prompt).not.toContain('PART 2');
-            return 'PART 1 [TYPE: mcq-grammar]\nChoose the best answer.\nQuestion 1. He ______ football.\nA. play\nB. plays\nC. playing\nD. played';
+            expect(input.text).not.toContain('PART 2');
+            return gatewayOk(
+                'PART 1 [TYPE: mcq-grammar]\nChoose the best answer.\nQuestion 1. He ______ football.\nA. play\nB. plays\nC. playing\nD. played',
+            );
         });
 
-        const repaired = await executeTargetedRepair(source, parsed, audit, callStepAI);
+        const repaired = await executeTargetedRepair(source, parsed, audit, callGateway);
         expect(repaired.wasRepaired).toBe(true);
         expect(repaired.parsed.sections).toHaveLength(2);
         expect(repaired.audit.defects).toEqual([]);
@@ -324,8 +357,7 @@ describe('Sol-loop Round 1 Regressions', () => {
             '1. A',
         ].join('\n');
 
-        probe.groqCreate.mockResolvedValue({ choices: [{ message: { content: 'not valid' } }] });
-        probe.geminiRotate.mockResolvedValue({ success: false, error: 'none' });
+        probe.runRepair.mockResolvedValueOnce(gatewayOk('not valid')).mockResolvedValue(gatewayUnavailable());
         const r1 = await parseThcsText(missingPassageSource);
         expect(r1.success).toBe(true);
         if (!r1.success) return;
@@ -379,16 +411,16 @@ describe('Sol-loop Round 1 Regressions', () => {
             'D. gone',
         ].join('\n');
 
-        // Groq returns unchanged defective text (rejected by isRepairAcceptable)
-        probe.groqCreate.mockResolvedValue({ choices: [{ message: { content: defective } }] });
-        // Gemini succeeds with valid repair
-        probe.geminiRotate.mockResolvedValue({ success: true, value: fixedSlice });
+        // Groq returns unchanged defective text (rejected by isRepairAcceptable) -> retried with exclude -> Gemini succeeds
+        probe.runRepair
+            .mockResolvedValueOnce(gatewayOk(defective, 'groq/qwen3.8-27b', 'groq'))
+            .mockResolvedValueOnce(gatewayOk(fixedSlice, 'gemini/gemini-3.5-flash-lite', 'gemini'));
 
         const res = await parseThcsText(defective);
         expect(res.success).toBe(true);
         if (!res.success) return;
-        expect(probe.groqCreate).toHaveBeenCalledOnce();
-        expect(probe.geminiRotate).toHaveBeenCalledOnce();
+        expect(probe.runRepair).toHaveBeenCalledTimes(2);
+        expect(probe.runRepair).toHaveBeenNthCalledWith(2, expect.anything(), { exclude: ['groq/qwen3.8-27b'] });
         expect(res.data._pipelineDebug?.wasRepaired).toBe(true);
         expect(res.data.sections[0]!.questions[0]!.options).toEqual(['go', 'goes', 'going', 'gone']);
     });
@@ -423,7 +455,9 @@ describe('Sol-loop Round 1 Regressions', () => {
 
         const inferred = await executeAnswerInference(
             sections,
-            vi.fn().mockResolvedValue('1. D [HIGH]'),
+            vi.fn()
+                .mockResolvedValueOnce(gatewayOk('1. D [HIGH]', 'gemini/gemini-3.5-flash-lite', 'gemini'))
+                .mockResolvedValue(gatewayUnavailable()),
         );
         expect(inferred.answers).toEqual([]);
         expect(inferred.totalInferred).toBe(0);
@@ -575,8 +609,7 @@ describe('Sol-loop Round 2 Regressions', () => {
             'A. x', 'B. y', 'C. z', 'D. w',
         ].join('\n');
 
-        probe.groqCreate.mockResolvedValue({ choices: [{ message: { content: badMultiSectionReply } }] });
-        probe.geminiRotate.mockResolvedValue({ success: false, error: 'none' });
+        probe.runCompromise.mockResolvedValueOnce(gatewayOk(badMultiSectionReply)).mockResolvedValue(gatewayUnavailable());
 
         const res = await parseThcsText(source);
         expect(res.success).toBe(true);
@@ -616,7 +649,7 @@ describe('Sol-loop Round 2 Regressions', () => {
             'D. tired',
         ].join('\n');
 
-        probe.groqCreate.mockResolvedValue({ choices: [{ message: { content: converted } }] });
+        probe.runCompromise.mockResolvedValueOnce(gatewayOk(converted));
         const res = await parseThcsText(matchSource);
         expect(res.success).toBe(true);
         if (!res.success) return;
@@ -705,7 +738,7 @@ describe('Sol-loop Round 2 Regressions', () => {
             'C. bird',
         ].join('\n');
 
-        probe.groqCreate.mockResolvedValue({ choices: [{ message: { content: fixedPart1 } }] });
+        probe.runRepair.mockResolvedValueOnce(gatewayOk(fixedPart1));
         const res = await parseThcsText(source);
         expect(res.success).toBe(true);
         if (!res.success) return;
@@ -788,7 +821,7 @@ describe('Sol-loop Round 2 Regressions', () => {
         if (!res.success) return;
         expect(res.data.sections[0]!.questions[0]!.correctAnswer).toBe('');
         expect(res.data.answerKey[1]).toBeUndefined();
-        expect(probe.geminiRotate).not.toHaveBeenCalled();
+        expect(probe.runInference).not.toHaveBeenCalled();
         expect(res.data.warnings.some(w => w.type === 'invalid-answer-key')).toBe(true);
         // Should 3: keep the valid structured question editable instead of discarding the entire section
         expect(classifyThcsImportAttention(res.data, source)).toEqual([]);
