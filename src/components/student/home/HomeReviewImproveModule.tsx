@@ -13,7 +13,9 @@ export interface HomeReviewImproveModuleProps {
 }
 
 /**
- * Full-width Review & improve hairline band directly on the paper canvas (HM-8, Q37, Q41).
+ * Full-width Review & improve "marked paper" band (HM-8, Q37, Q41): ruled notebook lines with a
+ * left margin rule, the score shown as a circled teacher's mark, and program switching as
+ * folder index tabs along the top edge.
  * Displays the most recent relevant result in its native scale (never blended across unlike scales),
  * opens that exact attempt, provides a program switcher for mixed-program students,
  * and shows trend cues only when comparable history exists.
@@ -66,19 +68,23 @@ export const HomeReviewImproveModule: React.FC<HomeReviewImproveModuleProps> = (
           Review &amp; improve
         </StudentMarkedHeading>
 
-        {isMobile && (
-          <button
-            type="button"
-            className="student-home__quiet-link"
-            onClick={onOpenAcademicRecord}
-            aria-label="Academic Record"
-          >
-            Records <span aria-hidden="true">›</span>
-          </button>
-        )}
+        <button
+          type="button"
+          className="student-home__quiet-link student-home-review-band__record-link"
+          onClick={onOpenAcademicRecord}
+          aria-label="Academic Record"
+        >
+          {isMobile ? (
+            <>Records <span aria-hidden="true">›</span></>
+          ) : (
+            <>Academic Record <span aria-hidden="true">↗</span></>
+          )}
+        </button>
       </div>
 
-      <div className="student-home-review-band__center">
+      <div
+        className={`student-home-review-band__sheet ${programs.length > 1 ? 'student-home-review-band__sheet--tabbed' : ''}`}
+      >
         {error && programs.length > 0 && (
           <div
             role="alert"
@@ -108,41 +114,6 @@ export const HomeReviewImproveModule: React.FC<HomeReviewImproveModuleProps> = (
           </p>
         ) : (
           <>
-            <button
-              type="button"
-              className="student-home-review-cue"
-              onClick={() => onOpenResult(activeProgram.latestResultId)}
-              data-testid="home-review-open-result-btn"
-            >
-              <span className="student-home-review-cue__icon" aria-hidden="true">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M5 5h14v11h-7l-5 4v-4H5z" />
-                  <path d="M9 9h6M9 12h4" />
-                </svg>
-              </span>
-              <span className="student-home-review-cue__copy">
-                <span className="student-home-review-cue__title">
-                  {activeProgram.testTitle}
-                </span>
-                <span className="student-home-review-cue__meta">
-                  <span>{activeProgram.programLabel}</span>
-                  {activeProgram.trendLabel && (
-                    <>
-                      <span aria-hidden="true"> · </span>
-                      <span>{activeProgram.trendLabel}</span>
-                    </>
-                  )}
-                </span>
-              </span>
-              <span
-                className="student-home-review-cue__score"
-                data-testid="home-review-native-score"
-              >
-                {activeProgram.nativeScoreLabel}
-              </span>
-              <span className="student-home-review-cue__chev" aria-hidden="true">›</span>
-            </button>
-
             {programs.length > 1 && (
               <div role="tablist" aria-label="Learning program" className="student-home-review-tabs">
                 {programs.map((program) => {
@@ -162,19 +133,59 @@ export const HomeReviewImproveModule: React.FC<HomeReviewImproveModuleProps> = (
                 })}
               </div>
             )}
+
+            <button
+              type="button"
+              className="student-home-review-cue"
+              onClick={() => onOpenResult(activeProgram.latestResultId)}
+              data-testid="home-review-open-result-btn"
+            >
+              <span className="student-home-review-cue__icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M5 5h14v11h-7l-5 4v-4H5z" />
+                  <path d="M9 9h6M9 12h4" />
+                </svg>
+              </span>
+              <span className="student-home-review-cue__copy">
+                <span className="student-home-review-cue__kicker">Latest result</span>
+                <span className="student-home-review-cue__title">
+                  {activeProgram.testTitle}
+                </span>
+                <span className="student-home-review-cue__meta">
+                  <span>{activeProgram.programLabel}</span>
+                  {activeProgram.trendLabel && (
+                    <>
+                      <span aria-hidden="true"> · </span>
+                      <span>{activeProgram.trendLabel}</span>
+                    </>
+                  )}
+                </span>
+              </span>
+              <span className="student-home-review-cue__mark">
+                <svg className="student-home-review-cue__mark-ring" viewBox="0 0 120 56" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+                  <path
+                    d="M30 6 C8 10 2 30 16 44 C34 58 92 56 110 40 C124 26 112 6 84 4 C64 2 44 3 26 9"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </svg>
+                <span
+                  className="student-home-review-cue__score"
+                  data-testid="home-review-native-score"
+                >
+                  {activeProgram.nativeScoreLabel}
+                </span>
+              </span>
+              <span className="student-home-review-cue__chev" aria-hidden="true">›</span>
+            </button>
+
           </>
         )}
       </div>
 
-      {!isMobile && (
-        <button
-          type="button"
-          className="student-home__quiet-link student-home-review-band__record-link"
-          onClick={onOpenAcademicRecord}
-        >
-          Academic Record <span aria-hidden="true">↗</span>
-        </button>
-      )}
     </section>
   );
 };

@@ -15,9 +15,10 @@ const RING_CIRCUMFERENCE = 131.95; // 2 * PI * 21
 
 /**
  * Independent learning module (HM-7, Q42, Q46, Round 13).
- * Editorial section directly on paper canvas: circular SVG progress ring tile,
- * compact manual switcher (`< • • • > 1/N`) when multiple unfinished sessions exist,
- * and quiet borderless `Explore Library ↗` hairline row below.
+ * Rendered as a closed "book" panel: a stitched sage spine on the left, stacked
+ * page-edge lines on the right, a circular progress ring tile for the active
+ * session, a compact manual switcher (`< • • • > 1/N`), and an `Explore Library`
+ * call to action. Empty state shows a small illustrated shelf.
  */
 export const HomeIndependentLearningModule: React.FC<HomeIndependentLearningModuleProps> = ({
   isMobile = false,
@@ -47,7 +48,7 @@ export const HomeIndependentLearningModule: React.FC<HomeIndependentLearningModu
       data-testid="home-independent-learning"
     >
       <div className="student-home__section-head">
-        <StudentMarkedHeading as="h2" marked markTone="lavender" variant={markVariant}>
+        <StudentMarkedHeading as="h2" marked markTone="sage" variant={markVariant}>
           Independent learning
         </StudentMarkedHeading>
         <button
@@ -90,8 +91,20 @@ export const HomeIndependentLearningModule: React.FC<HomeIndependentLearningModu
         </div>
       )}
 
+      <div className="student-home-shelf">
+      <span className="student-home-shelf__spine" aria-hidden="true" />
       {!active ? (
         <div className="student-home-independent__empty">
+          <span className="student-home-shelf__books" aria-hidden="true">
+            <svg width="58" height="46" viewBox="0 0 58 46" fill="none">
+              <rect x="4" y="8" width="9" height="36" rx="1.5" fill="#DCE5D5" stroke="#6C8464" strokeWidth="1.3" />
+              <rect x="15" y="4" width="8" height="40" rx="1.5" fill="#F3E7DD" stroke="#9A6C4F" strokeWidth="1.3" />
+              <path d="M17.5 10h3M17.5 13h3" stroke="#9A6C4F" strokeWidth="1.1" strokeLinecap="round" />
+              <rect x="25" y="12" width="9" height="32" rx="1.5" fill="#EAE6F3" stroke="#7A6F8E" strokeWidth="1.3" />
+              <rect x="38" y="9" width="9" height="36" rx="1.5" transform="rotate(14 38 9)" fill="#F3ECDC" stroke="#8E7440" strokeWidth="1.3" />
+              <path d="M2 45h54" stroke="#858074" strokeWidth="1.3" strokeLinecap="round" />
+            </svg>
+          </span>
           <p className="student-home__empty-inline">
             No unfinished self-study sessions saved.
           </p>
@@ -234,6 +247,7 @@ export const HomeIndependentLearningModule: React.FC<HomeIndependentLearningModu
           )}
         </div>
       )}
+      </div>
     </section>
   );
 };

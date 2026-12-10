@@ -73,7 +73,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
   gap: 24px;
-  align-items: start;
+  align-items: stretch;
 }
 
 /* Borderless editorial sections directly on paper canvas */
@@ -657,94 +657,265 @@
   width: 89%;
 }
 
-/* Assigned work: borderless editorial hairline strip on desktop (approved-1366x768.png) */
-.student-view-root.student-workspace-shell .student-home-counts {
+/* ------------------------------------------------------------------
+ * Mid + lower Home sections — each section has its own object metaphor
+ * so it reads as distinct from the Agenda (calendar) and Attention (pyramid):
+ *   Assigned work      → tear-off assignment ticket with perforated stub
+ *   Independent study  → closed book with stitched spine and page edges
+ *   Review & improve   → ruled exercise-paper sheet with folder index tabs
+ *                        and a hand-circled teacher's mark
+ * ------------------------------------------------------------------ */
+
+.student-view-root.student-workspace-shell .student-home__section-editorial {
+  gap: 14px;
+}
+
+/* Assigned work — tear-off ticket */
+.student-view-root.student-workspace-shell .student-home-ticket {
+  --ticket-notch: 9px;
+  position: relative;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0;
-  border-top: 1px solid #DAD8CB;
-  border-bottom: 1px solid #DAD8CB;
-  padding: 8px 0;
+  grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr);
+  min-height: 116px;
+  border: 1px solid var(--student-border-quiet, #E1DBCF);
+  border-radius: var(--student-radius-lg, 16px);
+  background: var(--student-surface, #FFFDF7);
+  box-shadow: 0 6px 18px rgba(72, 64, 42, 0.05), 0 1px 2px rgba(72, 64, 42, 0.04);
+  overflow: hidden;
+}
+
+.student-view-root.student-workspace-shell .student-home-ticket__perforation {
+  position: relative;
+  display: block;
+}
+
+.student-view-root.student-workspace-shell .student-home-ticket__perforation::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  bottom: 14px;
+  border-left: 2px dotted #C9BFA9;
+  transform: translateX(-50%);
+}
+
+/* Punched half-circle notches at the top and bottom of the perforation */
+.student-view-root.student-workspace-shell .student-home-ticket__perforation::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -1px;
+  bottom: -1px;
+  width: calc(var(--ticket-notch) * 2);
+  transform: translateX(-50%);
+  background:
+    radial-gradient(circle at 50% 0, var(--student-paper, #F6F2E9) calc(var(--ticket-notch) - 0.5px), var(--student-border-quiet, #E1DBCF) var(--ticket-notch), transparent calc(var(--ticket-notch) + 0.5px)) top / 100% calc(var(--ticket-notch) * 2) no-repeat,
+    radial-gradient(circle at 50% 100%, var(--student-paper, #F6F2E9) calc(var(--ticket-notch) - 0.5px), var(--student-border-quiet, #E1DBCF) var(--ticket-notch), transparent calc(var(--ticket-notch) + 0.5px)) bottom / 100% calc(var(--ticket-notch) * 2) no-repeat;
+  pointer-events: none;
 }
 
 .student-view-root.student-workspace-shell .student-home-count-tile {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  justify-content: space-between;
   gap: 10px;
   min-width: 0;
-  min-height: 48px;
-  padding: 4px 10px;
+  padding: 14px 18px 16px;
   border: none;
   background: transparent;
+  color: var(--student-ink, #333C32);
+  font-family: var(--student-font-body);
   cursor: pointer;
   text-align: left;
   transition: background-color var(--student-motion-fast) var(--student-ease);
 }
 
-.student-view-root.student-workspace-shell .student-home-count-tile + .student-home-count-tile {
-  border-left: 1px solid #DAD8CB;
+.student-view-root.student-workspace-shell .student-home-count-tile:focus-visible {
+  outline: none;
+  box-shadow: inset var(--student-focus-ring);
 }
 
-.student-view-root.student-workspace-shell .student-home-count-tile:hover {
-  background: rgba(255, 253, 247, 0.55);
+.student-view-root.student-workspace-shell .student-home-count-tile--due {
+  background: #FBF6F1;
+}
+
+.student-view-root.student-workspace-shell .student-home-count-tile--due.student-home-count-tile--has-due {
+  background: var(--student-apricot-wash, #F3E7DD);
+  box-shadow: inset 4px 0 0 var(--student-error-border, #A46450);
+}
+
+.student-view-root.student-workspace-shell .student-home-count-tile--due:hover {
+  background: #EFDFD2;
+}
+
+.student-view-root.student-workspace-shell .student-home-count-tile--upcoming:hover {
+  background: #F1F4EB;
+}
+
+.student-view-root.student-workspace-shell .student-home-count-tile__kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-home-count-tile--has-due .student-home-count-tile__kicker {
+  color: var(--student-error-ink, #6E3524);
+}
+
+.student-view-root.student-workspace-shell .student-home-count-tile__label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.student-view-root.student-workspace-shell .student-home-count-tile__figure {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
 }
 
 .student-view-root.student-workspace-shell .student-home-count-tile__num {
   font-family: var(--student-font-display);
-  font-size: 2.15rem;
+  font-size: 2.6rem;
   font-weight: 400;
-  color: #4E6147;
+  color: var(--student-ink-heading, #3F523A);
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .student-view-root.student-workspace-shell .student-home-count-tile__num--due {
-  color: #996347;
+  color: #8A4F33;
 }
 
-.student-view-root.student-workspace-shell .student-home-count-tile__label {
-  font-size: 0.78rem;
-  color: #666C5C;
-  font-weight: 400;
+.student-view-root.student-workspace-shell .student-home-count-tile__hint {
+  font-size: 0.76rem;
+  color: var(--student-ink-secondary, #756F64);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.student-view-root.student-workspace-shell .student-home-caught-line {
+.student-view-root.student-workspace-shell .student-home-ticket--clear {
   width: 100%;
-  min-height: 46px;
-  padding: 8px 4px;
-  border: none;
-  border-top: 1px solid #DAD8CB;
-  border-bottom: 1px solid #DAD8CB;
-  background: transparent;
-  color: var(--student-accent, #4C6547);
-  font-size: 0.85rem;
-  font-weight: 500;
-  display: flex;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  cursor: pointer;
+  gap: 14px;
+  min-height: 84px;
+  padding: 14px 18px;
+  color: var(--student-accent, #4C6547);
+  font-family: var(--student-font-body);
+  font-size: 0.86rem;
+  font-weight: 500;
   text-align: left;
+  cursor: pointer;
 }
 
-/* Independent learning: circular SVG progress ring tile + quiet switcher + hairline Library entry */
+.student-view-root.student-workspace-shell .student-home-ticket--clear:hover {
+  background: #F4F6EE;
+}
+
+.student-view-root.student-workspace-shell .student-home-ticket__stamp {
+  padding: 4px 10px;
+  border: 1.5px solid var(--student-status-graded-border, #6C8464);
+  border-radius: 6px;
+  color: var(--student-status-graded-ink, #354931);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  transform: rotate(-4deg);
+}
+
+.student-view-root.student-workspace-shell .student-home-ticket__go {
+  font-size: 1.1rem;
+  color: #77836C;
+}
+
+/* Independent learning — closed book with stitched spine and page edges */
+.student-view-root.student-workspace-shell .student-home-shelf {
+  position: relative;
+  flex: 1;
+  min-height: 116px;
+  padding: 14px 16px 12px 30px;
+  border: 1px solid #C9D4C0;
+  border-radius: 6px var(--student-radius-md, 12px) var(--student-radius-md, 12px) 6px;
+  background: #EEF2E8;
+  /* stacked page edges peeking out on the right/bottom */
+  box-shadow:
+    3px 3px 0 -1px var(--student-surface, #FFFDF7),
+    3px 3px 0 0 #D3D9C9,
+    6px 6px 0 -1px var(--student-surface, #FFFDF7),
+    6px 6px 0 0 #DCE0D3;
+}
+
+.student-view-root.student-workspace-shell .student-home-shelf__spine {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 16px;
+  border-radius: 5px 0 0 5px;
+  background: var(--student-sage, #DCE5D5);
+  border-right: 1px solid #C2CEB7;
+}
+
+.student-view-root.student-workspace-shell .student-home-shelf__spine::after {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 10px;
+  bottom: 10px;
+  border-left: 1.5px dashed #8EA382;
+}
+
 .student-view-root.student-workspace-shell .student-home-independent__stack,
 .student-view-root.student-workspace-shell .student-home-independent__empty {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+}
+
+.student-view-root.student-workspace-shell .student-home-independent__empty {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    'books copy'
+    'cta cta';
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 8px;
+}
+
+.student-view-root.student-workspace-shell .student-home-shelf__books {
+  grid-area: books;
+  display: grid;
+  place-items: center;
+}
+
+.student-view-root.student-workspace-shell .student-home-independent__empty .student-home__empty-inline {
+  grid-area: copy;
+  padding: 0;
+  color: var(--student-ink-secondary-paper, #656056);
+}
+
+.student-view-root.student-workspace-shell .student-home-independent__empty .student-home-library-entry {
+  grid-area: cta;
 }
 
 .student-view-root.student-workspace-shell .student-home-resume-tile {
   position: relative;
   width: 100%;
   display: grid;
-  grid-template-columns: 72px minmax(0, 1fr) 12px;
+  grid-template-columns: 64px minmax(0, 1fr) 12px;
   align-items: center;
   gap: 12px;
-  padding: 13px 15px 13px 10px;
-  background: #F9F8F0;
-  border: 1px solid #DCDED1;
-  border-radius: 13px;
-  box-shadow: 0 3px 13px rgba(58, 66, 42, 0.035);
+  padding: 10px 12px 10px 6px;
+  background: var(--student-surface, #FFFDF7);
+  border: 1px solid #D3DBC9;
+  border-radius: 10px;
   text-align: left;
   cursor: pointer;
   transition: background-color var(--student-motion-fast) var(--student-ease),
@@ -752,17 +923,8 @@
 }
 
 .student-view-root.student-workspace-shell .student-home-resume-tile:hover {
-  background: #EEF2E6;
-  border-color: #C7D1BE;
-}
-
-.student-view-root.student-workspace-shell .student-home-resume-tile::after {
-  content: '';
-  position: absolute;
-  left: 84px;
-  top: 12px;
-  bottom: 12px;
-  border-left: 1px dashed #C8CDBD;
+  background: #F7F9F2;
+  border-color: #B9C7AE;
 }
 
 .student-view-root.student-workspace-shell .student-home-resume-tile__medallion {
@@ -772,13 +934,13 @@
 }
 
 .student-view-root.student-workspace-shell .student-home-resume-tile__ring {
-  width: 50px;
-  height: 50px;
+  width: 46px;
+  height: 46px;
 }
 
 .student-view-root.student-workspace-shell .student-home-resume-tile__ring-label {
   font-size: 0.65rem;
-  color: #69745F;
+  color: #5F6A56;
   text-align: center;
   line-height: 1.15;
 }
@@ -794,12 +956,12 @@
   font-size: 0.65rem;
   letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: #737A69;
+  color: #6A7160;
 }
 
 .student-view-root.student-workspace-shell .student-home-resume-tile__title {
   font-family: var(--student-font-display);
-  font-size: 1.08rem;
+  font-size: 1.04rem;
   font-weight: 400;
   color: #3E5039;
   line-height: 1.22;
@@ -810,7 +972,7 @@
   font-size: 0.74rem;
   font-weight: 600;
   color: #526B46;
-  margin-top: 4px;
+  margin-top: 3px;
 }
 
 .student-view-root.student-workspace-shell .student-home-resume-tile__chev {
@@ -835,13 +997,13 @@
   border: none;
   border-radius: 7px;
   background: transparent;
-  color: #647858;
+  color: #546A4A;
   font-size: 1rem;
   cursor: pointer;
 }
 
 .student-view-root.student-workspace-shell .student-home-resume-switcher__step:hover {
-  background: #E4E8DA;
+  background: #DFE6D6;
 }
 
 .student-view-root.student-workspace-shell .student-home-resume-switcher__dot {
@@ -860,66 +1022,67 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #C5CBBD;
+  background: #B9C2AF;
 }
 
 .student-view-root.student-workspace-shell .student-home-resume-switcher__dot--active span {
   width: 8px;
   height: 8px;
-  background: #718B65;
+  background: #627C56;
 }
 
 .student-view-root.student-workspace-shell .student-home-resume-switcher__pos {
   font-size: 0.68rem;
-  color: #737A69;
+  color: #626A58;
   min-width: 26px;
   text-align: center;
 }
 
 .student-view-root.student-workspace-shell .student-home-library-entry {
   width: 100%;
-  min-height: 40px;
-  padding: 5px 2px;
-  border: none;
-  border-bottom: 1px solid #D9D8CC;
-  background: transparent;
-  color: #53694C;
+  min-height: 38px;
+  padding: 4px 10px 4px 4px;
+  border: 1px solid #C9D4C0;
+  border-radius: var(--student-radius-pill, 999px);
+  background: rgba(255, 253, 247, 0.7);
+  color: #465E40;
+  font-family: var(--student-font-body);
   font-size: 0.8rem;
-  font-weight: 500;
+  font-weight: 550;
   display: flex;
   align-items: center;
   gap: 9px;
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--student-motion-fast) var(--student-ease);
 }
 
 .student-view-root.student-workspace-shell .student-home-library-entry:hover {
+  background: var(--student-surface, #FFFDF7);
   color: #3B5234;
 }
 
 .student-view-root.student-workspace-shell .student-home-library-entry__icon {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: rgba(255, 253, 249, 0.72);
-  color: #69795B;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--student-sage, #DCE5D5);
+  color: #4C6547;
   display: grid;
   place-items: center;
 }
 
 .student-view-root.student-workspace-shell .student-home-library-entry__arrow {
   margin-left: auto;
-  color: #77836C;
+  color: #66745C;
 }
 
-/* Review & improve full-width hairline band on paper canvas (approved-1366x768.png) */
+/* Review & improve — ruled exercise sheet with folder index tabs */
 .student-view-root.student-workspace-shell .student-home-review-band {
-  border-top: 1px solid #D9D7CA;
-  padding-top: 14px;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 6px;
 }
 
 .student-view-root.student-workspace-shell .student-home-review-band__head {
@@ -933,56 +1096,101 @@
   font-size: 1.38rem;
 }
 
-.student-view-root.student-workspace-shell .student-home-review-band__center {
+.student-view-root.student-workspace-shell .student-home-review-band__sheet {
+  --sheet-line: 30px;
+  --sheet-margin: 52px;
+  position: relative;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  flex-direction: column;
   min-width: 0;
+  padding: 14px 18px 16px calc(var(--sheet-margin) + 14px);
+  border: 1px solid var(--student-border-quiet, #E1DBCF);
+  border-radius: var(--student-radius-md, 12px);
+  background-color: var(--student-surface, #FFFDF7);
+  background-image:
+    linear-gradient(90deg, transparent calc(var(--sheet-margin) - 1px), #D9B5AE calc(var(--sheet-margin) - 1px), #D9B5AE calc(var(--sheet-margin) + 1px), transparent calc(var(--sheet-margin) + 1px)),
+    repeating-linear-gradient(180deg, transparent 0, transparent calc(var(--sheet-line) - 1px), #ECE6DA calc(var(--sheet-line) - 1px), #ECE6DA var(--sheet-line));
+  background-position: 0 0, 0 13px;
+  box-shadow: 0 6px 18px rgba(72, 64, 42, 0.045);
+}
+
+/* punched binder holes in the margin */
+.student-view-root.student-workspace-shell .student-home-review-band__sheet::before {
+  content: '';
+  position: absolute;
+  left: 18px;
+  top: 50%;
+  width: 12px;
+  height: 46px;
+  transform: translateY(-50%);
+  background:
+    radial-gradient(circle, var(--student-paper, #F6F2E9) 4.5px, #D8D1C2 5px, transparent 5.5px) top / 12px 12px no-repeat,
+    radial-gradient(circle, var(--student-paper, #F6F2E9) 4.5px, #D8D1C2 5px, transparent 5.5px) bottom / 12px 12px no-repeat;
+  pointer-events: none;
+}
+
+.student-view-root.student-workspace-shell .student-home-review-band__sheet--tabbed {
+  margin-top: 30px;
+  border-top-left-radius: 0;
+}
+
+.student-view-root.student-workspace-shell .student-home-review-band__sheet > .student-home__empty-inline {
+  padding: 6px 0;
 }
 
 .student-view-root.student-workspace-shell .student-home-review-cue {
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto 12px;
   align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 6px 12px 6px 6px;
+  gap: 14px;
+  width: 100%;
+  min-height: 60px;
+  padding: 4px 6px;
   border: none;
-  border-radius: 12px;
+  border-radius: 10px;
   background: transparent;
   color: #4E6447;
+  font-family: var(--student-font-body);
   text-align: left;
   cursor: pointer;
-  max-width: 100%;
   transition: background-color var(--student-motion-fast) var(--student-ease);
 }
 
 .student-view-root.student-workspace-shell .student-home-review-cue:hover {
-  background: rgba(229, 231, 217, 0.55);
+  background: rgba(243, 231, 221, 0.45);
 }
 
 .student-view-root.student-workspace-shell .student-home-review-cue__icon {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
-  background: #E5E7D9;
-  color: #53694C;
+  background: var(--student-apricot-wash, #F3E7DD);
+  color: var(--student-apricot-ink, #5A3620);
   display: grid;
   place-items: center;
-  flex-shrink: 0;
 }
 
 .student-view-root.student-workspace-shell .student-home-review-cue__copy {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 1px;
+}
+
+.student-view-root.student-workspace-shell .student-home-review-cue__kicker {
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--student-ink-secondary, #756F64);
 }
 
 .student-view-root.student-workspace-shell .student-home-review-cue__title {
-  font-size: 0.85rem;
-  font-weight: 550;
+  font-family: var(--student-font-display);
+  font-size: 1.05rem;
   color: var(--student-ink, #333C32);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .student-view-root.student-workspace-shell .student-home-review-cue__meta {
@@ -990,10 +1198,31 @@
   color: var(--student-ink-secondary, #756F64);
 }
 
+/* Teacher's hand-circled mark */
+.student-view-root.student-workspace-shell .student-home-review-cue__mark {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  padding: 8px 18px;
+  color: #A04F3C;
+  transform: rotate(-4deg);
+}
+
+.student-view-root.student-workspace-shell .student-home-review-cue__mark-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  opacity: 0.85;
+}
+
 .student-view-root.student-workspace-shell .student-home-review-cue__score {
+  position: relative;
   font-family: var(--student-font-display);
-  font-size: 1.25rem;
-  color: var(--student-ink-heading, #3F523A);
+  font-size: 1.4rem;
+  font-style: italic;
+  color: #8A3F2E;
   white-space: nowrap;
 }
 
@@ -1002,28 +1231,43 @@
   font-size: 1rem;
 }
 
+/* Folder index tabs sitting on the top edge of the sheet */
 .student-view-root.student-workspace-shell .student-home-review-tabs {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  position: absolute;
+  left: -1px;
+  bottom: 100%;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
 }
 
 .student-view-root.student-workspace-shell .student-home-review-tab {
+  position: relative;
   min-height: 30px;
-  padding: 2px 10px;
+  padding: 4px 16px;
   border: 1px solid var(--student-border-quiet, #E1DBCF);
-  border-radius: 16px;
-  background: rgba(255, 253, 247, 0.7);
-  color: var(--student-ink-secondary, #756F64);
-  font-size: 0.72rem;
-  font-weight: 550;
+  border-bottom: none;
+  border-radius: 9px 9px 0 0;
+  background: #EEE9DE;
+  color: var(--student-ink-secondary-paper, #656056);
+  font-family: var(--student-font-body);
+  font-size: 0.74rem;
+  font-weight: 600;
   cursor: pointer;
+  transition: background-color var(--student-motion-fast) var(--student-ease);
+}
+
+.student-view-root.student-workspace-shell .student-home-review-tab:hover {
+  background: #F6F1E7;
 }
 
 .student-view-root.student-workspace-shell .student-home-review-tab--active {
-  background: var(--student-sage, #DCE5D5);
-  border-color: #C2D0B8;
+  min-height: 32px;
+  background: var(--student-surface, #FFFDF7);
   color: var(--student-ink-heading, #3F523A);
+  margin-bottom: -1px;
+  padding-bottom: 5px;
+  box-shadow: inset 0 3px 0 #C49E88;
 }
 
 /* Phone (< 768px — home-375.png & navigation-open-375.png) */
@@ -1127,38 +1371,46 @@
     min-width: 44px;
   }
 
-  /* Phone Assigned work: split warm-tinted two-column bar (navigation-open-375.png) */
-  .student-view-root.student-workspace-shell .student-home-counts {
-    border: 1px solid var(--student-border-quiet, #E1DBCF);
-    border-radius: 13px;
-    overflow: hidden;
-    padding: 0;
-    background: var(--student-surface, #FFFDF7);
+  /* Phone Assigned work ticket */
+  .student-view-root.student-workspace-shell .student-home-ticket {
+    --ticket-notch: 7px;
+    grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr);
+    min-height: 104px;
   }
 
   .student-view-root.student-workspace-shell .student-home-count-tile {
-    padding: 12px 12px;
-    min-height: 60px;
+    padding: 12px 12px 14px;
+    min-height: 44px;
   }
 
-  .student-view-root.student-workspace-shell .student-home-count-tile--upcoming {
-    background: #F2EAD7;
+  .student-view-root.student-workspace-shell .student-home-count-tile__figure {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
   }
 
-  .student-view-root.student-workspace-shell .student-home-count-tile--upcoming .student-home-count-tile__num {
-    color: #67522E;
+  .student-view-root.student-workspace-shell .student-home-count-tile__num {
+    font-size: 2.2rem;
   }
 
-  /* Phone Independent learning: sage-tinted resume card */
+  .student-view-root.student-workspace-shell .student-home-ticket--clear {
+    min-height: 64px;
+    padding: 12px 14px;
+  }
+
+  /* Phone Independent learning book */
+  .student-view-root.student-workspace-shell .student-home-shelf {
+    min-height: 0;
+    padding: 12px 12px 12px 26px;
+  }
+
   .student-view-root.student-workspace-shell .student-home-resume-tile {
     grid-template-columns: 52px minmax(0, 1fr) 12px;
-    background: linear-gradient(115deg, #DCE7D5, #E9EBDF);
-    border-color: #C6D3BC;
-    padding: 11px 12px;
+    padding: 10px 10px 10px 4px;
   }
 
-  .student-view-root.student-workspace-shell .student-home-resume-tile::after {
-    display: none;
+  .student-view-root.student-workspace-shell .student-home-library-entry {
+    min-height: 44px;
   }
 
   .student-view-root.student-workspace-shell .student-home-resume-switcher__step,
@@ -1167,38 +1419,60 @@
     min-height: 44px;
   }
 
-  /* Phone Review & improve */
-  .student-view-root.student-workspace-shell .student-home-review-band {
-    grid-template-columns: minmax(0, 1fr);
-    border-top: 0;
-    padding-top: 0;
-    gap: 10px;
+  /* Phone Review & improve sheet */
+  .student-view-root.student-workspace-shell .student-home-review-band__sheet {
+    --sheet-margin: 30px;
+    padding: 12px 12px 12px calc(var(--sheet-margin) + 10px);
   }
 
-  .student-view-root.student-workspace-shell .student-home-review-band__center {
-    justify-content: stretch;
+  .student-view-root.student-workspace-shell .student-home-review-band__sheet::before {
+    left: 9px;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-review-band__sheet--tabbed {
+    margin-top: 40px;
   }
 
   .student-view-root.student-workspace-shell .student-home-review-cue {
-    width: 100%;
-    padding: 10px 12px;
-    background: #EEE1DF;
-    border: 1px solid #DED0CC;
-    border-radius: 12px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'copy copy'
+      'mark chev';
+    row-gap: 6px;
+    padding: 4px 2px;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-review-cue__icon {
+    display: none;
   }
 
   .student-view-root.student-workspace-shell .student-home-review-cue__copy {
-    flex: 1;
+    grid-area: copy;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-review-cue__mark {
+    grid-area: mark;
+    justify-self: start;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-review-cue__chev {
+    grid-area: chev;
   }
 
   .student-view-root.student-workspace-shell .student-home-review-tabs {
-    width: 100%;
-    justify-content: flex-start;
+    max-width: calc(100% + 2px);
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
   .student-view-root.student-workspace-shell .student-home-review-tab {
-    min-height: 36px;
-    padding: 4px 12px;
+    min-height: 40px;
+    padding: 6px 14px;
+    white-space: nowrap;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-review-tab--active {
+    min-height: 42px;
   }
 }
 
