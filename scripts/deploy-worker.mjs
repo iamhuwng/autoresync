@@ -15,6 +15,15 @@ const production = (packageDir, configFile, wranglerTool, testArgs, smokeProbe) 
   environment: 'production', deployable: true, packageDir, configFile, wranglerTool, testArgs, smokeProbe,
 });
 
+const studentAgenda = (environment, name, configFile, origin) => ({
+  environment, deployable: true, packageDir: 'cloudflare', configFile, wranglerTool: 'cloudflare-wrangler',
+  testArgs: ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.student-agenda.config.mjs'],
+  smokeProbe: {
+    url: `https://${name}.iamhuwng.workers.dev/agenda`,
+    method: 'OPTIONS', headers: { Origin: origin, 'Access-Control-Request-Method': 'POST' }, expectedStatuses: [204],
+  },
+});
+
 export const WORKER_REGISTRY = Object.freeze({
   'luyentap-book-pdf-prod': production('cloudflare', 'wrangler.book-pdf.jsonc', 'cloudflare-wrangler',
     ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.config.mjs', 'test/book-source-oci-s3-source-provider.test.ts', 'test/book-assembly-publication-repository.test.ts', 'test/student-book-homework-summary.test.ts', 'test/spare-cors-policy.test.ts'],
@@ -22,6 +31,8 @@ export const WORKER_REGISTRY = Object.freeze({
   'luyentap-external-notifications': production('cloudflare', 'wrangler.external-notifications.jsonc', 'cloudflare-wrangler',
     ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.external-notifications.config.mjs'],
     { url: 'https://luyentap-external-notifications.iamhuwng.workers.dev/external-notifications/readiness', method: 'OPTIONS', headers: { Origin: 'https://kahut1.web.app', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type' }, expectedStatuses: [204] }),
+  'luyentap-student-agenda': studentAgenda('production', 'luyentap-student-agenda', 'wrangler.student-agenda.jsonc', 'https://kahut1.web.app'),
+  'luyentap-student-agenda-spare': studentAgenda('spare', 'luyentap-student-agenda-spare', 'wrangler.student-agenda-spare.jsonc', 'http://localhost:5174'),
   'r2-upload-signer': production('cloudflare', 'wrangler.jsonc', 'cloudflare-wrangler',
     ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.config.mjs', '__tests__/upload-worker-harness.test.js', 'test/upload-worker-security.test.js', 'test/student-auth-worker.test.ts', 'test/spare-cors-policy.test.ts', 'test/external-audio.test.ts'],
     { url: 'https://r2-upload-signer.iamhuwng.workers.dev/', method: 'OPTIONS', headers: { Origin: 'https://kahut1.web.app', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type' }, expectedStatuses: [204] }),
