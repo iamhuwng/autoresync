@@ -14,16 +14,20 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const spyAI = vi.hoisted(() => ({
-    groq: vi.fn(),
-    gemini: vi.fn(),
+    runRepair: vi.fn(),
+    runCompromise: vi.fn(),
+    runInference: vi.fn(),
 }));
 
-vi.mock('../ai/browser-provider-clients', () => ({
-    default: class { chat = { completions: { create: spyAI.groq } }; },
-}));
-vi.mock('../../config/env.config', () => ({ getEnv: () => ({}) }));
-vi.mock('../api-keys.service', () => ({ getActiveKeyIds: async () => [] }));
-vi.mock('../ai/gemini-key-rotation.service', () => ({ executeGeminiWithKeyRotation: spyAI.gemini }));
+vi.mock('../../ai-port', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../ai-port')>();
+    return {
+        ...actual,
+        runThcsRepairViaPort: spyAI.runRepair,
+        runThcsCompromiseViaPort: spyAI.runCompromise,
+        runThcsAnswerInferenceViaPort: spyAI.runInference,
+    };
+});
 
 import { parseThcsText, convertParsedToThcsDraft } from '../thcsDocumentParser.service';
 import { classifyThcsImportAttention } from '../thcs-import-attention';
@@ -35,8 +39,9 @@ describe('Grade 10 Unit 4 Test 1 — Full End-to-End Regression', () => {
         const raw = readFileSync(FIXTURE_PATH, 'utf8');
         const result = await parseThcsText(raw);
 
-        expect(spyAI.groq).not.toHaveBeenCalled();
-        expect(spyAI.gemini).not.toHaveBeenCalled();
+        expect(spyAI.runRepair).not.toHaveBeenCalled();
+        expect(spyAI.runCompromise).not.toHaveBeenCalled();
+        expect(spyAI.runInference).not.toHaveBeenCalled();
 
         expect(result.success).toBe(true);
         if (!result.success) return;

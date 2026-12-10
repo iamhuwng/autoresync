@@ -4,12 +4,25 @@ import {
   answerKeyParseTask,
   answerKeySuggestAlternativesTask,
 } from './answer-key.ts';
+import {
+  thcsAnswerInferenceTask,
+  thcsCompromiseTask,
+  thcsRepairTask,
+} from './thcs.ts';
 
 export {
   answerKeyInferTask,
   answerKeyParseTask,
   answerKeySuggestAlternativesTask,
 } from './answer-key.ts';
+
+export {
+  THCS_COMPROMISE_TEMPLATES,
+  isKnownThcsCompromiseRoute,
+  thcsAnswerInferenceTask,
+  thcsCompromiseTask,
+  thcsRepairTask,
+} from './thcs.ts';
 
 export type {
   AnswerKeyInferInput,
@@ -19,6 +32,19 @@ export type {
   SuggestAlternativesInput,
   SuggestAlternativesQuestionType,
 } from './answer-key.ts';
+
+export type {
+  ThcsAnswerInferenceInput,
+  ThcsAnswerInferenceOption,
+  ThcsAnswerInferenceQuestion,
+  ThcsAnswerInferenceSection,
+  ThcsCompromiseInput,
+  ThcsCompromiseRoute,
+  ThcsCompromiseTemplate,
+  ThcsRepairDefectInput,
+  ThcsRepairInput,
+  ThcsRepairScope,
+} from './thcs.ts';
 
 export type {
   AiRunErrorCode,
@@ -64,6 +90,9 @@ export const TASK_REGISTRY: Readonly<Record<string, TaskDefinition<unknown>>> = 
   [answerKeyParseTask.id]: answerKeyParseTask as TaskDefinition<unknown>,
   [answerKeyInferTask.id]: answerKeyInferTask as TaskDefinition<unknown>,
   [answerKeySuggestAlternativesTask.id]: answerKeySuggestAlternativesTask as TaskDefinition<unknown>,
+  [thcsRepairTask.id]: thcsRepairTask as TaskDefinition<unknown>,
+  [thcsCompromiseTask.id]: thcsCompromiseTask as TaskDefinition<unknown>,
+  [thcsAnswerInferenceTask.id]: thcsAnswerInferenceTask as TaskDefinition<unknown>,
 });
 
 export function getTask(

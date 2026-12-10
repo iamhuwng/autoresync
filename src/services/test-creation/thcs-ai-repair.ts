@@ -10,10 +10,12 @@
  * - Global recovery (MISSING_SOURCE_QUESTIONS) merges ONLY recovered questions into unlocked
  *   sections while preserving locked (skipped/fallback/converted) sections, unaffected section
  *   objects, original metadata, and source-only answer keys.
- * - Shares `executeFirstValidCandidate` with Compromise and Answer Inference so provider errors
- *   or invalid candidates cleanly fall back through `REPAIR_CHAIN` (Groq -> Cloudflare -> Gemini).
+ * - Dispatches `thcs.repair` (`light` route) through `/ai/run` with cumulative `exclude` retries
+ *   bounded by the shared 12-call import session budget.
  */
 
+import type { ThcsRepairInput } from '../../../cloudflare/src/ai-gateway/tasks/index.ts';
+import { runThcsRepairViaPort, type AiPortResult } from '../ai-port';
 import { parseThcsStructure, isAnswerKeyHeader } from './thcs-block-parser';
 import type { ParsedSection, ParsedStructure } from './thcs-block-parser';
 import { classifyQuestionTypes, reclassifyByContent } from './thcs-type-classifier';
@@ -25,13 +27,15 @@ import {
 } from './thcs-structural-audit';
 import type { StructuralAuditReport, StructuralDefect, StructuralDefectCode } from './thcs-structural-audit';
 import {
-    REPAIR_CHAIN,
     createRetrySession,
-    executeFirstValidCandidate,
+    executeGatewayTaskWithExclude,
 } from './thcs-retry-manager';
-import type { RetrySession, RetryStep } from './thcs-retry-manager';
+import type { RetrySession } from './thcs-retry-manager';
 
-export type RepairStepCallAI = (systemMessage: string, prompt: string, step: RetryStep) => Promise<string | null>;
+export type RepairGatewayCallFn = (
+    input: ThcsRepairInput,
+    exclude: readonly string[],
+) => Promise<AiPortResult<string>>;
 
 export interface TargetedRepairResult {
     repairedText: string;
@@ -47,48 +51,8 @@ const NON_REPAIRABLE_DEFECT_CODES: ReadonlySet<StructuralDefectCode> = new Set([
     'DUPLICATE_QUESTION_NUMBERS',
 ]);
 
-const REPAIR_SYSTEM_MESSAGE =
-    'You are a strict formatting repair assistant for Vietnamese THCS/THPT English tests. Fix ONLY the structural formatting issues listed without altering content, answers, or [TYPE: ...] tags. Return plain text only.';
-
-function buildSectionRepairPrompt(sectionSlice: string, defects: StructuralDefect[]): string {
-    const defectLines = defects.map((d, idx) => `${idx + 1}. [${d.code}] ${d.message}`).join('\n');
-    return `Repair ONLY the formatting defects in this Vietnamese English test section so it follows Step 0 plain-text grammar.
-
-=== DEFECTS TO FIX ===
-${defectLines}
-
-=== REQUIRED STEP 0 GRAMMAR ===
-- Keep the exact section header and any [TYPE: ...] tag UNCHANGED (do NOT remove, split, or merge sections).
-- Put reading passage text after a line containing only "PASSAGE:" and before the first "Question N.".
-- Start every question on its own line: "Question N. <question text>" (keep original question numbers and wording verbatim).
-- Put every MCQ option on its own line with contiguous labels: "A. ...", "B. ...", "C. ...", "D. ...".
-- Preserve all markers (**bold**, __underline__, {{braces}}, [WORD BANK: ...], [Figure: ...]) and all Vietnamese diacritics verbatim.
-- Do NOT invent, rewrite, or drop questions, options, or passages; output plain text only with no markdown code fences.
-
-=== SECTION TEXT ===
-${sectionSlice}`;
-}
-
-function buildDocumentRepairPrompt(cleanedText: string, defects: StructuralDefect[]): string {
-    const defectLines = defects.map((d, idx) => `${idx + 1}. [${d.code}] ${d.message}`).join('\n');
-    return `Repair ONLY the formatting defects in this Vietnamese English test document so it follows Step 0 plain-text grammar.
-
-=== DEFECTS TO FIX ===
-${defectLines}
-
-=== REQUIRED STEP 0 GRAMMAR ===
-- Keep metadata lines (TITLE:, GRADE:, DURATION:, EXAM TYPE:) and every [TYPE: ...] tag UNCHANGED.
-- Keep the exact same section structure — do NOT add, remove, or reorder sections.
-- Start every reading passage with a standalone "PASSAGE:" line before its questions.
-- Start every question on its own line: "Question N. <text>" (preserve all original question numbers and wording verbatim).
-- Put every MCQ option on its own line with contiguous labels: "A. ...", "B. ...", "C. ...", "D. ...".
-- Do NOT invent or change answers.
-- Preserve all markers (**bold**, __underline__, {{braces}}, [WORD BANK: ...], [Figure: ...]) and all Vietnamese diacritics verbatim.
-- Output plain text only, with no markdown code fences and no commentary.
-
-=== DOCUMENT TEXT ===
-${cleanedText}`;
-}
+const defaultRepairCall: RepairGatewayCallFn = (input, exclude) =>
+    runThcsRepairViaPort(input, { exclude });
 
 function stripCodeFences(raw: string): string {
     return raw.trim().replace(/^```[a-z0-9_-]*\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
@@ -135,7 +99,7 @@ export async function executeTargetedRepair(
     cleanedText: string,
     initialParsed: ParsedStructure,
     initialAudit: StructuralAuditReport,
-    callStepAI: RepairStepCallAI,
+    callGateway: RepairGatewayCallFn = defaultRepairCall,
     ignoredSectionIndices?: ReadonlySet<number>,
     lockedSectionIndices?: ReadonlySet<number>,
     retrySession: RetrySession = createRetrySession(),
@@ -181,20 +145,23 @@ export async function executeTargetedRepair(
                 notes.push(`Section ${sectionIdx + 1} skipped: no prose before Question 1 to rescue as PASSAGE.`);
                 continue;
             }
-            const prompt = buildSectionRepairPrompt(slice, secDefects);
+
+            const repairInput: ThcsRepairInput = {
+                scope: 'section',
+                text: slice,
+                defects: secDefects.map(d => ({ code: d.code, message: d.message })),
+            };
             const beforeSecDefects = auditSection(origSection, sectionIdx, bestParsed.answerKey);
             attemptedScopes.push(`section-${sectionIdx + 1}`);
 
-            const accepted = await executeFirstValidCandidate<ParsedSection>(
+            const accepted = await executeGatewayTaskWithExclude<ParsedSection>(
                 retrySession,
-                REPAIR_CHAIN,
-                async (step: RetryStep) => {
-                    const rawReply = await callStepAI(REPAIR_SYSTEM_MESSAGE, prompt, step);
-                    if (!rawReply) return null;
-
+                'thcs.repair',
+                (exclude) => callGateway(repairInput, exclude),
+                (rawReply, model) => {
                     const cleanedReply = stripCodeFences(rawReply);
-                    if (!cleanedReply || containsAnswerKeyHeader(cleanedReply)) {
-                        notes.push(`Section ${sectionIdx + 1} (${step.provider}) rejected: empty or contains ANSWER KEY.`);
+                    if (!cleanedReply || cleanedReply.length < 3 || containsAnswerKeyHeader(cleanedReply)) {
+                        notes.push(`Section ${sectionIdx + 1} (${model}) rejected: empty or contains ANSWER KEY.`);
                         return null;
                     }
 
@@ -203,13 +170,13 @@ export async function executeTargetedRepair(
                     reclassifyByContent(candParsed.sections);
 
                     if (candParsed.sections.length !== 1) {
-                        notes.push(`Section ${sectionIdx + 1} (${step.provider}) rejected: returned ${candParsed.sections.length} sections.`);
+                        notes.push(`Section ${sectionIdx + 1} (${model}) rejected: returned ${candParsed.sections.length} sections.`);
                         return null;
                     }
 
                     const candSec = candParsed.sections[0]!;
                     if (origSection.name !== 'General' && candSec.name === 'General') {
-                        notes.push(`Section ${sectionIdx + 1} (${step.provider}) rejected: omitted section header.`);
+                        notes.push(`Section ${sectionIdx + 1} (${model}) rejected: omitted section header.`);
                         return null;
                     }
 
@@ -222,14 +189,14 @@ export async function executeTargetedRepair(
                         bestParsed.answerKey,
                     );
                     if (!verdict.accepted) {
-                        notes.push(`Section ${sectionIdx + 1} (${step.provider}) rejected: ${verdict.reason}`);
+                        notes.push(`Section ${sectionIdx + 1} (${model}) rejected: ${verdict.reason}`);
                         return null;
                     }
 
                     candSec.startLine = origSection.startLine;
                     candSec.endLine = origSection.endLine;
                     syncSectionAnswersFromSource(candSec, bestParsed.answerKey);
-                    notes.push(`Section ${sectionIdx + 1} (${step.provider}) accepted: ${verdict.reason}`);
+                    notes.push(`Section ${sectionIdx + 1} (${model}) accepted: ${verdict.reason}`);
                     return candSec;
                 },
             );
@@ -250,22 +217,24 @@ export async function executeTargetedRepair(
     // Strategy 2: Safe missing-question recovery (preserves locked/unaffected sections, metadata, and source-only keys!)
     if (globalDefects.length > 0) {
         attemptedScopes.push('document');
-        const prompt = buildDocumentRepairPrompt(cleanedText, repairableDefects);
+        const repairInput: ThcsRepairInput = {
+            scope: 'document',
+            text: cleanedText,
+            defects: repairableDefects.map(d => ({ code: d.code, message: d.message })),
+        };
         const missingSet = new Set(bestAudit.missingSourceQuestionNumbers);
         const allLocked = new Set<number>([
             ...(ignoredSectionIndices ?? []),
             ...(lockedSectionIndices ?? []),
         ]);
 
-        const recovered = await executeFirstValidCandidate<{ parsed: ParsedStructure; audit: StructuralAuditReport }>(
+        const recovered = await executeGatewayTaskWithExclude<{ parsed: ParsedStructure; audit: StructuralAuditReport }>(
             retrySession,
-            REPAIR_CHAIN,
-            async (step: RetryStep) => {
-                const rawReply = await callStepAI(REPAIR_SYSTEM_MESSAGE, prompt, step);
-                if (!rawReply) return null;
-
+            'thcs.repair',
+            (exclude) => callGateway(repairInput, exclude),
+            (rawReply, model) => {
                 const cleanedReply = stripCodeFences(rawReply);
-                if (!cleanedReply) return null;
+                if (!cleanedReply || cleanedReply.length < 3) return null;
 
                 const candParsed = parseThcsStructure(cleanedReply, false);
                 classifyQuestionTypes(candParsed.sections);
@@ -282,7 +251,7 @@ export async function executeTargetedRepair(
                 } else {
                     // Require identical section count so locked/skipped section indices can NEVER shift
                     if (candParsed.sections.length !== bestParsed.sections.length) {
-                        notes.push(`Document repair (${step.provider}) rejected: altered section count (${bestParsed.sections.length} -> ${candParsed.sections.length}).`);
+                        notes.push(`Document repair (${model}) rejected: altered section count (${bestParsed.sections.length} -> ${candParsed.sections.length}).`);
                         return null;
                     }
 
@@ -313,7 +282,7 @@ export async function executeTargetedRepair(
 
                         const fidelity = validateSectionFidelity(origSec, candSec, bestParsed.answerKey);
                         if (!fidelity.accepted) {
-                            notes.push(`Document repair (${step.provider}) rejected section ${i + 1}: ${fidelity.reason}`);
+                            notes.push(`Document repair (${model}) rejected section ${i + 1}: ${fidelity.reason}`);
                             return null;
                         }
 
@@ -336,11 +305,11 @@ export async function executeTargetedRepair(
                 const defectDelta = bestAudit.defects.length - mergedAudit.defects.length;
 
                 if (recoveredCount > 0 || defectDelta > 0) {
-                    notes.push(`Document repair (${step.provider}) accepted: recovered ${recoveredCount} question(s), defects ${bestAudit.defects.length} -> ${mergedAudit.defects.length}.`);
+                    notes.push(`Document repair (${model}) accepted: recovered ${recoveredCount} question(s), defects ${bestAudit.defects.length} -> ${mergedAudit.defects.length}.`);
                     return { parsed: mergedParsed, audit: mergedAudit };
                 }
 
-                notes.push(`Document repair (${step.provider}) rejected: no missing questions recovered or defects reduced.`);
+                notes.push(`Document repair (${model}) rejected: no missing questions recovered or defects reduced.`);
                 return null;
             },
         );
