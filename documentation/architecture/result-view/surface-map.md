@@ -1,8 +1,14 @@
-# Result View Surface Map
+﻿# Result View Surface Map
 
 ## 2026-12-09 Result governance documentation migration
 
 Use this checked-in inventory as the authority for result surfaces. Migrated reference material can provide history, but it does not establish that a route or host is reachable. This cleanup changes no route, host, or runtime entry.
+## 2026-12-10 AI Gateway admin controls
+
+`AdminSettingsPage` hosts `AiGatewayControlsPanel` at `/admin/settings`. The five
+new `adminPanel` actions in `src/config/featureRegistry.ts` cover model switches,
+gateway health refresh, and the key reconciliation confirmation flow. The
+result-view hosts and entry points are listed below.
 
 ## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
 
