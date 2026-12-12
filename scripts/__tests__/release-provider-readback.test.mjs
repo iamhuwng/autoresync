@@ -172,3 +172,25 @@ test('formatCommandFailure includes full command context and bounded stderr with
   assert.match(message, /ERROR: permission denied check credentials/u);
   assert.doesNotMatch(message, /secret-stdout-token/u);
 });
+
+test('Worker readback fetches service migration_tag only when workerMigrationMetadata is enabled', async t => {
+  withEnv(t, {
+    CLOUDFLARE_API_TOKEN: 'worker-read-token',
+  });
+  const versionId = '11111111-1111-4111-8111-111111111111';
+  const requested = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    requested.push(url);
+    if (url.endsWith('/deployments')) return Response.json({ success: true, result: { deployments: [{ versions: [{ version_id: versionId, percentage: 100 }] }] } });
+    if (url.endsWith(`/scripts/thcs-gemma/versions/${versionId}`)) return Response.json({ success: true, result: { resources: { bindings: [{ name: 'AI_QUOTA_LEDGER', type: 'durable_object_namespace', class_name: 'AiQuotaLedger' }], script_runtime: {}, script: { handlers: ['fetch'] } } } });
+    if (url.includes('?include=modules')) return Response.json({ success: true, result: { id: versionId, modules: [{ name: 'index.js', content_base64: Buffer.from('export default {};').toString('base64') }] } });
+    if (url.endsWith('/settings')) return Response.json({ success: true, result: { bindings: [{ name: 'AI_QUOTA_LEDGER', type: 'durable_object_namespace', class_name: 'AiQuotaLedger' }] } });
+    if (url.endsWith('/schedules')) return Response.json({ success: true, result: { schedules: [] } });
+    if (url.endsWith('/subdomain')) return Response.json({ success: true, result: { enabled: true } });
+    if (url.endsWith('/workers/services/thcs-gemma')) return Response.json({ success: true, result: { default_environment: { script: { migration_tag: 'v1-ai-quota-ledger' } } } });
+    throw new Error(`Unexpected Worker URL: ${url}`);
+  });
+  const state = await readProviderState(process.cwd(), { workers: ['thcs-gemma'], workerMigrationMetadata: true });
+  assert.equal(state.workers['thcs-gemma'].migrationTag, 'v1-ai-quota-ledger');
+  assert.equal(requested.some(url => url.endsWith('/workers/services/thcs-gemma')), true);
+});

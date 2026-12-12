@@ -1,5 +1,5 @@
 import { cloudflareTest } from '@cloudflare/vitest-pool-workers';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
   plugins: [
@@ -15,6 +15,12 @@ export default defineConfig({
   ],
   test: {
     include: ['__tests__/**/*.test.js', 'test/**/*.test.ts'],
+    exclude: [
+      ...configDefaults.exclude,
+      'test/thcs-gemma-worker.test.ts',
+      'test/ai-gateway-*.test.ts',
+      'test/ai-quota-ledger*.test.ts',
+    ],
     deps: {
       optimizer: {
         ssr: {

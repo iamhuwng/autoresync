@@ -107,4 +107,6 @@ export function createThcsGemmaWorker({ firebaseVerifier = createFirebaseVerifie
   };
 }
 
+export { AiQuotaLedger } from './src/ai-gateway/ai-quota-ledger.js';
+
 export default createThcsGemmaWorker();

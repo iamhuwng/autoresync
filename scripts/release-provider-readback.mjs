@@ -162,9 +162,9 @@ export async function readCloudflareToken(cwd, { hosting = false } = {}) {
   return credentials.token;
 }
 
-export async function readWorkerState(name, cf) {
+export async function readWorkerState(name, cf, { includeServiceMetadata = false } = {}) {
   const script = `${account}/workers/scripts/${name}`;
-  const { active, settings, schedules, subdomain } = await collectProviderReads({
+  const reads = {
     active: async () => {
       const deployment = (await cf(`${script}/deployments`)).deployments?.[0];
       assert.equal(deployment?.versions?.length, 1, 'Active Worker is unavailable or split');
@@ -179,15 +179,22 @@ export async function readWorkerState(name, cf) {
     settings: () => cf(`${script}/settings`),
     schedules: () => cf(`${script}/schedules`),
     subdomain: () => cf(`${script}/subdomain`),
-  });
+    ...(includeServiceMetadata ? { service: () => cf(`${account}/workers/services/${name}`) } : {}),
+  };
+  const { active, settings, schedules, subdomain, service } = await collectProviderReads(reads);
   const sortBindings = values => values.map(value => value.type === 'secret_text' ? { name: value.name, type: value.type } : value).sort((a, b) => a.name.localeCompare(b.name));
   settings.bindings = sortBindings(settings.bindings || []);
   const { deployment, versionId, version, versionModules } = active;
   const modules = Object.entries(versionModules).map(([moduleName, sha256]) => ({ name: moduleName, sha256 })).sort((a, b) => a.name.localeCompare(b.name));
+  const migrationTag = service?.default_environment?.script?.migration_tag
+    ?? settings?.migration_tag
+    ?? settings?.migrations?.new_tag
+    ?? null;
   return { versionId, deployment, deploymentAfter: (await cf(`${script}/deployments`)).deployments?.[0], settings,
     bindings: sortBindings(version.resources?.bindings || []), runtime: version.resources?.script_runtime,
     handlers: version.resources?.script?.handlers, namedHandlers: version.resources?.script?.named_handlers ?? [],
-    schedules: (schedules.schedules || []).map(item => item.cron).sort(), subdomain, modules };
+    schedules: (schedules.schedules || []).map(item => item.cron).sort(), subdomain, modules,
+    ...(includeServiceMetadata ? { migrationTag } : {}) };
 }
 
 function findFirebaseCli(cwd) {
@@ -206,7 +213,7 @@ function findFirebaseCli(cwd) {
 
 export async function readProviderState(cwd, options = {}) {
   const { hosting = false, rtdbRules = false, rtdbFlags = false, firestoreRules = false, firestoreIndexes = false,
-    functions = false, workers = [], cloudflareCommon = false, privateAudio = false, onDiagnostic } = options;
+    functions = false, workers = [], workerMigrationMetadata = false, cloudflareCommon = false, privateAudio = false, onDiagnostic } = options;
   const needsGoogle = Boolean(rtdbRules || rtdbFlags || firestoreRules || firestoreIndexes);
   const needsCloudflare = Boolean((Array.isArray(workers) && workers.length > 0) || cloudflareCommon || privateAudio);
   if (!needsGoogle && !needsCloudflare && !functions) return {};
@@ -267,7 +274,7 @@ export async function readProviderState(cwd, options = {}) {
   if (needsCloudflare) {
     if (cloudflare.status === 'rejected') probes['Cloudflare credential'] = () => readSettled(cloudflare);
     else {
-      if (Array.isArray(workers) && workers.length) probes.workers = () => collectProviderReads(Object.fromEntries([...new Set(workers)].map(name => [name, () => readWorkerState(name, cf)])));
+      if (Array.isArray(workers) && workers.length) probes.workers = () => collectProviderReads(Object.fromEntries([...new Set(workers)].map(name => [name, () => readWorkerState(name, cf, { includeServiceMetadata: workerMigrationMetadata })])));
       if (cloudflareCommon) probes.common = () => collectProviderReads({
         accountSubdomain: () => cf(`${account}/workers/subdomain`), domains: () => cf(`${account}/workers/domains`),
         zones: async () => { const zones = (await cf(`/zones?account.id=${CLOUDFLARE_ACCOUNT_ID}&per_page=50`)).map(entry => entry.id).sort(); assert.deepEqual(zones, [CLOUDFLARE_ZONE_ID], 'Cloudflare zone inventory changed'); return zones; },

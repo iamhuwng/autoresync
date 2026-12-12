@@ -9,6 +9,14 @@
   "kv_namespaces": [
     { "binding": "AI_KEYS", "id": "3dcc67de4309453fb6ba789b7a357215" }
   ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "AI_QUOTA_LEDGER", "class_name": "AiQuotaLedger" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1-ai-quota-ledger", "new_sqlite_classes": ["AiQuotaLedger"] }
+  ],
   "ratelimits": [
     {
       "name": "THCS_RATE_LIMITER",
