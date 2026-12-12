@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import net from 'node:net';
 import test from 'node:test';
 import { requiredProductionModes } from '../deploy-live.mjs';
@@ -9,6 +9,7 @@ import {
   spareFirebaseProject,
   spareMediaOrigin,
   spareUploadWorker,
+  spareAiGatewayWorker,
 } from '../spare-dev-config.mjs';
 import { allocateFreePort, parseSpareDevArgs, resolveSparePort, SPARE_AUTO_PORT_POOL } from '../spare-dev.mjs';
 import { isLocalhostSpareOrigin } from '../release-spare-readback.mjs';
@@ -38,6 +39,7 @@ test('spare development replaces browser config, discards ambient Vite settings,
   assert.equal(env.VITE_FIREBASE_PROJECT_ID, spareFirebaseProject);
   assert.equal(env.VITE_R2_UPLOAD_WORKER_URL, spareUploadWorker);
   assert.equal(env.VITE_STUDENT_AGENDA_WORKER_URL, 'https://luyentap-student-agenda-spare.iamhuwng.workers.dev');
+  assert.equal(env.VITE_THCS_GEMMA_WORKER_URL, spareAiGatewayWorker);
   assert.equal(env.VITE_R2_PUBLIC_ORIGIN, spareMediaOrigin);
   assert.equal(env.vite_homework_notification_url, undefined);
   assert.equal(env.VITE_FIREBASE_AUTH_EMULATOR_HOST, undefined);

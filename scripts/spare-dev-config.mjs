@@ -1,8 +1,9 @@
-import { requiredProductionModes } from './deploy-live.mjs';
+﻿import { requiredProductionModes } from './deploy-live.mjs';
 
 export const spareFirebaseProject = 'luyentap-pdf-qa-20261021';
 export const spareHostingOrigin = `https://${spareFirebaseProject}.web.app`;
 export const spareUploadWorker = 'https://luyentap-qualification-upload-signer.iamhuwng.workers.dev';
+export const spareAiGatewayWorker = 'https://thcs-gemma-qualification.iamhuwng.workers.dev';
 export const spareMediaOrigin = 'https://pub-5cdccfd403e74446a08888b417cac680.r2.dev';
 export const spareBookSourceB2UploadOrigin = 'https://axgsodluzsdz.compat.objectstorage.ap-singapore-1.oraclecloud.com';
 export const spareFeatureFlags = Object.freeze({
@@ -47,6 +48,7 @@ export function spareDevelopmentEnv(browserConfig, inherited = process.env) {
     VITE_SPARE_ENV_VALIDATED: 'true',
     VITE_R2_UPLOAD_WORKER_URL: spareUploadWorker,
     VITE_STUDENT_AGENDA_WORKER_URL: 'https://luyentap-student-agenda-spare.iamhuwng.workers.dev',
+    VITE_THCS_GEMMA_WORKER_URL: spareAiGatewayWorker,
     VITE_LISTENING_AUTHORING_WORKER_URL: spareUploadWorker,
     VITE_LISTENING_UPLOAD_SESSION_WORKER_URL: spareUploadWorker,
     VITE_LISTENING_LIVE_DELIVERY_WORKER_URL: spareUploadWorker,
