@@ -34,6 +34,7 @@ export type AttemptOutcome =
   | 'too_large'
   | 'invalid_provider_output'
   | 'config_error'
+  | 'busy'
   | 'server'
   | 'blocked'
   | 'truncated'
