@@ -13,7 +13,7 @@ import type {
     WritingGradingTier,
 } from '../types/thcs-test.types';
 import { normalizeAnswer } from './thcsAutoMarking.service';
-import { aiService } from './ai/router.service';
+import { runWritingGrade } from './ai-port';
 import { ref, update } from 'firebase/database';
 import { database } from './firebase';
 import { buildRoute } from '../constants/routes';
@@ -242,11 +242,14 @@ async function gradeOneWritingAnswer(
     }
 
     const context = sentenceStarter ? { sentenceStarter } : keyword ? { keyword } : undefined;
-    const aiResult = await aiService.gradeWritingAnswer(
-        processedAnswer, modelAnswers, originalSentence, context
-    );
+    const aiResult = await runWritingGrade({
+        studentAnswer: processedAnswer,
+        modelAnswers,
+        originalSentence,
+        ...(context || {}),
+    });
 
-    if (!aiResult.success || !aiResult.data) {
+    if (!aiResult.ok) {
         // AI failed — fall back to teacher review
         console.warn('[WritingGrading] AI grading failed, falling back to teacher-review');
         return { gradingTier: 'teacher-review', aiScore: confidence, aiFeedback: 'AI Unavailable — Manual Review Required' };
