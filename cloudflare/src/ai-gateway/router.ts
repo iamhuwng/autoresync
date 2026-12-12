@@ -46,6 +46,7 @@ export type ReportOutcome =
   | 'key_unavailable';
 
 export interface AcquireOptions {
+  readonly probe?: boolean;
   readonly serverFailedKeyIds?: readonly string[];
 }
 

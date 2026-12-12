@@ -283,7 +283,7 @@ export async function run<TOutput = string>(
   };
 }
 
-async function adminRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function authenticatedRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const auth = await getBearerToken();
   if (!auth) throw new Error('AI gateway unavailable');
   const response = await fetch(`${auth.baseUrl}${path}`, {
@@ -302,7 +302,7 @@ async function adminRequest<T>(path: string, init: RequestInit = {}): Promise<T>
 }
 
 export async function getAiModelSwitches(): Promise<ModelSwitchesMap> {
-  const result = await adminRequest<{ switches: ModelSwitchesMap }>('/ai/switches');
+  const result = await authenticatedRequest<{ switches: ModelSwitchesMap }>('/ai/switches');
   return result.switches;
 }
 
@@ -310,19 +310,30 @@ export async function setAiModelSwitch(
   modelId: ModelId,
   disabled: boolean,
 ): Promise<ModelSwitchesMap> {
-  const result = await adminRequest<{ switches: ModelSwitchesMap }>('/ai/switches', {
+  const result = await authenticatedRequest<{ switches: ModelSwitchesMap }>('/ai/switches', {
     method: 'PATCH',
     body: JSON.stringify({ modelId, disabled }),
   });
   return result.switches;
 }
 
+export async function getAiGatewayStatus() {
+  const result = await authenticatedRequest<{ available: boolean; checkedAt: number; shortestCooldownRemaining?: number }>('/ai/run', {
+    method: 'POST', body: JSON.stringify({ taskId: 'ai.status', input: {} }), signal: AbortSignal.timeout(5000),
+  });
+  if (typeof result.available !== 'boolean' || !Number.isFinite(result.checkedAt)
+    || (result.shortestCooldownRemaining !== undefined && !Number.isFinite(result.shortestCooldownRemaining))) {
+    throw new Error('Invalid availability response');
+  }
+  return result;
+}
+
 export async function getAiGatewayHealth(): Promise<AiGatewayHealth> {
-  return adminRequest<AiGatewayHealth>('/ai/health');
+  return authenticatedRequest<AiGatewayHealth>('/ai/health');
 }
 
 export async function reconcileAiKeys(): Promise<ReconcileAiKeysResult> {
-  return adminRequest<ReconcileAiKeysResult>('/ai/keys/reconcile', {
+  return authenticatedRequest<ReconcileAiKeysResult>('/ai/keys/reconcile', {
     method: 'POST',
   });
 }
