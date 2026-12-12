@@ -10,6 +10,14 @@ import {
   thcsCompromiseTask,
   thcsRepairTask,
 } from './thcs.ts';
+import {
+  aiStatusTask,
+  formativeFeedbackTask,
+  listeningImportTask,
+  progressiveFeedbackTask,
+  thcsWritingGradeTask,
+  writingSuggestionsTask,
+} from './app-wide.ts';
 
 export {
   answerKeyInferTask,
@@ -17,6 +25,14 @@ export {
   answerKeySuggestAlternativesTask,
 } from './answer-key.ts';
 export { readingPassagesTask, readingQuestionsTask } from './reading.ts';
+export {
+  aiStatusTask,
+  formativeFeedbackTask,
+  listeningImportTask,
+  progressiveFeedbackTask,
+  thcsWritingGradeTask,
+  writingSuggestionsTask,
+} from './app-wide.ts';
 export type { ReadingExtractionInput } from './reading.ts';
 
 export {
@@ -65,6 +81,7 @@ export type {
   TaskInputValidationResult,
   TokenUsage,
 } from './types.ts';
+export type { AppWideTaskInput } from './app-wide.ts';
 
 export {
   INBOUND_MAX_BYTES,
@@ -98,6 +115,12 @@ export const TASK_REGISTRY: Readonly<Record<string, TaskDefinition<unknown>>> = 
   [thcsAnswerInferenceTask.id]: thcsAnswerInferenceTask as TaskDefinition<unknown>,
   [readingPassagesTask.id]: readingPassagesTask as TaskDefinition<unknown>,
   [readingQuestionsTask.id]: readingQuestionsTask as TaskDefinition<unknown>,
+  [thcsWritingGradeTask.id]: thcsWritingGradeTask as TaskDefinition<unknown>,
+  [writingSuggestionsTask.id]: writingSuggestionsTask as TaskDefinition<unknown>,
+  [formativeFeedbackTask.id]: formativeFeedbackTask as TaskDefinition<unknown>,
+  [progressiveFeedbackTask.id]: progressiveFeedbackTask as TaskDefinition<unknown>,
+  [aiStatusTask.id]: aiStatusTask as TaskDefinition<unknown>,
+  [listeningImportTask.id]: listeningImportTask as TaskDefinition<unknown>,
 });
 
 export function getTask(
