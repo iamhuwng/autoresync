@@ -31,7 +31,7 @@ These are settled. Do not reopen them without the owner.
 | Scope | Every current AI workflow moves behind the port. Migration order may leave temporary compatibility paths, but no workflow remains permanently outside the boundary. |
 | Quota pools | Each Gemini key is from a separate Google project and each Groq key from a separate Groq organisation, so every key is its own quota pool. |
 | Raw `/ai/*` abuse | Raw provider routes are temporary compatibility paths only. They are removed after all callers migrate and gateway task authorization covers the former use cases. |
-| Gemini relay | The Deno relay exists for geo-location and stays in the Gemini path. Deno Deploy shuts down around April 2027, so replacing it is a **required** step (§8, step 6). |
+| Gemini relay | The Deno relay exists for geo-location and stays in the Gemini path. Deno Deploy shuts down around April 2027, so replacing it is a **required** step (§8, step 9). |
 | Heavy model | `gemini-3.5-flash-lite` (PR #373), chosen for the most generous free tier among large-context models. |
 
 ## 3. Current state
@@ -56,7 +56,7 @@ These are settled. Do not reopen them without the owner.
 | THCS editor blocks (`THCSFillInBlock`, `THCSWritingBlock`) | `aiService.suggestAlternativeAnswers` (`originalSentence` / `sentenceTemplate`, `fill-in` or `writing`, existing answers, optional `sentenceStarter`/`keyword`, returning `{ answer, confidence }[]`) |
 | THCS import | Chains in [`thcs-retry-manager.ts`](../../src/services/test-creation/thcs-retry-manager.ts): `REPAIR_CHAIN` and `COMPROMISE_CHAIN` run Groq → Workers AI Gemma → Gemini; `ANSWER_INFERENCE_CHAIN` runs Gemini → Gemma → Groq, sharing a 12-call session budget (`DEFAULT_MAX_SESSION_AI_CALLS`). `thcsDocumentParser.service.ts` calls Groq, Gemini and `/thcs/gemma` directly. Output is **plain text**. When Groq truncates (`finish_reason === 'length'`) or a candidate fails the feature's checks (dropped questions, altered text), the chain advances to the next model. |
 | Reading V2 auto-import | [`readingV2AutoImport.service.ts`](../../src/services/reading-v2/readingV2AutoImport.service.ts) uses Gemini only. Production is pinned to the `v4-full-doc` lane (`READING_V2_AUTO_ACTIVE_PIPELINE_LANE` in [`TestCreationModal.tsx`](../../src/components/test-creation/TestCreationModal.tsx)): full-document passages run first and return early on failure, followed by full-document questions (both requesting up to 65,536 output tokens), plus per-chunk recovery on questions when multiple chunks have disjoint question ownership (`autoV4ChunksHaveDisjointQuestionOwnership`). The `legacy-gemini-chunk` lane is unreachable from the UI. |
-| Grading, writing suggestions, formative and progressive feedback | `aiService`, `gemini-key-rotation`, and direct provider wrappers. **Not in this plan's scope.** |
+| Grading, writing suggestions, formative and progressive feedback | `aiService`, `gemini-key-rotation`, and direct provider wrappers. These callers are included in the app-wide migration and move to the named learning tasks in §9. |
 
 ### 3.3 Problems this plan fixes
 
