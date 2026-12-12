@@ -1,20 +1,22 @@
 # AI gateway ("one port") plan
 
-> **Status (2026-12-08): proposed, not implemented.** The owner has approved the decisions in §2. The design and document went through seven read-only council review rounds (§11). No code in this plan exists yet. The only related change in flight is PR #373, which switches the Gemini model ID.
+> **Status (2026-12-12): app-wide migration target.** The owner has expanded this plan from a scoped migration to the current app-wide AI boundary. The implementation is staged so existing workflows remain available while each caller moves behind the same named-task port.
 >
-> **Scope:** Reading V2 auto-import, THCS test import and editor tools, and the answer-key tools. Grading and feedback are deliberately left on the current path (§8).
+> **Scope:** Every current LuyenTap AI workflow, including Reading V2 auto-import, THCS import and editor tools, answer-key tools, grading, writing suggestions, formative feedback, progressive feedback, AI status, and Listening V2 AI calls. The migration ends when feature code no longer selects providers, models, keys, browser-side cooldowns, or raw provider routes.
 
 ## 1. Purpose
 
 LuyenTap uses several free-tier AI providers: Gemini, Groq and Cloudflare Workers AI. Free tiers shrink, models get deprecated, and new providers appear. Today each feature is wired to providers in its own way, so every provider change means editing feature code.
 
-This plan puts every provider behind one port:
+This plan puts every provider behind one application port:
 
 - Features ask for a **named task** (`thcs.repair`, `reading.questions`). They never name a provider or a model.
 - **One routing file** in the repo says which models serve which tasks, in which order.
 - **One quota ledger** on the server knows which keys are usable right now.
 
-When a provider changes, the edit is one line in the routing file, tested and redeployed. Feature code does not change.
+When a provider changes, the edit is one routing or adapter change, tested and redeployed. Feature code does not change. A provider outage, quota change, model deprecation, or key rotation therefore stays inside the gateway boundary instead of becoming a feature-by-feature repair.
+
+The product outcome is workflow continuity. Teachers and students continue to use grading, feedback, imports, answer-key assistance, and editor suggestions while the gateway chooses a usable provider. A caller receives a stable task result or a structured recoverable failure, and each workflow keeps its existing manual correction or retry path.
 
 ## 2. Owner decisions
 
@@ -26,9 +28,9 @@ These are settled. Do not reopen them without the owner.
 | API shape | Named tasks only. Text or JSON output only. No general-purpose "call any model" endpoint, no vision, no audio for now. |
 | Routing config | A file in the repo. Git is the history; a redeploy is the rollback. The admin page gets **on/off switches per model** only. |
 | Model grouping | Models are grouped by capability. Light work goes to Groq first; heavy work goes to the large-context Gemini model. |
-| Scope | Grading and feedback are excluded from this migration. |
+| Scope | Every current AI workflow moves behind the port. Migration order may leave temporary compatibility paths, but no workflow remains permanently outside the boundary. |
 | Quota pools | Each Gemini key is from a separate Google project and each Groq key from a separate Groq organisation, so every key is its own quota pool. |
-| Raw `/ai/*` abuse | No standalone fix now. Any signed-in user can still call the raw routes until grading and feedback migrate. This is accepted risk. |
+| Raw `/ai/*` abuse | Raw provider routes are temporary compatibility paths only. They are removed after all callers migrate and gateway task authorization covers the former use cases. |
 | Gemini relay | The Deno relay exists for geo-location and stays in the Gemini path. Deno Deploy shuts down around April 2027, so replacing it is a **required** step (§8, step 6). |
 | Heavy model | `gemini-3.5-flash-lite` (PR #373), chosen for the most generous free tier among large-context models. |
 
@@ -277,13 +279,44 @@ Each step deletes the old path for the callers it moves. No compatibility layer 
 | 3. Answer-key tools | Three JSON tasks: `answerKey.parse` (`light`, preserving `startQuestion`/`endQuestion` bounds), `answerKey.infer` (`heavyThenLight`, preserving passage text, questions, `options` and optional `labeledOptions`), and `answerKey.suggestAlternatives` (`light`, preserving `originalSentence` / `sentenceTemplate`, `questionType`, existing answers, `sentenceStarter`/`keyword` context, and `{ answer, confidence }[]` output). Deploy Worker first, run authenticated `POST /ai/run` cutover check on `answerKey.parse`, then promote Hosting and record the compatible pair. |
 | 4. THCS | Repair and compromise on `light` (dropping the second Gemini attempt that differs only by temperature), answer inference on `heavyThenLight`, and the parser's direct calls, preserving the shared 12-call import session budget (`DEFAULT_MAX_SESSION_AI_CALLS` counting `/ai/run` calls) and retrying `truncated` via `exclude`. Start after the THCS parser work in progress has landed. Deploy Worker first, then Hosting (recording the compatible pair). Retain `/thcs/gemma` until the last Hosting release still calling it (including any rollback-eligible Hosting release) is retired; then delete `/thcs/gemma` from the gateway Worker and the duplicate in `cloudflare/worker.js` after confirming nothing else calls it. |
 | 5. Reading V2 | Two JSON tasks on `heavy` (`requestedOutputTokens: 65_536`): `reading.passages` and `reading.questions` (chunk recovery reuses `reading.questions` with fresh `exclude` per chunk, preserving disjoint-chunk guard, structural `truncatedJson` recovery, and `rate_limited`-only quota diagnostics). Deploy Worker first, run the §7 max-size CPU/duration acceptance check, then promote Hosting (recording the compatible pair) and delete the unreachable `legacy-gemini-chunk` lane after confirming its callers. |
-| 6. Relay replacement | Find and test a geo-safe replacement for the Deno relay, with its own acceptance test verifying **both** explicit `X-Gemini-Model` and legacy no-header requests, live before Deno Deploy shuts down (around April 2027). Scheduled independently of steps 2–5. |
+| 6. Writing and feedback | Add `thcs.writing.grade`, `writing.suggestions`, `feedback.formative`, and `feedback.progressive`; migrate grading, suggestions, formative feedback, and progressive feedback while preserving existing rubric, draft, result, and student-facing contracts. |`r`n| 7. Status and Listening | Add `ai.status` and `listening.import`; route Listening V2 through the gateway and replace direct provider health probes. |`r`n| 8. Boundary removal | Remove raw `/ai/*` provider routes, browser key rotation and cooldown services, direct provider imports, duplicate `/thcs/gemma` handlers, and unused compatibility code after release checks prove no rollback-eligible Hosting caller needs them. |`r`n| 9. Relay replacement | Find and test a geo-safe replacement for the Deno relay, with acceptance tests for both explicit `X-Gemini-Model` and legacy no-header requests before Deno Deploy shuts down. |
 
-**Not migrated now.** `thcsWritingGrading.service.ts`, `writingSuggestionService.ts` (with `writingSuggestionKeyLease`), `formativeFeedback.service.ts`, `progressiveFeedback.service.ts`, and `ai-status.service.ts` / `useAIStatus`. Because they still have callers, `router.service.ts`, `gemini.provider.ts`, `groq.provider.ts`, `gemini-key-rotation.service.ts`, `key-cooldown.service.ts`, `browser-provider-clients.ts` and the raw `/ai/*` routes stay until those features move.
+**Temporary compatibility paths.** The legacy provider clients, raw `/ai/*` routes, duplicate `/thcs/gemma` handlers, and browser-side cooldown code may remain only while a rollback-eligible Hosting release still calls them. Each path gets a named retirement condition in the release record. Once its last caller moves, delete the path and its tests in the same slice.
+## App-wide caller inventory and migration completion
 
-> **Dated exception (2026-12-08):** two AI paths will exist side by side until grading and feedback migrate. This is an explicit, owner-approved exception to the pre-launch "no dual paths" rule in [`AGENTS.md`](../../AGENTS.md). Exit condition: grading and feedback are migrated and the old client rotation code and raw `/ai/*` routes are deleted.
+The existing slices cover only the first three caller families. The app-wide migration must also move every current AI entry point below. Each row becomes a named task with a typed input contract, server-rendered prompt, route authorization, provider-independent client helper, and caller-specific validation or recovery.
 
-## 9. Out of scope for v1
+| Caller family | Current app surface | Target task family | Completion condition |
+|---|---|---|---|
+| Reading V2 | `readingV2AutoImport.service.ts`, Test Creation Modal, Reading Studio | `reading.passages`, `reading.questions` | No direct Gemini or legacy chunk calls remain; source review, manual creation, undo and redo remain available. |
+| THCS import | `thcsDocumentParser.service.ts`, retry manager, THCS Studio | `thcs.repair`, `thcs.compromise`, `thcs.answerInference` | Parser and retry manager call only `aiPort`; the 12-call budget counts gateway calls and partial imports remain editable. |
+| Answer-key tools | Mass import, missing-answer dialog, THCS editor suggestions | `answerKey.parse`, `answerKey.infer`, `answerKey.suggestAlternatives` | No `aiService` answer-key methods or provider-specific callers remain. |
+| IELTS writing grading | `thcsWritingGrading.service.ts`, grading queues and result views | `thcs.writing.grade` | Rubric output, mark composition, teacher draft save, publish and student result contracts remain unchanged. |
+| Writing suggestions | `writingSuggestionService.ts`, `writingSuggestionKeyLease.service.ts` | `writing.suggestions` | Suggestions use the port and preserve lease, retry, timeout and manual-edit behavior. |
+| Formative feedback | `formativeFeedback.service.ts` and result panels | `feedback.formative` | Feedback generation and failure announcements use the port without exposing provider or key details. |
+| Progressive feedback | `progressiveFeedback.service.ts` and live writing flows | `feedback.progressive` | Incremental feedback remains bounded, cancellable and safe to abandon without corrupting drafts. |
+| AI status | `ai-status.service.ts`, `useAIStatus` and unavailable banners | `ai.status` | Status reads the gateway health contract and does not make feature code probe providers directly. |
+| Listening V2 | `cloudflare/src/upload-worker/listening-v2-import.ts` and any client caller | `listening.import` | The direct Workers AI call is removed or routed through the same task and quota contract. |
+| Legacy provider clients | `browser-provider-clients.ts`, key rotation, cooldown service, raw `/ai/*` routes | Gateway-owned adapters and error contract | Browser key selection, provider model unions, cooldown state, and raw provider endpoints are deleted after caller migration. |
+
+The routing must preserve the app's resource-efficient capability split. Light tasks try Groq first, heavy tasks require a model with sufficient context and output capacity, and a light task never falls back to a model that cannot satisfy its contract. Heavy-tier quota remains reserved for heavy work. Provider account or project pools, rather than browser-visible key positions, determine capacity.
+
+Temporary compatibility endpoints may remain only while an older Hosting release can call them. Every compatibility path must name its retirement condition and be covered by release checks.
+
+### App-wide acceptance gates
+
+The migration is complete only when all current callers satisfy these repository checks:
+
+1. A repository search finds no feature-owned provider, model, key selection, or provider-specific retry for migrated workflows.
+2. A caller-level test proves each task's success, provider fallback, quota exhaustion, timeout, malformed output, and total-unavailable behavior.
+3. Browser flows prove manual recovery and preserve existing teacher and student result contracts.
+4. Gateway authorization prevents a caller from invoking another workflow's task or arbitrary provider prompt.
+5. The single quota ledger is the only source of key health and cooldown state.
+6. Raw provider routes, browser rotation, and compatibility code are deleted once their retirement conditions are met.
+7. `release-check.mjs` rejects new direct provider imports and rejects task or caller cutovers that would leave a Hosting release without its required task IDs.
+8. The final release record includes per-workflow evidence and a complete list of retired paths.
+
+## 10. Out of scope for the app-wide migration
 
 - An admin editor for routing.
 - Per-user or per-role token budgets, a per-call usage log, a usage totals table, and counting of rejected outputs.
@@ -294,9 +327,9 @@ Each step deletes the old path for the callers it moves. No compatibility layer 
 - Streaming.
 - Output schemas in the shared task module.
 - Google-hosted Gemma. Add it later as a routing entry after a fixture run, once its system-prompt and JSON-mode support are checked.
-- Connecting the "AI unavailable" banner to the new health endpoint.
+- Vision, audio, streaming, and general-purpose provider prompts.\n- Paid-provider cost accounting, token reservation with settlement, and automated model-quality promotion.
 
-## 10. Open items to verify during implementation
+## 11. Open items to verify during implementation
 
 These are stated in the plan but not yet measured or tested.
 
@@ -308,7 +341,7 @@ These are stated in the plan but not yet measured or tested.
 6. Gemini free-tier limits were read from one of the Google projects; the others are assumed to match.
 7. Which platform replaces the Deno relay while keeping Gemini requests in an allowed region.
 
-## 11. Review record
+## 12. Review record
 
 Read-only design and document audits on 2026-12-08/09. Rounds 1–3 reviewed the design drafts (Claude seat: Opus 5.5 in Round 1, Fable 5.2 in Rounds 2–3). Round 4 audited the committed plan (Claude Fable failed with `403 INSUFFICIENT_POINTS` and was omitted by the owner). Round 5 used Claude Opus 5.5 via Antigravity. Rounds 6–7 used Claude Opus 5.5 (`claudeAgent`), GPT 6.2 Astra (`codex`), and Gemini 4 Neon (`antigravity`).
 
