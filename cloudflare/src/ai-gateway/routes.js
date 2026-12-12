@@ -316,7 +316,8 @@ async function proxyProvider(request, env, auth, provider, ledger) {
 }
 
 async function handleAiRun(request, env, auth, profile, ledger, options = {}) {
-  const limited = await env.THCS_RATE_LIMITER.limit({ key: `ai:${auth.uid}` });
+  const prefix = env.AI_LISTENING_ONLY === 'true' ? 'qualification:ai' : 'ai';
+  const limited = await env.THCS_RATE_LIMITER.limit({ key: `${prefix}:${auth.uid}` });
   if (!limited?.success) {
     return aiRunError('rate_limited', 429, USER_RATE_LIMIT_RETRY_AFTER);
   }
@@ -337,6 +338,9 @@ async function handleAiRun(request, env, auth, profile, ledger, options = {}) {
     return aiRunError('invalid_request', 400);
   }
 
+  if (env.AI_LISTENING_ONLY === 'true' && body.taskId !== 'listening.import') {
+    return aiRunError('denied', 403);
+  }
   if (body.taskId === 'ai.status') {
     if (!['teacher', 'student', 'super_admin'].includes(profile.role)) return aiRunError('denied', 403);
     if (!validStatusInput(body)) return aiRunError('invalid_request', 400);
@@ -362,6 +366,11 @@ async function handleAiRun(request, env, auth, profile, ledger, options = {}) {
       .map(([modelId]) => modelId),
   );
 
+  if (env.AI_LISTENING_ONLY === 'true') {
+    for (const model of Object.values(models)) {
+      if (model.provider !== 'workers-ai') disabledModels.add(model.id);
+    }
+  }
   const resolveKey = async (provider, keyId) => {
     const entry = await env.AI_KEYS.get(`${KEY_PREFIX}${keyId}`, 'json');
     // DO is the sole authority for isActive: ignore stale KV entry.isActive === false.
@@ -414,7 +423,12 @@ async function handleAiRun(request, env, auth, profile, ledger, options = {}) {
 export async function handleAiGatewayRequest(request, env, auth, profile, options = {}) {
   const path = new URL(request.url).pathname;
 
-  if (!env.AI_KEYS || !env.THCS_RATE_LIMITER || !env.AI_QUOTA_LEDGER) {
+  const listeningOnly = env.AI_LISTENING_ONLY === 'true';
+  if (listeningOnly && path !== '/ai/run') return json({ error: 'not_found' }, 404);
+  const configured = listeningOnly
+    ? env.FIREBASE_PROJECT_ID === 'luyentap-pdf-qa-20261021' && env.AI && !env.AI_KEYS && !env.GEMINI_RELAY_TOKEN
+    : env.AI_KEYS;
+  if (!configured || !env.THCS_RATE_LIMITER || !env.AI_QUOTA_LEDGER) {
     return path === '/ai/run'
       ? aiRunError('unavailable', 503)
       : json({ error: 'ai_unavailable' }, 503);

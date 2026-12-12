@@ -144,6 +144,7 @@ export function createInMemoryLedger(initialKeys = []) {
         const row = pools.get(poolKey('workers-ai', 'account', model));
         if (row && row.cooldownUntil > nowMs) {
           return {
+            ...(row.cooldownReason === 'daily_exhausted' ? { daily: true } : {}),
             error: 'rate_limited',
             retryAfter: Math.max(1, Math.ceil((row.cooldownUntil - nowMs) / 1_000)),
           };

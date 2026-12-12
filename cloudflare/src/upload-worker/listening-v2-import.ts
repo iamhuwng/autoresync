@@ -235,6 +235,9 @@ export function createListeningV2ImportWorkerHandler(deps?: {
         const attempts = (gatewayPayload?.meta as Record<string, unknown> | undefined)?.attempts;
         const hasAttemptOutcome = (outcome: string): boolean => Array.isArray(attempts)
           && attempts.some((attempt) => attempt && typeof attempt === 'object' && (attempt as Record<string, unknown>).outcome === outcome);
+        if (error === 'denied') throw new ImportWorkerError(403, 'teacher_required', 'An active teacher account is required.');
+        if (error === 'invalid_request') throw new ImportWorkerError(400, 'invalid_request', 'Invalid Listening import request.');
+        if (hasAttemptOutcome('busy')) throw new ImportWorkerError(503, 'ai_busy', 'AI is temporarily at capacity. Retry this Part shortly or paste External AI JSON.');
         if (error === 'rate_limited' && hasAttemptOutcome('daily_exhausted')) throw new ImportWorkerError(429, 'ai_quota_exhausted', 'Daily AI quota is exhausted. Completed Parts are preserved — use External AI for the remaining Parts.');
         if (error === 'rate_limited') {
           const retryAfter = gatewayPayload?.retryAfter;

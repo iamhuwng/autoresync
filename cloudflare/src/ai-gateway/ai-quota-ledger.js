@@ -499,7 +499,7 @@ export class AiQuotaLedger extends DurableObject {
     if (provider === 'workers-ai') {
       const rows = sql
         .exec(
-          "SELECT cooldown_until FROM pool_state WHERE provider = 'workers-ai' AND key_id = 'account' AND model = ?",
+          "SELECT cooldown_until, cooldown_reason FROM pool_state WHERE provider = 'workers-ai' AND key_id = 'account' AND model = ?",
           model,
         )
         .toArray();
@@ -507,6 +507,7 @@ export class AiQuotaLedger extends DurableObject {
       if (cooldownUntil > nowMs) {
         return {
           error: 'rate_limited',
+          ...(rows[0].cooldown_reason === 'daily_exhausted' ? { daily: true } : {}),
           retryAfter: Math.max(1, Math.ceil((cooldownUntil - nowMs) / 1_000)),
         };
       }

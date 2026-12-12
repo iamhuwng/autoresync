@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -167,4 +168,27 @@ test('local /ai/run rejects a serialized Gemini body over the relay cap before f
     error: 'too_large', meta: { attempts: [{ model: 'gemini/gemini-3.5-flash-lite', outcome: 'too_large' }] },
   });
   assert.equal(upstreamCalls, 0);
+});
+
+test('qualification upload targets a private Workers AI gateway with an independent SQLite ledger', () => {
+  const config = name => JSON.parse(readFileSync(new URL(`../../cloudflare/wrangler.${name}.jsonc`, import.meta.url), 'utf8'));
+  const production = config('thcs-gemma');
+  const qa = production.env.qualification;
+  const upload = config('qualification');
+  assert.deepEqual(upload.services.find(item => item.binding === 'THCS_GEMMA'), {
+    binding: 'THCS_GEMMA', service: qa.name,
+  });
+  assert.equal(qa.name, 'thcs-gemma-qualification');
+  assert.notEqual(qa.name, production.name);
+  assert.equal(qa.workers_dev, false);
+  assert.equal(qa.vars.AI_LISTENING_ONLY, 'true');
+  assert.equal(qa.vars.FIREBASE_PROJECT_ID, upload.vars.FIREBASE_PROJECT_ID);
+  assert.equal(qa.vars.FIREBASE_DB_URL, upload.vars.FIREBASE_DB_URL);
+  assert.deepEqual(qa.kv_namespaces, []);
+  assert.equal(qa.ai.binding, 'AI');
+  assert.deepEqual(qa.durable_objects.bindings, [{ name: 'AI_QUOTA_LEDGER', class_name: 'AiQuotaLedger' }]);
+  assert.ok(production.migrations.some(m => m.new_sqlite_classes.includes('AiQuotaLedger')));
+  assert.equal(qa.ratelimits[0].name, 'THCS_RATE_LIMITER');
+  assert.equal(qa.ratelimits[0].namespace_id, upload.ratelimits[0].namespace_id);
+  assert.notEqual(qa.ratelimits[0].namespace_id, production.ratelimits[0].namespace_id);
 });

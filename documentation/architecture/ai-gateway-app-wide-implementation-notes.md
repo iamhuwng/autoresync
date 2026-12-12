@@ -1,12 +1,13 @@
-﻿# AI gateway app-wide migration implementation notes
+# AI gateway app-wide migration implementation notes
 
-## Bounded Listening V2 blocker
+## Listening V2
 
-The Listening V2 upload Worker currently receives a Firebase UID after its existing authentication wrapper. It does not receive a Firebase ID token, a gateway session, or a private service binding to the `thcs-gemma` Worker. Calling `POST /ai/run` from `cloudflare/src/upload-worker/listening-v2-import.ts` therefore cannot satisfy the gateway authorization contract without changing the upload request and Worker environment contract. Forwarding the caller's UID as an authorization value would be rejected by the gateway and would weaken the auth boundary.
+The upload Worker checks teacher access and restore state, then forwards the original Firebase bearer token and validated part data through the THCS_GEMMA service binding. The gateway verifies that token and reads the account profile independently. Only teachers and super admins may dispatch listening.import. The gateway renders the prompt, checks switches and the quota ledger, then calls Workers AI. The upload handler translates gateway outcomes into the existing part retry and external import flow.
 
-The current direct Workers AI call remains isolated behind `createListeningV2ImportWorkerHandler`, with its existing validation and error mapping tests. The replacement is separately testable once one of these bounded dependencies is supplied.
+Production uses thcs-gemma and requires its key store. The qualification upload signer targets thcs-gemma-qualification directly. This private Worker accepts only listening.import, uses the qualification Firebase project, and has its own SQLite Durable Object. It reuses the qualification upload limiter namespace with a separate qualification:ai key prefix. Workers AI usage remains account-wide.
 
-1. Add an authenticated gateway session token to the upload Worker request and validate it at the gateway, or
-2. Add a private Worker service binding and a signed internal assertion accepted only by the gateway Worker.
+Wrangler warns about the omitted production AI_KEYS binding. The empty qualification KV list is deliberate. The qualification handler rejects a key binding or relay token. Keep the production and qualification environments separate when reviewing configuration.
 
-No production deployment or relay shutdown should proceed until that contract is selected and covered by authorization, timeout, malformed-output, and total-unavailable tests.
+## Local evidence boundaries
+
+The gateway Worker tests exercise the upload handler through real gateway dispatch with stubbed Firebase verification, profile reads and model responses. The local gateway tests check the binding target and environment configuration. These checks and Wrangler dry runs leave deployed bindings, live provider behavior and browser recovery for separate verification.

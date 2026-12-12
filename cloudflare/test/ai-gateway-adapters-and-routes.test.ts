@@ -20,6 +20,7 @@ interface WorkerTestEnv {
   AI_QUOTA_LEDGER: {
     idFromName(name: string): unknown;
     get(id: unknown): {
+      setSwitch(id: string, disabled: boolean): Promise<unknown>;
       createKey(input: unknown): Promise<{ created: boolean; key: { id: string } }>;
       updateKey(id: string, input: { isActive: boolean }): Promise<unknown>;
       report(pool: unknown, outcome: string, retryAfter?: number): Promise<unknown>;
