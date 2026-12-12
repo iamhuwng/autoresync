@@ -4,6 +4,7 @@ import {
     type AuthenticatedCaller,
     type ExternalNotificationStore,
     type GroupEntityKind,
+    type HomeworkAuthorityTarget,
     type PersistedStudentUserInfo,
     type PilotDestinationAllowlist,
     type PilotEmailOutboxRecord,
@@ -38,9 +39,12 @@ export const STUDENT_1: AuthenticatedCaller = { uid: 'stu-1', role: 'student' };
 interface Seed {
     entityOwners?: Record<string, string>;
     homeworkOwners?: Record<string, string>;
-    homeworkTimes?: Record<string, { assignedAt?: number; scheduledAvailableFrom?: number }>;
+    homeworkTargets?: Record<string, HomeworkAuthorityTarget>;
+    homeworkBookFlags?: Record<string, boolean>;
+    homeworkTimes?: Record<string, { assignedAt?: number; scheduledAvailableFrom?: number; dueAt?: number | null }>;
     classStudents?: Record<string, string[]>;
     savedGroupStudents?: Record<string, string[]>;
+    teacherStudents?: Record<string, string[]>;
     users?: Record<string, PersistedStudentUserInfo>;
     restoreInProgress?: boolean;
 }
@@ -144,9 +148,22 @@ export function createMemoryStore(seed?: Seed) {
         async readSavedGroupStudentIds(groupId) {
             return seed?.savedGroupStudents?.[groupId] ?? null;
         },
+        async readTeacherStudentIds(teacherId) {
+            return seed?.teacherStudents?.[teacherId] ?? null;
+        },
         async readHomework(homeworkId) {
             const ownerTeacherId = homeworkOwners.get(homeworkId);
-            return ownerTeacherId ? { ownerTeacherId, assignedAt: 1, ...seed?.homeworkTimes?.[homeworkId] } : null;
+            const target = seed?.homeworkTargets?.[homeworkId];
+            const isBookHomework = seed?.homeworkBookFlags?.[homeworkId];
+            return ownerTeacherId
+                ? {
+                    ownerTeacherId,
+                    assignedAt: 1,
+                    ...seed?.homeworkTimes?.[homeworkId],
+                    ...(target ? { target } : {}),
+                    ...(isBookHomework ? { isBookHomework: true } : {}),
+                }
+                : null;
         },
         async readHomeworkOwner(homeworkId) {
             return homeworkOwners.get(homeworkId) ?? null;

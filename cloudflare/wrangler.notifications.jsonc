@@ -56,7 +56,8 @@
   "secrets": {
     "required": [
       "FIREBASE_WEB_API_KEY",
-      "NOTIFICATION_COMMAND_GOOGLE_SA_KEY"
+      "NOTIFICATION_COMMAND_GOOGLE_SA_KEY",
+      "STUDY_REMINDER_INTERNAL_SECRET"
     ]
   },
   "vars": {

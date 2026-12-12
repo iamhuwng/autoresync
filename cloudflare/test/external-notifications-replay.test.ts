@@ -3,7 +3,10 @@ import { createExternalNotificationService, createPilotEmailAdapter, createZaloD
 import { createMemoryStore, TEACHER, TEST_ALLOWLIST } from './external-notifications.testHelpers';
 
 async function fixture(studentIds: string[]) {
-    const mem = createMemoryStore({ homeworkOwners: { hw1: TEACHER.uid } });
+    const mem = createMemoryStore({
+        homeworkOwners: { hw1: TEACHER.uid },
+        homeworkTargets: { hw1: { type: 'students', studentIds } },
+    });
     const fetchImpl = vi.fn(async () => Response.json({ ok: false, error_code: 400 }));
     const service = createExternalNotificationService({
         store: mem.store, now: () => 1000,

@@ -687,4 +687,97 @@ describe('TestPageRouter', () => {
       }),
     );
   });
+
+  it.each([
+    { detectCopyPaste: false, detectKeyboardShortcuts: false, expectedRestrict: false },
+    { detectCopyPaste: true, detectKeyboardShortcuts: true, expectedRestrict: true },
+    { detectCopyPaste: true, detectKeyboardShortcuts: false, expectedRestrict: true },
+    { detectCopyPaste: false, detectKeyboardShortcuts: true, expectedRestrict: true },
+  ])(
+    'wires Reading V2 internal copy/paste bridge and restrictCopyPaste for detectCopyPaste=$detectCopyPaste, detectKeyboardShortcuts=$detectKeyboardShortcuts',
+    async ({ detectCopyPaste, detectKeyboardShortcuts, expectedRestrict }) => {
+      const projection = READING_V2_PROJECTION_FIXTURES.sessionSafe;
+      const metadata = {
+        materialId: 'reading-v2-material-1',
+        deliveryEngine: READING_V2_ENGINE,
+        productLabel: 'Reading V2',
+        title: 'Live Reading V2 Copy/Paste Matrix',
+        materialKind: 'full-test',
+        durationMinutes: 60,
+        difficulty: 'medium',
+        tags: ['ielts'],
+        visibility: 'class-only',
+        publishedSnapshotVersionId: projection.sourceSnapshotVersionId,
+      };
+      const antiCheatConfig = {
+        preset: 'custom',
+        detectTabSwitch: false,
+        detectCopyPaste,
+        detectRightClick: false,
+        detectFullscreenExit: false,
+        detectKeyboardShortcuts,
+        enableStudentWarnings: true,
+        enableAutoSubmit: false,
+        autoSubmitThreshold: 5,
+        requireFullscreen: false,
+        shuffleQuestions: false,
+        shuffleOptions: false,
+        nullifyRemainingAttempts: false,
+      };
+
+      mockGet.mockImplementation(async ({ path }: { path: string }) => {
+        switch (path) {
+          case 'game_sessions/FMQYME/testId':
+            return createSnapshot('reading-v2-material-1');
+          case 'game_sessions/FMQYME/readingV2':
+            return createSnapshot(metadata);
+          case `reading_v2/projections/session_test_payloads/FMQYME:${projection.sourceSnapshotVersionId}`:
+            return createSnapshot(projection);
+          default:
+            return createSnapshot(null, false);
+        }
+      });
+
+      mockOnValue.mockImplementation((_sessionRef, callback: (snapshot: ReturnType<typeof createSnapshot>) => void) => {
+        callback(createSnapshot({
+          status: 'in-progress',
+          testId: 'reading-v2-material-1',
+          startTime: 123456,
+          duration: 45,
+          antiCheatConfig,
+          players: { 'student-1': {} },
+        }));
+        return vi.fn();
+      });
+
+      renderRouter();
+      await screen.findByText('reading-v2-runtime');
+
+      const antiCopyPasteCall = useAntiCopyPasteMock.mock.calls.at(-1)?.[0];
+      expect(antiCopyPasteCall).toEqual(expect.objectContaining({
+        enabled: expectedRestrict,
+        detectKeyboardShortcuts: expectedRestrict,
+        listenOnDocument: true,
+        shouldAllowInternalCopy: expect.any(Function),
+        shouldAllowInternalPaste: expect.any(Function),
+      }));
+
+      const runtimeProps = readingV2RuntimePropsMock.mock.calls.at(-1)?.[0];
+      expect(runtimeProps.restrictCopyPaste).toBe(expectedRestrict);
+      expect(runtimeProps.internalCopyPasteBridgeRef).toBeDefined();
+
+      // Verify synchronous delegation from host callbacks -> Reading V2 bridge ref
+      const copyEvt = new Event('copy');
+      const pasteEvt = new Event('paste');
+      expect(antiCopyPasteCall.shouldAllowInternalCopy(copyEvt)).toBe(false);
+      expect(antiCopyPasteCall.shouldAllowInternalPaste(pasteEvt)).toBe(false);
+
+      runtimeProps.internalCopyPasteBridgeRef.current = {
+        shouldAllowInternalCopy: (e: Event) => e === copyEvt,
+        shouldAllowInternalPaste: (e: Event) => e === pasteEvt,
+      };
+      expect(antiCopyPasteCall.shouldAllowInternalCopy(copyEvt)).toBe(true);
+      expect(antiCopyPasteCall.shouldAllowInternalPaste(pasteEvt)).toBe(true);
+    },
+  );
 });

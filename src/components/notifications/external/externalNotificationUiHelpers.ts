@@ -112,11 +112,11 @@ export function resolveSafeHomeworkLink(homeworkId: string): string {
 export const STUDENT_EXTERNAL_NOTIFICATIONS_SECTION_ID = 'external-notifications';
 
 /**
- * Builds a standard role-authenticated URL to the student's Profile External Notifications card.
+ * Builds a standard role-authenticated URL to the student's Settings External Notifications card.
  * Never includes pre-authenticated tokens or student-identifying query parameters.
  */
 export function resolveSafeStudentSetupUrl(): string {
-  const pathWithHash = `${ROUTES.PROFILE}#${STUDENT_EXTERNAL_NOTIFICATIONS_SECTION_ID}`;
+  const pathWithHash = `${ROUTES.STUDENT_SETTINGS}#${STUDENT_EXTERNAL_NOTIFICATIONS_SECTION_ID}`;
   const origin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin.trim().replace(/\/+$/, '')
@@ -127,7 +127,7 @@ export function resolveSafeStudentSetupUrl(): string {
   ) {
     return `${origin}${pathWithHash}`;
   }
-  return `https://luyentap-zalo-qa-20261207.web.app${pathWithHash}`;
+  return `https://hocthem.net${pathWithHash}`;
 }
 
 export function getConnectionStatusLabel(status: ConnectionStatus): string {
@@ -271,7 +271,7 @@ export interface SafeExternalDispatchInput {
 }
 
 const SCHEDULED_NOTIFICATION_MESSAGE =
-  'Homework scheduled — external notification will wait until the assignment becomes available.';
+  'Homework scheduled — automated release-time Zalo notifications are not enabled yet.';
 
 /**
  * Dispatches external notifications after homework creation succeeds.

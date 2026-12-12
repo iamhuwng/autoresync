@@ -245,6 +245,8 @@ export interface ReadingV2ScoringRule {
   readonly acceptableAnswers?: readonly string[];
   readonly caseSensitive?: boolean;
   readonly punctuationSensitive?: boolean;
+  readonly allowThousandsNormalization?: boolean;
+  readonly excludedAutoVariants?: readonly string[];
   readonly orderMatters?: boolean;
 }
 

@@ -47,9 +47,21 @@ const PrivateRoute = ({ children, allowedRoles = [] }) => {
     );
   }
 
-  // Not logged in - redirect to login page
+  // Not logged in - redirect to login page preserving full path, query, and hash (CJ-3)
   if (!user) {
-    return <Navigate to="/" state={{ from: location.pathname }} replace />;
+    return (
+      <Navigate
+        to="/"
+        state={{
+          from: {
+            pathname: location.pathname,
+            search: location.search,
+            hash: location.hash,
+          },
+        }}
+        replace
+      />
+    );
   }
 
   // Check role-based access if roles are specified

@@ -1,5 +1,9 @@
 # Result View FR Closure Matrix
 
+## 2026-12-09 Result governance documentation migration
+
+No PRD-0040 or PRD-0041 closure status changed. The migration removes retired documentation references without changing result behavior or existing verification evidence.
+
 ## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
 
 The Listening V2 Master Collection Editor changes teacher authoring. Existing PRD-0040/PRD-0041 result rows retain their recorded status. Coverage includes `ListeningV2MasterEditModal.test.tsx` for validation, repair, refresh, discard, and numbering, `useListeningV2MasterModal.test.ts` for editor sessions and retries, `ListeningV2StudioPage.test.tsx` for Master handoffs, and `ListeningPartsPanel.m5a.test.tsx` for creation from selected Parts.
@@ -192,3 +196,35 @@ See [the dated remaining-work record](../../release-audits/2026-10-18-remaining-
 ## 2026-12-08 Zalo external homework notifications action registration
 
 `src/config/featureRegistry.ts` registers feature-flagged Zalo external notification actions under `homework`, `classes`, `admin`, and `profile`. No result shell or PRD-0040 FR closure status changed.
+
+## 2026-12-08 Reading V2 Slice A3 internal copy/paste action registration
+
+`src/config/featureRegistry.ts` registers `internalCopy` and `internalPaste` under `FEATURE_IDS.testTaking`. No result shell or PRD-0040 FR closure status changed.
+
+## 2026-12-08 Reading V2 Modernization Phase 0c orphan Studio cleanup
+
+`src/config/featureRegistry.ts` removes the unused `toolbarMoreMenu` action under Teacher Reading V2 Studio observability. No result shell or PRD-0040 FR closure status changed.
+
+## 2026-12-09 PRD 0064 Student Experience Reimagining
+
+PRD 0064 (`feat/student-view-overhaul`) updates the student saved-result shell (`ResultSlidePanel`, `SharedSavedResultCore`, `OverviewTab`, `AttemptHistory`, `BookResultAdapter`) and student entry hosts (`AcademicRecordPage`, `AcademicRecordHistoryPage`, `ResultDetailPage`, `StudentDashboardPage`, `StudentHomeworkListPage`, `StudentHomeworkDetailPage`, `SubmissionCompletePage`) while preserving all three canonical saved-result shells, release-state gating, teacher/admin shell isolation, and `test_results/{resultId}` ownership rules. Every PRD-0040/PRD-0041 FR closure row remains at its recorded `verified` status; no FR is reopened or newly closed. Regression anchors include `ResultSlidePanel.test.tsx`, `SharedSavedResultCore.test.tsx`, `LegacyResultDetailView.test.tsx`, `ResultDetailModal.test.tsx`, `AcademicRecordPage.test.tsx`, `AcademicRecordHistoryPage.test.tsx`, `ResultDetailPage.test.tsx`, `StudentDashboardPage.teachers.test.jsx`, `StudentDashboardPage.feedFilters.test.jsx`, `StudentHomeworkListPage.test.tsx`, `StudentHomeworkDetailPage.test.tsx`, `StudentClassDetailPage.test.tsx`, `featureRegistry.test.ts`, and `cloudflare/test/student-agenda-rules.test.ts`.
+
+## 2026-12-09 Student View Documentation System Consolidation
+
+Documentation-only update (`docs/student-view-documentation-system`) records `AcademicRecordHistoryPage` and `AcademicRecordHistoryPage.test.tsx` in `documentation/rules/result-view-reuse.md` alongside the new `documentation/student-view/` documentation hub. No PRD-0040/PRD-0041 FR closure status changed.
+
+## 2026-12-09 Student Home Layout Preference (`Beside Agenda` + `Above Agenda` + `Random`)
+
+`feat/student-home-layout-preference` updates `StudentDashboardPage.jsx` and `src/config/featureRegistry.ts` (`updateHomeLayoutPreference`) with regression tests in `studentHomeLayoutPreference.service.test.ts`, `StudentSettingsPage.test.tsx`, and `StudentDashboardPage.teachers.test.jsx`. No PRD-0040/PRD-0041 FR closure status changed.
+
+## 2026-12-09 Result score display rounding
+
+`fix/score-display-rounding` changes `OverviewTab.tsx`, `OverviewTab.css`, and `StudentTestResultsPage.tsx` with a regression test in `OverviewTab.test.tsx`. No PRD-0040/PRD-0041 FR closure status changed.
+
+## 2026-12-10 Student Library On-Focus Search Workspace
+
+`feat/student-view-design` updates `StudentLibraryPage.tsx`, `useMaterialLibrary.ts`, `useLibraryWorkspaceMotion.ts`, `studentLibrary.css`, and `src/config/featureRegistry.ts` (`openLibrarySearchOnFocus`, `returnToLibraryBrowse`, `clearLibraryQuery`, `resetLibrarySearch`) with regression tests in `StudentLibraryPage.test.tsx` and `featureRegistry.test.ts`. No PRD-0040/PRD-0041 FR closure status changed.
+
+## 2026-12-11 Student Academic Record Redesign & Student Home Polish
+
+`feat/student-academic-record-redesign` updates `AcademicRecordPage.tsx`, `AcademicRecordHistoryPage.tsx`, `src/components/student/academic-record/*`, `StudentDashboardPage.jsx`, `StudentLayout.tsx`, and `src/config/featureRegistry.ts` with regression tests in `AcademicRecordPage.test.tsx`, `AcademicRecordHistoryPage.test.tsx`, `academicRecordSelectors.test.ts`, `academicRecordBookResults.service.test.ts`, `StudentLayout.test.tsx`, and `StudentDashboardPage.navigation.test.jsx`. No PRD-0040/PRD-0041 FR closure status changed.

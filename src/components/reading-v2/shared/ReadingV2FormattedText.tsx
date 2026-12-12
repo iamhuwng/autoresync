@@ -115,8 +115,10 @@ const renderPlainText = (
     nodes.push(
       <mark
         className="reading-v2-runtime__highlight"
+        data-highlight-id={nextMatch.highlight.id}
         key={`${keyPrefix}-${nextMatch.highlight.id}-${nextMatch.index}`}
         style={{ backgroundColor: nextMatch.highlight.color }}
+        tabIndex={0}
       >
         {nextMatch.text}
       </mark>,

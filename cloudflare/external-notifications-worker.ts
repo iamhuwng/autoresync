@@ -21,6 +21,7 @@ import {
     createFirebaseRtdbExternalNotificationStore,
     createProductionEmailFallbackAdapter,
     createZaloDeliveryAdapter,
+    ServiceHttpError,
     type AuthenticatedCaller,
     type CallerRole,
 } from './external-notifications';
@@ -36,7 +37,7 @@ export interface ExternalNotificationsWorkerEnv {
 }
 
 export const PRODUCTION_ALLOWED_ORIGIN_PATTERN =
-    /^https:\/\/(?:kahut1\.web\.app|kahut1\.firebaseapp\.com)$/u;
+    /^https:\/\/(?:hocthem\.net|(?:www|app|kahoot|portal)\.hocthem\.net|mstu\.work|(?:app|kahoot|portal)\.mstu\.work|kahut1\.(?:web\.app|firebaseapp\.com)|temp-a1437\.(?:web\.app|firebaseapp\.com))$/u;
 
 const OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const OAUTH_SCOPES = [
@@ -103,7 +104,7 @@ async function mintGoogleAccessToken(
 
     const response = await fetchImpl(OAUTH_TOKEN_URL, {
         method: 'POST',
-        redirect: 'error',
+        redirect: 'manual',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
             grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
@@ -140,8 +141,8 @@ function normalizeCallerRole(value: unknown): CallerRole | null {
 function resolveAppOrigin(raw: string | undefined): string {
     const candidate = String(raw ?? PRODUCTION_APP_ORIGIN).trim().replace(/\/+$/, '');
     const parsed = new URL(candidate);
-    if (parsed.origin !== PRODUCTION_APP_ORIGIN) {
-        throw new Error(`Refusing APP_BASE_URL "${candidate}". Production requires ${PRODUCTION_APP_ORIGIN}.`);
+    if (!PRODUCTION_ALLOWED_ORIGIN_PATTERN.test(parsed.origin)) {
+        throw new Error(`Refusing APP_BASE_URL "${candidate}". Production requires an approved production origin.`);
     }
     return parsed.origin;
 }
@@ -152,14 +153,15 @@ export interface CreateExternalNotificationsWorkerOptions {
     readonly verifyAuthHeader?: (
         authHeader: string | null,
         env: ExternalNotificationsWorkerEnv,
-    ) => Promise<{ valid: boolean; uid?: string; email?: string }>;
+    ) => Promise<{ valid: boolean; uid?: string; email?: string; reason?: string }>;
     readonly now?: () => number;
 }
 
 export function createExternalNotificationsWorkerHandler(
     options: CreateExternalNotificationsWorkerOptions = {},
 ) {
-    const fetchImpl = options.fetchImpl ?? fetch;
+    const fetchImpl: typeof fetch =
+        options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     const defaultVerifier = createFirebaseVerifier();
 
     return async function handleWorkerRequest(
@@ -206,6 +208,7 @@ export function createExternalNotificationsWorkerHandler(
             zaloAdapter,
             emailAdapter,
             appOrigin,
+            automatedRemindersConfigured: false,
             now: options.now,
         });
 
@@ -216,21 +219,70 @@ export function createExternalNotificationsWorkerHandler(
 
         const authenticate = async (req: Request): Promise<AuthenticatedCaller | null> => {
             const verified = await verifyAuth(req.headers.get('Authorization'), env);
-            if (!verified.valid || !verified.uid) return null;
+            if (!verified.valid) {
+                if (verified.reason === 'jwks_unavailable') {
+                    throw new ServiceHttpError(
+                        503,
+                        'AUTH_JWKS_UNAVAILABLE',
+                        'Authentication verification service is temporarily unavailable.',
+                    );
+                }
+                return null;
+            }
+            if (!verified.uid) return null;
+
+            let accessToken: string;
+            try {
+                accessToken = await getAccessToken();
+            } catch {
+                throw new ServiceHttpError(
+                    503,
+                    'AUTH_OAUTH_UNAVAILABLE',
+                    'Authentication service is temporarily unavailable.',
+                );
+            }
 
             const userUrl = new URL(`/users/${encodeURIComponent(verified.uid)}.json`, databaseUrl);
-            const userResp = await fetchImpl(userUrl.href, {
-                method: 'GET',
-                redirect: 'error',
-                headers: { Authorization: `Bearer ${await getAccessToken()}` },
-            });
-            if (!userResp.ok) return null;
+            let userResp: Response;
+            try {
+                userResp = await fetchImpl(userUrl.href, {
+                    method: 'GET',
+                    redirect: 'manual',
+                    headers: { Authorization: `Bearer ${accessToken}` },
+                });
+            } catch {
+                throw new ServiceHttpError(
+                    503,
+                    'AUTH_PROFILE_LOOKUP_FAILED',
+                    'Authentication profile lookup is temporarily unavailable.',
+                );
+            }
+            if (!userResp.ok) {
+                throw new ServiceHttpError(
+                    503,
+                    'AUTH_PROFILE_LOOKUP_FAILED',
+                    'Authentication profile lookup is temporarily unavailable.',
+                );
+            }
 
-            const userRecord = (await userResp.json()) as {
+            let userRecord: {
                 role?: unknown;
                 status?: unknown;
                 email?: unknown;
             } | null;
+            try {
+                userRecord = (await userResp.json()) as {
+                    role?: unknown;
+                    status?: unknown;
+                    email?: unknown;
+                } | null;
+            } catch {
+                throw new ServiceHttpError(
+                    503,
+                    'AUTH_PROFILE_LOOKUP_FAILED',
+                    'Authentication profile lookup is temporarily unavailable.',
+                );
+            }
             if (!userRecord || typeof userRecord !== 'object') return null;
             if (typeof userRecord.status === 'string' && userRecord.status !== 'active') return null;
 

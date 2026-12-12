@@ -184,8 +184,168 @@
   font-size: 0.8rem;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767.98px) {
   .stu-ext-actions .stu-ext-btn {
     width: 100%;
+  }
+}
+
+/* Warm ambient editorial minimalism inside the student workspace shell (PRD 0064 ST-4) */
+.student-view-root.student-workspace-shell .stu-ext-notif-card {
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  border-radius: var(--student-radius-md);
+}
+
+.student-view-root.student-workspace-shell .stu-ext-notif-card:focus {
+  outline: none;
+}
+
+.student-view-root.student-workspace-shell .stu-ext-notif-card:focus-visible {
+  outline: 2px solid var(--student-accent);
+  outline-offset: 4px;
+}
+
+.student-view-root.student-workspace-shell .stu-ext-header {
+  border-bottom: 1px solid var(--student-border-quiet);
+  padding-bottom: 10px;
+}
+
+.student-view-root.student-workspace-shell .stu-ext-section-label,
+.student-view-root.student-workspace-shell .stu-ext-label-caps {
+  color: var(--student-ink-secondary-paper);
+}
+
+.student-view-root.student-workspace-shell .stu-ext-status-box,
+.student-view-root.student-workspace-shell .stu-ext-form {
+  background: #FAF8F1;
+  border: 1px solid var(--student-border-quiet);
+  border-radius: var(--student-radius-md);
+  padding: 14px 16px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.student-view-root.student-workspace-shell .stu-ext-form__title {
+  color: var(--student-ink-heading);
+  font-family: var(--student-font-display);
+  font-weight: 400;
+  font-size: 1.05rem;
+  line-height: 1.3;
+}
+
+.student-view-root.student-workspace-shell .stu-ext-status-meta,
+.student-view-root.student-workspace-shell .stu-ext-check-label {
+  color: var(--student-ink);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.student-view-root.student-workspace-shell .stu-ext-muted {
+  color: var(--student-ink-secondary-paper);
+}
+
+.student-view-root.student-workspace-shell .stu-ext-input {
+  border: 1px solid #D9DCCC;
+  background: var(--student-surface);
+  color: var(--student-ink);
+  border-radius: var(--student-radius-sm);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.student-view-root.student-workspace-shell .stu-ext-input:focus {
+  border-color: var(--student-accent);
+  outline: 2px solid var(--student-accent);
+  outline-offset: 1px;
+}
+
+.student-view-root.student-workspace-shell .stu-ext-check-label input[type='checkbox'] {
+  accent-color: var(--student-accent);
+}
+
+.student-view-root.student-workspace-shell .stu-ext-btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+  border-radius: var(--student-radius-sm);
+}
+
+.student-view-root.student-workspace-shell .stu-ext-btn--primary {
+  background: var(--student-accent);
+  border-color: var(--student-accent);
+  color: var(--student-accent-ink);
+}
+
+.student-view-root.student-workspace-shell .stu-ext-btn--outline {
+  background: var(--student-surface);
+  border-color: var(--student-border-control);
+  color: var(--student-ink);
+}
+
+.student-view-root.student-workspace-shell .stu-ext-btn--danger {
+  background: var(--student-error-surface);
+  border-color: var(--student-error-border);
+  color: var(--student-error-ink);
+}
+
+.student-view-root.student-workspace-shell .stu-ext-confirm-box {
+  background: var(--student-apricot-wash);
+  border: 1px solid var(--student-apricot-border);
+  border-radius: var(--student-radius-sm);
+}
+
+.student-view-root.student-workspace-shell .stu-ext-confirm-text {
+  color: var(--student-apricot-ink);
+}
+
+.student-view-root.student-workspace-shell .ext-notif-pill--verified {
+  background: var(--student-status-graded-surface);
+  color: var(--student-status-graded-ink);
+  border: 1px solid var(--student-status-graded-border);
+}
+
+.student-view-root.student-workspace-shell .ext-notif-pill--unlinked,
+.student-view-root.student-workspace-shell .ext-notif-pill--revoked {
+  background: var(--student-status-pending-surface);
+  color: var(--student-status-pending-ink);
+  border: 1px solid var(--student-status-pending-border);
+}
+
+.student-view-root.student-workspace-shell .ext-notif-pill--pending_confirmation {
+  background: var(--student-honey-wash);
+  color: var(--student-honey-ink);
+  border: 1px solid var(--student-honey-border);
+}
+
+.student-view-root.student-workspace-shell .ext-notif-pill--expired {
+  background: var(--student-status-urgent-surface);
+  color: var(--student-status-urgent-ink);
+  border: 1px solid var(--student-status-urgent-border);
+}
+
+.student-view-root.student-workspace-shell .ext-notif-notice--error {
+  background: var(--student-error-surface);
+  border-color: var(--student-error-border);
+  color: var(--student-error-ink);
+}
+
+.student-view-root.student-workspace-shell .ext-notif-notice--warning {
+  background: var(--student-apricot-wash);
+  border-color: var(--student-apricot-border);
+  color: var(--student-apricot-ink);
+}
+
+@media (max-width: 767px) {
+  .student-view-root.student-workspace-shell .stu-ext-status-box,
+  .student-view-root.student-workspace-shell .stu-ext-form {
+    padding: 12px;
+  }
+
+  .student-view-root.student-workspace-shell .stu-ext-input {
+    font-size: 1rem;
   }
 }

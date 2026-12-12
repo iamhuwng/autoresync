@@ -21,8 +21,10 @@ export function selectHostingDependencyScope(files) {
     if (/^cloudflare\/(?:wrangler\.thcs-gemma\.jsonc|thcs-gemma-worker\.js|src\/ai-gateway\/)/u.test(file)) workers.add('thcs-gemma');
     if (/^cloudflare\/(?:wrangler\.book-pdf\.jsonc|src\/book-source-worker\/)/u.test(file)) workers.add('luyentap-book-pdf-prod');
     if (/^cloudflare\/(?:wrangler\.external-notifications\.jsonc|external-notifications-worker\.ts|external-notifications\/)/u.test(file)) workers.add('luyentap-external-notifications');
+    const agendaChange = /^cloudflare\/(?:wrangler\.student-agenda(?:-spare)?\.jsonc|student-agenda-(?:worker|object|engine)\.ts)$/u.test(file);
+    if (agendaChange && file !== 'cloudflare/wrangler.student-agenda-spare.jsonc') workers.add('luyentap-student-agenda');
     if (/^cloudflare\/(?:wrangler\.jsonc|worker\.js|src\/upload-worker\/|src\/book-rollout-)/u.test(file)) workers.add('r2-upload-signer');
-    if (/^cloudflare\//u.test(file) && !/^cloudflare\/r2-lifecycle\.listening-private\.json$/u.test(file)
+    if (/^cloudflare\//u.test(file) && !agendaChange && !/^cloudflare\/r2-lifecycle\.listening-private\.json$/u.test(file)
       && !/^cloudflare\/(?:__tests__|test|scripts)\//u.test(file) && !/^cloudflare\/vitest[^/]*\.mjs$/u.test(file)
       && !/^cloudflare\/wrangler\.(?:qualification|remote-dev|canary|ticket[^/]*|book-source[^/]*)\.jsonc$/u.test(file)
       && !/^cloudflare\/(?:wrangler\.book-pdf\.jsonc|src\/book-source-worker\/)/u.test(file)

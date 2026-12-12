@@ -77,12 +77,16 @@ function resolveStatusIndicator(params: {
 function DeliveryOptionsControls({
   plan,
   homeworkFlow,
+  emailFallbackConfigured,
+  automatedRemindersConfigured,
   onEmailFallbackChange,
   onSendOnAssignmentChange,
   onSend24hReminderChange,
 }: {
   readonly plan: ResolvedNotificationPlan;
   readonly homeworkFlow: HomeworkFlowKind;
+  readonly emailFallbackConfigured: boolean;
+  readonly automatedRemindersConfigured: boolean;
   readonly onEmailFallbackChange: (enabled: boolean) => void;
   readonly onSendOnAssignmentChange: (enabled: boolean) => void;
   readonly onSend24hReminderChange: (enabled: boolean) => void;
@@ -91,9 +95,12 @@ function DeliveryOptionsControls({
   const showsEmailFallback =
     plan.effectiveDeliveryMode === 'individual' || plan.effectiveDeliveryMode === 'both';
   const reminderAutoDisabled =
+    !automatedRemindersConfigured ||
     plan.reminderDisabledReason === 'no_deadline' ||
     plan.reminderDisabledReason === 'less_than_24h_remaining';
-  const reminderDisabledMsg = getReminderDisabledMessage(plan.reminderDisabledReason);
+  const reminderDisabledMsg = !automatedRemindersConfigured
+    ? 'Automated 24-hour reminders are not enabled in this environment yet.'
+    : getReminderDisabledMessage(plan.reminderDisabledReason);
 
   return (
     <div className="ext-notif-tray__checks">
@@ -120,7 +127,7 @@ function DeliveryOptionsControls({
       >
         <input
           type="checkbox"
-          checked={plan.send24hReminder}
+          checked={automatedRemindersConfigured && plan.send24hReminder}
           disabled={reminderAutoDisabled}
           onChange={(event) => {
             const next = event.currentTarget.checked;
@@ -132,21 +139,33 @@ function DeliveryOptionsControls({
             });
           }}
         />
-        <span>Send 24-hour deadline reminder</span>
+        <span>
+          {automatedRemindersConfigured
+            ? 'Send 24-hour deadline reminder'
+            : 'Send 24-hour deadline reminder (not enabled yet)'}
+        </span>
       </label>
 
       {showsEmailFallback ? (
-        <label className="ext-notif-sd-check">
+        <label
+          className={`ext-notif-sd-check${!emailFallbackConfigured ? ' is-disabled' : ''}`}
+          title={!emailFallbackConfigured ? 'Email fallback delivery is not configured in production yet.' : undefined}
+        >
           <input
             type="checkbox"
-            checked={plan.emailFallbackEnabled}
+            checked={emailFallbackConfigured && plan.emailFallbackEnabled}
+            disabled={!emailFallbackConfigured}
             onChange={(event) => {
               const next = event.currentTarget.checked;
               onEmailFallbackChange(next);
               trackAction('externalNotificationFallbackToggled', { homeworkFlow, enabled: next });
             }}
           />
-          <span>Use verified email fallback if a student&apos;s Zalo is unavailable</span>
+          <span>
+            {emailFallbackConfigured
+              ? "Use verified email fallback if a student's Zalo is unavailable"
+              : 'Email fallback unavailable (not configured)'}
+          </span>
         </label>
       ) : null}
     </div>
@@ -383,6 +402,8 @@ function ExternalNotificationPlanPanelInner(props: ExternalNotificationPlanPanel
                 <DeliveryOptionsControls
                   plan={plan}
                   homeworkFlow={props.homeworkFlow}
+                  emailFallbackConfigured={state.emailFallbackConfigured}
+                  automatedRemindersConfigured={state.automatedRemindersConfigured}
                   onEmailFallbackChange={state.updateEmailFallback}
                   onSendOnAssignmentChange={state.updateSendOnAssignment}
                   onSend24hReminderChange={state.updateSend24hReminder}

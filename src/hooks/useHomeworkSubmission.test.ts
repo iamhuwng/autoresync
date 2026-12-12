@@ -17,11 +17,13 @@ const {
 
 vi.mock('../services/homeworkManager', () => ({
     getHomeworkById: (...args: unknown[]) => getHomeworkByIdMock(...args),
+    getEffectiveHomeworkDueDate: (homework: HomeworkAssignment) => homework?.scheduling?.dueDate ?? 0,
 }));
 
 vi.mock('../services/homeworkSubmissionService', () => ({
     createSubmission: (...args: unknown[]) => createSubmissionMock(...args),
     getStudentSubmissionsForHomework: (...args: unknown[]) => getStudentSubmissionsForHomeworkMock(...args),
+    isStudentExempted: () => false,
     HomeworkSubmissionError: class HomeworkSubmissionError extends Error {
         constructor(message: string, readonly code: string) {
             super(message);

@@ -12,7 +12,7 @@ The central rule is:
 
 ## Problem This Solves
 
-After the 2026-03-31 student shell data-loading repair, left-column tab churn was no longer the main bottleneck.
+After the 2026-03-31 student shell data-loading repair and PRD 0064 student workspace overhaul (see [`documentation/student-view/README.md`](../student-view/README.md)), navigation tab churn was no longer the main bottleneck.
 
 The remaining problem was startup JavaScript cost:
 - the root app shell still owned too much authenticated routing and student-specific behavior
@@ -29,7 +29,7 @@ This architecture applies to:
 - authenticated route grouping
 - student-first startup after login
 - deferred observability initialization
-- warmed student routes such as Courses, Library, and Academic Record
+- warmed student shell routes (`Courses`, `Library`, and `Academic Record`; additional PRD 0064 routes such as `Agenda`, `All Books`, `Academic Record History`, and `Settings` remain behind lazy route boundaries in `src/routes/studentRoutes.tsx`)
 
 This architecture does not require every teacher or admin surface to be optimized immediately, but those surfaces must remain outside the public and student-first boot graph unless explicitly entered.
 
@@ -43,7 +43,7 @@ Current repo shape:
 - `src/routes/PublicRoutes.tsx` owns the eager public path
 - `src/routes/AuthenticatedRoutes.tsx` owns the authenticated gate and deferred authenticated bootstrap work
 - role trees live inside lazy route groups:
-  - `src/routes/StudentRoleRoutes.tsx`
+  - `src/routes/StudentRoleRoutes.tsx` (delegating to `src/routes/studentRoutes.tsx`, which mounts `src/routes/StudentShellRoute.tsx` around `/student/*`)
   - `src/routes/TeacherRoleRoutes.tsx`
   - `src/routes/AdminRoleRoutes.tsx`
 
@@ -121,7 +121,7 @@ Current examples:
 - result slide panel wrapper lives behind `DeferredResultSlidePanel`
 - writing-result internals inside `ResultSlidePanel` load lazily only when needed
 - resume-practice modal no longer depends on Mantine
-- warmed student shell pages no longer import Mantine loader, badge, progress, or modal primitives for first login
+- all student workspace surfaces are strictly Mantine-free (`@mantine/*` is banned under Rule 15 and enforced by `scripts/check-mantine-boundary.mjs`), preventing Mantine primitives from leaking into first login or warmed student routes
 
 Current anchors:
 - `src/components/results/DeferredResultSlidePanel.tsx`
@@ -164,6 +164,7 @@ Current evidence anchor from the 2026-03-31 implementation:
 
 ## Related Docs
 
-- `documentation/architecture/student-shell-data-loading.md`
+- [`documentation/student-view/README.md`](../student-view/README.md)
+- [`documentation/student-view/data-loading-caching-and-security.md`](../student-view/data-loading-caching-and-security.md)
 - `documentation/architecture/academic-record/page-architecture.md`
 - `documentation/rules/student-data-loading.md`

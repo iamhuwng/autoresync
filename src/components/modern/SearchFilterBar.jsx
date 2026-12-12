@@ -114,6 +114,7 @@ const SearchFilterBar = ({
           onChange={(value) => onDraftKindFilterChange(value || 'all')}
           options={[
             { value: 'all', label: 'All Drafts' },
+            { value: 'reading-v2-composition', label: 'IELTS Reading' },
             { value: 'listening', label: 'IELTS Listening' },
             { value: 'writing', label: 'IELTS Writing' },
             { value: 'thcs', label: 'THCS-THPT' },

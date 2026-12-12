@@ -9,6 +9,7 @@ import { createTeacherRoutes } from '../routes/teacherRoutes';
 import { readingV2Ids, type ReadingV2DraftRecord } from '../types/readingV2.types';
 import { createReadingV2CanonicalFixture } from '../services/reading-v2/fixtures/readingV2CanonicalFixtures';
 import { readingV2StudioRepository } from '../services/reading-v2/readingV2StudioWorkflow.service';
+import { loadReadingV2PublishedRevisionSource } from '../services/reading-v2/readingV2StudioFirebaseHydration.service';
 import { readingV2StoragePaths } from '../services/reading-v2/readingV2StoragePaths.service';
 import {
   READING_V2_STRUCTURED_MATERIALS_END,
@@ -221,7 +222,7 @@ describe('ReadingV2StudioPage', () => {
     renderRoute('/teacher/reading-v2/create');
 
     expect(await screen.findByRole('main')).toHaveAttribute('data-mode', 'create-blank');
-    expect(screen.getByText('IELTS Reading V2: Build Test')).toBeInTheDocument();
+    expect(screen.getByTestId('rv2-studio-top-bar')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save Draft' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Teacher navigation')).not.toBeInTheDocument();
     await waitFor(() => expect(trackActionMock).toHaveBeenCalledWith('openStudio', expect.objectContaining({ mode: 'create-blank' })));
@@ -266,7 +267,7 @@ describe('ReadingV2StudioPage', () => {
       },
     }, '/teacher/reading-v2/import');
 
-    expect(await screen.findByRole('heading', { name: 'Route state title' })).toBeInTheDocument();
+    expect(await screen.findByLabelText('Test title')).toHaveValue('Route state title');
     await user.click(screen.getByRole('button', { name: 'Save Draft' }));
 
     let draftId = '';
@@ -290,8 +291,8 @@ describe('ReadingV2StudioPage', () => {
     unmount();
     renderRoute(`/teacher/reading-v2/drafts/${draftId}`, '/teacher/reading-v2/drafts/:draftId');
     expect(await screen.findByRole('main')).toHaveAttribute('data-mode', 'create-from-import');
-    expect(screen.getByRole('heading', { name: 'Route state title' })).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Passage editor' })).toHaveTextContent(
+    expect(screen.getByLabelText('Test title')).toHaveValue('Route state title');
+    expect(screen.getByRole('textbox', { name: 'Passage 1 text' })).toHaveTextContent(
       'Stable URL recovery keeps this imported passage in the durable canonical document.',
     );
   });
@@ -339,7 +340,7 @@ describe('ReadingV2StudioPage', () => {
       },
     });
 
-    expect(await screen.findByRole('heading', { name: 'Modal Route Metadata' })).toBeInTheDocument();
+    expect(await screen.findByLabelText('Test title')).toHaveValue('Modal Route Metadata');
     await waitFor(() => expect(trackActionMock).toHaveBeenCalledWith('openStudio', expect.objectContaining({ mode: 'create-blank' })));
   });
 
@@ -373,8 +374,8 @@ describe('ReadingV2StudioPage', () => {
     }, '/teacher/reading-v2/import');
 
     expect(await screen.findByRole('main')).toHaveAttribute('data-mode', 'create-from-import');
-    expect(screen.getByRole('heading', { name: 'Modal Import Ready' })).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Passage editor' })).toHaveTextContent(
+    expect(screen.getByLabelText('Test title')).toHaveValue('Modal Import Ready');
+    expect(screen.getByRole('textbox', { name: 'Passage 1 text' })).toHaveTextContent(
       /This imported passage has enough text/,
     );
     await waitFor(() => expect(trackActionMock).toHaveBeenCalledWith('openStudio', expect.objectContaining({ mode: 'create-from-import' })));
@@ -411,7 +412,7 @@ describe('ReadingV2StudioPage', () => {
     }, '/teacher/reading-v2/import');
 
     expect(await screen.findByRole('main')).toHaveAttribute('data-mode', 'create-from-auto');
-    expect(screen.getByRole('heading', { name: 'Auto Import Ready' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Test title')).toHaveValue('Auto Import Ready');
     await waitFor(() => expect(trackActionMock).toHaveBeenCalledWith('openStudio', expect.objectContaining({ mode: 'create-from-auto' })));
   });
 
@@ -590,7 +591,7 @@ describe('ReadingV2StudioPage', () => {
 
     expect(await screen.findByRole('main')).toHaveAttribute('data-mode', 'create-from-auto');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText('IELTS Reading V2: Build Test')).toBeInTheDocument();
+    expect(screen.getByTestId('rv2-studio-top-bar')).toBeInTheDocument();
     await waitFor(() => expect(trackActionMock).toHaveBeenCalledWith(
       'openStudio',
       expect.objectContaining({
@@ -639,7 +640,7 @@ describe('ReadingV2StudioPage', () => {
 
     renderRoute('/teacher/reading-v2/materials/material-1/revise', '/teacher/reading-v2/materials/:materialId/revise');
     await waitFor(() => expect(screen.getAllByRole('main')[2]).toHaveAttribute('data-mode', 'revise-published'));
-    expect(screen.getAllByText('Hydrated Published Reading V2').length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText('Test title')[2]).toHaveValue('Hydrated Published Reading V2');
   });
 
   it('keeps Studio route URLs default-closed when rollout is explicitly off', () => {
@@ -658,5 +659,59 @@ describe('ReadingV2StudioPage', () => {
     expect(paths).toContain('/teacher/reading-v2/import');
     expect(paths).toContain('/teacher/reading-v2/drafts/:draftId');
     expect(paths).toContain('/teacher/reading-v2/materials/:materialId/revise');
+  });
+
+  it('does not create a draft if the teacher leaves a revision route while source hydration is still pending', async () => {
+    let resolveHydration!: (value: unknown) => void;
+    vi.mocked(loadReadingV2PublishedRevisionSource).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveHydration = resolve; }) as never,
+    );
+
+    const { unmount } = renderRoute(
+      '/teacher/reading-v2/materials/material-deferred/revise',
+      '/teacher/reading-v2/materials/:materialId/revise',
+    );
+    expect(screen.getByTestId('rv2-studio-loading')).toBeInTheDocument();
+
+    unmount();
+
+    const doc = createReadingV2CanonicalFixture('matching-headings');
+    resolveHydration({
+      status: 'loaded',
+      materialId: readingV2Ids.materialId('material-deferred'),
+      metadata: {
+        materialId: readingV2Ids.materialId('material-deferred'),
+        ownerId: 'teacher-modal',
+        title: 'Deferred Revision',
+        materialKind: 'full-test',
+      },
+      snapshot: {
+        snapshotVersionId: readingV2Ids.snapshotVersionId('snap-deferred'),
+        materialId: readingV2Ids.materialId('material-deferred'),
+        ownerId: 'teacher-modal',
+        document: doc,
+        publishedAt: '2026-06-01T00:00:00.000Z',
+        publishedBy: 'teacher-modal',
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(durableRecords.size).toBe(0);
+    expect(navigateToMock).not.toHaveBeenCalled();
+  });
+
+  it('defaults primaryTestTypeId to ielts when entering /teacher/reading-v2/create directly without route state', async () => {
+    renderRoute('/teacher/reading-v2/create', '/teacher/reading-v2/create');
+    await waitFor(() => expect(screen.getByRole('main')).toHaveAttribute('data-mode', 'create-blank'));
+    await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith(
+      'TEACHER_READING_V2_DRAFT',
+      expect.objectContaining({ draftId: expect.any(String) }),
+      expect.anything(),
+    ));
+
+    const draftId = navigateToMock.mock.calls[0]?.[1]?.draftId as string;
+    const saved = durableRecords.get(readingV2StoragePaths.drafts(draftId)) as ReadingV2DraftRecord | undefined;
+    expect(saved?.studioMetadata?.primaryTestTypeId).toBe('ielts');
+    expect(saved?.studioMetadata?.testTypeIds).toEqual(['ielts']);
   });
 });

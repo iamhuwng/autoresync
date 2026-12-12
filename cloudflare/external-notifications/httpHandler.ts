@@ -131,7 +131,7 @@ async function handleSettingsRoute(
             entityKind,
             entityId,
         });
-        return jsonResponse(200, { preference }, corsHeaders);
+        return jsonResponse(200, { preference, capabilities: service.getCapabilities() }, corsHeaders);
     }
 
     if (url.pathname === '/external-notifications/preferences' && request.method === 'PUT') {
@@ -264,7 +264,20 @@ export function createExternalNotificationHttpHandler(options: HttpHandlerOption
         let caller: AuthenticatedCaller | null;
         try {
             caller = await authenticate(request);
-        } catch {
+        } catch (error) {
+            if (error instanceof ServiceHttpError) {
+                console.error('external_notifications_auth_error', error.code);
+                return jsonResponse(
+                    error.statusCode,
+                    {
+                        status: 'error',
+                        code: error.code,
+                        error: error.message,
+                    },
+                    corsHeaders,
+                );
+            }
+            console.error('external_notifications_auth_error', 'AUTH_UNEXPECTED_ERROR');
             return jsonResponse(
                 401,
                 {

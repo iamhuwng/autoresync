@@ -20,6 +20,7 @@ import { getCustomTemplateSaveError } from '../../src/services/externalNotificat
 import {
     isSuperAdmin,
     isTeacherOrAdmin,
+    normalizeSortedMemberIds,
 } from './serviceHelpers';
 import { assertSafeId, ServiceHttpError } from './serviceErrors';
 import type {
@@ -222,6 +223,17 @@ async function upsertGroupConnection(
     if (adminEditedTeacherEntity && await store.isRestoreInProgress()) {
         throw new ServiceHttpError(409, 'RESTORE_IN_PROGRESS', 'Connection changes are paused during database restore.');
     }
+    const verifiedMemberIds =
+        input.targetKind === 'saved_group' && input.status === 'verified'
+            ? await store.readSavedGroupStudentIds(entityId)
+            : null;
+    if (input.targetKind === 'saved_group' && input.status === 'verified' && verifiedMemberIds === null) {
+        throw new ServiceHttpError(
+            409,
+            'SAVED_GROUP_ROSTER_UNAVAILABLE',
+            'Saved group membership must be readable before verifying its Zalo group connection.',
+        );
+    }
     const record: StoredGroupConnection = {
         entityKind: input.targetKind,
         entityId,
@@ -229,6 +241,7 @@ async function upsertGroupConnection(
         destinationId,
         status: input.status,
         displayName: input.displayName?.trim() || undefined,
+        ...(verifiedMemberIds ? { verifiedMemberIds: normalizeSortedMemberIds(verifiedMemberIds) } : {}),
         linkedByTeacherId: ownerTeacherId,
         verifiedAt: input.status === 'verified' ? now : undefined,
         expiresAt: input.expiresAt,

@@ -57,6 +57,8 @@ export interface NavigationOptions {
   reason?: string;
   /** Force navigation even if already navigating */
   force?: boolean;
+  /** Explicit user-initiated click; never blocked by programmatic loop/concurrency guards */
+  userInitiated?: boolean;
   /** Delay navigation by X milliseconds */
   delay?: number;
   /** Optional query string parameters appended to the built route */

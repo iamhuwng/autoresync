@@ -143,7 +143,7 @@ export const StudentTestResultsPage: React.FC = () => {
   const { navigateTo } = useNavigation('student');
   const { trackAction } = useFeatureTracking(FEATURE_IDS.results);
   const sidebar = <StudentSidebar activePage="records" />;
-  const isMobile = useMediaQuery('(max-width: 768px)');
+  const isMobile = useMediaQuery('(max-width: 767.98px)');
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -911,7 +911,7 @@ export const StudentTestResultsPage: React.FC = () => {
                 Your Score
               </div>
               <div style={{ fontSize: isMobile ? '2.25rem' : '3rem', fontWeight: 800, color: studentTokens.accent, marginBottom: '0.5rem', wordBreak: 'break-word' }}>
-                {safeResults.totalScore}/{safeResults.maxScore}
+                {Math.round(safeResults.totalScore * 100) / 100}/{Math.round(safeResults.maxScore * 100) / 100}
               </div>
               <div style={{ fontSize: isMobile ? '1.125rem' : '1.25rem', fontWeight: 700, color: studentTokens.textBody }}>
                 {safeResults.percentage.toFixed(1)}%

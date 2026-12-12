@@ -13,6 +13,10 @@ Writing-specific architecture now has its own packet:
 Academic Record feature architecture now has its own packet:
 - `documentation/architecture/academic-record/README.md`
 
+Student workspace UI, shell, route, and `ResultSlidePanel` presentation contracts (PRD 0064) live in:
+- [`documentation/student-view/README.md`](../student-view/README.md)
+- [`documentation/student-view/pages-and-journeys.md`](../student-view/pages-and-journeys.md) (covers `/student/academic-record`, `/student/academic-record/history`, `/result/:resultId` student redirect, and `ResultSlidePanel` student presentation mode)
+
 ## Academic Record Alignment
 
 - Student history remains student-complete, including unresolved legacy rows that the student is still entitled to view.

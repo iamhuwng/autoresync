@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import './ReadingV2MasterEditModal.css';
+import { prefetchReadingV2Studio } from '../../../utils/prefetchReadingV2Studio';
 import {
   ReadingV2MasterRepairPanel,
   type ReadingV2BrokenRefEntry,
@@ -70,7 +71,7 @@ export interface ReadingV2MasterEditModalProps {
   readonly currentTeacherId: string;
   readonly master: ReadingV2MasterRecord | null;
   readonly onClose: () => void;
-  readonly onSaveDraft?: (payload: MasterPayload) => void;
+  readonly onSaveDraft?: (payload: MasterPayload) => void | Promise<boolean | void>;
   readonly onPublish?: (payload: MasterPayload) => void;
   readonly onOpenPassageStudio?: (payload: {
     readonly routeName: 'TEACHER_READING_V2_REVISE' | 'TEACHER_READING_V2_CREATE';
@@ -184,6 +185,7 @@ export const ReadingV2MasterEditModal: React.FC<ReadingV2MasterEditModalProps> =
   const [publishBlockMessage, setPublishBlockMessage] = useState('');
   const [cloneErrorMessage, setCloneErrorMessage] = useState('');
   const [cloningRefKey, setCloningRefKey] = useState('');
+  const [savingDraft, setSavingDraft] = useState(false);
 
   useEffect(() => {
     setTitle(getTitle(master));
@@ -196,6 +198,7 @@ export const ReadingV2MasterEditModal: React.FC<ReadingV2MasterEditModalProps> =
     setPublishBlockMessage('');
     setCloneErrorMessage('');
     setCloningRefKey('');
+    setSavingDraft(false);
   }, [master, open]);
 
   if (!open || !master) {
@@ -313,6 +316,19 @@ export const ReadingV2MasterEditModal: React.FC<ReadingV2MasterEditModalProps> =
     }
   };
 
+  const handleSaveDraft = async () => {
+    if (mode !== 'draft' || !onSaveDraft || savingDraft) {
+      return;
+    }
+
+    setSavingDraft(true);
+    try {
+      await onSaveDraft(buildPayload());
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
   const handlePublish = () => {
     if (hasUnresolvedPublishedMasterRefs) {
       setPublishBlockMessage('Resolve this master composition before publishing.');
@@ -374,6 +390,7 @@ export const ReadingV2MasterEditModal: React.FC<ReadingV2MasterEditModalProps> =
             <input
               aria-label="Master title"
               value={title}
+              disabled={savingDraft}
               onChange={(event) => {
                 setTitle(event.target.value);
                 setDirty(true);
@@ -386,6 +403,7 @@ export const ReadingV2MasterEditModal: React.FC<ReadingV2MasterEditModalProps> =
             <select
               aria-label="Visibility"
               value={visibility}
+              disabled={savingDraft}
               onChange={(event) => {
                 setVisibility(event.target.value);
                 setDirty(true);
@@ -483,19 +501,21 @@ export const ReadingV2MasterEditModal: React.FC<ReadingV2MasterEditModalProps> =
                     </p>
                   </div>
                   <div className="reading-v2-master-modal__row-actions">
-                    <button type="button" onClick={() => moveRef(index, -1)} disabled={index === 0}>
+                    <button type="button" onClick={() => moveRef(index, -1)} disabled={savingDraft || index === 0}>
                       Move up
                     </button>
                     <button
                       type="button"
                       onClick={() => moveRef(index, 1)}
-                      disabled={index === passageRefs.length - 1}
+                      disabled={savingDraft || index === passageRefs.length - 1}
                     >
                       Move down
                     </button>
                     <button
                       type="button"
                       disabled={!ownedByTeacher || !passageId}
+                      onMouseEnter={prefetchReadingV2Studio}
+                      onFocus={prefetchReadingV2Studio}
                       onClick={() => {
                         if (!passageId) {
                           return;
@@ -556,10 +576,22 @@ export const ReadingV2MasterEditModal: React.FC<ReadingV2MasterEditModalProps> =
 
         <footer className="reading-v2-master-modal__footer">
           {publishBlockMessage && <p role="alert">{publishBlockMessage}</p>}
-          <button type="button" onClick={() => onSaveDraft?.(buildPayload())}>
-            Save Draft
-          </button>
-          <button type="button" onClick={handlePublish} disabled={hasUnresolvedPublishedMasterRefs}>
+          {mode === 'draft' && (
+            <button
+              type="button"
+              onClick={() => {
+                void handleSaveDraft();
+              }}
+              disabled={savingDraft}
+            >
+              {savingDraft ? 'Saving...' : 'Save Draft'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handlePublish}
+            disabled={hasUnresolvedPublishedMasterRefs || savingDraft}
+          >
             Publish Master
           </button>
         </footer>

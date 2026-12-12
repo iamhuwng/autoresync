@@ -1,21 +1,39 @@
 import { evaluateReadiness } from '../../src/services/externalNotifications/policy';
 import type { ReadinessWarning } from '../../src/services/externalNotifications/types';
 import {
-    getPlannedStudentIds, loadAuthoritativeGroupConnection, loadAuthoritativeStudentProfiles,
+    getPlannedStudentIds,
+    loadAuthoritativeGroupConnection,
+    loadAuthoritativeStudentProfiles,
 } from './serviceHelpers';
-import { resolvePlanServerSide, type ServiceDependencies } from './servicePlans';
+import { assertTeacherAuthorityOverStudents, resolvePlanServerSide, type ServiceDependencies } from './servicePlans';
 import type { CheckReadinessServiceInput } from './serviceTypes';
 import type { AuthenticatedCaller } from './storeTypes';
 
 export async function checkReadiness(deps: ServiceDependencies, caller: AuthenticatedCaller, input: CheckReadinessServiceInput) {
-    const { store, zaloAdapter, nowFn } = deps;
+    const { store, zaloAdapter, emailAdapter, nowFn } = deps;
     const now = nowFn();
     const plan = await resolvePlanServerSide(store, caller, input, now);
-    const usesGroup = plan.effectiveDeliveryMode === 'group' || plan.effectiveDeliveryMode === 'both';
-    const usesPrivate = plan.effectiveDeliveryMode === 'individual' || plan.effectiveDeliveryMode === 'both';
+    const plannedStudentIds = getPlannedStudentIds(plan.audience);
+
+    if (plan.audience.kind !== 'class' && plannedStudentIds.length > 0) {
+        await assertTeacherAuthorityOverStudents(store, caller, caller.uid, plannedStudentIds);
+    }
+
+    const emailFallbackConfigured = emailAdapter.isConfigured ? emailAdapter.isConfigured() : true;
+    const automatedRemindersConfigured = deps.automatedRemindersConfigured !== false;
+    const effectivePlan = emailFallbackConfigured
+        ? plan
+        : { ...plan, emailFallbackEnabled: false };
+
+    const usesGroup = effectivePlan.effectiveDeliveryMode === 'group' || effectivePlan.effectiveDeliveryMode === 'both';
+    const usesPrivate = effectivePlan.effectiveDeliveryMode === 'individual' || effectivePlan.effectiveDeliveryMode === 'both';
     const [group, students] = await Promise.all([
-        usesGroup ? loadAuthoritativeGroupConnection(store, plan.audience) : null,
-        usesPrivate ? loadAuthoritativeStudentProfiles(store, getPlannedStudentIds(plan.audience)) : [],
+        usesGroup ? loadAuthoritativeGroupConnection(store, effectivePlan.audience) : null,
+        usesPrivate
+            ? loadAuthoritativeStudentProfiles(store, plannedStudentIds, {
+                includeUserInfo: emailFallbackConfigured && effectivePlan.emailFallbackEnabled,
+            })
+            : [],
     ]);
     const zaloConfigured = zaloAdapter.isConfigured();
     const deniedGroup = group?.destinationId && !zaloAdapter.isDestinationAllowed('zalo-group', group.destinationId);
@@ -24,10 +42,14 @@ export async function checkReadiness(deps: ServiceDependencies, caller: Authenti
         const chat = student.privateConnection?.destinationId;
         const denied = chat && !zaloAdapter.isDestinationAllowed('zalo-user', chat);
         if (denied) deniedStudents.push(student.studentId);
-        return denied || !zaloConfigured ? { ...student, privateConnection: undefined } : student;
+        const cleaned = emailFallbackConfigured ? student : { ...student, verifiedEmail: undefined };
+        return denied || !zaloConfigured ? { ...cleaned, privateConnection: undefined } : cleaned;
     });
     const readiness = evaluateReadiness({
-        plan, groupConnection: zaloConfigured && !deniedGroup ? group ?? undefined : undefined, students: profiles, now,
+        plan: effectivePlan,
+        groupConnection: zaloConfigured && !deniedGroup ? group ?? undefined : undefined,
+        students: profiles,
+        now,
     });
 
     const warnings: ReadinessWarning[] = [];
@@ -42,8 +64,10 @@ export async function checkReadiness(deps: ServiceDependencies, caller: Authenti
         message: 'Some linked student Zalo destinations are blocked by the pilot allowlist.', studentIds: deniedStudents,
     });
     return {
-        plan,
+        plan: effectivePlan,
         zaloConfigured,
+        emailFallbackConfigured,
+        automatedRemindersConfigured,
         readiness: warnings.length
             ? { ...readiness, ready: false, compactSummary: warnings[0].message, warnings: [...warnings, ...readiness.warnings] }
             : readiness,

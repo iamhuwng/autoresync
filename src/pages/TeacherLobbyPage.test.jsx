@@ -115,6 +115,9 @@ vi.mock('../config/bookActivityRolloutGates', async () => {
 
 vi.mock('firebase/database', () => ({
   ref: (_database, path = '') => path,
+  query: (pathRef) => pathRef,
+  orderByChild: () => ({}),
+  equalTo: () => ({}),
   get: vi.fn(async (path) => ({
     exists: () => mocks.dbReads[path] != null,
     val: () => mocks.dbReads[path] ?? null,
@@ -391,6 +394,7 @@ vi.mock('../components/modern/SearchFilterBar', () => ({
           onChange={(event) => onDraftKindFilterChange(event.target.value)}
         >
           <option value="all">All Drafts</option>
+          <option value="reading-v2-composition">IELTS Reading</option>
           <option value="listening">IELTS Listening</option>
           <option value="writing">IELTS Writing</option>
           <option value="thcs">THCS-THPT</option>
@@ -515,6 +519,20 @@ vi.mock('../components/reading-v2/master/ReadingV2MasterEditModal', () => ({
         <h2>{props.mode === 'draft' ? 'Unpublished draft' : 'Published master'}</h2>
         <p>{props.master?.title || props.master?.metadata?.title || 'Untitled master'}</p>
         <button type="button" onClick={props.onClose}>Close master modal</button>
+        {props.mode === 'draft' && (
+          <button
+            type="button"
+            onClick={() => props.onSaveDraft?.({
+              master: props.master,
+              mode: props.mode,
+              passageRefs: props.master?.passageRefs ?? [],
+              title: props.master?.title || props.master?.metadata?.title || 'Untitled master',
+              visibility: props.master?.visibility || 'private',
+            })}
+          >
+            Save Draft
+          </button>
+        )}
         <button
           type="button"
           onClick={() => props.onPublish({
@@ -3834,6 +3852,252 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     // Clear filters restores both drafts
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(screen.getByTestId('draft-card-thcs-draft-1')).toBeInTheDocument();
+    confirmSpy.mockRestore();
+  });
+
+  it('persists Reading V2 draft edits, surfaces errors without losing modal state, recovers after reload from Drafts tab, publishes, and deletes unpublished drafts', async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mocks.deleteDraft.mockResolvedValue(true);
+    mocks.refreshTests.mockResolvedValue(undefined);
+    mocks.refreshDrafts.mockResolvedValue(undefined);
+
+    const fixtureA = createReadingV2CanonicalFixture('sentence-completion');
+    const fixtureB = createReadingV2CanonicalFixture('multiple-choice');
+    seedPublishedPassage('passage-a', 'snapshot-a');
+    seedPublishedPassage('passage-b', 'snapshot-b');
+    mocks.dbReads[readingV2StoragePaths.publishedSnapshots('passage-a', 'snapshot-a')] = {
+      snapshotVersionId: 'snapshot-a',
+      materialId: 'passage-a',
+      ownerId: 'teacher-1',
+      publishedAt: '2026-06-01T00:00:00.000Z',
+      publishedBy: 'teacher-1',
+      document: fixtureA,
+    };
+    mocks.dbReads[readingV2StoragePaths.publishedSnapshots('passage-b', 'snapshot-b')] = {
+      snapshotVersionId: 'snapshot-b',
+      materialId: 'passage-b',
+      ownerId: 'teacher-1',
+      publishedAt: '2026-06-01T00:00:00.000Z',
+      publishedBy: 'teacher-1',
+      document: fixtureB,
+    };
+
+    const compositionId = 'teacher-selected-draft-recovery-1';
+    const testMaterialId = `composition-${compositionId}`;
+    const compositionPath = readingV2StoragePaths.fullTestCompositions(compositionId);
+    const initialDraftRecord = {
+      compositionId,
+      testMaterialId,
+      ownerId: 'teacher-1',
+      title: 'Initial Reading Draft',
+      visibility: 'private',
+      state: 'draft',
+      mode: 'draft',
+      skill: 'reading',
+      deliveryEngine: 'reading-v2',
+      plane: 'packaging',
+      schemaVersion: 1,
+      publishedVersionId: 'selected-initial',
+      primaryTestTypeId: 'ielts',
+      testTypeIds: ['ielts'],
+      questionCount: 2,
+      durationMinutes: 40,
+      materialRevision: 1,
+      draftRevision: 1,
+      createdAt: '2026-06-01T00:00:00.000Z',
+      updatedAt: '2026-06-01T00:00:00.000Z',
+      passageRefs: [
+        {
+          refId: 'selected-passage-1',
+          passageMaterialId: 'passage-a',
+          materialId: 'passage-a',
+          snapshotVersionId: 'snapshot-a',
+          currentVersionId: 'snapshot-a',
+          title: 'Passage A',
+          titleSnapshot: 'Passage A',
+          ownerId: 'teacher-1',
+          visibility: 'private',
+          order: 1,
+          questionCount: 1,
+          questionCountSnapshot: 1,
+          durationSnapshot: 20,
+          testTypeIdsSnapshot: ['ielts'],
+        },
+        {
+          refId: 'selected-passage-2',
+          passageMaterialId: 'passage-b',
+          materialId: 'passage-b',
+          snapshotVersionId: 'snapshot-b',
+          currentVersionId: 'snapshot-b',
+          title: 'Passage B',
+          titleSnapshot: 'Passage B',
+          ownerId: 'teacher-1',
+          visibility: 'private',
+          order: 2,
+          questionCount: 1,
+          questionCountSnapshot: 1,
+          durationSnapshot: 20,
+          testTypeIdsSnapshot: ['ielts'],
+        },
+      ],
+    };
+    mocks.dbReads[compositionPath] = structuredClone(initialDraftRecord);
+    mocks.drafts = [
+      {
+        id: compositionId,
+        compositionId,
+        testMaterialId,
+        draftKind: 'reading-v2-composition',
+        title: initialDraftRecord.title,
+        visibility: 'private',
+        passageCount: 2,
+        questionCount: 2,
+        metadata: { title: initialDraftRecord.title, duration: 40 },
+        status: 'editing',
+        updatedAt: new Date(initialDraftRecord.updatedAt),
+        composition: structuredClone(initialDraftRecord),
+      },
+    ];
+
+    const { unmount } = render(
+      <>
+        <ToastContainer />
+        <TeacherLobbyPage />
+      </>,
+    );
+
+    // 1. Open Drafts tab and Resume the Reading V2 composition draft
+    await user.click(screen.getByRole('tab', { name: 'Drafts' }));
+    const draftCard = screen.getByTestId(`draft-card-${compositionId}`);
+    await user.click(within(draftCard).getByRole('button', { name: 'Resume Editing' }));
+
+    const dialog = await screen.findByRole('dialog', { name: /edit reading v2 master/i });
+    expect(within(dialog).getByRole('button', { name: /save draft/i })).toBeInTheDocument();
+
+    // Trigger onSaveDraft with edited title, visibility, and reordered passages
+    const openModalProps = mocks.masterModalProps.at(-1);
+    const reorderedRefs = [
+      { ...initialDraftRecord.passageRefs[1], order: 1 },
+      { ...initialDraftRecord.passageRefs[0], order: 2 },
+    ];
+    await act(async () => {
+      await openModalProps.onSaveDraft({
+        mode: 'draft',
+        title: 'Saved Draft After Reorder',
+        visibility: 'public',
+        passageRefs: reorderedRefs,
+        master: openModalProps.master,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mocks.dbReads[compositionPath]).toMatchObject({
+        compositionId,
+        ownerId: 'teacher-1',
+        title: 'Saved Draft After Reorder',
+        visibility: 'public',
+        state: 'draft',
+        draftRevision: 2,
+      });
+    });
+    expect(mocks.dbReads[compositionPath].updatedAt).not.toBe(initialDraftRecord.updatedAt);
+    expect(mocks.dbReads[compositionPath].passageRefs.map((ref) => ref.passageMaterialId))
+      .toEqual(['passage-b', 'passage-a']);
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved draft "Saved Draft After Reorder".');
+    expect(mocks.trackAction).toHaveBeenCalledWith(
+      'testCreation',
+      'reading_v2_master_metadata_saved',
+      expect.objectContaining({ mode: 'draft', compositionId, passageCount: 2 }),
+    );
+
+    // Simulate a revision conflict on next save -> error toast (role="alert") & preserve modal state
+    const afterSaveProps = mocks.masterModalProps.at(-1);
+    mocks.dbReads[compositionPath] = {
+      ...mocks.dbReads[compositionPath],
+      draftRevision: 99,
+    };
+    await act(async () => {
+      await afterSaveProps.onSaveDraft({
+        mode: 'draft',
+        title: 'Unsaved Conflict Title',
+        visibility: 'public',
+        passageRefs: reorderedRefs,
+        master: afterSaveProps.master,
+      });
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/updated elsewhere/i);
+    expect(screen.getByRole('dialog', { name: /edit reading v2 master/i })).toBeInTheDocument();
+
+    // 2. Simulate full reload (unmount + remount), restore saved draft in Drafts tab, Resume, and Publish
+    const persistedAfterSave = {
+      ...mocks.dbReads[compositionPath],
+      title: 'Saved Draft After Reorder',
+      draftRevision: 2,
+    };
+    mocks.dbReads[compositionPath] = structuredClone(persistedAfterSave);
+    mocks.drafts = [
+      {
+        id: compositionId,
+        compositionId,
+        testMaterialId,
+        draftKind: 'reading-v2-composition',
+        title: persistedAfterSave.title,
+        visibility: persistedAfterSave.visibility,
+        passageCount: 2,
+        questionCount: 2,
+        metadata: { title: persistedAfterSave.title, duration: 40 },
+        status: 'editing',
+        updatedAt: new Date(persistedAfterSave.updatedAt),
+        composition: structuredClone(persistedAfterSave),
+      },
+    ];
+    unmount();
+
+    render(
+      <>
+        <ToastContainer />
+        <TeacherLobbyPage />
+      </>,
+    );
+
+    await user.click(screen.getByRole('tab', { name: 'Drafts' }));
+    const reloadedCard = screen.getByTestId(`draft-card-${compositionId}`);
+    await user.click(within(reloadedCard).getByRole('button', { name: 'Resume Editing' }));
+
+    const reloadedDialog = await screen.findByRole('dialog', { name: /edit reading v2 master/i });
+    expect(within(reloadedDialog).getByText('Saved Draft After Reorder')).toBeInTheDocument();
+    const reloadedProps = mocks.masterModalProps.at(-1);
+    expect(reloadedProps.mode).toBe('draft');
+    expect(reloadedProps.master.visibility).toBe('public');
+    expect(reloadedProps.master.passageRefs.map((ref) => ref.passageMaterialId))
+      .toEqual(['passage-b', 'passage-a']);
+
+    await user.click(within(reloadedDialog).getByRole('button', { name: /publish master/i }));
+    await waitFor(() => {
+      expect(mocks.dbReads[compositionPath]).toMatchObject({
+        state: 'published',
+        title: 'Saved Draft After Reorder',
+        visibility: 'public',
+      });
+    });
+
+    // 3. Delete unpublished draft from Drafts tab, and ensure stale Resume does not reopen deleted draft
+    await user.click(screen.getByRole('tab', { name: 'Drafts' }));
+    const cardToDelete = screen.getByTestId(`draft-card-${compositionId}`);
+    await user.click(within(cardToDelete).getByRole('button', { name: 'Delete Draft' }));
+    expect(confirmSpy).toHaveBeenCalledWith('Delete draft "Saved Draft After Reorder"? This cannot be undone.');
+    expect(mocks.deleteDraft).toHaveBeenCalledWith(expect.objectContaining({
+      id: compositionId,
+      draftKind: 'reading-v2-composition',
+    }));
+
+    toast.clear();
+    mocks.dbReads[compositionPath] = null;
+    await user.click(within(cardToDelete).getByRole('button', { name: 'Resume Editing' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/no longer available as a draft/i);
+    expect(screen.queryByRole('dialog', { name: /edit reading v2 master/i })).not.toBeInTheDocument();
+
     confirmSpy.mockRestore();
   });
 });

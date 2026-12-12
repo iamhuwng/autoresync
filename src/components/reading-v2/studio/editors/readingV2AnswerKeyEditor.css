@@ -1,0 +1,302 @@
+/* Reading V2 Studio — Answer Key Editor, Variance Panel, Repair Box & Audit Table */
+/* Longhand border-* with var() throughout for jsdom cssstyle compatibility. */
+
+.rv2-ak-root {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.rv2-ak-primary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.rv2-ak-primary-row input {
+  flex: 1 1 180px;
+  min-inline-size: 0;
+}
+
+.rv2-ak-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink-muted, #626e68);
+  line-height: 1.4;
+}
+
+.rv2-ak-synonym-area {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.rv2-ak-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.rv2-ak-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline-input, rgba(28, 36, 33, 0.14));
+  background: var(--surface, #ffffff);
+  color: var(--ink, #1e2522);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.rv2-ak-chip.is-auto {
+  border-color: var(--hairline, rgba(28, 36, 33, 0.085));
+  background: var(--field-bg, rgba(28, 36, 33, 0.036));
+  color: var(--ink-sec, #48524d);
+}
+
+.rv2-ak-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted, #626e68);
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.rv2-ak-chip-remove:hover:not(:disabled) {
+  color: var(--red, #b83227);
+  background: var(--red-wash, rgba(184, 50, 39, 0.095));
+}
+
+.rv2-ak-synonym-input {
+  flex: 0 1 180px;
+  min-inline-size: 120px;
+  padding: 4px 8px;
+  border-width: 1px;
+  border-style: dashed;
+  border-color: var(--hairline-input, rgba(28, 36, 33, 0.14));
+  border-radius: 7px;
+  background: var(--surface, #ffffff);
+  color: var(--ink, #1e2522);
+  font: inherit;
+  font-size: 12px;
+}
+
+.rv2-ak-repair-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--amber-border, rgba(180, 120, 12, 0.3));
+  background: var(--amber-wash, rgba(180, 120, 12, 0.11));
+}
+
+.rv2-ak-repair-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Variance panel */
+.rv2-ak-variance {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline-soft, rgba(28, 36, 33, 0.055));
+  background: var(--sheet-subtle, rgba(28, 36, 33, 0.028));
+}
+
+.rv2-ak-also-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.rv2-ak-sub-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ink-muted, #626e68);
+}
+
+.rv2-ak-detected-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-wash, rgba(15, 118, 110, 0.085));
+  color: var(--accent-text, #0d6860);
+}
+
+.rv2-ak-link-btn {
+  border: none;
+  background: transparent;
+  padding: 2px 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent-text, #0d6860);
+  cursor: pointer;
+  border-radius: 5px;
+}
+
+.rv2-ak-link-btn:hover:not(:disabled) {
+  background: var(--accent-wash, rgba(15, 118, 110, 0.085));
+}
+
+.rv2-ak-test-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.rv2-ak-test-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.rv2-ak-test-row input {
+  flex: 1 1 180px;
+  min-inline-size: 0;
+  padding: 5px 8px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline-input, rgba(28, 36, 33, 0.14));
+  border-radius: 7px;
+  background: var(--surface, #ffffff);
+  color: var(--ink, #1e2522);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.rv2-ak-test-result {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+.rv2-ak-test-result.is-pass {
+  background: var(--green-wash, rgba(30, 130, 76, 0.1));
+  color: var(--green, #1e824c);
+}
+
+.rv2-ak-test-result.is-fail {
+  background: var(--red-wash, rgba(184, 50, 39, 0.095));
+  color: var(--red, #b83227);
+}
+
+.rv2-ak-strictness {
+  font-size: 12px;
+  color: var(--ink-sec, #48524d);
+}
+
+.rv2-ak-strictness-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-muted, #626e68);
+  user-select: none;
+}
+
+.rv2-ak-strictness-badge {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--amber-wash, rgba(180, 120, 12, 0.11));
+  color: var(--amber, #946200);
+}
+
+.rv2-ak-strictness-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding-top: 6px;
+}
+
+.rv2-ak-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-sec, #48524d);
+  cursor: pointer;
+}
+
+.rv2-ak-checkbox input {
+  inline-size: 14px;
+  block-size: 14px;
+  margin: 0;
+}
+
+/* Editable group keys audit table */
+.rv2-keys-input {
+  inline-size: 100%;
+  box-sizing: border-box;
+  padding: 4px 7px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--hairline-input, rgba(28, 36, 33, 0.14));
+  border-radius: 6px;
+  background: var(--surface, #ffffff);
+  color: var(--ink, #1e2522);
+  font: inherit;
+  font-size: 12px;
+}
+
+.rv2-keys-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rv2-keys-status-badge[data-tone='ok'] {
+  background: var(--green-wash, rgba(30, 130, 76, 0.1));
+  color: var(--green, #1e824c);
+}
+
+.rv2-keys-status-badge[data-tone='missing-key'] {
+  background: var(--red-wash, rgba(184, 50, 39, 0.095));
+  color: var(--red, #b83227);
+}
+
+.rv2-keys-status-badge[data-tone='word-limit'] {
+  background: var(--amber-wash, rgba(180, 120, 12, 0.11));
+  color: var(--amber, #946200);
+}

@@ -80,9 +80,12 @@ export interface ReadingV2AuthoringContext {
   readonly unboundTargets: readonly ReadingV2FindingTarget[];
 }
 
+export type ReadingV2AuthoringFindingTier = 'blocker' | 'grading-blocker' | 'advisory';
+
 export interface ReadingV2AuthoringFinding {
   readonly id: string;
   readonly code: string;
+  readonly tier: ReadingV2AuthoringFindingTier;
   readonly severity: 'error' | 'warning' | 'info';
   readonly message: string;
   readonly blocking: boolean;
@@ -94,6 +97,7 @@ export interface ReadingV2AuthoringFinding {
 export interface ReadingV2AuthoringReadiness {
   readonly findings: readonly ReadingV2AuthoringFinding[];
   readonly blockingFindings: readonly ReadingV2AuthoringFinding[];
+  readonly advisoryFindings: readonly ReadingV2AuthoringFinding[];
   readonly canPublish: boolean;
   readonly validationResult: ReadingV2ValidationResult;
 }
@@ -557,6 +561,31 @@ export const restoreReadingV2SourceInstruction = (
   };
 };
 
+export const confirmReadingV2CurrentPassageText = (
+  context: ReadingV2AuthoringContext,
+  requirementId: string,
+  document: ReadingV2Document,
+  actorId: string,
+  updatedAt: string,
+): ReadingV2AuthoringContext => {
+  const requirement = context.requirements.find((entry) => entry.requirementId === requirementId);
+  const stimulus = requirement?.target?.stimulusId ? document.stimuli[requirement.target.stimulusId] : undefined;
+  if (!requirement || requirement.kind !== 'passage' || !actorId || !updatedAt || stimulus?.content.kind !== 'passage-content'
+    || !stimulus.content.paragraphs.some((paragraph) => paragraph.text.trim())) {
+    throw new Error('Add passage text before confirming the current passage text.');
+  }
+  return {
+    ...context,
+    requirements: context.requirements.map((entry) => entry.requirementId === requirementId
+      ? { ...entry, passageNeedsComparison: false }
+      : entry),
+    interpretations: [
+      ...context.interpretations.filter((entry) => entry.requirementId !== requirementId),
+      { requirementId, actorId, updatedAt },
+    ],
+  };
+};
+
 export const correctReadingV2PassageSourceSpan = (
   context: ReadingV2AuthoringContext, requirementId: string, lineIds: readonly string[],
   document: ReadingV2Document, source: ReadingV2AuthoringSourceRecord, actorId: string, updatedAt: string,
@@ -694,6 +723,9 @@ export const projectReadingV2AuthoringContext = (
   };
 };
 
+const isGradingRequirementKind = (kind: ReadingV2SourceRequirement['kind']): boolean =>
+  kind === 'answer-key' || kind === 'instruction' || kind === 'bank' || kind === 'answer-slot';
+
 export const evaluateReadingV2AuthoringReadiness = (state: {
   readonly document: ReadingV2Document; readonly metadata: { readonly title: string }; readonly authoringContext?: ReadingV2AuthoringContext;
 }, resolvedSourceEvidence: readonly ReadingV2AuthoringSourceRecord[] = []): ReadingV2AuthoringReadiness => {
@@ -705,40 +737,82 @@ export const evaluateReadingV2AuthoringReadiness = (state: {
     const id = `canonical:${issue.code}:${issue.objectId ?? document.documentId}:${issue.field ?? 'content'}`;
     const existingIndex = findings.findIndex((finding) => finding.id === id);
     const severity = issue.severity;
+    const isError = severity === 'error';
     if (existingIndex >= 0) {
       const existing = findings[existingIndex];
-      findings[existingIndex] = { ...existing, message: `${existing.message} ${issue.message}`, blocking: existing.blocking || severity === 'error', severity: existing.blocking || severity === 'error' ? 'error' : existing.severity };
-    } else findings.push({ id, code: issue.code, severity, message: issue.message,
-      blocking: severity === 'error', target: { ...targetForIssue(document, issue), ...(issue.field ? { field: issue.field } : {}) }, action: 'edit' });
+      const blocking = existing.blocking || isError;
+      findings[existingIndex] = {
+        ...existing,
+        message: `${existing.message} ${issue.message}`,
+        tier: blocking ? 'blocker' : 'advisory',
+        blocking,
+        severity: blocking ? 'error' : existing.severity,
+      };
+    } else {
+      findings.push({
+        id,
+        code: issue.code,
+        tier: isError ? 'blocker' : 'advisory',
+        severity,
+        message: issue.message,
+        blocking: isError,
+        target: { ...targetForIssue(document, issue), ...(issue.field ? { field: issue.field } : {}) },
+        action: 'edit',
+      });
+    }
   });
-  const add = (code: string, message: string, target: ReadingV2FindingTarget, action: ReadingV2AuthoringFinding['action'] = 'edit', sourceExcerpt?: string): void => {
-    findings.push({ id: `${code}:${target.sourceRequirementId ?? (targetKey(target) || document.documentId)}`, code, severity: 'error', message, blocking: true, target, action, ...(sourceExcerpt ? { sourceExcerpt } : {}) });
+  const add = (
+    code: string,
+    tier: ReadingV2AuthoringFindingTier,
+    message: string,
+    target: ReadingV2FindingTarget,
+    action: ReadingV2AuthoringFinding['action'] = 'edit',
+    sourceExcerpt?: string,
+  ): void => {
+    const blocking = tier !== 'advisory';
+    findings.push({
+      id: `${code}:${target.sourceRequirementId ?? (targetKey(target) || document.documentId)}`,
+      code,
+      tier,
+      severity: blocking ? 'error' : 'warning',
+      message,
+      blocking,
+      target,
+      action,
+      ...(sourceExcerpt ? { sourceExcerpt } : {}),
+    });
   };
-  if (!state.metadata.title.trim()) add('metadata-title-required', 'Add a test title before publishing.', {});
+  if (!state.metadata.title.trim()) add('metadata-title-required', 'blocker', 'Add a test title before publishing.', {});
   document.sectionIds.forEach((sectionId) => {
     const section = document.sections[sectionId];
     section.stimulusIds.forEach((stimulusId) => {
       const stimulus = document.stimuli[stimulusId];
       if (stimulus?.content.kind !== 'passage-content') return;
-      if (!stimulus.title?.trim()) add('passage-title-required', 'Add a passage title before publishing.', { sectionId, stimulusId });
-      if (!stimulus.content.paragraphs.some((paragraph) => paragraph.text.trim())) add('passage-text-required', 'Add passage text before publishing.', { sectionId, stimulusId });
+      if (!stimulus.title?.trim()) add('passage-title-required', 'blocker', 'Add a passage title before publishing.', { sectionId, stimulusId });
+      if (!stimulus.content.paragraphs.some((paragraph) => paragraph.text.trim())) add('passage-text-required', 'blocker', 'Add passage text before publishing.', { sectionId, stimulusId });
     });
-    if (!section.taskGroupIds.length) add('question-group-required', 'Add a question group for this passage.', { sectionId }, 'add');
+    if (!section.taskGroupIds.length) add('question-group-required', 'blocker', 'Add a question group for this passage.', { sectionId }, 'add');
   });
   Object.values(document.taskGroups).forEach((group) => {
     group.optionSetRefs.forEach((optionSetId) => {
       if (group.officialTaskType === 'matching-information') return;
       document.optionSets[optionSetId]?.options.forEach((option) => {
-        if (!option.text.trim()) add(`option-text-required:${option.optionId}`, `Option ${option.label} needs text.`, { taskGroupId: group.taskGroupId, sectionId: group.sectionId });
+        if (!option.text.trim()) add(`option-text-required:${option.optionId}`, 'blocker', `Option ${option.label} needs text.`, { taskGroupId: group.taskGroupId, sectionId: group.sectionId });
       });
     });
     if (['table-completion', 'flowchart-completion', 'diagram-labeling'].includes(group.officialTaskType)) return;
-    group.interactionIds.forEach((id) => { if (!document.interactions[id]?.promptText?.trim()) add('question-text-required', 'Add question text before publishing.', targetForInteraction(document, id)); });
+    group.interactionIds.forEach((id) => { if (!document.interactions[id]?.promptText?.trim()) add('question-text-required', 'blocker', 'Add question text before publishing.', targetForInteraction(document, id)); });
   });
   if (context) {
     const scope = new Set(context.scope.requirementIds);
+    const scopedRequirements = context.requirements.filter((requirement) => scope.has(requirement.requirementId));
+    const gradingSourceIds = new Set(
+      scopedRequirements
+        .filter((requirement) => isGradingRequirementKind(requirement.kind))
+        .map((requirement) => requirement.sourceId),
+    );
     const ledgers = new Map<string, ReturnType<typeof buildReadingV2AutoSourceLedger>>();
-    context.requirements.filter((requirement) => scope.has(requirement.requirementId)).forEach((savedRequirement) => {
+    scopedRequirements.forEach((savedRequirement) => {
       let requirement = savedRequirement;
       const source = resolvedSourceEvidence.find((record) => record.sourceId === requirement.sourceId);
       if (requirement.kind === 'bank' && source) {
@@ -748,19 +822,26 @@ export const evaluateReadingV2AuthoringReadiness = (state: {
       const sourceExcerpt = requirement.sourceText
         || source?.lineIndex.filter((line) => requirement.lineIds.includes(line.lineId)).map((line) => line.rawText).join('\n');
       const target = { ...requirement.target, sourceRequirementId: requirement.requirementId, ...(requirement.sourcePassageNumber ? { sourcePassageNumber: requirement.sourcePassageNumber } : {}) };
-      if (!source) { add('source-unavailable', 'Reload the original source before publishing.', target, 'link'); return; }
+      if (!source) {
+        const unavailableTier: ReadingV2AuthoringFindingTier =
+          isGradingRequirementKind(requirement.kind) || gradingSourceIds.has(requirement.sourceId)
+            ? 'grading-blocker'
+            : 'advisory';
+        add('source-unavailable', unavailableTier, 'Reload the original source before publishing.', target, 'link');
+        return;
+      }
       if (requirement.kind === 'answer-key') {
         const resolution = context.interpretations.find((entry) => entry.requirementId === requirement.requirementId)?.answerKeyResolution;
-        const hasSourceQuestion = context.requirements.some((entry) => scope.has(entry.requirementId) && entry.kind === 'question' && entry.sourceQuestionNumber === requirement.sourceQuestionNumber);
+        const hasSourceQuestion = scopedRequirements.some((entry) => entry.kind === 'question' && entry.sourceQuestionNumber === requirement.sourceQuestionNumber);
         const interaction = requirement.target?.interactionId ? document.interactions[requirement.target.interactionId] : undefined;
         if (resolution === 'outside-scope' && !hasSourceQuestion && !interaction) return;
         if (resolution === 'authored-answer' && interaction?.scoringRule.acceptableAnswers?.some((answer) => answer.trim())) return;
         if (!interaction) {
-          add('source-answer-key-unbound', `Answer key row ${requirement.sourceQuestionNumber ?? ''} is outside the current questions. Confirm the row is outside this import or add its question.`, target, 'exclude', sourceExcerpt);
+          add('source-answer-key-unbound', 'grading-blocker', `Answer key row ${requirement.sourceQuestionNumber ?? ''} is outside the current questions. Confirm the row is outside this import or add its question.`, target, 'exclude', sourceExcerpt);
         } else if (hasUnapprovedAnswerVariants(source, requirement.sourceQuestionNumber, interaction)) {
-          add('source-answer-key-variants-unapproved', `Question ${requirement.sourceQuestionNumber ?? ''} has accepted answer variants that were not explicitly approved against the supplied teacher key.`, target, 'interpret', sourceExcerpt);
+          add('source-answer-key-variants-unapproved', 'grading-blocker', `Question ${requirement.sourceQuestionNumber ?? ''} has accepted answer variants that were not explicitly approved against the supplied teacher key.`, target, 'interpret', sourceExcerpt);
         } else if (requirement.answerKeyStatus === 'invalid' || requirement.answerKeyStatus === 'duplicate') {
-          add('source-answer-key-invalid', `Answer key row ${requirement.sourceQuestionNumber ?? ''} is ${requirement.answerKeyStatus}. Use the current authored answer or restore the supplied row.`, target, 'exclude', sourceExcerpt);
+          add('source-answer-key-invalid', 'grading-blocker', `Answer key row ${requirement.sourceQuestionNumber ?? ''} is ${requirement.answerKeyStatus}. Use the current authored answer or restore the supplied row.`, target, 'exclude', sourceExcerpt);
         }
         return;
       }
@@ -768,50 +849,60 @@ export const evaluateReadingV2AuthoringReadiness = (state: {
         const group = requirement.target?.taskGroupId ? document.taskGroups[requirement.target.taskGroupId] : undefined;
         const facts = context.interpretations.find((entry) => entry.requirementId === requirement.requirementId)?.instructionFacts ?? requirement.instructionFacts;
         if (group && facts && instructionFactsMatch(document, group, facts)) return;
-        add('source-instruction-mismatch', 'Compare the supplied response rules with this question group. Restore the supplied rules, or correct their interpretation to the rules you intend to teach.', target, group ? 'interpret' : 'link', sourceExcerpt);
+        add('source-instruction-mismatch', 'grading-blocker', 'Compare the supplied response rules with this question group. Restore the supplied rules, or correct their interpretation to the rules you intend to teach.', target, group ? 'interpret' : 'link', sourceExcerpt);
         return;
       }
       if (!targetMatchesSourcePassage(document, requirement.target, requirement.sourceSectionId)) {
-        add('source-question-association-invalid', 'Link this source question to the question in the matching passage.', target, 'link', sourceExcerpt);
+        const associationTier: ReadingV2AuthoringFindingTier =
+          requirement.kind === 'bank' || requirement.kind === 'answer-slot'
+            ? 'grading-blocker'
+            : 'advisory';
+        add('source-question-association-invalid', associationTier, 'Link this source question to the question in the matching passage.', target, 'link', sourceExcerpt);
         return;
       }
       if (!targetExists(document, requirement.target)) {
-        add(`source-${requirement.kind}-missing`, `Required source ${requirement.kind.replace('-', ' ')} needs content and an explicit association.`, target, requirement.kind === 'bank' ? 'link' : requirement.target ? 'add' : 'link', sourceExcerpt);
+        const missingTier: ReadingV2AuthoringFindingTier = isGradingRequirementKind(requirement.kind)
+          ? 'grading-blocker'
+          : 'advisory';
+        add(`source-${requirement.kind}-missing`, missingTier, `Required source ${requirement.kind.replace('-', ' ')} needs content and an explicit association.`, target, requirement.kind === 'bank' ? 'link' : requirement.target ? 'add' : 'link', sourceExcerpt);
         return;
       }
       if (requirement.kind === 'passage' && requirement.passageNeedsComparison && requirement.target?.stimulusId) {
         const stimulus = document.stimuli[requirement.target.stimulusId];
         if (stimulus?.content.kind === 'passage-content' && !passageTextCovered(
           stimulus.content.paragraphs.map((paragraph) => paragraph.text).join(' '), (requirement.sourceText ?? '').split(/\n+/), stimulus.title,
-        )) add('source-passage-incomplete', 'The import omitted supplied passage text. Restore the missing text, or select the correct source passage span.', target, 'edit', sourceExcerpt);
+        )) add('source-passage-incomplete', 'advisory', 'The import omitted supplied passage text. Restore the missing text, or select the correct source passage span.', target, 'edit', sourceExcerpt);
       }
-      if (requirement.kind === 'answer-slot' && requirement.target?.interactionId) {
-        const interaction = document.interactions[requirement.target.interactionId];
-        const count = interaction.reviewLabel.answerSlotCount ?? 1;
-        if ((requirement.answerSlotIndex ?? 0) >= count) add('source-answer-slot-missing', 'Restore the required answer slot.', target, 'edit', sourceExcerpt);
+      if (requirement.kind === 'answer-slot') {
+        const interaction = requirement.target?.interactionId ? document.interactions[requirement.target.interactionId] : undefined;
+        const slotIndex = requirement.answerSlotIndex ?? 0;
+        if (!interaction || !Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= (interaction.reviewLabel.answerSlotCount ?? 1)) {
+          add('source-answer-slot-missing', 'grading-blocker', 'Restore the required answer slot.', target, interaction ? 'edit' : 'link', sourceExcerpt);
+        }
       }
       if (requirement.kind === 'bank') {
         if (!getReadingV2SourceBankTargets(document, requirement).some(({ group }) => group.taskGroupId === requirement.target?.taskGroupId)) {
-          add('source-bank-association-invalid', 'The supplied answer bank is linked to an incompatible question group. Change its association to the group that uses this bank.', target, 'link', sourceExcerpt);
+          add('source-bank-association-invalid', 'grading-blocker', 'The supplied answer bank is linked to an incompatible question group. Change its association to the group that uses this bank.', target, 'link', sourceExcerpt);
           return;
         }
         const group = requirement.target?.taskGroupId && document.taskGroups[requirement.target.taskGroupId];
         const options = group ? group.optionSetRefs.flatMap((id) => document.optionSets[id]?.options ?? []) : [];
-        if (!options.length) add('source-bank-missing', 'Restore the required source answer bank.', target, 'edit', sourceExcerpt);
+        if (!options.length) add('source-bank-missing', 'grading-blocker', 'Restore the required source answer bank.', target, 'edit', sourceExcerpt);
         const bankItems = context.interpretations.find((entry) => entry.requirementId === requirement.requirementId)?.bankItems ?? requirement.bankItems;
         if (options.length && bankItems?.some((item) => item.optionId
           ? !options.some((option) => option.optionId === item.optionId)
           : !options.some((option) => normalized(option.label) === normalized(item.label) && normalized(option.text) === normalized(item.text)))) {
-          add('source-bank-mismatch', 'Compare the required source options with the current answer bank. Restore missing labels or confirm the current wording.', target, 'interpret', sourceExcerpt);
+          add('source-bank-mismatch', 'grading-blocker', 'Compare the required source options with the current answer bank. Restore missing labels or confirm the current wording.', target, 'interpret', sourceExcerpt);
         }
       }
       const taskType = context.interpretations.find((entry) => entry.requirementId === requirement.requirementId)?.taskType ?? requirement.expectedTaskType;
       const group = requirement.target?.taskGroupId && document.taskGroups[requirement.target.taskGroupId];
-      if (taskType && group && group.officialTaskType !== taskType) add('source-task-type-mismatch', 'Choose the task type supported by the source or correct its interpretation.', target, 'interpret', sourceExcerpt);
+      if (taskType && group && group.officialTaskType !== taskType) add('source-task-type-mismatch', 'advisory', 'Choose the task type supported by the source or correct its interpretation.', target, 'interpret', sourceExcerpt);
     });
-    context.unboundTargets.filter((target) => targetExists(document, target)).forEach((target) => add('source-content-unbound', 'Associate this imported content with its source, or remove unsupported content.', target, 'link'));
+    context.unboundTargets.filter((target) => targetExists(document, target)).forEach((target) => add('source-content-unbound', 'advisory', 'Associate this imported content with its source, or remove unsupported content.', target, 'link'));
   }
   const unique = findings.filter((finding, index) => findings.findIndex((entry) => entry.id === finding.id) === index);
   const blockingFindings = unique.filter((finding) => finding.blocking);
-  return { findings: unique, blockingFindings, canPublish: blockingFindings.length === 0, validationResult };
+  const advisoryFindings = unique.filter((finding) => !finding.blocking);
+  return { findings: unique, blockingFindings, advisoryFindings, canPublish: blockingFindings.length === 0, validationResult };
 };

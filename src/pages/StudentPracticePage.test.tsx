@@ -418,6 +418,46 @@ describe('StudentPracticePage', () => {
     expect(refMock).not.toHaveBeenCalled();
   });
 
+  it('returns Course Book launches to STUDENT_COURSE_DETAIL when returnContext is provided', async () => {
+    const user = userEvent.setup();
+    resolveBookPlacementLaunchMock.mockResolvedValue({
+      status: 'resolved',
+      projection: {
+        bindingId: 'binding-1',
+        bindingRevision: 1,
+        recipientId: 'student-1',
+        context: { kind: 'course', contextId: 'course-material-1' },
+      },
+    });
+
+    render(
+      <MemoryRouter
+        initialEntries={[{
+          pathname: '/student/practice/legacy-path',
+          search: '?bookSurface=course&courseMaterialId=course-material-1&bindingId=binding-1',
+          state: {
+            returnContext: {
+              route: 'STUDENT_COURSE_DETAIL',
+              params: { courseId: 'course-42' },
+              originLabel: 'IELTS Course',
+            },
+          },
+        }]}
+      >
+        <Routes>
+          <Route path="/student/practice/:materialId" element={<StudentPracticePage />} />
+          <Route path="/student/courses/:courseId" element={<div data-testid="course-detail-return">Course Detail</div>} />
+          <Route path="/student/courses" element={<div data-testid="courses-list-return">Courses List</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId('book-placement-runtime-host')).toHaveTextContent('binding-1');
+    await user.click(screen.getByRole('button', { name: 'Return' }));
+    expect(await screen.findByTestId('course-detail-return')).toBeInTheDocument();
+    expect(screen.queryByTestId('courses-list-return')).not.toBeInTheDocument();
+  });
+
   it('dispatches the exact Class Book identity before any legacy Firebase/test loading', async () => {
     resolveBookPlacementLaunchMock.mockResolvedValue({
       status: 'resolved',
@@ -1430,6 +1470,115 @@ describe('StudentPracticePage', () => {
     }));
   });
 
+  it.each([
+    { detectCopyPaste: false, detectKeyboardShortcuts: false, expectedRestrict: false },
+    { detectCopyPaste: true, detectKeyboardShortcuts: true, expectedRestrict: true },
+    { detectCopyPaste: true, detectKeyboardShortcuts: false, expectedRestrict: true },
+    { detectCopyPaste: false, detectKeyboardShortcuts: true, expectedRestrict: true },
+  ])(
+    'wires Reading V2 internal copy/paste bridge and restrictCopyPaste for detectCopyPaste=$detectCopyPaste, detectKeyboardShortcuts=$detectKeyboardShortcuts',
+    async ({ detectCopyPaste, detectKeyboardShortcuts, expectedRestrict }) => {
+      const projection = READING_V2_PROJECTION_FIXTURES.studentSafe;
+      const snapshotVersionId = projection.sourceSnapshotVersionId;
+      const antiCheatConfig = {
+        preset: 'custom',
+        detectTabSwitch: false,
+        detectCopyPaste,
+        detectRightClick: false,
+        detectFullscreenExit: false,
+        detectKeyboardShortcuts,
+        enableStudentWarnings: true,
+        enableAutoSubmit: false,
+        autoSubmitThreshold: 5,
+        requireFullscreen: false,
+        shuffleQuestions: false,
+        shuffleOptions: false,
+        nullifyRemainingAttempts: false,
+      };
+
+      getHomeworkByIdMock.mockResolvedValue({
+        id: 'hw-v2-matrix',
+        materialId: 'material-v2-matrix',
+        materialType: 'test',
+        materialTitle: 'Reading V2 Copy/Paste Matrix Homework',
+        materialSkill: 'reading',
+        antiCheatConfig,
+        config: { timerMinutes: 25, maxAttempts: 1 },
+      });
+      getMock.mockImplementation(async (target: { path: string }) => ({
+        val: () => {
+          if (target.path === 'tests/material-v2-matrix') {
+            return {
+              id: 'material-v2-matrix',
+              materialId: 'material-v2-matrix',
+              deliveryEngine: 'reading-v2',
+              runtimeEngine: 'reading-v2',
+              testType: 'IELTS',
+              skill: 'Reading',
+              skillType: 'reading-v2',
+              publishedSnapshotVersionId: snapshotVersionId,
+            };
+          }
+          if (target.path === `reading_v2/projections/student_safe_tests/material-v2-matrix:${snapshotVersionId}`) {
+            return {
+              ...projection,
+              materialId: 'material-v2-matrix',
+            };
+          }
+          return null;
+        },
+        exists: () => [
+          'tests/material-v2-matrix',
+          `reading_v2/projections/student_safe_tests/material-v2-matrix:${snapshotVersionId}`,
+        ].includes(target.path),
+      }));
+
+      render(
+        <MemoryRouter
+          initialEntries={[{
+            pathname: '/student/practice/material-v2-matrix',
+            state: {
+              isHomework: true,
+              homeworkId: 'hw-v2-matrix',
+              submissionId: 'submission-matrix',
+            },
+          }]}
+        >
+          <Routes>
+            <Route path="/student/practice/:materialId" element={<StudentPracticePage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      await screen.findByTestId('reading-v2-runtime');
+
+      const antiCopyPasteCall = useAntiCopyPasteMock.mock.calls.at(-1)?.[0];
+      expect(antiCopyPasteCall).toEqual(expect.objectContaining({
+        enabled: expectedRestrict,
+        detectKeyboardShortcuts: expectedRestrict,
+        listenOnDocument: true,
+        shouldAllowInternalCopy: expect.any(Function),
+        shouldAllowInternalPaste: expect.any(Function),
+      }));
+
+      const runtimeProps = readingV2RuntimePropsMock.mock.calls.at(-1)?.[0];
+      expect(runtimeProps.restrictCopyPaste).toBe(expectedRestrict);
+      expect(runtimeProps.internalCopyPasteBridgeRef).toBeDefined();
+
+      const copyEvt = new Event('copy');
+      const pasteEvt = new Event('paste');
+      expect(antiCopyPasteCall.shouldAllowInternalCopy(copyEvt)).toBe(false);
+      expect(antiCopyPasteCall.shouldAllowInternalPaste(pasteEvt)).toBe(false);
+
+      runtimeProps.internalCopyPasteBridgeRef.current = {
+        shouldAllowInternalCopy: (e: Event) => e === copyEvt,
+        shouldAllowInternalPaste: (e: Event) => e === pasteEvt,
+      };
+      expect(antiCopyPasteCall.shouldAllowInternalCopy(copyEvt)).toBe(true);
+      expect(antiCopyPasteCall.shouldAllowInternalPaste(pasteEvt)).toBe(true);
+    },
+  );
+
   it('routes Reading V2 homework submissions to the homework list after trusted submit and homework update', async () => {
     const user = userEvent.setup();
     mockReadingV2Launch({
@@ -1930,7 +2079,7 @@ describe('StudentPracticePage', () => {
       studentId: 'student-1', materialId: 'material-v2-return-homework',
       locationState: expect.objectContaining({
         isHomework: true, homeworkId: 'hw-v2-return', submissionId: 'submission-1',
-        supportsAutoResume: true, readingV2ProjectionId: projection.projectionId,
+        supportsAutoResume: false, voluntaryExit: true, readingV2ProjectionId: projection.projectionId,
         startedAt,
       }),
     }));

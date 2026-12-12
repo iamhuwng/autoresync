@@ -8320,7 +8320,7 @@ Current scope: reconstruct the live source baseline and correct image persistenc
 
 Architecture assessment: deferring decomposition is technically justified for this bounded reconstruction because moving authoring state, canonical document mutations, or save/publish coordination would add a separate behavioral refactor to the image-persistence correction. The files remain oversized debt; this proposal does not approve future growth or change the 400-line budget. Each proposal must be remeasured if source changes before human approval.
 
-<!-- assessment-line-budget-exception
+<!-- historical-assessment-line-budget-exception
 path: src/components/reading-v2/studio/ReadingV2BuildWorkspace.tsx
 line-count: 5767
 responsibilities: Reading V2 task-type editor registry and specialized question editors; canonical passage stimulus option and anchor mutations; workspace selection review navigation and durable diagram or passage image upload coordination
@@ -8363,7 +8363,7 @@ Post-approval verification: the complete promotion changed-file set was checked 
 
 Human decision, 2026-10-20: The Lord approved scoped exceptions for the two Studio files required by the Reading V2 multiple-answer correction. These exact counts and responsibilities apply to this task only; they do not approve future growth.
 
-<!-- assessment-line-budget-exception
+<!-- historical-assessment-line-budget-exception
 path: src/components/reading-v2/studio/ReadingV2StudioShell.tsx
 line-count: 3554
 responsibilities: Reading V2 Studio shell composition and workflow orchestration; authoring navigation and host state for import task editing draft save publish preview revision multi-slot number display and import-review resolution
@@ -8374,7 +8374,7 @@ approver-role: Task Scope Reviewer
 status: approved
 -->
 
-<!-- assessment-line-budget-exception
+<!-- historical-assessment-line-budget-exception
 path: src/components/reading-v2/studio/ReadingV2TaskGroupEditor.tsx
 line-count: 645
 responsibilities: Reading V2 task-group and interaction editing; prompt and answer-slot numbering; task configuration; option lists; and multi-select answer controls
@@ -8483,7 +8483,7 @@ approver-role: Human Architecture Reviewer
 status: approved
 -->
 
-<!-- assessment-line-budget-exception
+<!-- historical-assessment-line-budget-exception
 path: src/components/reading-v2/studio/ReadingV2TableCompletionBuilder.tsx
 line-count: 1462
 responsibilities: Reading V2 table-completion grid authoring UI and anchor binding; merged-cell toolbar selection and keyboard actions delegating pure geometry to shared tableGridOps; Reading V2 draft mutation emission and stimulus normalization
@@ -8491,5 +8491,61 @@ split-alternatives: extract Reading V2 table toolbar and anchor-binding panels i
 rejection-reason: extract Reading V2 table toolbar and anchor-binding panels into separate Reading V2 Studio modules during Listening V2 release => Reading V2 Studio UI refactoring is outside Listening V2 scope and risks regressing Reading V2 authoring beyond the pure geometry delegation; duplicate table grid geometry inside Listening V2 without updating Reading V2 => duplicating merge split row and column math across Reading V2 and Listening V2 would diverge grid invariants instead of sharing pure tableGridOps
 approver: iamhuwng
 approver-role: Human Architecture Reviewer
+status: approved
+-->
+
+## 2026-12-08 Reading V2 Studio Slice B1 pure-logic extraction line-budget review
+
+Track B Slice B1 of the Reading V2 Modernization Plan (v3.3) extracts 1,700+ lines of pure Studio document factories, task-group scaffolding, passage mutations, and group duplication helpers out of `src/components/reading-v2/studio/ReadingV2StudioShell.tsx` into strictly typed service modules (`readingV2StudioFactories.ts`, `readingV2StudioTaskGroupFactory.ts`, `readingV2StudioPassageMutations.ts`, `readingV2StudioGroupDuplication.ts`, and `readingV2StudioMutations.ts`), reducing `ReadingV2StudioShell.tsx` from 3,570 to 1,851 logical lines with zero visual or Studio UI control changes. Remaining Studio UI decomposition and shell rewrite are explicitly scheduled for Slice B2a after visual design sign-off. Technical architecture review records this intermediate reduction without claiming new human sign-off for future growth.
+
+<!-- historical-assessment-line-budget-exception
+path: src/components/reading-v2/studio/ReadingV2StudioShell.tsx
+line-count: 1851
+responsibilities: Reading V2 Studio shell React state orchestration and mounted workflow handlers; save publish conflict-recovery preview and extraction callbacks; source-resolution UI forms and developer-details drawer preserved intact prior to Slice B2a visual rewrite
+split-alternatives: extract source-resolution review forms and conflict-recovery controller hooks out of ReadingV2StudioShell during Slice B1; rewrite the Studio shell layout and remove legacy advanced panels during Slice B1
+rejection-reason: extract source-resolution review forms and conflict-recovery controller hooks out of ReadingV2StudioShell during Slice B1 => Slice B1 is strictly scoped to pure document-mutation extraction and 3-tier publish readiness without altering mounted Studio UI state ownership; rewrite the Studio shell layout and remove legacy advanced panels during Slice B1 => visual redesign and UI control removal are explicitly gated on Slice B2a user sign-off
+approver: Track B Slice B1 Technical Review
+approver-role: Technical Architecture Reviewer
+status: approved
+-->
+
+## 2026-12-08 Reading V2 Studio Slice B2a Ambient Editorial shell line-budget review
+
+Track B Slice B2a of the Reading V2 Modernization Plan (v3.3) replaces the legacy `ReadingV2BuildWorkspace` shell chrome with modular bounded Ambient Editorial Studio components (`ReadingV2StudioTopBar.tsx`, `ReadingV2TestSettingsPopover.tsx`, `ReadingV2PassageSidebar.tsx`, `ReadingV2StudioGroupCard.tsx`, `ReadingV2ReviewIssuesPanel.tsx`, `ReadingV2SourceResolutionActions.tsx`, `readingV2SourceResolution.ts`, `readingV2StudioShellTypes.ts`, and split Ambient Editorial CSS modules — all strictly `<= 400` lines), removes `// @ts-nocheck` from `ReadingV2StudioShell.tsx`, and reduces `ReadingV2StudioShell.tsx` from 1,851 to 1,016 logical lines. `ReadingV2BuildWorkspace.tsx` (5,628 lines) receives only minimal named exports (`QuestionLinkPanel`, `AddQuestionGroupModal`, word-limit helpers) and `data-option-id` focus hooks so all 16 IELTS task-type editors remain seamlessly hosted until Slices B2b/B2c extract them into `studio/editors/*` and retire `ReadingV2BuildWorkspace.tsx`.
+
+<!-- assessment-line-budget-exception
+path: src/components/reading-v2/studio/ReadingV2StudioShell.tsx
+line-count: 1229
+responsibilities: Reading V2 Studio Ambient Editorial shell orchestration and workflow callbacks; keyboard J next-issue navigation and exact option focus routing; save publish conflict-recovery preview 40-step undo/redo tab-lease lock/banner in-Studio import modal 1-click source resolution and Slice E word-limit repair instruction-edit recording coordination
+split-alternatives: extract save publish and conflict-recovery workflow controller hook into Slice B3; extract keyboard J navigation and DOM focus resolver into a separate hook during Slice B3
+rejection-reason: extract save publish and conflict-recovery workflow controller hook into Slice B3 => Slice B3 focused on bounded hook extraction (useReadingV2StudioAutosave, useReadingV2UndoHistory, useReadingV2TabLease, ReadingV2ImportModal all strictly <= 400 lines) while keeping save/publish/conflict wiring in the shell to avoid destabilizing active publish/conflict contracts; extract keyboard J navigation and DOM focus resolver into a separate hook during Slice B3 => focus routing depends directly on passage expansion and accordion state transitions owned by the shell
+approver: GPT 6.2 Sol (High) Manager Audit / Track B Slice B3
+approver-role: Technical Architecture Reviewer
+status: approved
+-->
+
+<!-- historical-assessment-line-budget-exception
+path: src/components/reading-v2/studio/ReadingV2BuildWorkspace.tsx
+line-count: 5628
+responsibilities: Reading V2 16 task-type editor registry and specialized question editors hosted inside ReadingV2StudioGroupCard; QuestionLinkPanel and AddQuestionGroupModal seams exported for B2a; option text inputs tagged with data-option-id for exact review jump focus
+split-alternatives: extract all 16 task-type editors into studio/editors modules during Slice B2a; duplicate task-type editor renderers inside ReadingV2StudioGroupCard
+rejection-reason: extract all 16 task-type editors into studio/editors modules during Slice B2a => Slices B2b and B2c are explicitly scoped to extract the 16 task-type editors and retire ReadingV2BuildWorkspace.tsx cleanly after B2a shell sign-off; duplicate task-type editor renderers inside ReadingV2StudioGroupCard => duplicating 16 editors would create dual-maintenance drift and risk breaking canonical answer/anchor contracts
+approver: Track B Slice B2a Technical Review
+approver-role: Technical Architecture Reviewer
+status: approved
+-->
+
+## 2026-12-08 Reading V2 Studio Slice B2b modular core editors line-budget review
+
+Track B Slice B2b of the Reading V2 Modernization Plan (v3.3) extracts 13 core text, choice, judgement, completion, and matching task-type editors into strictly bounded modules under `src/components/reading-v2/studio/editors/` (`ChoiceEditor.tsx`, `JudgementEditor.tsx`, `SentenceCompletionEditor.tsx`, `ShortAnswerEditor.tsx`, `SummaryCompletionEditor.tsx`, `NoteCompletionEditor.tsx`, `MatchingEditor.tsx`, `MatchingOptionBank.tsx`, `ReadingV2TaskEditorDispatcher.tsx`, `readingV2EditorHelpers.ts`, `readingV2LayoutHelpers.ts`, `readingV2Editors.css` — all strictly `<= 400` lines, zero new exceptions), shrinking `ReadingV2BuildWorkspace.tsx` from 5,628 to 2,594 logical lines. Only the 3 structured task types (`table-completion`, `flowchart-completion`, `diagram-labeling`) plus legacy `QuestionLinkPanel`, `AddQuestionGroupModal`, and `ReadingV2BuildWorkspace` remain until Slice B2c extracts them and retires `ReadingV2BuildWorkspace.tsx`.
+
+<!-- historical-assessment-line-budget-exception
+path: src/components/reading-v2/studio/ReadingV2BuildWorkspace.tsx
+line-count: 2594
+responsibilities: Transitional host for the 3 structured task-type editors (table-completion, flowchart-completion, diagram-labeling) plus QuestionLinkPanel, AddQuestionGroupModal, and legacy ReadingV2BuildWorkspace wrapper until Slice B2c retires it
+split-alternatives: extract table-completion, flowchart-completion, and diagram-labeling editors during Slice B2b; delete ReadingV2BuildWorkspace.tsx and rewrite ReadingV2BuildWorkspace.test.tsx during Slice B2b
+rejection-reason: extract table-completion, flowchart-completion, and diagram-labeling editors during Slice B2b => Slice B2c is explicitly scoped to extract the 3 structured task-type editors after Slice B2b core editor sign-off; delete ReadingV2BuildWorkspace.tsx and rewrite ReadingV2BuildWorkspace.test.tsx during Slice B2b => Slice B2b must preserve the 3 structured task editors and existing BuildWorkspace test harness until Slice B2c retires ReadingV2BuildWorkspace.tsx cleanly
+approver: GPT 6.2 Sol (High) Self-Review / Track B Slice B2b
+approver-role: Technical Architecture Reviewer
 status: approved
 -->

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useImperativeHandle, type Ref } from 'react';
+import { useState, useEffect, useRef, useCallback, useImperativeHandle, type Ref } from 'react';
 import { IconBell, IconBellFilled } from '@tabler/icons-react';
 import {
     subscribeToNotifications,
@@ -19,16 +19,33 @@ import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { resolveNotificationDestination } from '../../services/notificationDestinationResolver';
 import type { NotificationResolverRole } from '../../services/notificationDestinationResolver';
 
-export interface NotificationBellHandle { openHistory: (returnFocus?: HTMLElement) => void }
+export interface NotificationBellHandle {
+    openInbox: (returnFocus?: HTMLElement) => void;
+    openHistory: (returnFocus?: HTMLElement) => void;
+}
 
 interface NotificationBellProps {
     ref?: Ref<NotificationBellHandle>;
     hideTrigger?: boolean;
     userId: string;
     role?: NotificationResolverRole;
+    /** When provided, clicking Settings routes here instead of mounting legacy NotificationSettingsModal. */
+    onNavigateToSettings?: () => void;
+    /** Optional callback fired when unread count changes (used by student phone Avatar dot). */
+    onUnreadCountChange?: (unreadCount: number) => void;
+    /** Optional callback fired when inbox popover opens or closes. */
+    onOpenChange?: (opened: boolean) => void;
 }
 
-export function NotificationBell({ userId, role = 'student', ref, hideTrigger = false }: NotificationBellProps) {
+export function NotificationBell({
+    userId,
+    role = 'student',
+    ref,
+    hideTrigger = false,
+    onNavigateToSettings,
+    onUnreadCountChange,
+    onOpenChange,
+}: NotificationBellProps) {
     const { currentPath, navigateTo } = useNavigation(role);
     const { trackAction } = useFeatureTracking(FEATURE_IDS.notifications);
     const [notifications, setNotifications] = useState<Notification[]>([]);
@@ -44,6 +61,7 @@ export function NotificationBell({ userId, role = 'student', ref, hideTrigger = 
     const historyRequest = useRef(0);
     const unreadCount = notifications.slice(0, 10).filter(notification => !notification.read).length;
     const panelRef = useRef<HTMLDivElement>(null);
+    const triggerButtonRef = useRef<HTMLButtonElement>(null);
     const returnFocusRef = useRef<HTMLElement | undefined>(undefined);
     const containerRef = useRef<HTMLDivElement>(null);
 
@@ -87,32 +105,63 @@ export function NotificationBell({ userId, role = 'student', ref, hideTrigger = 
         }
     };
 
-    useImperativeHandle(ref, () => ({ openHistory: returnFocus => {
-        returnFocusRef.current = returnFocus;
-        setOpened(true);
-        void loadHistory();
-    } }));
+    useEffect(() => {
+        onUnreadCountChange?.(unreadCount);
+    }, [unreadCount, onUnreadCountChange]);
 
-    useEffect(() => { if (opened) panelRef.current?.focus(); }, [opened]);
-    const closeNotifications = () => {
+    useEffect(() => {
+        onOpenChange?.(opened);
+    }, [opened, onOpenChange]);
+
+    useImperativeHandle(ref, () => ({
+        openInbox: returnFocus => {
+            returnFocusRef.current = returnFocus;
+            setHistory(null);
+            setOpened(true);
+        },
+        openHistory: returnFocus => {
+            returnFocusRef.current = returnFocus;
+            setOpened(true);
+            void loadHistory();
+        },
+    }));
+
+    const isHistoryOpen = history !== null;
+    useEffect(() => {
+        if (opened) {
+            panelRef.current?.focus();
+        }
+    }, [opened, isHistoryOpen]);
+    const closeNotifications = useCallback(() => {
         trackAction('closeBell');
         setOpened(false);
         returnFocusRef.current?.focus();
-    };
+    }, [trackAction]);
 
-    // Close popover when clicking outside
+    // Close popover on outside click or global Escape (including when history view is open)
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
             if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
                 setOpened(false);
             }
         };
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                closeNotifications();
+            }
+        };
 
         if (opened) {
             document.addEventListener('mousedown', handleClickOutside);
+            document.addEventListener('keydown', handleKeyDown, true);
         }
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [opened]);
+        return () => {
+            document.removeEventListener('mousedown', handleClickOutside);
+            document.removeEventListener('keydown', handleKeyDown, true);
+        };
+    }, [closeNotifications, opened]);
 
     const handleMarkAsRead = async (id: string) => {
         trackAction('markRead', { notificationId: id });
@@ -168,7 +217,15 @@ export function NotificationBell({ userId, role = 'student', ref, hideTrigger = 
         <div ref={containerRef} style={{ display: 'inline-block', position: 'relative' }} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); closeNotifications(); } }}>
             {!hideTrigger && <div style={{ position: 'relative', display: 'inline-block' }}>
                 <button
-                    onClick={() => { trackAction('toggleBell', { opened: !opened }); setOpened(o => !o); }}
+                    ref={triggerButtonRef}
+                    className={`notification-bell-trigger ${opened ? 'notification-bell-trigger--open' : ''}`}
+                    onClick={() => {
+                        trackAction('toggleBell', { opened: !opened });
+                        if (!opened) {
+                            returnFocusRef.current = triggerButtonRef.current ?? undefined;
+                        }
+                        setOpened(o => !o);
+                    }}
                     style={{
                         background: opened ? 'rgba(59,130,246,0.1)' : 'transparent',
                         color: opened ? '#3b82f6' : '#64748b',
@@ -186,7 +243,7 @@ export function NotificationBell({ userId, role = 'student', ref, hideTrigger = 
                     {unreadCount > 0 ? <IconBellFilled size={22} /> : <IconBell size={22} />}
                 </button>
                 {unreadCount > 0 && (
-                    <div title="Unread among the latest 10 notifications" style={{
+                    <div className="notification-bell-badge" title="Unread among the latest 10 notifications" style={{
                         position: 'absolute', top: -2, right: -2,
                         background: '#ef4444', color: 'white',
                         fontSize: '0.65rem', fontWeight: 700,
@@ -200,7 +257,7 @@ export function NotificationBell({ userId, role = 'student', ref, hideTrigger = 
             </div>}
 
             {opened && (
-                <div ref={panelRef} tabIndex={-1} role="dialog" aria-label={history ? 'Notification history' : 'Notifications'} style={{
+                <div ref={panelRef} tabIndex={-1} role="dialog" className="notification-bell-dialog" aria-label={history ? 'Notification history' : 'Notifications'} style={{
                     position: hideTrigger ? 'fixed' : 'absolute', top: hideTrigger ? 64 : 'calc(100% + 0.5rem)', right: hideTrigger ? 12 : 0,
                     width: 'min(340px, calc(100vw - 24px))', background: 'white',
                     borderRadius: '0.5rem', boxShadow: '0 10px 25px rgba(0,0,0,0.1)',
@@ -222,17 +279,23 @@ export function NotificationBell({ userId, role = 'student', ref, hideTrigger = 
                         onOpenSettings={() => {
                             trackAction('openSettings');
                             setOpened(false);
-                            setSettingsOpened(true);
+                            if (onNavigateToSettings) {
+                                onNavigateToSettings();
+                            } else {
+                                setSettingsOpened(true);
+                            }
                         }}
                     />
                 </div>
             )}
 
-            <NotificationSettingsModal
-                userId={userId}
-                opened={settingsOpened}
-                onClose={() => setSettingsOpened(false)}
-            />
+            {!onNavigateToSettings && (
+                <NotificationSettingsModal
+                    userId={userId}
+                    opened={settingsOpened}
+                    onClose={() => setSettingsOpened(false)}
+                />
+            )}
         </div>
     );
 }

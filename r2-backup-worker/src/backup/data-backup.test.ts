@@ -219,6 +219,16 @@ describe('data backup RTDB step', () => {
         });
       }
 
+      if (path === 'student_agenda') {
+        return json({
+          'student-1': {
+            schemaVersion: 1,
+            studentId: 'student-1',
+            version: 2,
+          },
+        });
+      }
+
       throw new Error(`Unexpected fetch ${url.toString()}`);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -323,6 +333,13 @@ describe('data backup RTDB step', () => {
           }),
         }),
       },
+      student_agenda: {
+        'student-1': expect.objectContaining({
+          schemaVersion: 1,
+          studentId: 'student-1',
+          version: 2,
+        }),
+      },
     });
     expect(savedData).not.toHaveProperty('system_flags');
     expect(savedMeta?.entityCounts.rtdb).toMatchObject({
@@ -335,6 +352,7 @@ describe('data backup RTDB step', () => {
       listening_authoring: 4,
       book_activity: 2,
       tests: 1,
+      student_agenda: 1,
     });
   });
 
@@ -388,6 +406,19 @@ describe('data backup RTDB step', () => {
         });
       }
 
+      if (path === 'student_agenda') {
+        return json({
+          'student-1': {
+            schemaVersion: 1,
+            studentId: 'student-1',
+            version: 1,
+            events: {
+              'evt-1': { id: 'evt-1', title: 'IELTS Reading Block' },
+            },
+          },
+        });
+      }
+
       throw new Error(`Unexpected fetch ${url.toString()}`);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -409,9 +440,55 @@ describe('data backup RTDB step', () => {
     }>(`steps/${tracker.state.id}/meta.json`);
 
     expect(savedData).toHaveProperty('book_activity.materials.activity-1.ownerId', 'teacher-1');
+    expect(savedData).toHaveProperty('student_agenda.student-1.events.evt-1.title', 'IELTS Reading Block');
     expect(savedMeta?.entityCounts.rtdb).toMatchObject({
       book_activity: 2,
+      student_agenda: 1,
     });
+  });
+
+  it('includes student_agenda in Step 1 RTDB backup discovery even when absent from shallow root listing', async () => {
+    const requestedNodes: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\//, '').replace(/\.json$/, '');
+
+      if (path === '' && url.searchParams.get('shallow') === 'true') {
+        return json({ users: true });
+      }
+
+      requestedNodes.push(path);
+      if (path === 'student_agenda') {
+        return json({
+          'student-42': {
+            schemaVersion: 1,
+            studentId: 'student-42',
+            version: 3,
+            occurrences: { 'occ-1': { status: 'planned' } },
+          },
+        });
+      }
+      return json({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const r2 = new FakeR2Client();
+    const tracker = new StatusTracker('backup');
+    tracker.setR2Client(r2 as never);
+
+    await executeStep1_RTDB({
+      FIREBASE_DB_URL: 'https://db.example.test',
+      GOOGLE_SA_KEY: '{}',
+    } as WorkerEnv, r2 as never, 'manual', tracker);
+
+    const savedData = await r2.getObjectAsJson<Record<string, unknown>>(`steps/${tracker.state.id}/rtdb.json`);
+    const savedMeta = await r2.getObjectAsJson<{
+      entityCounts: { rtdb: Record<string, number> };
+    }>(`steps/${tracker.state.id}/meta.json`);
+
+    expect(requestedNodes).toContain('student_agenda');
+    expect(savedData).toHaveProperty('student_agenda.student-42.version', 3);
+    expect(savedMeta?.entityCounts.rtdb.student_agenda).toBe(1);
   });
 
   it('captures each final Book metadata root exactly once without a broad scan', async () => {

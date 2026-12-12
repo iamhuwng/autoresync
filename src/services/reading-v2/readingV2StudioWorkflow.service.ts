@@ -655,11 +655,8 @@ const loadSourceEvidence = async (
   const sourceIds = new Set(context?.requirements.map((item) => item.sourceId) ?? []);
   if (context?.origin.kind === 'import') sourceIds.add(context.origin.sourceId);
   const repository = draftRepositoryFor(actor);
-  return Promise.all([...sourceIds].map(async (sourceId) => {
-    const source = await repository.loadSource(sourceId);
-    if (!source) throw new Error('The supplied source for this draft is unavailable. Your draft is retained.');
-    return source;
-  }));
+  const resolved = await Promise.all([...sourceIds].map((sourceId) => repository.loadSource(sourceId)));
+  return resolved.filter((source): source is ReadingV2AuthoringSourceRecord => source !== null);
 };
 
 const assertSnapshotActor = (snapshot: ReadingV2StudioWorkflowSnapshot, actor: ReadingV2StudioActor) => {
@@ -729,7 +726,20 @@ export const saveReadingV2StudioDraft = async (
 ): Promise<ReadingV2StudioSaveResult> => {
   assertSnapshotActor(snapshot, actor);
   const draftId = readingV2Ids.draftId(snapshot.draftId);
-  const draft = await draftRepositoryFor(actor).saveDraft({
+  const repository = draftRepositoryFor(actor);
+  if (snapshot.sourceRecords?.length && snapshot.authoringContext) {
+    const referencedIds = new Set<string>();
+    if (snapshot.authoringContext.origin.kind === 'import') {
+      referencedIds.add(snapshot.authoringContext.origin.sourceId);
+    }
+    snapshot.authoringContext.requirements.forEach((req) => referencedIds.add(req.sourceId));
+    for (const record of snapshot.sourceRecords) {
+      if (referencedIds.has(record.sourceId)) {
+        await repository.storeSource(record);
+      }
+    }
+  }
+  const draft = await repository.saveDraft({
     draftId,
     expectedRevision: snapshot.revision,
     operationId: crypto.randomUUID(),
@@ -737,6 +747,7 @@ export const saveReadingV2StudioDraft = async (
     studioMetadata: toStudioMetadataRecord(snapshot.metadata),
     authoringContext: snapshot.authoringContext,
     workflowOrigin: snapshot.workflowOrigin,
+    replaceImportSource: snapshot.replaceImportSource,
     state: 'draft',
   });
   readingV2StudioRepository.store.drafts.set(draft.draftId, draft);

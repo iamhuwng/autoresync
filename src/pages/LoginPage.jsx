@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
+import { resolvePostLoginRedirectTarget } from '../config/routeSecurity';
 import { Card, CardBody, Button, toast } from '../components/modern';
 import { IconBrandGoogle } from '@tabler/icons-react';
 import { sessionStore } from '../core/platform/storage';
@@ -97,6 +98,7 @@ const passwordToggleStyle = {
 
 const LoginPage = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const {
     user,
     profile,
@@ -149,6 +151,11 @@ const LoginPage = () => {
     }
     if (!loading && user && profile) {
       preloadAuthenticatedShell(profile.role);
+      const safeRedirect = resolvePostLoginRedirectTarget(location.state?.from, profile.role);
+      if (safeRedirect) {
+        navigate(safeRedirect, { replace: true });
+        return;
+      }
       if (profile.role === 'super_admin') {
         navigate('/admin/dashboard', { replace: true });
       } else if (profile.role === 'teacher') {
@@ -157,7 +164,7 @@ const LoginPage = () => {
         navigate('/student', { replace: true });
       }
     }
-  }, [loading, user, profile, navigate]);
+  }, [loading, user, profile, navigate, location.state]);
 
   useEffect(() => {
     if (!googleRegistration || !user?.uid) return;

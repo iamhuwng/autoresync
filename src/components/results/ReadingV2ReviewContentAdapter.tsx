@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FEATURE_IDS } from '../../config/featureRegistry';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { READING_V2_ENGINE, READING_V2_PRODUCT_LABEL } from '../../config/readingV2FeatureFlags';
 import { reportingService } from '../../services/reportingService';
 import type {
@@ -18,6 +19,8 @@ export interface ReadingV2ReviewContentAdapterProps {
   readonly resultId?: string;
   readonly variant?: ReadingV2ReviewContentVariant;
   readonly reviewPayload?: ReadingV2OpaqueReviewPayload | ReadingV2GroupedReviewPayload;
+  readonly highlightedQuestionNumber?: number | null;
+  readonly onHighlightComplete?: () => void;
 }
 
 const DIAG_PREFIX = '[Diag][ReadingV2ResultReview]';
@@ -97,6 +100,62 @@ const passageMetaLine = (taskGroup: ReadingV2ReviewTaskGroup): string => {
 export function ReadingV2ReviewContentAdapter(
   props: ReadingV2ReviewContentAdapterProps,
 ) {
+  const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const [activeHighlightId, setActiveHighlightId] = useState<string | null>(null);
+
+  const matchedInteractionId = useMemo(() => {
+    const q = props.highlightedQuestionNumber;
+    if (q == null || !isReadingV2ReviewPayload(props.reviewPayload)) {
+      return null;
+    }
+    for (const taskGroup of props.reviewPayload.taskGroups) {
+      for (const interaction of taskGroup.interactions) {
+        const start = interaction.displayNumber;
+        const end = interaction.displayNumberEnd && interaction.displayNumberEnd >= start
+          ? interaction.displayNumberEnd
+          : start;
+        if (q >= start && q <= end) {
+          return interaction.interactionId;
+        }
+      }
+    }
+    return null;
+  }, [props.highlightedQuestionNumber, props.reviewPayload]);
+
+  useEffect(() => {
+    if (!matchedInteractionId || !isReadingV2ReviewPayload(props.reviewPayload)) {
+      return undefined;
+    }
+
+    let targetDisplayNumber: number | null = null;
+    for (const taskGroup of props.reviewPayload.taskGroups) {
+      const found = taskGroup.interactions.find((item) => item.interactionId === matchedInteractionId);
+      if (found) {
+        targetDisplayNumber = found.displayNumber;
+        break;
+      }
+    }
+
+    setActiveHighlightId(matchedInteractionId);
+    if (targetDisplayNumber !== null && typeof document !== 'undefined') {
+      const targetEl = document.getElementById(`reading-v2-qcard-${targetDisplayNumber}`);
+      if (targetEl) {
+        targetEl.scrollIntoView?.({
+          behavior: prefersReducedMotion ? 'auto' : 'smooth',
+          block: 'center',
+        });
+        targetEl.focus?.({ preventScroll: true });
+      }
+    }
+
+    const timer = setTimeout(() => {
+      setActiveHighlightId(null);
+      props.onHighlightComplete?.();
+    }, 2200);
+
+    return () => clearTimeout(timer);
+  }, [matchedInteractionId, prefersReducedMotion, props.onHighlightComplete, props.reviewPayload]);
+
   useEffect(() => {
     const hasReadingV2Payload = isReadingV2ReviewPayload(props.reviewPayload);
     logDiag('review_adapter_rendered', {
@@ -260,10 +319,15 @@ export function ReadingV2ReviewContentAdapter(
           </div>
 
           <div style={{ display: 'grid', gap: '0.75rem', padding: '1rem' }}>
-            {taskGroup.interactions.map((interaction) => (
+            {taskGroup.interactions.map((interaction) => {
+              const isHighlighted = activeHighlightId === interaction.interactionId;
+              return (
               <article
                 key={interaction.interactionId}
                 id={`reading-v2-qcard-${interaction.displayNumber}`}
+                tabIndex={-1}
+                className={isHighlighted ? 'reading-v2-interaction--highlighted' : undefined}
+                data-highlighted={isHighlighted ? 'true' : 'false'}
                 data-testid={`reading-v2-review-interaction-${interaction.displayNumber}`}
                 style={{
                   display: 'grid',
@@ -312,7 +376,8 @@ export function ReadingV2ReviewContentAdapter(
                   </div>
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
         </section>
       ))}

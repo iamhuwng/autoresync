@@ -40,9 +40,12 @@ import { THCSPracticeView } from '../components/practice/THCSPracticeView';
 import {
     ReadingV2RuntimeShell,
     type ReadingV2AnswerValue,
+    type ReadingV2InternalCopyPasteBridge,
     type ReadingV2RuntimeLifecycle,
     type ReadingV2RuntimeSubmitPayload,
 } from '../components/reading-v2/runtime/ReadingV2RuntimeShell';
+import { ReadingV2LoadingSpinner } from '../components/reading-v2/runtime/components/ReadingV2RuntimeStateView';
+import type { ReadingV2RuntimeExitAction } from '../components/reading-v2/runtime/readingV2Runtime.types';
 import type { PracticeContext } from '../types/practice.types';
 import type { HomeworkWritingContext } from '../components/writing-practice/WritingPracticeView';
 import type { IELTSWritingTest } from '../types/ielts-writing.types';
@@ -313,6 +316,7 @@ const BookPlacementLaunchPage: React.FC<{
     launch: Exclude<BookPlacementLaunchQuery, { readonly kind: 'none' }>;
 }> = ({ launch }) => {
     const { user } = useAuth();
+    const location = useLocation();
     const { navigateTo } = useNavigation('student');
     const { trackAction } = useFeatureTracking(FEATURE_IDS.testTaking);
     const [projection, setProjection] = useState<import('../services/book-delivery/bookDelivery.types').BookRuntimeDeliveryProjection | null>(null);
@@ -342,6 +346,13 @@ const BookPlacementLaunchPage: React.FC<{
                 outcome: 'returned',
             });
         }
+        const incomingReturn = (location.state as {
+            returnContext?: {
+                route?: 'STUDENT_DASHBOARD' | 'STUDENT_HOMEWORK' | 'STUDENT_HOMEWORK_DETAIL' | 'STUDENT_LIBRARY' | 'STUDENT_LIBRARY_BOOKS' | 'STUDENT_COURSES' | 'STUDENT_CLASS_DETAIL' | 'STUDENT_COURSE_DETAIL' | 'STUDENT_ACADEMIC_RECORD';
+                params?: Record<string, string>;
+                state?: Record<string, unknown>;
+            };
+        } | null)?.returnContext;
         if (launch.kind === 'class') {
             navigateTo('STUDENT_CLASS_DETAIL', { classId: launch.classId }, {
                 force: true,
@@ -350,13 +361,43 @@ const BookPlacementLaunchPage: React.FC<{
             return;
         }
         if (launch.kind === 'homework') {
+            if (incomingReturn?.route) {
+                navigateTo(incomingReturn.route, incomingReturn.params, {
+                    force: true,
+                    state: incomingReturn.state,
+                    reason: 'book_runtime_return_homework_origin',
+                });
+                return;
+            }
             navigateTo('STUDENT_HOMEWORK', undefined, {
                 force: true,
                 reason: 'book_runtime_return_homework',
             });
             return;
         }
-        if (launch.kind === 'solo') {
+        if (incomingReturn?.route === 'STUDENT_COURSE_DETAIL' && incomingReturn.params?.courseId) {
+            navigateTo('STUDENT_COURSE_DETAIL', incomingReturn.params, {
+                force: true,
+                state: incomingReturn.state,
+                reason: 'book_runtime_return_course_detail',
+            });
+            return;
+        }
+        if (incomingReturn?.route === 'STUDENT_LIBRARY_BOOKS') {
+            navigateTo('STUDENT_LIBRARY_BOOKS', undefined, {
+                force: true,
+                reason: 'book_runtime_return_all_books',
+            });
+            return;
+        }
+        if (incomingReturn?.route === 'STUDENT_LIBRARY') {
+            navigateTo('STUDENT_LIBRARY', undefined, {
+                force: true,
+                reason: 'book_runtime_return_library',
+            });
+            return;
+        }
+        if (launch.kind === 'solo' || launch.kind === 'public') {
             navigateTo('STUDENT_LIBRARY', undefined, {
                 force: true,
                 reason: 'book_runtime_return_solo',
@@ -367,7 +408,7 @@ const BookPlacementLaunchPage: React.FC<{
             force: true,
             reason: 'book_runtime_return_course',
         });
-    }, [launch, navigateTo, trackAction]);
+    }, [launch, location.state, navigateTo, trackAction]);
 
     useEffect(() => {
         if (launch.kind === 'invalid') return;
@@ -1071,12 +1112,38 @@ const StudentPracticePageContent: React.FC = () => {
         submissionId: locationState.submissionId,
     });
 
+    const [readingV2ContainerEl, setReadingV2ContainerEl] = useState<HTMLDivElement | null>(null);
+    const readingV2InternalCopyPasteBridgeRef = useRef<ReadingV2InternalCopyPasteBridge | null>(null);
+
+    const handleReadingV2ContainerRef = useCallback((node: HTMLDivElement | null) => {
+        readingV2RuntimeContainerRef.current = node;
+        setReadingV2ContainerEl(node);
+    }, []);
+
+    const shouldAllowReadingV2InternalCopy = useCallback(
+        (event: Event) => readingV2InternalCopyPasteBridgeRef.current?.shouldAllowInternalCopy(event) ?? false,
+        [],
+    );
+
+    const shouldAllowReadingV2InternalPaste = useCallback(
+        (event: Event) => readingV2InternalCopyPasteBridgeRef.current?.shouldAllowInternalPaste(event) ?? false,
+        [],
+    );
+
+    const restrictReadingV2CopyPaste = Boolean(
+        readingV2AntiCheatConfig?.detectCopyPaste || readingV2AntiCheatConfig?.detectKeyboardShortcuts,
+    );
+
     useAntiCopyPaste({
-        enabled: readingV2AntiCheatConfig?.detectCopyPaste || false,
+        enabled: restrictReadingV2CopyPaste,
         containerRef: readingV2RuntimeContainerRef as React.RefObject<HTMLElement>,
+        containerElement: readingV2ContainerEl,
+        listenOnDocument: true,
         onEvent: addReadingV2IntegrityEvent,
         detectRightClick: readingV2AntiCheatConfig?.detectRightClick || false,
-        detectKeyboardShortcuts: readingV2AntiCheatConfig?.detectKeyboardShortcuts || false,
+        detectKeyboardShortcuts: restrictReadingV2CopyPaste,
+        shouldAllowInternalCopy: shouldAllowReadingV2InternalCopy,
+        shouldAllowInternalPaste: shouldAllowReadingV2InternalPaste,
     });
 
     useFullscreenMode({
@@ -1171,11 +1238,35 @@ const StudentPracticePageContent: React.FC = () => {
             ]);
             setReadingV2Answers({});
 
+            const incomingReturn = (locationState as {
+                returnContext?: {
+                    route?: 'STUDENT_DASHBOARD' | 'STUDENT_HOMEWORK' | 'STUDENT_HOMEWORK_DETAIL' | 'STUDENT_LIBRARY' | 'STUDENT_LIBRARY_BOOKS' | 'STUDENT_COURSES' | 'STUDENT_CLASS_DETAIL' | 'STUDENT_COURSE_DETAIL' | 'STUDENT_ACADEMIC_RECORD';
+                    params?: Record<string, string>;
+                    state?: Record<string, unknown>;
+                };
+            }).returnContext;
+
             if (locationState.isHomework) {
+                if (incomingReturn?.route) {
+                    navigateTo(incomingReturn.route, incomingReturn.params, {
+                        replace: true,
+                        force: true,
+                        state: {
+                            ...(incomingReturn.state ?? {}),
+                            justSubmitted: true,
+                            ...(locationState.homeworkId ? { intent: { homeworkId: locationState.homeworkId } } : {}),
+                        },
+                        reason: 'test_submission_homework',
+                    });
+                    return;
+                }
                 navigateTo('STUDENT_HOMEWORK', undefined, {
                     replace: true,
                     force: true,
-                    state: { justSubmitted: true },
+                    state: {
+                        justSubmitted: true,
+                        ...(locationState.homeworkId ? { intent: { homeworkId: locationState.homeworkId } } : {}),
+                    },
                     reason: 'test_submission_homework',
                 });
                 return;
@@ -1184,7 +1275,11 @@ const StudentPracticePageContent: React.FC = () => {
             navigateTo('STUDENT_ACADEMIC_RECORD', undefined, {
                 replace: true,
                 force: true,
-                state: { resultId: result.resultId, showResult: true },
+                state: {
+                    resultId: result.resultId,
+                    showResult: true,
+                    ...(incomingReturn ? { returnContext: incomingReturn } : {}),
+                },
                 reason: 'test_submission_solo',
             });
         } catch (submitError) {
@@ -1217,16 +1312,19 @@ const StudentPracticePageContent: React.FC = () => {
         ? handleReadingV2Submit
         : undefined;
 
-    const handleReadingV2Exit = useCallback(() => {
+    const handleReadingV2Exit = useCallback((action?: ReadingV2RuntimeExitAction) => {
         const launchSurface = getReadingV2LaunchSurface(locationState);
 
-        if (user?.uid && materialId && readingV2Projection?.projectionId) {
+        if (action === 'discard') {
+            void studentResumeService.clearResume();
+        } else if (user?.uid && materialId && readingV2Projection?.projectionId) {
             void studentResumeService.savePracticeResume({
                 studentId: user.uid,
                 materialId,
                 locationState: {
                     ...locationState,
-                    supportsAutoResume: true,
+                    supportsAutoResume: false,
+                    voluntaryExit: true,
                     readingV2ProjectionId: readingV2Projection.projectionId,
                     startedAt: locationState.startedAt ?? readingV2StartedAt,
                 },
@@ -1241,8 +1339,29 @@ const StudentPracticePageContent: React.FC = () => {
             moduleId: locationState.moduleId ?? null,
         });
 
+        const incomingReturn = (locationState as {
+            returnContext?: {
+                route?: 'STUDENT_DASHBOARD' | 'STUDENT_HOMEWORK' | 'STUDENT_HOMEWORK_DETAIL' | 'STUDENT_LIBRARY' | 'STUDENT_LIBRARY_BOOKS' | 'STUDENT_COURSES' | 'STUDENT_CLASS_DETAIL' | 'STUDENT_COURSE_DETAIL' | 'STUDENT_ACADEMIC_RECORD';
+                params?: Record<string, string>;
+                state?: Record<string, unknown>;
+            };
+        }).returnContext;
+
+        if (incomingReturn?.route) {
+            navigateTo(incomingReturn.route, incomingReturn.params, {
+                reason: 'reading_v2_exit_return_context',
+                state: incomingReturn.state,
+                force: true,
+            });
+            return;
+        }
+
         if (locationState.isHomework) {
-            navigateTo('STUDENT_HOMEWORK', undefined, { reason: 'reading_v2_exit_homework', force: true });
+            navigateTo('STUDENT_HOMEWORK', undefined, {
+                reason: 'reading_v2_exit_homework',
+                state: locationState.homeworkId ? { intent: { homeworkId: locationState.homeworkId } } : undefined,
+                force: true,
+            });
             return;
         }
 
@@ -1267,14 +1386,7 @@ const StudentPracticePageContent: React.FC = () => {
 
     // ── Loading ────────────────────────────────────────────────────────────────
     if (loading) {
-        return (
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', background: '#f8fafc' }}>
-                <div style={{ textAlign: 'center' }}>
-                    <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>⏳</div>
-                    <div style={{ fontSize: '1.25rem', fontWeight: 600, color: '#1e293b' }}>Loading test...</div>
-                </div>
-            </div>
-        );
+        return <ReadingV2LoadingSpinner label="Loading test..." />;
     }
 
     // ── Error ──────────────────────────────────────────────────────────────────
@@ -1317,9 +1429,11 @@ const StudentPracticePageContent: React.FC = () => {
             : undefined;
 
         return (
-            <div ref={readingV2RuntimeContainerRef}>
+            <div ref={handleReadingV2ContainerRef}>
                 <ReadingV2RuntimeShell
                     projection={readingV2Projection}
+                    candidateLabel={user?.displayName || user?.email || undefined}
+                    canSaveAndResumeOnExit={!locationState.isHomework}
                     onSubmit={readingV2SubmitHandler}
                     onExit={handleReadingV2Exit}
                     onAction={(action, metadata) => trackAction(action, metadata)}
@@ -1339,6 +1453,8 @@ const StudentPracticePageContent: React.FC = () => {
                         running: true,
                         autoSubmitOnExpiry: true,
                     }}
+                    restrictCopyPaste={restrictReadingV2CopyPaste}
+                    internalCopyPasteBridgeRef={readingV2InternalCopyPasteBridgeRef}
                 />
             </div>
         );
@@ -1416,6 +1532,22 @@ const StudentPracticePageContent: React.FC = () => {
                 </div>
             );
         }
+        const incomingListeningReturn = (locationState as {
+            returnContext?: {
+                route?: 'STUDENT_DASHBOARD' | 'STUDENT_HOMEWORK' | 'STUDENT_HOMEWORK_DETAIL' | 'STUDENT_LIBRARY' | 'STUDENT_LIBRARY_BOOKS' | 'STUDENT_COURSES' | 'STUDENT_CLASS_DETAIL' | 'STUDENT_COURSE_DETAIL' | 'STUDENT_ACADEMIC_RECORD';
+                params?: Record<string, string>;
+                state?: Record<string, unknown>;
+                originLabel?: string;
+            };
+        }).returnContext;
+        const resolvedListeningReturn =
+            incomingListeningReturn
+            ?? (locationState.isHomework && locationState.homeworkId
+                ? { route: 'STUDENT_HOMEWORK_DETAIL' as const, params: { homeworkId: locationState.homeworkId } }
+                : locationState.courseId
+                    ? { route: 'STUDENT_COURSE_DETAIL' as const, params: { courseId: locationState.courseId } }
+                    : undefined);
+
         return (
             <Suspense fallback={
                 <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', background: '#f8fafc' }}>
@@ -1438,6 +1570,7 @@ const StudentPracticePageContent: React.FC = () => {
                         moduleId: locationState.moduleId,
                         placementId: lisv2Mode === 'course_material' ? lisv2PlacementId : undefined,
                     }}
+                    returnContext={resolvedListeningReturn}
                     resolvedSettings={{
                         allowReplay: resolvedSettings.listening.allowReplay,
                         allowSpeedControl: resolvedSettings.listening.allowSpeedControl,
@@ -1447,6 +1580,15 @@ const StudentPracticePageContent: React.FC = () => {
                     }}
                     audioReplaced={typeof listeningRecord.audioReplacedAt === 'number'}
                     onExit={lisv2Mode === 'homework' ? undefined : () => {
+                        if (incomingListeningReturn?.route) {
+                            navigateTo(incomingListeningReturn.route, incomingListeningReturn.params, {
+                                reason: 'listening_v2_exit_return_context',
+                                state: incomingListeningReturn.state,
+                                force: true,
+                                replace: true,
+                            });
+                            return;
+                        }
                         if (locationState.courseId) {
                             navigateTo('STUDENT_COURSE_DETAIL', { courseId: locationState.courseId }, {
                                 reason: 'listening_v2_exit_course_material',

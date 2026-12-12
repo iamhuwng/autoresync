@@ -1,3 +1,5 @@
+import { getAuth } from 'firebase/auth';
+import { resolveBookDeliveryWorkerOrigin } from './bookDelivery.browser';
 import type {
   ClassBookDeliveryBinding,
   ClassBookDeliveryProjection,
@@ -6,8 +8,8 @@ import type {
 import type { BookRuntimeDeliveryProjection } from './bookDelivery.types';
 
 export interface ClassBookPlacementBrowserClientOptions {
-  readonly baseUrl: string;
-  readonly getIdToken: () => Promise<string | null>;
+  readonly baseUrl?: string;
+  readonly getIdToken?: () => Promise<string | null>;
   readonly fetchImpl?: typeof fetch;
   readonly maxResponseBytes?: number;
 }
@@ -71,11 +73,22 @@ const canonicalOrThrow = (body: unknown, response: Response): unknown => {
 };
 
 export const createClassBookPlacementBrowserClient = (
-  options: ClassBookPlacementBrowserClientOptions,
+  options: ClassBookPlacementBrowserClientOptions = {},
 ): ClassBookPlacementBrowserClient => {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const baseUrl = options.baseUrl.replace(/\/$/u, '');
   const maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+  const resolveBaseUrl = (): string => {
+    const raw = options.baseUrl ?? resolveBookDeliveryWorkerOrigin();
+    return raw.replace(/\/$/u, '');
+  };
+  const resolveIdToken = async (): Promise<string | null> => {
+    if (options.getIdToken) {
+      return options.getIdToken();
+    }
+    const currentUser = getAuth().currentUser;
+    if (!currentUser) return null;
+    return currentUser.getIdToken();
+  };
 
   const request = async (
     path: string,
@@ -83,7 +96,8 @@ export const createClassBookPlacementBrowserClient = (
     body?: Record<string, unknown>,
     responseShape: 'legacy-envelope' | 'canonical' = 'legacy-envelope',
   ): Promise<unknown> => {
-    const token = await options.getIdToken();
+    const baseUrl = resolveBaseUrl();
+    const token = await resolveIdToken();
     if (!token) throw new Error('class_book_authentication_required');
     const response = await fetchImpl(`${baseUrl}${path}`, {
       method,

@@ -220,7 +220,7 @@ test('scanListeningDirection rejects Reading V2 imports and cycle-prone dependen
     root,
     'src/features/assessment/listening/adapter.ts',
     [
-      "import { normalize } from '../../components/reading-v2/studio/ReadingV2SettingsPanel';",
+      "import { normalize } from '../../components/reading-v2/studio/ReadingV2StudioShell';",
       "import { save } from '../../../services/listeningTestStorage';",
       '',
     ].join('\n'),
@@ -254,7 +254,7 @@ test('scanListeningDirection rejects bare side-effect imports from prohibited ro
     root,
     'src/features/assessment/listening/adapter.ts',
     [
-      "import '../../components/reading-v2/studio/ReadingV2SettingsPanel';",
+      "import '../../components/reading-v2/studio/ReadingV2StudioShell';",
       "import '../../../services/listeningTestStorage';",
       '',
     ].join('\n'),

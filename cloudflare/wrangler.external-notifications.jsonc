@@ -34,7 +34,7 @@
     "EXTERNAL_NOTIFICATIONS_ENV": "production",
     "FIREBASE_PROJECT_ID": "temp-a1437",
     "FIREBASE_DB_URL": "https://temp-a1437-default-rtdb.firebaseio.com",
-    "APP_BASE_URL": "https://kahut1.web.app",
+    "APP_BASE_URL": "https://hocthem.net",
     "EXTERNAL_NOTIFICATIONS_SERVICE_IDENTITY": "external-notifications-runtime@temp-a1437.iam.gserviceaccount.com"
   }
 }

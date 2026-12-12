@@ -27,11 +27,9 @@ git fetch origin main
 git worktree add -b codex/<task-slug> ..\luyentap-<task-slug> origin/main
 ```
 
-## Temporary Exception Before Reconcile
+## Temporary Exception Before Reconcile (Expired)
 
-Before PRD-0049 is fully merged, local `main` at `aa9c30aec4c463e7e43444c41247fa627f803d91` is safer than `origin/main` for live-parity work because it contains the modern Writing grading stack that live Hosting already exposes.
-
-This exception ends after the reconciled branch is merged and `origin/main` contains both modern grading and the accepted hotfixes.
+PRD-0049 reconciliation is complete (`aa9c30aec4c463e7e43444c41247fa627f803d91` is an ancestor of `origin/main`). Do not use any historical local-main override; start new task branches from `origin/main` after `npm run branch:doctor` passes.
 
 ## Recovery Procedure
 

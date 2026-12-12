@@ -603,6 +603,7 @@ const THCSTestLayout: React.FC<THCSTestLayoutProps> = ({ testData, sessionCode }
             if (gradingResult.gradingStatus === 'fully-graded') {
                 import('../../services/academicRecordService').then(({ updateThcsProgress }) => {
                     updateThcsProgress(user.uid, {
+                        resultId,
                         testId: testData.id,
                         testTitle: testData.metadata.title,
                         scaledScore: gradingResult.scaledScore,

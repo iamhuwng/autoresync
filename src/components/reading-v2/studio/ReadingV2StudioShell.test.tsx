@@ -198,75 +198,29 @@ afterEach(() => {
 });
 
 const updatePassageEditorText = (value: string): HTMLElement => {
-  const editor = screen.getByLabelText('Passage editor');
+  const editor = screen.getByLabelText(/^Passage \d+ text$/);
   editor.textContent = value;
   fireEvent.input(editor);
   return editor;
 };
 
 describe('ReadingV2StudioShell Build Workspace', () => {
-  it('renders the Build Test action bar and keeps developer details collapsed by default', () => {
+  it('renders the Ambient Editorial Top Bar and drops legacy developer/extraction clutter', () => {
     render(<ReadingV2StudioShell mode="create-blank" />);
 
-    expect(screen.getByRole('heading', { name: 'Untitled IELTS Reading Test' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Test title')).toHaveAttribute('placeholder', 'Untitled IELTS Reading Test');
     expect(screen.getByRole('button', { name: 'Save Draft' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Review \d+ issues/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next issue (J)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Preview' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Publish' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Exit' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Copy parsing diagnostics' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Developer details' })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByLabelText('Metadata and publish readiness')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Test settings' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy parsing diagnostics' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Developer details' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Structure Outline')).not.toBeInTheDocument();
+    expect(screen.queryByText('Extraction Scope')).not.toBeInTheDocument();
     expect(screen.queryByText(/Revision token/i)).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Developer details' }));
-    expect(within(screen.getByRole('dialog', { name: 'Developer details' })).queryByLabelText('Material title')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Publish readiness')).not.toBeInTheDocument();
-    expect(screen.getByText('Test settings and extraction')).toBeInTheDocument();
-  });
-
-  it('copies parser diagnostics for imported Studio drafts in one click', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    const onAction = vi.fn();
-    const candidate = createReadingV2ImportCandidateFromText({
-      text: [
-        '## Imported Reading passage',
-        '',
-        'This imported passage has enough text to become an editable Reading V2 passage paragraph.',
-        '',
-        '#### Questions 1-2',
-        'Do the following statements agree with the information? TRUE, FALSE, NOT GIVEN',
-        '**1** Imported statement one',
-        '**2** Imported statement two',
-      ].join('\n'),
-      answerKeyText: ['1 TRUE', '2 NG'].join('\n'),
-      fileName: 'studio-diagnostics.md',
-    });
-    const normalized = normalizeReadingV2ImportCandidate(candidate);
-    setClipboard({ writeText });
-
-    render(
-      <ReadingV2StudioShell
-        mode="create-from-import"
-        document={normalized.document}
-        importCandidate={candidate}
-        metadata={{ title: 'Studio Diagnostics' }}
-        onAction={onAction}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Copy parsing diagnostics' }));
-
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('READING V2 STUDIO PARSING DIAGNOSTICS')));
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('studio-diagnostics.md'));
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('"answerKey"'));
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('"officialTaskType": "true-false-not-given"'));
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('"parsedQuestionCount": 2'));
-    expect(screen.queryByLabelText('Import review')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Accept into Draft' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Review import details' })).not.toBeInTheDocument();
-    expect(await screen.findByText('Parsing diagnostics copied.')).toBeInTheDocument();
-    expect(onAction).toHaveBeenCalledWith('copyParsingDiagnostics', expect.objectContaining({ outcome: 'success' }));
   });
 
   it('surfaces import blockers and jumps teachers to the repair area', () => {
@@ -380,9 +334,8 @@ describe('ReadingV2StudioShell Build Workspace', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Publish' })).toBeEnabled();
-    expect(screen.queryByRole('button', { name: /Review \d+ issues/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Developer details' }));
-    expect(screen.getByRole('dialog', { name: 'Developer details' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Review 0 issues' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Developer details' })).not.toBeInTheDocument();
   });
 
   it('keeps imported source diagnostics out of the authoring action bar', () => {
@@ -419,6 +372,7 @@ describe('ReadingV2StudioShell Build Workspace', () => {
       />,
     );
 
+    fireEvent.click(screen.getByTestId(`rv2-group-links-toggle-${firstTaskGroup.taskGroupId}`));
     fireEvent.click(screen.getByRole('button', { name: 'Link to passage' }));
 
     expect(onAction).toHaveBeenCalledWith('questionLinkRepair', expect.objectContaining({
@@ -434,42 +388,42 @@ describe('ReadingV2StudioShell Build Workspace', () => {
   it('switches between Passage 1, Passage 2, and Passage 3 and updates both panels', () => {
     render(<ReadingV2StudioShell mode="create-blank" metadata={{ title: 'Switch test' }} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add Passage' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add Passage' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Passage 1' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Add Passage' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Add Passage' }));
+    fireEvent.click(screen.getByRole('tab', { name: /Passage 1/ }));
 
-    expect(screen.getByLabelText('Passage 1 editor')).toBeInTheDocument();
-    expect(screen.getByLabelText('Questions for Passage 1')).toBeInTheDocument();
+    expect(screen.getByLabelText('Passage 1 text')).toBeInTheDocument();
+    expect(screen.getByLabelText('Passage 1 question groups')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Passage 2' }));
-    expect(screen.getByLabelText('Passage 2 editor')).toBeInTheDocument();
-    expect(screen.getByLabelText('Questions for Passage 2')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Passage 2/ }));
+    expect(screen.getByLabelText('Passage 2 text')).toBeInTheDocument();
+    expect(screen.getByLabelText('Passage 2 question groups')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Passage title'), { target: { value: 'Second passage' } });
     updatePassageEditorText('Second passage body.');
     expect(screen.getByLabelText('Passage title')).toHaveValue('Second passage');
-    expect(screen.getByLabelText('Passage editor')).toHaveTextContent('Second passage body.');
+    expect(screen.getByLabelText('Passage 2 text')).toHaveTextContent('Second passage body.');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Passage 3' }));
-    expect(screen.getByLabelText('Passage 3 editor')).toBeInTheDocument();
-    expect(screen.getByLabelText('Questions for Passage 3')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Passage 3/ }));
+    expect(screen.getByLabelText('Passage 3 text')).toBeInTheDocument();
+    expect(screen.getByLabelText('Passage 3 question groups')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Passage 2' }));
+    fireEvent.click(screen.getByRole('tab', { name: /Passage 2/ }));
     expect(screen.getByLabelText('Passage title')).toHaveValue('Second passage');
   });
 
   it('adds and removes empty passages from the passage selector', () => {
     render(<ReadingV2StudioShell mode="create-blank" metadata={{ title: 'Passage controls' }} />);
 
-    expect(screen.queryByRole('button', { name: 'Passage 2' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Passage 2/ })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add Passage' }));
-    expect(screen.getByRole('button', { name: 'Passage 2' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Passage 2 editor')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '+ Add Passage' }));
+    expect(screen.getByRole('tab', { name: /Passage 2/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('Passage 2 text')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove Passage 2' }));
-    expect(screen.queryByRole('button', { name: 'Passage 2' })).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Passage 1 editor')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Passage 2/ })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Passage 1 text')).toBeInTheDocument();
   });
 
   it('hides passage collection controls when revising an individual Reading Passage', () => {
@@ -483,8 +437,8 @@ describe('ReadingV2StudioShell Build Workspace', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Passage 1' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Add Passage' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Passage 1 text')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add Passage/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove Passage 1' })).not.toBeInTheDocument();
   });
 
@@ -536,7 +490,7 @@ describe('ReadingV2StudioShell Build Workspace', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Add Passage' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '+ Add Passage' })).toBeInTheDocument();
 
     rerender(
       <ReadingV2StudioShell
@@ -547,7 +501,7 @@ describe('ReadingV2StudioShell Build Workspace', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Add Passage' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '+ Add Passage' })).toBeInTheDocument();
   });
 
   it.each([false, true])('ignores old Auto V4 warning text without current source facts (source warning: %s)', async (hasSourceIssue) => {
@@ -584,29 +538,29 @@ describe('ReadingV2StudioShell Build Workspace', () => {
   it('keeps Passage 3 editable when selected directly from a blank test', () => {
     render(<ReadingV2StudioShell mode="create-blank" metadata={{ title: 'Direct passage 3 test' }} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add Passage' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add Passage' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Passage 3' }));
-    expect(screen.getByLabelText('Passage 3 editor')).toBeInTheDocument();
-    expect(screen.getByLabelText('Questions for Passage 3')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '+ Add Passage' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Add Passage' }));
+    fireEvent.click(screen.getByRole('tab', { name: /Passage 3/ }));
+    expect(screen.getByLabelText('Passage 3 text')).toBeInTheDocument();
+    expect(screen.getByLabelText('Passage 3 question groups')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Passage title'), { target: { value: 'Third passage' } });
     updatePassageEditorText('Third passage body.');
     expect(screen.getByLabelText('Passage title')).toHaveValue('Third passage');
-    expect(screen.getByLabelText('Passage editor')).toHaveTextContent('Third passage body.');
+    expect(screen.getByLabelText('Passage 3 text')).toHaveTextContent('Third passage body.');
 
     openAddQuestionGroupModal();
     chooseTaskType('Table Completion');
-    const passageThreeQuestions = screen.getByLabelText('Questions for Passage 3');
+    const passageThreeQuestions = screen.getByLabelText('Passage 3 question groups');
     expect(within(passageThreeQuestions).getByText('Table Completion')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Passage 1' }));
-    expect(within(screen.getByLabelText('Questions for Passage 1')).queryByText('Table Completion')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Passage 1/ }));
+    expect(within(screen.getByLabelText('Passage 1 question groups')).queryByText('Table Completion')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Passage 3' }));
+    fireEvent.click(screen.getByRole('tab', { name: /Passage 3/ }));
     expect(screen.getByLabelText('Passage title')).toHaveValue('Third passage');
-    expect(screen.getByLabelText('Passage editor')).toHaveTextContent('Third passage body.');
-    expect(within(screen.getByLabelText('Questions for Passage 3')).getByText('Table Completion')).toBeInTheDocument();
+    expect(screen.getByLabelText('Passage 3 text')).toHaveTextContent('Third passage body.');
+    expect(within(screen.getByLabelText('Passage 3 question groups')).getByText('Table Completion')).toBeInTheDocument();
   }, 30000);
 
   it('keeps task type categories collapsed until search filters the Add Question Group modal', () => {
@@ -636,19 +590,19 @@ describe('ReadingV2StudioShell Build Workspace', () => {
 
     openAddQuestionGroupModal();
     chooseTaskType('Sentence Completion');
-    expect(within(screen.getByLabelText('Questions for Passage 1')).getByText('Questions 1-2')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('Passage 1 question groups')).getByText('Questions 1-2')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add Passage' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Passage 2' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Add Passage' }));
+    fireEvent.click(screen.getByRole('tab', { name: /Passage 2/ }));
     openAddQuestionGroupModal();
     chooseTaskType('Multiple Choice');
 
-    const passageTwoQuestions = screen.getByLabelText('Questions for Passage 2');
+    const passageTwoQuestions = screen.getByLabelText('Passage 2 question groups');
     expect(within(passageTwoQuestions).getByText('Multiple Choice')).toBeInTheDocument();
     expect(within(passageTwoQuestions).getByText('Questions 3-4')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Passage 1' }));
-    const passageOneQuestions = screen.getByLabelText('Questions for Passage 1');
+    fireEvent.click(screen.getByRole('tab', { name: /Passage 1/ }));
+    const passageOneQuestions = screen.getByLabelText('Passage 1 question groups');
     expect(within(passageOneQuestions).queryByText('Multiple Choice')).not.toBeInTheDocument();
   }, 30000);
 
@@ -658,18 +612,18 @@ describe('ReadingV2StudioShell Build Workspace', () => {
     openAddQuestionGroupModal();
     chooseTaskType('Table Completion');
 
-    const passageOneQuestions = screen.getByLabelText('Questions for Passage 1');
+    const passageOneQuestions = screen.getByLabelText('Passage 1 question groups');
     const originalCard = within(passageOneQuestions).getByText('Questions 1-2').closest('article');
     expect(originalCard).toBeTruthy();
     fireEvent.click(within(originalCard as HTMLElement).getByRole('button', { name: 'Duplicate' }));
 
     expect(within(passageOneQuestions).getByText('Questions 3-4')).toBeInTheDocument();
-    const tableTitles = within(passageOneQuestions).getAllByLabelText('Table title') as HTMLInputElement[];
-    expect(tableTitles).toHaveLength(2);
+    const duplicatedTitleInput = within(passageOneQuestions).getByLabelText('Table title') as HTMLInputElement;
+    fireEvent.change(duplicatedTitleInput, { target: { value: 'Copied table title' } });
+    expect(duplicatedTitleInput).toHaveValue('Copied table title');
 
-    fireEvent.change(tableTitles[1]!, { target: { value: 'Copied table title' } });
-    expect(tableTitles[0]).toHaveValue('Table Completion Table');
-    expect(tableTitles[1]).toHaveValue('Copied table title');
+    fireEvent.click(within(passageOneQuestions).getByRole('button', { name: /Questions 1-2/ }));
+    expect(within(passageOneQuestions).getByLabelText('Table title')).toHaveValue('Table Completion Table');
   }, 30000);
 
   it('saves structured table edits only after editor-block normalization keeps anchors valid', async () => {
@@ -749,11 +703,10 @@ describe('ReadingV2StudioShell Build Workspace', () => {
       />,
     );
 
-    expect(screen.queryByRole('button', { name: 'Publish' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: /Review \d+ issues/ }));
     const reviewIssues = screen.getByRole('dialog', { name: 'Review issues' });
     expect(within(reviewIssues).getByText('5 current issues')).toBeInTheDocument();
-    expect(within(reviewIssues).queryByText('Passage 1 needs a title')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Save Draft' }));
 
@@ -862,9 +815,8 @@ describe('ReadingV2StudioShell Build Workspace', () => {
   it('enables structured task types while marker-based passage tools stay out of the TipTap editor', () => {
     render(<ReadingV2StudioShell mode="create-blank" metadata={{ title: 'Structured controls' }} />);
 
-    expect(screen.getByLabelText('Passage editor')).toHaveAttribute('data-engine', 'tiptap');
+    expect(screen.getByLabelText('Passage 1 text')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add table' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Add image' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add diagram' })).not.toBeInTheDocument();
 
     const dialog = openAddQuestionGroupModal();
@@ -882,7 +834,7 @@ describe('ReadingV2StudioShell Build Workspace', () => {
   it('does not expose forbidden internal terms in the normal teacher workspace', () => {
     render(<ReadingV2StudioShell mode="create-blank" metadata={{ title: 'Teacher safe copy' }} />);
 
-    const normalTeacherText = screen.getByLabelText('Reading V2 build workspace').textContent?.toLowerCase() ?? '';
+    const normalTeacherText = screen.getByRole('main').textContent?.toLowerCase() ?? '';
     [
       'stimulus',
       'canonical',
@@ -939,7 +891,7 @@ describe('ReadingV2StudioShell Build Workspace', () => {
     const onSaveDraft = vi.fn(async (_snapshot: any) => ({ revision: 2 }));
     const onAction = vi.fn();
     render(<ReadingV2StudioShell mode="resume-draft" document={document} metadata={{ title: 'Bank review' }} actorId="teacher" authoringContext={authoringContext} resolvedSourceEvidence={[source]} onSaveDraft={onSaveDraft} onAction={onAction} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Review 1 issues' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review 1 issue' }));
     const dialog = screen.getByRole('dialog', { name: 'Review issues' });
     expect(within(dialog).getByRole('table', { name: 'Compare source and current answer choices' })).toHaveTextContent(option.text);
     expect(within(dialog).getByText(/Original wording/)).toBeInTheDocument();
@@ -1034,7 +986,7 @@ describe('ReadingV2StudioShell Build Workspace', () => {
       onSaveDraft={onSaveDraft}
     />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review 1 issues' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review 1 issue' }));
     const dialog = screen.getByRole('dialog', { name: 'Review issues' });
     const link = within(dialog).getByRole('button', { name: 'Link to Questions 9-13' });
     fireEvent.click(link);
@@ -1046,7 +998,7 @@ describe('ReadingV2StudioShell Build Workspace', () => {
     await waitFor(() => expect(within(dialog).getByText('All issues resolved.')).toBeInTheDocument());
   });
 
-  it('edits the top title on double click and publishes the updated metadata title', async () => {
+  it('edits the top title directly inline and publishes the updated metadata title', async () => {
     const document = createPublishableThreePassageDocument();
     const onPublish = vi.fn(async () => ({
       snapshotVersionId: 'snapshot-renamed-title',
@@ -1063,12 +1015,10 @@ describe('ReadingV2StudioShell Build Workspace', () => {
       />,
     );
 
-    fireEvent.doubleClick(screen.getByRole('heading', { name: 'Original Reading Title' }));
     const titleInput = screen.getByLabelText('Test title');
+    expect(titleInput).toHaveValue('Original Reading Title');
     fireEvent.change(titleInput, { target: { value: 'Edited Reading Title' } });
-    fireEvent.keyDown(titleInput, { key: 'Enter' });
-
-    expect(screen.getByRole('heading', { name: 'Edited Reading Title' })).toBeInTheDocument();
+    expect(titleInput).toHaveValue('Edited Reading Title');
 
     fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
 
@@ -1078,7 +1028,7 @@ describe('ReadingV2StudioShell Build Workspace', () => {
     });
   });
 
-  it('publishes full-test public visibility from the master visibility control', async () => {
+  it('publishes full-test public visibility from the Top Bar Settings popover', async () => {
     const document = createPublishableThreePassageDocument();
     const onPublish = vi.fn(async () => ({
       snapshotVersionId: 'snapshot-master-public',
@@ -1095,10 +1045,11 @@ describe('ReadingV2StudioShell Build Workspace', () => {
       />,
     );
 
-    const visibilityGroup = screen.getByRole('group', { name: 'Master test visibility' });
-    expect(within(visibilityGroup).getByRole('button', { name: 'Private' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Test settings' }));
+    const visibilitySelect = screen.getByLabelText('Visibility');
+    expect(visibilitySelect).toHaveValue('private');
 
-    fireEvent.click(within(visibilityGroup).getByRole('button', { name: 'Public' }));
+    fireEvent.change(visibilitySelect, { target: { value: 'public' } });
     fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
 
     await waitFor(() => expect(onPublish).toHaveBeenCalledOnce());
@@ -1207,4 +1158,156 @@ describe('structured passage edits', () => {
     expect(updateReadingV2PassageText(withForeign, 1, [first!, second!, { anchorId: foreign, text: 'Pasted' }])).toBeNull();
   });
 
+  it('blocks Publish in Studio on Tier 2 grading-blocker (source-unavailable) while allowing Save Draft, and allows Publish on Tier 3 advisory', async () => {
+    const document = createReadingV2CanonicalFixture('sentence-completion');
+    const sectionId = document.sectionIds[0]!;
+    const stimulusId = document.sections[sectionId]!.stimulusIds[0]!;
+    const groupId = document.sections[sectionId]!.taskGroupIds[0]!;
+    const interactionId = document.taskGroups[groupId]!.interactionIds[0]!;
+    const onSaveDraft = vi.fn().mockResolvedValue({ revision: 2 });
+    const onPublish = vi.fn().mockResolvedValue({ snapshotVersionId: 'snap-3tier' });
+
+    const { unmount } = render(
+      <ReadingV2StudioShell
+        mode="create-from-import"
+        document={document}
+        metadata={{ title: 'Tier 2 Studio Gate', materialKind: 'task-group-material' }}
+        authoringContext={{
+          origin: { kind: 'import', sourceId: 'missing-source-studio' },
+          scope: { kind: 'supplied', requirementIds: ['req-key'] },
+          requirements: [{ requirementId: 'req-key', kind: 'answer-key', sourceId: 'missing-source-studio', lineIds: ['l1'], sourceQuestionNumber: 1, target: { interactionId } }],
+          interpretations: [],
+          unboundTargets: [],
+        }}
+        resolvedSourceEvidence={[]}
+        onSaveDraft={onSaveDraft}
+        onPublish={onPublish}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: /^Publish$/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Review 1 issue/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Save Draft/i }));
+    await waitFor(() => expect(onSaveDraft).toHaveBeenCalledTimes(1));
+    expect(onPublish).not.toHaveBeenCalled();
+    unmount();
+
+    const sourceRecord = {
+      kind: 'reading-v2-import-source' as const,
+      schemaVersion: 1 as const,
+      sourceId: 'src-studio-advisory',
+      ownerId: 'teacher-1',
+      createdAt: '2026-06-01T00:00:00.000Z',
+      sourceKind: 'paste' as const,
+      rawText: 'Omitted passage text',
+      lineIndex: [{ lineId: 'l1', lineNumber: 1, rawText: 'Omitted passage text', normalizedText: 'omitted passage text' }],
+    };
+
+    render(
+      <ReadingV2StudioShell
+        mode="create-from-import"
+        document={document}
+        metadata={{ title: 'Tier 3 Studio Gate', materialKind: 'task-group-material' }}
+        authoringContext={{
+          origin: { kind: 'import', sourceId: sourceRecord.sourceId },
+          scope: { kind: 'supplied', requirementIds: ['req-passage-inc'] },
+          requirements: [{ requirementId: 'req-passage-inc', kind: 'passage', sourceId: sourceRecord.sourceId, lineIds: ['l1'], sourceText: 'Omitted passage text', passageNeedsComparison: true, target: { stimulusId, sectionId } }],
+          interpretations: [],
+          unboundTargets: [{ interactionId, taskGroupId: groupId, sectionId }],
+        }}
+        resolvedSourceEvidence={[sourceRecord]}
+        onPublish={onPublish}
+      />,
+    );
+
+    const advisoryPublishButton = screen.getByRole('button', { name: /^Publish$/i });
+    expect(advisoryPublishButton).not.toBeDisabled();
+    fireEvent.click(advisoryPublishButton);
+    await waitFor(() => expect(onPublish).toHaveBeenCalledTimes(1));
+  });
+
+  it('jumps via J shortcut directly to exact later option input for option-text-required:<optionId>', async () => {
+    const baseDoc = createReadingV2CanonicalFixture('multiple-choice');
+    const group = Object.values(baseDoc.taskGroups)[0]!;
+    const optionSetId = group.optionSetRefs[0]!;
+    const optionSet = baseDoc.optionSets[optionSetId]!;
+    const targetOption = optionSet.options[2]!;
+    const docWithBlankLaterOption: ReadingV2Document = {
+      ...baseDoc,
+      optionSets: {
+        ...baseDoc.optionSets,
+        [optionSetId]: {
+          ...optionSet,
+          options: optionSet.options.map((opt, idx) => (idx === 2 ? { ...opt, text: '' } : opt)),
+        },
+      },
+    };
+
+    render(
+      <ReadingV2StudioShell
+        mode="resume-draft"
+        document={docWithBlankLaterOption}
+        metadata={{ title: 'Option Focus Test' }}
+      />,
+    );
+
+    fireEvent.keyDown(window, { key: 'j' });
+
+    await waitFor(() => {
+      const exactOptionInput = document.querySelector<HTMLInputElement>(`[data-option-id="${targetOption.optionId}"]`);
+      expect(exactOptionInput).toBeTruthy();
+      expect(exactOptionInput).toHaveFocus();
+    });
+  });
+
+  it('resolves source-passage-incomplete with 1-click Keep current passage text and renders no raw line-ID multi-select', async () => {
+    const baseDoc = createReadingV2CanonicalFixture('sentence-completion');
+    const sectionId = baseDoc.sectionIds[0]!;
+    const stimulusId = baseDoc.sections[sectionId]!.stimulusIds[0]!;
+    const onSaveDraft = vi.fn().mockResolvedValue({ revision: 3 });
+    const sourceRecord: ReadingV2AuthoringSourceRecord = {
+      kind: 'reading-v2-import-source',
+      schemaVersion: 1,
+      sourceId: 'src-keep-passage',
+      ownerId: 'teacher-1',
+      createdAt: '2026-06-01T00:00:00.000Z',
+      sourceKind: 'pasted-text',
+      rawText: 'Longer original passage text that differs.',
+      lineIndex: [{ lineId: 'l1', lineNumber: 1, rawText: 'Longer original passage text that differs.', normalizedText: 'longer original passage text that differs' }],
+    };
+
+    render(
+      <ReadingV2StudioShell
+        mode="create-from-import"
+        document={baseDoc}
+        metadata={{ title: 'Keep Passage Text Test', materialKind: 'task-group-material' }}
+        actorId="teacher-1"
+        authoringContext={{
+          origin: { kind: 'import', sourceId: sourceRecord.sourceId },
+          scope: { kind: 'supplied', requirementIds: ['req-p1'] },
+          requirements: [{
+            requirementId: 'req-p1',
+            kind: 'passage',
+            sourceId: sourceRecord.sourceId,
+            lineIds: ['l1'],
+            sourceText: sourceRecord.rawText,
+            passageNeedsComparison: true,
+            target: { stimulusId, sectionId },
+          }],
+          interpretations: [],
+          unboundTargets: [],
+        }}
+        resolvedSourceEvidence={[sourceRecord]}
+        onSaveDraft={onSaveDraft}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Review 1 issue/i }));
+    const dialog = screen.getByRole('dialog', { name: 'Review issues' });
+    expect(dialog.querySelector('select[multiple]')).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep current passage text' }));
+    await waitFor(() => expect(onSaveDraft).toHaveBeenCalledOnce());
+    expect(within(dialog).getByText('All issues resolved.')).toBeInTheDocument();
+  });
 });

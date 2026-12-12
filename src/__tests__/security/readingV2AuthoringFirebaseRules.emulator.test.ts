@@ -132,5 +132,22 @@ describe('Reading V2 durable authoring with full Firebase rules', () => {
     await assertFails(context('teacher-2').ref('reading_v2/drafts/foreign-source').set(stored({ ...imported, draftId: 'foreign-source', ownerId: 'teacher-2' })));
     await assertFails(context('teacher-1').ref('reading_v2/drafts/missing-source').set(stored({ ...imported, draftId: 'missing-source', authoringContext: { ...imported.authoringContext, origin: { kind: 'import', sourceId: 'missing' } } })));
     await assertFails(context('teacher-1').ref('reading_v2/provenance/wrong-source').set(source('different-source')));
+
+    // Existing imported draft can still save with its unchanged origin.sourceId if provenance is temporarily unavailable,
+    // while switching origin.sourceId to a missing source remains blocked.
+    await testEnv.withSecurityRulesDisabled(async (adminContext) => {
+      await adminContext.database().ref('reading_v2/provenance/source-1').remove();
+    });
+    await assertSucceeds(context('teacher-1').ref('reading_v2/drafts/draft-1').set(stored({
+      ...imported,
+      revision: 2,
+      lastOperationId: 'save-during-provenance-outage',
+    })));
+    await assertFails(context('teacher-1').ref('reading_v2/drafts/draft-1').set(stored({
+      ...imported,
+      revision: 3,
+      lastOperationId: 'switch-to-missing-source',
+      authoringContext: { ...imported.authoringContext, origin: { kind: 'import', sourceId: 'missing' } },
+    })));
   });
 });

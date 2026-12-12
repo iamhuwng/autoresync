@@ -14,21 +14,78 @@
  */
 
 import React from 'react';
-import { useParams, useNavigate, Navigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { TeacherHeader } from '../components/navigation';
 import { BookResultAdapter } from '../components/results/BookResultAdapter';
 import { LegacyResultDetailView } from '../components/results/LegacyResultDetailView';
 import { parseBookResultRouteHandle } from '../services/bookResult.browser';
-import { buildRoute } from '../constants/routes';
+import { buildRoute, type RouteName, type RouteParams } from '../constants/routes';
 import { useNavigation } from '../hooks/useNavigation';
+
+interface ResultReturnContext {
+    route?: RouteName;
+    params?: RouteParams;
+    path?: string;
+    search?: string;
+    originLabel?: string;
+}
+
+const ALLOWED_STUDENT_RETURN_ROUTES = new Set<RouteName>([
+    'STUDENT_DASHBOARD',
+    'STUDENT_HOMEWORK',
+    'STUDENT_HOMEWORK_DETAIL',
+    'STUDENT_LIBRARY',
+    'STUDENT_LIBRARY_BOOKS',
+    'STUDENT_ACADEMIC_RECORD',
+    'STUDENT_ACADEMIC_RECORD_HISTORY',
+    'STUDENT_COURSES',
+    'STUDENT_COURSE_DETAIL',
+    'STUDENT_CLASS_DETAIL',
+    'STUDENT_AGENDA',
+]);
+
+function resolveValidatedStudentReturnTarget(returnContext?: ResultReturnContext): string | null {
+    if (!returnContext) return null;
+
+    const safeSearch =
+        typeof returnContext.search === 'string' && returnContext.search.startsWith('?')
+            ? returnContext.search
+            : '';
+
+    if (returnContext.route && ALLOWED_STUDENT_RETURN_ROUTES.has(returnContext.route)) {
+        try {
+            const built = buildRoute(returnContext.route, returnContext.params);
+            if (built && !built.includes(':')) {
+                return `${built}${safeSearch}`;
+            }
+        } catch {
+            return null;
+        }
+    }
+
+    if (
+        typeof returnContext.path === 'string'
+        && (returnContext.path === '/student' || returnContext.path.startsWith('/student/'))
+        && !returnContext.path.includes('..')
+        && !returnContext.path.includes('\\')
+        && !/[\r\n]/.test(returnContext.path)
+    ) {
+        return `${returnContext.path}${safeSearch}`;
+    }
+
+    return null;
+}
 
 export const ResultDetailPage: React.FC = () => {
     const { resultId } = useParams<{ resultId: string }>();
     const navigate = useNavigate();
+    const location = useLocation();
     const { user, profile, loading: authLoading, logout } = useAuth();
     const { navigateTo } = useNavigation(profile?.role === 'student' ? 'student' : profile?.role === 'teacher' ? 'teacher' : 'admin');
     const bookResultAddress = parseBookResultRouteHandle(resultId);
+    const returnContext = (location.state as { returnContext?: ResultReturnContext } | null)?.returnContext;
+    const validatedStudentReturnTarget = resolveValidatedStudentReturnTarget(returnContext);
 
     const handleLogout = React.useCallback(async () => {
         try {
@@ -81,18 +138,27 @@ export const ResultDetailPage: React.FC = () => {
         return (
             <Navigate
                 to={`/student/academic-record?${new URLSearchParams({ result: resultId }).toString()}`}
+                state={returnContext ? { returnContext } : undefined}
                 replace
             />
         );
     }
 
     if (profile?.role === 'student' && bookResultAddress) {
+        const backLabel = validatedStudentReturnTarget && returnContext?.originLabel
+            ? `Back to ${returnContext.originLabel}`
+            : undefined;
         return (
             <BookResultAdapter
                 routeHandle={resultId}
                 viewerRole="student"
                 viewerId={user?.uid}
+                backLabel={backLabel}
                 onBackToHomework={() => {
+                    if (validatedStudentReturnTarget) {
+                        navigate(validatedStudentReturnTarget);
+                        return;
+                    }
                     if (bookResultAddress.contextKind === 'public') navigateTo('STUDENT_LIBRARY');
                     else navigate(bookResultAddress.homeworkId
                         ? buildRoute('STUDENT_HOMEWORK_DETAIL', { homeworkId: bookResultAddress.homeworkId })
