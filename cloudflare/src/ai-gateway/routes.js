@@ -4,7 +4,7 @@ const GEMINI_RELAY_URL = 'https://gemini-us-relay.hocthem.deno.net/generateConte
 const GEMINI_RETRY_DELAYS_MS = [1_000, 2_000];
 const MODELS = {
   groq: new Set(['qwen/qwen3.8-27b']),
-  gemini: new Set(['gemini-2.5-flash']),
+  gemini: new Set(['gemini-3.5-flash-lite']),
 };
 
 const json = (body, status = 200) => Response.json(body, {

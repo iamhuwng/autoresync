@@ -148,7 +148,7 @@ it('routes Gemini through the authenticated US relay without a direct fallback',
   const request = () => new Request('https://worker.example/ai/gemini', {
     method: 'POST',
     headers: { Origin: 'http://localhost:5173', Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ keyId: id, model: 'gemini-2.5-flash', prompt: 'Hello', generationConfig: { temperature: 0.2 } }),
+    body: JSON.stringify({ keyId: id, model: 'gemini-3.5-flash-lite', prompt: 'Hello', generationConfig: { temperature: 0.2 } }),
   });
 
   const response = await makeWorker().fetch(request(), aiEnv);
@@ -191,7 +191,7 @@ it('backs off and retries transient Gemini capacity failures at the Worker bound
   const responsePromise = makeWorker().fetch(new Request('https://worker.example/ai/gemini', {
     method: 'POST',
     headers: { Origin: 'http://localhost:5173', Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ keyId: id, model: 'gemini-2.5-flash', prompt: 'Hello' }),
+    body: JSON.stringify({ keyId: id, model: 'gemini-3.5-flash-lite', prompt: 'Hello' }),
   }), {
     ...env,
     GEMINI_RELAY_TOKEN: 'relay-secret',
@@ -263,7 +263,7 @@ it('denies key management to teachers and rejects disabled keys', async () => {
 
   const completion = await worker.fetch(new Request('https://worker.example/ai/gemini', {
     method: 'POST', headers,
-    body: JSON.stringify({ keyId: id, model: 'gemini-2.5-flash', prompt: 'Hello' }),
+    body: JSON.stringify({ keyId: id, model: 'gemini-3.5-flash-lite', prompt: 'Hello' }),
   }), aiEnv);
   expect(completion.status).toBe(404);
   expect(upstream).toHaveBeenCalledTimes(3);

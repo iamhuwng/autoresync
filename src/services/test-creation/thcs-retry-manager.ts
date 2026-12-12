@@ -70,7 +70,7 @@ export const REPAIR_CHAIN: RetryChainConfig = {
     steps: [
         { provider: 'groq', model: THCS_GROQ_MODEL, temperature: 0.1 },
         { provider: 'cloudflare', model: THCS_CLOUDFLARE_MODEL, temperature: 0.1 },
-        { provider: 'gemini', model: 'gemini-2.5-flash', temperature: 0.2 },
+        { provider: 'gemini', model: 'gemini-3.5-flash-lite', temperature: 0.2 },
     ],
     fallback: 'teacher',
 };
@@ -80,8 +80,8 @@ export const COMPROMISE_CHAIN: RetryChainConfig = {
     steps: [
         { provider: 'groq', model: THCS_GROQ_MODEL, temperature: 0.15 },
         { provider: 'cloudflare', model: THCS_CLOUDFLARE_MODEL, temperature: 0.15 },
-        { provider: 'gemini', model: 'gemini-2.5-flash', temperature: 0.15 },
-        { provider: 'gemini', model: 'gemini-2.5-flash', temperature: 0.3 },
+        { provider: 'gemini', model: 'gemini-3.5-flash-lite', temperature: 0.15 },
+        { provider: 'gemini', model: 'gemini-3.5-flash-lite', temperature: 0.3 },
     ],
     fallback: 'skip',
 };
@@ -89,7 +89,7 @@ export const COMPROMISE_CHAIN: RetryChainConfig = {
 /** Answer inference chain: Gemini Flash → Cloudflare Gemma → Groq. */
 export const ANSWER_INFERENCE_CHAIN: RetryChainConfig = {
     steps: [
-        { provider: 'gemini', model: 'gemini-2.5-flash', temperature: 0.1 },
+        { provider: 'gemini', model: 'gemini-3.5-flash-lite', temperature: 0.1 },
         { provider: 'cloudflare', model: THCS_CLOUDFLARE_MODEL, temperature: 0.1 },
         { provider: 'groq', model: THCS_GROQ_MODEL, temperature: 0.1 },
     ],

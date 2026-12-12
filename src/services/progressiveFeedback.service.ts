@@ -249,7 +249,7 @@ async function generateAIProgressiveNarrative(context: {
             attempt: async ({ key, GoogleGenerativeAI }) => {
                 const client = new GoogleGenerativeAI(key);
                 const model = client.getGenerativeModel({
-                    model: 'gemini-2.5-flash',
+                    model: 'gemini-3.5-flash-lite',
                     generationConfig: {
                         temperature: 0.2,
                         maxOutputTokens: 2048,
@@ -287,7 +287,7 @@ Return ONLY valid JSON with keys summary, progression, regression, repetition, a
 
                 return {
                     status: 'success',
-                    value: { narrative: parsed, model: 'gemini-2.5-flash' },
+                    value: { narrative: parsed, model: 'gemini-3.5-flash-lite' },
                 };
             },
         });

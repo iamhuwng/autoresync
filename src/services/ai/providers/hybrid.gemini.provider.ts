@@ -78,12 +78,12 @@ class HybridGeminiProvider {
 
     const startTime = Date.now();
     const model = client.getGenerativeModel({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       generationConfig: {
         temperature: 0.1,
         topP: 0.95,
         topK: 40,
-        maxOutputTokens: 65536, // Gemini 2.5 Flash supports up to 65,536 tokens
+        maxOutputTokens: 65536, // Gemini 3.5 Flash-Lite supports up to 65,536 output tokens
         responseMimeType: 'application/json',
       },
     });
