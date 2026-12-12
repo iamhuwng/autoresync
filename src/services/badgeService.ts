@@ -51,7 +51,10 @@ export const checkAndAwardBadges = withRestoreGuard(
  * @param studentId - Student user ID
  * @returns Array of earned badges
  */
-export async function getStudentBadges(studentId: string): Promise<Badge[]> {
+export async function getStudentBadges(
+    studentId: string,
+    options?: { throwOnError?: boolean }
+): Promise<Badge[]> {
     try {
         const badgesRef = ref(database, `users/${studentId}/badges`);
         const snapshot = await get(badgesRef);
@@ -67,6 +70,9 @@ export async function getStudentBadges(studentId: string): Promise<Badge[]> {
         }));
     } catch (error) {
         console.error('Error fetching student badges:', error);
+        if (options?.throwOnError) {
+            throw error;
+        }
         return [];
     }
 }

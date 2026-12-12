@@ -11,12 +11,36 @@ import { createCourseRequest, getRequestsByStudent } from '../services/courseReq
 import { useResolvedStudentHomeworkList, useResolvedStudentShellData } from '../context/StudentShellDataContext';
 
 // Mock dependencies
-vi.mock('../hooks/useAuth');
-vi.mock('../services/enrollmentManager');
-vi.mock('../services/courseManager');
-vi.mock('../services/userService');
-vi.mock('../services/courseRequestManager');
-vi.mock('../context/StudentShellDataContext');
+vi.mock('../hooks/useAuth', () => ({ useAuth: vi.fn() }));
+vi.mock('../hooks/useNavigation', () => ({ useNavigation: () => ({ navigateTo: vi.fn() }) }));
+vi.mock('../hooks/useFeatureTracking', () => ({
+    useFeatureTracking: () => ({ trackAction: vi.fn() }),
+}));
+vi.mock('../core/platform', () => ({
+    useScreenSize: () => ({ isMobile: false, isTablet: false, isDesktop: true }),
+}));
+vi.mock('../components/layout/StudentLayout', () => ({
+    StudentLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+vi.mock('../services/enrollmentManager', () => ({
+    getEnrollmentsByStudent: vi.fn(),
+    unenrollStudent: vi.fn(),
+}));
+vi.mock('../services/courseManager', () => ({
+    getCourse: vi.fn(),
+    getMaterialsByCourse: vi.fn(),
+    getStudentCourseProgress: vi.fn(),
+}));
+vi.mock('../services/userService', () => ({ getUserById: vi.fn() }));
+vi.mock('../services/courseRequestManager', () => ({
+    createCourseRequest: vi.fn(),
+    getRequestsByStudent: vi.fn(),
+    cancelCourseRequest: vi.fn(),
+}));
+vi.mock('../context/StudentShellDataContext', () => ({
+    useResolvedStudentHomeworkList: vi.fn(),
+    useResolvedStudentShellData: vi.fn(),
+}));
 
 const mockEnrollments = [
     {
@@ -207,5 +231,31 @@ describe('StudentCoursesPage', () => {
         await waitFor(() => expect(createCourseRequest).toHaveBeenCalledWith(
             's1', 'Student User', 'c_protected', 'Protected course', 't1', 'unenroll',
         ));
+    });
+
+    it('reads student requests in read-only skipAutoExpire mode on mount (zero write-on-read)', async () => {
+        renderPage();
+        await screen.findByText('Intro to Math');
+        expect(getRequestsByStudent).toHaveBeenCalledWith('s1', { skipAutoExpire: true });
+    });
+
+    it('surfaces an inline refresh error banner with Retry even when cached rows are already displayed', async () => {
+        const firstRender = renderPage();
+        await screen.findByText('Intro to Math');
+        firstRender.unmount();
+
+        (getEnrollmentsByStudent as any).mockRejectedValueOnce(new Error('Network offline'));
+        renderPage();
+
+        expect(screen.getByText('Intro to Math')).toBeInTheDocument();
+        const banner = await screen.findByTestId('courses-refresh-error-banner');
+        expect(banner).toHaveTextContent(/Failed to load your courses/i);
+
+        (getEnrollmentsByStudent as any).mockResolvedValueOnce(mockEnrollments);
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+        await waitFor(() => {
+            expect(screen.queryByTestId('courses-refresh-error-banner')).not.toBeInTheDocument();
+        });
     });
 });

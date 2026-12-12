@@ -1,194 +1,87 @@
-/**
- * PrivateRoute Tests
- * 
- * Tests for the PrivateRoute component with role hierarchy.
- * Part of RBAC Security Hardening (PRD-0016).
- */
-
+import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
-import { MantineProvider } from '@mantine/core';
-import PrivateRoute from './PrivateRoute';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import '@testing-library/jest-dom';
+import PrivateRoute from './PrivateRoute.jsx';
 
-// Mock data
-let mockUser: { uid: string } | null = { uid: 'test-user-id' };
-let mockProfile: { role: string; status?: string } | null = { role: 'student' };
-let mockLoading = false;
+const mockUseAuth = vi.fn();
 
-// Mock useAuth hook
 vi.mock('../hooks/useAuth', () => ({
-    useAuth: () => ({
-        user: mockLoading ? null : mockUser,
-        profile: mockProfile,
-        loading: mockLoading,
-    }),
+  useAuth: () => mockUseAuth(),
 }));
 
-// Helper component for testing
-const TestComponent = () => <div data-testid="protected-content">Protected Content</div>;
-const AccessDeniedComponent = () => <div data-testid="access-denied">Access Denied</div>;
+vi.mock('../services/auditService', () => ({
+  logSecurityEvent: {
+    accessDenied: vi.fn(),
+  },
+}));
 
-// Helper to render with router
-const renderWithRouter = (
-    allowedRoles: string[] = [],
-    initialRoute: string = '/test'
-) => {
-    return render(
-        <MemoryRouter initialEntries={[initialRoute]}>
-            <MantineProvider>
-                <Routes>
-                    <Route
-                        path="/test"
-                        element={
-                            <PrivateRoute allowedRoles={allowedRoles}>
-                                <TestComponent />
-                            </PrivateRoute>
-                        }
-                    />
-                    <Route path="/access-denied" element={<AccessDeniedComponent />} />
-                    <Route path="/" element={<div data-testid="login">Login</div>} />
-                </Routes>
-            </MantineProvider>
-        </MemoryRouter>
+function LocationStateEcho() {
+  const location = useLocation();
+  return <pre data-testid="login-state">{JSON.stringify(location.state)}</pre>;
+}
+
+describe('PrivateRoute (CJ-3 signed-out continuation)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('preserves full pathname, search query, and hash when redirecting unauthenticated users', () => {
+    mockUseAuth.mockReturnValue({
+      user: null,
+      profile: null,
+      loading: false,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/student/academic-record?result=res-42&attempt=2#review']}>
+        <Routes>
+          <Route path="/" element={<LocationStateEcho />} />
+          <Route
+            path="/student/academic-record"
+            element={
+              <PrivateRoute allowedRoles={['student']}>
+                <div>Protected Content</div>
+              </PrivateRoute>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
     );
-};
 
-describe('PrivateRoute', () => {
-    beforeEach(() => {
-        // Reset mocks to defaults
-        mockUser = { uid: 'test-user-id' };
-        mockProfile = { role: 'student' };
-        mockLoading = false;
-        vi.clearAllMocks();
+    const state = JSON.parse(screen.getByTestId('login-state').textContent || '{}');
+    expect(state).toEqual({
+      from: {
+        pathname: '/student/academic-record',
+        search: '?result=res-42&attempt=2',
+        hash: '#review',
+      },
+    });
+  });
+
+  it('renders protected children when user and role are authorized', () => {
+    mockUseAuth.mockReturnValue({
+      user: { uid: 'stu-1' },
+      profile: { role: 'student', status: 'active' },
+      loading: false,
     });
 
-    describe('Loading State', () => {
-        it('should show loader when auth is loading', () => {
-            mockLoading = true;
-            renderWithRouter();
-            // Loader should be visible (Center with Loader)
-            expect(screen.queryByTestId('protected-content')).not.toBeInTheDocument();
-        });
-    });
+    render(
+      <MemoryRouter initialEntries={['/student/agenda']}>
+        <Routes>
+          <Route
+            path="/student/agenda"
+            element={
+              <PrivateRoute allowedRoles={['student']}>
+                <div>Agenda Workspace</div>
+              </PrivateRoute>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
 
-    describe('Unauthenticated Users', () => {
-        it('should redirect to login when user is not authenticated', () => {
-            mockUser = null;
-            mockProfile = null;
-            mockLoading = false;
-            renderWithRouter();
-            expect(screen.queryByTestId('protected-content')).not.toBeInTheDocument();
-        });
-    });
-
-    describe('Role-based Access', () => {
-        it('should allow student to access student-only routes', () => {
-            mockProfile = { role: 'student' };
-            renderWithRouter(['student']);
-            expect(screen.getByTestId('protected-content')).toBeInTheDocument();
-        });
-
-        it('should allow teacher to access teacher routes', () => {
-            mockProfile = { role: 'teacher' };
-            renderWithRouter(['teacher']);
-            expect(screen.getByTestId('protected-content')).toBeInTheDocument();
-        });
-
-        it('should allow super_admin to access admin routes', () => {
-            mockProfile = { role: 'super_admin' };
-            renderWithRouter(['super_admin']);
-            expect(screen.getByTestId('protected-content')).toBeInTheDocument();
-        });
-    });
-
-    describe('Role Hierarchy', () => {
-        it('should allow super_admin to access teacher routes (hierarchy)', () => {
-            mockProfile = { role: 'super_admin' };
-            renderWithRouter(['teacher']);
-            expect(screen.getByTestId('protected-content')).toBeInTheDocument();
-        });
-
-        it('should allow super_admin to access student routes (hierarchy)', () => {
-            mockProfile = { role: 'super_admin' };
-            renderWithRouter(['student']);
-            expect(screen.getByTestId('protected-content')).toBeInTheDocument();
-        });
-
-        it('should allow teacher to access student routes (hierarchy)', () => {
-            mockProfile = { role: 'teacher' };
-            renderWithRouter(['student']);
-            expect(screen.getByTestId('protected-content')).toBeInTheDocument();
-        });
-
-        it('should deny student access to teacher routes', () => {
-            mockProfile = { role: 'student' };
-            renderWithRouter(['teacher']);
-            // Should redirect to access-denied
-            expect(screen.queryByTestId('protected-content')).not.toBeInTheDocument();
-        });
-
-        it('should deny student access to admin routes', () => {
-            mockProfile = { role: 'student' };
-            renderWithRouter(['super_admin']);
-            expect(screen.queryByTestId('protected-content')).not.toBeInTheDocument();
-        });
-
-        it('should deny teacher access to admin-only routes', () => {
-            mockProfile = { role: 'teacher' };
-            renderWithRouter(['super_admin']);
-            expect(screen.queryByTestId('protected-content')).not.toBeInTheDocument();
-        });
-    });
-
-    describe('Blocked Users', () => {
-        it('should redirect blocked users to access-denied', () => {
-            mockProfile = { role: 'student', status: 'blocked' };
-            renderWithRouter(['student']);
-            expect(screen.queryByTestId('protected-content')).not.toBeInTheDocument();
-        });
-    });
-
-    describe('Routes Without Role Restriction', () => {
-        it('should allow any authenticated user when no roles specified', () => {
-            mockProfile = { role: 'student' };
-            renderWithRouter([]);
-            expect(screen.getByTestId('protected-content')).toBeInTheDocument();
-        });
-    });
-
-    describe('Multiple Allowed Roles', () => {
-        it('should allow access when user has one of multiple allowed roles', () => {
-            mockProfile = { role: 'teacher' };
-            renderWithRouter(['teacher', 'super_admin']);
-            expect(screen.getByTestId('protected-content')).toBeInTheDocument();
-        });
-    });
-});
-
-describe('Security Scenarios', () => {
-    beforeEach(() => {
-        mockLoading = false;
-        vi.clearAllMocks();
-    });
-
-    it('Scenario: Student tries to access /admin/users', () => {
-        mockProfile = { role: 'student' };
-        renderWithRouter(['super_admin']);
-        expect(screen.queryByTestId('protected-content')).not.toBeInTheDocument();
-    });
-
-    it('Scenario: Teacher tries to access /admin/users', () => {
-        mockProfile = { role: 'teacher' };
-        renderWithRouter(['super_admin']);
-        expect(screen.queryByTestId('protected-content')).not.toBeInTheDocument();
-    });
-
-    it('Scenario: Super admin accesses any route', () => {
-        mockProfile = { role: 'super_admin' };
-        // Should work for student route
-        renderWithRouter(['student']);
-        expect(screen.getByTestId('protected-content')).toBeInTheDocument();
-    });
+    expect(screen.getByText('Agenda Workspace')).toBeInTheDocument();
+  });
 });

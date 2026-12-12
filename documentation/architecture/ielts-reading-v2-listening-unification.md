@@ -288,11 +288,11 @@ Treat these as obsolete:
 
 Use historical docs for bounded purpose only:
 
-- `documentation/ielts-reading-v2-listening-unification-strategy.md`
+- `documentation/legacy-reference/loose-historical-docs/ielts-reading-v2-listening-unification-strategy.md`
   - historical strategy rationale and protected-domain evidence; its phase sequencing is no longer an active work queue
-- `documentation/ielts-reading-v2-listening-unification-research.md`
+- `documentation/legacy-reference/loose-historical-docs/ielts-reading-v2-listening-unification-research.md`
   - research snapshot and earlier reasoning context
-- `documentation/ielts-reading-v2-listening-unification-audit.md`
+- `documentation/legacy-reference/loose-historical-docs/ielts-reading-v2-listening-unification-audit.md`
   - corrected repo-state map, risk list, and protected-path evidence
 - `documentation/ielts-reading-v2-listening-unification-implementation-log.md`
   - actual adoption evidence for shared primitives

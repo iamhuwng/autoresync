@@ -71,4 +71,58 @@ describe('SubmissionCompletePage', () => {
     });
     expect(mockNavigate).toHaveBeenCalledWith('/student/dashboard', { replace: true });
   });
+
+  it('honors validated returnContext (Homework / Library / Course / Class) and falls back to Home on invalid origin (CJ-1)', () => {
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: '/submission-complete',
+            state: {
+              sessionCode: 'SESSION-2',
+              testId: 'test-2',
+              studentName: 'Student One',
+              returnContext: {
+                route: 'STUDENT_HOMEWORK',
+                originLabel: 'Homework',
+              },
+            },
+          },
+        ]}
+      >
+        <Routes>
+          <Route path="/submission-complete" element={<SubmissionCompletePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /return to dashboard/i }));
+    expect(mockNavigate).toHaveBeenCalledWith('/student/homework', { replace: true });
+  });
+
+  it('rejects unsafe external returnContext paths and falls back to Home (CJ-1)', () => {
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: '/submission-complete',
+            state: {
+              sessionCode: 'SESSION-3',
+              testId: 'test-3',
+              returnContext: {
+                path: '//evil.example.com/phish',
+              },
+            },
+          },
+        ]}
+      >
+        <Routes>
+          <Route path="/submission-complete" element={<SubmissionCompletePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /return to dashboard/i }));
+    expect(mockNavigate).toHaveBeenCalledWith('/student/dashboard', { replace: true });
+  });
 });

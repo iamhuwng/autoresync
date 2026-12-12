@@ -1,5 +1,5 @@
 import React from 'react';
-import type { RouteObject } from 'react-router-dom';
+import { useLocation, type RouteObject } from 'react-router-dom';
 import { lazyWithRetry } from '../utils/lazyWithRetry.ts';
 import PrivateRoute from '../components/PrivateRoute.jsx';
 import { ROUTES } from '../constants/routes.ts';
@@ -12,8 +12,12 @@ const StudentCoursesPage = lazyWithRetry(() => import('../pages/StudentCoursesPa
 const StudentCourseDetailPage = lazyWithRetry(() => import('../pages/StudentCourseDetailPage.tsx'));
 const StudentClassDetailPage = lazyWithRetry(() => import('../pages/StudentClassDetailPage.jsx'));
 const StudentLibraryPage = lazyWithRetry(() => import('../pages/StudentLibraryPage.tsx'));
+const StudentAllBooksPage = lazyWithRetry(() => import('../pages/StudentAllBooksPage.tsx'));
 const StudentHomeworkListPage = lazyWithRetry(() => import('../pages/StudentHomeworkListPage.tsx'));
 const AcademicRecordPage = lazyWithRetry(() => import('../pages/AcademicRecordPage.tsx'));
+const AcademicRecordHistoryPage = lazyWithRetry(() => import('../pages/AcademicRecordHistoryPage.tsx'));
+const StudentAgendaPage = lazyWithRetry(() => import('../pages/StudentAgendaPage.tsx'));
+const StudentSettingsPage = lazyWithRetry(() => import('../pages/StudentSettingsPage.tsx'));
 const StudentWaitingRoomPage = lazyWithRetry(() => import('../pages/StudentWaitingRoomPage.jsx'));
 const TestPageRouter = lazyWithRetry(() => import('../pages/TestPageRouter.tsx'));
 const StudentTestResultsPage = lazyWithRetry(() => import('../pages/StudentTestResultsPage.tsx'));
@@ -21,6 +25,16 @@ const StudentPracticePage = lazyWithRetry(() => import('../pages/StudentPractice
 const StudentCourseCatalogPage = lazyWithRetry(() => import('../pages/CourseCatalogPage.tsx'));
 const StudentHomeworkDetailPage = lazyWithRetry(() => import('../pages/StudentHomeworkDetailPage.tsx'));
 const SubmissionCompletePage = lazyWithRetry(() => import('../pages/SubmissionCompletePage.tsx'));
+
+function StudentHomeworkRouteGate() {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search || '');
+  const state = location.state as { fullDetail?: boolean } | null;
+  if (params.get('detail') === 'full' || state?.fullDetail === true) {
+    return <StudentHomeworkDetailPage />;
+  }
+  return <StudentHomeworkListPage />;
+}
 
 function asStudentPage(children: React.ReactNode, featureName?: string) {
   return (
@@ -64,8 +78,16 @@ export const studentRoutes: RouteObject[] = [
         element: asStudentPage(<StudentClassDetailPage />, 'classes'),
       },
       {
+        path: 'agenda',
+        element: asStudentPage(<StudentAgendaPage />, 'studentAgenda'),
+      },
+      {
         path: 'library',
         element: asStudentPage(<StudentLibraryPage />, 'materials'),
+      },
+      {
+        path: 'library/books',
+        element: asStudentPage(<StudentAllBooksPage />, 'materials'),
       },
       {
         path: 'homework',
@@ -73,7 +95,7 @@ export const studentRoutes: RouteObject[] = [
       },
       {
         path: 'homework/:homeworkId',
-        element: asStudentPage(<StudentHomeworkDetailPage />, 'homework'),
+        element: asStudentPage(<StudentHomeworkRouteGate />, 'homework'),
       },
       {
         path: 'homework/:homeworkId/test',
@@ -82,6 +104,14 @@ export const studentRoutes: RouteObject[] = [
       {
         path: 'academic-record',
         element: asStudentPage(<AcademicRecordPage />, 'academicRecords'),
+      },
+      {
+        path: 'academic-record/history',
+        element: asStudentPage(<AcademicRecordHistoryPage />, 'academicRecords'),
+      },
+      {
+        path: 'settings',
+        element: asStudentPage(<StudentSettingsPage />, 'studentSettings'),
       },
       {
         path: 'results/:sessionCode',

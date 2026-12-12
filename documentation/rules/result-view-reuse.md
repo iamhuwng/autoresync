@@ -14,7 +14,7 @@ Reviewers block merge for any result-related change if any required artifact is 
 - the updated result-view map
 - the updated visibility policy
 - the updated FR closure matrix when PRD-0040 closure status changes
-- the required change record in `documentation`, Knowns, or Antigravity Knowledge when the work deviates from the PRD
+- the required change record in `documentation/` when the work deviates from the PRD
 
 Missing any of the above means the task is not review-complete.
 
@@ -45,6 +45,7 @@ You must state whether the target is:
 
 You must also name the existing host owners:
 - `AcademicRecordPage`
+- `AcademicRecordHistoryPage`
 - `StudentDashboardPage`
 - `StudentHomeworkListPage`
 - `StudentHomeworkDetailPage`
@@ -98,7 +99,7 @@ Before changing any result-related surface, answer all of these:
 3. Does the task read RTDB `test_results/{resultId}` directly?
 4. Does the task read `game_sessions/{sessionId}` or `test_results_by_session/{sessionCode}` and assume privacy that backend rules do not enforce?
 5. Does the task touch guest claim storage or demo/public routes?
-6. Does the task assume a dormant or `.knowns`-referenced surface is actually runtime-reachable?
+6. Does the task assume a dormant or historically documented surface is actually runtime-reachable?
 
 If any answer is "yes", the task must call it out explicitly in the task doc or PRD before coding starts.
 
@@ -118,6 +119,7 @@ At minimum, choose the relevant anchors:
 - `src/components/results/LegacyResultDetailView.test.tsx`
 - `src/pages/ResultDetailPage.test.tsx`
 - `src/pages/AcademicRecordPage.test.tsx`
+- `src/pages/AcademicRecordHistoryPage.test.tsx`
 - `src/pages/StudentDashboardPage.teachers.test.jsx`
 - `src/pages/StudentHomeworkListPage.test.tsx`
 - `src/pages/StudentHomeworkDetailPage.test.tsx`
@@ -147,7 +149,7 @@ Default policy:
 Before removing any result surface, record:
 - a recoverable git version reference
 - a removal note in the living docs
-- a matching change record in `documentation`, Knowns, or Antigravity Knowledge
+- a matching change record in `documentation/`
 
 ## 7. Forbidden Shortcuts
 
@@ -158,5 +160,5 @@ Do not:
 - assume backend rules enforce assigned-teacher ownership when RTDB currently allows broader teacher reads
 - normalize guest claim into canonical result storage without an explicit migration story
 - promote demo/public surfaces into production anchors
-- treat `.knowns`, `.backup`, or build-cache references as proof of runtime reachability
+- treat historical documentation, `.backup`, or build-cache references as proof of runtime reachability
 - start writing architecture from result viewers only

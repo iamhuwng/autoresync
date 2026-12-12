@@ -1,0 +1,171 @@
+/* StudentOverlaySurface — Unified Student Overlay Contract (SH-8) */
+
+.student-overlay-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(51, 60, 50, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  padding-top: max(16px, env(safe-area-inset-top));
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+  animation: studentOverlayFadeIn var(--student-motion-fast, 160ms) var(--student-ease, ease-out);
+}
+
+.student-overlay-backdrop--slide-over {
+  justify-content: flex-end;
+  align-items: stretch;
+  padding: 0;
+}
+
+.student-overlay-backdrop--bottom-sheet {
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+
+.student-overlay-surface {
+  background: var(--student-surface, #FFFDF7);
+  color: var(--student-ink, #333C32);
+  border: 1px solid var(--student-border-quiet, #E1DBCF);
+  box-shadow: var(--student-shadow-overlay, 0 18px 42px rgba(51, 60, 50, 0.14));
+  display: flex;
+  flex-direction: column;
+  max-height: min(88dvh, 720px);
+  overflow: hidden;
+  outline: none;
+}
+
+.student-overlay-surface--dialog {
+  width: min(480px, 100%);
+  border-radius: var(--student-radius-lg, 16px);
+  animation: studentDialogIn var(--student-motion-fast, 160ms) var(--student-ease, ease-out);
+}
+
+.student-overlay-surface--slide-over {
+  width: min(440px, 92vw);
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: var(--student-radius-lg, 16px) 0 0 var(--student-radius-lg, 16px);
+  border-right: none;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  animation: studentSlideInRight var(--student-motion-normal, 220ms) var(--student-ease, ease-out);
+}
+
+.student-overlay-surface--bottom-sheet {
+  width: 100%;
+  max-width: 560px;
+  max-height: min(85dvh, 680px);
+  border-radius: 20px 20px 0 0;
+  border-bottom: none;
+  padding-bottom: env(safe-area-inset-bottom);
+  animation: studentSheetUp var(--student-motion-normal, 220ms) var(--student-ease, ease-out);
+}
+
+.student-overlay-surface--popover {
+  position: absolute;
+  z-index: 1150;
+  min-width: 220px;
+  max-width: min(360px, calc(100vw - 24px));
+  max-height: min(72dvh, 520px);
+  border-radius: var(--student-radius-md, 12px);
+  animation: studentDialogIn var(--student-motion-fast, 160ms) var(--student-ease, ease-out);
+}
+
+.student-overlay-sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--student-border-quiet, #E1DBCF);
+  margin: 10px auto 2px;
+  flex-shrink: 0;
+}
+
+.student-overlay-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--student-border-quiet, #E1DBCF);
+  flex-shrink: 0;
+}
+
+.student-overlay-title {
+  margin: 0;
+  font-family: var(--student-font-display, Georgia, serif);
+  font-size: 1.125rem;
+  font-weight: 400;
+  color: var(--student-ink-heading, #3F523A);
+  line-height: 1.25;
+}
+
+.student-overlay-description {
+  margin: 4px 0 0;
+  font-size: 0.8125rem;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-overlay-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: none;
+  border-radius: var(--student-radius-sm, 8px);
+  background: transparent;
+  color: var(--student-ink, #333C32);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.student-overlay-close:hover {
+  background: rgba(51, 60, 50, 0.06);
+}
+
+.student-overlay-body {
+  padding: 16px 20px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.student-overlay-footer {
+  padding: 12px 20px;
+  border-top: 1px solid var(--student-border-quiet, #E1DBCF);
+  background: var(--student-surface, #FFFDF7);
+  flex-shrink: 0;
+}
+
+@keyframes studentOverlayFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes studentDialogIn {
+  from { opacity: 0; transform: translateY(6px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes studentSlideInRight {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes studentSheetUp {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .student-overlay-backdrop,
+  .student-overlay-surface {
+    animation: none !important;
+    transition: none !important;
+  }
+}

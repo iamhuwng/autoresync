@@ -130,8 +130,8 @@ It focuses on the parts that were previously brittle:
 - `lifecycle-and-surfaces.md`
 - `contracts-and-governance.md`
 - `essay-editor-tool-contract-and-mark-composition.md`
-- `../../../.knowns/docs/specs/ielts-writing-grading-editor-finalization-2026-03-30.md`
-- `../../../.knowns/docs/architecture/scheme/ielts-writing-current-state-scheme.md`
+- `../../../documentation/legacy-reference/specs/ielts-writing-grading-editor-finalization-2026-03-30.md`
+- `../../../documentation/legacy-reference/architecture/scheme/ielts-writing-current-state-scheme.md`
 ## 2026-04-02 Amendment - AI Suggestions Cache And Injection Contract
 
 Suggestion-state rules:

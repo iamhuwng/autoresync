@@ -1616,17 +1616,25 @@ export async function getClassStatistics(classId: string): Promise<ClassStatisti
  */
 export function subscribeToClass(
   classId: string,
-  callback: (classData: ClassSession | null) => void
+  callback: (classData: ClassSession | null) => void,
+  onError?: (error: Error) => void,
 ): () => void {
   const classRef = ref(database, `${CLASSES_REF}/${classId}`);
 
-  const listener = onValue(classRef, (snapshot) => {
-    if (snapshot.exists()) {
-      callback(normalizeClassSession(classId, snapshot.val() as ClassSession));
-    } else {
-      callback(null);
-    }
-  });
+  const listener = onValue(
+    classRef,
+    (snapshot) => {
+      if (snapshot.exists()) {
+        callback(normalizeClassSession(classId, snapshot.val() as ClassSession));
+      } else {
+        callback(null);
+      }
+    },
+    (error) => {
+      console.error('Error subscribing to class:', error);
+      onError?.(error);
+    },
+  );
 
   // Return unsubscribe function
   return () => off(classRef, 'value', listener);

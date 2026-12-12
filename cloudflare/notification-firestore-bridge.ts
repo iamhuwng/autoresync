@@ -35,6 +35,7 @@ export type Env = {
   WRITING_PRODUCT_QA_SUBMISSION_ID?: string;
   HOMEWORK_NOTIFICATION_RULES_CUTOFF?: string;
   WRITING_NOTIFICATION_RULES_CUTOFF?: string;
+  STUDY_REMINDER_INTERNAL_SECRET?: string;
 };
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/u;
@@ -75,6 +76,27 @@ const json = (
   return new Response(JSON.stringify({ status: statusText, ...(extra ?? {}) }), { status, headers });
 };
 
+const isRestoreFlagActive = (value: unknown): boolean => {
+  if (value === true) return true;
+  if (value === null || value === undefined || value === false) return false;
+  const obj = row(value);
+  if (obj && typeof obj.active === 'boolean') return obj.active;
+  return true;
+};
+
+const timingSafeEqual = (a: string, b: string): boolean => {
+  const aBytes = new TextEncoder().encode(a);
+  const bBytes = new TextEncoder().encode(b);
+  if (aBytes.length !== bBytes.length || aBytes.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < aBytes.length; i += 1) {
+    diff |= aBytes[i] ^ bBytes[i];
+  }
+  return diff === 0;
+};
+
+const ALLOWED_STUDY_REMINDER_LEADS = new Set([0, 5, 15, 30, 60]);
+
 const emitEventTelemetry = (kind: string, outcome: string, status: number): void => {
   console.log(JSON.stringify({ event: 'notification_event', kind, outcome, status }));
 };
@@ -82,14 +104,31 @@ const emitEventTelemetry = (kind: string, outcome: string, status: number): void
 export const createNotificationFirestoreBridge = (fetcher: typeof fetch = fetch) => ({
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (!['/events', '/homework-result-authority', '/course-enrollment-approval'].includes(url.pathname) || url.search) return json(request, 404, 'not_found');
-    const bodyLimit = 512;
+    const isInternalStudyReminder = url.pathname === '/internal/study-reminder';
+    const isInternalStudyReminderHealth = url.pathname === '/internal/study-reminder/health';
+    if (!['/events', '/homework-result-authority', '/course-enrollment-approval', '/internal/study-reminder', '/internal/study-reminder/health'].includes(url.pathname) || url.search) return json(request, 404, 'not_found');
+    const bodyLimit = isInternalStudyReminder ? 2048 : 512;
     const origin = request.headers.get('Origin');
+    if ((isInternalStudyReminder || isInternalStudyReminderHealth) && origin) return json(request, 403, 'origin_denied');
     if (origin && !ORIGINS.has(origin)) return json(request, 403, 'origin_denied');
+    if (isInternalStudyReminderHealth) {
+      if (request.method !== 'GET') return json(request, 405, 'method_denied');
+      const expectedSecret = env.STUDY_REMINDER_INTERNAL_SECRET?.trim() ?? '';
+      if (!expectedSecret) return json(request, 503, 'study_reminder_unconfigured');
+      const suppliedSecret = request.headers.get('X-Internal-Study-Reminder-Secret') ?? '';
+      if (!timingSafeEqual(suppliedSecret, expectedSecret)) return json(request, 403, 'internal_auth_denied');
+      return json(request, 200, 'ok', { ok: true, studyReminderSupported: true });
+    }
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: json(request, 200, 'ok').headers });
     if (request.method !== 'POST') return json(request, 405, 'method_denied');
     const auth = request.headers.get('Authorization');
-    if (!auth?.startsWith('Bearer ') || !auth.slice(7)) return json(request, 401, 'unauthenticated');
+    if (!isInternalStudyReminder && (!auth?.startsWith('Bearer ') || !auth.slice(7))) return json(request, 401, 'unauthenticated');
+    if (isInternalStudyReminder) {
+      const expectedSecret = env.STUDY_REMINDER_INTERNAL_SECRET?.trim() ?? '';
+      if (!expectedSecret) return json(request, 503, 'study_reminder_unconfigured');
+      const suppliedSecret = request.headers.get('X-Internal-Study-Reminder-Secret') ?? '';
+      if (!timingSafeEqual(suppliedSecret, expectedSecret)) return json(request, 403, 'internal_auth_denied');
+    }
     if (!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json')) return json(request, 400, 'invalid_content_type');
     if (Number(request.headers.get('Content-Length') ?? 0) > bodyLimit) return json(request, 413, 'body_too_large');
     const reader = request.body?.getReader();
@@ -115,6 +154,79 @@ export const createNotificationFirestoreBridge = (fetcher: typeof fetch = fetch)
     }
     let input: Record<string, unknown> | null;
     try { input = row(JSON.parse(raw)); } catch { input = null; }
+    if (url.pathname === '/internal/study-reminder') {
+      const studentId = input?.studentId;
+      const notificationId = input?.notificationId;
+      const targetKind = input?.targetKind;
+      const targetId = input?.targetId;
+      const leadMinutes = input?.leadMinutes;
+      const scheduledFireAtMs = input?.scheduledFireAtMs;
+      if (
+        !input
+        || typeof studentId !== 'string' || !ID.test(studentId)
+        || typeof notificationId !== 'string' || !ID.test(notificationId) || !notificationId.startsWith('sr_')
+        || (targetKind !== 'personal_event' && targetKind !== 'academic_obligation')
+        || typeof targetId !== 'string' || !ID.test(targetId)
+        || typeof leadMinutes !== 'number' || !ALLOWED_STUDY_REMINDER_LEADS.has(leadMinutes)
+        || typeof scheduledFireAtMs !== 'number' || !Number.isSafeInteger(scheduledFireAtMs) || scheduledFireAtMs <= 0
+      ) {
+        emitEventTelemetry('study-reminder', 'invalid_event', 400);
+        return json(request, 400, 'invalid_event');
+      }
+      try {
+        const accessToken = await token(env, fetcher, request.headers.get('CF-Ray'));
+        const base = env.FIREBASE_DB_URL.replace(/\/$/u, '');
+        const authHeaders = { Authorization: `Bearer ${accessToken}` };
+        const restoreRes = await fetcher(`${base}/system_flags/restore_in_progress.json`, { headers: authHeaders });
+        if (!restoreRes.ok) {
+          emitEventTelemetry('study-reminder', 'restore_check_failed', 503);
+          return json(request, 503, 'restore_in_progress');
+        }
+        if (isRestoreFlagActive(await restoreRes.json())) {
+          emitEventTelemetry('study-reminder', 'restore_in_progress', 503);
+          return json(request, 503, 'restore_in_progress');
+        }
+        const link = targetKind === 'personal_event'
+          ? buildRoute('STUDENT_AGENDA')
+          : buildRoute('STUDENT_HOMEWORK_DETAIL', { homeworkId: targetId });
+        const notice = buildCanonicalNotification({
+          id: notificationId,
+          link,
+          createdAt: scheduledFireAtMs,
+          template: {
+            kind: 'study-reminder',
+            targetKind,
+            title: input.title,
+            fallbackTitle: input.fallbackTitle,
+            leadMinutes,
+          },
+        });
+        if (!notice) {
+          emitEventTelemetry('study-reminder', 'notice_too_large', 403);
+          return json(request, 403, 'notice_too_large');
+        }
+        const inboxUrl = `${base}/notifications/${encodeURIComponent(studentId)}/${encodeURIComponent(notificationId)}.json`;
+        const write = await fetcher(inboxUrl, {
+          method: 'PUT',
+          headers: { ...authHeaders, 'Content-Type': 'application/json', 'If-Match': 'null_etag' },
+          body: JSON.stringify(notice),
+        });
+        if (write.ok) {
+          emitEventTelemetry('study-reminder', 'created', 200);
+          return json(request, 200, 'created', { notificationId });
+        }
+        if (write.status !== 412) throw Error('inbox_write');
+        const prior = await fetcher(inboxUrl, { headers: authHeaders });
+        if (!prior.ok) throw Error('inbox_read');
+        const saved = row(await prior.json());
+        const replayed = isCompatibleNotificationReplay(saved, notice, 'study-reminder');
+        emitEventTelemetry('study-reminder', replayed ? 'replayed' : 'conflict', replayed ? 200 : 409);
+        return json(request, replayed ? 200 : 409, replayed ? 'replayed' : 'conflict', { notificationId });
+      } catch {
+        emitEventTelemetry('study-reminder', 'delivery_unknown', 503);
+        return json(request, 503, 'delivery_unknown');
+      }
+    }
     if (url.pathname === '/course-enrollment-approval') {
       return handleCourseEnrollmentApproval(request, env, fetcher, input);
     }

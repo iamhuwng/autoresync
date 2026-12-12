@@ -8,7 +8,7 @@ import { execFile, spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { assess, classifyPaths, collectSourceState, compatibilityReviewBindingsMatch, hostingImpactPaths, main, STATUS } from '../release-check.mjs';
+import { assess, classifyPaths, collectSourceState, compatibilityReviewBindingsMatch, directProviderImportFiles, gatewayTaskFindings, gatewayTaskRequirements, hostingImpactPaths, main, STATUS } from '../release-check.mjs';
 import { prepareHotfix } from '../hotfix-prepare.mjs';
 import { isObserved, observeHosting, parseHostingChannelEvidence, readLocalProductionBuild, writeHostingManifest } from '../release-evidence.mjs';
 import { selectHostingDependencyScope } from '../release-hosting-dependencies.mjs';
@@ -18,6 +18,37 @@ const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const fixture = async () => { const cwd = await mkdtemp(path.join(os.tmpdir(),'release-check-')); git(cwd,'init','-q'); git(cwd,'config','user.email','test@example.invalid'); git(cwd,'config','user.name','Release Test'); await mkdir(path.join(cwd,'src')); await mkdir(path.join(cwd,'public')); await mkdir(path.join(cwd,'cloudflare')); await writeFile(path.join(cwd,'.gitignore'),'baseline.json\n'); await writeFile(path.join(cwd,'src','App.jsx'),'export default 1;'); await writeFile(path.join(cwd,'public','index.html'),'x'); await writeFile(path.join(cwd,'firebase.json'),JSON.stringify({hosting:[{target:'kahut1',public:'dist'}]})); await writeFile(path.join(cwd,'.firebaserc'),JSON.stringify({projects:{default:'temp-a1437'}})); await writeFile(path.join(cwd,'cloudflare','wrangler.book-source.jsonc'),'{}'); git(cwd,'add','.'); git(cwd,'commit','-qm','base'); await writeFile(path.join(cwd,'public','index.html'),'y'); git(cwd,'add','.'); git(cwd,'commit','-qm','candidate'); return cwd; };
 
 test('classifies known service paths conservatively', () => assert.deepEqual(classifyPaths(['src/App.jsx','cloudflare/worker.ts','database.rules.json']), ['firebase-rules','hosting','worker']));
+test('maps changed AI callers to their named gateway tasks', () => assert.deepEqual(
+  gatewayTaskRequirements([
+    'src/services/reading-v2/readingV2AutoImport.service.ts',
+    'src/services/thcsWritingGrading.service.ts',
+    'src/services/writingSuggestionService.ts',
+    'src/services/formativeFeedback.service.ts',
+    'src/services/progressiveFeedback.service.ts',
+    'src/services/ai-status.service.ts',
+  ]),
+  ['ai.status', 'feedback.formative', 'feedback.progressive', 'reading.passages', 'reading.questions', 'thcs.writing.grade', 'writing.suggestions'],
+));
+test('release check detects direct provider imports in changed callers', async () => {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), 'gateway-release-'));
+  try {
+    await mkdir(path.join(cwd, 'src', 'services'), { recursive: true });
+    await writeFile(path.join(cwd, 'src/services/writingSuggestionService.ts'), "import { geminiProvider } from './ai/gemini.provider';\n");
+    assert.deepEqual(await directProviderImportFiles(cwd, ['src/services/writingSuggestionService.ts']), ['src/services/writingSuggestionService.ts']);
+  } finally { await rm(cwd, { recursive: true, force: true }); }
+});
+test('release check rejects a Hosting caller whose gateway task is missing', async () => {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), 'gateway-task-release-'));
+  try {
+    await mkdir(path.join(cwd, 'src', 'services'), { recursive: true });
+    await mkdir(path.join(cwd, 'cloudflare', 'src', 'ai-gateway', 'tasks'), { recursive: true });
+    await writeFile(path.join(cwd, 'cloudflare/src/ai-gateway/tasks/index.ts'), "export { readingPassagesTask } from './reading.ts';\n");
+    await writeFile(path.join(cwd, 'cloudflare/src/ai-gateway/tasks/reading.ts'), "export const readingPassagesTask = { id: 'reading.passages' };\n");
+    const findings = await gatewayTaskFindings(cwd, ['src/services/reading-v2/readingV2AutoImport.service.ts']);
+    assert.equal(findings[0].status, STATUS.BLOCKED);
+    assert.match(findings[0].message, /reading\.questions/u);
+  } finally { await rm(cwd, { recursive: true, force: true }); }
+});
 test('classifies website build configuration as Hosting', () => assert.deepEqual(classifyPaths(['postcss.config.cjs','tailwind.config.js','tsconfig.json','tsconfig.app.json']), ['hosting']));
 test('classifies CI and integration result machinery as release tooling', () => assert.deepEqual(classifyPaths(['.github/workflows/release-safety.yml','scripts/integration-check.mjs']), ['tooling']));
 test('Hosting isolates local tooling only while Worker runtime packages stay identical', async () => {

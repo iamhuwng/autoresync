@@ -367,6 +367,30 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
         allowedRoles: ['student'],
         description: 'Academic record page'
     },
+    '/student/academic-record/history': {
+        path: '/student/academic-record/history',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['student'],
+        description: 'Student academic record result history'
+    },
+    '/student/agenda': {
+        path: '/student/agenda',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['student'],
+        description: 'Student personal agenda and homework deadlines'
+    },
+    '/student/library/books': {
+        path: '/student/library/books',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['student'],
+        description: 'Student all books catalogue'
+    },
+    '/student/settings': {
+        path: '/student/settings',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['student'],
+        description: 'Student account and notification settings'
+    },
 
     // =========================================================================
     // STUDENT SESSION ROUTES - PROTECTED (PRD-0016)
@@ -407,6 +431,12 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
         accessLevel: 'role-restricted',
         allowedRoles: ['student'],
         description: 'Student results page'
+    },
+    '/student/results/:sessionCode': {
+        path: '/student/results/:sessionCode',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['student'],
+        description: 'Student test results page (nested route)'
     },
 
     // =========================================================================
@@ -512,6 +542,161 @@ export const isRoleAllowed = (route: string, role: UserRole): boolean => {
         return false;
     }
     return config.allowedRoles.includes(role);
+};
+
+export interface PostLoginRedirectLocation {
+    pathname: string;
+    search?: string;
+    hash?: string;
+}
+
+const DISALLOWED_POST_LOGIN_PATHS = new Set([
+    '/',
+    '/login',
+    '/access-denied',
+    '/blocked',
+]);
+
+/**
+ * Live-session runtime routes require the `sessionService.setPlayerData()` handshake
+ * and pre-navigation active-session check (`navigation.md` Rules 2 & 4). Never
+ * auto-redirect straight into them from LoginPage without running that handshake.
+ */
+const HANDSHAKE_REQUIRED_PATTERNS = new Set([
+    '/student-test/:sessionCode',
+    '/student-wait/:gameSessionId',
+]);
+
+function matchesRoutePattern(pattern: string, pathname: string): boolean {
+    const patternSegments = pattern.split('/').filter(Boolean);
+    const pathSegments = pathname.split('/').filter(Boolean);
+    if (patternSegments.length !== pathSegments.length) {
+        return false;
+    }
+    for (let i = 0; i < patternSegments.length; i += 1) {
+        const patternSeg = patternSegments[i];
+        const pathSeg = pathSegments[i];
+        if (patternSeg.startsWith(':')) {
+            if (!pathSeg) return false;
+            continue;
+        }
+        if (patternSeg !== pathSeg) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function findMatchingRouteSecurityConfig(pathname: string): RouteSecurityConfig | null {
+    const exact = ROUTE_SECURITY_CONFIG[pathname];
+    if (exact) return exact;
+
+    for (const config of Object.values(ROUTE_SECURITY_CONFIG)) {
+        if (config.path.includes(':') && matchesRoutePattern(config.path, pathname)) {
+            return config;
+        }
+    }
+    return null;
+}
+
+/**
+ * Validate and resolve a post-login redirect target (CJ-3).
+ *
+ * Accepts either a structured location `{ pathname, search, hash }` or a legacy string.
+ * Rejects external/protocol-relative URLs, login/root/error routes, and routes not
+ * explicitly allowed for the authenticated user's role in `ROUTE_SECURITY_CONFIG`.
+ */
+export const resolvePostLoginRedirectTarget = (
+    from: PostLoginRedirectLocation | string | null | undefined,
+    role: UserRole | string | null | undefined,
+): string | null => {
+    if (!from || !role) return null;
+
+    let rawPathname = '';
+    let rawSearch = '';
+    let rawHash = '';
+
+    if (typeof from === 'string') {
+        const trimmed = from.trim();
+        if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\') || /[\r\n]/.test(trimmed)) {
+            return null;
+        }
+        try {
+            const parsed = new URL(trimmed, 'http://localhost');
+            if (parsed.origin !== 'http://localhost') return null;
+            rawPathname = parsed.pathname;
+            rawSearch = parsed.search;
+            rawHash = parsed.hash;
+        } catch {
+            return null;
+        }
+    } else if (typeof from === 'object' && typeof from.pathname === 'string') {
+        rawPathname = from.pathname.trim();
+        rawSearch = typeof from.search === 'string' ? from.search : '';
+        rawHash = typeof from.hash === 'string' ? from.hash : '';
+    } else {
+        return null;
+    }
+
+    if (
+        !rawPathname.startsWith('/')
+        || rawPathname.startsWith('//')
+        || rawPathname.includes('\\')
+        || /[\r\n]/.test(rawPathname)
+        || /[\r\n]/.test(rawSearch)
+        || /[\r\n]/.test(rawHash)
+    ) {
+        return null;
+    }
+
+    const normalizedSearch = rawSearch && !rawSearch.startsWith('?') ? `?${rawSearch}` : rawSearch;
+    const normalizedHash = rawHash && !rawHash.startsWith('#') ? `#${rawHash}` : rawHash;
+    const candidate = `${rawPathname}${normalizedSearch}${normalizedHash}`;
+
+    let parsedUrl: URL;
+    try {
+        parsedUrl = new URL(candidate, 'http://localhost');
+    } catch {
+        return null;
+    }
+
+    if (parsedUrl.origin !== 'http://localhost') {
+        return null;
+    }
+
+    const normalizedPathname = parsedUrl.pathname.length > 1
+        ? parsedUrl.pathname.replace(/\/+$/, '')
+        : parsedUrl.pathname;
+
+    if (DISALLOWED_POST_LOGIN_PATHS.has(normalizedPathname)) {
+        return null;
+    }
+
+    const matchedConfig = findMatchingRouteSecurityConfig(normalizedPathname);
+    if (!matchedConfig || matchedConfig.accessLevel === 'public') {
+        return null;
+    }
+
+    if (HANDSHAKE_REQUIRED_PATTERNS.has(matchedConfig.path)) {
+        return null;
+    }
+
+    if (!matchedConfig.allowedRoles.includes(role as UserRole)) {
+        return null;
+    }
+
+    // AuthenticatedRoutes only mounts AdminRoleRoutes (plus shared /profile & /result/:resultId)
+    // for super_admin, so never redirect super_admin to teacher routes such as /lobby.
+    if (
+        role === 'super_admin'
+        && !matchedConfig.path.startsWith('/admin/')
+        && matchedConfig.path !== '/profile'
+        && matchedConfig.path !== '/result/:resultId'
+    ) {
+        return null;
+    }
+
+    return `${normalizedPathname}${parsedUrl.search}${parsedUrl.hash}`;
 };
 
 /**

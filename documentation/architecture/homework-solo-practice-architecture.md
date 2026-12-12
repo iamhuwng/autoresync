@@ -51,12 +51,12 @@ Import writes must:
 
 ## Student Shell Homework Summary Contract
 
-Homework summary groups that are reused across student shell pages belong to the shared student shell provider documented in `documentation/architecture/student-shell-data-loading.md`.
+Homework summary groups that are reused across student shell pages belong to the shared `StudentShellDataProvider` documented in [`documentation/student-view/data-loading-caching-and-security.md`](../student-view/data-loading-caching-and-security.md) (see also [`documentation/student-view/README.md`](../student-view/README.md) and `documentation/rules/student-data-loading.md`).
 
 Required rules:
-- shell-level homework summaries are loaded once for the shell route tree and reused by shell consumers and page consumers
-- homework list, courses, library, and other shell pages may derive counters and urgency selectors from that shared summary owner
-- dedicated homework detail or submission surfaces may own additional page-specific detail loads when those loads are not shell-global
+- shell-level homework summaries are loaded once for the `StudentShellRoute` tree and reused by shell consumers (`StudentLayout`, Global Search, live-session bar) and page consumers (Home, Homework, Agenda, Library, Academic Record)
+- Home, Homework (`/student/homework`, `/student/homework/:homeworkId` via `StudentHomeworkRouteGate`), Agenda (`/student/agenda`), Courses, and Library may derive urgency selectors, deadline markers, and release allowlists from that shared summary owner
+- dedicated homework detail (`/student/homework/:homeworkId?detail=full`) or submission surfaces may own additional page-specific detail loads when those loads are not shell-global
 - student shell navigation must not recreate overlapping homework summary loaders when only the page host changes
 
 ## Teacher Class-Scoped Homework Surface Contract
@@ -66,7 +66,7 @@ Teacher class management now exposes homework as a first-class class-scoped surf
 Required rules:
 - class detail homework tabs must read from the same homework source of truth as the teacher homework dashboard by passing the active `classId` into the shared homework hook
 - class detail homework fetches must stay gated behind the homework tab selection to avoid hidden background loading
-- homework creation launched from a class page must pass a preselected target shaped as `{ type: 'class', classId, className }`
+- homework creation launched from a class page passes a locked preselected class target (`{ type: 'class', classId, className }`) via `HomeworkAssignmentFlow` (wrapping `HomeworkCreateModal`)
 - successful create and reset flows from the class page must refetch the class-scoped homework list so the tab stays current without a full-page navigation
 - class homework cards must open the teacher homework detail route for the selected row
 
@@ -74,6 +74,7 @@ Current repo anchors:
 - `src/pages/TeacherClassDetailPage.tsx`
 - `src/hooks/useHomeworkList.ts`
 - `src/components/homework/HomeworkCard.tsx`
+- `src/components/homework/HomeworkAssignmentFlow.tsx`
 - `src/components/homework/HomeworkCreateModal.tsx`
 
 ## 2026-04-01 Amendment - IELTS Writing Homework Timer And Resume Contract
@@ -126,9 +127,9 @@ Detailed reference:
 Listening solo and homework delivery must read student-safe projections, not answer-bearing canonical test rows.
 
 Required rules:
-- teacher edit saves, `saveTestToFirebase()`, and `updateTestInFirebase()` must regenerate `student_safe_tests/{testId}` with the canonical write
+- teacher edit saves and `testStorage.ts` update paths (`updateTestInFirebase()`, `persistIELTSCanonicalQuestionGroupsToFirebase()`, and Listening V2 publish via `TestEditor`) must keep student-safe projections synchronized with canonical writes
 - `questionImages` and per-image `questionRange` data are student-visible render metadata and must survive projection
-- backfill or `refreshStudentSafeTestData(testId)` is repair-only for old/missing projection incidents
+- restore-guarded read-time backfill (`backfillStudentSafeTestData`) is repair-only for old/missing legacy projection incidents
 
 Detailed reference:
 - `documentation/architecture/student-test-delivery-projections.md`
@@ -180,9 +181,9 @@ Reading V2 solo-practice and homework launches now require an explicit in-runtim
 Required rules:
 - `StudentPracticePage.tsx` remains the owner of launch-context-to-destination mapping for non-live Reading V2 exits.
 - the rendered `ReadingV2RuntimeShell` must expose a visible top-right `X` control through host wiring
-- homework exits return to `STUDENT_HOMEWORK`
-- course-material exits return to `STUDENT_COURSE_DETAIL` for the active `courseId`
-- solo-practice, public-library, and private-material library exits return to `STUDENT_LIBRARY`
+- when explicit `returnContext` is supplied by the launching PRD 0064 student surface (`Home`, `Homework`, `Homework Detail`, `Library`, `All Books`, `Courses`, `Course Detail`, `Class Detail`, `Academic Record`), exit honors that validated `returnContext` first
+- fallback defaults when `returnContext` is absent: homework exits return to `STUDENT_HOMEWORK`, course-material exits return to `STUDENT_COURSE_DETAIL` for the active `courseId`, and solo/library exits return to `STUDENT_LIBRARY`
+- voluntary exits record `voluntaryExit: true` in `studentResumeService` so Home cold-start resume (`StudentResumeBootstrap`) does not bounce the student back into practice
 - exit routing must preserve the existing student shell entry semantics instead of inventing a standalone Reading V2 landing page
 
 Scope boundary:

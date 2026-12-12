@@ -102,9 +102,9 @@ Required guardrails:
 ### Overview
 
 Overview progression may include:
-- total tests
-- average score
-- best score
+- recorded attempts, distinct assessments, and awaiting grading
+- current and previous calendar months plus 12 weeks of activity
+- program trends showing up to eight graded points in native scoring units
 - recent results
 - progressive feedback summary
 
@@ -125,8 +125,8 @@ Course is currently expressed as a course-organized progression view over latest
 Progression surfaces should expose their derived meaning through a consistent record-reading pattern.
 
 Current UI contract:
-- progression surfaces use a two-layer hierarchy: calm summary cards first, stronger browse rows second
-- the Course browse treatment is the reference pattern for grouped progression views
+- the ledger and lens filters provide summary context for the marked result rows
+- the result paper groups rows by month and owns list scrolling in the desktop layout
 - secondary explanatory copy is avoided unless it carries actual result data
 - small secondary lines inside IELTS skill cards may show real data such as highest band or test count; instructional helper text is not part of the pattern
 - specialized tabs may add lightweight summary panels, but they should not turn into analytics dashboards
@@ -155,4 +155,3 @@ This progression model is expected to support:
 - teacher and student study prioritization
 
 Those systems should consume stable derived metrics, not page-local UI state.
-

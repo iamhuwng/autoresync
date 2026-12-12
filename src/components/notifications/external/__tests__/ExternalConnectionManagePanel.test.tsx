@@ -175,7 +175,7 @@ describe('ExternalConnectionManagePanel & Teacher Async Invite', () => {
     fireEvent.click(copyBtn);
 
     const fallbackInput = await screen.findByLabelText(/Student setup link/i);
-    expect(fallbackInput).toHaveValue('https://hocthem.net/profile#external-notifications');
+    expect(fallbackInput).toHaveValue('https://hocthem.net/student/settings#external-notifications');
     expect(infoSpy).toHaveBeenCalled();
     expect(trackAction).toHaveBeenCalledWith('externalNotificationStudentInviteCopied', {
       deliveryMode: 'individual', method: 'manual_fallback',

@@ -10,6 +10,7 @@ const {
   mockSetPlayerData,
   mockGetStudentResults,
   mockNavigateTo,
+  mockTrackAction,
   mockPrepareDelivery,
   mockUseAuth,
   mockUseStudentHomeworkList,
@@ -20,6 +21,7 @@ const {
   mockSetPlayerData: vi.fn(),
   mockGetStudentResults: vi.fn(),
   mockNavigateTo: vi.fn(),
+  mockTrackAction: vi.fn(),
   mockPrepareDelivery: vi.fn(),
   mockUseAuth: vi.fn(),
   mockUseStudentHomeworkList: vi.fn(),
@@ -51,6 +53,10 @@ vi.mock('../services/sessionService', () => ({
 
 vi.mock('../hooks/useNavigation', () => ({
   useNavigation: () => ({ navigateTo: mockNavigateTo }),
+}));
+
+vi.mock('../hooks/useFeatureTracking', () => ({
+  useFeatureTracking: () => ({ trackAction: mockTrackAction }),
 }));
 
 vi.mock('../services/book-delivery/classBookPlacement.browser', () => ({
@@ -190,7 +196,16 @@ describe('StudentClassDetailPage', () => {
     expect(mockNavigateTo).toHaveBeenCalledWith(
       'RESULT_DETAIL',
       { resultId: 'result-1' },
-      expect.objectContaining({ reason: 'class_result_viewed' }),
+      expect.objectContaining({
+        reason: 'class_result_viewed',
+        state: {
+          returnContext: {
+            route: 'STUDENT_CLASS_DETAIL',
+            params: { classId: 'class-1' },
+            originLabel: 'Class 1',
+          },
+        },
+      }),
     );
     expect(screen.getByRole('button', { name: 'View Results' })).toHaveStyle({
       minHeight: '44px',
@@ -322,5 +337,57 @@ describe('StudentClassDetailPage', () => {
     await waitFor(() => expect(screen.getByText('No Assignments Yet')).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'Open Book' })).not.toBeInTheDocument();
     expect(mockPrepareDelivery).not.toHaveBeenCalled();
+  });
+
+  it('fails closed immediately on mid-session subscription revocation and offers inline Retry alongside Back', async () => {
+    const classData = {
+      name: 'Class 1',
+      classCode: 'CLS001',
+      settings: { allowSelfStudy: true },
+      students: { 'student-1': { status: 'active', assignments: {} } },
+      assignments: {
+        'assignment-1': {
+          id: 'assignment-1',
+          testId: 'session-1',
+          testTitle: 'Active Assignment',
+          testType: 'test',
+          status: 'available',
+        },
+      },
+    };
+    let capturedOnError;
+    mockGetClass.mockResolvedValue(classData);
+    mockSubscribeToClass.mockImplementation((_classId, callback, onError) => {
+      capturedOnError = onError;
+      callback(classData);
+      return vi.fn();
+    });
+
+    renderPage();
+    expect(await screen.findByText('Active Assignment')).toBeInTheDocument();
+
+    // Switch tab emits observability action
+    fireEvent.click(screen.getByRole('tab', { name: 'Self-Study' }));
+    expect(mockTrackAction).toHaveBeenCalledWith('switchClassDetailTab', {
+      classId: 'class-1',
+      tab: 'self-study',
+    });
+
+    // Mid-session revocation triggers PERMISSION_DENIED on subscription
+    capturedOnError(new Error('PERMISSION_DENIED'));
+
+    await waitFor(() => {
+      expect(screen.queryByText('Active Assignment')).not.toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(/no longer have access/i);
+    });
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to Dashboard' })).toBeInTheDocument();
+
+    // Clicking Retry reloads the class
+    const beforeCalls = mockGetClass.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(mockGetClass.mock.calls.length).toBeGreaterThan(beforeCalls);
+    });
   });
 });

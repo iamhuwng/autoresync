@@ -9436,6 +9436,7 @@ var retryDueResultReviewNotifications = /* @__PURE__ */ __name2(async (env, now 
 var ACTION_PATH = "/result-notifications/reviewed";
 var ALLOWED_ORIGINS2 = /* @__PURE__ */ new Set([
   "https://kahut1.web.app",
+  "https://hocthem.net",
   "http://localhost:5173",
   "http://localhost:5174"
 ]);
@@ -9859,7 +9860,7 @@ var retryDueFeedbackNotifications = /* @__PURE__ */ __name2(async (env, now = Da
   }
 }, "retryDueFeedbackNotifications");
 var ACTION_PATH2 = "/feedback-notifications/actions";
-var ALLOWED_ORIGINS3 = /* @__PURE__ */ new Set(["https://kahut1.web.app", "http://localhost:5173", "http://localhost:5174"]);
+var ALLOWED_ORIGINS3 = /* @__PURE__ */ new Set(["https://kahut1.web.app", "https://hocthem.net", "http://localhost:5173", "http://localhost:5174"]);
 var ID10 = /^[A-Za-z0-9_-]{1,128}$/u;
 var UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 var RETRY_DELAY_MS7 = 60 * 60 * 1e3;
@@ -10160,7 +10161,7 @@ var FirebaseCourseAnnouncementActionStorage = class {
   }
 };
 var ACTION_PATH3 = "/course-announcements/actions";
-var ALLOWED_ORIGINS4 = /* @__PURE__ */ new Set(["https://kahut1.web.app", "http://localhost:5173", "http://localhost:5174"]);
+var ALLOWED_ORIGINS4 = /* @__PURE__ */ new Set(["https://kahut1.web.app", "https://hocthem.net", "http://localhost:5173", "http://localhost:5174"]);
 var ID11 = /^[A-Za-z0-9_-]{1,128}$/u;
 var UUID5 = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 var RETRY_DELAY_MS8 = 60 * 60 * 1e3;
@@ -11312,6 +11313,7 @@ var FirebaseThcsNotificationStorage = class {
 var ACTION_PATH5 = "/thcs-notifications/actions";
 var ALLOWED_ORIGINS6 = /* @__PURE__ */ new Set([
   "https://kahut1.web.app",
+  "https://hocthem.net",
   "http://localhost:5173",
   "http://localhost:5174"
 ]);
@@ -11468,7 +11470,7 @@ var FirebaseSessionNotificationActionStorage = class {
 var ID14 = /^[A-Za-z0-9_-]{1,128}$/u;
 var EVENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/iu;
 var ACTION_PATH6 = "/session-notifications/action";
-var ALLOWED_ORIGINS7 = /* @__PURE__ */ new Set(["https://kahut1.web.app", "http://localhost:5173", "http://localhost:5174"]);
+var ALLOWED_ORIGINS7 = /* @__PURE__ */ new Set(["https://kahut1.web.app", "https://hocthem.net", "http://localhost:5173", "http://localhost:5174"]);
 var SESSION_INTENT_DONE_DUE_AT = 864e13;
 var SESSION_NOTIFICATION_RECIPIENTS_PER_PASS = 10;
 var record15 = /* @__PURE__ */ __name2((value) => value && typeof value === "object" && !Array.isArray(value) ? value : null, "record");
@@ -12112,7 +12114,7 @@ var FirebaseWritingGradeNotificationStorage = class {
   }
 };
 var ACTION_PATH7 = "/writing-notifications/actions";
-var ALLOWED_ORIGINS8 = /* @__PURE__ */ new Set(["https://kahut1.web.app", "http://localhost:5173", "http://localhost:5174"]);
+var ALLOWED_ORIGINS8 = /* @__PURE__ */ new Set(["https://kahut1.web.app", "https://hocthem.net", "http://localhost:5173", "http://localhost:5174"]);
 var required20 = /* @__PURE__ */ __name2((env, key) => {
   const value = env[key];
   if (typeof value !== "string" || !value.trim()) throw new Error(`missing_${key.toLowerCase()}`);
@@ -12401,7 +12403,7 @@ var FirebaseTestCompleteNotificationStorage = class {
   }
 };
 var ACTION_PATH8 = "/test-complete-notifications/actions";
-var ALLOWED_ORIGINS9 = /* @__PURE__ */ new Set(["https://kahut1.web.app", "http://localhost:5173", "http://localhost:5174"]);
+var ALLOWED_ORIGINS9 = /* @__PURE__ */ new Set(["https://kahut1.web.app", "https://hocthem.net", "http://localhost:5173", "http://localhost:5174"]);
 var required22 = /* @__PURE__ */ __name2((env, name) => {
   const value = env[name];
   if (typeof value !== "string" || !value.trim()) throw new Error(`missing_${name.toLowerCase()}`);
@@ -12746,7 +12748,7 @@ var FirebaseGradeNotificationStorage = class {
   }
 };
 var ACTION_PATH9 = "/grading-notifications/manual";
-var ALLOWED_ORIGINS10 = /* @__PURE__ */ new Set(["https://kahut1.web.app", "http://localhost:5173", "http://localhost:5174"]);
+var ALLOWED_ORIGINS10 = /* @__PURE__ */ new Set(["https://kahut1.web.app", "https://hocthem.net", "http://localhost:5173", "http://localhost:5174"]);
 var required24 = /* @__PURE__ */ __name2((env, key) => {
   const value = env[key];
   if (typeof value !== "string" || !value.trim()) throw new Error(`missing_${key.toLowerCase()}`);

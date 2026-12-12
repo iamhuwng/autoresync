@@ -71,15 +71,14 @@ Every normal test save/update path must keep canonical and student-safe data in 
 
 Current producers:
 - `src/services/testStorage.ts`
-  - `saveTestToFirebase()` writes `tests/{testId}` and `student_safe_tests/{testId}` together through `writeCanonicalAndStudentSafeTestData()`
-  - `updateTestInFirebase()` reads the current canonical test once, merges updates, then writes updated canonical fields and regenerated `student_safe_tests/{testId}` in one root update
+  - `buildStudentSafeTestData()` strips answer keys, `acceptableAnswers`, `explanation`, and review-only grouped-table diagnostics while preserving student render metadata
+  - `updateTestInFirebase()` and `persistIELTSCanonicalQuestionGroupsToFirebase()` read the current canonical test once, merge updates, write `tests/{testId}` plus material catalog summary updates, and regenerate `student_safe_tests/{testId}` (canonical and student-safe projection writes must stay synchronized; see also `deleteTestFromFirebase()` which removes both paths in one root update)
 - `src/components/TestEditor.tsx`
-  - Teacher Lobby / material-card edit modal save writes changed canonical fields and regenerated `student_safe_tests/{testId}` in the same root `update(ref(database), updates)`
-  - image-mode resource ranges are converted before projection, so each saved image keeps its own `questionRange`
+  - For Listening edits from Teacher Lobby, `TestEditor` now delegates to `createListeningTestEditSession()` / `saveListeningEdits()` (publishing immutable versions and projections through the Listening V2 pipeline) rather than writing directly to `tests/{testId}` in RTDB
+  - Legacy image-mode resource ranges must still be converted before projection so each saved image keeps its own `questionRange`
 
-Repair-only helper:
-- `refreshStudentSafeTestData(testId)` remains available for Listening incident repair.
-- It is not the foundation for normal editor saves.
+Repair-only fallback:
+- `getStudentSafeTestFromFirebase()` retains a restore-guarded `backfillStudentSafeTestData()` fallback for legacy tests missing `student_safe_tests/{testId}`, but repair backfills are not the foundation for normal editor saves.
 
 Reading V2 producers:
 - `publishReadingV2Material()` writes full-test and generated Reading Passage snapshots/projections through the Reading V2 publish plan.
@@ -97,9 +96,9 @@ Current consumers:
 
 Reading V2 consumers:
 - `src/services/reading-v2/readingV2LaunchIntegration.service.ts` resolves non-live Reading V2 material launch from `reading_v2/projections/student_safe_tests/{materialId}:{snapshotVersionId}`.
-- `src/pages/StudentHomeworkDetailPage.tsx` hydrates Reading V2 homework summary from `getTestFromFirebase(materialId)` plus the student-safe projection instead of owner-only namespaced metadata.
+- `src/pages/StudentHomeworkDetailPage.tsx` (reached via `/student/homework/:homeworkId?detail=full` or `state.fullDetail` through `StudentHomeworkRouteGate`; default `/student/homework/:homeworkId` opens the homework quick-inspect overlay on `StudentHomeworkListPage`) hydrates Reading V2 homework summary from `getTestFromFirebase(materialId)` plus the student-safe projection instead of owner-only namespaced metadata.
 - `src/pages/StudentPracticePage.tsx` launches Reading Passage homework from assignment-pinned snapshots, not mutable current metadata.
-- `src/pages/StudentPracticePage.tsx` also preserves launch-surface context outside the projection payload so non-live Reading V2 can exit back to homework, course detail, or library correctly.
+- `src/pages/StudentPracticePage.tsx` also preserves explicit `returnContext` outside the projection payload so non-live Reading V2 and Book runtimes can exit back to Home, Homework, Library, All Books (`/student/library/books`), Courses, Course Detail, or Class Detail correctly (see [`documentation/student-view/pages-and-journeys.md`](../student-view/pages-and-journeys.md)).
 - `functions/src/readingV2SubmitCore.ts` scores from trusted server-side source data, not from the browser projection.
 - Reading V2 live and homework hosts may attach optional `integrityReport` telemetry to trusted submit. That telemetry is persisted for review/monitoring context, not used for scoring.
 
@@ -171,8 +170,10 @@ Current focused tests:
 - `src/services/reading-v2/readingV2RuntimeSubmission.service.test.ts`
 - `src/pages/StudentPracticePage.test.tsx`
 
-## Related Reading V2 Contract
+## Related Contracts
 
 See:
-- `documentation/architecture/changelog/reading-v2-material-publish-and-passage-library.md` for the PRD-0052 publish, Material Catalog, generated Reading Passage, homework, and review contract.
-- `documentation/architecture/changelog/reading-v2-runtime-integrations.md` for Reading V2 anti-cheat, trusted submit, feedback, and admin monitor integration.
+- [`documentation/student-view/README.md`](../student-view/README.md) and [`documentation/student-view/pages-and-journeys.md`](../student-view/pages-and-journeys.md) for the active PRD 0064 student workspace shell, library, homework, and `returnContext` handoff contracts.
+- `documentation/architecture/listening-v2-architecture.md` for IELTS Listening V2 namespaced projections and Worker delivery/grading.
+- `documentation/architecture/reading-v2-material-publish-and-passage-library.md` (and changelog `documentation/architecture/changelog/reading-v2-material-publish-and-passage-library.md`) for the PRD-0052 publish, Material Catalog, generated Reading Passage, homework, and review contract.
+- `documentation/architecture/reading-v2-runtime-integrations.md` (and changelog `documentation/architecture/changelog/reading-v2-runtime-integrations.md`) for Reading V2 anti-cheat, trusted submit, feedback, and admin monitor integration.

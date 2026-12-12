@@ -222,4 +222,13 @@ describe('NavigationService', () => {
       reason: 'loop_detected',
     });
   });
+
+  it('never blocks explicit user-initiated navigation on loop or concurrency guards', () => {
+    setPath('/student/dashboard');
+    expect(service.navigateTo('STUDENT_ACADEMIC_RECORD', {}, { reason: 'student_shell_academic', userInitiated: true }).success).toBe(true);
+    setPath('/student/academic-record');
+    expect(service.navigateTo('STUDENT_HOMEWORK', {}, { reason: 'student_shell_homework', userInitiated: true }).success).toBe(true);
+    setPath('/student/homework');
+    expect(service.navigateTo('STUDENT_DASHBOARD', {}, { reason: 'student_shell_home', userInitiated: true }).success).toBe(true);
+  });
 });

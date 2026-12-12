@@ -82,9 +82,20 @@ vi.mock('../hooks/useNavigation', () => ({
   useNavigation: () => useNavigationMock(),
 }));
 
-vi.mock('../hooks/useMediaQuery', () => ({
-  useMediaQuery: (...args: unknown[]) => useMediaQueryMock(...args),
-}));
+vi.mock('../core/platform', async () => {
+  const actual = await vi.importActual<typeof import('../core/platform')>('../core/platform');
+  return {
+    ...actual,
+    useScreenSize: () => ({
+      isMobile: Boolean(useMediaQueryMock()),
+      isTablet: false,
+      isDesktop: !Boolean(useMediaQueryMock()),
+      isStudentDesktop: !Boolean(useMediaQueryMock()),
+      width: useMediaQueryMock() ? 375 : 1280,
+      height: 812,
+    }),
+  };
+});
 
 vi.mock('../context/StudentShellDataContext', () => ({
   StudentShellDataProvider: ({ children }: any) => <>{children}</>,

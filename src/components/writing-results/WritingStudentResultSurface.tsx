@@ -1,5 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RichContent } from '../../core/components/RichContent';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { StudentOverlaySurface } from '../student/ui';
 import AnnotatedEssayReadOnly from './AnnotatedEssayReadOnly';
 import PublishedFeedbackPanel from './PublishedFeedbackPanel';
 import WritingPublishedMarkupViewer from './WritingPublishedMarkupViewer';
@@ -48,6 +50,12 @@ export default function WritingStudentResultSurface({
     const [selectedFeedbackId, setSelectedFeedbackId] = useState<string | null>(null);
     const [selectedFeedbackAnchorViewportTop, setSelectedFeedbackAnchorViewportTop] = useState<number | null>(null);
     const [selectedFeedbackRequestKey, setSelectedFeedbackRequestKey] = useState(0);
+    const [forceMarkedRequestKey, setForceMarkedRequestKey] = useState(0);
+    const [mobileAnnotationSheetOpen, setMobileAnnotationSheetOpen] = useState(false);
+    const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+    const essayContainerRef = useRef<HTMLElement | null>(null);
+    const locatedAnchorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const locatedAnchorElRef = useRef<HTMLElement | null>(null);
     const isPanel = variant === 'panel';
     const useSplitLayout = variant === 'page' || forceWidePanelLayout;
     const bandColumnCount = data.bandSummaryItems.length >= 3 ? 3 : Math.max(1, data.bandSummaryItems.length);
@@ -101,16 +109,91 @@ export default function WritingStudentResultSurface({
         onCriteriaToggle?.(nextExpanded);
     };
 
+    const clearLocatedAnchor = useCallback(() => {
+        if (locatedAnchorTimerRef.current !== null) {
+            clearTimeout(locatedAnchorTimerRef.current);
+            locatedAnchorTimerRef.current = null;
+        }
+        if (locatedAnchorElRef.current) {
+            locatedAnchorElRef.current.removeAttribute('data-located-anchor');
+            locatedAnchorElRef.current.style.outline = '';
+            locatedAnchorElRef.current.style.outlineOffset = '';
+            locatedAnchorElRef.current.style.borderRadius = '';
+            locatedAnchorElRef.current = null;
+        }
+    }, []);
+
+    useEffect(() => clearLocatedAnchor, [clearLocatedAnchor]);
+
+    const locateAnchorInEssay = useCallback((feedbackId: string) => {
+        clearLocatedAnchor();
+        const container = essayContainerRef.current;
+        if (!container) return;
+
+        const escapedId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+            ? CSS.escape(feedbackId)
+            : feedbackId.replace(/["\\]/g, '\\$&');
+        const anchorElement = container.querySelector<HTMLElement>(
+            `[data-comment-id="${escapedId}"], [data-correction-id="${escapedId}"], [data-annotation-id="${escapedId}"]`,
+        );
+
+        const targetElement = anchorElement ?? container;
+        targetElement.scrollIntoView?.({
+            behavior: prefersReducedMotion ? 'auto' : 'smooth',
+            block: 'center',
+        });
+
+        if (anchorElement) {
+            anchorElement.setAttribute('data-located-anchor', 'true');
+            anchorElement.style.outline = '2px solid #4c6547';
+            anchorElement.style.outlineOffset = '2px';
+            anchorElement.style.borderRadius = '4px';
+            locatedAnchorElRef.current = anchorElement;
+            locatedAnchorTimerRef.current = setTimeout(() => {
+                clearLocatedAnchor();
+            }, 2200);
+        }
+    }, [clearLocatedAnchor, prefersReducedMotion]);
+
     const handleEssayFeedbackSelect = (feedbackId: string, anchorViewportTop: number | null) => {
         if (feedbackLocked) {
             return;
         }
 
-        setPanelTab('feedback');
         setSelectedFeedbackId(feedbackId);
         setSelectedFeedbackAnchorViewportTop(anchorViewportTop);
         setSelectedFeedbackRequestKey((current) => current + 1);
+        if (useSplitLayout) {
+            setPanelTab('feedback');
+        } else {
+            setMobileAnnotationSheetOpen(true);
+        }
     };
+
+    const handleFeedbackCardSelect = useCallback((feedbackId: string) => {
+        if (feedbackLocked) {
+            return;
+        }
+
+        setSelectedFeedbackId(feedbackId);
+        setMobileAnnotationSheetOpen(false);
+        setForceMarkedRequestKey((current) => current + 1);
+
+        // Locate immediately if marked view is already active, and re-run on next frame if
+        // WritingPublishedMarkupViewer just switched back from Original to Marked mode.
+        locateAnchorInEssay(feedbackId);
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => {
+                locateAnchorInEssay(feedbackId);
+            });
+        }
+    }, [feedbackLocked, locateAnchorInEssay]);
+
+    const activeFeedbackIndex = useMemo(
+        () => (selectedFeedbackId ? activeFeedbackItems.findIndex((item) => item.id === selectedFeedbackId) : -1),
+        [activeFeedbackItems, selectedFeedbackId],
+    );
+    const activeFeedbackItem = activeFeedbackIndex >= 0 ? activeFeedbackItems[activeFeedbackIndex] : null;
 
     if (!activeTask) {
         return null;
@@ -122,20 +205,45 @@ export default function WritingStudentResultSurface({
                 <NoticeCard notice={releaseNotice} />
             )}
 
-            <section style={cardStyle()}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+            <section className="wsr-header-card" style={cardStyle()}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
                     <div>
-                        <div style={eyebrowStyle()}>{data.contextLabel}</div>
-                        <h2 style={{ margin: '0.25rem 0 0', fontSize: isPanel ? '1.25rem' : '1.45rem', fontWeight: 800, color: '#111827' }}>
+                        <div className="wsr-header-eyebrow" style={eyebrowStyle()}>{data.contextLabel}</div>
+                        <h2 className="wsr-header-title" style={{ margin: '0.25rem 0 0', fontSize: isPanel ? '1.25rem' : '1.45rem', fontWeight: 800, color: '#111827' }}>
                             {data.testTitle}
                         </h2>
-                        <div style={{ marginTop: '0.45rem', display: 'flex', gap: '0.6rem', flexWrap: 'wrap', color: '#6b7280', fontSize: '0.84rem' }}>
+                        {isPanel && (
+                            <div style={{ fontFamily: 'var(--student-font-display, Georgia, serif)', fontSize: '1.65rem', color: '#4d6643', lineHeight: 1.2 }}>
+                                {data.phase === 'published' && data.overallBand !== null
+                                    ? data.overallBand.toFixed(1)
+                                    : 'Awaiting review'}
+                            </div>
+                        )}
+                        <div style={{ marginTop: '0.28rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap', color: '#687762', fontSize: '0.78rem' }}>
                             <span>{data.formatLabel}</span>
+                            <span>·</span>
                             <span>{new Date(data.submittedAt).toLocaleDateString()}</span>
-                            <span>{formatElapsedTime(data.totalElapsedTimeSeconds)}</span>
-                            <span>{data.totalWordCount} words</span>
+                            {!isPanel && (
+                                <>
+                                    <span>·</span>
+                                    <span>{formatElapsedTime(data.totalElapsedTimeSeconds)}</span>
+                                    <span>·</span>
+                                    <span>{data.totalWordCount} words</span>
+                                </>
+                            )}
                         </div>
                     </div>
+
+                    {isPanel && data.phase !== 'published' && (
+                        <div style={{ textAlign: 'right' }}>
+                            <div style={{ fontFamily: 'var(--student-font-display, Georgia, serif)', fontSize: '1.4rem', color: '#4d6643', lineHeight: 1.2 }}>
+                                {data.totalWordCount} words
+                            </div>
+                            <div style={{ fontSize: '0.76rem', color: '#687762', marginTop: '0.15rem' }}>
+                                {formatElapsedTime(data.totalElapsedTimeSeconds)}
+                            </div>
+                        </div>
+                    )}
 
                     {data.phase === 'published' && data.bandSummaryItems.length > 0 && (
                         <div
@@ -178,8 +286,8 @@ export default function WritingStudentResultSurface({
                             : 'Published teacher feedback.'}
                     </div>
                 ) : (
-                    <div style={{ marginTop: '0.9rem', color: '#4b5563', fontSize: '0.9rem', lineHeight: 1.6 }}>
-                        Your submission is recorded. The result page will stay blank until your teacher publishes feedback.
+                    <div className="wsr-pending-notice" style={{ marginTop: '0.9rem', color: '#4b5563', fontSize: '0.88rem', lineHeight: 1.6 }}>
+                        Your submission is recorded. Your teacher has not published feedback yet, and your submitted essay remains available.
                     </div>
                 )}
             </section>
@@ -192,6 +300,8 @@ export default function WritingStudentResultSurface({
                             <button
                                 key={task.taskNumber}
                                 type="button"
+                                className="wsr-task-btn"
+                                data-active={active ? 'true' : 'false'}
                                 onClick={() => setActiveTaskNumber(task.taskNumber)}
                                 style={taskTabButtonStyle(active)}
                             >
@@ -211,13 +321,13 @@ export default function WritingStudentResultSurface({
                     alignItems: 'start',
                 }}
             >
-                <section style={{ display: 'grid', gap: '1rem' }}>
-                    <div style={cardStyle()}>
+                <section ref={essayContainerRef} style={{ display: 'grid', gap: '1rem' }}>
+                    <div className="wsr-paper-card" style={cardStyle()}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'baseline' }}>
                             <div>
-                                <div style={eyebrowStyle()}>{activeTask.taskType || `Task ${activeTask.taskNumber}`}</div>
+                                <div className="wsr-paper-eyebrow" style={eyebrowStyle()}>{activeTask.taskType || `Task ${activeTask.taskNumber}`}</div>
                                 <h3 style={{ margin: '0.2rem 0 0', fontSize: '1.08rem', fontWeight: 800, color: '#111827' }}>
-                                    Task {activeTask.taskNumber}
+                                    Task {activeTask.taskNumber} · Your essay
                                 </h3>
                             </div>
                             <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', color: '#6b7280', fontSize: '0.8rem' }}>
@@ -246,6 +356,7 @@ export default function WritingStudentResultSurface({
                                         comments={activeTask.comments}
                                         corrections={activeTask.corrections}
                                         compact={isPanel}
+                                        forceMarkedRequestKey={forceMarkedRequestKey}
                                         onViewModeChange={(mode) => onMarkupViewChange?.(activeTask.taskNumber, mode)}
                                         onFeedbackSelect={handleEssayFeedbackSelect}
                                     />
@@ -260,31 +371,39 @@ export default function WritingStudentResultSurface({
                 </section>
 
                 <aside style={{ display: 'grid', gap: '1rem', position: useSplitLayout ? 'sticky' : 'static', top: 24 }}>
-                    <section style={cardStyle()}>
-                        <div style={panelTabsWrapStyle()}>
+                    <section className="wsr-side-card" style={cardStyle()}>
+                        <div className="wsr-tab-bar" style={panelTabsWrapStyle()}>
                             <button
                                 type="button"
+                                className="wsr-tab-btn"
+                                data-active={panelTab === 'prompt' ? 'true' : 'false'}
                                 onClick={() => setPanelTab('prompt')}
                                 style={panelTabButtonStyle(panelTab === 'prompt')}
                             >
                                 Prompt
                             </button>
-                            <button
-                                type="button"
-                                onClick={() => !feedbackLocked && setPanelTab('feedback')}
-                                style={panelTabButtonStyle(panelTab === 'feedback', feedbackLocked)}
-                                disabled={feedbackLocked}
-                            >
-                                Feedback
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => !scoringLocked && setPanelTab('scoring')}
-                                style={panelTabButtonStyle(panelTab === 'scoring', scoringLocked)}
-                                disabled={scoringLocked}
-                            >
-                                Scoring
-                            </button>
+                            {!feedbackLocked && (
+                                <button
+                                    type="button"
+                                    className="wsr-tab-btn"
+                                    data-active={panelTab === 'feedback' ? 'true' : 'false'}
+                                    onClick={() => setPanelTab('feedback')}
+                                    style={panelTabButtonStyle(panelTab === 'feedback')}
+                                >
+                                    Feedback
+                                </button>
+                            )}
+                            {!scoringLocked && (
+                                <button
+                                    type="button"
+                                    className="wsr-tab-btn"
+                                    data-active={panelTab === 'scoring' ? 'true' : 'false'}
+                                    onClick={() => setPanelTab('scoring')}
+                                    style={panelTabButtonStyle(panelTab === 'scoring')}
+                                >
+                                    Scoring
+                                </button>
+                            )}
                         </div>
 
                         <div style={{ marginTop: '1rem' }}>
@@ -292,7 +411,7 @@ export default function WritingStudentResultSurface({
                                 <PromptTab task={activeTask} phase={data.phase} />
                             )}
 
-                            {panelTab === 'feedback' && (
+                            {panelTab === 'feedback' && !feedbackLocked && (
                                 <FeedbackTab
                                     comments={activeTask.comments}
                                     corrections={activeTask.corrections}
@@ -301,6 +420,7 @@ export default function WritingStudentResultSurface({
                                     selectedFeedbackAnchorViewportTop={selectedFeedbackAnchorViewportTop}
                                     selectedFeedbackRequestKey={selectedFeedbackRequestKey}
                                     alignToEssay={useSplitLayout}
+                                    onSelectFeedback={handleFeedbackCardSelect}
                                 />
                             )}
 
@@ -317,6 +437,92 @@ export default function WritingStudentResultSurface({
                     </section>
                 </aside>
             </div>
+
+            {!useSplitLayout && !feedbackLocked && (
+                <StudentOverlaySurface
+                    open={mobileAnnotationSheetOpen && Boolean(activeFeedbackItem)}
+                    onClose={() => setMobileAnnotationSheetOpen(false)}
+                    variant="bottom-sheet"
+                    title={
+                        activeFeedbackItem
+                            ? (activeFeedbackItem.kind === 'comment'
+                                ? activeFeedbackItem.categoryLabel || 'Comment'
+                                : activeFeedbackItem.label || 'Correction')
+                            : 'Feedback'
+                    }
+                    description={
+                        activeFeedbackItems.length > 1 && activeFeedbackIndex >= 0
+                            ? `Annotation ${activeFeedbackIndex + 1} of ${activeFeedbackItems.length}`
+                            : undefined
+                    }
+                    testId="writing-mobile-annotation-sheet"
+                    footer={
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, width: '100%', flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', gap: 6 }}>
+                                {activeFeedbackItems.length > 1 && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            className="student-btn student-btn--secondary"
+                                            disabled={activeFeedbackIndex <= 0}
+                                            onClick={() => {
+                                                const prev = activeFeedbackItems[activeFeedbackIndex - 1];
+                                                if (prev) setSelectedFeedbackId(prev.id);
+                                            }}
+                                        >
+                                            Previous
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="student-btn student-btn--secondary"
+                                            disabled={activeFeedbackIndex < 0 || activeFeedbackIndex >= activeFeedbackItems.length - 1}
+                                            onClick={() => {
+                                                const next = activeFeedbackItems[activeFeedbackIndex + 1];
+                                                if (next) setSelectedFeedbackId(next.id);
+                                            }}
+                                        >
+                                            Next
+                                        </button>
+                                    </>
+                                )}
+                            </div>
+                            <button
+                                type="button"
+                                className="student-btn student-btn--primary"
+                                onClick={() => {
+                                    if (activeFeedbackItem) {
+                                        handleFeedbackCardSelect(activeFeedbackItem.id);
+                                    } else {
+                                        setMobileAnnotationSheetOpen(false);
+                                    }
+                                }}
+                            >
+                                Back to phrase ↑
+                            </button>
+                        </div>
+                    }
+                >
+                    {activeFeedbackItem && (
+                        <div style={{ display: 'grid', gap: '0.75rem' }}>
+                            {activeFeedbackItem.anchorText && (
+                                <div style={{ padding: '0.65rem 0.85rem', borderRadius: 10, background: '#edf3e8', color: '#333c32', fontSize: '0.9rem' }}>
+                                    “{activeFeedbackItem.anchorText}”
+                                </div>
+                            )}
+                            {activeFeedbackItem.kind === 'comment' ? (
+                                <RichContent
+                                    content={activeFeedbackItem.text}
+                                    style={{ color: '#374151', lineHeight: 1.6, fontSize: '0.9rem' }}
+                                />
+                            ) : (
+                                <div style={{ fontSize: '0.9rem', color: '#374151', lineHeight: 1.6 }}>
+                                    <strong>Replace with:</strong> {activeFeedbackItem.correctionText || 'No replacement text'}
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </StudentOverlaySurface>
+            )}
         </div>
     );
 }
@@ -345,13 +551,13 @@ function PromptTab({
                 />
             )}
 
-            <div style={mutedPanelStyle()}>
+            <div className="wsr-muted-box" style={mutedPanelStyle()}>
                 <div style={{ color: '#1f2937', lineHeight: 1.7, fontSize: '0.92rem', whiteSpace: 'pre-wrap' }}>
                     {task.promptText}
                 </div>
             </div>
 
-            <div style={metaGridStyle()}>
+            <div className="wsr-meta-grid" style={metaGridStyle()}>
                 <MetaTile label="Words" value={String(task.wordCount)} />
                 <MetaTile label="Target" value={`${task.wordMinimum}+`} />
                 <MetaTile label="Active Time" value={formatElapsedTime(task.activeTimeSeconds)} />
@@ -359,7 +565,7 @@ function PromptTab({
             </div>
 
             {phase === 'pending-review' && (
-                <div style={mutedPanelStyle()}>
+                <div className="wsr-muted-box" style={mutedPanelStyle()}>
                     <div style={{ fontSize: '0.78rem', fontWeight: 800, letterSpacing: '0.04em', textTransform: 'uppercase', color: '#6b7280', marginBottom: '0.45rem' }}>
                         What Happens Next
                     </div>
@@ -382,6 +588,7 @@ function FeedbackTab({
     selectedFeedbackAnchorViewportTop,
     selectedFeedbackRequestKey,
     alignToEssay,
+    onSelectFeedback,
 }: {
     comments: PublishedCommentData[];
     corrections: PublishedCorrectionData[];
@@ -390,6 +597,7 @@ function FeedbackTab({
     selectedFeedbackAnchorViewportTop: number | null;
     selectedFeedbackRequestKey: number;
     alignToEssay: boolean;
+    onSelectFeedback?: (feedbackId: string) => void;
 }) {
     return (
         <div style={{ display: 'grid', gap: '1rem' }}>
@@ -407,6 +615,7 @@ function FeedbackTab({
                 selectedFeedbackAnchorViewportTop={selectedFeedbackAnchorViewportTop}
                 selectionRequestKey={selectedFeedbackRequestKey}
                 alignToEssay={alignToEssay}
+                onSelectFeedback={onSelectFeedback}
             />
         </div>
     );
@@ -540,6 +749,7 @@ function NoticeCard({
 function PlainEssayCard({ essayText }: { essayText: string }) {
     return (
         <div
+            className="wsr-plain-essay"
             style={{
                 border: '1px solid #dbe4ee',
                 borderRadius: '18px',
@@ -566,7 +776,7 @@ function EmptyPanelMessage({ message }: { message: string }) {
 
 function MetaTile({ label, value }: { label: string; value: string }) {
     return (
-        <div style={{ padding: '0.85rem', borderRadius: '14px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+        <div className="wsr-meta-tile" style={{ padding: '0.85rem', borderRadius: '14px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
             <div style={{ display: 'block', marginBottom: '0.28rem', fontSize: '0.74rem', fontWeight: 700, letterSpacing: '0.03em', textTransform: 'uppercase', color: '#64748b' }}>
                 {label}
             </div>

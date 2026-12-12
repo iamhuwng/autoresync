@@ -28,6 +28,7 @@ interface WritingPublishedMarkupViewerProps {
     corrections?: PublishedCorrectionData[];
     onViewModeChange?: (mode: MarkupViewMode) => void;
     onFeedbackSelect?: (feedbackId: string, anchorViewportTop: number | null) => void;
+    forceMarkedRequestKey?: number;
     compact?: boolean;
 }
 
@@ -43,10 +44,17 @@ export default function WritingPublishedMarkupViewer({
     corrections = [],
     onViewModeChange,
     onFeedbackSelect,
+    forceMarkedRequestKey = 0,
     compact = false,
 }: WritingPublishedMarkupViewerProps) {
     const [viewMode, setViewMode] = useState<MarkupViewMode>('marked');
     const [tooltip, setTooltip] = useState<TooltipState | null>(null);
+
+    useEffect(() => {
+        if (forceMarkedRequestKey > 0) {
+            setViewMode('marked');
+        }
+    }, [forceMarkedRequestKey]);
     const feedbackItemsById = useMemo(
         () => new Map<string, PublishedFeedbackItem>([...comments, ...corrections].map((item) => [item.id, item])),
         [comments, corrections],

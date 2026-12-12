@@ -10,10 +10,27 @@ import AuthenticatedChrome from './AuthenticatedChrome.tsx';
 import { withTrackedRoute } from './routeHelpers.tsx';
 
 const ProfilePage = lazyWithRetry(() => import('../components/profile/ProfilePage.tsx'));
+const StudentShellDataProvider = lazyWithRetry(() =>
+  import('../context/StudentShellDataContext.tsx').then((mod) => ({
+    default: mod.StudentShellDataProvider,
+  }))
+);
 const ResultDetailPage = lazyWithRetry(() => import('../pages/ResultDetailPage.tsx'));
 const AdminRoleRoutes = lazyWithRetry(() => import('./AdminRoleRoutes.tsx'));
 const TeacherRoleRoutes = lazyWithRetry(() => import('./TeacherRoleRoutes.tsx'));
 const StudentRoleRoutes = lazyWithRetry(() => import('./StudentRoleRoutes.tsx'));
+
+function RoleAwareProfileRoute() {
+  const { profile } = useAuth();
+  if (profile?.role === 'student') {
+    return (
+      <StudentShellDataProvider>
+        <ProfilePage />
+      </StudentShellDataProvider>
+    );
+  }
+  return <ProfilePage />;
+}
 
 function asProtectedPage(
   children: React.ReactNode,
@@ -65,7 +82,7 @@ export default function AuthenticatedRoutes() {
   const routes: RouteObject[] = [
     {
       path: '/profile',
-      element: asProtectedPage(<ProfilePage />, 'profile'),
+      element: asProtectedPage(<RoleAwareProfileRoute />, 'profile'),
     },
     {
       path: '/result/:resultId',

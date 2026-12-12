@@ -27,6 +27,7 @@ test('spare development replaces browser config, discards ambient Vite settings,
   const env = spareDevelopmentEnv(spareBrowserConfig, {
     PATH: 'native',
     VITE_FIREBASE_PROJECT_ID: 'temp-a1437',
+    VITE_STUDENT_AGENDA_WORKER_URL: 'https://luyentap-student-agenda.iamhuwng.workers.dev',
     vite_homework_notification_url: 'https://production.invalid',
     VITE_FIREBASE_AUTH_EMULATOR_HOST: 'localhost:9099',
     VITE_READING_V2_ROLLOUT_MODE: 'off',
@@ -36,6 +37,7 @@ test('spare development replaces browser config, discards ambient Vite settings,
   assert.equal(env.PATH, 'native');
   assert.equal(env.VITE_FIREBASE_PROJECT_ID, spareFirebaseProject);
   assert.equal(env.VITE_R2_UPLOAD_WORKER_URL, spareUploadWorker);
+  assert.equal(env.VITE_STUDENT_AGENDA_WORKER_URL, 'https://luyentap-student-agenda-spare.iamhuwng.workers.dev');
   assert.equal(env.VITE_R2_PUBLIC_ORIGIN, spareMediaOrigin);
   assert.equal(env.vite_homework_notification_url, undefined);
   assert.equal(env.VITE_FIREBASE_AUTH_EMULATOR_HOST, undefined);

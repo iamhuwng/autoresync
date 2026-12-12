@@ -42,8 +42,8 @@ it('requires explicit consent checkbox before confirming private Zalo connection
   render(<StudentExternalNotificationCard studentId="stu-1" />);
   await screen.findByTestId('student-zalo-status-box');
 
-  // Verify no duplicate page view is fired
-  expect(mockUseFeatureTracking).toHaveBeenCalledWith('profile', { trackPageView: false });
+  // Verify no duplicate page view is fired and feature tracks under studentSettings
+  expect(mockUseFeatureTracking).toHaveBeenCalledWith('studentSettings', { trackPageView: false });
 
   fireEvent.change(screen.getByLabelText(/Private Zalo chat ID/i), {
     target: { value: 'zalo-stu-1' },
@@ -241,7 +241,7 @@ it('focuses the linked card and offers disconnect for a timed-out connection', a
   });
   vi.spyOn(externalNotificationClient, 'getStudentPreferenceResult').mockResolvedValue({ status: 'empty' });
   const previousUrl = window.location.href;
-  window.history.replaceState(null, '', '/profile#external-notifications');
+  window.history.replaceState(null, '', '/student/settings#external-notifications');
   try {
     render(<StudentExternalNotificationCard studentId="stu-1" />);
     expect(screen.getByTestId('student-external-notification-card')).toHaveFocus();

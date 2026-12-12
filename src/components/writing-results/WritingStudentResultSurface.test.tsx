@@ -377,4 +377,48 @@ describe('WritingStudentResultSurface', () => {
     const highlightedComment = await screen.findByText('Legacy fallback comment');
     expect(highlightedComment.closest('article')).toHaveAttribute('data-highlighted', 'true');
   });
+
+  it('supports reverse comment-to-phrase navigation on single-column phone layout (RP-7) and hides locked tabs when pending (Q181)', async () => {
+    const { rerender } = render(
+      <WritingStudentResultSurface
+        data={surfaceData}
+        variant="panel"
+        forceWidePanelLayout={false}
+      />,
+    );
+
+    // Tap phrase in single-column phone mode -> opens contextual annotation sheet with Previous/Next & Back to phrase
+    fireEvent.click(screen.getByRole('button', { name: 'Focus comment 2' }));
+    const sheet = await screen.findByTestId('writing-mobile-annotation-sheet');
+    expect(sheet).toHaveTextContent('Second comment');
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to phrase ↑' }));
+    expect(scrollIntoViewMock).toHaveBeenCalled();
+
+    // Open Feedback tab in single-column mode and click a feedback card
+    fireEvent.click(screen.getByRole('button', { name: 'Feedback' }));
+    const firstCommentCard = (await screen.findByText('First comment')).closest('article')!;
+    expect(firstCommentCard).toHaveAttribute('role', 'button');
+    expect(firstCommentCard).toHaveTextContent('Locate in essay ↑');
+
+    fireEvent.click(firstCommentCard);
+    expect(scrollIntoViewMock).toHaveBeenCalled();
+
+    // Pending-review phase hides locked Feedback and Scoring tabs cleanly (Q181 / RP-8)
+    rerender(
+      <WritingStudentResultSurface
+        data={{
+          ...surfaceData,
+          phase: 'pending-review',
+        }}
+        variant="panel"
+        forceWidePanelLayout={false}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Prompt' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Feedback' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Scoring' })).not.toBeInTheDocument();
+  });
 });

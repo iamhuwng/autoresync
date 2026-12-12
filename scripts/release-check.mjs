@@ -62,6 +62,66 @@ const jsonc = source => JSON.parse(source.replace(/\/\*[\s\S]*?\*\//gu, '').repl
 
 export const classifyPaths = files => { const services = new Set(); for (const file of files) for (const [service, matches] of rules) if (matches(file)) services.add(service); return [...services].sort(); };
 
+const gatewayCallerTaskPatterns = Object.freeze([
+  [/reading-v2|readingV2AutoImport/u, ['reading.passages', 'reading.questions']],
+  [/test-creation\/(?:thcs|thcs-)|thcsDocumentParser|thcs-retry-manager/u, ['thcs.repair', 'thcs.compromise', 'thcs.answerInference']],
+  [/answer-key|AnswerKey|MissingAnswerKey|MassAnswerImport/u, ['answerKey.parse', 'answerKey.infer', 'answerKey.suggestAlternatives']],
+  [/thcsWritingGrading/u, ['thcs.writing.grade']],
+  [/writingSuggestion/u, ['writing.suggestions']],
+  [/formativeFeedback/u, ['feedback.formative']],
+  [/progressiveFeedback/u, ['feedback.progressive']],
+  [/ai-status|useAIStatus|AIMaintenanceBanner/u, ['ai.status']],
+]);
+
+const directProviderImportPattern = /(?:from\s+['"][^'"]*(?:browser-provider-clients|gemini\.provider|groq\.provider|key-cooldown|gemini-key-rotation|writingSuggestionKeyLease)[^'"]*['"]|import\s*\(\s*['"][^'"]*(?:browser-provider-clients|gemini\.provider|groq\.provider|key-cooldown|gemini-key-rotation|writingSuggestionKeyLease)[^'"]*['"]|generativelanguage\.googleapis\.com|api\.groq\.com|@google\/generative-ai|@cloudflare\/ai)/u;
+
+export function gatewayTaskRequirements(files) {
+  const required = new Set();
+  for (const file of files) {
+    for (const [pattern, taskIds] of gatewayCallerTaskPatterns) {
+      if (pattern.test(file)) taskIds.forEach(taskId => required.add(taskId));
+    }
+  }
+  return [...required].sort();
+}
+
+export async function directProviderImportFiles(cwd, files) {
+  const results = await Promise.all(files
+    .filter(file => /^(?:src|cloudflare\/src)\//u.test(file))
+    .map(async file => {
+      try {
+        const source = await readFile(path.join(cwd, file), 'utf8');
+        return directProviderImportPattern.test(source) ? file : null;
+      } catch {
+        return null;
+      }
+    }));
+  return results.filter(Boolean).sort();
+}
+
+export async function gatewayTaskFindings(cwd, files) {
+  const required = gatewayTaskRequirements(files);
+  if (!required.length) return [];
+  const directProviderFiles = await directProviderImportFiles(cwd, files);
+  if (directProviderFiles.length) {
+    return [{ status: STATUS.BLOCKED, message: 'Migrated Hosting callers still contain direct provider imports: ' + directProviderFiles.join(', ') + '.' }];
+  }
+  try {
+    const registrySource = await readFile(path.join(cwd, 'cloudflare/src/ai-gateway/tasks/index.ts'), 'utf8');
+    const taskModules = [...registrySource.matchAll(/from ['"]\.\/([^'"]+)['"]/gu)].map(match => match[1]);
+    const moduleText = await Promise.all(taskModules.map(async module => {
+      try { return await readFile(path.join(cwd, 'cloudflare/src/ai-gateway/tasks', module), 'utf8'); } catch { return ''; }
+    }));
+    const available = new Set(moduleText.flatMap(source => [...source.matchAll(/id:\s*['"]([^'"]+)['"]/gu)].map(match => match[1])));
+    const missing = required.filter(taskId => !available.has(taskId));
+    return missing.length
+      ? [{ status: STATUS.BLOCKED, message: 'Hosting callers require gateway task IDs missing from the candidate registry: ' + missing.join(', ') + '.' }]
+      : [{ status: STATUS.PASS, message: 'Hosting callers are bound to registered gateway tasks: ' + required.join(', ') + '.' }];
+  } catch (error) {
+    return [{ status: STATUS.UNVERIFIED, message: 'Gateway task registry unavailable for Hosting caller verification: ' + error.message }];
+  }
+}
+
 const localBackendFiles = new Set([
   'scripts/local-firebase.mjs',
   'scripts/import-live-firebase.mjs',
@@ -208,6 +268,7 @@ export async function assess({ cwd = repoRoot, mode = 'release', target = 'all',
   const impactPaths = target === 'hosting' ? hostingImpactPaths(cwd, source) : source.files;
   const dependencyScope = target === 'hosting' ? selectHostingDependencyScope(impactPaths) : null;
   const services = classifyPaths(impactPaths);
+  if (target === 'hosting') findings.push(...await gatewayTaskFindings(cwd, impactPaths));
   if (impactPaths.length !== source.files.length) findings.push({
     status: STATUS.PASS,
     message: 'Local Firebase and qualification tooling changes fall outside production backend publication. Changed Worker manifests and lockfiles were compared for production dependency changes.',

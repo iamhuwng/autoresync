@@ -2,7 +2,11 @@
 
 `AGENTS.md` is the single canonical instruction file for all AI coding agents working in this repository (Codex, Gemini, Claude, etc.).
 
-## Integration Safety Rules (24 rules - ZERO BYPASS)
+## Documentation workflow
+
+Use repository-native Markdown under `documentation/` for new documentation, discovery, specifications and handoffs. Knowns is retired; do not install, invoke, configure or recreate it. Historical references under `documentation/legacy-reference/` are not active instructions.
+
+## Integration Safety Rules (ZERO BYPASS)
 
 When your action matches a trigger below, pause editing and read every
 applicable linked instruction before continuing. Do NOT load unrelated files;
@@ -49,7 +53,20 @@ If source, tests, browser behavior, task docs, findings, traceability, or handof
 
 ## Design Gate (MANDATORY)
 
-Before any UI or UX work, read [`documentation/architecture/ui-design-standards.md`](documentation/architecture/ui-design-standards.md) plus the matching rule-linked architecture doc for the surface being edited. If root [`DESIGN.md`](DESIGN.md) exists, read it first; if it is absent, do not block on it.
+Before any UI or UX work, read [`documentation/architecture/ui-design-standards.md`](documentation/architecture/ui-design-standards.md) plus the matching rule-linked architecture doc for the surface being edited. For student workspace surfaces, read [`documentation/student-view/README.md`](documentation/student-view/README.md) first alongside root [`DESIGN.md`](DESIGN.md). If root [`DESIGN.md`](DESIGN.md) exists, read it first; if it is absent, do not block on it.
+
+## Implementation & Verification Procedure (MANDATORY — 5-Stage Zero-Backtrack Slice Protocol)
+
+Every implementation slice (direct or delegated) MUST execute these 5 sequential stages cleanly before claiming completion:
+
+1. **Stage 1 — Pre-Code Contract Lock:** Before editing, list every PRD requirement, numbered `Q#` user decision, and **every approved mockup PNG** (default, overlays, filters, secondary tabs, phone `375px`) for the slice; inspect each mockup PNG directly; consult `documentation/architecture/tavrixui.md` / `https://tavrixui.vercel.app/r/registry.json` (`@tavrixui`) for nontrivial UI; and grep **100% of callers** for any shared component or service being changed.
+2. **Stage 2 — Invariant-First Implementation:**
+   - *Auth & Data:* Enforce fail-closed positive allowlists (`ready && allowedIds.has(id)`) inside shared boundaries; clear cached rows on `PERMISSION_DENIED` (preserve cache + Retry only on transient errors); reconcile/close stale open previews on refresh; keep period-independent features independent of period filters; update 100% of callers atomically.
+   - *Navigation, Time & State:* Use explicit `Asia/Ho_Chi_Minh` formatting/grouping on Vietnam-time views; use React state (never silent `useRef`) for post-hydration effects; force same-URL intent handoffs (`force: true`); preserve `returnContext`; never ship stub/nonfunctional controls (`PR-4`).
+   - *Overlays & Shell:* Anchor desktop popovers to trigger `getBoundingClientRect()` with `max-height: calc(100dvh - ...)` scrollable body; filter CSS-hidden elements out of Tab/Shift+Tab traps; bind global `Escape` + focus restore; blur focus before applying `inert`; close parent overlays before opening sibling panels; enforce `>= 44px` touch targets.
+3. **Stage 3 — Code & Adversarial Test Gate:** Add adversarial unit tests for slice invariants (auth/permission loss, locked siblings, timezone boundary, focus trap/Escape, repeat intent, short viewports), then run `npx tsc --noEmit` (0 errors in touched/imported files), the **full domain Vitest suite**, and `npm.cmd run build` (including bundle budget).
+4. **Stage 4 — Live Browser Visual & Geometry Gate:** Start spare Vite via `node scripts/spare-dev.mjs dev --port <port>` (`http://localhost:<port>/login`, Dev Quick Login, never `127.0.0.1`), run a `.mjs` Playwright check (never inline PowerShell `node -e`) waiting past spinners and animations to verify **0px overflow**, **0px floating-box bounding-box collision**, and **0 page errors** across `1440×900`, `1366×768`, `1366×650`, `1024×768`, `768×1024`, `375×812`, `320×812` plus slice interactions, capture every slice state, open EVERY live PNG side-by-side against its exact mockup PNG to fix any craft/legacy-style leaks before handback, and stop Vite afterward.
+5. **Stage 5 — Single-Pass Manager & Independent Audit Sign-Off:** Manager independently inspects every live PNG, verifies full build/test/collision proof, and runs one read-only traceability audit against the slice's `Q#` contract before marking taskboxes complete.
 
 ## Teacher Header Shell Boundary (MANDATORY)
 
@@ -108,7 +125,7 @@ this pause is an instruction lookup, not a request for user confirmation.
 | When you are... | READ this file |
 |----------------|----------------|
 | Creating or changing a feature/workflow, or replacing its backend, when shared notifications, announcements, reporting, or admin monitoring may apply | [`rules/shared-feature-integration.md`](documentation/rules/shared-feature-integration.md) |
-| Writing `navigate()`, `<Link>`, redirect URLs, or notification links | [`rules/navigation.md`](documentation/rules/navigation.md) |
+| Writing `navigate()`, `<Link>`, redirect URLs, notification links, or adding/modifying routes in `App.jsx`, `PublicRoutes.tsx`, `AuthenticatedRoutes.tsx`, `studentRoutes.tsx`, `ROUTES`, or `routeSecurity.ts` | [`rules/navigation.md`](documentation/rules/navigation.md) + [`architecture/app-routing-architecture.md`](documentation/architecture/app-routing-architecture.md) |
 | Writing `useEffect` with `setInterval`/`setTimeout` + state deps | [`rules/react-patterns.md`](documentation/rules/react-patterns.md) |
 | Creating state initialized as `'pending'` or `'loading'` | [`rules/react-patterns.md`](documentation/rules/react-patterns.md) |
 | Creating a new component for use in another page | [`rules/react-patterns.md`](documentation/rules/react-patterns.md) |
@@ -119,7 +136,7 @@ this pause is an instruction lookup, not a request for user confirmation.
 | Changing Reading V2 runtime host integration with anti-cheat, trusted submit, AI feedback payloads, or admin monitoring | [`architecture/reading-v2-runtime-integrations.md`](documentation/architecture/reading-v2-runtime-integrations.md) |
 | Changing IELTS Listening V2 Studio, Student Runtime, AI/Transcript Import, Master/Part library, Worker endpoints, or Listening V2 RTDB rules | [`architecture/listening-v2-architecture.md`](documentation/architecture/listening-v2-architecture.md) |
 | Writing a service that writes to DB on data events | [`rules/infrastructure.md`](documentation/rules/infrastructure.md) |
-| Building, testing, deploying, dry-running, or debugging Cloudflare Workers, Wrangler, workerd, R2 uploads, signed URLs, Worker bindings, or backup Workers | [`rules/infrastructure.md`](documentation/rules/infrastructure.md) |
+| Building, testing, deploying, dry-running, or debugging Cloudflare Workers, Wrangler, workerd, R2 uploads, signed URLs, Worker bindings, `StudentAgendaObject` / `student_agenda`, or backup Workers | [`rules/infrastructure.md`](documentation/rules/infrastructure.md) |
 | PRD says "replace ALL", "every", or "replaces existing" | [`rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md) |
 | Writing an `@mantine/*` import or touching UI code that already imports `@mantine/*` - `@mantine/*` is **banned** and encountered usage must be replaced | [`rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md#rule-15--no-mantine-import-ban-and-encountered-use-replacement) |
 | Writing data to a path where existing code reads | [`rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md) |
@@ -135,13 +152,16 @@ this pause is an instruction lookup, not a request for user confirmation.
 | Packet/taskbox/findings/traceability reconciliation, exact-path staging, remote-state proof, or formal milestone/packet closure (including its commit or handoff) | [`rules/temporary-prd0055-authority-sync-closure-lessons.md`](documentation/rules/temporary-prd0055-authority-sync-closure-lessons.md) |
 | Renaming, moving, or deleting a feature/page | [`rules/observability.md`](documentation/rules/observability.md) |
 | Writing `localStorage`, `sessionStorage`, or `IndexedDB` | [`rules/mobile-portability.md`](documentation/rules/mobile-portability.md) |
-| Writing hooks using `window.*`, `document.*`, `navigator.*` | [`rules/mobile-portability.md`](documentation/rules/mobile-portability.md) |
+| Writing cross-cutting browser capability hooks (`online`, `screenSize`, `lifecycle`, `clipboard`, `documentTitle`) or touching `window.*`/`document.*`/`navigator.*` | [`rules/mobile-portability.md`](documentation/rules/mobile-portability.md) |
 | Writing `dangerouslySetInnerHTML` | [`rules/mobile-portability.md`](documentation/rules/mobile-portability.md) |
 | Writing `useNavigate()` from `react-router-dom` directly | [`rules/mobile-portability.md`](documentation/rules/mobile-portability.md) |
 | Writing `window.innerWidth` or `window.matchMedia()` | [`rules/mobile-portability.md`](documentation/rules/mobile-portability.md) |
-| Changing student shell layout, routed shell composition, responsive headers, cards/lists, or right-rail structure | [`rules/student-mobile-design.md`](documentation/rules/student-mobile-design.md) |
-| Changing student mobile tabs/filters, overlays, touch targets, overflow, or drawer behavior | [`rules/student-mobile-design.md`](documentation/rules/student-mobile-design.md) |
-| Changing student shell pages, Academic Record, Library, Homework, Courses, Class Detail, or any student tab/list data-loading path | [`rules/student-data-loading.md`](documentation/rules/student-data-loading.md) |
+| Changing saved-result panels/modals, Academic Record/History result viewers, post-test/guest result pages, or writing result surfaces | [`rules/result-view-reuse.md`](documentation/rules/result-view-reuse.md) |
+| Changing result ownership, teacher result visibility, `test_results_by_teacher` indexes, or homework feedback release checks | [`rules/result-visibility-review-checklist.md`](documentation/rules/result-visibility-review-checklist.md) |
+| Changing any student workspace surface, tokens, shell, agenda, or student journey | [`student-view/README.md`](documentation/student-view/README.md) |
+| Changing student shell layout, routed shell composition, floating bar, mobile bottom dock/sheets, responsive headers, cards/lists, or overlays | [`rules/student-mobile-design.md`](documentation/rules/student-mobile-design.md) |
+| Changing student mobile tabs/filters, overlays, touch targets, overflow, bottom dock, or sheet/popover behavior | [`rules/student-mobile-design.md`](documentation/rules/student-mobile-design.md) |
+| Changing student shell pages, Home, Agenda, Academic Record, Library, All Books, Homework, Courses, Class Detail, Profile, Settings, Global Search, or any student tab/list/cache/allowlist data-loading path | [`rules/student-data-loading.md`](documentation/rules/student-data-loading.md) |
 
 ---
 
@@ -153,14 +173,3 @@ this pause is an instruction lookup, not a request for user confirmation.
 - With the DevSpace plugin, open the canonical checkout using `mode="checkout"` and reuse the returned `workspaceId`. Use `mode="worktree"` only when the user explicitly needs parallel isolation.
 
 ---
-
-## Knowns Guidelines
-
-Knowns MCP and Knowns CLI are unavailable in this repo state.
-
-- Edit relevant `.knowns/docs/**/*.md` and `.knowns/tasks/**/*.md` directly when an approved task requires Knowns updates.
-- Do not edit generated `.knowns/.search/**` files.
-- Do not edit `.knowns/versions/**` unless a later explicit tooling/registry task approves version-store maintenance.
-- Preserve historical task/log text. Append current truth or add obsolescence notes instead of rewriting history.
-- Validate with `rg`, scoped UTF-8 checks, and `git diff --check`.
-- For observability/page-action work, still load `.agent/skills/observability-tracking/SKILL.md`.

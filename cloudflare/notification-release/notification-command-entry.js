@@ -3053,10 +3053,191 @@ var handleCourseEnrollmentApproval = /* @__PURE__ */ __name(async (request, env,
   }
 }, "handleCourseEnrollmentApproval");
 var COURSE_APPROVAL_PATH = "/course-enrollment-approval";
+var STUDY_REMINDER_PATH = "/internal/study-reminder";
+var STUDY_REMINDER_HEALTH_PATH = "/internal/study-reminder/health";
 var WRITING_PRODUCT_PATH = "/writing-product";
 var WRITING_BODY_LIMIT = 131072;
+var STUDY_REMINDER_BODY_LIMIT = 2048;
+var STUDY_REMINDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/u;
+var ALLOWED_STUDY_REMINDER_LEADS = /* @__PURE__ */ new Set([0, 5, 15, 30, 60]);
+var UNSAFE_STUDY_REMINDER_CHARS = /[\u0000-\u001F\u007F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\u2028\u2029"]+/gu;
+var studyReminderEncoder = new TextEncoder();
 var WRITING_ORIGINS = /* @__PURE__ */ new Set(["https://kahut1.web.app", "https://hocthem.net", "http://localhost:5173", "http://localhost:5174"]);
 var course_do_entry_default = activeWorker;
+function studyReminderJson(status, statusText, extra) {
+  return new Response(JSON.stringify({ status: statusText, ...extra ?? {} }), {
+    status,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+  });
+}
+__name(studyReminderJson, "studyReminderJson");
+function studyReminderTimingSafeEqual(a, b) {
+  const aBytes = studyReminderEncoder.encode(a);
+  const bBytes = studyReminderEncoder.encode(b);
+  if (aBytes.length !== bBytes.length || aBytes.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < aBytes.length; i += 1) diff |= aBytes[i] ^ bBytes[i];
+  return diff === 0;
+}
+__name(studyReminderTimingSafeEqual, "studyReminderTimingSafeEqual");
+function isStudyReminderRestoreActive(value) {
+  if (value === true) return true;
+  if (value === null || value === void 0 || value === false) return false;
+  if (value && typeof value === "object" && !Array.isArray(value) && typeof value.active === "boolean") return value.active;
+  return true;
+}
+__name(isStudyReminderRestoreActive, "isStudyReminderRestoreActive");
+function sanitizeStudyReminderText(value, maxBytes) {
+  if (typeof value !== "string" || maxBytes <= 0) return "";
+  const cleaned = value.replace(UNSAFE_STUDY_REMINDER_CHARS, " ").replace(/\s+/gu, " ").trim();
+  let bytes = 0;
+  let out = "";
+  for (const ch of cleaned) {
+    const chBytes = studyReminderEncoder.encode(ch).byteLength;
+    if (bytes + chBytes > maxBytes) break;
+    out += ch;
+    bytes += chBytes;
+  }
+  return out.trim();
+}
+__name(sanitizeStudyReminderText, "sanitizeStudyReminderText");
+function formatStudyReminderLead(leadMinutes) {
+  if (leadMinutes === 0) return "starting now";
+  if (leadMinutes === 60) return "in 1 hour";
+  return `in ${leadMinutes} minutes`;
+}
+__name(formatStudyReminderLead, "formatStudyReminderLead");
+function buildStudyReminderNotice(input) {
+  const link = input.targetKind === "personal_event"
+    ? "/student/agenda"
+    : `/student/homework/${encodeURIComponent(input.targetId)}`;
+  const verb = input.targetKind === "academic_obligation" ? "due" : "scheduled";
+  const lead = formatStudyReminderLead(input.leadMinutes);
+  const tiers = [120, 80, 48, 24, 0];
+  for (const maxBytes of tiers) {
+    const label = sanitizeStudyReminderText(input.title, maxBytes)
+      || sanitizeStudyReminderText(input.fallbackTitle, maxBytes);
+    const message = label
+      ? `Study reminder: "${label}" is ${verb} ${lead}.`
+      : `Study reminder: your scheduled study item is ${verb} ${lead}.`;
+    const record = {
+      id: input.notificationId,
+      type: "info",
+      title: "Study reminder",
+      message,
+      link,
+      createdAt: input.scheduledFireAtMs,
+      read: false
+    };
+    if (studyReminderEncoder.encode(JSON.stringify(record)).byteLength <= 1024) return record;
+  }
+  return null;
+}
+__name(buildStudyReminderNotice, "buildStudyReminderNotice");
+async function handleInternalStudyReminder(request, env, fetcher = fetch) {
+  const url = new URL(request.url);
+  if (url.search) return studyReminderJson(404, "not_found");
+  if (request.headers.get("Origin")) return studyReminderJson(403, "origin_denied");
+  const expectedSecret = typeof env?.STUDY_REMINDER_INTERNAL_SECRET === "string" ? env.STUDY_REMINDER_INTERNAL_SECRET.trim() : "";
+  if (!expectedSecret) return studyReminderJson(503, "study_reminder_unconfigured");
+  const suppliedSecret = request.headers.get("X-Internal-Study-Reminder-Secret") ?? "";
+  if (!studyReminderTimingSafeEqual(suppliedSecret, expectedSecret)) return studyReminderJson(403, "internal_auth_denied");
+  if (url.pathname === STUDY_REMINDER_HEALTH_PATH) {
+    if (request.method !== "GET") return studyReminderJson(405, "method_denied");
+    return studyReminderJson(200, "ok", { ok: true, studyReminderSupported: true });
+  }
+  if (request.method !== "POST") return studyReminderJson(405, "method_denied");
+  if (!request.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) return studyReminderJson(400, "invalid_content_type");
+  if (Number(request.headers.get("Content-Length") ?? 0) > STUDY_REMINDER_BODY_LIMIT) return studyReminderJson(413, "body_too_large");
+  const reader = request.body?.getReader();
+  const decoder2 = new TextDecoder();
+  let raw = "";
+  let bytes = 0;
+  if (reader) {
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        bytes += chunk.value.byteLength;
+        if (bytes > STUDY_REMINDER_BODY_LIMIT) {
+          await reader.cancel();
+          return studyReminderJson(413, "body_too_large");
+        }
+        raw += decoder2.decode(chunk.value, { stream: true });
+      }
+      raw += decoder2.decode();
+    } finally {
+      reader.releaseLock();
+    }
+  }
+  let input = null;
+  try {
+    const parsed = JSON.parse(raw);
+    input = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    input = null;
+  }
+  const studentId = input?.studentId;
+  const notificationId = input?.notificationId;
+  const targetKind = input?.targetKind;
+  const targetId = input?.targetId;
+  const leadMinutes = input?.leadMinutes;
+  const scheduledFireAtMs = input?.scheduledFireAtMs;
+  if (
+    !input
+    || typeof studentId !== "string" || !STUDY_REMINDER_ID_PATTERN.test(studentId)
+    || typeof notificationId !== "string" || !STUDY_REMINDER_ID_PATTERN.test(notificationId) || !notificationId.startsWith("sr_")
+    || (targetKind !== "personal_event" && targetKind !== "academic_obligation")
+    || typeof targetId !== "string" || !STUDY_REMINDER_ID_PATTERN.test(targetId)
+    || typeof leadMinutes !== "number" || !ALLOWED_STUDY_REMINDER_LEADS.has(leadMinutes)
+    || typeof scheduledFireAtMs !== "number" || !Number.isSafeInteger(scheduledFireAtMs) || scheduledFireAtMs <= 0
+  ) {
+    return studyReminderJson(400, "invalid_event");
+  }
+  try {
+    const accessToken = await token(env, fetcher, request.headers.get("CF-Ray"));
+    const base = env.FIREBASE_DB_URL.replace(/\/$/u, "");
+    const authHeaders = { Authorization: `Bearer ${accessToken}` };
+    const restoreRes = await fetcher(`${base}/system_flags/restore_in_progress.json`, { headers: authHeaders });
+    if (!restoreRes.ok) return studyReminderJson(503, "restore_in_progress");
+    if (isStudyReminderRestoreActive(await restoreRes.json())) return studyReminderJson(503, "restore_in_progress");
+    const notice = buildStudyReminderNotice({
+      notificationId,
+      targetKind,
+      targetId,
+      title: input.title,
+      fallbackTitle: input.fallbackTitle,
+      leadMinutes,
+      scheduledFireAtMs
+    });
+    if (!notice) return studyReminderJson(403, "notice_too_large");
+    const inboxUrl = `${base}/notifications/${encodeURIComponent(studentId)}/${encodeURIComponent(notificationId)}.json`;
+    const write = await fetcher(inboxUrl, {
+      method: "PUT",
+      headers: { ...authHeaders, "Content-Type": "application/json", "If-Match": "null_etag" },
+      body: JSON.stringify(notice)
+    });
+    if (write.ok) return studyReminderJson(200, "created", { notificationId });
+    if (write.status !== 412) throw new Error("inbox_write");
+    const prior = await fetcher(inboxUrl, { headers: authHeaders });
+    if (!prior.ok) throw new Error("inbox_read");
+    const saved = await prior.json();
+    const isCompatible = Boolean(
+      saved && typeof saved === "object" && !Array.isArray(saved)
+      && saved.id === notice.id
+      && saved.type === notice.type
+      && saved.title === notice.title
+      && saved.message === notice.message
+      && saved.link === notice.link
+      && saved.createdAt === notice.createdAt
+      && typeof saved.read === "boolean"
+    );
+    return studyReminderJson(isCompatible ? 200 : 409, isCompatible ? "replayed" : "conflict", { notificationId });
+  } catch {
+    return studyReminderJson(503, "delivery_unknown");
+  }
+}
+__name(handleInternalStudyReminder, "handleInternalStudyReminder");
 async function writingOperation(request) {
   if (Number(request.headers.get("Content-Length") ?? 0) > WRITING_BODY_LIMIT) return "delegate";
   const reader = request.clone().body?.getReader();
@@ -3111,6 +3292,9 @@ var NotificationBridgeObject = class extends ActiveNotificationBridgeObject {
     if (url.pathname === WRITING_PRODUCT_PATH && !url.search && request.method === "POST" && (!request.headers.get("Origin") || WRITING_ORIGINS.has(request.headers.get("Origin"))) && request.headers.get("Authorization")?.startsWith("Bearer ") && Boolean(request.headers.get("Authorization").slice(7)) && request.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) {
       const operation = await writingOperation(request);
       if (operation === "excluded") return writingDenied(request);
+    }
+    if (url.pathname === STUDY_REMINDER_PATH || url.pathname === STUDY_REMINDER_HEALTH_PATH) {
+      return handleInternalStudyReminder(request, this.env);
     }
     if (url.pathname !== COURSE_APPROVAL_PATH) return super.fetch(request);
     return handleCourseEnrollmentApproval(request, this.env);

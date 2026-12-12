@@ -53,4 +53,44 @@ describe('qualified notification public entry', () => {
     expect(worker).not.toHaveProperty('scheduled');
     fetch.mockRestore();
   });
+
+  it('allows https://hocthem.net CORS preflight across all active notification routes and rejects untrusted origins', async () => {
+    const activePaths = [
+      '/book-notifications/commands',
+      '/session-notifications/action',
+      '/writing-notifications/actions',
+      '/grading-notifications/manual',
+    ];
+    for (const path of activePaths) {
+      const allowed = await activeWorker.fetch(new Request(`https://worker.test${path}`, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'https://hocthem.net',
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'authorization, content-type',
+        },
+      }), {});
+      expect(allowed.status, `${path} should allow https://hocthem.net`).toBe(204);
+      expect(allowed.headers.get('Access-Control-Allow-Origin'), `${path} ACAO`).toBe('https://hocthem.net');
+
+      const denied = await activeWorker.fetch(new Request(`https://worker.test${path}`, {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://untrusted.test' },
+      }), {});
+      expect(denied.status, `${path} should deny untrusted origin`).toBe(403);
+    }
+
+    for (const path of ['/events', '/homework-result-authority', '/course-enrollment-approval']) {
+      const allowed = await worker.fetch(new Request(`https://worker.test${path}`, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'https://hocthem.net',
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'authorization, content-type',
+        },
+      }), { NOTIFICATION_BRIDGE_OBJECT: { idFromName: vi.fn(), get: vi.fn() } });
+      expect(allowed.status, `${path} should allow https://hocthem.net`).toBe(204);
+      expect(allowed.headers.get('Access-Control-Allow-Origin'), `${path} ACAO`).toBe('https://hocthem.net');
+    }
+  });
 });
