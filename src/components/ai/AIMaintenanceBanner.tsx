@@ -1,9 +1,9 @@
 /**
  * AIMaintenanceBanner
  *
- * Displays a prominent banner when all AI API keys are exhausted or cooling down.
+ * Displays a prominent banner when AI service is unavailable.
  * Uses the `useAIStatus` hook to poll availability and auto-dismisses when
- * keys recover.
+ * service recovers.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -147,8 +147,6 @@ const AIMaintenanceBanner: React.FC<AIMaintenanceBannerProps> = ({
         return null;
     }
 
-    const benchedCount = details?.benchedKeys ?? 0;
-    const totalCount = details?.totalKeys ?? 0;
     const recoveryEstimate = formatCooldownEstimate(details?.shortestCooldownRemaining);
 
     return (
@@ -165,16 +163,10 @@ const AIMaintenanceBanner: React.FC<AIMaintenanceBannerProps> = ({
             <div style={contentStyle}>
                 <div style={titleStyle}>AI System In Maintenance</div>
                 <div style={messageStyle}>
-                    {reason ||
-                        'All configured AI API keys are currently exhausted or cooling down. AI-powered features are temporarily unavailable.'}
+                    {reason || 'AI service is temporarily unavailable.'}
                 </div>
-                {totalCount > 0 && (
-                    <div style={detailsStyle}>
-                        {benchedCount}/{totalCount} key{totalCount !== 1 ? 's' : ''} cooling down.
-                        {recoveryEstimate
-                            ? ` Estimated recovery: ${recoveryEstimate}.`
-                            : ' Service will auto-recover when limits reset.'}
-                    </div>
+                {recoveryEstimate && (
+                    <div style={detailsStyle}>Estimated recovery: {recoveryEstimate}.</div>
                 )}
             </div>
 
