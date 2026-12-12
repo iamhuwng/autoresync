@@ -4,13 +4,8 @@ import { collection, doc, getDoc, setDoc } from 'firebase/firestore';
 import { firestore as db } from './firebase';
 import { deepRemoveUndefined } from './draftCloudService';
 import { withRestoreGuard } from './restoreGuard';
-import { aiService } from './ai/router.service';
+import { runWritingSuggestions } from './ai-port';
 import { getAIAvailability } from './ai-status.service';
-import {
-    acquireGeminiSuggestionKeyLeases,
-    getUsableGeminiSuggestionKeyCount,
-    releaseGeminiSuggestionKeyLeases,
-} from './ai/writingSuggestionKeyLease.service';
 import type { Result } from '../types/result.types';
 import type {
     CommentCategoryId,
@@ -1036,23 +1031,12 @@ function buildCombinedAttemptPlan(): WritingSuggestionAttemptPlan {
 }
 
 async function buildSplitAttemptPlans(): Promise<WritingSuggestionAttemptPlan[]> {
-    const leases = await acquireGeminiSuggestionKeyLeases(4);
     const scopes: WritingSuggestionScope[] = [
         'grammar-correction',
         'grammar-improvement',
         'vocabulary-correction',
         'vocabulary-improvement',
     ];
-
-    if (leases.length === 4) {
-        return scopes.map((scope, index) => ({
-            scope,
-            maxFindings: WRITING_SUGGESTION_SPLIT_SCOPE_CAP,
-            preferredKeyIndex: leases[index]?.preferredKeyIndex,
-            keyLeaseId: leases[index]?.leaseId || null,
-            tokenBudget: WRITING_SUGGESTION_SPLIT_TOKEN_BUDGET,
-        }));
-    }
 
     return scopes.map((scope) => ({
         scope,
@@ -1072,13 +1056,9 @@ async function runSuggestionAttempt(
 ): Promise<Result<WritingSuggestionBatchResponse & { scope: WritingSuggestionScope; attemptId: string }>> {
     const request = buildSuggestionRequest(task, plan.scope, plan.maxFindings, priorFindingsLedger, sentences);
     const attemptId = createAttemptId(plan.scope);
-    const result = await aiService.generateWritingSuggestionBatch(request, {
-        maxOutputTokens: plan.tokenBudget,
-        preferredKeyIndex: plan.preferredKeyIndex,
-        keyLeaseId: plan.keyLeaseId,
-    });
+    const result = await runWritingSuggestions(request as unknown as Record<string, unknown>);
 
-    if (!result.success || !result.data) {
+    if (!result.ok || !result.data) {
         await persistSuggestionArtifact(submissionId, {
             taskNumber: task.taskNumber,
             runId,
@@ -1097,12 +1077,22 @@ async function runSuggestionAttempt(
             expiresAt: Date.now() + WRITING_SUGGESTION_ARTIFACT_TTL_MS,
             hasMorePotential: null,
         });
-        return { success: false, error: result.error || 'Suggestion attempt failed.' };
+        return { success: false, error: result.message || 'Suggestion attempt failed.' };
     }
+
+    const portData = result.data as WritingSuggestionBatchResponse;
+    const resultData = {
+        ...portData,
+        provider: portData.provider || result.meta.provider,
+        model: portData.model || result.meta.model,
+        rawPrompt: portData.rawPrompt || JSON.stringify(request),
+        rawResponse: portData.rawResponse || result.text,
+        keyLeaseId: null,
+    };
 
     const scopeFocus = parseScopeFocus(plan.scope);
     const scopeKind = parseScopeKind(plan.scope);
-    const findings = (result.data.findings || []).map((finding) => ({
+    const findings = (resultData.findings || []).map((finding) => ({
         ...finding,
         focus: scopeFocus || finding.focus,
         kind: scopeKind || finding.kind,
@@ -1111,7 +1101,7 @@ async function runSuggestionAttempt(
     return {
         success: true,
         data: {
-            ...result.data,
+            ...resultData,
             findings,
             scope: plan.scope,
             attemptId,
@@ -1249,10 +1239,11 @@ const generateWritingSuggestionCacheGuarded = withRestoreGuard<Result<WritingSug
 
     cache = await updateRunHeartbeat(cache, task.taskNumber, 'split-retry', acceptedCount);
     const splitPlans = await buildSplitAttemptPlans();
-    const usableGeminiKeyCount = await getUsableGeminiSuggestionKeyCount();
-    const runSplitInParallel = usableGeminiKeyCount >= 4 && splitPlans.some((plan) => typeof plan.preferredKeyIndex === 'number');
-    const splitResults = runSplitInParallel
-        ? await Promise.allSettled(splitPlans.map((plan) => runSuggestionAttempt(
+    const splitResults = await (async () => {
+        const settled: PromiseSettledResult<Result<WritingSuggestionBatchResponse & { scope: WritingSuggestionScope; attemptId: string }>>[] = [];
+        for (const plan of splitPlans) {
+            try {
+                const result = await runSuggestionAttempt(
             submission.id,
             task,
             options.source,
@@ -1260,37 +1251,12 @@ const generateWritingSuggestionCacheGuarded = withRestoreGuard<Result<WritingSug
             createSuggestionLedger(latestTaskResult),
             sentences,
             plan,
-        )))
-        : await (async () => {
-            const settled: PromiseSettledResult<Result<WritingSuggestionBatchResponse & { scope: WritingSuggestionScope; attemptId: string }>>[] = [];
-            for (const plan of splitPlans) {
-                try {
-                    const result = await runSuggestionAttempt(
-                        submission.id,
-                        task,
-                        options.source,
-                        runId,
-                        createSuggestionLedger(latestTaskResult),
-                        sentences,
-                        plan,
-                    );
-                    settled.push({ status: 'fulfilled', value: result });
-                } catch (error) {
-                    settled.push({ status: 'rejected', reason: error });
-                }
-            }
-            return settled;
-        })();
-
-    releaseGeminiSuggestionKeyLeases(
-        splitPlans
-            .filter((plan): plan is WritingSuggestionAttemptPlan & { preferredKeyIndex: number; keyLeaseId: string } =>
-                typeof plan.preferredKeyIndex === 'number' && typeof plan.keyLeaseId === 'string')
-            .map((plan) => ({
-                preferredKeyIndex: plan.preferredKeyIndex,
-                leaseId: plan.keyLeaseId,
-            })),
-    );
+                );
+                settled.push({ status: 'fulfilled', value: result });
+            } catch (error) { settled.push({ status: 'rejected', reason: error }); }
+        }
+        return settled;
+    })();
 
     let incomplete = false;
     let hasTrustworthyContinuationSignal = false;
