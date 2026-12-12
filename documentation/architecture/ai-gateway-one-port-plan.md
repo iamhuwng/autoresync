@@ -86,7 +86,7 @@ These are settled. Do not reopen them without the owner.
 | Groq `qwen/qwen3.8-27b` | Per-organisation request and token limits per minute and per day. | Returns `retry-after` and `x-ratelimit-remaining-*` headers. |
 | Workers AI `@cf/google/gemma-4-26b-a4b-it` | 10,000 neurons/day **for the whole Cloudflare account**, reset at 00:00 UTC. 256k context. | Shared with Listening V2 import and `/thcs/gemma`. Exhaustion is reported as error 3036. |
 
-Google also hosts Gemma on the Gemini API (`gemma-4-26b-a4b-it`: 14,400 requests/day, about 16k input tokens/min per project). It is a different deployment from Cloudflare's and is **not part of v1** (§9).
+Google also hosts Gemma on the Gemini API (`gemma-4-26b-a4b-it`: 14,400 requests/day, about 16k input tokens/min per project). It is a different deployment from Cloudflare's and is **not part of v1** (§10).
 
 ## 5. Target architecture
 
