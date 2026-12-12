@@ -395,7 +395,7 @@ describe('AiQuotaLedger SQLite Durable Object', () => {
     );
     expect(waiDaily.cooldownUntil).toBe(Date.UTC(2026, 11, 10, 0, 0, 0));
     const waiDenied = await stub.acquire('workers-ai', '@cf/google/gemma-4-26b-a4b-it', {}, undefined, now + 1_000);
-    expect(waiDenied).toEqual({ error: 'rate_limited', retryAfter: 4 * 3600 - 1 });
+    expect(waiDenied).toEqual({ error: 'rate_limited', daily: true, retryAfter: 4 * 3600 - 1 });
 
     // Legacy supplied keyId branch: DO isActive is checked first.
     await stub.updateKey(id2, { isActive: false });

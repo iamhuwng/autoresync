@@ -499,7 +499,7 @@ export class AiQuotaLedger extends DurableObject {
     if (provider === 'workers-ai') {
       const rows = sql
         .exec(
-          "SELECT cooldown_until FROM pool_state WHERE provider = 'workers-ai' AND key_id = 'account' AND model = ?",
+          "SELECT cooldown_until, cooldown_reason FROM pool_state WHERE provider = 'workers-ai' AND key_id = 'account' AND model = ?",
           model,
         )
         .toArray();
@@ -507,10 +507,11 @@ export class AiQuotaLedger extends DurableObject {
       if (cooldownUntil > nowMs) {
         return {
           error: 'rate_limited',
+          ...(rows[0].cooldown_reason === 'daily_exhausted' ? { daily: true } : {}),
           retryAfter: Math.max(1, Math.ceil((cooldownUntil - nowMs) / 1_000)),
         };
       }
-      this._chargePool('workers-ai', 'account', model, nowMs);
+      if (!options.probe) this._chargePool('workers-ai', 'account', model, nowMs);
       return { keyId: 'account' };
     }
 
@@ -553,7 +554,7 @@ export class AiQuotaLedger extends DurableObject {
         return { error: 'rate_limited', retryAfter };
       }
 
-      this._chargePool(provider, keyId, model, nowMs);
+      if (!options.probe) this._chargePool(provider, keyId, model, nowMs);
       return { keyId };
     }
 
@@ -630,7 +631,7 @@ export class AiQuotaLedger extends DurableObject {
     const chosen = usable.find(({ id }) => !failedKeyIds.includes(id))
       ?? usable.find(({ id }) => id === failedKeyIds.at(-1))
       ?? usable[0];
-    this._chargePool(provider, chosen.id, model, nowMs);
+    if (!options.probe) this._chargePool(provider, chosen.id, model, nowMs);
     return { keyId: chosen.id };
   }
 

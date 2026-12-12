@@ -14,14 +14,10 @@ function buildStatus(overrides: Record<string, unknown> = {}) {
     {
       available: false,
       maintenance: true,
-      reason: 'AI system is currently in maintenance because all configured AI API keys are exhausted or cooling down.',
+      reason: 'AI service is temporarily unavailable.',
       loaded: true,
       details: {
         available: false,
-        geminiAvailable: false,
-        groqAvailable: false,
-        totalKeys: 2,
-        benchedKeys: 2,
         shortestCooldownRemaining: 45,
         checkedAt: Date.now(),
       },
@@ -42,7 +38,7 @@ describe('AIMaintenanceBanner', () => {
     render(<AIMaintenanceBanner />);
 
     expect(screen.getByText('AI System In Maintenance')).toBeInTheDocument();
-    expect(screen.getByText(/all configured ai api keys/i)).toBeInTheDocument();
+    expect(screen.getByText(/AI service is temporarily unavailable/i)).toBeInTheDocument();
     expect(screen.getByText(/estimated recovery: ~45 seconds/i)).toBeInTheDocument();
   });
 

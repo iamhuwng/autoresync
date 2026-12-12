@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -68,32 +67,6 @@ interface Args {
 
 const DEFAULT_SOURCE = 'C:\\Users\\The Lord\\Desktop\\luyentap\\Clippings\\Practice Cam 10 Reading Test 04.md';
 const DEFAULT_OUT = 'output/reading-v2-auto-v4-clippings-e2e/report.json';
-
-const enableTrustedAdminKeyLookup = (): void => {
-  process.env.READING_V2_TRUSTED_ADMIN_KEYS ??= 'true';
-  if (process.env.GOOGLE_OAUTH_ACCESS_TOKEN?.trim() || process.env.GCLOUD_ACCESS_TOKEN?.trim()) {
-    return;
-  }
-
-  try {
-    const token = execFileSync('cmd.exe', ['/d', '/s', '/c', 'gcloud auth print-access-token'], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        CLOUDSDK_CORE_DISABLE_PROMPTS: '1',
-      },
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 90000,
-      windowsHide: true,
-    }).trim();
-
-    if (token) {
-      process.env.GOOGLE_OAUTH_ACCESS_TOKEN = token;
-    }
-  } catch {
-    // The provider key registry will still use authenticated Firestore or .env keys.
-  }
-};
 
 const parseArgs = (argv: readonly string[]): Args => {
   let source = DEFAULT_SOURCE;
@@ -796,15 +769,23 @@ const main = async () => {
   let liveResult: ReadingV2AutoImportResult | null = null;
 
   if (args.allowLiveV4Provider) {
-    enableTrustedAdminKeyLookup();
+    const baseUrl = import.meta.env.VITE_THCS_GEMMA_WORKER_URL?.trim();
+    const token = process.env.READING_V2_GATEWAY_ID_TOKEN?.trim();
+    if (!baseUrl || !token) {
+      throw new Error('Live Auto V4 requires a configured gateway URL and an authenticated Firebase user session.');
+    }
+    const { runReadingPassagesViaPort, runReadingQuestionsViaPort } = await import('../src/services/ai-port/reading');
+    const gatewayOptions = { gatewaySession: { baseUrl, token } };
     const { generateReadingV2AutoImportCandidate } = await import('../src/services/reading-v2/readingV2AutoImport.service');
     liveResult = await generateReadingV2AutoImportCandidate({
       rawTestText: rawText,
       sourceName: path.basename(args.source),
     }, {
       waitBetweenChunksMs: 0,
-      maxRepairAttempts: 1,
-      captureRawProviderDebug: false,
+      v4Extractor: {
+        parsePassagesOnly: (text) => runReadingPassagesViaPort(text, gatewayOptions),
+        parseQuestionsAndAnswers: (text) => runReadingQuestionsViaPort(text, gatewayOptions),
+      },
       onDiagnosticEvent: (event, payload) => {
         diagnosticEvents.push({
           event,
@@ -840,7 +821,7 @@ const main = async () => {
       ],
       appParse: args.allowLiveV4Provider
         ? 'Live Auto V4 provider path via generateReadingV2AutoImportCandidate.'
-        : 'Not run; rerun with --allow-live-v4-provider to send this Clippings content to configured providers.',
+        : 'Not run; rerun with --allow-live-v4-provider to run this Clippings fixture through the authenticated AI Gateway.',
     },
     gold,
     ledger: ledgerSummaryFor(ledger),

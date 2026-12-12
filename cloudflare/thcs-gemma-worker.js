@@ -45,6 +45,9 @@ export function createThcsGemmaWorker({ firebaseVerifier = createFirebaseVerifie
         return json({ error: 'not_found' }, 404);
       }
 
+      if (env.AI_LISTENING_ONLY === 'true' && path !== '/ai/run') {
+        return json({ error: 'not_found' }, 404);
+      }
       const authorization = request.headers.get('Authorization');
       let auth;
       try {

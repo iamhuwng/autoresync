@@ -1,10 +1,24 @@
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { createLocalAiGatewayServer } from '../local-ai-gateway.mjs';
+import { getTask } from '../../cloudflare/src/ai-gateway/tasks/index.ts';
 
 const projectId = 'demo-luyentap-local';
+
+test('native Node strips and renders both shared Reading tasks used by the local gateway', () => {
+  const text = 'READING PASSAGE 1\nĐề đọc có dấu.';
+  for (const id of ['reading.passages', 'reading.questions']) {
+    const task = getTask(id);
+    assert.ok(task);
+    assert.equal(task.requestedOutputTokens, 65_536);
+    const input = task.validateInput({ text });
+    assert.equal(input.ok, true);
+    assert.ok(task.buildPrompt(input.value).user.includes(text));
+  }
+});
 
 async function listen(t, server) {
   server.listen(0, 'localhost');
@@ -65,6 +79,12 @@ test('local gateway resolves emulator profiles and enforces super-admin access',
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
 
+  for (const uid of ['teacher', 'student', 'admin']) {
+    const status = await request('/ai/run', uid, { method: 'POST', body: { taskId: 'ai.status', input: {} } });
+    assert.equal(status.status, 200);
+    const payload = await status.json();
+    assert.deepEqual(payload, { available: false, checkedAt: payload.checkedAt });
+  }
   const modelId = 'groq/qwen3.8-27b';
   for (const [path, options] of [
     ['/ai/health', {}],
@@ -148,4 +168,27 @@ test('local /ai/run rejects a serialized Gemini body over the relay cap before f
     error: 'too_large', meta: { attempts: [{ model: 'gemini/gemini-3.5-flash-lite', outcome: 'too_large' }] },
   });
   assert.equal(upstreamCalls, 0);
+});
+
+test('qualification upload targets a private Workers AI gateway with an independent SQLite ledger', () => {
+  const config = name => JSON.parse(readFileSync(new URL(`../../cloudflare/wrangler.${name}.jsonc`, import.meta.url), 'utf8'));
+  const production = config('thcs-gemma');
+  const qa = production.env.qualification;
+  const upload = config('qualification');
+  assert.deepEqual(upload.services.find(item => item.binding === 'THCS_GEMMA'), {
+    binding: 'THCS_GEMMA', service: qa.name,
+  });
+  assert.equal(qa.name, 'thcs-gemma-qualification');
+  assert.notEqual(qa.name, production.name);
+  assert.equal(qa.workers_dev, false);
+  assert.equal(qa.vars.AI_LISTENING_ONLY, 'true');
+  assert.equal(qa.vars.FIREBASE_PROJECT_ID, upload.vars.FIREBASE_PROJECT_ID);
+  assert.equal(qa.vars.FIREBASE_DB_URL, upload.vars.FIREBASE_DB_URL);
+  assert.deepEqual(qa.kv_namespaces, []);
+  assert.equal(qa.ai.binding, 'AI');
+  assert.deepEqual(qa.durable_objects.bindings, [{ name: 'AI_QUOTA_LEDGER', class_name: 'AiQuotaLedger' }]);
+  assert.ok(production.migrations.some(m => m.new_sqlite_classes.includes('AiQuotaLedger')));
+  assert.equal(qa.ratelimits[0].name, 'THCS_RATE_LIMITER');
+  assert.equal(qa.ratelimits[0].namespace_id, upload.ratelimits[0].namespace_id);
+  assert.notEqual(qa.ratelimits[0].namespace_id, production.ratelimits[0].namespace_id);
 });
