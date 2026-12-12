@@ -1,789 +1,651 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { collection, getDocs, limit, orderBy, query, where } from 'firebase/firestore';
 import { useAuth } from '../hooks/useAuth';
-import { enrollStudent } from '../services/classManager';
-import { getPaginatedUserNotifications, markNotificationAsRead, subscribeToNewNotifications } from '../services/notificationService';
-import { sessionService } from '../services/sessionService';
-import { getStudentResults } from '../services/testResults.service';
 import { useNavigation } from '../hooks/useNavigation';
-import { resolveNotificationDestination } from '../services/notificationDestinationResolver';
-import { toast } from '../components/modern/ToastNotification';
-import { useMediaQuery } from '../hooks/useMediaQuery';
-import { useResolvedStudentShellData } from '../context/StudentShellDataContext';
-import { StudentLayout } from '../components/layout/StudentLayout';
-import { StudentSidebar } from '../components/layout/StudentSidebar';
-import { S, studentTokens, mobileStyles } from '../components/layout/studentLayoutStyles';
-import StudentDashboardFeedView from '../components/dashboard/StudentDashboardFeedView';
-import PendingReviewsWidget from '../components/dashboard/PendingReviewsWidget';
-
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
-import { DeferredResultSlidePanel } from '../components/results/DeferredResultSlidePanel';
+import { useScreenSize } from '../core/platform';
+import { useResolvedStudentShellData } from '../context/StudentShellDataContext';
+import { firestore as db } from '../services/firebase';
+import { sessionService } from '../services/sessionService';
+import { verifyLiveSessionActive } from '../services/liveSessionVerification';
+import { getStudentResults } from '../services/testResults.service';
+import { deriveAcademicRecordBookResults } from '../services/academicRecordBookResults.service';
 import { cleanupExpiredProgress } from '../hooks/solo/useSoloAutoSave';
+import { toast } from '../components/modern';
+import { StudentLayout } from '../components/layout/StudentLayout';
+import { DeferredResultSlidePanel } from '../components/results/DeferredResultSlidePanel';
+import { useStudentAgenda } from '../hooks/useStudentAgenda';
+import { getVietnamTodayDateKey } from '../services/studentAgenda.service';
+import {
+  getCachedStudentHomeLayoutPreference,
+  loadStudentHomeLayoutPreference,
+  resolveDesktopHomeLayout,
+} from '../services/studentHomeLayoutPreference.service';
+import { AgendaEventDetailSheet, PersonalEventFormSheet } from '../components/student/agenda';
+import {
+  HomeAgendaModule,
+  HomeAssignedWorkModule,
+  HomeAttentionPyramid,
+  HomeIndependentLearningModule,
+  HomeReviewImproveModule,
+  buildAgendaDeadlineMarkers,
+  buildAssignedWorkSummary,
+  buildAttentionItems,
+  buildLockedHomeworkResultIds,
+  buildReleasedHomeworkResultIds,
+  buildReviewAndImprovePrograms,
+  getStableGreetingSubline,
+  loadUnfinishedIndependentActivities,
+} from '../components/student/home';
+import '../components/student/home/studentHome.css';
 
-const FILTER_TABS = [
-    { key: 'all', label: 'All' },
-    { key: 'homework', label: 'Homework' },
-    { key: 'tests', label: 'Tests' },
-    { key: 'classes', label: 'Classes' },
-];
-
-const localStyles = {
-    actionButtonDark: {
-        background: studentTokens.accent,
-        color: '#faf6ff',
-        padding: '10px 16px',
-        borderRadius: studentTokens.radiusSoft,
-        fontSize: '0.6875rem',
-        fontWeight: 700,
-        letterSpacing: '0.08em',
-        textTransform: 'uppercase',
-        border: 'none',
-        cursor: 'pointer',
-        flex: 1,
-    },
-    actionButtonLight: {
-        background: studentTokens.bgSurfaceAlt,
-        color: '#4c5458',
-        border: `1px solid ${studentTokens.outlineSoft}`,
-        padding: '10px 16px',
-        borderRadius: studentTokens.radiusSoft,
-        fontSize: '0.6875rem',
-        fontWeight: 700,
-        letterSpacing: '0.08em',
-        textTransform: 'uppercase',
-        cursor: 'pointer',
-        boxShadow: '0 1px 2px rgba(43, 52, 55, 0.04)',
-        flex: 1,
-    },
-};
-
-function timeAgo(dateInput) {
-    const date = typeof dateInput === 'number' ? new Date(dateInput) : new Date(dateInput);
-    const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
-    if (seconds < 60) return 'just now';
-    const minutes = Math.floor(seconds / 60);
-    if (minutes < 60) return `${minutes}m`;
-    const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `${hours}h`;
-    const days = Math.floor(hours / 24);
-    if (days === 1) return 'Yesterday';
-    if (days < 7) return `${days}d`;
-    return date.toLocaleDateString();
+function resolvePendingWritingTitle(data) {
+  const candidate =
+    data?.testMeta?.testTitle ||
+    data?.testMeta?.title ||
+    data?.homeworkTitle ||
+    data?.materialTitle ||
+    data?.context?.homeworkTitle ||
+    data?.context?.className ||
+    data?.context?.courseName;
+  if (typeof candidate === 'string' && candidate.trim()) {
+    return candidate.trim();
+  }
+  return 'Writing submission';
 }
 
-function getPlainMessage(message = '') {
-    return message.replace(/\*\*(.*?)\*\*/g, '$1').trim();
+function getGreetingHeading(displayName) {
+  const hour = new Date().getHours();
+  const firstName = (displayName || '').trim().split(/\s+/)[0];
+  const prefix = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  return firstName ? `${prefix}, ${firstName}.` : `${prefix}.`;
 }
 
-function getFeedKind(notification) {
-    const link = typeof notification.link === 'string' ? notification.link : '';
-    const title = typeof notification.title === 'string' ? notification.title : '';
-    const lowerTitle = title.toLowerCase();
-
-    if (notification.metadata?.homeworkId
-        || /^\/student\/homework(?:\/|$)/u.test(link)
-        || notification.type === 'homework_reminder') {
-        return 'homework';
-    }
-    if (notification.metadata?.resultId
-        || /^\/result\/[^/]+$/u.test(link)
-        || link === '/student/academic-record'
-        || notification.metadata?.writingId
-        || title.includes('Graded')
-        || title.includes('Band')
-        || title === 'Writing submitted'
-        || title === 'Test Complete'
-        || title === 'Test Reviewed'
-        || title === 'New Teacher Feedback') {
-        return 'tests';
-    }
-    if (notification.metadata?.sessionCode
-        || notification.metadata?.className
-        || /^\/student\/classes(?:\/|$)/u.test(link)
-        || /^\/student\/courses(?:\/|$)/u.test(link)
-        || (link === '/student/dashboard' && lowerTitle.includes('class'))
-        || title.includes('Joined Class')
-        || title.includes('Test Started')
-        || title.includes('Test Completed')
-        || title.includes('Session Available')
-        || lowerTitle.includes('session')) {
-        return 'classes';
-    }
-    return 'updates';
-}
-
-function getFeedActionLabel(notification) {
-    if (notification.metadata?.eventKind === 'ordinary-session' && notification.metadata?.transition === 'test-ended') return 'View Results';
-    if (notification.metadata?.sessionCode) return 'Join Session';
-    if (notification.link) return 'Open';
-    return null;
-}
-
-function getFeedEyebrow(notification) {
-    const kind = getFeedKind(notification);
-    const link = typeof notification.link === 'string' ? notification.link : '';
-
-    if (kind === 'tests') {
-        if (notification.title === 'Writing submitted' || notification.title?.includes('Graded') || notification.title?.includes('Band') || notification.metadata?.writingId) {
-            return `Test Results • ${notification.metadata?.className || 'Writing Assessment'}`;
-        }
-        return `Test Results • ${notification.metadata?.className || notification.metadata?.courseName || 'Academic Record'}`;
-    }
-    if (kind === 'homework') {
-        const dueDate = notification.metadata?.dueDate
-            ? new Date(notification.metadata.dueDate).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }).toUpperCase()
-            : 'Homework';
-        return notification.metadata?.dueDate ? `Assignment Due • ${dueDate}` : `Assignment Update • ${dueDate}`;
-    }
-    if (kind === 'classes') {
-        if (/^\/student\/courses(?:\/|$)/u.test(link)) {
-            return `Course Update • ${notification.metadata?.courseName || 'Courses'}`;
-        }
-        return `Class Update • ${notification.metadata?.className || 'Student Workspace'}`;
-    }
-    return `Academic Update • ${notification.metadata?.courseName || 'Student Workspace'}`;
-}
-
-function getNotificationSearchText(notification) {
-    return [
-        notification.title,
-        notification.message,
-        notification.metadata?.className,
-        notification.metadata?.courseName,
-        notification.metadata?.testName,
-        notification.metadata?.materialTitle,
-        notification.metadata?.homeworkTitle,
-    ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-}
-
-function getHomeworkTags(notification) {
-    const tags = [];
-    if (notification.metadata?.className) tags.push(notification.metadata.className);
-    if (notification.metadata?.dueDate) {
-        tags.push(`Due ${new Date(notification.metadata.dueDate).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })}`);
-    }
-    if (notification.metadata?.materialType === 'thcs-test') {
-        tags.push('THCS-THPT');
-    } else if (notification.metadata?.materialType) {
-        tags.push(String(notification.metadata.materialType).replace(/-/g, ' '));
-    }
-    return tags.slice(0, 3);
-}
-
-function formatScoreLabel(notification) {
-    if (typeof notification.metadata?.score === 'number') {
-        const value = Number.isInteger(notification.metadata.score) ? notification.metadata.score : notification.metadata.score.toFixed(1);
-        return notification.metadata?.maxScore === 100 ? `${value}%` : String(value);
-    }
-    if (notification.metadata?.score) return String(notification.metadata.score);
-    const bandMatch = (notification.message || '').match(/Band[:\s]+([\d.]+)/i);
-    if (bandMatch) return `Band ${bandMatch[1]}`;
-    return null;
-}
-
-function formatFeedBody(notification) {
-    const plainMessage = getPlainMessage(notification.message);
-
-    if (notification.metadata?.resultId) {
-        const resultTarget = notification.metadata?.testName || notification.metadata?.materialTitle || notification.metadata?.courseName || 'your latest result';
-        if (typeof notification.metadata?.score === 'number' || notification.metadata?.score) {
-            return `Your result for ${resultTarget} is ready. Open the full breakdown and feedback.`;
-        }
-        return plainMessage || `A fresh result update for ${resultTarget} is ready to review.`;
-    }
-
-    if (notification.metadata?.homeworkId) {
-        const assignmentTitle = notification.metadata?.homeworkTitle || notification.metadata?.materialTitle || notification.title || 'this assignment';
-        const dueDate = notification.metadata?.dueDate
-            ? new Date(notification.metadata.dueDate).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })
-            : null;
-        if (dueDate) {
-            return `${assignmentTitle} is due ${dueDate}. Reopen the assignment details and continue your work.`;
-        }
-        return plainMessage || `Reopen ${assignmentTitle} and continue from the homework page.`;
-    }
-
-    if (notification.metadata?.sessionCode) {
-        return plainMessage || 'A class session is ready to join from your dashboard.';
-    }
-
-    if (notification.metadata?.className || notification.title?.includes('Joined Class')) {
-        return plainMessage || `A class update is available in ${notification.metadata?.className || 'your workspace'}.`;
-    }
-
-    return plainMessage || notification.metadata?.testName || notification.metadata?.materialTitle || 'A new update is available in your workspace.';
+function formatTodayHeaderDate() {
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  }).format(new Date());
 }
 
 const StudentDashboardPage = () => {
-    const { user, profile } = useAuth();
-    const { currentPath, navigateTo } = useNavigation('student');
-    const { trackAction } = useFeatureTracking(FEATURE_IDS.studentDashboard);
-    const { enrolledClasses, classLiveSessions, notStarted, sortedAssignments, completed, refreshClasses, refreshHomeworkData } = useResolvedStudentShellData();
-    const isMobile = useMediaQuery('(max-width: 768px)');
+  const { user, profile } = useAuth();
+  const { navigateTo } = useNavigation('student');
+  const { trackAction } = useFeatureTracking(FEATURE_IDS.studentDashboard);
+  const { isMobile } = useScreenSize();
+  const shellData = useResolvedStudentShellData();
 
-    const [classCode, setClassCode] = useState('');
-    const [isEnrolling, setIsEnrolling] = useState(false);
-    const [enrollError, setEnrollError] = useState('');
-    const [isLoading, setIsLoading] = useState(true);
-    const [feedFilter, setFeedFilter] = useState('all');
-    const [searchQuery, setSearchQuery] = useState('');
-    const [showUnreadOnly, setShowUnreadOnly] = useState(false);
-    const [allNotifications, setAllNotifications] = useState([]);
-    const [notifCursor, setNotifCursor] = useState(undefined);
-    const [hasMoreNotifs, setHasMoreNotifs] = useState(false);
-    const [isLoadingMore, setIsLoadingMore] = useState(false);
-    const [showJoinModal, setShowJoinModal] = useState(false);
-    const [selectedResultId, setSelectedResultId] = useState(null);
-    const [proficiencyLevel, setProficiencyLevel] = useState(null);
-    const [weeklyTestCount, setWeeklyTestCount] = useState(0);
-    const [allTestResults, setAllTestResults] = useState([]);
+  const {
+    classLiveSessions = [],
+    homeworkItems = [],
+    sortedAssignments = [],
+    isHomeworkLoading = false,
+    homeworkError = null,
+    refreshHomeworkData,
+  } = shellData;
 
-    useEffect(() => {
-        const loadDashboard = async () => {
-            if (!user?.uid) return;
-            setIsLoading(true);
+  const effectiveHomeworkItems = homeworkItems.length > 0 ? homeworkItems : sortedAssignments;
+  const studentId = user?.uid || '';
+  const displayName = profile?.displayName || user?.displayName || 'Student';
 
-            try {
-                const notificationResult = await getPaginatedUserNotifications(user.uid, 20);
+  const [pendingWritingReviews, setPendingWritingReviews] = useState([]);
+  const [pendingReviewsError, setPendingReviewsError] = useState(null);
+  const [unfinishedActivities, setUnfinishedActivities] = useState([]);
+  const [independentError, setIndependentError] = useState(null);
+  const [testResults, setTestResults] = useState([]);
+  const [isResultsLoading, setIsResultsLoading] = useState(Boolean(studentId));
+  const [resultsError, setResultsError] = useState(null);
+  const [selectedResultId, setSelectedResultId] = useState(null);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddDate, setQuickAddDate] = useState(() => getVietnamTodayDateKey());
+  const [quickAddStartMinute, setQuickAddStartMinute] = useState(null);
+  const [editingAgendaTarget, setEditingAgendaTarget] = useState(null);
+  const [detailOccurrenceId, setDetailOccurrenceId] = useState(null);
 
-                setAllNotifications(notificationResult.notifications || []);
-                setHasMoreNotifs(notificationResult.hasMore);
-                setNotifCursor(notificationResult.cursor);
-            } catch (error) {
-                console.error('Error loading student dashboard:', error);
-                toast.error('Could not load notifications. Please try again.');
-            } finally {
-                setIsLoading(false);
-            }
+  // Per-visit random roll stays stable across data refreshes so 'random' never flips mid-visit.
+  const visitRandomRollRef = useRef(Math.random());
+  const [desktopHomeLayout, setDesktopHomeLayout] = useState(() =>
+    resolveDesktopHomeLayout(
+      getCachedStudentHomeLayoutPreference(studentId) ?? 'random',
+      () => visitRandomRollRef.current,
+    ),
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    loadStudentHomeLayoutPreference(studentId).then((preference) => {
+      if (cancelled) return;
+      setDesktopHomeLayout(
+        resolveDesktopHomeLayout(preference, () => visitRandomRollRef.current),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [studentId]);
+
+  const {
+    capability: agendaCapability,
+    agenda: personalAgenda,
+    refresh: refreshPersonalAgenda,
+  } = useStudentAgenda(studentId);
+
+  const greetingHeading = useMemo(() => getGreetingHeading(displayName), [displayName]);
+  const greetingSubline = useMemo(() => getStableGreetingSubline(), []);
+  const formattedDate = useMemo(() => formatTodayHeaderDate(), []);
+
+  const loadRecentResults = useCallback(async () => {
+    if (!studentId) {
+      setTestResults([]);
+      setIsResultsLoading(false);
+      return;
+    }
+
+    setIsResultsLoading(true);
+    setResultsError(null);
+    try {
+      const results = await getStudentResults(studentId);
+      setTestResults(Array.isArray(results) ? results : []);
+    } catch (error) {
+      console.warn('[StudentDashboardPage] Failed to load student results:', error);
+      setResultsError('Could not load recent results right now.');
+    } finally {
+      setIsResultsLoading(false);
+    }
+  }, [studentId]);
+
+  const loadIndependentActivities = useCallback(async () => {
+    if (!studentId) {
+      setUnfinishedActivities([]);
+      setIndependentError(null);
+      return;
+    }
+    setIndependentError(null);
+    try {
+      const activities = await loadUnfinishedIndependentActivities(studentId);
+      setUnfinishedActivities(activities);
+    } catch (error) {
+      console.warn('[StudentDashboardPage] Failed to load unfinished independent activities:', error);
+      setIndependentError('Could not load saved practice drafts right now.');
+    }
+  }, [studentId]);
+
+  const loadPendingReviews = useCallback(async () => {
+    if (!studentId || !db) return;
+    setPendingReviewsError(null);
+    try {
+      const pendingQuery = query(
+        collection(db, 'writing_submissions'),
+        where('studentId', '==', studentId),
+        where('markingStatus', '==', 'pending-review'),
+        orderBy('submittedAt', 'desc'),
+        limit(6),
+      );
+      const snap = await getDocs(pendingQuery);
+      const items = snap.docs.map((docSnap) => {
+        const data = docSnap.data();
+        return {
+          id: docSnap.id,
+          testTitle: resolvePendingWritingTitle(data),
+          submittedAt: data.submittedAt || data.createdAt || 0,
+          contextType: data.context?.type || 'solo-practice',
         };
+      });
+      setPendingWritingReviews(items);
+    } catch (error) {
+      console.warn('[StudentDashboardPage] Failed to load pending writing reviews:', error);
+      setPendingReviewsError('Could not refresh pending reviews right now.');
+    }
+  }, [studentId]);
 
-        if (user?.uid) {
-            cleanupExpiredProgress();
-            loadDashboard();
+  useEffect(() => {
+    if (!studentId) return undefined;
+    cleanupExpiredProgress();
+    void loadRecentResults();
+    void loadIndependentActivities();
+    void loadPendingReviews();
+    return undefined;
+  }, [loadIndependentActivities, loadPendingReviews, loadRecentResults, studentId]);
+
+  const attention = useMemo(
+    () =>
+      buildAttentionItems({
+        classLiveSessions,
+        homeworkItems: effectiveHomeworkItems,
+        pendingWritingReviews,
+        studentId,
+      }),
+    [classLiveSessions, effectiveHomeworkItems, pendingWritingReviews, studentId],
+  );
+
+  const assignedWorkSummary = useMemo(
+    () => buildAssignedWorkSummary(effectiveHomeworkItems, studentId),
+    [effectiveHomeworkItems, studentId],
+  );
+
+  const agendaMarkers = useMemo(
+    () => buildAgendaDeadlineMarkers(effectiveHomeworkItems, studentId),
+    [effectiveHomeworkItems, studentId],
+  );
+
+  const lockedResultIds = useMemo(
+    () => buildLockedHomeworkResultIds(effectiveHomeworkItems),
+    [effectiveHomeworkItems],
+  );
+
+  const releasedResultIds = useMemo(
+    () => buildReleasedHomeworkResultIds(effectiveHomeworkItems),
+    [effectiveHomeworkItems],
+  );
+
+  const reviewBookResults = useMemo(() => {
+    if (!studentId || effectiveHomeworkItems.length === 0) return [];
+    const releasedItems = effectiveHomeworkItems.filter((item) => item.canViewFeedback);
+    const rows = deriveAcademicRecordBookResults({
+      studentId,
+      homeworkItems: releasedItems,
+      dateRange: 'all',
+    });
+    return rows
+      .filter((row) => row.resultHandle && row.gradingState !== 'review_required')
+      .map((row) => ({
+        resultId: row.resultHandle,
+        id: row.resultHandle,
+        testTitle: `${row.homeworkTitle} · ${row.activityLabel}`,
+        testType: 'book-activity',
+        submittedAt: row.submittedAt,
+        bookId: row.bookId ?? undefined,
+        activityId: row.activityId,
+        bookScoreLabel: row.scoreLabel || row.statusLabel,
+      }));
+  }, [effectiveHomeworkItems, studentId]);
+
+  const reviewPrograms = useMemo(
+    () =>
+      buildReviewAndImprovePrograms([...testResults, ...reviewBookResults], lockedResultIds, {
+        homeworkReleaseReady: !isHomeworkLoading && !homeworkError,
+        releasedHomeworkResultIds: releasedResultIds,
+      }),
+    [homeworkError, isHomeworkLoading, lockedResultIds, releasedResultIds, reviewBookResults, testResults],
+  );
+
+  const handleActivateAttentionItem = useCallback(
+    async (item) => {
+      if (item.kind === 'live' && item.liveSession && studentId) {
+        const check = await verifyLiveSessionActive(item.liveSession.code);
+        if (!check.active) {
+          toast.info(
+            check.reason === 'unavailable'
+              ? 'Could not verify the live session right now. Please try again.'
+              : 'This live session has already ended.',
+          );
+          return;
         }
-    }, [user?.uid]);
-
-    // ── Proficiency estimation from recent 25 tests ──
-    useEffect(() => {
-        if (!user?.uid) return;
-        let cancelled = false;
-
-        const estimateProficiency = async () => {
-            try {
-                const results = await getStudentResults(user.uid);
-                if (cancelled) return;
-                setAllTestResults(results);
-
-                // Sort by submittedAt descending, take last 25
-                const sorted = [...results]
-                    .filter(r => typeof r.percentage === 'number')
-                    .sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0))
-                    .slice(0, 25);
-
-                if (sorted.length === 0) {
-                    setProficiencyLevel(null);
-                } else {
-                    const avgPct = sorted.reduce((sum, r) => sum + r.percentage, 0) / sorted.length;
-                    const level = avgPct >= 95 ? 'C2'
-                        : avgPct >= 85 ? 'C1'
-                        : avgPct >= 72 ? 'B2'
-                        : avgPct >= 55 ? 'B1'
-                        : avgPct >= 35 ? 'A2'
-                        : 'A1';
-                    setProficiencyLevel(level);
-                }
-
-                // Count tests taken this week
-                const now = new Date();
-                const dayOfWeek = now.getDay();
-                const weekStart = new Date(now);
-                weekStart.setDate(now.getDate() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1));
-                weekStart.setHours(0, 0, 0, 0);
-                const weekStartMs = weekStart.getTime();
-
-                const thisWeekTests = results.filter(r => (r.submittedAt || 0) >= weekStartMs);
-                setWeeklyTestCount(thisWeekTests.length);
-            } catch (err) {
-                console.warn('Proficiency estimation failed:', err);
-            }
-        };
-
-        estimateProficiency();
-        return () => { cancelled = true; };
-    }, [user?.uid]);
-
-    useEffect(() => {
-        if (!user?.uid) return undefined;
-
-        const unsubscribe = subscribeToNewNotifications(user.uid, Date.now(), newNotification => {
-            setAllNotifications(previous => (previous.some(item => item.id === newNotification.id) ? previous : [newNotification, ...previous]));
-        });
-
-        return () => unsubscribe();
-    }, [user?.uid]);
-
-    const unreadCount = useMemo(
-        () => allNotifications.filter(notification => !notification.read).length,
-        [allNotifications],
-    );
-
-    const filteredNotifications = useMemo(() => {
-        let result = allNotifications;
-
-        if (showUnreadOnly) {
-            result = result.filter(notification => !notification.read);
-        }
-
-        if (feedFilter === 'homework') {
-            result = result.filter(notification => getFeedKind(notification) === 'homework');
-        } else if (feedFilter === 'tests') {
-            result = result.filter(notification => getFeedKind(notification) === 'tests');
-        } else if (feedFilter === 'classes') {
-            result = result.filter(notification => getFeedKind(notification) === 'classes');
-        }
-
-        const normalizedSearch = searchQuery.trim().toLowerCase();
-        if (normalizedSearch) {
-            result = result.filter(notification => getNotificationSearchText(notification).includes(normalizedSearch));
-        }
-
-        return result;
-    }, [allNotifications, feedFilter, searchQuery, showUnreadOnly]);
-
-    const shellData = useMemo(
-        () => ({ classLiveSessions, enrolledClasses, sortedAssignments }),
-        [classLiveSessions, enrolledClasses, sortedAssignments],
-    );
-
-    const openJoinModal = source => {
-        trackAction('openJoinClassModal', { source });
-        setShowJoinModal(true);
-    };
-
-    const closeJoinModal = source => {
-        trackAction('closeJoinClassModal', { source });
-        setShowJoinModal(false);
-    };
-
-    const handleLoadMore = async () => {
-        if (!user?.uid || !hasMoreNotifs || isLoadingMore) return;
-        trackAction('loadMoreFeed', { currentCount: allNotifications.length, filter: feedFilter });
-        setIsLoadingMore(true);
-        try {
-            const result = await getPaginatedUserNotifications(user.uid, 20, notifCursor);
-            setAllNotifications(previous => [...previous, ...result.notifications.filter(item => !previous.some(old => old.id === item.id))]);
-            setHasMoreNotifs(result.hasMore);
-            setNotifCursor(result.cursor);
-        } catch (error) {
-            console.error('Error loading more notifications:', error);
-            toast.error('Could not load more notifications. Please try again.');
-        } finally {
-            setIsLoadingMore(false);
-        }
-    };
-
-    const handleJoinClass = async event => {
-        event.preventDefault();
-        if (!classCode.trim() || !user?.uid) {
-            setEnrollError('Please enter a class code');
-            return;
-        }
-
-        trackAction('submitJoinClass', { outcome: 'attempt', source: 'modal' });
-        setIsEnrolling(true);
-        setEnrollError('');
-
-        try {
-            const normalizedCode = classCode.trim().toUpperCase();
-            const result = await enrollStudent(normalizedCode, user.uid, user.displayName || 'Student', user.email);
-            if (!result.success) {
-                trackAction('submitJoinClass', { outcome: 'failure', code: normalizedCode });
-                toast.error(result.error || 'Failed to join class');
-                return;
-            }
-
-            trackAction('submitJoinClass', { outcome: 'success', code: normalizedCode, approvalState: 'pending' });
-            toast.success(`Join request sent for ${normalizedCode}. Waiting for teacher approval.`);
-            setClassCode('');
-            closeJoinModal('auto_success');
-            await refreshClasses();
-        } catch (error) {
-            console.error('Error joining class:', error);
-            trackAction('submitJoinClass', { outcome: 'error' });
-            toast.error('Could not join the class. Please try again.');
-        } finally {
-            setIsEnrolling(false);
-        }
-    };
-
-    const handleNotificationClick = async notification => {
-        if (!user?.uid) return;
-        if (!notification.read) {
-            const result = await markNotificationAsRead(user.uid, notification.id);
-            if (!result.success) toast.error('Could not mark notification as read. Please try again.');
-            else setAllNotifications(previous => previous.map(item => item.id === notification.id ? { ...item, read: true } : item));
-        }
-        if (!notification.link && !notification.metadata?.kind) return;
-        const resolution = await resolveNotificationDestination(notification, { userId: user.uid, currentPath, role: 'student' });
-        trackAction('openFeedLink', { notificationId: notification.id, outcome: resolution.status, ...(resolution.status === 'blocked' ? { reason: resolution.reason } : { destination: resolution.destination }) });
-        if (resolution.status === 'blocked') {
-            toast.warning('This notification is no longer available for this account.');
-            return;
-        }
-        if (resolution.destination === 'RESULT_DETAIL') {
-            trackAction('openFeedResult', { resultId: resolution.params.resultId });
-            setSelectedResultId(resolution.params.resultId);
-            return;
-        }
-        if (resolution.destination === 'STUDENT_TEST' || resolution.destination === 'STUDENT_WAITING') {
-            const sessionCode = resolution.params.sessionCode ?? resolution.params.gameSessionId;
-            sessionService.setPlayerData(user.uid, user.displayName || user.email || 'Student', sessionCode);
-        }
-        navigateTo(resolution.destination, resolution.params, { reason: 'dashboard_notification_link', userInitiated: true });
-    };
-
-    const handleSearchBlur = () => {
-        if (!searchQuery.trim()) return;
-        trackAction('searchFeed', { queryLength: searchQuery.trim().length, filter: feedFilter, results: filteredNotifications.length });
-    };
-
-    const handleToggleUnreadOnly = () => {
-        const nextValue = !showUnreadOnly;
-        trackAction('toggleUnreadFeed', { unreadOnly: nextValue });
-        setShowUnreadOnly(nextValue);
-    };
-
-    const handleOpenAcademicHistory = () => {
-        trackAction('openAcademicHistory', { source: 'dashboard_topbar' });
-        navigateTo('STUDENT_ACADEMIC_RECORD', undefined, { reason: 'dashboard_open_academic_history' });
-    };
-
-    const feedRows = useMemo(
-        () =>
-            filteredNotifications.map(notification => {
-                const kind = getFeedKind(notification);
-                return {
-                    id: notification.id,
-                    kind,
-                    eyebrow: getFeedEyebrow(notification),
-                    timeLabel: timeAgo(notification.createdAt),
-                    title: notification.title,
-                    body: formatFeedBody(notification),
-                    scoreLabel: formatScoreLabel(notification),
-                    tags: kind === 'homework' ? getHomeworkTags(notification) : undefined,
-                    actionLabel: kind === 'classes' ? getFeedActionLabel(notification) : undefined,
-                    onPress: () => handleNotificationClick(notification),
-                    onAction: kind === 'classes' ? () => handleNotificationClick(notification) : undefined,
-                };
-            }),
-        [filteredNotifications],
-    );
-
-    // ── This Week Assignments module ──
-    const thisWeekAssignments = useMemo(() => {
-        const now = new Date();
-        const dayOfWeek = now.getDay();
-        const weekStart = new Date(now);
-        weekStart.setDate(now.getDate() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1));
-        weekStart.setHours(0, 0, 0, 0);
-        const weekEnd = new Date(weekStart);
-        weekEnd.setDate(weekStart.getDate() + 7);
-        const startMs = weekStart.getTime();
-        const endMs = weekEnd.getTime();
-
-        return sortedAssignments.filter(item => {
-            const dueDate = item.homework?.scheduling?.dueDate;
-            return dueDate && dueDate >= startMs && dueDate < endMs;
-        });
-    }, [sortedAssignments]);
-
-    const weeklyCompletedCount = useMemo(() => {
-        const now = new Date();
-        const dayOfWeek = now.getDay();
-        const weekStart = new Date(now);
-        weekStart.setDate(now.getDate() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1));
-        weekStart.setHours(0, 0, 0, 0);
-        const startMs = weekStart.getTime();
-
-        const completedThisWeek = completed.filter(item => {
-            const sub = item.latestSubmission;
-            return sub?.submittedAt && sub.submittedAt >= startMs;
-        }).length;
-
-        return completedThisWeek + weeklyTestCount;
-    }, [completed, weeklyTestCount]);
-
-    const feedSummaryCards = useMemo(() => {
-        const N = thisWeekAssignments.length;
-
-        const formatDue = (dueDate) => {
-            const d = new Date(dueDate);
-            return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase();
-        };
-
-        const makeAssignmentCard = (item) => {
-            const hw = item.homework;
-            const title = hw?.title || hw?.materialTitle || 'Assignment';
-            const dueLabel = hw?.scheduling?.dueDate ? `DUE ${formatDue(hw.scheduling.dueDate)}` : 'ASSIGNMENT';
-            const statusLabel = item.status === 'not_started' ? 'Not started'
-                : item.status === 'in_progress' ? 'In progress'
-                : item.status === 'overdue' ? 'Overdue'
-                : item.status;
-            const className = hw?.target?.className || hw?.target?.courseName || '';
-            return {
-                label: dueLabel,
-                value: title.length > 30 ? title.slice(0, 27) + '…' : title,
-                meta: className ? `${statusLabel} · ${className}` : statusLabel,
-                color: item.isOverdue ? '#b94a48' : studentTokens.textPrimary,
-                variant: 'assignment',
-            };
-        };
-
-        const proficiencyCard = {
-            label: 'Proficiency Level',
-            value: proficiencyLevel || '—',
-            meta: proficiencyLevel ? 'Based on recent 25 tests' : 'No test data yet',
-            color: studentTokens.accent,
-            variant: 'metric',
-        };
-
-        const weeklyTotalCard = {
-            label: 'Completed This Week',
-            value: weeklyCompletedCount,
-            meta: 'tests, homework & practice',
-            color: '#4c5458',
-            variant: 'metric',
-        };
-
-        // Build cards ensuring 3 or 6 are always populated
-        const assignmentCards = thisWeekAssignments.slice(0, 6).map(makeAssignmentCard);
-
-        if (N === 0) {
-            return [proficiencyCard, weeklyTotalCard, { label: 'This Week', value: '0', meta: 'No assignments due', color: studentTokens.textMuted, variant: 'metric' }];
-        }
-        if (N === 1) {
-            return [assignmentCards[0], weeklyTotalCard, proficiencyCard];
-        }
-        if (N === 2) {
-            return [proficiencyCard, assignmentCards[0], assignmentCards[1]];
-        }
-        if (N === 3) {
-            return [assignmentCards[0], assignmentCards[1], assignmentCards[2]];
-        }
-        if (N === 4) {
-            return [proficiencyCard, weeklyTotalCard, assignmentCards[0], assignmentCards[1], assignmentCards[2], assignmentCards[3]];
-        }
-        if (N === 5) {
-            return [proficiencyCard, assignmentCards[0], assignmentCards[1], assignmentCards[2], assignmentCards[3], assignmentCards[4]];
-        }
-        // N >= 6
-        return assignmentCards.slice(0, 6);
-    }, [thisWeekAssignments, proficiencyLevel, weeklyCompletedCount]);
-
-    // ── Grade chart data from test results ──
-    const gradeChartData = useMemo(() => {
-        if (!allTestResults || allTestResults.length === 0) return null;
-
-        const validResults = allTestResults.filter(
-            r => typeof r.percentage === 'number' && typeof r.submittedAt === 'number'
+        trackAction('joinLiveSession', { code: item.liveSession.code, source: 'home_attention' });
+        sessionService.setPlayerData(studentId, displayName, item.liveSession.code);
+        navigateTo(
+          'STUDENT_WAITING',
+          { gameSessionId: item.liveSession.code },
+          { reason: 'home_attention_live_join' },
         );
+        return;
+      }
 
-        if (validResults.length === 0) return null;
+      if (item.resultId) {
+        trackAction('openFeedResult', { resultId: item.resultId, source: 'home_attention' });
+        setSelectedResultId(item.resultId);
+        return;
+      }
 
-        // Resolve testType to category key
-        const resolveTypeCategory = (testType) => {
-            if (!testType) return 'ielts';
-            const t = testType.toLowerCase();
-            if (t === 'thcs-thpt' || t === 'thcs' || t === 'practice_thcs') return 'thcs';
-            return 'ielts';
-        };
-
-        // Collect available type categories
-        const categorySet = new Set();
-        validResults.forEach(r => {
-            categorySet.add(resolveTypeCategory(r.testType));
+      if (item.homeworkItem?.homework?.id) {
+        trackAction('openHomeworkAssignment', {
+          homeworkId: item.homeworkItem.homework.id,
+          source: 'home_attention',
         });
+        navigateTo(
+          'STUDENT_HOMEWORK',
+          undefined,
+          {
+            reason: 'home_attention_homework_inspect',
+            state: {
+              intent: {
+                homeworkId: item.homeworkItem.homework.id,
+                view: 'outstanding',
+              },
+            },
+          },
+        );
+      }
+    },
+    [displayName, navigateTo, studentId, trackAction],
+  );
 
-        // Build category list (only include if data exists)
-        const categories = [];
-        if (categorySet.has('ielts')) categories.push('ielts');
-        if (categorySet.has('thcs')) categories.push('thcs');
+  const handleOpenHomeworkFromAgenda = useCallback(
+    (homeworkId) => {
+      trackAction('openHomeworkAssignment', { homeworkId, source: 'home_agenda' });
+      navigateTo('STUDENT_HOMEWORK', undefined, {
+        reason: 'home_agenda_homework_inspect',
+        state: {
+          intent: {
+            homeworkId,
+          },
+        },
+      });
+    },
+    [navigateTo, trackAction],
+  );
 
-        // Determine the most recently practiced type
-        const mostRecent = validResults.reduce((latest, r) =>
-            r.submittedAt > (latest?.submittedAt || 0) ? r : latest
-        , null);
-        const defaultCategory = mostRecent ? resolveTypeCategory(mostRecent.testType) : (categories[0] || 'ielts');
+  const handleOpenHomeworkIntent = useCallback(
+    (view, deadline) => {
+      trackAction('openHomeworkList', { view, deadline: deadline || 'all', source: 'home_assigned_work' });
+      navigateTo('STUDENT_HOMEWORK', undefined, {
+        reason: 'home_assigned_work_filter',
+        state: {
+          intent: {
+            view,
+            ...(deadline ? { deadline } : {}),
+          },
+        },
+      });
+    },
+    [navigateTo, trackAction],
+  );
 
-        // Map results to simplified records for the chart
-        const testResults = validResults.map(r => ({
-            percentage: r.percentage,
-            submittedAt: r.submittedAt,
-            testTitle: r.testTitle || 'Test',
-            testSkill: r.testSkill || '',
-            testType: r.testType || '',
-            typeCategory: resolveTypeCategory(r.testType),
-            contextType: r.context?.type || '',
-        }));
+  const handleResumeIndependent = useCallback(
+    (activity) => {
+      trackAction('shellQuickJump', { route: 'STUDENT_PRACTICE', source: 'home_independent_resume' });
+      navigateTo(
+        'STUDENT_PRACTICE',
+        { materialId: activity.materialId },
+        {
+          reason: 'home_independent_resume',
+          state: {
+            ...(activity.materialKind ? { materialKind: activity.materialKind } : {}),
+            ...(activity.readingV2ProjectionId ? { readingV2ProjectionId: activity.readingV2ProjectionId } : {}),
+            returnContext: {
+              route: 'STUDENT_DASHBOARD',
+              originLabel: 'Home',
+            },
+          },
+        },
+      );
+    },
+    [navigateTo, trackAction],
+  );
 
-        return {
-            testResults,
-            availableCategories: categories,
-            defaultCategory,
-        };
-    }, [allTestResults]);
+  const handleOpenLibrary = useCallback(() => {
+    trackAction('shellQuickJump', { route: 'STUDENT_LIBRARY', source: 'home_independent' });
+    navigateTo('STUDENT_LIBRARY', undefined, { reason: 'home_open_library' });
+  }, [navigateTo, trackAction]);
 
-    const rightPanel = useMemo(() => <PendingReviewsWidget onResultSelect={setSelectedResultId} />, []);
+  const handleOpenFullAgenda = useCallback(() => {
+    trackAction('shellQuickJump', { route: 'STUDENT_AGENDA', source: 'home_agenda' });
+    navigateTo('STUDENT_AGENDA', undefined, { reason: 'home_open_agenda' });
+  }, [navigateTo, trackAction]);
 
-    const emptyState = useMemo(() => {
-        if (isLoading && allNotifications.length === 0) {
-            return {
-                title: 'Loading your dashboard',
-                body: 'Fetching your latest academic activity and upcoming milestones.',
-                actionLabel: 'Join a Class',
-            };
-        }
+  const handleQuickAddStudy = useCallback(
+    (dateKey, startMinute = null) => {
+      trackAction('openQuickAddStudyEvent', {
+        date: dateKey,
+        ...(typeof startMinute === 'number' ? { startMinute } : {}),
+        source: 'home_agenda',
+      });
+      setEditingAgendaTarget(null);
+      setQuickAddDate(dateKey || getVietnamTodayDateKey());
+      setQuickAddStartMinute(typeof startMinute === 'number' ? startMinute : null);
+      setQuickAddOpen(true);
+    },
+    [trackAction],
+  );
 
-        if (allNotifications.length === 0 && enrolledClasses.length === 0) {
-            return {
-                title: 'Your workspace is ready.',
-                body: 'Join a class to unlock live sessions, coursework, and result tracking in this academic shell.',
-                actionLabel: 'Join a Class',
-            };
-        }
+  const handleSelectPersonalOccurrence = useCallback(
+    (occurrence) => {
+      trackAction('openPersonalEventFromHome', {
+        eventId: occurrence.eventId,
+        occurrenceId: occurrence.occurrenceId,
+      });
+      setDetailOccurrenceId(occurrence.occurrenceId);
+    },
+    [trackAction],
+  );
 
-        return {
-            title: 'No activity matches this view.',
-            body: searchQuery.trim() || showUnreadOnly ? 'Try clearing search or unread filtering to restore the full academic timeline.' : 'This filter does not have matching activity yet.',
-            actionLabel: 'Join a Class',
-        };
-    }, [allNotifications.length, enrolledClasses.length, isLoading, searchQuery, showUnreadOnly]);
+  const handleOpenLinkedMaterialFromHome = useCallback(
+    (item, launchMaterialId) => {
+      setDetailOccurrenceId(null);
+      navigateTo(
+        'STUDENT_PRACTICE',
+        { materialId: launchMaterialId },
+        {
+          reason: 'home_agenda_linked_material_open',
+          state: {
+            context: { type: 'self_study', source: { type: 'library', id: item.materialId, name: item.title } },
+            returnContext: {
+              route: 'STUDENT_DASHBOARD',
+              originLabel: 'Home',
+            },
+          },
+        },
+      );
+    },
+    [navigateTo],
+  );
 
-    return (
-        <>
-            <StudentLayout
-                mobileTitle="Feed"
-                shellData={shellData}
-                rightRailVariant="dashboard"
-                rightPanel={rightPanel}
-                sidebar={
-                    <StudentSidebar
-                        user={user ? { ...user, avatarUrl: profile?.avatarUrl } : undefined}
-                        activePage="feed"
-                        pendingHomeworkCount={notStarted.length}
-                        onJoinClass={() => openJoinModal('sidebar')}
-                    />
-                }
-            >
-                <StudentDashboardFeedView
-                    mode="feed"
-                    title="Dashboard"
-                    isMobile={isMobile}
-                    searchValue={searchQuery}
-                    onSearchChange={setSearchQuery}
-                    onSearchBlur={handleSearchBlur}
-                    unreadCount={unreadCount}
-                    showUnreadOnly={showUnreadOnly}
-                    onToggleUnreadOnly={handleToggleUnreadOnly}
-                    onOpenAcademicHistory={handleOpenAcademicHistory}
-                    summaryCards={feedSummaryCards}
-                    filterTabs={FILTER_TABS}
-                    activeFilter={feedFilter}
-                    onFilterChange={nextFilter => {
-                        trackAction('filterFeed', { filter: nextFilter });
-                        setFeedFilter(nextFilter);
-                    }}
-                    feedRows={feedRows}
-                    loading={isLoading}
-                    emptyTitle={emptyState.title}
-                    emptyBody={emptyState.body}
-                    emptyActionLabel={emptyState.actionLabel}
-                    onEmptyAction={() => openJoinModal('feed_empty_state')}
-                    hasMore={hasMoreNotifs}
-                    loadingMore={isLoadingMore}
-                    onLoadMore={handleLoadMore}
-                    gradeChartData={gradeChartData}
-                />
-            </StudentLayout>
+  const detailOccurrence = useMemo(
+    () => personalAgenda.occurrences.find((occ) => occ.occurrenceId === detailOccurrenceId) ?? null,
+    [detailOccurrenceId, personalAgenda.occurrences],
+  );
 
-            {showJoinModal ? (
-                <>
-                    <div style={S.backdrop} onClick={() => closeJoinModal('backdrop')} />
-                    <div
-                        style={{
-                            position: 'fixed',
-                            top: '50%',
-                            left: '50%',
-                            transform: 'translate(-50%, -50%)',
-                            background: studentTokens.bgSurface,
-                            borderRadius: 16,
-                            padding: isMobile ? 16 : 24,
-                            width: 400,
-                            maxWidth: '90vw',
-                            zIndex: 1001,
-                            boxShadow: '0 20px 60px rgba(43, 52, 55, 0.15)',
-                            border: `1px solid ${studentTokens.borderWhisper}`,
-                            ...(isMobile ? {
-                                maxHeight: '80vh',
-                                overflowY: 'auto',
-                                WebkitOverflowScrolling: 'touch',
-                            } : {}),
-                        }}
-                    >
-                        <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: '0 0 16px', color: studentTokens.textPrimary }}>Join a Class</h2>
-                        <form onSubmit={handleJoinClass}>
-                            <input
-                                value={classCode}
-                                onChange={event => setClassCode(event.target.value)}
-                                placeholder="Enter class code..."
-                                disabled={isEnrolling}
-                                style={{ width: '100%', padding: '12px 16px', borderRadius: 12, border: `1px solid ${studentTokens.outlineSoft}`, fontSize: '1rem', outline: 'none', textTransform: 'uppercase', boxSizing: 'border-box', color: studentTokens.textPrimary, background: studentTokens.bgPage }}
-                            />
-                            {enrollError ? <p style={{ color: '#9e3f4e', fontSize: '0.875rem', marginTop: 8, fontWeight: 500 }}>{enrollError}</p> : null}
-                            <div style={{ display: 'flex', gap: 8, marginTop: 16, flexDirection: isMobile ? 'column' : 'row' }}>
-                                <button
-                                    type="button"
-                                    onClick={() => closeJoinModal('cancel_button')}
-                                    style={{
-                                        ...localStyles.actionButtonLight,
-                                        ...(isMobile ? mobileStyles.touchTarget : {}),
-                                    }}
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={isEnrolling || !classCode.trim()}
-                                    style={{
-                                        ...localStyles.actionButtonDark,
-                                        background: classCode.trim() ? studentTokens.accent : studentTokens.bgSurfaceStrong,
-                                        color: classCode.trim() ? '#faf6ff' : studentTokens.textDim,
-                                        cursor: classCode.trim() ? 'pointer' : 'default',
-                                        ...(isMobile ? mobileStyles.touchTarget : {}),
-                                    }}
-                                >
-                                    {isEnrolling ? 'Joining...' : 'Join Class'}
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </>
-            ) : null}
+  const detailEvent = useMemo(
+    () =>
+      detailOccurrence
+        ? personalAgenda.events.find((ev) => ev.eventId === detailOccurrence.eventId) ?? null
+        : null,
+    [detailOccurrence, personalAgenda.events],
+  );
 
-            {selectedResultId ? (
-                <DeferredResultSlidePanel
-                    resultId={selectedResultId}
-                    onClose={() => {
-                        trackAction('closeResultSlidePanel', { source: 'dashboard' });
-                        setSelectedResultId(null);
-                    }}
-                />
-            ) : null}
-        </>
-    );
+  const handleOpenAcademicRecord = useCallback(() => {
+    trackAction('shellQuickJump', { route: 'STUDENT_ACADEMIC_RECORD', source: 'home_review' });
+    navigateTo('STUDENT_ACADEMIC_RECORD', undefined, { reason: 'home_open_academic_record' });
+  }, [navigateTo, trackAction]);
+
+  const handleOpenReviewResult = useCallback(
+    (resultId) => {
+      trackAction('openFeedResult', { resultId, source: 'home_review_improve' });
+      setSelectedResultId(resultId);
+    },
+    [trackAction],
+  );
+
+  const agendaElement = (
+    <HomeAgendaModule
+      isMobile={isMobile}
+      isLoading={isHomeworkLoading}
+      error={homeworkError}
+      markers={agendaMarkers}
+      personalOccurrences={personalAgenda.occurrences}
+      agendaAvailable={agendaCapability.agendaAvailable}
+      remindersEnabled={agendaCapability.remindersEnabled}
+      onRetry={() => {
+        void refreshHomeworkData?.();
+        void refreshPersonalAgenda();
+      }}
+      onOpenHomework={handleOpenHomeworkFromAgenda}
+      onOpenFullAgenda={handleOpenFullAgenda}
+      onQuickAddStudy={handleQuickAddStudy}
+      onSelectPersonalOccurrence={handleSelectPersonalOccurrence}
+    />
+  );
+
+  const attentionError = homeworkError || pendingReviewsError;
+  const attentionElement = (
+    <HomeAttentionPyramid
+      isMobile={isMobile}
+      layoutMode={desktopHomeLayout}
+      attention={attention}
+      error={attentionError}
+      onRetry={() => {
+        void refreshHomeworkData?.();
+        void loadPendingReviews();
+      }}
+      onActivateItem={(item) => {
+        void handleActivateAttentionItem(item);
+      }}
+      onOpenAcademicRecord={handleOpenAcademicRecord}
+    />
+  );
+
+  return (
+    <StudentLayout mobileTitle="Home" desktopDate={formattedDate} shellData={shellData}>
+      <div className="student-home" data-testid="student-home-workspace">
+        <header className="student-home__header">
+          <div className="student-home__greeting-group">
+            <h1 className="student-heading-display student-home__greeting">
+              {greetingHeading}
+            </h1>
+            <p className="student-home__subline">{greetingSubline}</p>
+          </div>
+        </header>
+
+        {/* Desktop: Beside-agenda or Above-agenda (default Random per visit, selectable in Settings). Phone: Situational order (HM-5). */}
+        {isMobile ? (
+          <div className="student-home__top-grid" data-testid="home-mobile-situational-stack" data-order={attention.hasUrgentOrLive ? 'attention-first' : 'today-first'}>
+            {attention.hasUrgentOrLive ? (
+              <>
+                {attentionElement}
+                {agendaElement}
+              </>
+            ) : (
+              <>
+                {agendaElement}
+                {attentionElement}
+              </>
+            )}
+          </div>
+        ) : (
+          <div
+            className={
+              desktopHomeLayout === 'above'
+                ? 'student-home__top-grid student-home__top-grid--above'
+                : 'student-home__top-grid'
+            }
+            data-testid={
+              desktopHomeLayout === 'above'
+                ? 'home-desktop-above-agenda'
+                : 'home-desktop-beside-agenda'
+            }
+            data-home-layout={desktopHomeLayout}
+          >
+            {desktopHomeLayout === 'above' ? (
+              <>
+                {attentionElement}
+                {agendaElement}
+              </>
+            ) : (
+              <>
+                {agendaElement}
+                {attentionElement}
+              </>
+            )}
+          </div>
+        )}
+
+        <div className="student-home__mid-grid">
+          <HomeAssignedWorkModule
+            isMobile={isMobile}
+            isLoading={isHomeworkLoading}
+            error={homeworkError}
+            summary={assignedWorkSummary}
+            onRetry={() => {
+              void refreshHomeworkData?.();
+            }}
+            onOpenHomeworkIntent={handleOpenHomeworkIntent}
+          />
+
+          <HomeIndependentLearningModule
+            isMobile={isMobile}
+            activities={unfinishedActivities}
+            error={independentError}
+            onRetry={() => {
+              void loadIndependentActivities();
+            }}
+            onResumeActivity={handleResumeIndependent}
+            onOpenLibrary={handleOpenLibrary}
+          />
+        </div>
+
+        <HomeReviewImproveModule
+          isMobile={isMobile}
+          isLoading={isResultsLoading}
+          error={resultsError}
+          programs={reviewPrograms}
+          onRetry={() => {
+            void loadRecentResults();
+          }}
+          onOpenResult={handleOpenReviewResult}
+          onOpenAcademicRecord={handleOpenAcademicRecord}
+        />
+      </div>
+
+      {selectedResultId && (
+        <DeferredResultSlidePanel
+          resultId={selectedResultId}
+          presentation="student"
+          releasedResultIds={releasedResultIds}
+          homeworkReleaseReady={!isHomeworkLoading && !homeworkError}
+          onClose={() => {
+            trackAction('closeResultSlidePanel', { source: 'student_home' });
+            setSelectedResultId(null);
+          }}
+        />
+      )}
+
+      {agendaCapability.agendaAvailable && (
+        <PersonalEventFormSheet
+          open={quickAddOpen}
+          isMobile={isMobile}
+          studentId={studentId}
+          remindersEnabled={agendaCapability.remindersEnabled}
+          reminderPreferences={personalAgenda.reminderPreferences}
+          existingOccurrences={personalAgenda.occurrences}
+          initialDate={quickAddDate}
+          initialStartMinute={quickAddStartMinute}
+          editingEvent={editingAgendaTarget?.event ?? null}
+          editingOccurrence={editingAgendaTarget?.occurrence ?? null}
+          onClose={() => {
+            setQuickAddOpen(false);
+            setEditingAgendaTarget(null);
+            setQuickAddStartMinute(null);
+          }}
+          onSaved={() => {
+            void refreshPersonalAgenda();
+          }}
+        />
+      )}
+
+      <AgendaEventDetailSheet
+        open={Boolean(detailOccurrence && detailEvent)}
+        isMobile={isMobile}
+        studentId={studentId}
+        agendaAvailable={agendaCapability.agendaAvailable}
+        remindersEnabled={agendaCapability.remindersEnabled}
+        event={detailEvent}
+        occurrence={detailOccurrence}
+        onClose={() => setDetailOccurrenceId(null)}
+        onEdit={(ev, occ) => {
+          setDetailOccurrenceId(null);
+          setEditingAgendaTarget({ event: ev, occurrence: occ });
+          setQuickAddDate(occ.localDate);
+          setQuickAddOpen(true);
+        }}
+        onUpdated={() => {
+          void refreshPersonalAgenda();
+        }}
+        onOpenLinkedMaterial={handleOpenLinkedMaterialFromHome}
+      />
+    </StudentLayout>
+  );
 };
 
 export default StudentDashboardPage;

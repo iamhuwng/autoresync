@@ -13,7 +13,7 @@
 On 2026-02-22, a notification stored `link: '/student/join?code=XXXXXX'`. That path was never registered in React Router. Clicking "Start Now" opened a blank page — React Router renders nothing for unregistered paths, silently.
 
 **The rule:**
-Before writing any path string, verify it exists in `src/constants/routes.ts`.
+Before writing any path string, verify it exists in `src/constants/routes.ts` (and has a matching role policy in `src/config/routeSecurity.ts`).
 Use `buildRoute(routeName, params)` for parameterized routes — never compose paths with string concatenation.
 
 ```js
@@ -21,13 +21,14 @@ Use `buildRoute(routeName, params)` for parameterized routes — never compose p
 link: `/student/join?code=${sessionCode}`
 navigate('/student/session/' + code)
 
-// ✅ CORRECT — derived from the ROUTES registry
+// ✅ CORRECT — derived from the ROUTES registry (e.g., STUDENT_AGENDA, STUDENT_LIBRARY_BOOKS,
+//    STUDENT_ACADEMIC_RECORD_HISTORY, STUDENT_SETTINGS, STUDENT_TEST, STUDENT_WAITING)
 link: sessionMode === 'test'
   ? buildRoute('STUDENT_TEST', { sessionCode })
   : buildRoute('STUDENT_WAITING', { gameSessionId: sessionCode })
 ```
 
-**Self-check:** *"Is this exact path string in `src/constants/routes.ts`?"*
+**Self-check:** *"Is this exact path string in `src/constants/routes.ts` and `src/config/routeSecurity.ts`?"*
 
 ---
 
@@ -54,7 +55,7 @@ navigate(`/student-test/${sessionCode}`);
 navigate(`/student-test/${sessionCode}`);
 ```
 
-**Canonical reference:** `src/pages/StudentClassDetailPage.jsx` lines 308–316.
+**Canonical references:** `src/pages/StudentClassDetailPage.jsx` (`handleStartTest`, lines 212–223), `src/pages/StudentDashboardPage.jsx` (`handleActivateAttentionItem`), and `src/components/layout/StudentLayout.tsx` (`handleJoinLiveSession`).
 
 **Self-check:** *"Did I call `sessionService.setPlayerData()` before this `navigate()` call?"*
 
@@ -120,10 +121,10 @@ navigateTo('STUDENT_WAITING', { gameSessionId: sessionCode }, { reason: '...' })
 navigateTo('STUDENT_WAITING', { gameSessionId: notification.metadata.sessionCode });
 ```
 
-**Exception:** Real-time RTDB listeners (e.g., `onValue` in `StudentRightRail` or `StudentWaitingRoomPage`) already receive live session data, so they do not need this pre-check — their data is inherently current.
+**Exception:** Real-time RTDB listeners (e.g., `onValue` in `StudentWaitingRoomPage`) already receive live session data, so they do not need this pre-check — their data is inherently current.
 
 **Defense-in-depth:** The `StudentWaitingRoomPage` also guards against ended sessions by checking `sessionData.status` in its `onValue` listener and redirecting to `STUDENT_DASHBOARD` if the session is no longer active.
 
-**Canonical reference:** `src/pages/StudentDashboardPage.jsx` `handleNotificationClick` function.
+**Canonical references:** `src/services/liveSessionVerification.ts` (`verifyLiveSessionActive`), called by `src/pages/StudentDashboardPage.jsx` (`handleActivateAttentionItem`) and `src/components/layout/StudentLayout.tsx` (`handleJoinLiveSession`).
 
 **Self-check:** *"Is this navigation triggered from a cached/stored reference? If so, did I validate the session still exists and is active?"*

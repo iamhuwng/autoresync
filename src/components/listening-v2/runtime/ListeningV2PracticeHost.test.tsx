@@ -243,4 +243,62 @@ describe('ListeningV2PracticeHost', () => {
     );
     expect(mockSubmitAttempt).not.toHaveBeenCalled();
   });
+
+  it('forwards returnContext to RESULT_DETAIL on Listening V2 submission', async () => {
+    const doc = createCanonical40QuestionListeningV2Document();
+    const projection = buildListeningV2StudentProjection(doc, {
+      testId: 'test-course-1',
+      versionId: 'v1',
+    });
+    mockSubmitAttempt.mockResolvedValueOnce({
+      ok: true,
+      resultId: 'lisv2_course_res_1',
+      totalScore: 30,
+      maxScore: 40,
+      percentage: 75,
+      bandScore: 7.0,
+      correct: 30,
+      incorrect: 10,
+      totalQuestions: 40,
+      reviewPayload: {
+        version: 1,
+        testTitle: doc.title,
+        totalScore: 30,
+        maxScore: 40,
+        percentage: 75,
+        bandScore: 7.0,
+        parts: [],
+      },
+    });
+    const returnContext = {
+      route: 'STUDENT_COURSE_DETAIL',
+      params: { courseId: 'course-99' },
+      originLabel: 'IELTS Listening Course',
+    };
+
+    render(
+      <ListeningV2PracticeHost
+        testId="test-course-1"
+        versionId="v1"
+        studentId="student-1"
+        initialProjection={projection}
+        skipSoundCheck
+        practiceContext={{ mode: 'course_material', courseId: 'course-99', moduleId: 'm1', placementId: 'p1' }}
+        returnContext={returnContext}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish test' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm submit' }));
+    });
+
+    await waitFor(() => {
+      expect(mockNavigateTo).toHaveBeenCalledWith(
+        'RESULT_DETAIL',
+        { resultId: 'lisv2_course_res_1' },
+        { state: { returnContext } },
+      );
+    });
+  });
 });

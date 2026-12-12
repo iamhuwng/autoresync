@@ -153,7 +153,11 @@ export const readProductionEnv = async (cwd = repoRoot) => {
   for (const key of Object.keys(qualificationValues)) {
     if (!qualificationFirebaseKeys.includes(key)) fail(`${key} is not a supported qualification Firebase setting.`);
   }
-  const values = { ...productionValues, ...qualificationValues };
+  const values = {
+    VITE_STUDENT_AGENDA_WORKER_URL: 'https://luyentap-student-agenda.iamhuwng.workers.dev',
+    ...productionValues,
+    ...qualificationValues,
+  };
   for (const key of requiredFirebaseKeys) {
     const value = values[key]?.trim();
     if (!value || isPlaceholder(value)) fail(`${key} is missing or still a placeholder in ${envFile}.`);

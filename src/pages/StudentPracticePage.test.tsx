@@ -418,6 +418,46 @@ describe('StudentPracticePage', () => {
     expect(refMock).not.toHaveBeenCalled();
   });
 
+  it('returns Course Book launches to STUDENT_COURSE_DETAIL when returnContext is provided', async () => {
+    const user = userEvent.setup();
+    resolveBookPlacementLaunchMock.mockResolvedValue({
+      status: 'resolved',
+      projection: {
+        bindingId: 'binding-1',
+        bindingRevision: 1,
+        recipientId: 'student-1',
+        context: { kind: 'course', contextId: 'course-material-1' },
+      },
+    });
+
+    render(
+      <MemoryRouter
+        initialEntries={[{
+          pathname: '/student/practice/legacy-path',
+          search: '?bookSurface=course&courseMaterialId=course-material-1&bindingId=binding-1',
+          state: {
+            returnContext: {
+              route: 'STUDENT_COURSE_DETAIL',
+              params: { courseId: 'course-42' },
+              originLabel: 'IELTS Course',
+            },
+          },
+        }]}
+      >
+        <Routes>
+          <Route path="/student/practice/:materialId" element={<StudentPracticePage />} />
+          <Route path="/student/courses/:courseId" element={<div data-testid="course-detail-return">Course Detail</div>} />
+          <Route path="/student/courses" element={<div data-testid="courses-list-return">Courses List</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId('book-placement-runtime-host')).toHaveTextContent('binding-1');
+    await user.click(screen.getByRole('button', { name: 'Return' }));
+    expect(await screen.findByTestId('course-detail-return')).toBeInTheDocument();
+    expect(screen.queryByTestId('courses-list-return')).not.toBeInTheDocument();
+  });
+
   it('dispatches the exact Class Book identity before any legacy Firebase/test loading', async () => {
     resolveBookPlacementLaunchMock.mockResolvedValue({
       status: 'resolved',
@@ -2039,7 +2079,7 @@ describe('StudentPracticePage', () => {
       studentId: 'student-1', materialId: 'material-v2-return-homework',
       locationState: expect.objectContaining({
         isHomework: true, homeworkId: 'hw-v2-return', submissionId: 'submission-1',
-        supportsAutoResume: true, readingV2ProjectionId: projection.projectionId,
+        supportsAutoResume: false, voluntaryExit: true, readingV2ProjectionId: projection.projectionId,
         startedAt,
       }),
     }));

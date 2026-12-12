@@ -76,9 +76,6 @@ tmp/*
 !tmp/prd0062-bridge-m1-committed-state-fixture.json
 !tmp/prd0062-converged-publication.json
 
-# knowns search index (rebuilt on demand)
-.knowns/search-index/
-
 # Generated local evidence and credential exports
 output/
 work/

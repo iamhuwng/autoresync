@@ -1,953 +1,1192 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
 import { useResolvedStudentHomeworkList } from '../context/StudentShellDataContext';
 import {
-    deriveAcademicRecordBookResults,
-    type AcademicRecordBookResultRow,
+  deriveAcademicRecordBookResults,
+  type AcademicRecordBookResultRow,
 } from '../services/academicRecordBookResults.service';
 import {
-    getFilteredResults,
-    getLatestResultPerTest,
-    getThcsProgress,
-    type ThcsProgressData,
+  getLatestResultPerTest,
+  getThcsProgress,
+  isPermissionDeniedError,
+  type ThcsProgressData,
 } from '@/services/academicRecordService';
-import { ResultTimeline, ResultsByCourse, ResultsBySkill } from '@/components/academicRecord';
-import { THCSProgressTab } from '@/components/academicRecord/THCSProgressTab';
+import type { RouteName, RouteParams } from '../constants/routes';
 import type { EnhancedTestResultRecord } from '@/types/results.types';
-import type { AcademicRecordFilters, ProgressiveFeedbackRecord } from '@/types/academicRecord.types';
+import type { ProgressiveFeedbackRecord } from '@/types/academicRecord.types';
 import { StudentLayout } from '../components/layout/StudentLayout';
-import { StudentSidebar } from '../components/layout/StudentSidebar';
-import { S, studentTokens, mobileStyles } from '../components/layout/studentLayoutStyles';
-import { IconAlertCircle } from '../components/layout/StudentIcons';
-import { getProgressiveFeedback, refreshProgressiveFeedback } from '../services/progressiveFeedback.service';
+import { StudentMarkedHeading, StudentOverlaySurface, StudentSectionState } from '../components/student/ui';
+import { toast } from '../components/modern';
+import {
+  getProgressiveFeedback,
+  refreshProgressiveFeedback,
+} from '../services/progressiveFeedback.service';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
+import { FEATURE_IDS } from '../config/featureRegistry';
 import { DeferredResultSlidePanel } from '../components/results/DeferredResultSlidePanel';
 import AIMaintenanceBanner from '../components/ai/AIMaintenanceBanner';
 import { useAIStatus } from '../hooks/useAIStatus';
-import { useMediaQuery } from '../hooks/useMediaQuery';
+import { useScreenSize } from '@/core/platform';
+import {
+  loadStudentViewState,
+  saveStudentViewState,
+} from '../services/studentViewState.service';
+import {
+  ACADEMIC_RECORD_PERIOD_OPTIONS,
+  AcademicRecordBooksLens,
+  AcademicRecordCourseLens,
+  AcademicRecordIeltsLens,
+  AcademicRecordOverview,
+  AcademicRecordThcsLens,
+  ProgressiveFeedbackOverlay,
+  academicRecordFeedbackCache,
+  academicRecordResultsCache,
+  academicRecordThcsCache,
+  clearAcademicRecordCachesForStudent,
+  buildAcademicActivity,
+  buildAcademicProgramTrends,
+  computeOverviewMetrics,
+  fetchAcademicRecordResults,
+  filterAuthorizedAcademicResults,
+  getAcademicRecordResultsCacheKey,
+  getAcademicBookKey,
+  getIeltsSkill,
+  preloadAcademicRecordPageData,
+  type AcademicRecordPeriod,
+  type AcademicBookStatus,
+  type IeltsSkillFilter,
+} from '../components/student/academic-record';
+import { useAcademicRecordSheet } from '../components/student/academic-record/useAcademicRecordSheet';
+import '../components/student/academic-record/studentAcademicRecord.css';
 
-const MAIN_VIEW_OPTIONS = [
-    { value: 'overview', label: 'Overview' },
-    { value: 'thcs', label: 'THCS' },
-    { value: 'ielts', label: 'IELTS' },
-    { value: 'course', label: 'Course' },
-] as const;
+export { preloadAcademicRecordPageData };
 
-const DATE_RANGE_OPTIONS = [
-    { value: 'quarter', label: 'Last 3 Months' },
-    { value: 'year', label: 'YTD' },
-    { value: 'all', label: 'All Time' },
-] as const;
+type AcademicRecordLens = 'overview' | 'thcs' | 'ielts' | 'course' | 'books';
 
-type MainView = (typeof MAIN_VIEW_OPTIONS)[number]['value'];
+const PRIMARY_LENSES: ReadonlyArray<{ readonly value: Exclude<AcademicRecordLens, 'course'>; readonly label: string }> = [
+  { value: 'overview', label: 'Overview' },
+  { value: 'thcs', label: 'THCS' },
+  { value: 'ielts', label: 'IELTS' },
+  { value: 'books', label: 'Book activities' },
+];
 
-const academicRecordResultsCache = new Map<string, EnhancedTestResultRecord[]>();
-const academicRecordFeedbackCache = new Map<string, ProgressiveFeedbackRecord | null>();
-const academicRecordThcsCache = new Map<string, ThcsProgressData | null>();
-
-function getAcademicRecordResultsCacheKey(studentId: string, dateRange: string): string {
-    return `${studentId}:${dateRange}`;
-}
-
-async function fetchAcademicRecordResults(
-    studentId: string,
-    dateRange: string
-): Promise<EnhancedTestResultRecord[]> {
-    const appliedFilters: AcademicRecordFilters = {};
-
-    if (dateRange !== 'all') {
-        const now = Date.now();
-        const ranges: Record<string, number> = {
-            week: 7 * 24 * 60 * 60 * 1000,
-            month: 30 * 24 * 60 * 60 * 1000,
-            quarter: 90 * 24 * 60 * 60 * 1000,
-            year: 365 * 24 * 60 * 60 * 1000,
-        };
-
-        if (ranges[dateRange]) {
-            appliedFilters.dateFrom = now - ranges[dateRange];
-            appliedFilters.dateTo = now;
-        }
-    }
-
-    return getFilteredResults(studentId, appliedFilters);
-}
-
-export async function preloadAcademicRecordPageData(studentId: string): Promise<void> {
-    if (!studentId) return;
-
-    const resultsKey = getAcademicRecordResultsCacheKey(studentId, 'all');
-    const tasks: Promise<unknown>[] = [];
-
-    if (!academicRecordResultsCache.has(resultsKey)) {
-        tasks.push(
-            fetchAcademicRecordResults(studentId, 'all').then((results) => {
-                academicRecordResultsCache.set(resultsKey, results);
-            })
-        );
-    }
-
-    if (!academicRecordThcsCache.has(studentId)) {
-        tasks.push(
-            getThcsProgress(studentId).then((progress) => {
-                academicRecordThcsCache.set(studentId, progress);
-            })
-        );
-    }
-
-    if (!academicRecordFeedbackCache.has(studentId)) {
-        tasks.push(
-            getProgressiveFeedback(studentId).then((feedback) => {
-                academicRecordFeedbackCache.set(studentId, feedback);
-            })
-        );
-    }
-
-    await Promise.allSettled(tasks);
-}
-
-const localStyles: Record<string, React.CSSProperties> = {
-    headerRow: {
-        ...S.feedHeader,
-        display: 'flex',
-        alignItems: 'flex-end',
-        justifyContent: 'space-between',
-        gap: 24,
-    },
-    controlsRow: {
-        display: 'flex',
-        flexDirection: 'row',
-        justifyContent: 'flex-end',
-        alignItems: 'center',
-        gap: 8,
-        flexShrink: 0,
-    },
-    datePillGroup: {
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 0,
-        background: studentTokens.bgSurfaceAlt,
-        borderRadius: 8,
-        padding: 4,
-    },
-    dateRangeButton: {
-        border: 'none',
-        background: 'transparent',
-        borderRadius: 6,
-        padding: '6px 16px',
-        fontSize: '0.75rem',
-        fontWeight: 600,
-        color: studentTokens.textMuted,
-        cursor: 'pointer',
-        fontFamily: 'inherit',
-        transition: 'color 0.15s ease',
-    },
-    dateRangeButtonActive: {
-        background: '#ffffff',
-        color: studentTokens.accent,
-        boxShadow: '0 1px 2px rgba(43, 52, 55, 0.06)',
-    },
-    alertBox: {
-        marginTop: 28,
-        padding: '18px 20px',
-        background: 'rgba(226, 223, 255, 0.42)',
-        color: studentTokens.textPrimary,
-        borderRadius: 0,
-        display: 'flex',
-        alignItems: 'flex-start',
-        gap: 14,
-        fontSize: '0.875rem',
-        borderLeft: `4px solid ${studentTokens.accent}`,
-    },
-    defaultBanner: {
-        marginTop: 28,
-        padding: '18px 20px',
-        background: 'rgba(226, 223, 255, 0.42)',
-        color: studentTokens.textPrimary,
-        display: 'flex',
-        alignItems: 'flex-start',
-        gap: 14,
-        borderLeft: `4px solid ${studentTokens.accent}`,
-    },
-    feedSection: {
-        padding: '48px 0 0',
-        animation: 'dashFadeIn 200ms ease-out forwards',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 40,
-    },
-    statsGrid: {
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
-        gap: 32,
-        marginBottom: 0,
-    },
-    statCard: {
-        background: '#ffffff',
-        borderRadius: 0,
-        padding: '24px 24px',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'space-between',
-        gap: 0,
-        minHeight: 128,
-    },
-    statLabel: {
-        fontSize: '0.625rem',
-        fontWeight: 700,
-        letterSpacing: '0.14em',
-        textTransform: 'uppercase',
-        color: studentTokens.textMuted,
-        marginBottom: 0,
-    },
-    statValueRow: {
-        display: 'flex',
-        alignItems: 'baseline',
-        gap: 8,
-    },
-    statValue: {
-        fontSize: '2.25rem',
-        fontWeight: 800,
-        color: studentTokens.textPrimary,
-        lineHeight: 1.1,
-    },
-    statHint: {
-        fontSize: '0.75rem',
-        fontWeight: 500,
-        color: studentTokens.textMuted,
-    },
-    feedbackCard: {
-        background: studentTokens.bgSurfaceAlt,
-        borderRadius: 0,
-        padding: '32px 32px',
-        position: 'relative',
-        overflow: 'hidden',
-    },
-    feedbackTop: {
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 12,
-        marginBottom: 10,
-    },
-    feedbackTitleWrap: {
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 4,
-    },
-    feedbackEyebrow: {
-        fontSize: '0.625rem',
-        fontWeight: 700,
-        letterSpacing: '0.14em',
-        textTransform: 'uppercase',
-        color: studentTokens.accent,
-    },
-    feedbackTitle: {
-        margin: 0,
-        fontSize: '1.25rem',
-        fontWeight: 600,
-        color: studentTokens.textPrimary,
-    },
-    feedbackMeta: {
-        fontSize: '0.75rem',
-        color: studentTokens.textMuted,
-    },
-    refreshButton: {
-        minWidth: 126,
-        height: 38,
-        padding: '0 16px',
-        borderRadius: studentTokens.radiusSoft,
-        border: 'none',
-        background: studentTokens.accent,
-        color: '#faf6ff',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        cursor: 'pointer',
-        flexShrink: 0,
-        fontSize: '0.7rem',
-        fontWeight: 700,
-        letterSpacing: '0.08em',
-        textTransform: 'uppercase',
-    },
-    refreshButtonDisabled: {
-        background: studentTokens.bgSurfaceStrong,
-        color: studentTokens.textDim,
-        cursor: 'not-allowed',
-    },
-    feedbackBody: {
-        fontSize: '0.875rem',
-        lineHeight: 1.6,
-        color: studentTokens.textBody,
-        whiteSpace: 'pre-wrap',
-    },
-    feedbackList: {
-        margin: '10px 0 0',
-        paddingLeft: 18,
-        color: studentTokens.textBody,
-        fontSize: '0.8125rem',
-        lineHeight: 1.6,
-    },
-    viewSection: {
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 14,
-    },
-    sectionHeader: {
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 6,
-    },
-    sectionTitle: {
-        margin: 0,
-        fontSize: '0.875rem',
-        fontWeight: 700,
-        color: studentTokens.textMuted,
-        textTransform: 'uppercase',
-        letterSpacing: '0.14em',
-    },
-    sectionBody: {
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 12,
-    },
-    pageTabBar: {
-        display: 'flex',
-        gap: 32,
-        overflowX: 'auto',
-        padding: '0 0 0',
-        marginTop: 32,
-        borderBottom: `1px solid rgba(171, 179, 183, 0.1)`,
-    },
-    pageTab: {
-        padding: '0 0 16px',
-        fontWeight: 500,
-        fontSize: '0.875rem',
-        color: studentTokens.textMuted,
-        cursor: 'pointer',
-        border: 'none',
-        background: 'transparent',
-        borderBottom: '2px solid transparent',
-        transition: 'color 0.15s ease, border-color 0.15s ease',
-        whiteSpace: 'nowrap',
-        fontFamily: 'inherit',
-    },
-    pageTabActive: {
-        color: studentTokens.accent,
-        fontWeight: 600,
-        borderBottom: `2px solid ${studentTokens.accent}`,
-    },
-    feedbackDecoration: {
-        position: 'absolute',
-        right: -18,
-        bottom: -16,
-        fontSize: '5rem',
-        fontWeight: 800,
-        letterSpacing: '-0.06em',
-        color: 'rgba(43, 52, 55, 0.05)',
-        pointerEvents: 'none',
-        userSelect: 'none',
-    },
+const LENS_TITLES: Record<AcademicRecordLens, string> = {
+  overview: 'Academic Record',
+  thcs: 'THCS Progress',
+  ielts: 'IELTS Progress',
+  course: 'By Course',
+  books: 'Book Activities',
 };
 
+interface AcademicRecordReturnContext {
+  readonly route?: RouteName;
+  readonly params?: RouteParams;
+  readonly path?: string;
+}
+
+const ALLOWED_RETURN_ROUTES = new Set<RouteName>([
+  'STUDENT_DASHBOARD',
+  'STUDENT_HOMEWORK',
+  'STUDENT_HOMEWORK_DETAIL',
+  'STUDENT_LIBRARY',
+  'STUDENT_LIBRARY_BOOKS',
+  'STUDENT_ACADEMIC_RECORD_HISTORY',
+  'STUDENT_COURSES',
+  'STUDENT_COURSE_DETAIL',
+  'STUDENT_CLASS_DETAIL',
+  'STUDENT_AGENDA',
+]);
+
+function resolveValidatedReturnDestination(
+  rawReturnContext: unknown,
+): { route: RouteName; params?: RouteParams } | null {
+  if (!rawReturnContext) return null;
+
+  if (typeof rawReturnContext === 'object') {
+    const ctx = rawReturnContext as AcademicRecordReturnContext;
+    if (ctx.route && ALLOWED_RETURN_ROUTES.has(ctx.route)) {
+      return { route: ctx.route, params: ctx.params };
+    }
+    if (typeof ctx.path === 'string') {
+      return resolveReturnRouteFromPath(ctx.path);
+    }
+    return null;
+  }
+
+  if (typeof rawReturnContext === 'string') {
+    return resolveReturnRouteFromPath(rawReturnContext);
+  }
+
+  return null;
+}
+
+function resolveReturnRouteFromPath(path: string): { route: RouteName; params?: RouteParams } | null {
+  const cleanPath = path.split('?')[0]?.trim() ?? '';
+  if (!cleanPath.startsWith('/student') || cleanPath.includes('..') || cleanPath.includes('\\')) {
+    return null;
+  }
+  if (cleanPath === '/student' || cleanPath === '/student/dashboard') {
+    return { route: 'STUDENT_DASHBOARD' };
+  }
+  if (cleanPath === '/student/library') return { route: 'STUDENT_LIBRARY' };
+  if (cleanPath === '/student/library/books') return { route: 'STUDENT_LIBRARY_BOOKS' };
+  if (cleanPath === '/student/homework') return { route: 'STUDENT_HOMEWORK' };
+  if (cleanPath === '/student/academic-record/history') return { route: 'STUDENT_ACADEMIC_RECORD_HISTORY' };
+  if (cleanPath === '/student/courses') return { route: 'STUDENT_COURSES' };
+  if (cleanPath === '/student/agenda') return { route: 'STUDENT_AGENDA' };
+
+  const hwMatch = /^\/student\/homework\/([^/]+)$/.exec(cleanPath);
+  if (hwMatch?.[1]) return { route: 'STUDENT_HOMEWORK_DETAIL', params: { homeworkId: hwMatch[1] } };
+  const courseMatch = /^\/student\/courses\/([^/]+)$/.exec(cleanPath);
+  if (courseMatch?.[1]) return { route: 'STUDENT_COURSE_DETAIL', params: { courseId: courseMatch[1] } };
+  const classMatch = /^\/student\/classes\/([^/]+)$/.exec(cleanPath);
+  if (classMatch?.[1]) return { route: 'STUDENT_CLASS_DETAIL', params: { classId: classMatch[1] } };
+
+  return null;
+}
+
 /**
- * Student Academic Record host page.
+ * Student Academic Record host page (PRD 0064 AR-1..AR-8).
  *
- * Student Data-Loading Contract (`documentation/rules/student-data-loading.md`,
- * `@doc/architecture/academic-record/academic-record-page-architecture`,
- * `@doc/patterns/pattern-student-shell-single-data-owner`,
- * `@doc/patterns/pattern-summary-first-detail-on-demand`):
- * - Canonical Book Homework owner: `StudentShellDataContext` (`useResolvedStudentHomeworkList`),
- *   hydrated once per student from the bounded RTDB read model `student_book_homework_summaries/{studentId}`.
- * - Summary-first / zero N+1: `bookActivityResults` is derived synchronously in memory via
- *   `deriveAcademicRecordBookResults` (zero per-card Worker fetches, zero write-on-read);
- *   full attempt detail loads only on demand when navigating to `RESULT_DETAIL`.
- * - Refresh & revisit policy: reuses shell-owned stale-while-revalidate homework items and
- *   filters `dateRange` purely in memory across tab and period switches.
+ * Data-loading contract (`documentation/rules/student-data-loading.md`):
+ * - Canonical Book Homework & release-lock owner: `StudentShellDataContext` (`useResolvedStudentHomeworkList`).
+ * - Page host owns base results, THCS progress, and Progressive Feedback via shared module caches
+ *   (stale-while-revalidate; zero duplicate fetches on lens switch; zero write-on-read).
+ * - Full result detail loads strictly on demand via `DeferredResultSlidePanel`.
  */
 export const AcademicRecordPage: React.FC = () => {
-    const { user, profile } = useAuth();
-    const { navigateTo } = useNavigation('student');
-    const { homeworkItems } = useResolvedStudentHomeworkList(user?.uid || '');
-    const location = useLocation();
-    const [searchParams, setSearchParams] = useSearchParams();
-    const { trackAction } = useFeatureTracking('academicRecords');
-    const [{ maintenance: aiMaintenance, loaded: aiStatusLoaded }] = useAIStatus();
-    const isMobile = useMediaQuery('(max-width: 768px)');
-    const initialResultsCache = user?.uid
-        ? academicRecordResultsCache.get(getAcademicRecordResultsCacheKey(user.uid, 'all')) ?? null
-        : null;
-    const initialFeedbackCache = user?.uid && academicRecordFeedbackCache.has(user.uid)
-        ? academicRecordFeedbackCache.get(user.uid) ?? null
-        : null;
-    const initialThcsCache = user?.uid && academicRecordThcsCache.has(user.uid)
-        ? academicRecordThcsCache.get(user.uid) ?? null
-        : null;
+  const { user } = useAuth();
+  const { navigateTo } = useNavigation('student');
+  const {
+    homeworkItems,
+    isLoading: isHomeworkLoading,
+    error: homeworkError,
+  } = useResolvedStudentHomeworkList(user?.uid || '');
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { trackAction } = useFeatureTracking(FEATURE_IDS.academicRecords);
+  const [{ maintenance: aiMaintenance, loaded: aiStatusLoaded }] = useAIStatus();
+  const { isMobile } = useScreenSize();
 
-    const selectedResultId = searchParams.get('result');
+  const initialResultsCache = user?.uid
+    ? academicRecordResultsCache.get(getAcademicRecordResultsCacheKey(user.uid, 'all')) ?? null
+    : null;
+  const initialFeedbackCache = user?.uid && academicRecordFeedbackCache.has(user.uid)
+    ? academicRecordFeedbackCache.get(user.uid) ?? null
+    : null;
+  const initialThcsCache = user?.uid && academicRecordThcsCache.has(user.uid)
+    ? academicRecordThcsCache.get(user.uid) ?? null
+    : null;
 
-    const [results, setResults] = useState<EnhancedTestResultRecord[]>(() => initialResultsCache ?? []);
-    const [loading, setLoading] = useState(() => Boolean(user?.uid) && !initialResultsCache);
-    const [error, setError] = useState<string | null>(null);
-    const [progressiveFeedback, setProgressiveFeedback] = useState<ProgressiveFeedbackRecord | null>(() => initialFeedbackCache);
-    const [progressiveFeedbackLoading, setProgressiveFeedbackLoading] = useState(() => Boolean(user?.uid) && !(user?.uid && academicRecordFeedbackCache.has(user.uid)));
-    const [thcsProgress, setThcsProgress] = useState<ThcsProgressData | null>(() => initialThcsCache);
-    const [thcsLoading, setThcsLoading] = useState(() => Boolean(user?.uid) && !(user?.uid && academicRecordThcsCache.has(user.uid)));
-    const [dateRange, setDateRange] = useState<string>('all');
-    const [activeView, setActiveView] = useState<MainView>('overview');
-    const bookActivityResults = useMemo<readonly AcademicRecordBookResultRow[]>(
-        () => deriveAcademicRecordBookResults({
-            studentId: user?.uid || '',
-            homeworkItems,
-            dateRange,
-        }),
-        [dateRange, homeworkItems, user?.uid],
+  const selectedResultId = searchParams.get('result');
+
+  const [results, setResults] = useState<EnhancedTestResultRecord[]>(() => initialResultsCache ?? []);
+  const [allTimeResults, setAllTimeResults] = useState<EnhancedTestResultRecord[]>(() => initialResultsCache ?? []);
+  const [loading, setLoading] = useState(() => Boolean(user?.uid) && !initialResultsCache);
+  const [error, setError] = useState<string | null>(null);
+  const [accessDenied, setAccessDenied] = useState(false);
+  const [progressiveFeedback, setProgressiveFeedback] = useState<ProgressiveFeedbackRecord | null>(
+    () => initialFeedbackCache,
+  );
+  const [progressiveFeedbackLoading, setProgressiveFeedbackLoading] = useState(
+    () => Boolean(user?.uid) && !(user?.uid && academicRecordFeedbackCache.has(user.uid)),
+  );
+  const [progressiveFeedbackError, setProgressiveFeedbackError] = useState<string | null>(null);
+  const [thcsProgress, setThcsProgress] = useState<ThcsProgressData | null>(() => initialThcsCache);
+  const [thcsLoading, setThcsLoading] = useState(
+    () => Boolean(user?.uid) && !(user?.uid && academicRecordThcsCache.has(user.uid)),
+  );
+  const [thcsError, setThcsError] = useState<string | null>(null);
+
+  const [dateRange, setDateRange] = useState<AcademicRecordPeriod>('all');
+  const [activeLens, setActiveLens] = useState<AcademicRecordLens>('overview');
+  const [selectedIeltsSkill, setSelectedIeltsSkill] = useState<IeltsSkillFilter>('all');
+  const [selectedBook, setSelectedBook] = useState('');
+  const [bookStatus, setBookStatus] = useState<AcademicBookStatus>('all');
+  const [selectedCourse, setSelectedCourse] = useState('');
+  const [lastResults, setLastResults] = useState<Partial<Record<AcademicRecordLens, string>>>({});
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [periodSheetOpen, setPeriodSheetOpen] = useState(false);
+  const [feedbackOverlayOpen, setFeedbackOverlayOpen] = useState(false);
+  const [viewStateHydrated, setViewStateHydrated] = useState(false);
+  const [returnScroll, setReturnScroll] = useState<number | null>(null);
+
+  const moreAnchorRef = useRef<HTMLDivElement>(null);
+  const moreTriggerRef = useRef<HTMLButtonElement>(null);
+  const periodTriggerRef = useRef<HTMLButtonElement>(null);
+  const feedbackTriggerRef = useRef<HTMLButtonElement>(null);
+  const periodButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const fetchRequestIdRef = useRef(0);
+  const historyTriggerRef = useRef<HTMLButtonElement>(null);
+  const pendingTriggerRef = useRef<HTMLButtonElement>(null);
+  const booksTriggerRef = useRef<HTMLButtonElement>(null);
+  const bookPreviewTriggerRef = useRef<HTMLButtonElement>(null);
+  const bookShortcutUsed = useRef<'all' | 'preview' | null>(null);
+  const lensButtons = useRef<Partial<Record<AcademicRecordLens, HTMLButtonElement | null>>>({});
+  const historyReturnHandled = useRef(false);
+  const { ref: sheetRef, getPosition: getSheetPosition, restore: restoreSheet } =
+    useAcademicRecordSheet(activeLens, !loading || results.length > 0);
+  const resetRecordsView = Boolean((location.state as { resetRecordsView?: boolean } | null)?.resetRecordsView);
+
+  // Restore lightweight view state (lens, period, skill) — explicit URL/state overrides (CJ-2, CJ-6)
+  useEffect(() => {
+    if (!user?.uid) {
+      setViewStateHydrated(true);
+      return;
+    }
+
+    let cancelled = false;
+    void loadStudentViewState(user.uid, 'academic-record')
+      .then((stored) => {
+        if (cancelled || !stored) return;
+        if (resetRecordsView) return;
+
+        if (
+          stored.lens === 'overview'
+          || stored.lens === 'thcs'
+          || stored.lens === 'ielts'
+          || stored.lens === 'course'
+          || stored.lens === 'books'
+        ) {
+          setActiveLens(stored.lens);
+        }
+        if (stored.period === 'quarter' || stored.period === 'year' || stored.period === 'all') {
+          setDateRange(stored.period);
+        }
+        const storedSkill = stored.filters?.skill;
+        if (
+          storedSkill === 'all'
+          || storedSkill === 'reading'
+          || storedSkill === 'listening'
+          || storedSkill === 'writing'
+          || storedSkill === 'speaking'
+        ) {
+          setSelectedIeltsSkill(storedSkill);
+        }
+        if (typeof stored.filters?.book === 'string') setSelectedBook(stored.filters.book);
+        if (stored.filters?.bookStatus === 'graded' || stored.filters?.bookStatus === 'pending' || stored.filters?.bookStatus === 'all') {
+          setBookStatus(stored.filters.bookStatus);
+        }
+        if (typeof stored.filters?.course === 'string') setSelectedCourse(stored.filters.course);
+        if (typeof stored.scrollY === 'number') setReturnScroll(stored.scrollY);
+      })
+      .finally(() => {
+        if (!cancelled) setViewStateHydrated(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [resetRecordsView, user?.uid]);
+
+  useLayoutEffect(() => {
+    if (returnScroll === null || loading || !sheetRef.current) return;
+    restoreSheet(returnScroll);
+    setReturnScroll(null);
+  }, [loading, restoreSheet, returnScroll, sheetRef]);
+
+  const persistView = useCallback(() => {
+    if (!user?.uid || !viewStateHydrated) return;
+    void saveStudentViewState(user.uid, 'academic-record', {
+      lens: activeLens,
+      period: dateRange,
+      scrollY: getSheetPosition(),
+      filters: { skill: selectedIeltsSkill, book: selectedBook, bookStatus, course: selectedCourse },
+    });
+  }, [activeLens, bookStatus, dateRange, getSheetPosition, selectedBook, selectedCourse, selectedIeltsSkill, user?.uid, viewStateHydrated]);
+  useEffect(persistView, [persistView]);
+
+  // Close "More" popover on outside click or Escape (TavrixUI Popover interaction contract)
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (moreAnchorRef.current && !moreAnchorRef.current.contains(event.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMoreMenuOpen(false);
+        moreTriggerRef.current?.focus();
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [moreMenuOpen]);
+
+  // Fetch base results (stale-while-revalidate via module cache + monotonic stale-request guard)
+  const fetchResults = useCallback(async () => {
+    if (!user?.uid) return;
+
+    const requestId = ++fetchRequestIdRef.current;
+    const cacheKey = getAcademicRecordResultsCacheKey(user.uid, dateRange);
+    const cachedResults = academicRecordResultsCache.get(cacheKey) ?? null;
+
+    if (cachedResults) {
+      setResults(cachedResults);
+    } else {
+      setResults([]);
+    }
+
+    setLoading(!cachedResults);
+    setError(null);
+
+    try {
+      const fetchedResults = await fetchAcademicRecordResults(user.uid, dateRange);
+      academicRecordResultsCache.set(cacheKey, fetchedResults);
+      if (requestId !== fetchRequestIdRef.current) return;
+      setAccessDenied(false);
+      setResults(fetchedResults);
+      if (dateRange === 'all') {
+        setAllTimeResults(fetchedResults);
+      }
+    } catch (err) {
+      if (requestId !== fetchRequestIdRef.current) return;
+      console.error('Error fetching academic records:', err);
+      if (isPermissionDeniedError(err)) {
+        clearAcademicRecordCachesForStudent(user.uid);
+        setResults([]);
+        setAllTimeResults([]);
+        setThcsProgress(null);
+        setProgressiveFeedback(null);
+        setFeedbackOverlayOpen(false);
+        setAccessDenied(true);
+        setError('You no longer have permission to view these academic records.');
+      } else {
+        setAccessDenied(false);
+        setError(
+          cachedResults && cachedResults.length > 0
+            ? 'Could not refresh your latest academic records. Showing cached records.'
+            : 'Failed to load your academic records. Please try again.',
+        );
+      }
+    } finally {
+      if (requestId === fetchRequestIdRef.current) {
+        setLoading(false);
+      }
+    }
+  }, [dateRange, user?.uid]);
+
+  useEffect(() => {
+    if (!user?.uid) {
+      setResults([]);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
+    const cachedResults = academicRecordResultsCache.get(
+      getAcademicRecordResultsCacheKey(user.uid, dateRange),
     );
+    if (cachedResults) {
+      setResults(cachedResults);
+      setLoading(false);
+    }
 
-    const latestResults = useMemo(() => getLatestResultPerTest(results), [results]);
-    const ieltsResults = useMemo(
-        () => latestResults.filter((result) => {
-            if ((result as any).thcsData) {
-                return false;
-            }
+    void fetchResults();
+  }, [dateRange, fetchResults, user?.uid]);
 
-            const skill = String(result.testSkill || '').toLowerCase();
-            return ['reading', 'listening', 'writing', 'speaking'].includes(skill);
-        }),
-        [latestResults],
-    );
+  // Keep an all-time result snapshot available so Progressive Feedback authorization stays
+  // period-independent when the student switches to Last 3 Months or Last 12 Months (Q90, AR-8).
+  useEffect(() => {
+    if (!user?.uid || dateRange === 'all' || accessDenied) return;
+    const allKey = getAcademicRecordResultsCacheKey(user.uid, 'all');
+    const cachedAll = academicRecordResultsCache.get(allKey);
+    if (cachedAll) {
+      setAllTimeResults(cachedAll);
+      return;
+    }
 
-    const fetchResults = useCallback(async () => {
-        if (!user?.uid) return;
-
-        const cacheKey = getAcademicRecordResultsCacheKey(user.uid, dateRange);
-        const cachedResults = academicRecordResultsCache.get(cacheKey) ?? null;
-
-        if (cachedResults) {
-            setResults(cachedResults);
-        } else {
-            setResults([]);
+    let cancelled = false;
+    void fetchAcademicRecordResults(user.uid, 'all')
+      .then((fetchedAll) => {
+        academicRecordResultsCache.set(allKey, fetchedAll);
+        if (!cancelled) {
+          setAllTimeResults(fetchedAll);
         }
-
-        setLoading(!cachedResults);
-        setError(null);
-
-        try {
-            const fetchedResults = await fetchAcademicRecordResults(user.uid, dateRange);
-            academicRecordResultsCache.set(cacheKey, fetchedResults);
-            setResults(fetchedResults);
-        } catch (err) {
-            console.error('Error fetching academic records:', err);
-            setError('Failed to load your academic records. Please try again.');
-        } finally {
-            setLoading(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (isPermissionDeniedError(err)) {
+          clearAcademicRecordCachesForStudent(user.uid);
+          setResults([]);
+          setAllTimeResults([]);
+          setThcsProgress(null);
+          setProgressiveFeedback(null);
+          setFeedbackOverlayOpen(false);
+          setAccessDenied(true);
+          setError('You no longer have permission to view these academic records.');
         }
-    }, [dateRange, user?.uid]);
+      });
 
-    useEffect(() => {
-        if (!user?.uid) {
-            setResults([]);
-            setLoading(false);
-            setError(null);
-            return;
-        }
+    return () => {
+      cancelled = true;
+    };
+  }, [accessDenied, dateRange, user?.uid]);
 
-        const cachedResults = academicRecordResultsCache.get(getAcademicRecordResultsCacheKey(user.uid, dateRange));
-        if (cachedResults) {
-            setResults(cachedResults);
-            setLoading(false);
-        }
+  // Fetch THCS progress (stale-while-revalidate + section-owned error/retry, Q186)
+  const loadThcsProgress = useCallback(async () => {
+    if (!user?.uid) {
+      setThcsProgress(null);
+      setThcsLoading(false);
+      setThcsError(null);
+      return;
+    }
 
-        void fetchResults();
-    }, [fetchResults]);
+    const hasCached = academicRecordThcsCache.has(user.uid);
+    if (hasCached) {
+      setThcsProgress(academicRecordThcsCache.get(user.uid) ?? null);
+    }
+    setThcsLoading(!hasCached);
+    setThcsError(null);
 
-    useEffect(() => {
-        if (!user?.uid) {
-            setThcsProgress(null);
-            setThcsLoading(false);
-            return;
-        }
+    try {
+      const nextProgress = await getThcsProgress(user.uid);
+      setThcsProgress(nextProgress);
+      academicRecordThcsCache.set(user.uid, nextProgress);
+    } catch (err) {
+      console.error('Failed to load THCS progress:', err);
+      if (isPermissionDeniedError(err)) {
+        academicRecordThcsCache.delete(user.uid);
+        setThcsProgress(null);
+        setThcsError('You do not have permission to view THCS progress right now.');
+      } else {
+        setThcsError('Could not load THCS progress. Please try again.');
+      }
+    } finally {
+      setThcsLoading(false);
+    }
+  }, [user?.uid]);
 
-        if (academicRecordThcsCache.has(user.uid)) {
-            setThcsProgress(academicRecordThcsCache.get(user.uid) ?? null);
-            setThcsLoading(false);
-        }
+  useEffect(() => {
+    void loadThcsProgress();
+  }, [loadThcsProgress]);
 
-        let cancelled = false;
+  // Fail-closed homework release filtering (HW-8, CJ-5)
+  const homeworkReleaseReady = !isHomeworkLoading && !homeworkError;
+  const { visibleResults, lockedResultIds, releasedResultIds } = useMemo(
+    () => filterAuthorizedAcademicResults(results, homeworkItems, isHomeworkLoading, homeworkError),
+    [homeworkError, homeworkItems, isHomeworkLoading, results],
+  );
+  const visibleResultIdSet = useMemo(
+    () => new Set(visibleResults.map((item) => item.resultId)),
+    [visibleResults],
+  );
+  const isResultAllowedForProgressiveFeedback = useCallback(
+    (item: EnhancedTestResultRecord): boolean => {
+      if (!homeworkReleaseReady) return false;
+      if (lockedResultIds.has(item.resultId)) return false;
+      const isHomeworkResult =
+        item.context?.type === 'homework'
+        || Boolean((item as { homeworkId?: string }).homeworkId)
+        || Boolean((item as { sessionId?: string }).sessionId?.startsWith('hw_'));
+      if (isHomeworkResult) {
+        return releasedResultIds.has(item.resultId);
+      }
+      return true;
+    },
+    [homeworkReleaseReady, lockedResultIds, releasedResultIds],
+  );
+  const hasLockedThcsHomework = useMemo(() => {
+    if (!homeworkReleaseReady) return true;
+    return homeworkItems.some((item) => {
+      if (item.canViewFeedback) return false;
+      const hw = item.homework as { materialType?: string; testType?: string };
+      const kind = `${hw.materialType ?? ''} ${hw.testType ?? ''}`.toLowerCase();
+      return kind.includes('thcs') || kind.includes('thpt');
+    });
+  }, [homeworkItems, homeworkReleaseReady]);
 
-        const loadThcsProgress = async () => {
-            try {
-                setThcsLoading(!academicRecordThcsCache.has(user.uid));
-                const nextProgress = await getThcsProgress(user.uid);
-                if (!cancelled) {
-                    setThcsProgress(nextProgress);
-                    academicRecordThcsCache.set(user.uid, nextProgress);
-                }
-            } catch (err) {
-                console.error('Failed to load THCS progress:', err);
-            } finally {
-                if (!cancelled) {
-                    setThcsLoading(false);
-                }
-            }
-        };
+  // Fetch Progressive Feedback (preserving existing generation window & cooldown + section-owned retry)
+  const loadProgressiveFeedback = useCallback(async () => {
+    if (!user?.uid) {
+      setProgressiveFeedback(null);
+      setProgressiveFeedbackLoading(false);
+      setProgressiveFeedbackError(null);
+      return;
+    }
 
-        loadThcsProgress();
+    const hasCached = academicRecordFeedbackCache.has(user.uid);
+    if (hasCached) {
+      setProgressiveFeedback(academicRecordFeedbackCache.get(user.uid) ?? null);
+    }
+    setProgressiveFeedbackLoading(!hasCached);
+    setProgressiveFeedbackError(null);
 
-        return () => {
-            cancelled = true;
-        };
-    }, [user?.uid]);
+    try {
+      const existing = await getProgressiveFeedback(user.uid);
+      setProgressiveFeedback(existing);
+      academicRecordFeedbackCache.set(user.uid, existing);
 
-    useEffect(() => {
-        if (!user?.uid) {
-            setProgressiveFeedback(null);
-            setProgressiveFeedbackLoading(false);
-            return;
-        }
+      const shouldRefresh =
+        !existing
+        || !existing.nextScheduledRefreshAt
+        || Date.now() >= existing.nextScheduledRefreshAt;
 
-        if (academicRecordFeedbackCache.has(user.uid)) {
-            setProgressiveFeedback(academicRecordFeedbackCache.get(user.uid) ?? null);
-            setProgressiveFeedbackLoading(false);
-        }
-
-        let cancelled = false;
-
-        const loadProgressiveFeedback = async () => {
-            try {
-                setProgressiveFeedbackLoading(!academicRecordFeedbackCache.has(user.uid));
-                const existing = await getProgressiveFeedback(user.uid);
-                if (!cancelled) {
-                    setProgressiveFeedback(existing);
-                    academicRecordFeedbackCache.set(user.uid, existing);
-                }
-
-                const shouldRefresh = !existing
-                    || !existing.nextScheduledRefreshAt
-                    || Date.now() >= existing.nextScheduledRefreshAt;
-
-                if (shouldRefresh) {
-                    const refreshed = await refreshProgressiveFeedback(user.uid);
-                    if (!cancelled && refreshed) {
-                        setProgressiveFeedback(refreshed);
-                        academicRecordFeedbackCache.set(user.uid, refreshed);
-                    }
-                }
-            } catch (err) {
-                console.error('Failed to load progressive feedback:', err);
-            } finally {
-                if (!cancelled) {
-                    setProgressiveFeedbackLoading(false);
-                }
-            }
-        };
-
-        loadProgressiveFeedback();
-
-        return () => {
-            cancelled = true;
-        };
-    }, [user?.uid]);
-
-    useEffect(() => {
-        if (location.state?.resultId && location.state?.showResult) {
-            setSearchParams({ result: location.state.resultId }, { replace: true });
-        }
-
-        if (location.state?.resetRecordsView) {
-            setSearchParams({}, { replace: true });
-        }
-    }, [location.state, setSearchParams]);
-
-    const handleOpenResult = useCallback((resultId: string) => {
-        setSearchParams({ result: resultId });
-        trackAction('openSlidePanel', { resultId });
-    }, [setSearchParams, trackAction]);
-
-    const handleOpenBookActivityResult = useCallback((row: AcademicRecordBookResultRow) => {
-        trackAction('openBookActivityResult', {
-            homeworkId: row.homeworkId,
-            activityId: row.activityId,
+      if (shouldRefresh && homeworkReleaseReady) {
+        const refreshed = await refreshProgressiveFeedback(user.uid, {
+          allowedResultFilter: isResultAllowedForProgressiveFeedback,
         });
-        if (row.resultHandle) {
-            navigateTo('RESULT_DETAIL', { resultId: row.resultHandle }, {
-                reason: 'student_academic_record_book_activity_result',
-            });
-            return;
+        if (refreshed) {
+          setProgressiveFeedback(refreshed);
+          academicRecordFeedbackCache.set(user.uid, refreshed);
         }
-        navigateTo('STUDENT_HOMEWORK_DETAIL', { homeworkId: row.homeworkId }, {
-            reason: 'student_academic_record_book_activity_homework',
-        });
-    }, [navigateTo, trackAction]);
+      }
+    } catch (err) {
+      console.error('Failed to load progressive feedback:', err);
+      if (isPermissionDeniedError(err)) {
+        academicRecordFeedbackCache.delete(user.uid);
+        setProgressiveFeedback(null);
+        setProgressiveFeedbackError('You do not have permission to view progressive feedback.');
+      } else {
+        setProgressiveFeedbackError('Could not load progressive feedback right now.');
+      }
+    } finally {
+      setProgressiveFeedbackLoading(false);
+    }
+  }, [homeworkReleaseReady, isResultAllowedForProgressiveFeedback, user?.uid]);
 
-    const handleClosePanel = useCallback(() => {
-        setSearchParams({}, { replace: true });
-        trackAction('closeSlidePanel');
-    }, [setSearchParams, trackAction]);
+  useEffect(() => {
+    void loadProgressiveFeedback();
+  }, [loadProgressiveFeedback]);
 
-    const handleThcsHistoryClick = useCallback((historyTestId: string) => {
-        const latestMatch = [...results]
-            .sort((a, b) => b.submittedAt - a.submittedAt)
-            .find((result) => {
-                const candidateIds = [
-                    (result as any).testId,
-                    (result as any).quizId,
-                    result.resultId,
-                ].filter(Boolean);
+  // Handle incoming router state
+  useEffect(() => {
+    const state = location.state as { resultId?: string; showResult?: boolean; resetRecordsView?: boolean; returnContext?: unknown } | null;
+    if (state?.resultId && state?.showResult) {
+      setSearchParams(
+        { result: state.resultId },
+        {
+          replace: true,
+          ...(state.returnContext ? { state: { returnContext: state.returnContext } } : {}),
+        },
+      );
+    }
+    if (state?.resetRecordsView) {
+      setSearchParams({}, { replace: true });
+      setActiveLens('overview');
+    }
+  }, [location.state, setSearchParams]);
 
-                return candidateIds.includes(historyTestId);
-            });
+  // Period-independent all-time authorized IDs so switching to Last 3 Months never suppresses
+  // valid Progressive Feedback while locked or unconfirmed homework IDs still fail closed (Q90, AR-8, HW-8).
+  const allTimeAuthorizedResultIdSet = useMemo(() => {
+    const ids = new Set<string>();
+    for (const item of allTimeResults) {
+      if (item?.resultId && isResultAllowedForProgressiveFeedback(item)) {
+        ids.add(item.resultId);
+      }
+    }
+    for (const item of visibleResults) {
+      if (item?.resultId) {
+        ids.add(item.resultId);
+      }
+    }
+    return ids;
+  }, [allTimeResults, isResultAllowedForProgressiveFeedback, visibleResults]);
 
-        if (latestMatch?.resultId) {
-            handleOpenResult(latestMatch.resultId);
-        }
-    }, [handleOpenResult, results]);
-
-    const handleRefreshProgressiveFeedback = async () => {
-        if (!user?.uid) return;
-
-        if (aiStatusLoaded && aiMaintenance) {
-            trackAction('retryAiFeedback', { source: 'academic_record', outcome: 'blocked_maintenance' });
-            return;
-        }
-
-        try {
-            trackAction('retryAiFeedback', { source: 'academic_record', outcome: 'manual_refresh' });
-            setProgressiveFeedbackLoading(true);
-            const refreshed = await refreshProgressiveFeedback(user.uid, { manual: true, force: true });
-            setProgressiveFeedback(refreshed);
-            academicRecordFeedbackCache.set(user.uid, refreshed);
-        } catch (err) {
-            console.error('Failed to manually refresh progressive feedback:', err);
-        } finally {
-            setProgressiveFeedbackLoading(false);
-        }
-    };
-
-    const validScores = results.filter((result) => result.percentage !== undefined && result.percentage !== null);
-    const averageScore = validScores.length > 0
-        ? Math.round(validScores.reduce((sum, result) => sum + (result.percentage || 0), 0) / validScores.length)
-        : 0;
-    const bestScore = validScores.length > 0
-        ? Math.max(...validScores.map((result) => result.percentage || 0))
-        : 0;
-
-    const canManualRefresh = !!progressiveFeedback
-        && (!progressiveFeedback.nextEligibleManualRefreshAt || Date.now() >= progressiveFeedback.nextEligibleManualRefreshAt);
-    const isProgressiveFeedbackRefreshDisabled =
-        !canManualRefresh
-        || progressiveFeedbackLoading
-        || (aiStatusLoaded && aiMaintenance);
-    const progressiveFeedbackRefreshTitle = aiStatusLoaded && aiMaintenance
-        ? 'AI system is in maintenance while all available API keys cool down.'
-        : canManualRefresh
-            ? 'Refresh progressive feedback now'
-            : 'Manual refresh becomes available 24 hours after the last manual refresh';
-
-    const mobileTitle = MAIN_VIEW_OPTIONS.find((option) => option.value === activeView)?.label || 'Records';
-
-    const renderOverviewView = () => {
-        if (loading && results.length === 0) {
-            return (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '64px 16px' }}>
-                    <div
-                        style={{
-                            width: 32,
-                            height: 32,
-                            border: `3px solid ${studentTokens.accentSoft}`,
-                            borderTopColor: studentTokens.accent,
-                            borderRadius: '50%',
-                            animation: 'spin 0.8s linear infinite',
-                        }}
-                    />
-                    <style>{'@keyframes spin { to { transform: rotate(360deg); } }'}</style>
-                    <p style={{ color: studentTokens.textMuted, marginTop: 16 }}>Loading your academic records...</p>
-                </div>
-            );
-        }
-
-        return (
-            <>
-                <div style={{ ...localStyles.statsGrid, ...(isMobile ? mobileStyles.singleColumnGrid : {}) }}>
-                    <div style={{ ...localStyles.statCard, ...(isMobile ? { padding: '20px 18px' } : {}) }}>
-                        <div style={localStyles.statLabel}>Total Tests</div>
-                        <div style={localStyles.statValueRow}>
-                            <span style={localStyles.statValue}>{results.length}</span>
-                            <span style={localStyles.statHint}>Recorded</span>
-                        </div>
-                    </div>
-                    <div style={{ ...localStyles.statCard, ...(isMobile ? { padding: '20px 18px' } : {}) }}>
-                        <div style={localStyles.statLabel}>Average Score</div>
-                        <div style={localStyles.statValueRow}>
-                            <span style={{ ...localStyles.statValue, color: studentTokens.accent }}>{averageScore}%</span>
-                        </div>
-                    </div>
-                    <div style={{ ...localStyles.statCard, ...(isMobile ? { padding: '20px 18px' } : {}) }}>
-                        <div style={localStyles.statLabel}>Best Score</div>
-                        <div style={localStyles.statValueRow}>
-                            <span style={{ ...localStyles.statValue, color: '#4c5458' }}>{bestScore}%</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div style={{ ...localStyles.feedbackCard, ...(isMobile ? { padding: '24px 20px' } : {}) }}>
-                    <div style={{ ...localStyles.feedbackTop, ...(isMobile ? { flexDirection: 'column', alignItems: 'stretch' } : {}) }}>
-                        <div style={localStyles.feedbackTitleWrap}>
-                            <span style={localStyles.feedbackEyebrow}>Progressive Feedback</span>
-                            <h2 style={localStyles.feedbackTitle}>Recent Progress Synthesis</h2>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={handleRefreshProgressiveFeedback}
-                            style={{
-                                ...localStyles.refreshButton,
-                                ...(isMobile ? mobileStyles.fullWidthButton : {}),
-                                ...(isProgressiveFeedbackRefreshDisabled ? localStyles.refreshButtonDisabled : {}),
-                            }}
-                            disabled={isProgressiveFeedbackRefreshDisabled}
-                            aria-label="Refresh progressive feedback"
-                            title={progressiveFeedbackRefreshTitle}
-                        >
-                            Refresh
-                        </button>
-                    </div>
-                    {progressiveFeedbackLoading && !progressiveFeedback ? (
-                        <div style={localStyles.feedbackBody}>Loading progressive feedback...</div>
-                    ) : progressiveFeedback ? (
-                        <>
-                            <div style={localStyles.feedbackBody}>{progressiveFeedback.narrative.summary}</div>
-                            <div style={{ ...localStyles.feedbackMeta, marginTop: 10 }}>
-                                Generated {new Date(progressiveFeedback.generatedAt).toLocaleString()}
-                            </div>
-                        </>
-                    ) : (
-                        <>
-                            <div style={localStyles.feedbackBody}>
-                                Progressive feedback is not available yet. Complete more recent tests to generate a 5-day progress summary.
-                            </div>
-                            <ul style={localStyles.feedbackList}>
-                                <li>Refresh cadence: every 5 days automatically</li>
-                                <li>Manual refresh: once per 24 hours</li>
-                                <li>History window: latest 25 tests</li>
-                            </ul>
-                        </>
-                    )}
-                    <div style={localStyles.feedbackDecoration}>AI</div>
-                </div>
-
-                <section style={localStyles.viewSection}>
-                    <div style={localStyles.sectionHeader}>
-                        <h2 style={localStyles.sectionTitle}>Recent Assessment Results</h2>
-                    </div>
-                    <div style={localStyles.sectionBody}>
-                        <ResultTimeline
-                            results={latestResults}
-                            loading={loading}
-                            onResultClick={handleOpenResult}
-                            emptyMessage="No recent results found for the selected period"
-                            pageSize={6}
-                        />
-                    </div>
-                </section>
-
-                {bookActivityResults.length > 0 && (
-                    <section style={localStyles.viewSection} aria-labelledby="book-activity-results-title">
-                        <div style={localStyles.sectionHeader}>
-                            <h2 id="book-activity-results-title" style={localStyles.sectionTitle}>
-                                Book Activity Results
-                            </h2>
-                        </div>
-                        <div style={localStyles.sectionBody}>
-                            {bookActivityResults.map((row) => (
-                                <button
-                                    key={`${row.homeworkId}:${row.activityId}`}
-                                    type="button"
-                                    onClick={() => handleOpenBookActivityResult(row)}
-                                    style={{
-                                        width: '100%',
-                                        textAlign: 'left',
-                                        display: 'flex',
-                                        justifyContent: 'space-between',
-                                        alignItems: 'center',
-                                        gap: 16,
-                                        padding: '16px 18px',
-                                        borderRadius: 12,
-                                        border: `1px solid ${studentTokens.borderSoft}`,
-                                        background: studentTokens.bgSurfaceAlt,
-                                        cursor: 'pointer',
-                                        fontFamily: 'inherit',
-                                    }}
-                                >
-                                    <span style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
-                                        <span style={{ fontWeight: 600, fontSize: '0.95rem', color: studentTokens.textPrimary }}>
-                                            {row.homeworkTitle} — {row.activityLabel}
-                                        </span>
-                                        <span style={{ fontSize: '0.8rem', color: studentTokens.textMuted }}>
-                                            {row.statusLabel}
-                                        </span>
-                                    </span>
-                                    <span style={{ fontWeight: 700, fontSize: '0.95rem', color: studentTokens.accent, whiteSpace: 'nowrap' }}>
-                                        {row.scoreLabel ?? row.statusLabel}
-                                    </span>
-                                </button>
-                            ))}
-                        </div>
-                    </section>
-                )}
-            </>
-        );
-    };
-
-    const renderIeltsView = () => {
-        if (loading && results.length === 0) {
-            return renderOverviewView();
-        }
-
-        return (
-            <section style={localStyles.viewSection}>
-                <div style={localStyles.sectionHeader}>
-                    <h2 style={localStyles.sectionTitle}>IELTS Progress</h2>
-                </div>
-                <div style={localStyles.sectionBody}>
-                    <ResultsBySkill results={ieltsResults} isMobile={isMobile} onResultClick={handleOpenResult} />
-                </div>
-            </section>
-        );
-    };
-
-    const renderThcsView = () => {
-        if (loading && results.length === 0) {
-            return renderOverviewView();
-        }
-
-        return (
-            <section style={localStyles.viewSection}>
-                <div style={localStyles.sectionHeader}>
-                    <h2 style={localStyles.sectionTitle}>THCS Progress</h2>
-                </div>
-                <div style={localStyles.sectionBody}>
-                    <THCSProgressTab
-                        data={thcsProgress}
-                        isMobile={isMobile}
-                        loading={thcsLoading}
-                        onResultClick={handleThcsHistoryClick}
-                    />
-                </div>
-            </section>
-        );
-    };
-
-    const renderCourseView = () => {
-        if (loading && results.length === 0) {
-            return renderOverviewView();
-        }
-
-        return (
-            <section style={localStyles.viewSection}>
-                <div style={localStyles.sectionHeader}>
-                    <h2 style={localStyles.sectionTitle}>Course Results</h2>
-                </div>
-                <div style={localStyles.sectionBody}>
-                    <ResultsByCourse results={latestResults} isMobile={isMobile} onResultClick={handleOpenResult} />
-                </div>
-            </section>
-        );
-    };
-
-    const renderSidebar = () => (
-        <StudentSidebar user={user ? { ...user, avatarUrl: profile?.avatarUrl } : undefined} activePage="records" />
+  // Suppress Progressive Feedback unless release policy is ready and every source result is authorized (HW-8)
+  const progressiveFeedbackContainsLocked = useMemo(() => {
+    if (!progressiveFeedback) return false;
+    if (!homeworkReleaseReady) return true;
+    const basedOn = progressiveFeedback.basedOnResultIds ?? [];
+    if (basedOn.length === 0) return false;
+    return basedOn.some(
+      (id) => lockedResultIds.has(id) || (!releasedResultIds.has(id) && !allTimeAuthorizedResultIdSet.has(id)),
     );
+  }, [allTimeAuthorizedResultIdSet, homeworkReleaseReady, lockedResultIds, progressiveFeedback, releasedResultIds]);
+  const visibleProgressiveFeedback = progressiveFeedbackContainsLocked ? null : progressiveFeedback;
 
-    return (
-        <StudentLayout mobileTitle={mobileTitle} sidebar={renderSidebar()} rightRailVariant="academic-record">
-            <div style={{ ...localStyles.headerRow, ...(isMobile ? { flexDirection: 'column', alignItems: 'stretch', gap: 16 } : {}) }}>
-                <div style={{ ...S.feedHeaderText, flex: 1 }}>
-                    <h1 style={{ ...S.feedHeaderTitle, ...(isMobile ? { fontSize: '1.5rem' } : {}) }}>Academic Record</h1>
-                    <p style={{ ...S.feedHeaderSubtitle, maxWidth: 420, ...(isMobile ? mobileStyles.feedSubtitleHidden : {}) }}>
-                        Holistic performance tracking and feedback synthesis.
-                    </p>
-                </div>
-                <div style={{ ...localStyles.controlsRow, ...(isMobile ? { justifyContent: 'flex-start', width: '100%' } : {}) }}>
-                    <div
-                        style={{
-                            ...localStyles.datePillGroup,
-                            ...(isMobile ? { display: 'flex', width: '100%', overflowX: 'auto' } : {}),
-                        }}
-                        className={isMobile ? 'student-mobile-scrollbar-hidden' : undefined}
-                        aria-label="Filter by time period"
-                        role="tablist"
-                    >
-                        {DATE_RANGE_OPTIONS.map((option) => (
-                            <button
-                                key={option.value}
-                                type="button"
-                                onClick={() => setDateRange(option.value)}
-                                style={{
-                                    ...localStyles.dateRangeButton,
-                                    ...(isMobile ? { ...mobileStyles.touchTarget, flex: '1 0 auto', padding: '8px 12px' } : {}),
-                                    ...(dateRange === option.value ? localStyles.dateRangeButtonActive : {}),
-                                }}
-                                aria-pressed={dateRange === option.value}
-                            >
-                                {option.label}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-            </div>
+  const latestResults = useMemo(() => getLatestResultPerTest(visibleResults), [visibleResults]);
 
-            {error && (
-                <div style={{ ...localStyles.alertBox, ...(isMobile ? { padding: '16px', gap: 12 } : {}) }}>
-                    <IconAlertCircle />
-                    <span>{error}</span>
-                </div>
-            )}
+  const overviewMetrics = useMemo(
+    () => computeOverviewMetrics(visibleResults, latestResults),
+    [latestResults, visibleResults],
+  );
+  const academicActivity = useMemo(() => buildAcademicActivity(
+    filterAuthorizedAcademicResults(allTimeResults, homeworkItems, isHomeworkLoading, homeworkError).visibleResults,
+    new Date(),
+  ), [allTimeResults, homeworkItems, isHomeworkLoading, homeworkError]);
+  const programTrends = useMemo(() => buildAcademicProgramTrends(visibleResults), [visibleResults]);
 
-            <AIMaintenanceBanner
-                style={isMobile ? { padding: '0.875rem 1rem', gap: '0.75rem' } : undefined}
-            />
+  const ieltsResults = useMemo(
+    () => latestResults.filter((result) => getIeltsSkill(result) !== null),
+    [latestResults],
+  );
 
-            <div
-                className={isMobile ? 'student-mobile-scrollbar-hidden' : undefined}
-                style={{ ...localStyles.pageTabBar, ...(isMobile ? { gap: 16, marginTop: 24 } : {}) }}
-            >
-                {MAIN_VIEW_OPTIONS.map((option) => (
-                    <button
-                        key={option.value}
-                        type="button"
-                        onClick={() => {
-                            setActiveView(option.value);
-                            trackAction('switchResultTab', { tab: option.value, surface: 'main_view' });
-                        }}
-                        style={{
-                            ...localStyles.pageTab,
-                            ...(isMobile ? mobileStyles.touchTarget : {}),
-                            ...(activeView === option.value ? localStyles.pageTabActive : {}),
-                        }}
-                        aria-pressed={activeView === option.value}
-                    >
-                        {option.label}
-                    </button>
+  const bookActivityResults = useMemo<readonly AcademicRecordBookResultRow[]>(
+    () => deriveAcademicRecordBookResults({
+      studentId: user?.uid || '',
+      homeworkItems,
+      dateRange: dateRange === 'year' ? '12m' : dateRange,
+    }),
+    [dateRange, homeworkItems, user?.uid],
+  );
+
+  const handleOpenResult = useCallback(
+    (resultId: string) => {
+      if (lockedResultIds.has(resultId)) {
+        toast.info('This homework result will be available once your teacher releases feedback.');
+        return;
+      }
+      setLastResults((previous) => ({ ...previous, [activeLens]: resultId }));
+      setSearchParams({ result: resultId });
+      trackAction('openSlidePanel', { resultId });
+    },
+    [activeLens, lockedResultIds, setSearchParams, trackAction],
+  );
+
+  const handleAttemptSelect = useCallback(
+    (nextResultId: string) => {
+      if (lockedResultIds.has(nextResultId)) return;
+      setSearchParams({ result: nextResultId }, { replace: true });
+      trackAction('selectAttempt', { resultId: nextResultId, surface: 'academic_record' });
+    },
+    [lockedResultIds, setSearchParams, trackAction],
+  );
+
+  const validatedReturnDestination = useMemo(() => {
+    const navState = location.state as { returnContext?: unknown } | null;
+    return resolveValidatedReturnDestination(navState?.returnContext);
+  }, [location.state]);
+
+  const handleClosePanel = useCallback(() => {
+    trackAction('closeSlidePanel');
+    if (validatedReturnDestination) {
+      navigateTo(validatedReturnDestination.route, validatedReturnDestination.params, {
+        replace: true,
+        reason: 'academic_record_panel_return_context',
+      });
+      return;
+    }
+    setSearchParams({}, { replace: true });
+  }, [navigateTo, setSearchParams, trackAction, validatedReturnDestination]);
+
+  const handleOpenBookActivityResult = useCallback(
+    (row: AcademicRecordBookResultRow) => {
+      persistView();
+      trackAction('openBookActivityResult', {
+        homeworkId: row.homeworkId,
+        activityId: row.activityId,
+      });
+      if (row.resultHandle) {
+        navigateTo('RESULT_DETAIL', { resultId: row.resultHandle }, {
+          reason: 'student_academic_record_book_activity_result',
+          state: {
+            returnContext: {
+              route: 'STUDENT_ACADEMIC_RECORD',
+              originLabel: 'Academic Record',
+            },
+          },
+        });
+        return;
+      }
+      navigateTo('STUDENT_HOMEWORK_DETAIL', { homeworkId: row.homeworkId }, {
+        reason: 'student_academic_record_book_activity_homework',
+      });
+    },
+    [navigateTo, persistView, trackAction],
+  );
+
+  const handleOpenHistory = (source: 'recent' | 'pending' | 'more') => {
+    persistView();
+    trackAction('openRecordHistory', { source });
+    navigateTo('STUDENT_ACADEMIC_RECORD_HISTORY', undefined, {
+      reason: 'academic_record_open_history',
+      ...(source === 'pending' ? { query: { status: 'pending', period: dateRange } } : {}),
+      state: { recordReturn: { source, position: getSheetPosition() } },
+    });
+  };
+
+  const historyReturn = (location.state as {
+    recordReturn?: { source: 'recent' | 'pending' | 'more'; position?: number };
+  } | null)?.recordReturn;
+  useLayoutEffect(() => {
+    if (!historyReturn || historyReturnHandled.current || loading || !viewStateHydrated) return;
+    const target = historyReturn.source === 'more' ? moreTriggerRef
+      : historyReturn.source === 'pending' ? pendingTriggerRef : historyTriggerRef;
+    if (target.current) {
+      restoreSheet(historyReturn.position ?? 0);
+      target.current.focus({ preventScroll: true });
+      historyReturnHandled.current = true;
+    }
+  }, [historyReturn, loading, restoreSheet, viewStateHydrated]);
+
+  useLayoutEffect(() => {
+    if (activeLens === 'overview' && bookShortcutUsed.current) {
+      const source = bookShortcutUsed.current === 'preview' ? bookPreviewTriggerRef.current : null;
+      (source ?? booksTriggerRef.current)?.focus({ preventScroll: true });
+      bookShortcutUsed.current = null;
+    }
+  }, [activeLens]);
+
+  const handleFilter = (filter: string, value: string) => {
+    restoreSheet(0);
+    trackAction('filterAcademicRecord', { filter, value: filter === 'book' || filter === 'course' ? undefined : value });
+  };
+
+  const handlePeriodChange = (period: AcademicRecordPeriod) => {
+    handleFilter('period', period);
+    setDateRange(period);
+  };
+
+  const handleSelectLens = useCallback(
+    (lens: AcademicRecordLens) => {
+      if (lens === 'course' && moreMenuOpen) moreTriggerRef.current?.focus({ preventScroll: true });
+      setActiveLens(lens);
+      setMoreMenuOpen(false);
+      trackAction('switchResultTab', { tab: lens, surface: 'main_view' });
+    },
+    [moreMenuOpen, trackAction],
+  );
+
+  const handleRefreshProgressiveFeedback = useCallback(async () => {
+    if (!user?.uid) return;
+
+    if (aiStatusLoaded && aiMaintenance) {
+      trackAction('retryAiFeedback', { source: 'academic_record', outcome: 'blocked_maintenance' });
+      toast.warning('AI feedback is currently in maintenance. Please try again later.');
+      return;
+    }
+
+    try {
+      trackAction('retryAiFeedback', { source: 'academic_record', outcome: 'manual_refresh' });
+      setProgressiveFeedbackLoading(true);
+      const refreshed = await refreshProgressiveFeedback(user.uid, {
+        manual: true,
+        force: true,
+        allowedResultFilter: isResultAllowedForProgressiveFeedback,
+      });
+      setProgressiveFeedback(refreshed);
+      academicRecordFeedbackCache.set(user.uid, refreshed);
+      toast.success('Progressive feedback updated.');
+    } catch (err) {
+      console.error('Failed to manually refresh progressive feedback:', err);
+      toast.error('Could not refresh progressive feedback right now.');
+    } finally {
+      setProgressiveFeedbackLoading(false);
+    }
+  }, [aiMaintenance, aiStatusLoaded, trackAction, user?.uid]);
+
+  const handlePeriodKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const count = ACADEMIC_RECORD_PERIOD_OPTIONS.length;
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % count;
+    if (event.key === 'ArrowLeft') nextIndex = (index - 1 + count) % count;
+    if (event.key === 'Home') nextIndex = 0;
+    if (event.key === 'End') nextIndex = count - 1;
+    if (nextIndex !== null) {
+      event.preventDefault();
+      const nextOption = ACADEMIC_RECORD_PERIOD_OPTIONS[nextIndex];
+      if (nextOption) {
+        handlePeriodChange(nextOption.value);
+        periodButtonRefs.current[nextIndex]?.focus();
+      }
+    }
+  };
+
+  const canManualRefresh = Boolean(progressiveFeedback)
+    && (!progressiveFeedback?.nextEligibleManualRefreshAt || Date.now() >= progressiveFeedback.nextEligibleManualRefreshAt);
+  const isProgressiveFeedbackRefreshDisabled =
+    !canManualRefresh
+    || progressiveFeedbackLoading
+    || (aiStatusLoaded && aiMaintenance);
+  const progressiveFeedbackRefreshTitle = aiStatusLoaded && aiMaintenance
+    ? 'AI system is in maintenance while all available API keys cool down.'
+    : canManualRefresh
+      ? 'Refresh progressive feedback now'
+      : 'Manual refresh becomes available 24 hours after the last manual refresh';
+
+  const moreButtonLabel = activeLens === 'course' ? 'By course' : 'More';
+
+  const periodScopeNote = dateRange === 'quarter'
+    ? 'Showing recorded assessments from the last 90 days.'
+    : dateRange === 'year'
+      ? 'Showing recorded assessments from the last 12 months.'
+      : '';
+
+  const activePeriodLabel =
+    ACADEMIC_RECORD_PERIOD_OPTIONS.find((opt) => opt.value === dateRange)?.label ?? 'All Time';
+
+  // Allow `?result=<id>` (including locked homework IDs) to open ResultSlidePanel so the
+  // fail-closed warm restricted-homework notice + Close button renders cleanly (RP-8, Q185).
+  const canOpenSelectedResult = Boolean(selectedResultId) && !accessDenied;
+
+  return (
+    <StudentLayout mobileTitle={LENS_TITLES[activeLens]}>
+      <div className="student-rec">
+        <header className="student-rec__heading">
+          <StudentMarkedHeading as="h1" marked markTone="lavender">
+            Academic Record
+          </StudentMarkedHeading>
+        </header>
+
+        <div className="student-rec__toolbar">
+          <div className="student-rec__nav-group">
+            <div className="student-rec__nav-wrap student-scroll-fade">
+              <nav className="student-rec__nav" aria-label="Academic record lenses">
+                {PRIMARY_LENSES.map((lens) => (
+                  <button
+                    key={lens.value}
+                    ref={(node) => { lensButtons.current[lens.value] = node; }}
+                    type="button"
+                    className="student-rec__lens-btn"
+                    aria-pressed={activeLens === lens.value}
+                    onClick={() => handleSelectLens(lens.value)}
+                  >
+                    {lens.label}
+                  </button>
                 ))}
+              </nav>
             </div>
 
-            <div style={{ ...localStyles.feedSection, ...(isMobile ? { gap: 24, paddingTop: 32 } : {}) }}>
-                {activeView === 'overview' && renderOverviewView()}
-                {activeView === 'thcs' && renderThcsView()}
-                {activeView === 'ielts' && renderIeltsView()}
-                {activeView === 'course' && renderCourseView()}
-            </div>
+            <div className="student-rec__more-anchor" ref={moreAnchorRef}>
+              <button
+                ref={moreTriggerRef}
+                type="button"
+                className="student-rec__lens-btn"
+                data-active={activeLens === 'course' ? 'true' : 'false'}
+                aria-expanded={moreMenuOpen}
+                aria-haspopup={isMobile ? 'dialog' : undefined}
+                aria-controls={moreMenuOpen && !isMobile ? 'academic-record-more-options' : undefined}
+                onClick={() => {
+                  trackAction('toggleRecordControls', { control: 'more', open: !moreMenuOpen });
+                  setMoreMenuOpen(!moreMenuOpen);
+                }}
+                data-testid="academic-record-more-btn"
+              >
+                {moreButtonLabel}
+                <span aria-hidden="true">⌄</span>
+              </button>
 
-            {selectedResultId && (
-                <DeferredResultSlidePanel
-                    resultId={selectedResultId}
-                    onClose={handleClosePanel}
-                />
+              {!isMobile && moreMenuOpen && (
+                <div
+                  className="student-rec__more-popover"
+                  id="academic-record-more-options"
+                  role="group"
+                  aria-label="More record lenses"
+                >
+                  <button
+                    type="button"
+                    className="student-rec__more-option"
+                    aria-current={activeLens === 'course' ? 'true' : undefined}
+                    onClick={() => handleSelectLens('course')}
+                  >
+                    <span>By course</span>
+                    <span aria-hidden="true">›</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="student-rec__more-option"
+                    onClick={() => handleOpenHistory('more')}
+                  >
+                    <span>Full history</span>
+                    <span aria-hidden="true">›</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {isMobile ? (
+            <button
+              ref={periodTriggerRef}
+              type="button"
+              className="student-rec__period-trigger"
+              aria-haspopup="dialog"
+              aria-expanded={periodSheetOpen}
+              onClick={() => {
+                trackAction('toggleRecordControls', { control: 'period', open: true });
+                setPeriodSheetOpen(true);
+              }}
+              data-testid="academic-record-period-trigger"
+            >
+              <span>{activePeriodLabel}</span>
+              <span aria-hidden="true">⌄</span>
+            </button>
+          ) : (
+            <div
+              className="student-rec__period"
+              role="group"
+              aria-label="Filter by time period"
+            >
+              {ACADEMIC_RECORD_PERIOD_OPTIONS.map((option, index) => (
+                <button
+                  key={option.value}
+                  ref={(node) => {
+                    periodButtonRefs.current[index] = node;
+                  }}
+                  type="button"
+                  className="student-rec__period-btn"
+                  aria-pressed={dateRange === option.value}
+                  onClick={() => handlePeriodChange(option.value)}
+                  onKeyDown={(event) => handlePeriodKeyDown(event, index)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {periodScopeNote && (
+          <p className="sr-only" role="status">
+            {periodScopeNote}
+          </p>
+        )}
+
+        {activeLens === 'overview' && <AIMaintenanceBanner className="student-rec__maintenance" style={{ padding: '0.45rem 0.75rem', gap: '0.6rem', marginBottom: 0 }} />}
+
+        {accessDenied ? (
+          <StudentSectionState
+            kind="error"
+            title="Access unavailable"
+            message={error || 'You no longer have permission to view these academic records.'}
+          />
+        ) : (
+          <>
+            {error && (
+              <StudentSectionState
+                kind="error"
+                title="Could not load academic records"
+                message={error}
+                onRetry={() => {
+                  trackAction('retryAcademicRecord', { surface: 'overview' });
+                  void fetchResults();
+                }}
+              />
             )}
-        </StudentLayout>
-    );
+
+            {loading && visibleResults.length === 0 ? (
+              <StudentSectionState kind="loading" title="Loading your academic records…" />
+            ) : (
+              <>
+                {activeLens === 'overview' && (
+                  <AcademicRecordOverview
+                    metrics={overviewMetrics}
+                    activity={academicActivity}
+                    trends={programTrends}
+                    latestResults={latestResults}
+                    bookActivityResults={bookActivityResults}
+                    progressiveFeedback={visibleProgressiveFeedback}
+                    progressiveFeedbackLoading={progressiveFeedbackLoading}
+                    progressiveFeedbackError={progressiveFeedbackError}
+                    onRetryProgressiveFeedback={() => {
+                      trackAction('retryAiFeedback', { source: 'academic_record', outcome: 'retry_load' });
+                      void loadProgressiveFeedback();
+                    }}
+                    onOpenResult={handleOpenResult}
+                    onOpenBookActivity={handleOpenBookActivityResult}
+                    onOpenHistory={handleOpenHistory}
+                    onOpenBookLens={(row) => {
+                      bookShortcutUsed.current = row ? 'preview' : 'all';
+                      if (row) {
+                        setSelectedBook(getAcademicBookKey(row));
+                        setBookStatus('all');
+                      }
+                      trackAction('openRecordShortcut', { target: row ? 'book' : 'books' });
+                      lensButtons.current.books?.focus();
+                      handleSelectLens('books');
+                    }}
+                    onOpenTrend={(key) => {
+                      trackAction('openRecordShortcut', { target: key });
+                      if (key !== 'thcs') setSelectedIeltsSkill(key);
+                      const next = key === 'thcs' ? 'thcs' : 'ielts';
+                      lensButtons.current[next]?.focus();
+                      handleSelectLens(next);
+                    }}
+                    onOpenFullFeedback={() => {
+                      setFeedbackOverlayOpen(true);
+                      trackAction('viewFeedback', { source: 'progressive_feedback_overlay' });
+                    }}
+                    feedbackTriggerRef={feedbackTriggerRef}
+                    historyTriggerRef={historyTriggerRef}
+                    pendingTriggerRef={pendingTriggerRef}
+                    booksTriggerRef={booksTriggerRef}
+                    bookPreviewTriggerRef={bookPreviewTriggerRef}
+                    sheetRef={sheetRef}
+                    selectedId={lastResults.overview ?? selectedResultId}
+                  />
+                )}
+
+                {activeLens === 'thcs' && (
+                  <AcademicRecordThcsLens
+                    thcsProgress={thcsProgress}
+                    thcsLoading={thcsLoading}
+                    thcsError={thcsError}
+                    onRetryThcs={() => {
+                      trackAction('retryAcademicRecord', { surface: 'thcs' });
+                      void loadThcsProgress();
+                    }}
+                    allRawResults={results}
+                    allAuthorizedResults={visibleResults}
+                    lockedResultIds={lockedResultIds}
+                    hasAnyLockedThcsHomework={hasLockedThcsHomework}
+                    onOpenResult={handleOpenResult}
+                    sheetRef={sheetRef}
+                    selectedId={lastResults.thcs ?? selectedResultId}
+                    onToggleSkills={(expanded) => trackAction('toggleRecordControls', { control: 'thcsSkills', open: expanded })}
+                  />
+                )}
+
+                {activeLens === 'ielts' && (
+                  <AcademicRecordIeltsLens
+                    results={ieltsResults}
+                    attempts={visibleResults}
+                    trends={programTrends}
+                    selectedSkill={selectedIeltsSkill}
+                    onSelectSkill={(skill) => {
+                      handleFilter('skill', skill);
+                      setSelectedIeltsSkill(skill);
+                    }}
+                    onOpenResult={handleOpenResult}
+                    sheetRef={sheetRef}
+                    selectedId={lastResults.ielts ?? selectedResultId}
+                  />
+                )}
+
+                {activeLens === 'course' && (
+                  <AcademicRecordCourseLens
+                    results={latestResults}
+                    selectedCourse={selectedCourse}
+                    onSelectCourse={(key) => {
+                      handleFilter('course', key);
+                      setSelectedCourse(key);
+                    }}
+                    onOpenResult={handleOpenResult}
+                    sheetRef={sheetRef}
+                    selectedId={lastResults.course ?? selectedResultId}
+                  />
+                )}
+
+                {activeLens === 'books' && (
+                  <AcademicRecordBooksLens
+                    bookActivityResults={bookActivityResults}
+                    onOpenBookActivity={handleOpenBookActivityResult}
+                    selectedBook={selectedBook}
+                    onSelectBook={(key) => {
+                      handleFilter('book', key);
+                      setSelectedBook(key);
+                    }}
+                    status={bookStatus}
+                    onSelectStatus={(status) => {
+                      handleFilter('bookStatus', status);
+                      setBookStatus(status);
+                    }}
+                    sheetRef={sheetRef}
+                  />
+                )}
+              </>
+            )}
+          </>
+        )}
+      </div>
+
+      <StudentOverlaySurface
+        open={isMobile && periodSheetOpen}
+        onClose={() => setPeriodSheetOpen(false)}
+        variant="bottom-sheet"
+        title="Period"
+        returnFocusTo={periodTriggerRef}
+        testId="academic-record-period-sheet"
+      >
+        <div className="student-rec__more-sheet-list" role="radiogroup" aria-label="Filter by time period">
+          {ACADEMIC_RECORD_PERIOD_OPTIONS.map((option) => {
+            const isActive = dateRange === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="radio"
+                aria-checked={isActive}
+                className={`student-rec__period-sheet-row ${isActive ? 'student-rec__period-sheet-row--active' : ''}`}
+                onClick={() => {
+                  handlePeriodChange(option.value);
+                  setPeriodSheetOpen(false);
+                }}
+                data-testid={`academic-record-period-option-${option.value}`}
+              >
+                <span>{option.label}</span>
+                {isActive && (
+                  <span className="student-rec__period-check" aria-hidden="true">
+                    ✓
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </StudentOverlaySurface>
+
+      <StudentOverlaySurface
+        open={isMobile && moreMenuOpen}
+        onClose={() => setMoreMenuOpen(false)}
+        variant="bottom-sheet"
+        title="More records"
+        returnFocusTo={moreTriggerRef}
+        testId="academic-record-more-sheet"
+      >
+        <div className="student-rec__more-sheet-list">
+          <button
+            type="button"
+            className="student-rec__more-sheet-row"
+            aria-current={activeLens === 'course' ? 'true' : undefined}
+            onClick={() => handleSelectLens('course')}
+          >
+            <span>
+              <strong>By course</strong>
+              <small>Progress in your enrolled courses</small>
+            </span>
+            <span aria-hidden="true">›</span>
+          </button>
+          <button
+            type="button"
+            className="student-rec__more-sheet-row"
+            onClick={() => handleOpenHistory('more')}
+          >
+            <span>
+              <strong>Full history</strong>
+              <small>Search and filter all your recorded results</small>
+            </span>
+            <span aria-hidden="true">›</span>
+          </button>
+        </div>
+      </StudentOverlaySurface>
+
+      <ProgressiveFeedbackOverlay
+        open={feedbackOverlayOpen}
+        isMobile={isMobile}
+        feedback={visibleProgressiveFeedback}
+        loading={progressiveFeedbackLoading}
+        refreshDisabled={isProgressiveFeedbackRefreshDisabled || progressiveFeedbackContainsLocked}
+        refreshTitle={progressiveFeedbackRefreshTitle}
+        onRefresh={() => void handleRefreshProgressiveFeedback()}
+        onClose={() => setFeedbackOverlayOpen(false)}
+        returnFocusTo={feedbackTriggerRef}
+      />
+
+      {canOpenSelectedResult && selectedResultId && (
+        <DeferredResultSlidePanel
+          resultId={selectedResultId}
+          onClose={handleClosePanel}
+          onAttemptSelect={handleAttemptSelect}
+          lockedResultIds={lockedResultIds}
+          releasedResultIds={releasedResultIds}
+          homeworkReleaseReady={homeworkReleaseReady}
+          presentation="student"
+        />
+      )}
+    </StudentLayout>
+  );
 };
 
 export default AcademicRecordPage;

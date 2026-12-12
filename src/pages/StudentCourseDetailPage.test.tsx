@@ -12,15 +12,30 @@ import { useResolvedStudentHomeworkList, useResolvedStudentShellData } from '../
 import { get, ref } from 'firebase/database';
 
 // Mock dependencies
-vi.mock('../hooks/useAuth');
-vi.mock('../hooks/useNavigation');
+vi.mock('../hooks/useAuth', () => ({ useAuth: vi.fn() }));
+vi.mock('../hooks/useNavigation', () => ({ useNavigation: vi.fn() }));
 vi.mock('../hooks/useFeatureTracking', () => ({
     useFeatureTracking: () => ({ trackAction: vi.fn() }),
 }));
-vi.mock('../services/courseManager');
-vi.mock('../services/enrollmentManager');
-vi.mock('../services/classManager');
-vi.mock('../context/StudentShellDataContext');
+vi.mock('../components/layout/StudentLayout', () => ({
+    StudentLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+vi.mock('../services/courseManager', () => ({
+    getCourse: vi.fn(),
+    getModulesByCourse: vi.fn(),
+    getMaterialsByCourse: vi.fn(),
+    getStudentCourseProgress: vi.fn(),
+}));
+vi.mock('../services/enrollmentManager', () => ({
+    getEnrollmentsByStudent: vi.fn(),
+}));
+vi.mock('../services/classManager', () => ({
+    getClass: vi.fn(),
+}));
+vi.mock('../context/StudentShellDataContext', () => ({
+    useResolvedStudentHomeworkList: vi.fn(),
+    useResolvedStudentShellData: vi.fn(),
+}));
 vi.mock('../services/firebase', () => ({ database: {} }));
 vi.mock('../services/draftCloudService', () => ({ testDraftService: {} }));
 vi.mock('../services/writingSubmissionService', () => ({}));
@@ -226,7 +241,16 @@ describe('StudentCourseDetailPage', () => {
             expect.objectContaining({
                 materialId: expect.stringContaining('bookSurface=course'),
             }),
-            expect.objectContaining({ reason: 'course_book_runtime_launch' }),
+            expect.objectContaining({
+                reason: 'course_book_runtime_launch',
+                state: {
+                    returnContext: {
+                        route: 'STUDENT_COURSE_DETAIL',
+                        params: { courseId: 'c1' },
+                        originLabel: 'Advanced Math',
+                    },
+                },
+            }),
         ));
         const params = bookMocks.navigateTo.mock.calls.at(-1)?.[1] as { materialId?: string };
         expect(params.materialId).toContain('courseMaterialId=course-material-1');
@@ -346,5 +370,21 @@ describe('StudentCourseDetailPage', () => {
         });
         expect(screen.getByText('Book Practice Unit')).toBeInTheDocument();
         expect(screen.getByText('100%')).toBeInTheDocument();
+    });
+
+    it('fails closed and clears modules when class-linked course access is revoked mid-session', async () => {
+        // First load succeeds and caches modules
+        const firstRender = renderPage();
+        expect(await screen.findByText('Module 1')).toBeInTheDocument();
+        firstRender.unmount();
+
+        // Roster removed -> getClass returns null (or rejects with permission denied)
+        (getClass as any).mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+        renderPage();
+
+        expect(await screen.findByText(/class access to this course is no longer active/i)).toBeInTheDocument();
+        expect(screen.queryByText('Module 1')).not.toBeInTheDocument();
+        expect(screen.queryByText('Advanced Math')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Back to My Courses' })).toBeInTheDocument();
     });
 });

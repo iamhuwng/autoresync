@@ -1,8 +1,8 @@
 # Navigation UX System - Implementation Guide
 
-**Status**: ✅ Production Ready  
-**Last Updated**: 2026-02-02  
-**Migration**: PRD-0017 Navigation UX Improvement
+**Status**: ✅ Production Ready (Teacher & Admin shells; Student shell superseded by PRD 0064)
+**Last Updated**: 2026-12-09
+**Migration**: PRD-0017 Navigation UX Improvement (Teacher/Admin); PRD 0064 Student Workspace (`documentation/student-view/README.md`)
 
 ---
 
@@ -37,7 +37,7 @@ The Navigation UX System provides a unified, role-based navigation experience ac
 |------|-----------------|-----------------|
 | **Teacher** | Horizontal header with inline buttons | `TeacherHeader` + `TeacherNavigation` |
 | **Super Admin** | Fixed sidebar with sections | `AdminLayout` + `AdminSidebar` |
-| **Student** | Simple header with back button | `Breadcrumbs` + basic layout |
+| **Student** | Calm floating bar & popovers (`>=768px`); compact header, temporary bottom dock & `More`/`Avatar` sheets (`<768px`) — no `Breadcrumbs` | `StudentLayout` (`StudentDesktopFloatingBar`, `StudentMobileChrome`, `StudentShellOverlays`); see [`documentation/student-view/README.md`](../student-view/README.md) & [`shell-navigation-and-overlays.md`](../student-view/shell-navigation-and-overlays.md) |
 
 ---
 

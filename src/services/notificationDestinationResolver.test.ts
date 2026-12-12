@@ -448,4 +448,20 @@ describe('notification destination resolver', () => {
             params: { resultId: listeningResultId },
         });
     });
+
+    it('resolves /student/agenda study-reminder notifications for students only', async () => {
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/student/agenda' }),
+            studentContext,
+        )).resolves.toEqual({
+            status: 'allowed',
+            destination: 'STUDENT_AGENDA',
+            params: {},
+        });
+
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/student/agenda' }),
+            { userId: 'teacher-1', authUserId: 'teacher-1', currentPath: '/lobby', role: 'teacher' },
+        )).resolves.toEqual({ status: 'blocked', reason: 'unauthorized' });
+    });
 });

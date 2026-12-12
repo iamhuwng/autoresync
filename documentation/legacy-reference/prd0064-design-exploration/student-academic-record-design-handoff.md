@@ -1,0 +1,59 @@
+---
+title: Student Academic Record Design Handoff
+createdAt: '2026-12-08T12:27:00.365Z'
+updatedAt: '2026-12-08T12:27:00.365Z'
+description: >-
+  Accepted compact record workspace, native academic metrics and protected
+  specialized result viewers.
+tags:
+  - student
+  - academic-record
+  - design
+  - handoff
+---
+# Student Academic Record — Design Handoff
+
+Status: Q82–Q99 accepted, including explicit corrections to Overview density, IELTS browsing and record search. This is design preparation, not authorization for production changes. Main-page reference: `documentation/mockups/student-academic-record-exploration.html`; actual snapshots in `documentation/mockups/student-academic-record/`. See [discovery](student-experience-reimagining-discovery.md) for source evidence, accepted decisions and verification limits.
+
+## Main workspace
+
+- Preserve the existing Overview default and meaningful academic lenses (THCS, IELTS, historical course grouping and Book activity results). Give Course secondary placement given actual low usage; never hide authorized historical records because the student changes track.
+- Use shared floating shell, marked title, compact controls and balanced selective surfaces. Overview initial desktop content should fit a typical first screen; recent results must not dominate or force avoidable scrolling. Initial three latest assessments and one book preview, explicit access to complete history, responsive adjustment and natural mobile/zoom scrolling. No clipping or global scale.
+- User chose metric set B: recorded attempts, distinct assessments and awaiting grading. Distinguish each scope explicitly; do not blend unrelated grading scales into a generic performance score. Native track-specific performance metrics remain in their respective views; do not assume SAT-specific support exists.
+- Keep the existing Progressive Feedback capability: short meaningful excerpt, contextual access to complete narrative, current generation window, refresh cooldown, maintenance and evidence semantics. No invented summary or forced truncation of meaning. Keep its independent generation window clear when selected record dates differ.
+- THCS retains native /10 scores, actual section/skill accuracy and grade/exam history. IELTS uses directly visible result rows with optional four skill-summary filters (no click-to-expand accordion); native available average/best skill bands, counts, pending Writing and existing contextual metadata. No official-looking combined band unless defined by the assessment. Preserve other supported native scales, historical records and missing/pending versus zero.
+- No permanent record search bar. Period, chronological order, track and skill filters are the default. Only consider compact on-demand full-history lookup after real retrieval need is demonstrated. Preserve full authorized history and stable position/context on return.
+- Latest meaningful result default and existing attempt selection; each historical attempt must open its exact canonical result. Small version indicators/expansion only if genuinely useful. Existing Home/Homework entry points and deep links remain coherent; do not introduce a new result data owner.
+
+## Protected specialized result viewer
+
+The user explicitly identifies the slide result page as a special, thoroughly developed feature. Keep canonical student ResultSlidePanel, DeferredResultSlidePanel, SharedSavedResultCore, existing route/deep-link contract and BookResultAdapter, not a replacement generic dialog. Teacher/admin result shells and test-taking interfaces remain out of scope.
+
+- Preserve 350ms right-to-left entrance, 250ms rightward exit, existing directional movement, ordinary desktop width, wider Writing (85vw) and mobile full-screen experience. Improve shared chrome selectively: compact sticky title, actual type/date/context, attempt selector and clear dismiss/back, typography and redundant labels only when verified. Consult existing primitives and TavrixUI Dialog/Popover/Segmented Control patterns; do not substitute a generic modal. Review width dependence on old sidebar against new floating shell.
+- Prototype motion retains existing easing/timings, 180ms backdrop entrance, aligned 250ms exit, transform/opacity, reduced-motion state and animation completion before dismissal. Production must verify early interruption, repeated close, Escape/nested overlays, focus containment/restoration, body scroll lock, access loss, long titles, mobile dynamic viewport. Prototype handoff does not implement actual result content.
+- Preserve native Reading/Listening answer map and score summary, THCS section breakdown, Reading V2 grouped task context/ranges, permitted answers, Listening/THCS authorized saved section recordings and audio replacement notice. Do not autoplay or expose unreleased answers. Existing Writing task switching, prompt/essay/scoring workspace, published comments/corrections, anchor alignment and pending/released states remain intact. Book result adapter remains separate with its existing attempt/feedback context and return route. Preserve all other supported result variants and historical source removal behavior.
+- Improve answer-map journey: one click opens existing Review Mistakes and locates exact ordinary question or grouped Reading V2 task containing that answer slot (including multi-slot ranges), temporary highlight and appropriate scroll/focus. Confirmed local Reading V2 sample switches tab but stays at top; shared core currently passes highlight to ordinary ReviewTab, not grouped adapter. Fix within existing canonical structure; preserve release gates and task grouping.
+- Long reviews may benefit from contextual question/section navigation and optional incorrect-only filter; preserve original reachable questions/order and relevant stimulus/recording context. No mandatory sticky audio control or forced filtering. Verify zero questions vs genuinely perfect score; do not invent explanation/score.
+- Preserve formative and teacher feedback, existing generation/upgrade policy and dedupe, historical trend and class-position semantics when authorized, and evidence-based study links. Technical source snapshot provenance may move to contextual details only if diagnostic requirements remain satisfied.
+
+## Data and metric safeguards
+
+Inspect `documentation/architecture/academic-record/`, `documentation/architecture/result-view/`, current page, history/progression/book services and owning tests. Page-primary data remains page-owned; shell homework summaries stay shared; deferred detail loads stay authorized and on demand. No new full-payload scans, parallel scoring models, write-on-read additions, release bypass or duplicate result shell.
+
+Investigate source-review flags rather than silently modify established semantics: rolling-365-day YTD label, independent all-time THCS progression, raw result count vs distinct tests, percentage convenience averages, IELTS average of available bands not necessarily official overall, THCS historical row resolving latest matching test, missing test-ID handling and attempt numbering within filtered windows. Preserve canonical scoring, exact identity, release rules and valid existing metrics where relevant. Reconcile using real results and tests before any changes.
+
+## Interactive specialized result panel exploration (Round 25)
+
+User requested actual HTML mockups for test panels. New separate `documentation/mockups/student-result-panel-exploration.html` includes the accepted main record layout behind a real animated prototype dialog, with sample Reading V2 grouped task review, Listening section recording placeholders, THCS native score/sections, published Writing split essay/feedback/scoring, pending Writing, and restricted feedback. The lab fixture switcher is not a product control. Existing Academic Record HTML is retained as baseline. Sample question map navigation (including grouped 7–8), versions, section jump, incorrect-only filter, Writing annotation selection and release-state gates are interactive. All content and scores are illustrative; no media assets/playback, actual scoring, permissions, feedback generation or exact production Writing anchor alignment. Book result remains separate canonical adapter; no generic slide mock of it. Do not replace established production specialized layouts with this reference. Four Chrome viewport checks passed, including reduced motion; actual screenshots in `documentation/mockups/student-result-panel/`. User visual review pending. No production code changed.
+
+## Round 26 review checkpoint
+
+Q107 accepted the individual specialized visual-review approach, not blanket approval of sample layouts. Inspected the saved desktop Reading overview/grouped review, THCS overview, mobile Listening review and desktop/mobile Writing feedback screenshots. Preserve compact native result metrics, semantic question status, exact attempts and assessment-specific review context. Mobile Writing's vertical separation of essay and comments is a candidate interaction improvement (Q111 open), not authorization to replace actual anchor/alignment behavior. Q110 (review visual baseline) and Q112 (separate Book result presentation) remain open. BookResultAdapter source confirms its separate route, exact attempt selection, release checks and Public practice versus Homework distinctions. No fresh browser run, actual audio playback or live Writing/Book review was completed during this checkpoint. See discovery for the next decision frontier.
+
+Round 27: Q110–Q112 accepted. Standalone result-panel prototype now displays non-color correct/incorrect symbols and a phone-only contextual Writing annotation dialog, with return-to-phrase focus while preserving desktop comment linking. Fresh Chrome checks at 1366, 375 and 320px passed the fixture paths. This does not validate actual published Writing anchors, audio or Book adapters; retain existing permission/release and exact-attempt semantics. TavrixUI registry fetch timed out; previous documented component patterns were used as reference, not fresh imports.
+
+## Verification and unresolved evidence
+
+Standalone main-page prototype uses sample-only data and simulated entry panel, not a replacement result viewer. Initial content fit passed four desktop/tablet viewports (including 1366×650); natural phone scrolling; six viewport checks of main view/period/history/entry, four of revised IELTS filters and sample panel motion including reduced motion. Actual record-page navigation and six local desktop result entries (3 Reading V2, 2 Listening, 1 THCS) verified; one Listening sample showed 40 review cards/recording controls, one Reading V2 sample verified full-screen 375px and confirmed answer-map jump gap. Feedback auto-generation was disabled in audit browser only to avoid result mutations; no actual playback or feedback generation exercised. This is DOM/interaction evidence, not exhaustive visual, permission or live production verification.
+
+115 existing checks passed across nine suites. Main ResultSlidePanel suite still fails during initialization due to incomplete Firebase database mock (missing getDatabase), even with process-local fixture config; not a failed result assertion. Do not describe suite as passed or silently change test infrastructure. Before implementation, repair or isolate fixture test setup as appropriate and review representative real/fixture Reading, Listening, THCS, Writing pending/published, Book, other supported result families and release/access-loss states on desktop/mobile. Verify exact history routing, attempt changes, audio, keyboard, focus, motion and permission-sensitive UI. No speculative changes to Writing/Book without this evidence. Existing mockup remains unchanged this round. No production code or canonical standards changed.

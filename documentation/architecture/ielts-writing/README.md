@@ -49,12 +49,12 @@ This pack does not replace the detailed PRD/spec/audit documents. It gives the s
 Primary references:
 - `../../tasks/0030-prd-ielts-writing-test-system.md`
 - `../../tasks/0042-writing-result-redesign.md`
-- `../../../.knowns/docs/specs/ielts-writing-grading-editor-finalization-2026-03-30.md`
-- `../../../.knowns/docs/specs/ielts-writing-result-surfaces-2026-03-30.md`
-- `../../../.knowns/docs/architecture/scheme/ielts-writing-current-state-scheme.md`
-- `../../../.knowns/docs/architecture/architecture-ielts-writing-grading-submit-compatibility-audit-2026-03-29.md`
-- `../../../.knowns/docs/architecture/ielts-writing/ielts-writing-copy-paste-toggle-and-attempt-persistence-2026-04-05.md`
-- `../../../.knowns/docs/architecture/ielts-writing/ielts-writing-ai-suggestions-and-injection-2026-04-02.md`
+- `../../../documentation/legacy-reference/specs/ielts-writing-grading-editor-finalization-2026-03-30.md`
+- `../../../documentation/legacy-reference/specs/ielts-writing-result-surfaces-2026-03-30.md`
+- `../../../documentation/legacy-reference/architecture/scheme/ielts-writing-current-state-scheme.md`
+- `../../../documentation/legacy-reference/architecture/architecture-ielts-writing-grading-submit-compatibility-audit-2026-03-29.md`
+- `../../../documentation/legacy-reference/architecture/ielts-writing/ielts-writing-copy-paste-toggle-and-attempt-persistence-2026-04-05.md`
+- `../../../documentation/legacy-reference/architecture/ielts-writing/ielts-writing-ai-suggestions-and-injection-2026-04-02.md`
 
 Related shared architecture docs:
 - `../result-view/README.md`

@@ -33,6 +33,7 @@ export interface BookResultAdapterProps {
   readonly client?: BookResultBrowserClient;
   readonly evaluationClient?: BookActivityEvaluationBrowserClient;
   readonly onBackToHomework?: () => void;
+  readonly backLabel?: string;
 }
 
 const groupCache = new Map<string, BookResultGroupSummary>();
@@ -120,6 +121,7 @@ const StudentBookResultView: React.FC<{
   onRetryDetail: () => void;
   onRetryEvaluation: () => void;
   onBackToHomework?: () => void;
+  backLabel?: string;
 }> = ({
   group,
   selectedAttemptId,
@@ -134,6 +136,7 @@ const StudentBookResultView: React.FC<{
   onRetryDetail,
   onRetryEvaluation,
   onBackToHomework,
+  backLabel,
 }) => {
   const selectedSummary = group.attempts.find((attempt) => attempt.attemptId === selectedAttemptId)
     ?? group.attempts[0];
@@ -157,7 +160,7 @@ const StudentBookResultView: React.FC<{
         )}
       </header>
 
-      <BackToHomework onClick={onBackToHomework} label={publicPractice ? 'Back to library' : undefined} />
+      <BackToHomework onClick={onBackToHomework} label={backLabel ?? (publicPractice ? 'Back to library' : undefined)} />
 
       {selectedSummary && (
         <article className="book-result-card" aria-labelledby="student-book-result-summary">
@@ -235,6 +238,7 @@ const BookResultAdapterState: React.FC<BookResultAdapterProps> = ({
   client: clientOverride,
   evaluationClient: evaluationClientOverride,
   onBackToHomework,
+  backLabel,
 }) => {
   const address = React.useMemo(
     () => parseBookResultRouteHandle(routeHandle),
@@ -539,6 +543,7 @@ const BookResultAdapterState: React.FC<BookResultAdapterProps> = ({
         onRetryDetail={() => retryResult(() => setDetailRetry((value) => value + 1))}
         onRetryEvaluation={() => retryResult(() => setEvaluationRetry((value) => value + 1))}
         onBackToHomework={onBackToHomework ? handleBackToHomework : undefined}
+        backLabel={backLabel}
       />
     ) : (
       <BookGroupedResultView
@@ -577,7 +582,7 @@ const BookResultAdapterState: React.FC<BookResultAdapterProps> = ({
         mobileTitle="Activity results"
         sidebar={<StudentSidebar activePage="records" />}
       >
-        <main className="book-result-adapter-main">{content}</main>
+        <main className="book-result-adapter-main book-result-adapter-main--student">{content}</main>
       </StudentLayout>
     );
   }

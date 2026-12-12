@@ -46,15 +46,28 @@ const {
   };
 });
 
+// ─── Mock auth & feature tracking (isolate from firebaseCore web config) ───
+
+vi.mock('../../hooks/useAuth', () => ({
+  useAuth: () => ({ user: null }),
+}));
+
+vi.mock('../../hooks/useFeatureTracking', () => ({
+  useFeatureTracking: () => ({ trackAction: vi.fn() }),
+}));
+
 // ─── Mock firebase ──────────────────────────────────────────────────────────
 
 vi.mock('firebase/database', () => ({
   ref: vi.fn((_db: any, path: string) => ({ path })),
   onValue: mockOnValue,
+  get: vi.fn(),
+  getDatabase: vi.fn(() => ({})),
 }));
 
 vi.mock('../../services/firebase', () => ({
   database: {},
+  db: {},
 }));
 
 // ─── Mock testResults.service ───────────────────────────────────────────────
@@ -1197,6 +1210,176 @@ describe('ResultSlidePanel — PRD-0039 Task 5.11', () => {
         // Should show regular error, not access-lost
         expect(screen.queryByTestId('rsp-access-lost')).not.toBeInTheDocument();
       });
+    });
+  });
+
+  describe('PRD 0064 Phase 4 — Attempt Sync & Locked Homework Filtering (HW-5, HW-8, AR-7)', () => {
+    it('filters locked homework attempts from AttemptHistory and notifies onAttemptSelect on valid switch', async () => {
+      const onAttemptSelect = vi.fn();
+      mockUseTestAttempts.mockReturnValue({
+        attempts: [
+          { resultId: 'res-1', submittedAt: 1711100000000, percentage: 80 },
+          { resultId: 'res-locked-hw', submittedAt: 1711050000000, percentage: 99 },
+          { resultId: 'res-unreleased-flag', submittedAt: 1711040000000, percentage: 95, feedbackReleased: false },
+          { resultId: 'res-old-released', submittedAt: 1711000000000, percentage: 65 },
+        ],
+        loading: false,
+      });
+
+      render(
+        <ResultSlidePanel
+          resultId="res-1"
+          onClose={mockOnClose}
+          onAttemptSelect={onAttemptSelect}
+          lockedResultIds={new Set(['res-locked-hw'])}
+        />,
+      );
+
+      emitResultSnapshot('res-1', MOCK_RESULT);
+      await waitFor(() => {
+        expect(screen.getByTestId('ah-trigger')).toBeInTheDocument();
+      });
+
+      // Only 2 visible attempts (res-1 and res-old-released)
+      expect(screen.getByTestId('ah-trigger')).toHaveTextContent('Attempt 2 of 2');
+      fireEvent.click(screen.getByTestId('ah-trigger'));
+
+      // Neither locked attempt score should be exposed
+      const dropdown = screen.getByTestId('ah-dropdown');
+      expect(dropdown).not.toHaveTextContent('99%');
+      expect(dropdown).not.toHaveTextContent('95%');
+
+      // Selecting the released older attempt triggers onAttemptSelect
+      fireEvent.click(screen.getByTestId('ah-option-1'));
+      expect(onAttemptSelect).toHaveBeenCalledWith('res-old-released');
+    });
+
+    it('renders sticky native score in student header when unlocked, and shows warm restricted notice + Close button without leaking score when locked (#29)', async () => {
+      const { rerender } = render(
+        <ResultSlidePanel
+          resultId="res-1"
+          onClose={mockOnClose}
+          presentation="student"
+          releasedResultIds={new Set(['res-1'])}
+          homeworkReleaseReady={true}
+        />,
+      );
+
+      emitResultSnapshot('res-1', { ...MOCK_RESULT, bandScore: 7.5 });
+      expect(await screen.findByTestId('rsp-header-native-score')).toHaveTextContent('Band 7.5');
+
+      // Now render a locked homework result
+      rerender(
+        <ResultSlidePanel
+          resultId="res-locked"
+          onClose={mockOnClose}
+          presentation="student"
+          lockedResultIds={new Set(['res-locked'])}
+          releasedResultIds={new Set()}
+          homeworkReleaseReady={true}
+        />,
+      );
+
+      emitResultSnapshot('res-locked', {
+        ...MOCK_RESULT,
+        resultId: 'res-locked',
+        bandScore: 8.5,
+        context: { type: 'homework' },
+      });
+
+      expect(await screen.findByTestId('rsp-homework-locked-notice')).toHaveTextContent(
+        'Answers and feedback appear when your teacher releases them.',
+      );
+      expect(screen.queryByTestId('rsp-header-native-score')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('rsp-tab-bar')).not.toBeInTheDocument();
+      expect(screen.getByTestId('rsp-homework-locked-close-btn')).toBeInTheDocument();
+    });
+
+    it('allows clicking a correct answer-map tile to jump to Listening V2 review and highlights the target row (#27, #28)', async () => {
+      const listeningV2Result = {
+        ...MOCK_RESULT,
+        resultId: 'res-lis-v2',
+        testType: 'ielts-listening',
+        deliveryEngine: 'listening-v2',
+        questionResults: [
+          { questionNumber: 1, isCorrect: true, score: 1, maxScore: 1, studentAnswer: 'A', correctAnswer: 'A' },
+          { questionNumber: 2, isCorrect: false, score: 0, maxScore: 1, studentAnswer: 'B', correctAnswer: 'C' },
+        ],
+        listeningV2ReviewPayload: {
+          testTitle: 'IELTS Listening V2',
+          totalScore: 1,
+          maxScore: 2,
+          percentage: 50,
+          bandScore: 5.5,
+          parts: [
+            {
+              partId: 'part-1',
+              partNumber: 1,
+              title: 'Part 1',
+              earnedScore: 1,
+              maxScore: 2,
+              groups: [
+                {
+                  taskGroupId: 'grp-1',
+                  displayRange: '1-2',
+                  instructions: 'Choose the correct letter.',
+                  rows: [
+                    {
+                      interactionId: 'int-1',
+                      displayRange: '1',
+                      promptLabel: 'Question 1',
+                      studentDisplay: 'A',
+                      correctDisplay: 'A',
+                      earnedScore: 1,
+                      maxScore: 1,
+                      status: 'correct',
+                      matchedRule: 'exact',
+                      isGrouped: false,
+                      wordLimitViolated: false,
+                      duplicateSelectionCount: 0,
+                    },
+                    {
+                      interactionId: 'int-2',
+                      displayRange: '2',
+                      promptLabel: 'Question 2',
+                      studentDisplay: 'B',
+                      correctDisplay: 'C',
+                      earnedScore: 0,
+                      maxScore: 1,
+                      status: 'incorrect',
+                      matchedRule: 'mismatch',
+                      isGrouped: false,
+                      wordLimitViolated: false,
+                      duplicateSelectionCount: 0,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      };
+
+      render(
+        <ResultSlidePanel
+          resultId="res-lis-v2"
+          onClose={mockOnClose}
+          presentation="student"
+          releasedResultIds={new Set(['res-lis-v2'])}
+          homeworkReleaseReady={true}
+        />,
+      );
+
+      emitResultSnapshot('res-lis-v2', listeningV2Result as any);
+
+      // Click the CORRECT answer-map tile (Q1)
+      const q1Tile = await screen.findByTestId('ov-pill-1');
+      expect(q1Tile.tagName).toBe('BUTTON');
+      fireEvent.click(q1Tile);
+
+      // Should switch to Review and highlight the Q1 row in ListeningV2ReviewContentAdapter
+      const row1 = await screen.findByTestId('lisv2-review-row-int-1');
+      expect(row1).toHaveAttribute('data-highlighted', 'true');
     });
   });
 });

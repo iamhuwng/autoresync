@@ -24,6 +24,8 @@ export interface AttemptHistoryProps {
   attempts: readonly AttemptHistoryItem[];
   loading?: boolean;
   onAttemptChange: (resultId: string) => void;
+  /** `stepped` renders compact V1/V2/V3 sage buttons when <= 5 attempts (student editorial shell). */
+  variant?: 'dropdown' | 'stepped';
 }
 
 function formatDate(ts: number | undefined): string {
@@ -44,6 +46,7 @@ export const AttemptHistory: React.FC<AttemptHistoryProps> = ({
   attempts,
   loading = false,
   onAttemptChange,
+  variant = 'dropdown',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -91,6 +94,7 @@ export const AttemptHistory: React.FC<AttemptHistoryProps> = ({
     if (event.key === 'End') nextIndex = attempts.length - 1;
     if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopPropagation();
       setIsOpen(false);
       triggerRef.current?.focus();
       return;
@@ -121,6 +125,32 @@ export const AttemptHistory: React.FC<AttemptHistoryProps> = ({
         ? `${Math.round(diff)}% change`
         : 'No change'
     : null;
+
+  if (variant === 'stepped' && attempts.length <= 5) {
+    // Display chronological V1 .. Vn left-to-right (oldest -> newest) matching approved mockup
+    const chronological = [...attempts].reverse();
+    return (
+      <div className="ah-root ah-stepped" role="group" aria-label="Select result attempt" data-testid="ah-root">
+        {chronological.map((attempt, index) => {
+          const versionNumber = attempt.attemptNumber ?? index + 1;
+          const isCurrent = attempt.resultId === currentResult.resultId;
+          return (
+            <button
+              key={attempt.resultId}
+              type="button"
+              className="ah-step-btn"
+              aria-pressed={isCurrent}
+              aria-label={`Attempt ${versionNumber} of ${totalAttempts}, ${formatDate(attempt.submittedAt || attempt.createdAt)}`}
+              onClick={() => handleSelect(attempt.resultId)}
+              data-testid={`ah-step-${versionNumber}`}
+            >
+              V{versionNumber}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <div className="ah-root" ref={dropdownRef} data-testid="ah-root">

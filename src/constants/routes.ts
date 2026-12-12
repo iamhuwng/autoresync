@@ -93,11 +93,15 @@ export const ROUTES = {
   // LOBBY route - used for "back to lobby" when no session is active
   LOBBY: '/lobby',
 
-  // Student Routes - Homework & Library (PRD-0016)
+  // Student Routes - Homework & Library (PRD-0016 & PRD-0064)
+  STUDENT_AGENDA: '/student/agenda',
   STUDENT_HOMEWORK: '/student/homework',
   STUDENT_HOMEWORK_DETAIL: '/student/homework/:homeworkId',
   STUDENT_LIBRARY: '/student/library',
+  STUDENT_LIBRARY_BOOKS: '/student/library/books',
   STUDENT_ACADEMIC_RECORD: '/student/academic-record',
+  STUDENT_ACADEMIC_RECORD_HISTORY: '/student/academic-record/history',
+  STUDENT_SETTINGS: '/student/settings',
   STUDENT_PRACTICE: '/student/practice/:materialId',
   BOOK_RUNTIME_SMOKE: '/__smoke/book-runtime',
   BOOK_HOMEWORK_COMPLETION_SMOKE: '/__smoke/book-homework-completion',

@@ -1,5 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
-import { BrowserRouter } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -425,5 +425,141 @@ describe('LoginPage', () => {
     vi.stubEnv('MODE', 'production');
     renderPage();
     expect(screen.queryByRole('button', { name: /show dev quick login/i })).not.toBeInTheDocument();
+  });
+
+  it('honors a validated same-origin student redirect target with query params and hash after login (CJ-3)', () => {
+    mockUseAuth.mockReturnValue({
+      ...mockUseAuth(),
+      user: { uid: 'stu-1', email: 'student@test.com' },
+      profile: { role: 'student', status: 'active' },
+      loading: false,
+    });
+
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: '/',
+            state: {
+              from: {
+                pathname: '/student/academic-record',
+                search: '?result=res-99',
+                hash: '#overview',
+              },
+            },
+          },
+        ]}
+      >
+        <LoginPage />
+      </MemoryRouter>,
+    );
+
+    expect(mockNavigate).toHaveBeenCalledWith(
+      '/student/academic-record?result=res-99#overview',
+      { replace: true },
+    );
+  });
+
+  it('rejects external and unauthorized redirect targets and falls back to the student home route (CJ-3)', () => {
+    mockUseAuth.mockReturnValue({
+      ...mockUseAuth(),
+      user: { uid: 'stu-1', email: 'student@test.com' },
+      profile: { role: 'student', status: 'active' },
+      loading: false,
+    });
+
+    const first = render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: '/',
+            state: { from: 'https://evil.example.com/phish' },
+          },
+        ]}
+      >
+        <LoginPage />
+      </MemoryRouter>,
+    );
+    expect(mockNavigate).toHaveBeenCalledWith('/student', { replace: true });
+    first.unmount();
+
+    mockNavigate.mockClear();
+
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: '/',
+            state: { from: { pathname: '/admin/dashboard', search: '' } },
+          },
+        ]}
+      >
+        <LoginPage />
+      </MemoryRouter>,
+    );
+    expect(mockNavigate).toHaveBeenCalledWith('/student', { replace: true });
+  });
+
+  it('rejects live-session runtime targets lacking handshake and allows /student/results/:sessionCode (CJ-3)', () => {
+    mockUseAuth.mockReturnValue({
+      ...mockUseAuth(),
+      user: { uid: 'stu-1', email: 'student@test.com' },
+      profile: { role: 'student', status: 'active' },
+      loading: false,
+    });
+
+    const first = render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: '/',
+            state: { from: { pathname: '/student-test/ABC123', search: '' } },
+          },
+        ]}
+      >
+        <LoginPage />
+      </MemoryRouter>,
+    );
+    expect(mockNavigate).toHaveBeenCalledWith('/student', { replace: true });
+    first.unmount();
+
+    mockNavigate.mockClear();
+
+    const second = render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: '/',
+            state: { from: { pathname: '/student/results/ABC123', search: '' } },
+          },
+        ]}
+      >
+        <LoginPage />
+      </MemoryRouter>,
+    );
+    expect(mockNavigate).toHaveBeenCalledWith('/student/results/ABC123', { replace: true });
+    second.unmount();
+
+    mockNavigate.mockClear();
+    mockUseAuth.mockReturnValue({
+      ...mockUseAuth(),
+      user: { uid: 'admin-1', email: 'admin@test.com' },
+      profile: { role: 'super_admin', status: 'active' },
+      loading: false,
+    });
+
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: '/',
+            state: { from: { pathname: '/lobby', search: '' } },
+          },
+        ]}
+      >
+        <LoginPage />
+      </MemoryRouter>,
+    );
+    expect(mockNavigate).toHaveBeenCalledWith('/admin/dashboard', { replace: true });
   });
 });

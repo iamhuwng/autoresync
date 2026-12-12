@@ -50,13 +50,13 @@ Instead:
 
 Use these for implementation detail, not this summary doc:
 - grading editor finalization:  
-  `../../../.knowns/docs/specs/ielts-writing-grading-editor-finalization-2026-03-30.md`
+  `../../../documentation/legacy-reference/specs/ielts-writing-grading-editor-finalization-2026-03-30.md`
 - result surfaces spec:  
-  `../../../.knowns/docs/specs/ielts-writing-result-surfaces-2026-03-30.md`
+  `../../../documentation/legacy-reference/specs/ielts-writing-result-surfaces-2026-03-30.md`
 - current-state scheme:  
-  `../../../.knowns/docs/architecture/scheme/ielts-writing-current-state-scheme.md`
+  `../../../documentation/legacy-reference/architecture/scheme/ielts-writing-current-state-scheme.md`
 - compatibility audit:  
-  `../../../.knowns/docs/architecture/architecture-ielts-writing-grading-submit-compatibility-audit-2026-03-29.md`
+  `../../../documentation/legacy-reference/architecture/architecture-ielts-writing-grading-submit-compatibility-audit-2026-03-29.md`
 - shared visibility governance:  
   `../result-visibility-ownership-governance.md`
 - shared result-view policy pack:  

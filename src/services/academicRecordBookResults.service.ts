@@ -8,6 +8,7 @@ export interface AcademicRecordBookResultRow {
     readonly homeworkId: string;
     readonly homeworkTitle: string;
     readonly bookId: string | null;
+    readonly bookTitle?: string;
     readonly activityId: string;
     readonly activityLabel: string;
     readonly order: number;
@@ -31,6 +32,9 @@ const matchesDateRange = (timestampMs: number, dateRange: string, now: number): 
     }
     if (dateRange === '3m' || dateRange === 'quarter') {
         return timestampMs >= now - THREE_MONTHS_MS;
+    }
+    if (dateRange === '12m' || dateRange === 'last_12_months') {
+        return timestampMs >= now - 365 * 24 * 60 * 60 * 1000;
     }
     if (dateRange === 'ytd' || dateRange === 'year') {
         const startOfYear = new Date(new Date(now).getFullYear(), 0, 1).getTime();
@@ -151,6 +155,7 @@ export function deriveAcademicRecordBookResults(input: {
                 homeworkId: homework.id,
                 homeworkTitle,
                 bookId,
+                bookTitle: homework.materialTitle?.trim() || homeworkTitle,
                 activityId: activity.activityId,
                 activityLabel,
                 order,

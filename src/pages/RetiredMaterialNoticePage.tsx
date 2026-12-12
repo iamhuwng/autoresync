@@ -3,6 +3,7 @@ import { buildRoute, type RouteName } from '../constants/routes';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useNavigation } from '../hooks/useNavigation';
 import type { UserRole } from '../types/navigation.types';
+import '../styles/studentWorkspace.css';
 
 type NoticeAudience = 'teacher' | 'student' | 'guest';
 type RetiredFeature = 'quiz' | 'material';
@@ -59,6 +60,7 @@ export default function RetiredMaterialNoticePage({
   const returnRoute = RETURN_ROUTE_BY_AUDIENCE[audience];
   const returnPath = buildRoute(returnRoute);
   const content = NOTICE_CONTENT[retiredFeature];
+  const isStudent = audience === 'student';
 
   useEffect(() => {
     trackAction(content.viewAction, {
@@ -78,6 +80,75 @@ export default function RetiredMaterialNoticePage({
     });
   };
 
+  if (isStudent) {
+    return (
+      <div className="student-view-root student-workspace-shell">
+        <main
+          style={{
+            minHeight: '100dvh',
+            display: 'grid',
+            placeItems: 'center',
+            padding: 'clamp(20px, 4vw, 40px)',
+          }}
+        >
+          <section
+            aria-labelledby="retired-material-notice-title"
+            className="student-editorial-card"
+            style={{
+              width: 'min(100%, 38rem)',
+              padding: 'clamp(24px, 4vw, 36px)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+            }}
+          >
+            <p
+              style={{
+                margin: 0,
+                color: 'var(--student-ink-secondary-paper)',
+                fontSize: '0.75rem',
+                fontWeight: 700,
+                letterSpacing: '0.1em',
+                textTransform: 'uppercase',
+              }}
+            >
+              {content.eyebrow}
+            </p>
+            <h1
+              id="retired-material-notice-title"
+              className="student-heading-display"
+              style={{
+                fontSize: 'clamp(1.65rem, 3.5vw, 2.25rem)',
+              }}
+            >
+              {content.title}
+            </h1>
+            <p
+              className="student-muted-on-surface"
+              style={{
+                margin: '0 0 8px',
+                fontSize: '0.96rem',
+                lineHeight: 1.65,
+              }}
+            >
+              {content.body}
+            </p>
+            <div>
+              <button
+                type="button"
+                data-return-route={returnPath}
+                className="student-btn student-btn--primary"
+                onClick={handleReturn}
+              >
+                {RETURN_LABEL_BY_AUDIENCE[audience]}
+              </button>
+            </div>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <main
       style={{
@@ -85,39 +156,38 @@ export default function RetiredMaterialNoticePage({
         display: 'grid',
         placeItems: 'center',
         padding: '2rem',
-        background: 'linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%)',
+        background: '#f8f9fa',
       }}
     >
       <section
         aria-labelledby="retired-material-notice-title"
         style={{
-          width: 'min(100%, 42rem)',
-          border: '1px solid rgba(148, 163, 184, 0.35)',
-          borderRadius: '1.5rem',
+          width: 'min(100%, 40rem)',
+          border: '1px solid #d8dee2',
+          borderRadius: '1rem',
           background: '#ffffff',
-          boxShadow: '0 24px 60px rgba(15, 23, 42, 0.12)',
           padding: '2rem',
         }}
       >
         <p
           style={{
             margin: '0 0 0.75rem',
-            color: '#7c3aed',
-            fontSize: '0.875rem',
+            color: '#586064',
+            fontSize: '0.8125rem',
             fontWeight: 700,
             letterSpacing: '0.08em',
             textTransform: 'uppercase',
-        }}
-      >
+          }}
+        >
           {content.eyebrow}
         </p>
         <h1
           id="retired-material-notice-title"
           style={{
             margin: '0 0 1rem',
-            color: '#0f172a',
-            fontSize: 'clamp(1.75rem, 4vw, 2.5rem)',
-            lineHeight: 1.1,
+            color: '#2b3437',
+            fontSize: 'clamp(1.6rem, 3.5vw, 2.25rem)',
+            lineHeight: 1.15,
           }}
         >
           {content.title}
@@ -125,7 +195,7 @@ export default function RetiredMaterialNoticePage({
         <p
           style={{
             margin: '0 0 1.5rem',
-            color: '#475569',
+            color: '#586064',
             fontSize: '1rem',
             lineHeight: 1.65,
           }}
@@ -139,12 +209,12 @@ export default function RetiredMaterialNoticePage({
           style={{
             minHeight: '44px',
             border: 0,
-            borderRadius: '999px',
-            background: '#7c3aed',
+            borderRadius: '8px',
+            background: '#2b3437',
             color: '#ffffff',
             cursor: 'pointer',
-            fontSize: '1rem',
-            fontWeight: 700,
+            fontSize: '0.95rem',
+            fontWeight: 600,
             padding: '0.75rem 1.25rem',
           }}
         >

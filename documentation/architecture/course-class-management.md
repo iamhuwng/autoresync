@@ -10,6 +10,11 @@ Canonical join-by-code approval behavior now lives in:
 Canonical teacher class lifecycle and delete behavior now lives in:
 - `documentation/architecture/teacher-class-management-lifecycle.md`
 
+Canonical student workspace shell, navigation, courses/classes UI, and data-loading rules (PRD 0064) live in:
+- [`documentation/student-view/README.md`](../student-view/README.md)
+- [`documentation/student-view/pages-and-journeys.md`](../student-view/pages-and-journeys.md)
+- [`documentation/student-view/data-loading-caching-and-security.md`](../student-view/data-loading-caching-and-security.md)
+
 ## Class-Linked Course Material
 
 - When a result belongs to class-linked course material and no stronger context exists, ownership resolves from `classes/{classId}`.
@@ -29,7 +34,7 @@ Canonical teacher class lifecycle and delete behavior now lives in:
 
 ## Student Enrollment Read Contract
 
-Student shell course and class surfaces follow the shared shell ownership rules in `documentation/architecture/student-shell-data-loading.md`.
+Student shell course and class surfaces follow the shared shell ownership rules in [`documentation/student-view/data-loading-caching-and-security.md`](../student-view/data-loading-caching-and-security.md) and `documentation/rules/student-data-loading.md`.
 
 Required rules:
 - the shell provider owns the canonical student class membership summary for shell routes
@@ -76,7 +81,7 @@ Required rules:
 
 Current repo anchors:
 - `src/services/classManager.ts`
-- `src/pages/StudentDashboardPage.jsx`
+- `src/components/layout/StudentLayout.tsx` (desktop floating bar inline Join Class form and phone `More` sheet via `StudentDesktopFloatingBar.tsx` and `StudentShellOverlays.tsx`)
 - `src/pages/TeacherStudentsPage.tsx`
 - `src/pages/AdminUserManagementPage.jsx`
 - `src/pages/TeacherClassDetailPage.tsx`
@@ -96,6 +101,7 @@ Required rules:
 Current repo anchors:
 - `src/pages/TeacherClassDetailPage.tsx`
 - `src/hooks/useHomeworkList.ts`
+- `src/components/homework/HomeworkAssignmentFlow.tsx`
 - `src/components/homework/HomeworkCreateModal.tsx`
 - `src/config/featureRegistry.ts`
 

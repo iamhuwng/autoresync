@@ -1,0 +1,26 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "luyentap-notification-command-spare",
+  "account_id": "e41db829dabe9993f03674afdfd56510",
+  "main": "notification-release/notification-command-entry.js",
+  "compatibility_date": "2026-09-19",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [{ "name": "NOTIFICATION_BRIDGE_OBJECT", "class_name": "NotificationBridgeObject" }]
+  },
+  "migrations": [{ "tag": "notification-bridge-v1", "new_sqlite_classes": ["NotificationBridgeObject"] }],
+  "secrets": {
+    "required": ["NOTIFICATION_COMMAND_GOOGLE_SA_KEY", "STUDY_REMINDER_INTERNAL_SECRET"]
+  },
+  "vars": {
+    "FIREBASE_PROJECT_ID": "luyentap-pdf-qa-20261021",
+    "FIREBASE_DB_URL": "https://luyentap-pdf-qa-20261021-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "NOTIFICATION_COMMAND_SERVICE_IDENTITY": "study-reminder-notifier@luyentap-pdf-qa-20261021.iam.gserviceaccount.com"
+  },
+  "no_bundle": true,
+  "find_additional_modules": true,
+  "base_dir": "notification-release",
+  "rules": [{ "type": "ESModule", "globs": ["notification-command-active.mjs"], "fallthrough": true }]
+}

@@ -5,6 +5,7 @@
 import React, { useMemo, useEffect, useCallback, useState } from 'react';
 import type { TestResultRecord } from '../../services/testResults.service';
 import { classifySavedResultFeedbackKind } from '../../services/feedbackClassification.service';
+import { useScreenSize } from '@/core/platform';
 import type { TabId } from './ResultSlidePanel';
 import type { FormativeFeedback } from '../../types/thcs-test.types';
 import './OverviewTab.css';
@@ -62,6 +63,12 @@ function getPerformanceLevel(percentage: number): {
   }
   return { label: 'Keep Practicing!', icon: '\u{1F4DA}', bgClass: 'ov-perf--needs-work' };
 }
+
+/** Round to at most 2 decimals so float noise (3.0763999999999996) never reaches the UI. */
+const formatPoints = (value: number | undefined | null): string => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '0';
+  return String(Math.round(value * 100) / 100);
+};
 
 interface ScoreRingProps {
   value: number;
@@ -131,7 +138,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   const category = useMemo(() => getTestCategory(result), [result]);
   const timeSpent = formatTime(result.timeElapsed);
   const formativeFeedback = result.formativeFeedback as FormativeFeedback | undefined;
+  const { isMobile } = useScreenSize();
   const [showAllSections, setShowAllSections] = useState(false);
+  const [answerMapExpanded, setAnswerMapExpanded] = useState(false);
 
   useEffect(() => {
     setShowAllSections(false);
@@ -165,7 +174,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   let statCards: Array<{ value: string; label: string }>;
   const ringPercentage = `${Math.round(result.percentage)}%`;
   const ringScore = result.maxScore
-    ? `${result.totalScore}/${result.maxScore}`
+    ? `${formatPoints(result.totalScore)}/${formatPoints(result.maxScore)}`
     : `${result.correct}/${result.totalQuestions}`;
 
   if (category === 'thcs' && result.thcsData) {
@@ -175,7 +184,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     ringCenter = ringPercentage;
     ringSub = ringScore;
     statCards = [
-      { value: `${result.totalScore}/${result.maxScore}`, label: 'Points Earned' },
+      { value: `${formatPoints(result.totalScore)}/${formatPoints(result.maxScore)}`, label: 'Points Earned' },
       { value: scaledScore.toFixed(1), label: 'Scaled Score' },
       { value: timeSpent, label: 'Time Spent' },
     ];
@@ -195,7 +204,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     ringCenter = ringPercentage;
     ringSub = ringScore;
     statCards = [
-      { value: `${result.totalScore}/${result.maxScore}`, label: 'Score' },
+      { value: `${formatPoints(result.totalScore)}/${formatPoints(result.maxScore)}`, label: 'Score' },
       { value: `${result.correct}/${result.totalQuestions}`, label: 'Correct' },
       { value: timeSpent, label: 'Time Spent' },
     ];
@@ -239,17 +248,34 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </div>
           <AnswerMapLegend hasPartial={hasPartial} />
           <div className="ov-pill-grid" style={{ gridTemplateColumns: `repeat(${gridCols}, 1fr)` }}>
-            {questions.map((question) => {
+            {(isMobile && questions.length > 20 && !answerMapExpanded
+              ? questions.slice(0, 16)
+              : questions
+            ).map((question) => {
               const status = getPillStatus(question);
-              const isClickable = reviewNavigationEnabled && (status === 'incorrect' || status === 'partial');
+              const isClickable = Boolean(reviewNavigationEnabled && onHighlightQuestion);
+
+              if (!isClickable) {
+                return (
+                  <span
+                    key={question.questionNumber}
+                    className={`ov-pill ov-pill--${status}`}
+                    aria-label={`Question ${question.questionNumber} - ${status}`}
+                    data-testid={`ov-pill-${question.questionNumber}`}
+                  >
+                    {question.questionNumber}
+                  </span>
+                );
+              }
 
               return (
                 <button
                   key={question.questionNumber}
-                  className={`ov-pill ov-pill--${status} ${isClickable ? 'ov-pill--clickable' : ''}`}
-                  onClick={isClickable ? () => goToQuestion(question.questionNumber) : undefined}
-                  data-tooltip={isClickable ? 'Click to review' : undefined}
-                  style={{ cursor: isClickable ? 'pointer' : 'default' }}
+                  type="button"
+                  className={`ov-pill ov-pill--${status} ov-pill--clickable`}
+                  onClick={() => goToQuestion(question.questionNumber)}
+                  data-tooltip="Click to review"
+                  style={{ cursor: 'pointer' }}
                   aria-label={`Question ${question.questionNumber} - ${status}`}
                   data-testid={`ov-pill-${question.questionNumber}`}
                 >
@@ -258,6 +284,19 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               );
             })}
           </div>
+          {isMobile && questions.length > 20 && (
+            <button
+              type="button"
+              className="ov-answer-map-toggle"
+              onClick={() => setAnswerMapExpanded((prev) => !prev)}
+              aria-expanded={answerMapExpanded}
+              data-testid="ov-answer-map-toggle"
+            >
+              {answerMapExpanded
+                ? 'Show fewer questions'
+                : `Show all ${questions.length} questions`}
+            </button>
+          )}
         </div>
       ) : null}
 

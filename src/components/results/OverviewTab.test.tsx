@@ -150,6 +150,19 @@ describe('OverviewTab', () => {
       expect(screen.getByText('15m 30s')).toBeInTheDocument();
     });
 
+    it('rounds floating-point noise in points so long fractions never render', () => {
+      render(
+        <OverviewTab
+          result={makeResult({ totalScore: 3.0763999999999996, maxScore: 10.000000000000007 })}
+          onTabSwitch={onTabSwitch}
+          onHighlightQuestion={onHighlight}
+        />,
+      );
+      expect(screen.getAllByText('3.08/10').length).toBeGreaterThanOrEqual(2);
+      expect(screen.queryByText(/3\.0763999/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/10\.0000000/)).not.toBeInTheDocument();
+    });
+
     it('renders THCS section cards', () => {
       render(<OverviewTab result={makeResult()} onTabSwitch={onTabSwitch} onHighlightQuestion={onHighlight} />);
       expect(screen.getByText('Phonetics')).toBeInTheDocument();
@@ -237,10 +250,24 @@ describe('OverviewTab', () => {
       expect(pill).toHaveAttribute('data-tooltip', 'Click to review');
     });
 
-    it('does not show tooltip on correct pills', () => {
-      render(<OverviewTab result={makeResult()} onTabSwitch={onTabSwitch} onHighlightQuestion={onHighlight} />);
+    it('shows "Click to review" tooltip on correct pills when review navigation is enabled, and omits it when disabled', () => {
+      const { rerender } = render(
+        <OverviewTab result={makeResult()} onTabSwitch={onTabSwitch} onHighlightQuestion={onHighlight} />,
+      );
       const pill = screen.getByTestId('ov-pill-1');
-      expect(pill).not.toHaveAttribute('data-tooltip');
+      expect(pill).toHaveAttribute('data-tooltip', 'Click to review');
+
+      rerender(
+        <OverviewTab
+          result={makeResult()}
+          onTabSwitch={onTabSwitch}
+          onHighlightQuestion={onHighlight}
+          reviewNavigationEnabled={false}
+        />,
+      );
+      const disabledPill = screen.getByTestId('ov-pill-1');
+      expect(disabledPill.tagName).toBe('SPAN');
+      expect(disabledPill).not.toHaveAttribute('data-tooltip');
     });
   });
 
@@ -255,11 +282,12 @@ describe('OverviewTab', () => {
       expect(onHighlight).toHaveBeenCalledWith(25);
     });
 
-    it('correct pills are not clickable', () => {
+    it('allows clicking correct pills to jump to review when review navigation is enabled', () => {
       render(<OverviewTab result={makeResult()} onTabSwitch={onTabSwitch} onHighlightQuestion={onHighlight} />);
       const pill = screen.getByTestId('ov-pill-1');
       fireEvent.click(pill);
-      expect(onTabSwitch).not.toHaveBeenCalled();
+      expect(onTabSwitch).toHaveBeenCalledWith('review');
+      expect(onHighlight).toHaveBeenCalledWith(1);
     });
   });
 

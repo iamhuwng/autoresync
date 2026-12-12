@@ -1,6 +1,6 @@
 # LuyenTap Product Language
 
-This glossary defines the product language for shared notifications and Zalo delivery. It describes product concepts and avoids implementation details.
+This glossary defines the product language for LuyenTap. It describes product concepts and avoids implementation details.
 
 ## Notification domain
 
@@ -79,3 +79,65 @@ _Avoid_: Dev bypass
 **Local pilot**:
 A controlled trial using seeded development accounts (at least 3 test students), consenting test destinations on a pilot allowlist, and non-production data before wider classroom use.
 _Avoid_: Production rollout, live classroom test
+
+## Student workspace
+
+**Agenda**:
+A student's personal schedule combining read-only homework deadline markers with student-created personal events; it never includes teacher timetables or pre-scheduled live sessions.
+_Avoid_: Class schedule, teacher calendar
+
+**Attention item**:
+An urgent or actionable academic obligation or feedback—such as a joinable live session, overdue or due-today homework, or unreviewed feedback—derived from current state and surfaced on Home for immediate action, distinct from a recorded notification event.
+_Avoid_: Notification card, alert, activity item
+
+**Personal event**:
+A student-created timed study block or schedule entry in the Agenda that records personal study intent and may link to an accessible study material; it never changes homework completion, attempts, or grades.
+_Avoid_: Teacher schedule, study task, assignment
+
+**Effective deadline**:
+The authoritative due time that applies to an individual student for a homework assignment, accounting for extensions or exemptions.
+_Avoid_: Raw due date, global deadline
+
+**Deadline marker**:
+A read-only point-in-time indicator in the Agenda derived from a student's effective deadline; it marks when work is due without occupying a time interval.
+_Avoid_: Calendar block, scheduled event
+
+**Study reminder**:
+An optional, student-configured in-app notification scheduled before a personal event or academic obligation, delivered through the notification inbox rather than push, email, or Zalo, and distinct from a teacher-configured deadline reminder.
+_Avoid_: Alarm, teacher reminder, deadline reminder
+
+**Notification inbox**:
+The shared in-app surface where a student views and tracks read state for notification events and study reminders.
+_Avoid_: Parallel inbox, alert feed
+
+**Study material**:
+An independently discoverable practice test, passage, or book in the Library that a student is authorized to preview and open for self-study.
+_Avoid_: Raw payload, database test
+
+**Assessment**:
+A distinct homework or self-study test identity across which a student may record one or more attempts.
+_Avoid_: Attempt, submission copy
+
+**Attempt**:
+A single numbered submission or in-progress run of an assignment or self-study assessment, carrying its own status, answers, and native-scale outcome when available.
+_Avoid_: Retake copy, duplicate assignment, content version
+
+**Native scale**:
+The authentic scoring system belonging to an assessment family—such as IELTS band, THCS out-of-10 score, or book activity numeric score—kept distinct rather than merged into one universal score; when no score applies, a non-numeric status such as Pending review is shown instead.
+_Avoid_: Combined score, overall grade, unified average
+
+**Lens**:
+A focused Academic Record view (Overview, THCS, IELTS, Course progress, or Book activities) that frames a student's authorized results without hiding history from other tracks.
+_Avoid_: Track lock, mode, filter tab
+
+**Result panel**:
+The specialized contextual viewer that presents an exact panel-eligible attempt's overview, answer review, recordings, annotations, and teacher-released feedback; Book Activity results keep their own dedicated page.
+_Avoid_: Result modal, detail popup
+
+**Profile**:
+A student's personal identity page holding avatar, name, school and optional personal details, private contact information, and earned achievements, edited in place.
+_Avoid_: Account settings, onboarding form
+
+**Settings**:
+A student's account-management page holding sign-in details, the assigned Student ID, linked Google account, teacher invitation redemption, external notification consent and opt-out preferences, study reminder defaults, and scheduled account deletion.
+_Avoid_: Profile settings, preferences tab

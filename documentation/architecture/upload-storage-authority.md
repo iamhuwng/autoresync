@@ -325,7 +325,7 @@ immediate server-side cancellation/deletion is not a completion guarantee.
 Do not port PR #151's writer reservations, restore fencing or scheduled sweep
 to provide that optimization. This decision does not enable durable-asset
 garbage collection. See the
-[Listening cleanup closure](../system/listening-cleanup-reconciliation-20261017.md#2026-10-27-closure-decision).
+[Listening cleanup closure](../legacy-reference/retired-system-docs/listening-cleanup-reconciliation-20261017.md#2026-10-27-closure-decision).
 
 - upload abandoned without save -> temp lifecycle expiry;
 - Listening upload cancelled -> temp lifecycle expiry; immediate deletion is not guaranteed;

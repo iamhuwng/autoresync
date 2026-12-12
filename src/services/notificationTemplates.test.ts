@@ -65,6 +65,34 @@ describe('notificationTemplates', () => {
             })).toBe('Your teacher reminded you to complete "Unit 4 Reading".');
 
             expect(renderNotificationMessage({
+                kind: 'study-reminder',
+                targetKind: 'personal_event',
+                title: 'IELTS Reading Practice',
+                leadMinutes: 15,
+            })).toBe('Study block "IELTS Reading Practice" starts in 15 min.');
+
+            expect(renderNotificationMessage({
+                kind: 'study-reminder',
+                targetKind: 'personal_event',
+                title: 'Vocabulary Drill',
+                leadMinutes: 0,
+            })).toBe('Study block "Vocabulary Drill" starts now.');
+
+            expect(renderNotificationMessage({
+                kind: 'study-reminder',
+                targetKind: 'academic_obligation',
+                title: 'Unit 4 Reading',
+                leadMinutes: 60,
+            })).toBe('Homework "Unit 4 Reading" is due in 1 hour.');
+
+            expect(renderNotificationMessage({
+                kind: 'study-reminder',
+                targetKind: 'academic_obligation',
+                title: '',
+                leadMinutes: 30,
+            })).toBe('Your homework is due in 30 min.');
+
+            expect(renderNotificationMessage({
                 kind: 'thcs-homework-assigned',
                 homeworkTitle: 'Grade 8 Mock 1',
                 dueDate: Date.UTC(2026, 11, 20),
@@ -233,6 +261,51 @@ describe('notificationTemplates', () => {
             expect(notice).not.toBeNull();
             expect(utf8ByteLength(JSON.stringify(notice))).toBeLessThanOrEqual(NOTIFICATION_MAX_BYTES);
             expect(notice!.message).toContain('left feedback on');
+        });
+
+        it('keeps study-reminder distinct from teacher homework-reminder, bounded <= 1024 bytes, and replay-compatible', () => {
+            const eventReminder = buildCanonicalNotification({
+                id: 'sr_0123456789abcdef0123456789abcdef',
+                link: '/student/agenda',
+                createdAt: 1765000000000,
+                template: {
+                    kind: 'study-reminder',
+                    targetKind: 'personal_event',
+                    title: 'Ôn tập IELTS Reading '.repeat(20),
+                    leadMinutes: 15,
+                },
+            })!;
+            expect(eventReminder).not.toBeNull();
+            expect(eventReminder.type).toBe('info');
+            expect(eventReminder.title).toBe('Study reminder');
+            expect(eventReminder.link).toBe('/student/agenda');
+            expect(utf8ByteLength(JSON.stringify(eventReminder))).toBeLessThanOrEqual(NOTIFICATION_MAX_BYTES);
+
+            const homeworkReminder = buildCanonicalNotification({
+                id: 'sr_fedcba9876543210fedcba9876543210',
+                link: '/student/homework/hw_123',
+                createdAt: 1765000000000,
+                template: {
+                    kind: 'study-reminder',
+                    targetKind: 'academic_obligation',
+                    title: 'Unit 4 Reading',
+                    leadMinutes: 60,
+                },
+            })!;
+            expect(homeworkReminder.type).toBe('info');
+            expect(homeworkReminder.title).toBe('Study reminder');
+            expect(homeworkReminder.message).toBe('Homework "Unit 4 Reading" is due in 1 hour.');
+
+            expect(isCompatibleNotificationReplay(
+                { ...eventReminder, read: true },
+                eventReminder,
+                'study-reminder',
+            )).toBe(true);
+            expect(isCompatibleNotificationReplay(
+                { ...homeworkReminder, message: 'Homework "Renamed Homework" is due in 1 hour.', read: true },
+                homeworkReminder,
+                'study-reminder',
+            )).toBe(true);
         });
     });
 

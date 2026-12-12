@@ -2762,6 +2762,14 @@
         }
       }
     },
+    "student_agenda": {
+      ".read": "false",
+      ".write": "false",
+      "$studentId": {
+        ".read": "auth != null && auth.uid === $studentId",
+        ".write": "false"
+      }
+    },
     "history": {
       ".read": "auth != null",
       ".write": "auth != null",
