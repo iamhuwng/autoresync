@@ -6,6 +6,7 @@ import {
   isKnownModelId,
   models,
 } from './tasks/index.ts';
+import { readStatus, validStatusInput } from './status.ts';
 import { routeAiTask } from './router.ts';
 import {
   DEFAULT_GEMINI_RELAY_URL,
@@ -336,6 +337,11 @@ async function handleAiRun(request, env, auth, profile, ledger, options = {}) {
     return aiRunError('invalid_request', 400);
   }
 
+  if (body.taskId === 'ai.status') {
+    if (!['teacher', 'student', 'super_admin'].includes(profile.role)) return aiRunError('denied', 403);
+    if (!validStatusInput(body)) return aiRunError('invalid_request', 400);
+    return json(await readStatus(ledger, Boolean(env.AI), Boolean(env.GEMINI_RELAY_TOKEN)));
+  }
   const registry = options.taskRegistry ?? TASK_REGISTRY;
   const task = getTask(body.taskId, registry);
   if (!task || !task.roles.includes(profile.role)) {

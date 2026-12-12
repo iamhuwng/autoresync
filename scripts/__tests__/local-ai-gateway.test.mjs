@@ -78,6 +78,12 @@ test('local gateway resolves emulator profiles and enforces super-admin access',
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
 
+  for (const uid of ['teacher', 'student', 'admin']) {
+    const status = await request('/ai/run', uid, { method: 'POST', body: { taskId: 'ai.status', input: {} } });
+    assert.equal(status.status, 200);
+    const payload = await status.json();
+    assert.deepEqual(payload, { available: false, checkedAt: payload.checkedAt });
+  }
   const modelId = 'groq/qwen3.8-27b';
   for (const [path, options] of [
     ['/ai/health', {}],
