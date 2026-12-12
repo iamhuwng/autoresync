@@ -42,7 +42,7 @@ import type {
 
 const WRITING_SUGGESTION_CACHE_COLLECTION = 'writing_grading_ai_cache';
 const WRITING_SUGGESTION_ARTIFACTS_SUBCOLLECTION = 'generation_runs';
-const WRITING_SUGGESTION_PROMPT_VERSION = 'v5';
+const WRITING_SUGGESTION_PROMPT_VERSION = 'gateway-v2';
 const WRITING_SUGGESTION_RUN_CAP = 64;
 const WRITING_SUGGESTION_SPLIT_SCOPE_CAP = 16;
 const WRITING_SUGGESTION_STALE_LEASE_MS = 2 * 60 * 1000;
@@ -109,8 +109,6 @@ interface GenerateTaskSuggestionsOptions {
 interface WritingSuggestionAttemptPlan {
     scope: WritingSuggestionScope;
     maxFindings: number;
-    preferredKeyIndex?: number;
-    keyLeaseId?: string | null;
     tokenBudget: number;
 }
 
@@ -1056,7 +1054,7 @@ async function runSuggestionAttempt(
 ): Promise<Result<WritingSuggestionBatchResponse & { scope: WritingSuggestionScope; attemptId: string }>> {
     const request = buildSuggestionRequest(task, plan.scope, plan.maxFindings, priorFindingsLedger, sentences);
     const attemptId = createAttemptId(plan.scope);
-    const result = await runWritingSuggestions(request as unknown as Record<string, unknown>);
+    const result = await runWritingSuggestions(request);
 
     if (!result.ok || !result.data) {
         await persistSuggestionArtifact(submissionId, {
@@ -1067,7 +1065,6 @@ async function runSuggestionAttempt(
             scope: plan.scope,
             provider: undefined,
             model: undefined,
-            keyLeaseId: plan.keyLeaseId ?? null,
             promptVersion: WRITING_SUGGESTION_PROMPT_VERSION,
             tokenBudget: plan.tokenBudget,
             rawPrompt: JSON.stringify(request),
@@ -1080,14 +1077,14 @@ async function runSuggestionAttempt(
         return { success: false, error: result.message || 'Suggestion attempt failed.' };
     }
 
-    const portData = result.data as WritingSuggestionBatchResponse;
+    const portData = result.data;
     const resultData = {
         ...portData,
-        provider: portData.provider || result.meta.provider,
-        model: portData.model || result.meta.model,
-        rawPrompt: portData.rawPrompt || JSON.stringify(request),
-        rawResponse: portData.rawResponse || result.text,
-        keyLeaseId: null,
+        provider: result.meta.provider,
+        model: result.meta.model,
+        rawPrompt: JSON.stringify(request),
+        rawResponse: result.text,
+        usageMetadata: result.meta.usage,
     };
 
     const scopeFocus = parseScopeFocus(plan.scope);
@@ -1123,7 +1120,7 @@ const generateWritingSuggestionCacheGuarded = withRestoreGuard<Result<WritingSug
     }
 
     const availability = await getAIAvailability();
-    if (!availability.available) {
+    if (!availability.available && !availability.inconclusive) {
         const failed = createBaseCacheDoc(submission, existingCache);
         failed.status = 'failed';
         failed.updatedAt = Date.now();
@@ -1192,7 +1189,6 @@ const generateWritingSuggestionCacheGuarded = withRestoreGuard<Result<WritingSug
             scope: combinedAttempt.data.scope,
             provider: combinedAttempt.data.provider,
             model: combinedAttempt.data.model,
-            keyLeaseId: combinedAttempt.data.keyLeaseId ?? null,
             promptVersion: WRITING_SUGGESTION_PROMPT_VERSION,
             tokenBudget: WRITING_SUGGESTION_COMBINED_TOKEN_BUDGET,
             rawPrompt: combinedAttempt.data.rawPrompt,
@@ -1296,7 +1292,6 @@ const generateWritingSuggestionCacheGuarded = withRestoreGuard<Result<WritingSug
             scope: attempt.scope,
             provider: attempt.provider,
             model: attempt.model,
-            keyLeaseId: attempt.keyLeaseId ?? null,
             promptVersion: WRITING_SUGGESTION_PROMPT_VERSION,
             tokenBudget: WRITING_SUGGESTION_SPLIT_TOKEN_BUDGET,
             rawPrompt: attempt.rawPrompt,

@@ -5,7 +5,7 @@
  *
  * Architecture:
  * 1. Deterministic analysis: buckets intents by performance (always runs)
- * 2. AI enhancement: Gemini → Groq fallback → deterministic-only
+ * 2. AI enhancement: gateway → deterministic-only
  * 3. Integration (task ygx4vv): triggers from auto-marking flow
  *
  * Spec: specs/ai-formative-assessment-feedback
@@ -28,8 +28,8 @@ import type {
 import { INTENT_SKILL_MAP } from '../types/thcs-test.types';
 import {
     findApprovedStudyBook,
-    formatApprovedStudyBooksForPrompt,
 } from '../config/studyResources.config';
+import type { FormativeInput } from '../../cloudflare/src/ai-gateway/tasks/formative.ts';
 import { runFormativeFeedback } from './ai-port';
 import {
     classifySavedResultFeedbackKind,
@@ -363,7 +363,7 @@ export async function generateFormativeFeedbackSnapshot(
         feedback.studyRecommendations = aiResult.data.studyRecommendations;
         feedback.aiModel = aiResult.model;
     } else {
-        console.log('ðŸ“Š [FormativeFeedback] Using deterministic-only feedback');
+        console.log('[FormativeFeedback] Using deterministic-only feedback');
     }
 
     feedback.fallbackQuestionExplanations = buildFallbackQuestionExplanations(
@@ -604,14 +604,6 @@ function getComparableAnswerText(answer: unknown, options?: string[]): string {
     }
 
     return rawAnswer;
-}
-
-function buildPromptAnswerStateLine(answer: unknown): string {
-    return isBlankAnswerValue(answer) ? 'UNANSWERED' : 'ANSWERED';
-}
-
-function buildPromptAnswerLabel(answer: unknown, options?: string[]): string {
-    return formatLabeledAnswer(answer, options);
 }
 
 type QuestionResultCollection = Record<number, QuestionResult> | QuestionResult[] | null | undefined;
@@ -1092,14 +1084,11 @@ function hasExplanationAnswerStateMismatch(
 
         const mentionsUnanswered = explanationMentionsUnansweredState(explanation);
         const mentionsChosen = explanationMentionsChosenState(explanation);
-        if (!mentionsUnanswered && !mentionsChosen) {
-            return false;
-        }
 
         const unanswered = isBlankAnswerValue(questionResult.studentAnswer);
         return unanswered
-            ? mentionsChosen && !mentionsUnanswered
-            : mentionsUnanswered && !mentionsChosen;
+            ? mentionsChosen || !mentionsUnanswered
+            : mentionsUnanswered;
     });
 }
 
@@ -1293,7 +1282,6 @@ function buildDeterministicText(
 
 /**
  * Build the feedback prompt from test data.
- * Returns { systemPrompt, userPrompt } for both Gemini and Groq.
  */
 export interface FeedbackPromptMetadata {
     title: string;
@@ -1625,464 +1613,42 @@ function isIeltsPromptMetadata(testMetadata: FeedbackPromptMetadata): boolean {
     return type.includes('ielts');
 }
 
-function formatDuration(seconds: number | undefined): string {
-    if (!seconds || seconds <= 0) {
-        return 'Not available';
-    }
-
-    if (seconds < 3600) {
-        const minutes = Math.floor(seconds / 60);
-        const remainder = seconds % 60;
-        return `${minutes}m ${remainder}s`;
-    }
-
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    return `${hours}h ${minutes}m`;
-}
-
-function buildIeltsFeedbackPrompt(
-    gradingResult: THCSGradingResult,
-    sections: THCSSection[],
-    testMetadata: FeedbackPromptMetadata,
-    approvedBooks: string,
-): { systemPrompt: string; userPrompt: string } {
-    const segmentLabel = testMetadata.segmentLabel
-        || (testMetadata.formatKind === 'ielts-listening' ? 'Part' : 'Passage');
-    const formatKind = testMetadata.formatKind
-        || (segmentLabel === 'Part' ? 'ielts-listening' : 'ielts-reading');
-    const questionLines: string[] = [];
-
-    sections.forEach((section, sectionIndex) => {
-        const normalizedSegmentName = `${segmentLabel} ${sectionIndex + 1}`;
-        questionLines.push(`--- ${normalizedSegmentName} ---`);
-
-        for (const question of section.questions) {
-            const questionResult = gradingResult.questionResults[question.questionNumber] as QuestionResult | undefined;
-            const status = questionResult?.isCorrect ? 'CORRECT' : 'WRONG';
-            const questionType = (question.type || question.intent || 'question').toString();
-            const studentAnswer = buildPromptAnswerLabel(questionResult?.studentAnswer, question.options);
-            const correctAnswer = buildPromptAnswerLabel(question.correctAnswer || questionResult?.correctAnswer || '', question.options);
-
-            questionLines.push(
-                [
-                    `Q${question.questionNumber} [${questionType}] ${status}`,
-                    `  Text: ${question.questionText || `Question ${question.questionNumber}`}`,
-                    `  Answer status: ${buildPromptAnswerStateLine(questionResult?.studentAnswer)}`,
-                    `  Student answer: ${studentAnswer}`,
-                    `  Correct answer: ${correctAnswer}`,
-                ].join('\n'),
-            );
-        }
-    });
-
-    const normalizedSegmentBreakdown = testMetadata.segmentBreakdown && testMetadata.segmentBreakdown.length > 0
-        ? testMetadata.segmentBreakdown
-        : (testMetadata.passageResults || []).map((passage, index) => ({
-            segmentNumber: index + 1,
-            segmentName: `${segmentLabel} ${index + 1}`,
-            questionRange: passage.questionRange,
-            correct: passage.correct,
-            total: passage.total,
-            percentage: passage.percentage,
+export function buildFeedbackInput(
+    result: THCSGradingResult, sections: THCSSection[], meta: FeedbackPromptMetadata,
+): FormativeInput {
+    const listening = meta.formatKind === 'ielts-listening' || meta.kind === 'ielts-listening' || meta.segmentLabel === 'Part';
+    const merged = mergeIntentBreakdowns(result.sectionResults);
+    const types = meta.questionTypeBreakdown?.length ? meta.questionTypeBreakdown :
+        Object.entries(merged).map(([questionType, { correct, total }]) => ({
+            questionType, correct, total, percentage: total ? 100 * correct / total : 0,
         }));
-
-    const normalizedQuestionTypeBreakdown = testMetadata.questionTypeBreakdown && testMetadata.questionTypeBreakdown.length > 0
-        ? testMetadata.questionTypeBreakdown
-        : Object.entries(
-            gradingResult.sectionResults.reduce<Record<string, { correct: number; total: number }>>(
-                (acc, sectionResult) => {
-                    for (const [questionType, counts] of Object.entries(sectionResult.intentBreakdown || {})) {
-                        if (!acc[questionType]) {
-                            acc[questionType] = { correct: 0, total: 0 };
-                        }
-
-                        acc[questionType].correct += counts.correct;
-                        acc[questionType].total += counts.total;
-                    }
-
-                    return acc;
-                },
-                {},
-            ),
-        ).map(([questionType, counts]) => ({
-            questionType,
-            correct: counts.correct,
-            total: counts.total,
-            percentage: counts.total > 0 ? Math.round((counts.correct / counts.total) * 100) : 0,
-        }));
-
-    const segmentPerformanceLines = normalizedSegmentBreakdown.length > 0
-        ? normalizedSegmentBreakdown.map((segment) =>
-            `${segment.segmentName}: ${segment.correct}/${segment.total} (${Math.round(segment.percentage)}%)`,
-        )
-        : ['No segment breakdown available'];
-
-    const questionTypeBreakdownLines = normalizedQuestionTypeBreakdown.length > 0
-        ? normalizedQuestionTypeBreakdown.map((entry) =>
-            `${entry.questionType}: ${entry.correct}/${entry.total} (${entry.percentage}%)`,
-        )
-        : ['No question-type breakdown available'];
-
-    const unansweredCount = testMetadata.unansweredCount ?? 0;
-    const systemPrompt = `You are an expert IELTS tutor providing precise formative feedback for a student.
-Your response must interpret IELTS band performance, identify the weakest ${segmentLabel.toLowerCase()}, analyse IELTS-specific question types, and give time-management advice.
-If the format is IELTS Reading, explain passage clues, paraphrases, headings, and location tracking. If the format is IELTS Listening, explain spoken cues, distractors, corrections, spelling, numbers, plurals, and answer transfer.
-For each wrong answer, explain the IELTS clue or language feature that makes the correct answer right. If Answer status is UNANSWERED, say the student left it blank or did not answer; never say the student chose an option.
-You must also recommend specific chapters, units, sections, or practice-test parts from the approved study books only.
-Return ONLY valid JSON matching the requested schema.`;
-
-    const userPrompt = `IELTS Test: "${testMetadata.title}"
-Format kind: ${formatKind}
-Segment label: ${segmentLabel}
-Band score: ${testMetadata.bandScore?.toFixed(1) || gradingResult.scaledScore.toFixed(1)}
-Raw score: ${gradingResult.totalPoints}/${gradingResult.maxPoints}
-Time spent: ${formatDuration(testMetadata.timeSpent)}
-Question count: ${testMetadata.totalQuestions || gradingResult.maxPoints}
-Unanswered questions: ${unansweredCount}
-
-Segment performance:
-${segmentPerformanceLines.join('\n')}
-
-Question-type analysis:
-${questionTypeBreakdownLines.join('\n')}
-
-Approved study books (choose ONLY from this exact list):
-${approvedBooks}
-
-Questions:
-${questionLines.join('\n\n')}
-
-Return JSON with this EXACT schema:
-{
-  "questionTopics": {
-    "<questionNumber>": { "topic": "<IELTS skill or topic>", "category": "<Reading|Listening|Vocabulary|Grammar|Time Management>" }
-  },
-  "questionExplanations": {
-    "<questionNumber>": "<3-5 sentence explanation naming the IELTS question type, the passage clue or listening cue, why the student's answer is wrong or what clue they missed if they left it blank, why the correct answer is right, and a short tip>"
-  },
-  "feedback": {
-    "summary": "<2-3 sentences with band-score interpretation and the main IELTS skill pattern>",
-    "strengths": "<2-3 sentences referencing the strongest passage/question types>",
-    "revision": "<2-3 sentences on areas for improvement, naming the weakest passage/question types>",
-    "critical": "<2-3 sentences with time-management advice and the most urgent IELTS practice areas, or empty string if there are no critical gaps>"
-  },
-  "studyRecommendations": [
-    {
-      "skillTag": "<short label such as 'True / False / Not Given' or 'Reading Strategy'>",
-      "questionNumbers": [<wrong question numbers tied to this recommendation, or [] for advanced stretch work>],
-      "guidance": "<1-2 sentences connecting the student's mistake pattern to the recommended study target>",
-      "resources": [
-        {
-          "bookTitle": "<must exactly match one approved title>",
-          "author": "<must exactly match the approved author>",
-          "sectionTitle": "<specific chapter, unit, section, or practice-test part>",
-          "reason": "<why this exact section helps with those mistakes>"
-        }
-      ]
-    }
-  ]
+    const segments = meta.segmentBreakdown?.length ? meta.segmentBreakdown : meta.passageResults || [];
+    return {
+        title: meta.title, gradeLevel: meta.gradeLevel ?? 0,
+        formatKind: isIeltsPromptMetadata(meta) ? (listening ? 'ielts-listening' : 'ielts-reading') : 'thcs',
+        totalPoints: result.totalPoints, maxPoints: result.maxPoints, scaledScore: result.scaledScore,
+        bandScore: meta.bandScore, timeSpent: meta.timeSpent, totalQuestions: meta.totalQuestions,
+        segments: segments.map(({ segmentName, correct, total, percentage }, i) => ({
+            name: segmentName || `${listening ? 'Part' : 'Passage'} ${i + 1}`, correct, total, percentage,
+        })),
+        types: types.map(({ questionType, correct, total, percentage }) => ({ name: questionType, correct, total, percentage })),
+        sections: sections.map(section => ({
+            name: section.name || '',
+            context: section.passage?.content || section.passageContent || '',
+            questions: section.questions.map(q => {
+                const answer = result.questionResults[q.questionNumber];
+                return {
+                    number: q.questionNumber, type: q.intent || q.type || 'question', text: q.questionText || '',
+                    correct: answer?.isCorrect ?? false, options: q.options || [],
+                    answer: isBlankAnswerValue(answer?.studentAnswer) ? null : formatLabeledAnswer(answer.studentAnswer, q.options),
+                    expected: formatLabeledAnswer(q.correctAnswer || answer?.correctAnswer || '', q.options),
+                    original: q.originalSentence || '', explanation: q.explanation?.text || '',
+                };
+            }),
+        })),
+    };
 }
 
-RULES:
-1. Include band-score interpretation in feedback.summary
-2. Identify the weakest ${segmentLabel.toLowerCase()} explicitly in feedback.revision
-3. Analyse IELTS-specific question types (for example true/false/not given, matching, completion) in feedback.revision or feedback.critical
-4. Give time-management advice based on time spent versus total question count in feedback.critical
-5. questionTopics must cover all questions
-6. questionExplanations should only cover wrong answers
-7. Return 1-3 studyRecommendations and keep them tied to the student's actual wrong questions unless this is a perfect score
-8. Use ONLY the approved books listed above; never invent another title or author
-9. Each resource must name a specific chapter, unit, section, or practice-test part. If you are unsure about exact page numbers, omit pages entirely
-10. If Answer status is UNANSWERED, explicitly say the student left it blank or did not answer instead of saying they chose an option
-11. Use encouraging but precise tutor language`;
-
-    return { systemPrompt, userPrompt };
-}
-
-export function buildFeedbackPrompt(
-    gradingResult: THCSGradingResult,
-    sections: THCSSection[],
-    testMetadata: FeedbackPromptMetadata,
-): { systemPrompt: string; userPrompt: string } {
-    const approvedBooks = formatApprovedStudyBooksForPrompt();
-
-    if (isIeltsPromptMetadata(testMetadata)) {
-        return buildIeltsFeedbackPrompt(gradingResult, sections, testMetadata, approvedBooks);
-
-        const questionLines: string[] = [];
-
-        for (const section of sections) {
-            const sectionTitle = section.name || 'Passage';
-            questionLines.push(`--- Passage: ${sectionTitle} ---`);
-
-            for (const question of section.questions) {
-                const questionResult = gradingResult.questionResults[question.questionNumber] as QuestionResult | undefined;
-                const status = questionResult?.isCorrect ? 'CORRECT' : 'WRONG';
-                const questionType = (question.type || question.intent || 'question').toString();
-                const studentAnswer = buildPromptAnswerLabel(questionResult?.studentAnswer, question.options);
-                const correctAnswer = buildPromptAnswerLabel(question.correctAnswer || questionResult?.correctAnswer || '', question.options);
-
-                questionLines.push(
-                    [
-                        `Q${question.questionNumber} [${questionType}] ${status}`,
-                        `  Text: ${question.questionText || `Question ${question.questionNumber}`}`,
-                        `  Answer status: ${buildPromptAnswerStateLine(questionResult?.studentAnswer)}`,
-                        `  Student answer: ${studentAnswer}`,
-                        `  Correct answer: ${correctAnswer}`,
-                    ].join('\n'),
-                );
-            }
-        }
-
-        const passageLines = (testMetadata.passageResults || []).map((passage) =>
-            `${passage.passageName}: ${passage.correct}/${passage.total} (${Math.round(passage.percentage)}%)`,
-        );
-
-        const mergedQuestionTypes = gradingResult.sectionResults.reduce<Record<string, { correct: number; total: number }>>(
-            (acc, sectionResult) => {
-                for (const [questionType, counts] of Object.entries(sectionResult.intentBreakdown || {})) {
-                    if (!acc[questionType]) {
-                        acc[questionType] = { correct: 0, total: 0 };
-                    }
-
-                    acc[questionType].correct += counts.correct;
-                    acc[questionType].total += counts.total;
-                }
-
-                return acc;
-            },
-            {},
-        );
-
-        const questionTypeBreakdown = Object.entries(mergedQuestionTypes)
-            .map(([questionType, counts]) => `${questionType}: ${counts.correct}/${counts.total}`)
-            .join('\n');
-
-        const systemPrompt = `You are an expert IELTS tutor providing precise formative feedback for a student.
-Your response must interpret IELTS band performance, identify the weakest passage, analyse IELTS-specific question types, and give time-management advice.
-For each wrong answer, explain the passage clue or language feature that makes the correct answer right. If Answer status is UNANSWERED, say the student left it blank or did not answer; never say the student chose an option.
-You must also recommend specific chapters, units, sections, or practice-test parts from the approved study books only.
-Return ONLY valid JSON matching the requested schema.`;
-
-        const userPrompt = `IELTS Test: "${testMetadata.title}"
-Band score: ${testMetadata.bandScore?.toFixed(1) || gradingResult.scaledScore.toFixed(1)}
-Raw score: ${gradingResult.totalPoints}/${gradingResult.maxPoints}
-Time spent: ${formatDuration(testMetadata.timeSpent)}
-Question count: ${testMetadata.totalQuestions || gradingResult.maxPoints}
-
-Passage performance:
-${passageLines.length > 0 ? passageLines.join('\n') : 'No passage breakdown available'}
-
-Question-type analysis:
-${questionTypeBreakdown || 'No question-type breakdown available'}
-
-Approved study books (choose ONLY from this exact list):
-${approvedBooks}
-
-Questions:
-${questionLines.join('\n\n')}
-
-Return JSON with this EXACT schema:
-{
-  "questionTopics": {
-    "<questionNumber>": { "topic": "<IELTS skill or topic>", "category": "<Reading|Listening|Vocabulary|Grammar|Time Management>" }
-  },
-  "questionExplanations": {
-    "<questionNumber>": "<3-5 sentence explanation naming the IELTS question type, the passage clue or listening cue, why the student's answer is wrong or what clue they missed if they left it blank, why the correct answer is right, and a short tip>"
-  },
-  "feedback": {
-    "summary": "<2-3 sentences with band-score interpretation and the main IELTS skill pattern>",
-    "strengths": "<2-3 sentences referencing the strongest passage/question types>",
-    "revision": "<2-3 sentences on areas for improvement, naming the weakest passage/question types>",
-    "critical": "<2-3 sentences with time-management advice and the most urgent IELTS practice areas, or empty string if there are no critical gaps>"
-  },
-  "studyRecommendations": [
-    {
-      "skillTag": "<short label such as 'True / False / Not Given' or 'Reading Strategy'>",
-      "questionNumbers": [<wrong question numbers tied to this recommendation, or [] for advanced stretch work>],
-      "guidance": "<1-2 sentences connecting the student's mistake pattern to the recommended study target>",
-      "resources": [
-        {
-          "bookTitle": "<must exactly match one approved title>",
-          "author": "<must exactly match the approved author>",
-          "sectionTitle": "<specific chapter, unit, section, or practice-test part>",
-          "reason": "<why this exact section helps with those mistakes>"
-        }
-      ]
-    }
-  }
-}
-
-RULES:
-1. Include band-score interpretation in feedback.summary
-2. Identify the weakest passage explicitly in feedback.revision
-3. Analyse IELTS-specific question types (for example true/false/not given, matching, completion) in feedback.revision or feedback.critical
-4. Give time-management advice based on time spent versus total question count in feedback.critical
-5. questionTopics must cover all questions
-6. questionExplanations should only cover wrong answers
-7. Return 1-3 studyRecommendations and keep them tied to the student's actual wrong questions unless this is a perfect score
-8. Use ONLY the approved books listed above; never invent another title or author
-9. Each resource must name a specific chapter, unit, section, or practice-test part. If you are unsure about exact page numbers, omit pages entirely
-10. If Answer status is UNANSWERED, explicitly say the student left it blank or did not answer instead of saying they chose an option
-11. Use encouraging but precise tutor language`;
-
-        return { systemPrompt, userPrompt };
-    }
-
-    const systemPrompt = `You are an expert English teacher providing deep, contextual formative feedback to a Vietnamese student (Grade ${testMetadata.gradeLevel}).
-Your explanations must analyse the SPECIFIC grammar rule, vocabulary usage, or reading context that each question tests.
-For each wrong answer, you MUST:
-1. Identify the exact grammar rule or language skill being tested (e.g., "present perfect vs past simple", "relative pronoun 'whose' vs 'who'", "phrasal verb 'look forward to + V-ing'")
-2. Explain WHY the student's chosen answer is wrong in THIS specific sentence/context — reference the actual words from the question
-3. Explain WHY the correct answer fits — cite the grammar rule or contextual clue that makes it correct
-4. Give a brief, memorable learning tip the student can use to avoid this mistake in the future
-5. Recommend specific chapters, units, or sections from the approved study books only
-Return ONLY valid JSON matching the schema below. No markdown, no commentary.`;
-
-    // Build question list with rich context
-    const questionLines: string[] = [];
-    for (const section of sections) {
-        // Include section context (passage, reading text) if available
-        const sectionContext = (section as any).passage?.content || (section as any).passageContent || '';
-        const sectionTitle = section.name || '';
-
-        if (sectionContext && sectionTitle) {
-            questionLines.push(`--- Section: ${sectionTitle} ---\n  Passage/Context: ${sectionContext.substring(0, 500)}${sectionContext.length > 500 ? '...' : ''}`);
-        }
-
-        for (const q of section.questions) {
-            const qResult = gradingResult.questionResults[q.questionNumber] as QuestionResult | undefined;
-            const isCorrect = qResult?.isCorrect ?? false;
-            const status = isCorrect ? 'CORRECT' : 'WRONG';
-            const intent = q.intent || q.type;
-
-            let line = `Q${q.questionNumber} [${intent}] ${status}`;
-            line += `\n  Text: ${q.questionText}`;
-
-            // Include ALL options for MCQ so AI can analyse each choice
-            if (q.options && q.options.length > 0) {
-                const labels = ['A', 'B', 'C', 'D'];
-                const optStr = q.options.map((opt, i) => `${labels[i]}. ${opt}`).join(' | ');
-                line += `\n  Options: ${optStr}`;
-            }
-
-            // Student answer + correct answer
-            const studentAns = buildPromptAnswerLabel(qResult?.studentAnswer, q.options);
-            const correctAns = buildPromptAnswerLabel(q.correctAnswer || (qResult?.correctAnswer ?? ''), q.options);
-            line += `\n  Answer status: ${buildPromptAnswerStateLine(qResult?.studentAnswer)}`;
-            line += `\n  Student answer: ${studentAns}`;
-            line += `\n  Correct answer: ${correctAns}`;
-
-            // Include original sentence for sentence-rewrite type
-            if ((q as any).originalSentence) {
-                line += `\n  Original sentence: ${(q as any).originalSentence}`;
-            }
-
-            // Teacher explanation (so AI doesn't duplicate)
-            if (q.explanation?.text) {
-                line += `\n  Teacher explanation (DO NOT repeat): ${q.explanation.text}`;
-            }
-
-            questionLines.push(line);
-        }
-    }
-
-    const percentage = gradingResult.maxPoints > 0
-        ? ((gradingResult.totalPoints / gradingResult.maxPoints) * 100).toFixed(1)
-        : '0';
-
-    const userPrompt = `Test: "${testMetadata.title}" (Grade ${testMetadata.gradeLevel})
-Score: ${gradingResult.totalPoints}/${gradingResult.maxPoints} (${percentage}%, ${gradingResult.scaledScore.toFixed(1)}/10)
-
-Approved study books (choose ONLY from this exact list):
-${approvedBooks}
-
-Questions:
-${questionLines.join('\n\n')}
-
-Return JSON with this EXACT schema:
-{
-  "questionTopics": {
-    "<questionNumber>": { "topic": "<specific grammar/vocabulary topic, e.g. 'present perfect with since/for', 'conditional type 2', 'word form: adjective vs adverb'>", "category": "<Phonetics|Grammar|Vocabulary|Reading|Writing|Communication>" }
-  },
-  "questionExplanations": {
-    "<questionNumber>": "<3-5 sentence DEEP explanation. Structure: (1) Name the specific grammar rule or skill tested. (2) Quote the relevant part of the question and explain why the student's answer does not work in this context. (3) Explain why the correct answer works, citing the rule. (4) One-line tip to remember the rule.>"
-  },
-  "feedback": {
-    "summary": "<2-3 sentences summarizing overall performance with specific skill areas mentioned>",
-    "strengths": "<2-3 sentences about what the student did well, referencing question numbers and naming the skills>",
-    "revision": "<2-3 sentences about areas needing practice, with specific grammar/vocabulary topics and question refs>",
-    "critical": "<2-3 sentences about critical gaps with exact rule names, or empty string if student scored above 70%>"
-  },
-  "studyRecommendations": [
-    {
-      "skillTag": "<short label such as 'Grammar', 'Vocabulary', or 'Reading Comprehension'>",
-      "questionNumbers": [<wrong question numbers tied to this recommendation, or [] for advanced stretch work>],
-      "guidance": "<1-2 sentences connecting the specific mistakes to what the student should review>",
-      "resources": [
-        {
-          "bookTitle": "<must exactly match one approved title>",
-          "author": "<must exactly match the approved author>",
-          "sectionTitle": "<specific chapter, unit, section, or practice-test part>",
-          "reason": "<why this section is the right next study target>"
-        }
-      ]
-    }
-  }
-}
-
-RULES:
-1. questionTopics: provide for ALL questions (correct and wrong)
-2. questionExplanations: provide ONLY for WRONG answers — but make each explanation THOROUGH and CONTEXTUAL
-3. Be VERY specific about grammar topics (e.g., "present perfect continuous vs present perfect simple", "subject-verb agreement with collective nouns", "comparative form of multi-syllable adjectives using 'more'")
-4. Each questionExplanation MUST:
-   a. Name the grammar rule or vocabulary pattern (e.g., "This tests the passive voice with modal verbs")
-   b. Explain why the student's specific choice fails IN THIS sentence (e.g., "You chose 'has went' but 'went' is the past simple form — after 'has', we need the past participle 'gone'")
-   c. Explain why the correct answer works (e.g., "'has gone' is correct because present perfect = has/have + past participle (V3)")
-   d. Give a short memorable tip (e.g., "Remember: has/have + V3, never V2")
-5. For vocabulary questions: explain the meaning difference between the student's choice and the correct answer, with usage context
-6. For reading comprehension: reference the specific passage clue that supports the correct answer
-7. Reference question numbers in feedback sections (e.g., "Q3, Q7")
-8. If teacher explanation exists, complement it — don't repeat it
-9. feedback.critical should be empty string "" if student scored above 70%
-10. Return 1-3 studyRecommendations and tie each one to the wrong questions it helps fix unless this is a perfect score
-11. Use ONLY the approved books listed above; never invent another title or author
-12. Each resource must include a specific chapter, unit, section, or practice-test part. If you are unsure about exact page numbers, omit pages entirely
-13. Use encouraging, student-friendly language — be a supportive tutor, not a judge`;
-
-    const normalizedSystemPrompt = systemPrompt.replace(
-        /2\. Explain WHY the student's chosen answer is wrong in THIS specific sentence\/context [^\n]+/,
-        "2. Explain WHY the student's chosen answer is wrong in THIS specific sentence/context — or, if the answer is blank, explain which clue they needed to use and clearly say they left it unanswered",
-    );
-
-    const normalizedUserPrompt = userPrompt
-        .replace(
-            /"questionExplanations": \{\n    "<questionNumber>": "<3-5 sentence DEEP explanation\.[^"]+"/,
-            `"questionExplanations": {
-    "<questionNumber>": "<3-5 sentence DEEP explanation. Structure: (1) Name the specific grammar rule or skill tested. (2) Quote the relevant part of the question and explain why the student's answer does not work in this context, or what clue they missed if they left it blank. (3) Explain why the correct answer works, citing the rule. (4) One-line tip to remember the rule.>"`,
-        )
-        .replace(
-            /   b\. Explain why the student's specific choice fails IN THIS sentence \([^\n]+/,
-            "   b. If Answer status is ANSWERED, explain why the student's specific choice fails IN THIS sentence. If Answer status is UNANSWERED, say the student left it blank and explain the missed clue instead",
-        )
-        .replace(
-            /13\. Use encouraging, student-friendly language [^\n]+$/,
-            `13. Never say the student chose an option when Answer status is UNANSWERED
-14. Use encouraging, student-friendly language — be a supportive tutor, not a judge`,
-        );
-
-    return { systemPrompt: normalizedSystemPrompt, userPrompt: normalizedUserPrompt };
-}
-
-// ═══════════════════════════════════════════════════════════════
-// AI Response Validation
-// ═══════════════════════════════════════════════════════════════
-
-/**
- * Validate and sanitize the AI response against expected schema.
- * Returns null if the response is invalid.
- */
 export function validateAIFeedbackResponse(
     raw: unknown,
     requiredExplanationKeys: string[] = [],
@@ -2093,7 +1659,9 @@ export function validateAIFeedbackResponse(
     const obj = raw as Record<string, unknown>;
 
     // Validate questionTopics
-    if (!obj.questionTopics || typeof obj.questionTopics !== 'object') return null;
+    if (!obj.questionTopics || typeof obj.questionTopics !== 'object' || Array.isArray(obj.questionTopics)
+        || !obj.questionExplanations || typeof obj.questionExplanations !== 'object' || Array.isArray(obj.questionExplanations)
+        || !Array.isArray(obj.studyRecommendations)) return null;
     const topics: Record<string, { topic: string; category: string }> = {};
     for (const [key, val] of Object.entries(obj.questionTopics as Record<string, unknown>)) {
         const normalizedKey = normalizeQuestionMappingKey(key);
@@ -2194,6 +1762,8 @@ export function validateAIFeedbackResponse(
     // Validate feedback narrative
     if (!obj.feedback || typeof obj.feedback !== 'object') return null;
     const fb = obj.feedback as Record<string, unknown>;
+    if (['summary', 'strengths', 'revision', 'critical'].some(field =>
+        typeof fb[field] !== 'string' || fb[field].length > 8000)) return null;
     const feedback = {
         summary: typeof fb.summary === 'string' ? fb.summary.trim() : '',
         strengths: typeof fb.strengths === 'string' ? fb.strengths.trim() : '',
@@ -2216,27 +1786,26 @@ export function validateAIFeedbackResponse(
 // AI Provider Calls
 // ═══════════════════════════════════════════════════════════════
 
-/**
- * Call Gemini for feedback generation.
- * Mirrors GeminiProvider.gradeWritingAnswer() pattern.
- */
 async function generateAIFeedbackViaGateway(
     gradingResult: THCSGradingResult,
     sections: THCSSection[],
     testMetadata: FeedbackPromptMetadata,
 ): Promise<{ data: AIFeedbackResponse; model: string } | null> {
-    const { systemPrompt, userPrompt } = buildFeedbackPrompt(
+    const input = buildFeedbackInput(
         gradingResult, sections, testMetadata
     );
-    const requiredExplanationKeys = Object.values(gradingResult.questionResults || {})
-        .filter((question) => !question.isCorrect)
-        .map((question) => String(question.questionNumber));
+    const questions = input.sections.flatMap(section => section.questions);
+    const requiredExplanationKeys = questions.filter(q => !q.correct).map(q => String(q.number));
 
     const result = await runFormativeFeedback(
-        { systemPrompt, userPrompt, requiredExplanationKeys },
+        input,
         (value) => {
             const validated = validateAIFeedbackResponse(value, requiredExplanationKeys, testMetadata);
-            return validated
+            return validated && questions.every(q => validated.questionTopics[q.number]?.topic.trim())
+                && questions.every(q => q.correct || q.answer !== null ||
+                    (explanationMentionsUnansweredState(validated.questionExplanations[q.number])
+                        && !explanationMentionsChosenState(validated.questionExplanations[q.number])))
+                && Object.keys(validated.questionExplanations).every(key => requiredExplanationKeys.includes(key))
                 ? { ok: true, value: validated }
                 : { ok: false, message: 'Formative feedback response failed validation' };
         },
@@ -2357,7 +1926,7 @@ export function generateDeterministicFeedback(
 
 /**
  * Generate full formative feedback with AI enhancement.
- * Pipeline: deterministic → AI (Gemini → Groq) → merge → save to RTDB.
+ * Pipeline: deterministic → AI gateway → merge → save to RTDB.
  *
  * This is fire-and-forget: errors are caught and logged, never thrown.
  * The student always gets their test result regardless of feedback status.

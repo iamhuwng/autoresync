@@ -1,3 +1,5 @@
+import { listeningImportTask } from './app-wide.ts';
+export { listeningImportTask } from './app-wide.ts';
 import type { TaskDefinition } from './types.ts';
 import {
   answerKeyInferTask,
@@ -12,11 +14,10 @@ import {
 } from './thcs.ts';
 import {
   formativeFeedbackTask,
-  listeningImportTask,
   progressiveFeedbackTask,
   thcsWritingGradeTask,
   writingSuggestionsTask,
-} from './app-wide.ts';
+} from './learning.ts';
 
 export {
   answerKeyInferTask,
@@ -26,11 +27,10 @@ export {
 export { readingPassagesTask, readingQuestionsTask } from './reading.ts';
 export {
   formativeFeedbackTask,
-  listeningImportTask,
   progressiveFeedbackTask,
   thcsWritingGradeTask,
   writingSuggestionsTask,
-} from './app-wide.ts';
+} from './learning.ts';
 export type { ReadingExtractionInput } from './reading.ts';
 
 export {
@@ -79,7 +79,7 @@ export type {
   TaskInputValidationResult,
   TokenUsage,
 } from './types.ts';
-export type { AppWideTaskInput } from './app-wide.ts';
+
 
 export {
   INBOUND_MAX_BYTES,
