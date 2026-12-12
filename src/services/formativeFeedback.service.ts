@@ -30,8 +30,7 @@ import {
     findApprovedStudyBook,
     formatApprovedStudyBooksForPrompt,
 } from '../config/studyResources.config';
-import { executeGeminiWithKeyRotation } from './ai/gemini-key-rotation.service';
-import { extractJSON } from './test-creation/ai-json-repair';
+import { runFormativeFeedback } from './ai-port';
 import {
     classifySavedResultFeedbackKind,
     getIeltsFeedbackSegmentLabel,
@@ -352,7 +351,7 @@ export async function generateFormativeFeedbackSnapshot(
     resultId: string,
 ): Promise<FormativeFeedbackSnapshotResult> {
     const feedback = generateDeterministicFeedback(gradingResult, sections);
-    const aiResult = await generateAIFeedback(gradingResult, sections, testMetadata);
+    const aiResult = await generateAIFeedbackViaGateway(gradingResult, sections, testMetadata);
 
     if (aiResult) {
         feedback.questionTopics = aiResult.data.questionTopics;
@@ -2221,172 +2220,7 @@ export function validateAIFeedbackResponse(
  * Call Gemini for feedback generation.
  * Mirrors GeminiProvider.gradeWritingAnswer() pattern.
  */
-async function callGeminiForFeedback(
-    systemPrompt: string,
-    userPrompt: string,
-    requiredExplanationKeys: string[],
-    context?: WeakExplanationContext,
-): Promise<AICallResult> {
-    try {
-        const rotationResult = await executeGeminiWithKeyRotation<{
-            data: NonNullable<AICallResult['data']>;
-            model: string;
-        }>({
-            callerName: 'FormativeFeedback',
-            benchedKeysError: ({ totalConfiguredKeys }) =>
-                `All ${totalConfiguredKeys} Gemini keys are benched (cooling down)`,
-            exhaustedError: 'All Gemini keys exhausted',
-            attempt: async ({ key, attemptNumber, GoogleGenerativeAI }) => {
-                const client = new GoogleGenerativeAI(key);
-                const model = client.getGenerativeModel({
-                    model: 'gemini-2.5-flash',
-                    generationConfig: {
-                        temperature: 0.2,
-                        maxOutputTokens: 8192,
-                        responseMimeType: 'application/json',
-                    },
-                });
-
-                const result = await model.generateContent(
-                    `${systemPrompt}\n\n${userPrompt}`
-                );
-                const text = result.response.text();
-
-                if (!text) {
-                    console.warn(`⚠️ [FormativeFeedback/Gemini] Empty response from key ${attemptNumber}`);
-                    return { status: 'continue' };
-                }
-
-                const parsed = extractJSON(text);
-                const validated = validateAIFeedbackResponse(parsed, requiredExplanationKeys, context);
-
-                if (!validated) {
-                    console.warn(`⚠️ [FormativeFeedback/Gemini] Validation failed for key ${attemptNumber}`);
-                    return { status: 'continue' };
-                }
-
-                return {
-                    status: 'success',
-                    value: {
-                        data: validated,
-                        model: 'gemini-2.5-flash',
-                    },
-                };
-            },
-        });
-
-        if (rotationResult.success && rotationResult.value) {
-            return {
-                success: true,
-                data: rotationResult.value.data,
-                model: rotationResult.value.model,
-            };
-        }
-
-        return {
-            success: false,
-            error: rotationResult.error,
-            allKeysExhausted: rotationResult.allKeysExhausted,
-        };
-    } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Unknown error';
-        return { success: false, error: `Gemini feedback failed: ${msg}` };
-    }
-}
-
-/**
- * Call Groq for feedback generation (fallback).
- * Mirrors GroqProvider.gradeWritingAnswer() pattern.
- */
-async function callGroqForFeedback(
-    systemPrompt: string,
-    userPrompt: string,
-    requiredExplanationKeys: string[],
-    context?: WeakExplanationContext,
-): Promise<AICallResult> {
-    try {
-        const { default: Groq } = await import('./ai/browser-provider-clients');
-        const { getActiveKeyIds } = await import('./api-keys.service');
-        const { benchKey, filterBenchedKeys } = await import('./key-cooldown.service');
-
-        const allKeys = await getActiveKeyIds('groq');
-
-        if (allKeys.length === 0) {
-            return { success: false, error: 'No Groq API keys configured' };
-        }
-
-        // Filter out benched keys
-        const keys = filterBenchedKeys(allKeys, 'groq');
-        if (keys.length === 0) {
-            return { success: false, error: `All ${allKeys.length} Groq keys are benched (cooling down)` };
-        }
-
-        // Try each key
-        for (let i = 0; i < keys.length; i++) {
-            try {
-                const client = new Groq({
-                    apiKey: keys[i],
-                });
-
-                const completion = await client.chat.completions.create({
-                    model: 'qwen/qwen3.8-27b',
-                    messages: [
-                        { role: 'system', content: systemPrompt },
-                        { role: 'user', content: userPrompt },
-                    ],
-                    temperature: 0.2,
-                    max_tokens: 8192,
-                });
-
-                const text = completion.choices[0]?.message?.content;
-                if (!text) {
-                    console.warn(`⚠️ [FormativeFeedback/Groq] Empty response from key ${i + 1}`);
-                    continue;
-                }
-
-                const parsed = extractJSON(text);
-                const validated = validateAIFeedbackResponse(parsed, requiredExplanationKeys, context);
-
-                if (!validated) {
-                    console.warn(`⚠️ [FormativeFeedback/Groq] Validation failed for key ${i + 1}`);
-                    continue;
-                }
-
-                return {
-                    success: true,
-                    data: validated,
-                    model: 'groq-qwen3.8-27b',
-                };
-            } catch (keyError) {
-                const msg = keyError instanceof Error ? keyError.message : 'Unknown error';
-                if (/\buser_(?:rate_limited|unauthorized|account_disabled)\b/i.test(msg)) {
-                    return { success: false, error: msg };
-                }
-                if (msg.includes('429') || msg.includes('rate limit')) {
-                    benchKey(keys[i]!, 'groq', msg);
-                    continue;
-                }
-                console.warn(`⚠️ [FormativeFeedback/Groq] Key ${i + 1} failed: ${msg}`);
-                continue;
-            }
-        }
-
-        return { success: false, error: 'All Groq keys failed' };
-    } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Unknown error';
-        return { success: false, error: `Groq feedback failed: ${msg}` };
-    }
-}
-
-// ═══════════════════════════════════════════════════════════════
-// AI Feedback Pipeline (Gemini → Groq → deterministic)
-// ═══════════════════════════════════════════════════════════════
-
-/**
- * Attempt AI feedback generation with Gemini → Groq fallback chain.
- * Returns null if both providers fail (deterministic-only fallback).
- */
-async function generateAIFeedback(
+async function generateAIFeedbackViaGateway(
     gradingResult: THCSGradingResult,
     sections: THCSSection[],
     testMetadata: FeedbackPromptMetadata,
@@ -2398,38 +2232,21 @@ async function generateAIFeedback(
         .filter((question) => !question.isCorrect)
         .map((question) => String(question.questionNumber));
 
-    // Step 1: Try Gemini first
-    console.log('🤖 [FormativeFeedback] Attempting Gemini...');
-    const geminiResult = await callGeminiForFeedback(systemPrompt, userPrompt, requiredExplanationKeys, testMetadata);
+    const result = await runFormativeFeedback(
+        { systemPrompt, userPrompt, requiredExplanationKeys },
+        (value) => {
+            const validated = validateAIFeedbackResponse(value, requiredExplanationKeys, testMetadata);
+            return validated
+                ? { ok: true, value: validated }
+                : { ok: false, message: 'Formative feedback response failed validation' };
+        },
+    );
 
-    if (geminiResult.success && geminiResult.data) {
-        if (hasExplanationAnswerStateMismatch(geminiResult.data.questionExplanations, gradingResult.questionResults)) {
-            console.warn('⚠️ [FormativeFeedback] Gemini explanations contradicted unanswered question state.');
-        } else {
-            console.log('✅ [FormativeFeedback] Gemini succeeded');
-            return { data: geminiResult.data, model: geminiResult.model! };
-        }
+    if (result.ok && !hasExplanationAnswerStateMismatch(result.data.questionExplanations, gradingResult.questionResults)) {
+        return { data: result.data, model: result.meta.model };
     }
 
-    console.warn(`⚠️ [FormativeFeedback] Gemini failed: ${geminiResult.error}`);
-
-    // Step 2: Fall back to Groq
-    console.log('🔄 [FormativeFeedback] Falling back to Groq...');
-    const groqResult = await callGroqForFeedback(systemPrompt, userPrompt, requiredExplanationKeys, testMetadata);
-
-    if (groqResult.success && groqResult.data) {
-        if (hasExplanationAnswerStateMismatch(groqResult.data.questionExplanations, gradingResult.questionResults)) {
-            console.warn('⚠️ [FormativeFeedback] Groq explanations contradicted unanswered question state.');
-        } else {
-            console.log('✅ [FormativeFeedback] Groq fallback succeeded');
-            return { data: groqResult.data, model: groqResult.model! };
-        }
-    }
-
-    console.warn(`⚠️ [FormativeFeedback] Groq also failed: ${groqResult.error}`);
-
-    // Step 3: Both failed → return null (deterministic-only)
-    console.warn('⚠️ [FormativeFeedback] Both AI providers failed. Using deterministic-only feedback.');
+    console.warn(`[FormativeFeedback] Gateway feedback unavailable: ${result.ok ? 'answer-state mismatch' : result.error}`);
     return null;
 }
 
