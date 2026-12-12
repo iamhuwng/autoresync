@@ -4,7 +4,7 @@ export const RELAY_MAX_BYTES = 320_000;
 
 export type ProviderName = 'groq' | 'workers-ai' | 'gemini';
 export type DailyResetWindow = 'pacific-midnight' | 'utc-midnight';
-export type RouteName = 'light' | 'heavy' | 'heavyThenLight';
+export type RouteName = 'light' | 'heavy' | 'heavyThenLight' | 'listeningImport';
 export type ModelId =
   | 'groq/qwen3.8-27b'
   | 'cf/gemma-4-26b-a4b-it'
@@ -86,6 +86,7 @@ export const routes: Readonly<Record<RouteName, readonly ModelId[]>> = Object.fr
     'cf/gemma-4-26b-a4b-it',
     'groq/qwen3.8-27b',
   ] as const),
+  listeningImport: Object.freeze(['cf/gemma-4-26b-a4b-it'] as const),
 });
 
 export const MODEL_IDS: readonly ModelId[] = Object.freeze(

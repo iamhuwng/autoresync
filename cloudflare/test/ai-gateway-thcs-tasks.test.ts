@@ -7,6 +7,7 @@ import {
   thcsAnswerInferenceTask,
   thcsCompromiseTask,
   thcsRepairTask,
+  listeningImportTask,
 } from '../src/ai-gateway/tasks/index.ts';
 
 interface WorkerTestEnv {
@@ -40,6 +41,34 @@ beforeEach(async () => {
   for (const item of list.keys) {
     await cfEnv.AI_KEYS.delete(item.name);
   }
+});
+
+describe('Listening import gateway task', () => {
+  it('owns bounded input validation and prompt construction', () => {
+    expect(listeningImportTask.validateInput({ partNumber: 1, sourceText: 'Questions 1-10' }).ok).toBe(true);
+    expect(listeningImportTask.validateInput({ partNumber: 1, sourceText: 'Q1', prompt: 'override' }).ok).toBe(false);
+    expect(listeningImportTask.validateInput({ partNumber: 1, sourceText: 'Q1', expectedQuestions: { start: 0, end: 10 } }).ok).toBe(false);
+    expect(listeningImportTask.validateInput({ partNumber: 1, sourceText: 'Q1', repairErrors: ['x'.repeat(301)] }).ok).toBe(false);
+    expect(listeningImportTask.validateInput({ partNumber: 1, sourceText: 'Q1', repairErrors: ['Fix Q1'] }).ok).toBe(true);
+
+    const valid = listeningImportTask.validateInput({
+      partNumber: 2,
+      sourceText: 'Part 2: Question 11. The museum opens at ____.',
+      answerKeyText: '11. 9 am',
+      expectedQuestions: { start: 11, end: 20 },
+      previousOutput: '{"schema":"lisv2-import-v1"}',
+      repairErrors: ['Missing {{11}}'],
+    });
+    expect(valid.ok).toBe(true);
+    if (!valid.ok) throw new Error('expected valid listening import input');
+    const rendered = listeningImportTask.buildPrompt(valid.value);
+    expect(rendered.system).toContain('SOURCE_EXPECTATIONS:');
+    expect(rendered.system).toContain('Questions 11-20');
+    expect(rendered.user).toContain('<SOURCE_TEXT>');
+    expect(rendered.user).toContain('<TEACHER_ANSWER_KEY>');
+    expect(rendered.user).toContain('<PREVIOUS_OUTPUT>');
+    expect(rendered.user).toContain('FIX THESE VALIDATION ERRORS');
+  });
 });
 
 afterEach(() => {
