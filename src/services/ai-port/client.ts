@@ -20,6 +20,8 @@ export interface AiPortRunOptions<TOutput = string> {
   readonly responseFormat?: ResponseFormat;
   readonly validate?: (parsed: unknown) => OutputValidatorResult<TOutput>;
   readonly signal?: AbortSignal;
+  /** Authenticated session supplied by a non-browser caller. */
+  readonly gatewaySession?: { readonly baseUrl: string; readonly token: string };
 }
 
 export type AiPortResult<TOutput = string> =
@@ -140,14 +142,14 @@ export async function run<TOutput = string>(
 ): Promise<AiPortResult<TOutput>> {
   let response: Response;
   try {
-    const auth = await getBearerToken();
+    const auth = opts.gatewaySession ?? await getBearerToken();
     if (!auth) return { ok: false, error: 'unavailable', meta: { attempts: [] } };
 
     const requestBody: Record<string, unknown> = { taskId, input };
     if (opts.exclude && opts.exclude.length > 0) {
       requestBody.exclude = [...opts.exclude];
     }
-    response = await fetch(`${auth.baseUrl}/ai/run`, {
+    response = await fetch(`${auth.baseUrl.replace(/\/+$/, '')}/ai/run`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${auth.token}`,
@@ -281,7 +283,7 @@ export async function run<TOutput = string>(
   };
 }
 
-async function adminRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function authenticatedRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const auth = await getBearerToken();
   if (!auth) throw new Error('AI gateway unavailable');
   const response = await fetch(`${auth.baseUrl}${path}`, {
@@ -300,7 +302,7 @@ async function adminRequest<T>(path: string, init: RequestInit = {}): Promise<T>
 }
 
 export async function getAiModelSwitches(): Promise<ModelSwitchesMap> {
-  const result = await adminRequest<{ switches: ModelSwitchesMap }>('/ai/switches');
+  const result = await authenticatedRequest<{ switches: ModelSwitchesMap }>('/ai/switches');
   return result.switches;
 }
 
@@ -308,19 +310,30 @@ export async function setAiModelSwitch(
   modelId: ModelId,
   disabled: boolean,
 ): Promise<ModelSwitchesMap> {
-  const result = await adminRequest<{ switches: ModelSwitchesMap }>('/ai/switches', {
+  const result = await authenticatedRequest<{ switches: ModelSwitchesMap }>('/ai/switches', {
     method: 'PATCH',
     body: JSON.stringify({ modelId, disabled }),
   });
   return result.switches;
 }
 
+export async function getAiGatewayStatus() {
+  const result = await authenticatedRequest<{ available: boolean; checkedAt: number; shortestCooldownRemaining?: number }>('/ai/run', {
+    method: 'POST', body: JSON.stringify({ taskId: 'ai.status', input: {} }), signal: AbortSignal.timeout(5000),
+  });
+  if (typeof result.available !== 'boolean' || !Number.isFinite(result.checkedAt)
+    || (result.shortestCooldownRemaining !== undefined && !Number.isFinite(result.shortestCooldownRemaining))) {
+    throw new Error('Invalid availability response');
+  }
+  return result;
+}
+
 export async function getAiGatewayHealth(): Promise<AiGatewayHealth> {
-  return adminRequest<AiGatewayHealth>('/ai/health');
+  return authenticatedRequest<AiGatewayHealth>('/ai/health');
 }
 
 export async function reconcileAiKeys(): Promise<ReconcileAiKeysResult> {
-  return adminRequest<ReconcileAiKeysResult>('/ai/keys/reconcile', {
+  return authenticatedRequest<ReconcileAiKeysResult>('/ai/keys/reconcile', {
     method: 'POST',
   });
 }

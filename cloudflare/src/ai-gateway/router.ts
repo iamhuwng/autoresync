@@ -36,7 +36,7 @@ export interface PoolRef {
 export type AcquireResult =
   | { readonly keyId: string }
   | { readonly error: 'no_keys' }
-  | { readonly error: 'rate_limited'; readonly retryAfter?: number }
+  | { readonly error: 'rate_limited'; readonly daily?: boolean; readonly retryAfter?: number }
   | { readonly error: 'key_unavailable' };
 
 export type ReportOutcome =
@@ -46,6 +46,7 @@ export type ReportOutcome =
   | 'key_unavailable';
 
 export interface AcquireOptions {
+  readonly probe?: boolean;
   readonly serverFailedKeyIds?: readonly string[];
 }
 
@@ -72,6 +73,7 @@ export type AdapterErrorKind =
   | 'auth'
   | 'invalid_provider_output'
   | 'config_error'
+  | 'busy'
   | 'server'
   | 'timeout';
 
@@ -331,7 +333,7 @@ export async function routeAiTask<TInput = unknown>(
           attempts.push({ model: model.id, outcome: 'no_keys' });
           break;
         }
-        attempts.push({ model: model.id, outcome: 'rate_limited' });
+        attempts.push({ model: model.id, outcome: grant.daily ? 'daily_exhausted' : 'rate_limited' });
         trackRetryAfter(grant.retryAfter);
         break;
       }
@@ -455,6 +457,12 @@ export async function routeAiTask<TInput = unknown>(
       if (result.kind === 'too_large') {
         attempts.push({ model: model.id, outcome: 'too_large' });
         lastUpstreamOutcome = 'too_large';
+        break;
+      }
+
+      if (result.kind === 'busy') {
+        attempts.push({ model: model.id, outcome: 'busy' });
+        lastUpstreamOutcome = 'busy';
         break;
       }
 

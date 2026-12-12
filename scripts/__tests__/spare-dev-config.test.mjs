@@ -9,6 +9,7 @@ import {
   spareFirebaseProject,
   spareMediaOrigin,
   spareUploadWorker,
+  spareAiGatewayWorker,
 } from '../spare-dev-config.mjs';
 import { allocateFreePort, parseSpareDevArgs, resolveSparePort, SPARE_AUTO_PORT_POOL } from '../spare-dev.mjs';
 import { isLocalhostSpareOrigin } from '../release-spare-readback.mjs';
@@ -36,6 +37,7 @@ test('spare development replaces browser config, discards ambient Vite settings,
   assert.equal(env.PATH, 'native');
   assert.equal(env.VITE_FIREBASE_PROJECT_ID, spareFirebaseProject);
   assert.equal(env.VITE_R2_UPLOAD_WORKER_URL, spareUploadWorker);
+  assert.equal(env.VITE_THCS_GEMMA_WORKER_URL, spareAiGatewayWorker);
   assert.equal(env.VITE_R2_PUBLIC_ORIGIN, spareMediaOrigin);
   assert.equal(env.vite_homework_notification_url, undefined);
   assert.equal(env.VITE_FIREBASE_AUTH_EMULATOR_HOST, undefined);

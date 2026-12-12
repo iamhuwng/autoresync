@@ -20,6 +20,7 @@ interface WorkerTestEnv {
   AI_QUOTA_LEDGER: {
     idFromName(name: string): unknown;
     get(id: unknown): {
+      setSwitch(id: string, disabled: boolean): Promise<unknown>;
       createKey(input: unknown): Promise<{ created: boolean; key: { id: string } }>;
       updateKey(id: string, input: { isActive: boolean }): Promise<unknown>;
       report(pool: unknown, outcome: string, retryAfter?: number): Promise<unknown>;
@@ -270,6 +271,34 @@ describe('Worker shell boundaries, /ai/run, admin routes, and legacy ledger wiri
     Authorization: 'Bearer valid-token',
     'Content-Type': 'application/json',
   };
+
+  it.each(['teacher', 'student', 'super_admin'])('reports sanitized non-generative status for %s', async role => {
+    const ledger = makeIsolatedLedgerBinding();
+    const stub = ledger.stub();
+    const run = vi.fn();
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ role })));
+    const worker = makeWorker();
+    const status = async () => {
+      const response = await worker.fetch(new Request('https://worker.example/ai/run', {
+        method: 'POST', headers: baseHeaders, body: JSON.stringify({ taskId: 'ai.status', input: {} }),
+      }), {
+        FIREBASE_DB_URL: 'https://firebase.example', AI: { run }, AI_KEYS: cfEnv.AI_KEYS,
+        AI_QUOTA_LEDGER: ledger, THCS_RATE_LIMITER: { limit: async () => ({ success: true }) },
+      });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const id = 'cf/gemma-4-26b-a4b-it';
+    await stub.setSwitch('groq/qwen3.8-27b', true);
+    expect(await status()).toEqual({ available: true, checkedAt: expect.any(Number) });
+    expect((await stub.getHealth()).pools).toHaveLength(0);
+    await stub.setSwitch(id, true);
+    expect(await status()).toEqual({ available: false, checkedAt: expect.any(Number) });
+    await stub.setSwitch(id, false);
+    await stub.report({ provider: 'workers-ai', keyId: 'account', model: models[id].providerModel }, 'rate_limited', 60);
+    expect(await status()).toEqual({ available: false, checkedAt: expect.any(Number), shortestCooldownRemaining: expect.any(Number) });
+    expect(run).not.toHaveBeenCalled();
+  });
 
   it('returns 503 without changing ledger metadata when PATCH cannot read the KV secret', async () => {
     const ledgerBinding = makeIsolatedLedgerBinding();

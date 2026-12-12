@@ -541,9 +541,8 @@ export interface WritingSuggestionRunArtifact {
     attemptId: string;
     source: WritingSuggestionGenerationSource;
     scope: WritingSuggestionRunScope;
-    provider?: 'gemini' | 'groq';
+    provider?: 'gemini' | 'groq' | 'workers-ai';
     model?: string;
-    keyLeaseId?: string | null;
     promptVersion: string;
     tokenBudget: number;
     rawPrompt: string;

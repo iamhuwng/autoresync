@@ -1,7 +1,7 @@
 // TeacherLobbyPage composition layer (PRD-0033 refactor)
 import React, { Suspense, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { endBefore, get, limitToLast, orderByChild, query as dbQuery, ref, remove, set, update as updateDb } from 'firebase/database';
-import { useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import { useNavigation } from '../hooks/useNavigation';
 import { useAuth } from '../hooks/useAuth';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
@@ -116,14 +116,6 @@ const THCSTestEditorModal = lazyWithRetry(() => import('../components/thcs-edito
 const WritingTestEditModal = lazyWithRetry(() => import('../components/writing/WritingTestEditModal'));
 
 const BOOK_EDITOR_DISABLED_NOTICE = 'book-editor-disabled';
-
-const readingV2AutoPipelineLaneFromParam = (value) => {
-  if (value === 'v4-full-doc') {
-    return value;
-  }
-
-  return undefined;
-};
 
 const normalizeTestTypeToken = (value) => String(value ?? '').trim().toLowerCase();
 
@@ -504,12 +496,8 @@ const TeacherLobbyPage = () => {
   const { navigateTo } = useNavigation('teacher');
   const { sessionCode } = useParams();
   const location = useLocation();
-  const [searchParams] = useSearchParams();
   const { user, profile, logout } = useAuth();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.testCreation);
-  const readingV2AutoPipelineLane = import.meta.env.DEV || import.meta.env.MODE === 'test'
-    ? readingV2AutoPipelineLaneFromParam(searchParams.get('readingV2AutoPipeline'))
-    : undefined;
   const teacherMaterialsCapabilities = useMemo(() => getTeacherMaterialsCapabilities(), []);
   const teacherMaterialsNotice = location.state?.teacherMaterialsNotice === BOOK_EDITOR_DISABLED_NOTICE
     ? 'Book editing is disabled for this rollout.'
@@ -4066,7 +4054,6 @@ const TeacherLobbyPage = () => {
               onClose={handleCloseTestCreation}
               onAction={(actionName, metadata) => trackAction(actionName, metadata)}
               onCreateReadingV2FromExistingPassages={handleStartReadingV2ExistingPassages}
-              readingV2AutoPipelineLane={readingV2AutoPipelineLane}
             />
           </Suspense>
         )}

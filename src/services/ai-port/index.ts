@@ -35,3 +35,14 @@ export type {
   ParsedAnswerKeyResult,
   SuggestedAlternative,
 } from './answer-key';
+export {
+  runThcsAnswerInferenceViaPort,
+  runThcsCompromiseViaPort,
+  runThcsRepairViaPort,
+} from './thcs';
+export { runFormativeFeedback, runListeningImport, runProgressiveFeedback, runWritingGrade, runWritingSuggestions } from './app-wide';
+export type { ProgressiveFeedbackResult, WritingGradeResult } from './app-wide';
+export type {
+  ThcsGatewayTaskId,
+  ThcsPortCallOptions,
+} from './thcs';

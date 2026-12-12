@@ -5,10 +5,19 @@
  * (e.g., matching, true-false, translation, picture-description) into supported THCS types,
  * or skipping truly unrepresentable types (listening, speaking, essay, composition) with a teacher warning.
  *
- * Every AI conversion candidate is parsed and structurally validated before acceptance
- * (rejecting arbitrary prose, lost questions, or malformed MCQ options).
+ * Dispatches `thcs.compromise` (`light` route) through `/ai/run` with cumulative `exclude` retries
+ * bounded by the shared 12-call import session budget. Every AI conversion candidate is parsed and
+ * structurally validated before acceptance (rejecting arbitrary prose, lost questions, or malformed MCQ options).
  */
 
+import {
+    THCS_COMPROMISE_TEMPLATES,
+    isKnownThcsCompromiseRoute,
+    thcsCompromiseTask,
+    type ThcsCompromiseInput,
+    type ThcsCompromiseRoute,
+} from '../../../cloudflare/src/ai-gateway/tasks/index.ts';
+import { runThcsCompromiseViaPort, type AiPortResult } from '../ai-port';
 import { parseThcsStructure, isAnswerKeyHeader } from './thcs-block-parser';
 import type { ParsedSection } from './thcs-block-parser';
 import { classifyQuestionTypes, reclassifyByContent } from './thcs-type-classifier';
@@ -21,34 +30,12 @@ import {
 } from './thcs-structural-audit';
 import type { UnsupportedTypeEntry, UnsupportedType } from './thcs-structural-audit';
 import type { THCSQuestionType } from '../../types/thcs-test.types';
-import { executeFirstValidCandidate, COMPROMISE_CHAIN } from './thcs-retry-manager';
-import type { RetrySession, RetryStep } from './thcs-retry-manager';
+import { executeGatewayTaskWithExclude } from './thcs-retry-manager';
+import type { RetrySession } from './thcs-retry-manager';
 
 // ── Types ─────────────────────────────────────────────────────
 
-export type CompromiseRoute =
-    | 'matching'
-    | 'true-false'
-    | 'translation'
-    | 'matching-headings'
-    | 'gap-fill-open'
-    | 'word-ordering'
-    | 'picture-description-mcq'
-    | 'picture-description-open'
-    | 'matching-alt'
-    | 'true-false-alt'
-    | 'gap-fill-alt'
-    | 'translation-alt'
-    | 'word-ordering-alt';
-
-interface CompromiseTemplate {
-    sourceType: CompromiseRoute;
-    targetType: string;
-    instruction: string;
-    example: string;
-    constraint: string;
-    preserveFields: string[];
-}
+export type CompromiseRoute = ThcsCompromiseRoute | 'picture-description-open';
 
 export interface CompromisedSection {
     sectionIndex: number;
@@ -79,103 +66,15 @@ export interface CompromiseResult {
     skippedSections: SkippedSection[];
 }
 
-export type CompromiseAICallFn = (system: string, prompt: string, step: RetryStep) => Promise<string | null>;
+export type CompromiseGatewayCallFn = (
+    input: ThcsCompromiseInput,
+    exclude: readonly string[],
+) => Promise<AiPortResult<string>>;
 
-// ── Templates & Routes ────────────────────────────────────────
+const defaultCompromiseCall: CompromiseGatewayCallFn = (input, exclude) =>
+    runThcsCompromiseViaPort(input, { exclude });
 
-const COMPROMISE_TEMPLATES: Record<CompromiseRoute, CompromiseTemplate> = {
-    'matching': {
-        sourceType: 'matching', targetType: 'mcq-vocabulary',
-        instruction: 'Convert matching pairs into MCQ format. Each item in column A becomes a question; column B items become options.',
-        example: 'Question 1. The word "Happy" is closest in meaning to:\nA. Sad\nB. Large\nC. Small\nD. Angry',
-        constraint: 'Generate plausible distractors if fewer than 4 options.',
-        preserveFields: ['questionNumber', 'originalPairs'],
-    },
-    'true-false': {
-        sourceType: 'true-false', targetType: 'reading-comprehension',
-        instruction: 'Convert True/False/Not Given into MCQ. Each statement becomes a question with A. True, B. False, and (only if Not Given applies) C. Not Given.',
-        example: 'Question 1. Minh lives in Hue.\nA. True\nB. False\nC. Not Given',
-        constraint: 'Preserve the original statement verbatim. Do not invent duplicate options.',
-        preserveFields: ['passage', 'statements'],
-    },
-    'translation': {
-        sourceType: 'translation', targetType: 'sentence-rewrite',
-        instruction: 'Convert translation exercises into sentence rewrite format.',
-        example: 'Question 1. Tôi thích đọc sách.\n=> I like ...',
-        constraint: 'Keep original Vietnamese sentence. Use => separator.',
-        preserveFields: ['originalSentence', 'questionNumber'],
-    },
-    'matching-headings': {
-        sourceType: 'matching-headings', targetType: 'reading-comprehension',
-        instruction: 'Convert heading-matching into MCQ. Each paragraph becomes a "What is the main idea?" question with heading options.',
-        example: 'Question 1. What is the main idea of paragraph 1?\nA. Heading 1\nB. Heading 2\nC. Heading 3\nD. Heading 4',
-        constraint: 'Keep passage text intact. Use headings as MCQ options.',
-        preserveFields: ['passage', 'headings'],
-    },
-    'gap-fill-open': {
-        sourceType: 'gap-fill-open', targetType: 'verb-form',
-        instruction: 'Convert open gap-fill into verb-form or word-form. Use the answer key to infer bracket content.',
-        example: 'Question 1. He ______ (go) to school.',
-        constraint: 'Preserve original sentence and question numbers.',
-        preserveFields: ['questionText', 'answerKey'],
-    },
-    'word-ordering': {
-        sourceType: 'word-ordering', targetType: 'sentence-arrangement',
-        instruction: 'Convert word ordering into sentence arrangement format.',
-        example: 'Question 1. school / to / I / go',
-        constraint: 'Keep the word list separator consistent.',
-        preserveFields: ['words', 'questionNumber'],
-    },
-    'picture-description-mcq': {
-        sourceType: 'picture-description-mcq', targetType: 'mcq-sign-notice',
-        instruction: 'Convert picture-based MCQ to sign/notice interpretation. Add [Figure: description] tag.',
-        example: 'Question 1. [Figure: A road sign showing speed limit 60]\nA. You must drive at 60 km/h\nB. You must not exceed 60 km/h',
-        constraint: 'Describe the picture content in [Figure:] tag. Keep MCQ options unchanged.',
-        preserveFields: ['options', 'questionNumber'],
-    },
-    'picture-description-open': {
-        sourceType: 'picture-description-open', targetType: 'skip',
-        instruction: 'Skip open-ended picture description.',
-        example: '',
-        constraint: 'Always skip.',
-        preserveFields: [],
-    },
-    'matching-alt': {
-        sourceType: 'matching-alt', targetType: 'verb-form',
-        instruction: 'Convert matching exercise into fill-in-the-blank questions.',
-        example: 'Question 1. A ______ is a place to borrow books. (library)',
-        constraint: 'Preserve ALL original content items.',
-        preserveFields: ['questionNumber', 'correctAnswer'],
-    },
-    'true-false-alt': {
-        sourceType: 'true-false-alt', targetType: 'closest-meaning',
-        instruction: 'Convert each True/False statement into a 4-option MCQ paraphrase question.',
-        example: 'Question 1. Which sentence has the closest meaning?\nA. ...\nB. ...\nC. ...\nD. ...',
-        constraint: 'The correct option must reflect the TRUE version of the statement.',
-        preserveFields: ['questionNumber'],
-    },
-    'gap-fill-alt': {
-        sourceType: 'gap-fill-alt', targetType: 'mcq-grammar',
-        instruction: 'Convert open-ended gap-fill into 4-option MCQ format.',
-        example: 'Question 1. She ______ to school every day.\nA. go\nB. goes\nC. going\nD. gone',
-        constraint: 'Include the expected answer among the 4 options.',
-        preserveFields: ['questionNumber', 'correctAnswer', 'questionText'],
-    },
-    'translation-alt': {
-        sourceType: 'translation-alt', targetType: 'sentence-rewrite',
-        instruction: 'Convert translation exercise into sentence-rewrite format.',
-        example: 'Question 1. She goes to school every day.\n=> ...',
-        constraint: 'Preserve original sentence.',
-        preserveFields: ['questionNumber'],
-    },
-    'word-ordering-alt': {
-        sourceType: 'word-ordering-alt', targetType: 'sentence-arrangement',
-        instruction: 'Re-tag word-ordering exercise as [TYPE: sentence-arrangement].',
-        example: '',
-        constraint: 'Preserve all original content verbatim.',
-        preserveFields: ['questionNumber', 'options', 'correctAnswer', 'questionText'],
-    },
-};
+// ── Skip Reasons & Alternate Routes ───────────────────────────
 
 const SKIP_REASONS: Record<string, string> = {
     'listening': 'Listening comprehension requires audio files — cannot be digitized. Section skipped.',
@@ -185,7 +84,7 @@ const SKIP_REASONS: Record<string, string> = {
     'picture-description-open': 'Open-ended picture description cannot be auto-graded. Section skipped.',
 };
 
-const ALTERNATE_ROUTES: Partial<Record<CompromiseRoute, CompromiseRoute>> = {
+const ALTERNATE_ROUTES: Partial<Record<ThcsCompromiseRoute, ThcsCompromiseRoute>> = {
     'matching': 'matching-alt',
     'gap-fill-open': 'gap-fill-alt',
     'translation': 'translation-alt',
@@ -212,15 +111,6 @@ function extractField(text: string, fieldName: string): string | null {
     return m ? m[1]!.trim() : null;
 }
 
-/**
- * Validate a converted section candidate before accepting it into the document.
- * Enforces:
- * - Exactly 1 parsed section (never shifts sibling section indices like Listening/Discard!)
- * - Converted section's type matches expectedTargetType (when header carries [TYPE:] or matches classifier)
- * - Source PASSAGE: content and polarity preserved when the source section had a passage
- * - All original explicit question numbers preserved
- * - Valid contiguous 2-4 MCQ options when targetType is an MCQ type
- */
 function containsContiguousTokens(haystack: string[], needle: string[]): boolean {
     if (needle.length === 0) return true;
     if (needle.length > haystack.length) return false;
@@ -237,6 +127,15 @@ function containsContiguousTokens(haystack: string[], needle: string[]): boolean
     return false;
 }
 
+/**
+ * Validate a converted section candidate before accepting it into the document.
+ * Enforces:
+ * - Exactly 1 parsed section (never shifts sibling section indices like Listening/Discard!)
+ * - Converted section's type matches expectedTargetType (when header carries [TYPE:] or matches classifier)
+ * - Source PASSAGE: content and polarity preserved when the source section had a passage
+ * - All original explicit question numbers preserved
+ * - Valid contiguous 2-4 MCQ options when targetType is an MCQ type
+ */
 function parseCompromiseSection(
     convertedText: string,
     sourceSectionText: string,
@@ -341,38 +240,12 @@ export function buildCompromisePrompt(
     sectionText: string,
     originalInput: string,
 ): string {
-    const template = COMPROMISE_TEMPLATES[sourceType];
-    if (!template || template.targetType === 'skip') return '';
-
-    return `Convert this ${sourceType} section into ${template.targetType} format for a Vietnamese THCS English test.
-Put [TYPE: ${template.targetType}] at the end of the section header line.
-
-=== SECTION TO CONVERT ===
-${sectionText}
-
-=== CONVERSION RULES ===
-${template.instruction}
-
-=== EXAMPLE ===
-${template.example}
-
-=== CONSTRAINTS ===
-${template.constraint}
-Fields to preserve: ${template.preserveFields.join(', ')}
-Keep original question numbers. Output plain text only (no markdown code blocks).
-
-=== OUTPUT FORMAT ===
-[Converted section text with [TYPE: ${template.targetType}] on header]
-
---- REASONING ---
-ORIGINAL_TYPE: ${sourceType}
-CONVERTED_TYPE: ${template.targetType}
-PRESERVED: [what was kept]
-LOST: [what was adapted/dropped]
-CONFIDENCE: [high/medium/low]
-TEACHER_NOTES: [suggestions for teacher review]
-
-(Original context length: ${originalInput.length} chars)`;
+    if (!isKnownThcsCompromiseRoute(sourceType)) return '';
+    return thcsCompromiseTask.buildPrompt({
+        route: sourceType,
+        sectionText,
+        originalContextLength: originalInput.length,
+    }).user;
 }
 
 export function parseCompromiseResponse(rawResponse: string): {
@@ -421,7 +294,7 @@ export async function executeCompromiseStep(
     processedText: string,
     originalInput: string,
     retrySession: RetrySession,
-    callAI: CompromiseAICallFn,
+    callGateway: CompromiseGatewayCallFn = defaultCompromiseCall,
     sectionTexts?: Map<number, string>,
 ): Promise<CompromiseResult> {
     const compromisedSections: CompromisedSection[] = [];
@@ -450,8 +323,7 @@ export async function executeCompromiseStep(
             continue;
         }
 
-        const template = COMPROMISE_TEMPLATES[route];
-        if (template.targetType === 'skip') {
+        if (!isKnownThcsCompromiseRoute(route)) {
             skippedSections.push({
                 sectionIndex: entry.sectionIndex,
                 type: entry.type,
@@ -460,27 +332,24 @@ export async function executeCompromiseStep(
             continue;
         }
 
-        const prompt = buildCompromisePrompt(route, targetText, originalInput);
-        if (!prompt) {
-            skippedSections.push({
-                sectionIndex: entry.sectionIndex,
-                type: entry.type,
-                reason: `Failed to build compromise prompt for "${entry.type}".`,
-            });
-            continue;
-        }
+        const template = THCS_COMPROMISE_TEMPLATES[route];
 
-        const runRoute = async (routePrompt: string, expectedTargetType: string) =>
-            executeFirstValidCandidate<{ text: string; section: ParsedSection; reasoning: CompromisedSection['reasoning'] }>(
+        const runRoute = async (routeId: ThcsCompromiseRoute, expectedTargetType: string) => {
+            const input: ThcsCompromiseInput = {
+                route: routeId,
+                sectionText: targetText,
+                originalContextLength: originalInput.length,
+            };
+            return executeGatewayTaskWithExclude<{
+                text: string;
+                section: ParsedSection;
+                reasoning: CompromisedSection['reasoning'];
+            }>(
                 retrySession,
-                COMPROMISE_CHAIN,
-                async (step: RetryStep) => {
-                    const rawResponse = await callAI(
-                        'You are an expert at converting Vietnamese THCS English test question types.',
-                        routePrompt,
-                        step,
-                    );
-                    if (!rawResponse) return null;
+                'thcs.compromise',
+                (exclude) => callGateway(input, exclude),
+                (rawResponse) => {
+                    if (!rawResponse || rawResponse.trim().length < 3) return null;
                     const parsed = parseCompromiseResponse(rawResponse);
                     const convertedSection = parseCompromiseSection(
                         parsed.convertedText,
@@ -489,11 +358,16 @@ export async function executeCompromiseStep(
                         entry.type,
                     );
                     if (!convertedSection) return null;
-                    return { text: parsed.convertedText, section: convertedSection, reasoning: parsed.reasoning };
+                    return {
+                        text: parsed.convertedText,
+                        section: convertedSection,
+                        reasoning: parsed.reasoning,
+                    };
                 },
             );
+        };
 
-        const primaryBest = await runRoute(prompt, template.targetType);
+        const primaryBest = await runRoute(route, template.targetType);
         if (primaryBest) {
             compromisedSections.push({
                 sectionIndex: entry.sectionIndex,
@@ -508,21 +382,18 @@ export async function executeCompromiseStep(
 
         const altRoute = ALTERNATE_ROUTES[route];
         if (altRoute) {
-            const altTemplate = COMPROMISE_TEMPLATES[altRoute];
-            const altPrompt = buildCompromisePrompt(altRoute, targetText, originalInput);
-            if (altPrompt) {
-                const altBest = await runRoute(altPrompt, altTemplate.targetType);
-                if (altBest) {
-                    compromisedSections.push({
-                        sectionIndex: entry.sectionIndex,
-                        originalType: entry.type,
-                        convertedType: altTemplate.targetType,
-                        convertedText: altBest.text,
-                        convertedSection: altBest.section,
-                        reasoning: altBest.reasoning,
-                    });
-                    continue;
-                }
+            const altTemplate = THCS_COMPROMISE_TEMPLATES[altRoute];
+            const altBest = await runRoute(altRoute, altTemplate.targetType);
+            if (altBest) {
+                compromisedSections.push({
+                    sectionIndex: entry.sectionIndex,
+                    originalType: entry.type,
+                    convertedType: altTemplate.targetType,
+                    convertedText: altBest.text,
+                    convertedSection: altBest.section,
+                    reasoning: altBest.reasoning,
+                });
+                continue;
             }
         }
 

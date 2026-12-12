@@ -2,12 +2,12 @@ import type { ListeningV2PartNumber } from '../../../types/listeningV2.types';
 import {
   LISTENING_V2_WORD_LIMIT_SPECS,
   type ListeningV2WordLimitRule,
-} from '../../../types/listeningV2Taxonomy';
+} from '../../../types/listeningV2Taxonomy.ts';
 import {
   LISTENING_V2_IMPORT_SCHEMA,
   LISTENING_V2_TRANSCRIPT_IMPORT_SCHEMA,
   LISTENING_V2_TRANSCRIPT_MULTI_IMPORT_SCHEMA,
-} from './listeningV2Import.types';
+} from './listeningV2Import.types.ts';
 import {
   LISTENING_V2_IMPORT_PROMPT_VERSION,
   PROMPT_ANSWER_KEY_RULES,
@@ -21,7 +21,7 @@ import {
   PROMPT_TASK_RECOGNITION_TABLE,
   PROMPT_TEXT_RULES,
   PROMPT_UNCERTAINTY_RULES,
-} from './listeningV2ImportPromptSpec';
+} from './listeningV2ImportPromptSpec.ts';
 
 export { LISTENING_V2_IMPORT_PROMPT_VERSION };
 

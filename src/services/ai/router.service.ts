@@ -45,77 +45,6 @@ class AIRouterService implements IAIService {
   };
 
   /**
-   * Parse passages only (2-call split parsing - Call 1)
-   */
-  async parsePassagesOnly(text: string): Promise<Result<{ passages: AIParseResult['passages']; confidence: number; }>> {
-    const providerOrder = this.getProviderOrder();
-
-    for (const providerName of providerOrder) {
-      const provider = this.providers[providerName];
-      const result = await provider.parsePassagesOnly(text);
-
-      if (result.success) {
-        console.log(`✅ Passages parsed with ${providerName}`);
-        return {
-          ...result,
-          data: {
-            ...result.data,
-            provider: providerName,
-          },
-        };
-      }
-
-      console.error(`❌ ${providerName} passages parsing failed: ${result.error}`);
-
-      if (!this.config.enableFallback) {
-        return result;
-      }
-    }
-
-    return {
-      success: false,
-      error: 'All AI providers failed to parse passages',
-    };
-  }
-
-  /**
-   * Parse questions and answers (2-call split parsing - Call 2)
-   */
-  async parseQuestionsAndAnswers(text: string): Promise<Result<{ questions: AIParseResult['questions']; answerKey: AIParseResult['answerKey']; confidence: number; }>> {
-    const providerOrder = this.getProviderOrder();
-    const providerFailures: string[] = [];
-
-    for (const providerName of providerOrder) {
-      const provider = this.providers[providerName];
-      const result = await provider.parseQuestionsAndAnswers(text);
-
-      if (result.success) {
-        console.log(`✅ Questions+Answers parsed with ${providerName}`);
-        return {
-          ...result,
-          data: {
-            ...result.data,
-            provider: providerName,
-          },
-        };
-      }
-
-      console.error(`❌ ${providerName} questions+answers parsing failed: ${result.error}`);
-
-      providerFailures.push(`${providerName}: ${result.error.slice(0, 500)}`);
-
-      if (!this.config.enableFallback) {
-        return result;
-      }
-    }
-
-    return {
-      success: false,
-      error: `All AI providers failed to parse questions and answers. ${providerFailures.join(' | ')}`,
-    };
-  }
-
-  /**
    * Parse chunk with automatic provider selection and fallback
    */
   async parseChunk(chunk: Chunk): Promise<Result<AIParseResult>> {
@@ -259,34 +188,6 @@ class AIRouterService implements IAIService {
     return {
       success: false,
       error: 'All AI providers failed to grade writing answer',
-    };
-  }
-
-  async generateStructuredJson(
-    prompt: string,
-    options?: AIStructuredGenerationOptions
-  ): Promise<Result<unknown>> {
-    const providerOrder = this.getProviderOrder();
-
-    for (const providerName of providerOrder) {
-      const provider = this.providers[providerName];
-      const result = await provider.generateStructuredJson(prompt, options);
-
-      if (result.success) {
-        console.log(`✅ Structured JSON generated with ${providerName}`);
-        return result;
-      }
-
-      console.error(`❌ ${providerName} structured generation failed: ${result.error}`);
-
-      if (!this.config.enableFallback) {
-        return result;
-      }
-    }
-
-    return {
-      success: false,
-      error: 'All AI providers failed to generate structured JSON',
     };
   }
 

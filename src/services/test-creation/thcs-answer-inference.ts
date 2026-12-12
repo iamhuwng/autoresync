@@ -2,18 +2,26 @@
  * THCS Answer Inference
  *
  * Dedicated AI step that runs ONLY when the parsed test has 0 source answer-key entries.
- * Sends MCQ questions + question-specific or section-wide passage context (up to 2500 chars)
- * to AI, skips LOW-confidence guesses, and validates every inferred letter against the actual
+ * Dispatches `thcs.answerInference` (`heavyThenLight` route) through `/ai/run` with
+ * cumulative `exclude` retries bounded by the shared 12-call import session budget.
+ * Skips LOW-confidence guesses and validates every inferred letter against the actual
  * choices of that question.
  */
 
+import type {
+    ThcsAnswerInferenceInput,
+    ThcsAnswerInferenceOption,
+    ThcsAnswerInferenceQuestion,
+    ThcsAnswerInferenceSection,
+} from '../../../cloudflare/src/ai-gateway/tasks/index.ts';
+import { truncateThcsPassageContext } from '../../../cloudflare/src/ai-gateway/tasks/thcs.ts';
+import { runThcsAnswerInferenceViaPort, type AiPortResult } from '../ai-port';
 import type { ParsedSection } from './thcs-block-parser';
 import {
-    ANSWER_INFERENCE_CHAIN,
     createRetrySession,
-    executeFirstValidCandidate,
+    executeGatewayTaskWithExclude,
 } from './thcs-retry-manager';
-import type { RetrySession, RetryStep } from './thcs-retry-manager';
+import type { RetrySession } from './thcs-retry-manager';
 
 // ── Types ─────────────────────────────────────────────────────
 
@@ -29,22 +37,20 @@ export interface AnswerInferenceResult {
     totalInferred: number;
 }
 
-const SYSTEM_MESSAGE =
-    'You are an expert English teacher grading a Vietnamese THCS/THPT English test. Answer each multiple-choice question accurately.';
+export type AnswerInferenceGatewayCallFn = (
+    input: ThcsAnswerInferenceInput,
+    exclude: readonly string[],
+) => Promise<AiPortResult<string>>;
 
-const MAX_PASSAGE_CONTEXT_CHARS = 2500;
+const defaultAnswerInferenceCall: AnswerInferenceGatewayCallFn = (input, exclude) =>
+    runThcsAnswerInferenceViaPort(input, { exclude });
 
-function truncateContext(text: string): string {
-    const trimmed = text.trim();
-    return trimmed.length > MAX_PASSAGE_CONTEXT_CHARS
-        ? trimmed.substring(0, MAX_PASSAGE_CONTEXT_CHARS) + '...'
-        : trimmed;
-}
-
-function buildInferencePrompt(
+export function buildAnswerInferenceInput(
     sections: ParsedSection[],
-): { prompt: string; allowedLettersByQuestion: Map<number, Set<string>> } {
-    const lines: string[] = [];
+): {
+    input: ThcsAnswerInferenceInput | null;
+    allowedLettersByQuestion: Map<number, Set<string>>;
+} {
     const allowedLettersByQuestion = new Map<number, Set<string>>();
 
     // Track duplicate question numbers across sections so ambiguous questions are never mis-bound
@@ -55,20 +61,7 @@ function buildInferencePrompt(
         }
     }
 
-    lines.push('Below are multiple-choice questions from a Vietnamese THCS/THPT English test.');
-    lines.push('For each question, identify the CORRECT answer using ONLY one of the option letters shown for that question.');
-    lines.push('');
-    lines.push('Output format — one line per question, nothing else:');
-    lines.push('  <number>. <letter> [<confidence>]');
-    lines.push('  confidence = HIGH | MEDIUM | LOW');
-    lines.push('');
-    lines.push('RULES:');
-    lines.push('- Only answer questions listed below');
-    lines.push('- If you cannot determine the answer confidently, output: <number>. ? [LOW]');
-    lines.push('- Do NOT add explanations or commentary — only the answer lines');
-    lines.push('');
-    lines.push('--- QUESTIONS ---');
-    lines.push('');
+    const inferenceSections: ThcsAnswerInferenceSection[] = [];
 
     for (const section of sections) {
         const mcqs = section.questions.filter(
@@ -76,45 +69,56 @@ function buildInferencePrompt(
         );
         if (mcqs.length === 0) continue;
 
-        const hasQuestionSpecificContext = mcqs.some(q => Boolean(q.passageContext?.trim()));
-        if (!hasQuestionSpecificContext && section.passageText) {
-            lines.push(`[Passage: ${section.name}]`);
-            lines.push(truncateContext(section.passageText));
-            lines.push('');
-        }
-
-        let lastPrintedContext = '';
+        const questions: ThcsAnswerInferenceQuestion[] = [];
+        let lastPassageContext = '';
         for (const q of mcqs) {
-            const qContext = q.passageContext?.trim() || '';
-            if (hasQuestionSpecificContext && qContext && qContext !== lastPrintedContext) {
-                lines.push(`[Context for Question ${q.questionNumber}]`);
-                lines.push(truncateContext(qContext));
-                lines.push('');
-                lastPrintedContext = qContext;
-            }
-
             const rawOptions = q.options || [];
+            const options: ThcsAnswerInferenceOption[] = [];
             const allowed = new Set<string>();
-            lines.push(`Question ${q.questionNumber}. ${q.text}`);
             rawOptions.forEach((opt, idx) => {
                 if (!opt || opt.trim().length === 0) return;
                 const letter = (q.optionLabels?.[idx] || String.fromCharCode(65 + idx)).toUpperCase();
+                if (!/^[A-H]$/.test(letter)) return;
                 allowed.add(letter);
-                lines.push(`  ${letter}. ${opt.trim()}`);
+                options.push({ letter, text: opt.trim() });
             });
+            if (options.length < 2) continue;
+
             allowedLettersByQuestion.set(q.questionNumber, allowed);
-            lines.push('');
+            const context = q.passageContext?.trim();
+            const passageContext = context && context !== lastPassageContext
+                ? truncateThcsPassageContext(context)
+                : undefined;
+            if (passageContext && context) lastPassageContext = context;
+            questions.push({
+                number: q.questionNumber,
+                text: q.text,
+                options,
+                ...(passageContext ? { passageContext } : {}),
+            });
         }
+
+        if (questions.length === 0) continue;
+
+        const sectionPassage = lastPassageContext ? '' : truncateThcsPassageContext(section.passageText ?? '');
+        inferenceSections.push({
+            name: section.name || 'General',
+            ...(sectionPassage ? { passageText: sectionPassage } : {}),
+            questions,
+        });
     }
 
-    if (allowedLettersByQuestion.size === 0) {
-        return { prompt: '', allowedLettersByQuestion };
+    if (inferenceSections.length === 0 || allowedLettersByQuestion.size === 0) {
+        return { input: null, allowedLettersByQuestion };
     }
 
-    return { prompt: lines.join('\n'), allowedLettersByQuestion };
+    return {
+        input: { sections: inferenceSections },
+        allowedLettersByQuestion,
+    };
 }
 
-function parseInferenceResponse(
+export function parseInferenceResponse(
     response: string,
     allowedLettersByQuestion: Map<number, Set<string>>,
 ): InferredAnswer[] {
@@ -145,52 +149,27 @@ function parseInferenceResponse(
     return answers;
 }
 
+/**
+ * Run answer inference via `thcs.answerInference` (`heavyThenLight` route) with
+ * cumulative `exclude` retries bounded by the shared session AI call budget.
+ */
 export async function executeAnswerInference(
     sections: ParsedSection[],
-    callAI: (systemMessage: string, prompt: string) => Promise<string | null>,
-): Promise<AnswerInferenceResult> {
-    const { prompt, allowedLettersByQuestion } = buildInferencePrompt(sections);
-    const totalAttempted = allowedLettersByQuestion.size;
-
-    if (!prompt || totalAttempted === 0) {
-        return { answers: [], totalAttempted: 0, totalInferred: 0 };
-    }
-
-    try {
-        const response = await callAI(SYSTEM_MESSAGE, prompt);
-        if (!response || response.trim().length < 3) {
-            return { answers: [], totalAttempted, totalInferred: 0 };
-        }
-
-        const answers = parseInferenceResponse(response, allowedLettersByQuestion);
-        return { answers, totalAttempted, totalInferred: answers.length };
-    } catch (err) {
-        console.warn('[AnswerInference] AI call failed:', err);
-        return { answers: [], totalAttempted, totalInferred: 0 };
-    }
-}
-
-/**
- * Run answer inference across `ANSWER_INFERENCE_CHAIN`, validating that each provider returns
- * at least one valid parsed answer before terminating fallback.
- */
-export async function executeAnswerInferenceWithChain(
-    sections: ParsedSection[],
-    callStepAI: (systemMessage: string, prompt: string, step: RetryStep) => Promise<string | null>,
+    callGateway: AnswerInferenceGatewayCallFn = defaultAnswerInferenceCall,
     retrySession: RetrySession = createRetrySession(),
 ): Promise<AnswerInferenceResult> {
-    const { prompt, allowedLettersByQuestion } = buildInferencePrompt(sections);
+    const { input, allowedLettersByQuestion } = buildAnswerInferenceInput(sections);
     const totalAttempted = allowedLettersByQuestion.size;
 
-    if (!prompt || totalAttempted === 0) {
+    if (!input || totalAttempted === 0) {
         return { answers: [], totalAttempted: 0, totalInferred: 0 };
     }
 
-    const answers = await executeFirstValidCandidate<InferredAnswer[]>(
+    const answers = await executeGatewayTaskWithExclude<InferredAnswer[]>(
         retrySession,
-        ANSWER_INFERENCE_CHAIN,
-        async (step) => {
-            const response = await callStepAI(SYSTEM_MESSAGE, prompt, step);
+        'thcs.answerInference',
+        (exclude) => callGateway(input, exclude),
+        (response) => {
             if (!response || response.trim().length < 3) return null;
             const parsed = parseInferenceResponse(response, allowedLettersByQuestion);
             return parsed.length > 0 ? parsed : null;

@@ -55,7 +55,7 @@ describe('ReadingV2ImportModal', () => {
       structuredPayloadText: VALID_STRUCTURED_OUTPUT,
       diagnostics: [],
       provider: 'gemini',
-      model: 'gemini-2.5-flash+auto-v4-staged-adapter',
+      model: 'gemini/gemini-3.5-flash-lite',
       candidate,
       passageCount: 1,
       questionCount: 2,
@@ -83,7 +83,6 @@ describe('ReadingV2ImportModal', () => {
     });
     expect(autoSpy).toHaveBeenCalledWith(
       expect.objectContaining({ rawTestText: expect.stringContaining('Urban Trees') }),
-      expect.objectContaining({ pipelineLane: 'v4-full-doc', forceV4Pipeline: true }),
     );
 
     fireEvent.click(screen.getByTestId('rv2-import-apply-btn'));
@@ -150,7 +149,7 @@ describe('ReadingV2ImportModal', () => {
       error: 'Relay request failed.',
       diagnostics: [],
       provider: 'gemini',
-      model: 'gemini-2.5-flash+auto-v4-staged-adapter',
+      model: 'gemini/gemini-3.5-flash-lite',
     });
 
     render(

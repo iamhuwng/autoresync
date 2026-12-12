@@ -31,10 +31,13 @@ import type { StructuralDefect } from './thcs-structural-audit';
 import { executeTargetedRepair } from './thcs-ai-repair';
 import { executeCompromiseStep } from './thcs-compromise-step';
 import type { CompromiseResult } from './thcs-compromise-step';
-import { executeAnswerInferenceWithChain } from './thcs-answer-inference';
-import { createRetrySession, THCS_GROQ_MODEL } from './thcs-retry-manager';
-import type { RetryStep } from './thcs-retry-manager';
-import { executeGeminiWithKeyRotation } from '../ai/gemini-key-rotation.service';
+import { executeAnswerInference } from './thcs-answer-inference';
+import { createRetrySession } from './thcs-retry-manager';
+import {
+    runThcsAnswerInferenceViaPort,
+    runThcsCompromiseViaPort,
+    runThcsRepairViaPort,
+} from '../ai-port';
 
 export { convertParsedToThcsDraft } from './thcs-draft-converter';
 export { preCleanText, isStep0Output, parseThcsStructure } from './thcs-block-parser';
@@ -285,7 +288,7 @@ export async function parseThcsText(
                 cleaned,
                 rawText,
                 retrySession,
-                (system, prompt, step) => callStepAI(prompt, system, step),
+                (input, exclude) => runThcsCompromiseViaPort(input, { exclude }),
                 sectionTexts,
             );
 
@@ -356,7 +359,7 @@ export async function parseThcsText(
                 cleaned,
                 parsed,
                 audit,
-                (system, prompt, step) => callStepAI(prompt, system, step),
+                (input, exclude) => runThcsRepairViaPort(input, { exclude }),
                 frozenSectionIndices,
                 lockedSectionIndices,
                 retrySession,
@@ -519,9 +522,9 @@ export async function parseThcsText(
         if (answeredCount === 0 && Object.keys(sourceAnswerKey).length === 0) {
             onProgress?.({ stage: 'ai-polish', percent: 85, message: 'No answer key found — inferring answers with AI...' });
             const inferableSections = parsed.sections.filter((_, idx) => !frozenSectionIndices.has(idx));
-            const inferResult = await executeAnswerInferenceWithChain(
+            const inferResult = await executeAnswerInference(
                 inferableSections,
-                (system, prompt, step) => callStepAI(prompt, system, step),
+                (input, exclude) => runThcsAnswerInferenceViaPort(input, { exclude }),
                 retrySession,
             );
             inferredAnswerCount = inferResult.totalInferred;
@@ -603,164 +606,5 @@ export async function parseThcsText(
             success: false,
             error: error instanceof Error ? error.message : 'Text parsing failed',
         };
-    }
-}
-
-// ── Unified Plain-Text AI Provider Routing ────────────────────
-
-async function callStepAI(
-    prompt: string,
-    systemMessage: string,
-    step: RetryStep,
-): Promise<string | null> {
-    if (step.provider === 'gemini') {
-        return callGeminiDirectPlainText(prompt, systemMessage, step.model, step.temperature);
-    }
-    if (step.provider === 'cloudflare') {
-        return callCloudflareDirectPlainText(prompt, systemMessage, step.temperature);
-    }
-    return callGroqDirectPlainText(prompt, systemMessage, step.model, step.temperature);
-}
-
-async function callCloudflareDirectPlainText(
-    prompt: string,
-    systemMessage: string,
-    temperature = 0.1,
-): Promise<string | null> {
-    try {
-        const baseUrl = import.meta.env.VITE_THCS_GEMMA_WORKER_URL?.trim().replace(/\/+$/, '');
-        if (!baseUrl) return null;
-        const { getAuth } = await import('firebase/auth');
-        const user = getAuth().currentUser;
-        if (!user) return null;
-        const response = await fetch(`${baseUrl}/thcs/gemma`, {
-            method: 'POST',
-            headers: {
-                Authorization: `Bearer ${await user.getIdToken()}`,
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ prompt, systemMessage, temperature }),
-            signal: AbortSignal.timeout(90_000),
-        });
-        if (!response.ok) {
-            console.warn(`[callCloudflareDirectPlainText] Cloudflare unavailable (${response.status})`);
-            return null;
-        }
-        const result = await response.json() as { text?: unknown };
-        return typeof result.text === 'string' && result.text.trim().length >= 3 ? result.text : null;
-    } catch (error) {
-        console.warn('[callCloudflareDirectPlainText] Failed:', error);
-        return null;
-    }
-}
-
-async function callGroqDirectPlainText(
-    prompt: string,
-    systemMessage = 'You are a text restructuring assistant for Vietnamese English tests.',
-    model = THCS_GROQ_MODEL,
-    temperature = 0.1,
-): Promise<string | null> {
-    try {
-        const { default: Groq } = await import('../ai/browser-provider-clients');
-        const { getActiveKeyIds } = await import('../api-keys.service');
-        const { benchKey, filterBenchedKeys } = await import('../key-cooldown.service');
-
-        const allKeys = await getActiveKeyIds('groq');
-        if (allKeys.length === 0) return null;
-
-        const keys = filterBenchedKeys(allKeys, 'groq');
-        if (keys.length === 0) return null;
-
-        const outputBudgets = [4096, 2048, 1024];
-        for (let i = 0; i < keys.length; i++) {
-            const client = new Groq({ apiKey: keys[i] });
-            for (const maxTokens of outputBudgets) {
-                try {
-                    const completion = await client.chat.completions.create({
-                        model,
-                        messages: [
-                            { role: 'system', content: systemMessage },
-                            { role: 'user', content: prompt },
-                        ],
-                        temperature,
-                        max_tokens: maxTokens,
-                        reasoning_effort: 'none',
-                    });
-                    const text = completion.choices[0]?.message?.content;
-                    if (completion.choices[0]?.finish_reason === 'length') {
-                        console.warn('[callGroqDirectPlainText] Truncated Groq response — falling back');
-                        return null;
-                    }
-                    if (text && text.trim().length >= 3) {
-                        return text;
-                    }
-                    break;
-                } catch (err) {
-                    const msg = err instanceof Error ? err.message : String(err);
-                    if (msg.includes('model_not_found')) return null;
-
-                    const limit = Number(msg.match(/\bLimit:?\s*([\d,]+)/i)?.[1]?.replaceAll(',', ''));
-                    const requested = Number(msg.match(/\bRequested:?\s*([\d,]+)/i)?.[1]?.replaceAll(',', ''));
-                    if (/\b413\b/.test(msg) || (/input tokens per minute|\bITPM\b/i.test(msg) && requested > limit)) {
-                        return null;
-                    }
-                    const oversized =
-                        /request too large|reduce your message size/i.test(msg) ||
-                        (/tokens per minute|\btpm\b/i.test(msg) && Number.isFinite(limit) && Number.isFinite(requested) && requested > limit);
-                    if (oversized) {
-                        if (maxTokens === outputBudgets[outputBudgets.length - 1]) return null;
-                        continue;
-                    }
-                    if (msg.includes('429') || msg.includes('rate limit')) {
-                        benchKey(keys[i]!, 'groq', msg);
-                    }
-                    break;
-                }
-            }
-        }
-        return null;
-    } catch (err) {
-        console.warn('[callGroqDirectPlainText] Failed:', err);
-        return null;
-    }
-}
-
-async function callGeminiDirectPlainText(
-    prompt: string,
-    systemMessage = 'You are a text restructuring assistant for Vietnamese English tests.',
-    model = 'gemini-2.5-flash',
-    temperature = 0.1,
-): Promise<string | null> {
-    try {
-        const rotationResult = await executeGeminiWithKeyRotation<string>({
-            callerName: 'THCSDocumentParser',
-            benchedKeysError: ({ totalConfiguredKeys }) =>
-                `All ${totalConfiguredKeys} key(s) are benched — skipping Gemini`,
-            exhaustedError: 'All Gemini keys exhausted',
-            attempt: async ({ key, GoogleGenerativeAI }) => {
-                const genAI = new GoogleGenerativeAI(key);
-                const genModel = genAI.getGenerativeModel({
-                    model,
-                    systemInstruction: systemMessage,
-                    generationConfig: { temperature },
-                });
-                const result = await genModel.generateContent(prompt);
-                const finishReason = result.response.candidates?.[0]?.finishReason;
-                if (finishReason === 'MAX_TOKENS') {
-                    console.warn('[callGeminiDirectPlainText] Truncated Gemini response (MAX_TOKENS) — rejecting');
-                    return { status: 'continue' };
-                }
-                const text = result.response.text();
-                if (text && text.trim().length >= 3) {
-                    return { status: 'success', value: text };
-                }
-                return { status: 'continue' };
-            },
-        });
-
-        return rotationResult.success ? (rotationResult.value ?? null) : null;
-    } catch (err) {
-        console.warn('[callGeminiDirectPlainText] Failed:', err);
-        return null;
     }
 }

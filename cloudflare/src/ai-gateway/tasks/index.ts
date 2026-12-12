@@ -1,15 +1,45 @@
+import { listeningImportTask } from './app-wide.ts';
+export { listeningImportTask } from './app-wide.ts';
 import type { TaskDefinition } from './types.ts';
 import {
   answerKeyInferTask,
   answerKeyParseTask,
   answerKeySuggestAlternativesTask,
 } from './answer-key.ts';
+import { readingPassagesTask, readingQuestionsTask } from './reading.ts';
+import {
+  thcsAnswerInferenceTask,
+  thcsCompromiseTask,
+  thcsRepairTask,
+} from './thcs.ts';
+import {
+  formativeFeedbackTask,
+  progressiveFeedbackTask,
+  thcsWritingGradeTask,
+  writingSuggestionsTask,
+} from './learning.ts';
 
 export {
   answerKeyInferTask,
   answerKeyParseTask,
   answerKeySuggestAlternativesTask,
 } from './answer-key.ts';
+export { readingPassagesTask, readingQuestionsTask } from './reading.ts';
+export {
+  formativeFeedbackTask,
+  progressiveFeedbackTask,
+  thcsWritingGradeTask,
+  writingSuggestionsTask,
+} from './learning.ts';
+export type { ReadingExtractionInput } from './reading.ts';
+
+export {
+  THCS_COMPROMISE_TEMPLATES,
+  isKnownThcsCompromiseRoute,
+  thcsAnswerInferenceTask,
+  thcsCompromiseTask,
+  thcsRepairTask,
+} from './thcs.ts';
 
 export type {
   AnswerKeyInferInput,
@@ -19,6 +49,19 @@ export type {
   SuggestAlternativesInput,
   SuggestAlternativesQuestionType,
 } from './answer-key.ts';
+
+export type {
+  ThcsAnswerInferenceInput,
+  ThcsAnswerInferenceOption,
+  ThcsAnswerInferenceQuestion,
+  ThcsAnswerInferenceSection,
+  ThcsCompromiseInput,
+  ThcsCompromiseRoute,
+  ThcsCompromiseTemplate,
+  ThcsRepairDefectInput,
+  ThcsRepairInput,
+  ThcsRepairScope,
+} from './thcs.ts';
 
 export type {
   AiRunErrorCode,
@@ -36,6 +79,7 @@ export type {
   TaskInputValidationResult,
   TokenUsage,
 } from './types.ts';
+
 
 export {
   INBOUND_MAX_BYTES,
@@ -64,6 +108,16 @@ export const TASK_REGISTRY: Readonly<Record<string, TaskDefinition<unknown>>> = 
   [answerKeyParseTask.id]: answerKeyParseTask as TaskDefinition<unknown>,
   [answerKeyInferTask.id]: answerKeyInferTask as TaskDefinition<unknown>,
   [answerKeySuggestAlternativesTask.id]: answerKeySuggestAlternativesTask as TaskDefinition<unknown>,
+  [thcsRepairTask.id]: thcsRepairTask as TaskDefinition<unknown>,
+  [thcsCompromiseTask.id]: thcsCompromiseTask as TaskDefinition<unknown>,
+  [thcsAnswerInferenceTask.id]: thcsAnswerInferenceTask as TaskDefinition<unknown>,
+  [readingPassagesTask.id]: readingPassagesTask as TaskDefinition<unknown>,
+  [readingQuestionsTask.id]: readingQuestionsTask as TaskDefinition<unknown>,
+  [thcsWritingGradeTask.id]: thcsWritingGradeTask as TaskDefinition<unknown>,
+  [writingSuggestionsTask.id]: writingSuggestionsTask as TaskDefinition<unknown>,
+  [formativeFeedbackTask.id]: formativeFeedbackTask as TaskDefinition<unknown>,
+  [progressiveFeedbackTask.id]: progressiveFeedbackTask as TaskDefinition<unknown>,
+  [listeningImportTask.id]: listeningImportTask as TaskDefinition<unknown>,
 });
 
 export function getTask(
