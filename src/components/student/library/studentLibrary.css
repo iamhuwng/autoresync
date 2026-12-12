@@ -31,6 +31,28 @@
   color: #727B68;
 }
 
+.student-view-root.student-workspace-shell .student-lib__back-link {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--student-accent, #4C6547);
+  font-family: var(--student-font-body);
+  font-size: 0.84rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.student-view-root.student-workspace-shell .student-lib__back-link:hover {
+  background: #E9EBDF;
+}
+
 /* Unified elevated search console (discovery-1366x768.png) */
 .student-view-root.student-workspace-shell .student-lib__console-anchor {
   width: 100%;

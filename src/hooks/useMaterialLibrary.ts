@@ -20,11 +20,7 @@ import {
   type StudentMaterialSearchSort,
   type StudentMaterialSearchStatus,
 } from '../services/studentMaterialSearch.service';
-import {
-  getLibraryMaterials,
-  getRecommendedMaterials,
-  enrichWithStudentHistory,
-} from '../services/materialDiscoveryService';
+import { enrichWithStudentHistory, getLibraryMaterials } from '../services/materialDiscoveryService';
 import {
   loadStudentViewState,
   saveStudentViewState,
@@ -35,6 +31,23 @@ import {
 } from '../components/student/home/homeSelectors';
 
 const DEFAULT_PAGE_STEP = 12;
+const RECOMMENDATION_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+function selectRecommendedMaterialIds(
+  catalogue: readonly StudentMaterialSearchItem[],
+  now = Date.now(),
+): readonly string[] {
+  const sevenDaysAgo = now - RECOMMENDATION_AGE_MS;
+  return catalogue
+    .filter((item) => {
+      const history = item.studentHistory;
+      if (!history) return true;
+      if (typeof history.bestScore === 'number' && history.bestScore < 70) return true;
+      return typeof history.lastPracticed === 'number' && history.lastPracticed < sevenDaysAgo;
+    })
+    .slice(0, 10)
+    .map((item) => item.materialId);
+}
 
 export async function preloadMaterialLibraryData(
   studentId: string,
@@ -236,7 +249,10 @@ export function useMaterialLibrary({
     ? workspaceView.browse
     : committedQuery.trim().length === 0 && !hasAnyFacet(facets);
 
-  const setBrowseMode = (browse: boolean) => setWorkspaceView({ key: incomingIntentKey, browse });
+  const setBrowseMode = useCallback(
+    (browse: boolean) => setWorkspaceView({ key: incomingIntentKey, browse }),
+    [incomingIntentKey],
+  );
 
   // Keep a draft on the browse surface. Once search is open, keep results live.
   useEffect(() => {
@@ -289,7 +305,7 @@ export function useMaterialLibrary({
 
       try {
         let partialWarning: string | null = null;
-        const [authorizedItems, unfinished, recommended] = await Promise.all([
+        const [authorizedItems, unfinished] = await Promise.all([
           loadAuthorizedStudentCatalogue(trimmedId, {
             forceRefresh,
             onPartialError: (msg) => {
@@ -297,7 +313,6 @@ export function useMaterialLibrary({
             },
           }),
           loadUnfinishedIndependentActivities(trimmedId).catch(() => []),
-          getRecommendedMaterials(trimmedId).catch(() => [] as LibraryMaterial[]),
         ]);
 
         // Monotonic request-ID guard: discard stale response
@@ -309,7 +324,7 @@ export function useMaterialLibrary({
 
         setCatalogue(authorizedItems);
         setContinueItems(authorizedContinue);
-        setRecommendedIds(recommended.map((m) => m.id));
+        setRecommendedIds(selectRecommendedMaterialIds(authorizedItems));
         if (partialWarning) {
           setLoadError(partialWarning);
         }
@@ -341,6 +356,8 @@ export function useMaterialLibrary({
   );
 
   useEffect(() => {
+    // Each route mount rechecks authorization so unpublished materials do not survive
+    // an in-app navigation away and back while the tab remains visible.
     void fetchCatalogue(true);
     return () => {
       requestIdRef.current += 1;
