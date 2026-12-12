@@ -10,6 +10,9 @@ export default defineConfig({
         bindings: {
           UPLOAD_GRANT_SECRET: 'TEST_ONLY_NOT_A_SECRET',
         },
+        serviceBindings: {
+          THCS_GEMMA: async () => Response.json({ error: 'unavailable' }, { status: 503 }),
+        },
       },
     }),
   ],
