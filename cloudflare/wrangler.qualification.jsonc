@@ -10,8 +10,7 @@
   "services": [
     {
       "binding": "THCS_GEMMA",
-      "service": "thcs-gemma",
-      "environment": "qualification"
+      "service": "thcs-gemma-qualification"
     }
   ],
   "r2_buckets": [

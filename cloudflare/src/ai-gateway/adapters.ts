@@ -307,6 +307,9 @@ export function classifyWorkersAiError(error: unknown): {
   if (codes.has(3036) || /\b3036\b|daily\s+free\s+allocation|neuron.*quota/i.test(msg)) {
     return { kind: 'daily_exhausted' };
   }
+  if (codes.has(3040) || /\b3040\b|capacity|temporarily\s+overloaded/i.test(msg)) {
+    return { kind: 'busy' };
+  }
   if (codes.has(3006) || /\b3006\b/u.test(msg)) {
     return { kind: 'too_large' };
   }
