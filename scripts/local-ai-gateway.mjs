@@ -12,6 +12,7 @@ import {
   isKnownModelId,
   models,
 } from '../cloudflare/src/ai-gateway/tasks/index.ts';
+import { readStatus, validStatusInput } from '../cloudflare/src/ai-gateway/status.ts';
 import { routeAiTask } from '../cloudflare/src/ai-gateway/router.ts';
 import {
   DEFAULT_GROQ_URL,
@@ -147,7 +148,7 @@ export function createInMemoryLedger(initialKeys = []) {
             retryAfter: Math.max(1, Math.ceil((row.cooldownUntil - nowMs) / 1_000)),
           };
         }
-        charge('workers-ai', 'account', model, nowMs);
+        if (!options.probe) charge('workers-ai', 'account', model, nowMs);
         return { keyId: 'account' };
       }
 
@@ -177,7 +178,7 @@ export function createInMemoryLedger(initialKeys = []) {
             retryAfter: Math.max(1, Math.ceil((nextMinuteResetMs(nowMs) - nowMs) / 1_000)),
           };
         }
-        charge(provider, keyId, model, nowMs);
+        if (!options.probe) charge(provider, keyId, model, nowMs);
         return { keyId };
       }
 
@@ -228,7 +229,7 @@ export function createInMemoryLedger(initialKeys = []) {
       const chosen = usable.find(({ id }) => !failedKeyIds.includes(id))
         ?? usable.find(({ id }) => id === failedKeyIds.at(-1))
         ?? usable[0];
-      charge(provider, chosen.id, model, nowMs);
+      if (!options.probe) charge(provider, chosen.id, model, nowMs);
       return { keyId: chosen.id };
     },
     async report(pool, outcome, retryAfterSeconds = undefined, nowMs = Date.now()) {
@@ -530,6 +531,11 @@ export function createLocalAiGatewayServer({
           return sendJson(request, response, { error: 'invalid_request', meta: { attempts: [] } }, 400);
         }
 
+        if (body.taskId === 'ai.status') {
+          if (!['teacher', 'student', 'super_admin'].includes(auth.role)) return sendJson(request, response, { error: 'denied' }, 403);
+          if (!validStatusInput(body)) return sendJson(request, response, { error: 'invalid_request' }, 400);
+          return sendJson(request, response, await readStatus(ledger, false, true));
+        }
         const task = getTask(body.taskId, taskRegistry);
         if (!task || !task.roles.includes(auth.role)) {
           return sendJson(request, response, { error: 'denied', meta: { attempts: [] } }, 403);

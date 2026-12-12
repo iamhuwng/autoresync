@@ -11,7 +11,6 @@ import {
   thcsRepairTask,
 } from './thcs.ts';
 import {
-  aiStatusTask,
   formativeFeedbackTask,
   listeningImportTask,
   progressiveFeedbackTask,
@@ -26,7 +25,6 @@ export {
 } from './answer-key.ts';
 export { readingPassagesTask, readingQuestionsTask } from './reading.ts';
 export {
-  aiStatusTask,
   formativeFeedbackTask,
   listeningImportTask,
   progressiveFeedbackTask,
@@ -119,7 +117,6 @@ export const TASK_REGISTRY: Readonly<Record<string, TaskDefinition<unknown>>> = 
   [writingSuggestionsTask.id]: writingSuggestionsTask as TaskDefinition<unknown>,
   [formativeFeedbackTask.id]: formativeFeedbackTask as TaskDefinition<unknown>,
   [progressiveFeedbackTask.id]: progressiveFeedbackTask as TaskDefinition<unknown>,
-  [aiStatusTask.id]: aiStatusTask as TaskDefinition<unknown>,
   [listeningImportTask.id]: listeningImportTask as TaskDefinition<unknown>,
 });
 

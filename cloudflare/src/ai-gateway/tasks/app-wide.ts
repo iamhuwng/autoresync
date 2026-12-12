@@ -146,13 +146,6 @@ export const progressiveFeedbackTask: TaskDefinition<AppWideTaskInput> = {
   buildPrompt: (input) => prompt(progressiveSystem, input),
 };
 
-export const aiStatusTask: TaskDefinition<AppWideTaskInput> = {
-  id: 'ai.status', version: 1, roles: ['student', 'teacher', 'super_admin'], route: 'light',
-  responseFormat: 'json', minOutputTokens: 16, requestedOutputTokens: 128,
-  validateInput: (raw) => validateObject<AppWideTaskInput>(raw, 'ai.status'),
-  buildPrompt: (input) => prompt('Return a JSON health summary for the AI service.', input),
-};
-
 export const listeningImportTask: TaskDefinition<ListeningImportInput> = {
   id: 'listening.import', version: 1, roles: ['teacher', 'super_admin'], route: 'listeningImport',
   responseFormat: 'text', minOutputTokens: 128, requestedOutputTokens: 8_192,

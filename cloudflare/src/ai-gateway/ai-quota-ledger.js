@@ -510,7 +510,7 @@ export class AiQuotaLedger extends DurableObject {
           retryAfter: Math.max(1, Math.ceil((cooldownUntil - nowMs) / 1_000)),
         };
       }
-      this._chargePool('workers-ai', 'account', model, nowMs);
+      if (!options.probe) this._chargePool('workers-ai', 'account', model, nowMs);
       return { keyId: 'account' };
     }
 
@@ -553,7 +553,7 @@ export class AiQuotaLedger extends DurableObject {
         return { error: 'rate_limited', retryAfter };
       }
 
-      this._chargePool(provider, keyId, model, nowMs);
+      if (!options.probe) this._chargePool(provider, keyId, model, nowMs);
       return { keyId };
     }
 
@@ -630,7 +630,7 @@ export class AiQuotaLedger extends DurableObject {
     const chosen = usable.find(({ id }) => !failedKeyIds.includes(id))
       ?? usable.find(({ id }) => id === failedKeyIds.at(-1))
       ?? usable[0];
-    this._chargePool(provider, chosen.id, model, nowMs);
+    if (!options.probe) this._chargePool(provider, chosen.id, model, nowMs);
     return { keyId: chosen.id };
   }
 
