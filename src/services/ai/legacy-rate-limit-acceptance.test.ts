@@ -84,26 +84,23 @@ afterEach(() => {
 
 describe('§10 Item 2: Legacy 429 key_rate_limited vs user_rate_limited acceptance', () => {
   it.each([
-    [429, 'rate_limited', false],
-    [401, 'Unauthorized', false],
-    [403, 'account_disabled', false],
-    [429, 'key_rate_limited', true],
-  ] as const)('formative feedback handles Groq %s %s at the key boundary', async (status, error, rotates) => {
-    const first = `formative-first-${error}`;
-    const second = `formative-second-${error}`;
-    mockActiveKeys.mockResolvedValueOnce([]).mockResolvedValueOnce([first, second]);
+    [429, 'rate_limited'], [401, 'Unauthorized'], [403, 'account_disabled'],
+    [429, 'key_rate_limited'], [503, 'unavailable'], [504, 'unavailable'],
+  ] as const)('uses deterministic formative feedback on %s %s without browser key selection', async (status, error) => {
     fetchMock.mockResolvedValueOnce(Response.json({ error }, { status }));
-    fetchMock.mockResolvedValueOnce(Response.json({ choices: [] }));
-
     const feedback = await generateFormativeFeedbackSnapshot({
       testId: 'test', studentId: 'student', totalPoints: 0, maxPoints: 1, scaledScore: 0,
       sectionResults: [], questionResults: {}, gradedAt: 0, gradingStatus: 'fully-graded',
     }, [], { title: 'Practice', gradeLevel: 8 }, 'result');
 
     expect(feedback.mode).toBe('deterministic');
-    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body).keyId)).toEqual(rotates ? [first, second] : [first]);
-    expect(isKeyBenched(first)).toBe(rotates);
-    expect(isKeyBenched(second)).toBe(false);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][0]).toBe('https://worker.example/ai/run');
+    const request = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(request).toEqual({ taskId: 'feedback.formative', input: expect.objectContaining({ title: 'Practice' }) });
+    expect(request.input).not.toHaveProperty('systemPrompt');
+    expect(request.input).not.toHaveProperty('userPrompt');
+    expect(mockActiveKeys).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -1,20 +1,43 @@
+import type { z } from 'zod';
+import {
+  gradeOutput, progressiveOutput, suggestionOutput,
+  type GradeInput, type ProgressiveInput, type SuggestionInput,
+} from '../../../cloudflare/src/ai-gateway/tasks/learning.ts';
+import type { FormativeInput } from '../../../cloudflare/src/ai-gateway/tasks/formative.ts';
+import type { ListeningImportInput } from '../../../cloudflare/src/ai-gateway/tasks/app-wide.ts';
 import { run, type AiPortResult, type OutputValidatorResult } from './client';
 
-export interface WritingGradeResult { readonly score: number; readonly feedback: string }
-function object(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === 'object' && !Array.isArray(value); }
-function validateWritingGrade(value: unknown): OutputValidatorResult<WritingGradeResult> {
-  if (!object(value) || typeof value.score !== 'number' || !Number.isFinite(value.score) || typeof value.feedback !== 'string') return { ok: false, message: 'Writing grade must contain score and feedback' };
-  return { ok: true, value: { score: Math.max(0, Math.min(100, Math.round(value.score))), feedback: value.feedback.trim() } };
+export type WritingGradeResult = z.infer<typeof gradeOutput>;
+export type ProgressiveFeedbackResult = z.infer<typeof progressiveOutput>;
+
+function validate<T>(schema: z.ZodType<T>) {
+  return (value: unknown): OutputValidatorResult<T> => {
+    const result = schema.safeParse(value);
+    return result.success ? { ok: true, value: result.data } : { ok: false };
+  };
 }
-export function runWritingGrade(input: Record<string, unknown>, signal?: AbortSignal): Promise<AiPortResult<WritingGradeResult>> { return run('thcs.writing.grade', input, { responseFormat: 'json', signal, validate: validateWritingGrade }); }
-export function runWritingSuggestions<T = unknown>(input: Record<string, unknown>, validate?: (value: unknown) => OutputValidatorResult<T>, signal?: AbortSignal): Promise<AiPortResult<T>> { return run<T>('writing.suggestions', input, { responseFormat: 'json', signal, validate }); }
-export function runFormativeFeedback<T = unknown>(input: Record<string, unknown>, validate?: (value: unknown) => OutputValidatorResult<T>, signal?: AbortSignal): Promise<AiPortResult<T>> { return run<T>('feedback.formative', input, { responseFormat: 'json', signal, validate }); }
-export interface ProgressiveFeedbackResult { readonly summary: string; readonly progression: string; readonly regression: string; readonly repetition: string; readonly advice: string }
-function validateProgressive(value: unknown): OutputValidatorResult<ProgressiveFeedbackResult> {
-  if (!object(value)) return { ok: false, message: 'Progressive feedback must be an object' };
-  const fields = ['summary', 'progression', 'regression', 'repetition', 'advice'] as const;
-  if (fields.some((field) => typeof value[field] !== 'string')) return { ok: false, message: 'Progressive feedback fields are invalid' };
-  return { ok: true, value: Object.fromEntries(fields.map((field) => [field, String(value[field]).trim()])) as unknown as ProgressiveFeedbackResult };
+
+export function runWritingGrade(input: GradeInput, signal = AbortSignal.timeout(60000)) {
+  return run('thcs.writing.grade', input, { responseFormat: 'json', signal, validate: validate(gradeOutput) });
 }
-export function runProgressiveFeedback(input: Record<string, unknown>, signal?: AbortSignal): Promise<AiPortResult<ProgressiveFeedbackResult>> { return run('feedback.progressive', input, { responseFormat: 'json', signal, validate: validateProgressive }); }
-export function runListeningImport(input: Record<string, unknown>, signal?: AbortSignal): Promise<AiPortResult<string>> { return run('listening.import', input, { responseFormat: 'text', signal }); }
+
+export function runWritingSuggestions(input: SuggestionInput, signal = AbortSignal.timeout(90000)) {
+  return run('writing.suggestions', input, {
+    responseFormat: 'json', signal, validate: validate(suggestionOutput.refine(
+      value => value.findings.length <= input.maxFindings,
+    )),
+  });
+}
+
+export function runFormativeFeedback<T>(input: FormativeInput,
+  validate: (value: unknown) => OutputValidatorResult<T>, signal = AbortSignal.timeout(90000)) {
+  return run<T>('feedback.formative', input, { responseFormat: 'json', signal, validate });
+}
+
+export function runProgressiveFeedback(input: ProgressiveInput, signal = AbortSignal.timeout(60000)) {
+  return run('feedback.progressive', input, { responseFormat: 'json', signal, validate: validate(progressiveOutput) });
+}
+
+export function runListeningImport(input: ListeningImportInput, signal?: AbortSignal): Promise<AiPortResult<string>> {
+  return run('listening.import', input, { responseFormat: 'text', signal });
+}

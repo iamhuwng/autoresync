@@ -27,10 +27,8 @@ vi.mock('./notificationProducerClient', () => ({
 
 // Mock AI service — we control when AI "works" vs "fails"
 const mockGradeWritingAnswer = vi.fn();
-vi.mock('./ai/router.service', () => ({
-    aiService: {
-        gradeWritingAnswer: (...args: any[]) => mockGradeWritingAnswer(...args),
-    },
+vi.mock('./ai-port', () => ({
+    runWritingGrade: (...args: unknown[]) => mockGradeWritingAnswer(...args),
 }));
 
 // Mock normalizeAnswer from auto-marking (it's a real dependency, but we re-export it)
@@ -307,7 +305,7 @@ describe('gradeWritingQuestions', () => {
 
         // AI returns high score → ai-correct
         mockGradeWritingAnswer.mockResolvedValueOnce({
-            success: true,
+            ok: true,
             data: { score: 85, feedback: 'Good answer!' },
         });
 
@@ -340,7 +338,7 @@ describe('gradeWritingQuestions', () => {
 
         // AI fails
         mockGradeWritingAnswer.mockResolvedValueOnce({
-            success: false,
+            ok: false,
             error: 'API error',
         });
 
@@ -368,7 +366,7 @@ describe('gradeWritingQuestions', () => {
         const { update } = await import('firebase/database');
 
         mockGradeWritingAnswer.mockResolvedValueOnce({
-            success: true,
+            ok: true,
             data: { score: 65, feedback: 'Needs review.' },
         });
 
@@ -393,7 +391,7 @@ describe('gradeWritingQuestions', () => {
         const { update } = await import('firebase/database');
 
         mockGradeWritingAnswer.mockResolvedValueOnce({
-            success: true,
+            ok: true,
             data: { score: 30, feedback: 'Incorrect rewrite.' },
         });
 

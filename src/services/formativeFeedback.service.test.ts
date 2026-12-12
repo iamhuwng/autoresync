@@ -1,6 +1,8 @@
+import { formativeFeedbackTask } from '../../cloudflare/src/ai-gateway/tasks/learning.ts';
+import { formativeInput } from '../../cloudflare/src/ai-gateway/tasks/formative.ts';
 import { describe, it, expect } from 'vitest';
 import {
-  buildFeedbackPrompt,
+  buildFeedbackInput,
   buildFallbackQuestionExplanation,
   getRenderableQuestionExplanations,
   isWeakQuestionExplanation,
@@ -158,17 +160,18 @@ describe('formativeFeedback.service', () => {
       },
     ] as any;
 
-    const prompt = buildFeedbackPrompt(gradingResult, sections, {
+    const input = buildFeedbackInput(gradingResult, sections, {
       title: 'THCS Progress Check',
       gradeLevel: 8,
       family: 'thcs',
       type: 'THCS-THPT',
     });
+    const prompt = formativeFeedbackTask.buildPrompt(formativeInput.parse(input));
 
-    expect(prompt.userPrompt).toContain('Approved study books');
-    expect(prompt.userPrompt).toContain('English Grammar in Use (5th Edition)');
-    expect(prompt.userPrompt).toContain('"studyRecommendations"');
-    expect(prompt.userPrompt).toContain('"sectionTitle"');
+    expect(prompt.user).toContain('Approved study books');
+    expect(prompt.user).toContain('English Grammar in Use (5th Edition)');
+    expect(prompt.user).toContain('"studyRecommendations"');
+    expect(prompt.user).toContain('"sectionTitle"');
   });
 
   it('labels unanswered THCS responses as unanswered in the AI prompt', () => {
@@ -205,17 +208,18 @@ describe('formativeFeedback.service', () => {
       },
     ] as any;
 
-    const prompt = buildFeedbackPrompt(gradingResult, sections, {
+    const input = buildFeedbackInput(gradingResult, sections, {
       title: 'THCS Progress Check',
       gradeLevel: 8,
       family: 'thcs',
       type: 'THCS-THPT',
     });
+    const prompt = formativeFeedbackTask.buildPrompt(formativeInput.parse(input));
 
-    expect(prompt.userPrompt).toContain('Answer status: UNANSWERED');
-    expect(prompt.userPrompt).toContain('Student answer: "No answer provided"');
-    expect(prompt.userPrompt).not.toContain('Student chose:');
-    expect(prompt.userPrompt).toContain('Never say the student chose an option when Answer status is UNANSWERED');
+    expect(prompt.user).toContain('Answer status: UNANSWERED');
+    expect(prompt.user).toContain('Student answer: "No answer provided"');
+    expect(prompt.user).not.toContain('Student chose:');
+    expect(prompt.user).toContain('Never say the student chose an option when Answer status is UNANSWERED');
   });
 
   it('uses the IELTS-specific prompt branch when metadata family is ielts', () => {
@@ -264,7 +268,7 @@ describe('formativeFeedback.service', () => {
       },
     ] as any;
 
-    const prompt = buildFeedbackPrompt(gradingResult, sections, {
+    const input = buildFeedbackInput(gradingResult, sections, {
       title: 'IELTS Reading Test 1',
       gradeLevel: 9,
       family: 'ielts',
@@ -276,14 +280,15 @@ describe('formativeFeedback.service', () => {
         { passageName: 'Passage 1', questionRange: [1, 13], correct: 10, total: 13, percentage: 76.9 },
       ],
     });
+    const prompt = formativeFeedbackTask.buildPrompt(formativeInput.parse(input));
 
-    expect(prompt.systemPrompt).toContain('IELTS tutor');
-    expect(prompt.userPrompt).toContain('Band score');
-    expect(prompt.userPrompt).toContain('Segment performance');
-    expect(prompt.userPrompt).toContain('Question-type analysis');
-    expect(prompt.userPrompt).toContain('time-management advice');
-    expect(prompt.userPrompt).toContain('Grammar for IELTS');
-    expect(prompt.userPrompt).toContain('"studyRecommendations"');
+    expect(prompt.system).toContain('IELTS tutor');
+    expect(prompt.user).toContain('Band score');
+    expect(prompt.user).toContain('Segment performance');
+    expect(prompt.user).toContain('Question-type analysis');
+    expect(prompt.user).toContain('time-management advice');
+    expect(prompt.user).toContain('Grammar for IELTS');
+    expect(prompt.user).toContain('"studyRecommendations"');
   });
 
   it('labels IELTS listening prompts with part-based breakdown metadata', () => {
@@ -331,7 +336,7 @@ describe('formativeFeedback.service', () => {
       },
     ] as any;
 
-    const prompt = buildFeedbackPrompt(gradingResult, sections, {
+    const input = buildFeedbackInput(gradingResult, sections, {
       title: 'IELTS Listening Test 1',
       gradeLevel: 9,
       family: 'ielts',
@@ -345,13 +350,14 @@ describe('formativeFeedback.service', () => {
         { passageName: 'Part 1', questionRange: [1, 10], correct: 8, total: 10, percentage: 80 },
       ],
     });
+    const prompt = formativeFeedbackTask.buildPrompt(formativeInput.parse(input));
 
-    expect(prompt.systemPrompt).toContain('IELTS tutor');
-    expect(prompt.userPrompt).toContain('Segment label: Part');
-    expect(prompt.userPrompt).toContain('Segment performance');
-    expect(prompt.userPrompt).toContain('Question-type analysis');
-    expect(prompt.userPrompt).toContain('time-management advice');
-    expect(prompt.userPrompt).toContain('"studyRecommendations"');
+    expect(prompt.system).toContain('IELTS tutor');
+    expect(prompt.user).toContain('Segment label: Part');
+    expect(prompt.user).toContain('Segment performance');
+    expect(prompt.user).toContain('Question-type analysis');
+    expect(prompt.user).toContain('time-management advice');
+    expect(prompt.user).toContain('"studyRecommendations"');
   });
 
   it('marks saved AI feedback for upgrade when blank answers are described as chosen answers', () => {
