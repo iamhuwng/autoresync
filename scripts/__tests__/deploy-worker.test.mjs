@@ -9,6 +9,7 @@ import {
   assertCloudflareAccount,
   buildWorkerRollbackCommand,
   deployWorker,
+  formatDeployWorkerError,
   parseDeployWorkerArgs,
   parseUploadedVersionId,
 } from '../deploy-worker.mjs';
@@ -373,5 +374,286 @@ test('production Worker deploys enforce origin/main unless --allow-non-main is p
     assert.equal(spare.status, 'VERIFIED');
     assert.equal(spare.environment, 'spare');
     assert.equal(spareCalls.some(args => args[0] === 'ls-remote'), false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('thcs-gemma config and registry declare AiQuotaLedger SQLite DO migration and unified Vitest config', async () => {
+  const thcs = WORKER_REGISTRY['thcs-gemma'];
+  assert.deepEqual(thcs.testArgs, [
+    '../scripts/tooling-where.mjs',
+    '--exec',
+    'cloudflare-vitest',
+    'run',
+    '--config',
+    'vitest.thcs-gemma.config.mjs',
+  ]);
+  const source = await readFile(new URL('../../cloudflare/wrangler.thcs-gemma.jsonc', import.meta.url), 'utf8');
+  const config = JSON.parse(source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1'));
+  assert.deepEqual(config.durable_objects.bindings, [
+    { name: 'AI_QUOTA_LEDGER', class_name: 'AiQuotaLedger' },
+  ]);
+  assert.deepEqual(config.migrations, [
+    { tag: 'v1-ai-quota-ledger', new_sqlite_classes: ['AiQuotaLedger'] },
+  ]);
+});
+
+test('guarded one-time DO migration path bypasses versions upload/deploy, verifies readback, records rollback floor, and suppresses rollback commands', async () => {
+  assert.equal(parseDeployWorkerArgs(['thcs-gemma', '--apply-do-migration', 'v1-ai-quota-ledger']).applyDoMigration, 'v1-ai-quota-ledger');
+  assert.equal(parseDeployWorkerArgs(['thcs-gemma', '--apply-do-migration=v1-ai-quota-ledger']).applyDoMigration, 'v1-ai-quota-ledger');
+  assert.throws(() => parseDeployWorkerArgs(['thcs-gemma', '--apply-do-migration']), /requires a migration tag/);
+  assert.throws(() => parseDeployWorkerArgs(['thcs-gemma', '--apply-do-migration', '--dry-run']), /requires a migration tag/);
+  assert.equal(parseUploadedVersionId(`Current Version ID: ${uuid}`), uuid);
+
+  const root = await mkdtemp(path.join(os.tmpdir(), 'deploy-worker-do-migration-'));
+  try {
+    await mkdir(path.join(root, 'cloudflare'), { recursive: true });
+    const thcsConfig = JSON.stringify({
+      name: 'thcs-gemma',
+      main: 'thcs-gemma-worker.js',
+      durable_objects: { bindings: [{ name: 'AI_QUOTA_LEDGER', class_name: 'AiQuotaLedger' }] },
+      migrations: [{ tag: 'v1-ai-quota-ledger', new_sqlite_classes: ['AiQuotaLedger'] }],
+    }, null, 2);
+    await writeFile(path.join(root, 'cloudflare', 'wrangler.thcs-gemma.jsonc'), thcsConfig);
+
+    const priorNoDo = {
+      workers: {
+        'thcs-gemma': {
+          versionId: priorUuid,
+          deployment: { versions: [{ version_id: priorUuid, percentage: 100 }] },
+          bindings: [{ name: 'AI_KEYS', type: 'kv_namespace' }],
+          settings: { bindings: [{ name: 'AI_KEYS', type: 'kv_namespace' }] },
+          migrationTag: null,
+        },
+      },
+    };
+    const migratedObserved = {
+      workers: {
+        'thcs-gemma': {
+          versionId: uuid,
+          deployment: { versions: [{ version_id: uuid, percentage: 100 }] },
+          bindings: [
+            { name: 'AI_KEYS', type: 'kv_namespace' },
+            { name: 'AI_QUOTA_LEDGER', type: 'durable_object_namespace', class_name: 'AiQuotaLedger' },
+          ],
+          settings: {
+            bindings: [
+              { name: 'AI_KEYS', type: 'kv_namespace' },
+              { name: 'AI_QUOTA_LEDGER', type: 'durable_object_namespace', class_name: 'AiQuotaLedger' },
+            ],
+          },
+          migrationTag: 'v1-ai-quota-ledger',
+          modules: [{ name: 'thcs-gemma-worker.js', sha256: 'a'.repeat(64) }],
+        },
+      },
+    };
+
+    // Normal deploy refuses when config declares an unapplied DO binding
+    await assert.rejects(() => deployWorker({
+      service: 'thcs-gemma',
+      dryRun: true,
+      skipTests: true,
+      cwd: root,
+      deps: {
+        exec: async (cmd, args) => (args[0] === 'status' ? result('') : result('a'.repeat(40))),
+        readState: async () => priorNoDo,
+      },
+    }), /--apply-do-migration v1-ai-quota-ledger/u);
+
+    // Dry-run DO migration plans `wrangler deploy` only and suppresses rollbackCommand
+    const dryRun = await deployWorker({
+      service: 'thcs-gemma',
+      dryRun: true,
+      skipTests: true,
+      applyDoMigration: 'v1-ai-quota-ledger',
+      cwd: root,
+      deps: {
+        exec: async (cmd, args) => (args[0] === 'status' ? result('') : result('a'.repeat(40))),
+        readState: async () => priorNoDo,
+      },
+    });
+    assert.equal(dryRun.status, 'DRY_RUN');
+    assert.equal(dryRun.rollbackCommand, null);
+    assert.equal(dryRun.rollbackFloorVersionId, null);
+    assert.equal(dryRun.plannedCommands.upload, undefined);
+    assert.match(dryRun.plannedCommands.deploy, /deploy --config cloudflare\/wrangler\.thcs-gemma\.jsonc --message release:/u);
+    assert.doesNotMatch(dryRun.plannedCommands.deploy, /versions deploy/u);
+
+    // Live DO migration happy path
+    const liveCalls = [];
+    const readOptions = [];
+    const liveReads = [priorNoDo, priorNoDo, migratedObserved];
+    const outcome = await deployWorker({
+      service: 'thcs-gemma',
+      applyDoMigration: 'v1-ai-quota-ledger',
+      cwd: root,
+      deps: {
+        exec: async (cmd, args) => {
+          liveCalls.push(args);
+          if (args[0] === 'status') return result('');
+          if (args[0] === 'rev-parse') return result('a'.repeat(40));
+          if (args[0] === 'ls-remote') return result(`${'a'.repeat(40)}\trefs/heads/main\n`);
+          if (args.includes('whoami')) return result(whoamiJson());
+          if (args.includes('deploy') && !args.includes('--dry-run')) return result(`Current Version ID: ${uuid}\n`);
+          return result('');
+        },
+        readState: async (_cwd, opts) => {
+          readOptions.push(opts);
+          return liveReads.shift() || migratedObserved;
+        },
+        fetchImpl: async () => ({ status: 204, redirected: false }),
+        sleep: async () => {},
+      },
+    });
+    assert.equal(outcome.status, 'VERIFIED');
+    assert.equal(outcome.deployedVersionId, uuid);
+    assert.equal(outcome.rollbackFloorVersionId, uuid);
+    assert.equal(outcome.rollbackCommand, null);
+    assert.equal(outcome.doMigration.tag, 'v1-ai-quota-ledger');
+    assert.equal(outcome.doMigration.observedMigrationTag, 'v1-ai-quota-ledger');
+    assert.equal(readOptions.every(opts => opts?.workerMigrationMetadata === true), true);
+    assert.equal(liveCalls.some(args => args.includes('versions')), false);
+    assert.equal(liveCalls.some(args => args.includes('deploy') && !args.includes('--dry-run')), true);
+
+    // One-time guard: rejects re-running --apply-do-migration once already active, and surfaces the rollback floor ID
+    await assert.rejects(() => deployWorker({
+      service: 'thcs-gemma',
+      dryRun: true,
+      skipTests: true,
+      applyDoMigration: 'v1-ai-quota-ledger',
+      cwd: root,
+      deps: {
+        exec: async (cmd, args) => (args[0] === 'status' ? result('') : result('a'.repeat(40))),
+        readState: async () => migratedObserved,
+      },
+    }), error => /already active/u.test(error.message) && error.message.includes(uuid) && error.rollbackFloorVersionId === uuid && error.rollbackCommand === null);
+
+    // Binding-only rename of an already-migrated DO class stays allowed on the normal deploy path
+    const renamedBindingConfig = JSON.stringify({
+      name: 'r2-upload-signer',
+      main: 'worker.js',
+      durable_objects: { bindings: [{ name: 'UPLOAD_GRANT_LEDGER_RENAMED', class_name: 'UploadGrantReplayLedger' }] },
+      migrations: [
+        { tag: 'v1-upload-grant-replay-ledger', new_sqlite_classes: ['UploadGrantReplayLedger'] },
+        { tag: 'v4-prd0062-prd0062b-retirement' },
+      ],
+    }, null, 2);
+    await writeFile(path.join(root, 'cloudflare', 'wrangler.jsonc'), renamedBindingConfig);
+    const priorRenamedClass = {
+      workers: {
+        'r2-upload-signer': {
+          versionId: priorUuid,
+          deployment: { versions: [{ version_id: priorUuid, percentage: 100 }] },
+          bindings: [{ name: 'UPLOAD_GRANT_REPLAY_LEDGER', type: 'durable_object_namespace', class_name: 'UploadGrantReplayLedger' }],
+        },
+      },
+    };
+    const renamedDry = await deployWorker({
+      service: 'r2-upload-signer',
+      dryRun: true,
+      skipTests: true,
+      cwd: root,
+      deps: {
+        exec: async (cmd, args) => (args[0] === 'status' ? result('') : result('a'.repeat(40))),
+        readState: async () => priorRenamedClass,
+      },
+    });
+    assert.equal(renamedDry.status, 'DRY_RUN');
+    assert.match(renamedDry.plannedCommands.upload, /versions upload/u);
+
+    // Readback failure (missing DO migration tag or binding) suppresses rollbackCommand
+    const missingMigrationReadback = {
+      workers: {
+        'thcs-gemma': {
+          ...migratedObserved.workers['thcs-gemma'],
+          migrationTag: null,
+        },
+      },
+    };
+    const badReadbackReads = [priorNoDo, priorNoDo, missingMigrationReadback];
+    await assert.rejects(() => deployWorker({
+      service: 'thcs-gemma',
+      applyDoMigration: 'v1-ai-quota-ledger',
+      cwd: root,
+      deps: {
+        exec: async (cmd, args) => {
+          if (args[0] === 'status') return result('');
+          if (args[0] === 'rev-parse') return result('a'.repeat(40));
+          if (args[0] === 'ls-remote') return result(`${'a'.repeat(40)}\trefs/heads/main\n`);
+          if (args.includes('whoami')) return result(whoamiJson());
+          if (args.includes('deploy') && !args.includes('--dry-run')) return result(`Current Version ID: ${uuid}\n`);
+          return result('');
+        },
+        readState: async () => badReadbackReads.shift() || missingMigrationReadback,
+        sleep: async () => {},
+        now: (() => { let calls = 0; return () => (calls++ < 2 ? 0 : 100000); })(),
+      },
+    }), error => error.phase === 'readback' && error.rollbackCommand === null && error.deployedVersionId === uuid && /migration tag/u.test(error.message));
+
+    // Readback failure when DO binding is missing also suppresses rollbackCommand
+    const missingBindingReadback = {
+      workers: {
+        'thcs-gemma': {
+          ...migratedObserved.workers['thcs-gemma'],
+          bindings: [{ name: 'AI_KEYS', type: 'kv_namespace' }],
+          settings: { bindings: [{ name: 'AI_KEYS', type: 'kv_namespace' }] },
+        },
+      },
+    };
+    const missingBindingReads = [priorNoDo, priorNoDo, missingBindingReadback];
+    await assert.rejects(() => deployWorker({
+      service: 'thcs-gemma',
+      applyDoMigration: 'v1-ai-quota-ledger',
+      cwd: root,
+      deps: {
+        exec: async (cmd, args) => {
+          if (args[0] === 'status') return result('');
+          if (args[0] === 'rev-parse') return result('a'.repeat(40));
+          if (args[0] === 'ls-remote') return result(`${'a'.repeat(40)}\trefs/heads/main\n`);
+          if (args.includes('whoami')) return result(whoamiJson());
+          if (args.includes('deploy') && !args.includes('--dry-run')) return result(`Current Version ID: ${uuid}\n`);
+          return result('');
+        },
+        readState: async () => missingBindingReads.shift() || missingBindingReadback,
+        sleep: async () => {},
+        now: (() => { let calls = 0; return () => (calls++ < 2 ? 0 : 100000); })(),
+      },
+    }), error => error.phase === 'readback' && error.rollbackCommand === null && error.deployedVersionId === uuid && /missing Durable Object binding/u.test(error.message));
+
+    // Smoke failure during DO migration also suppresses rollbackCommand and surfaces rollbackFloorVersionId in CLI output
+    const smokeReads = [priorNoDo, priorNoDo, migratedObserved];
+    let smokeError;
+    await assert.rejects(async () => {
+      try {
+        await deployWorker({
+          service: 'thcs-gemma',
+          applyDoMigration: 'v1-ai-quota-ledger',
+          cwd: root,
+          deps: {
+            exec: async (cmd, args) => {
+              if (args[0] === 'status') return result('');
+              if (args[0] === 'rev-parse') return result('a'.repeat(40));
+              if (args[0] === 'ls-remote') return result(`${'a'.repeat(40)}\trefs/heads/main\n`);
+              if (args.includes('whoami')) return result(whoamiJson());
+              if (args.includes('deploy') && !args.includes('--dry-run')) return result(`Current Version ID: ${uuid}\n`);
+              return result('');
+            },
+            readState: async () => smokeReads.shift() || migratedObserved,
+            fetchImpl: async () => ({ status: 500, redirected: false }),
+            sleep: async () => {},
+          },
+        });
+      } catch (err) {
+        smokeError = err;
+        throw err;
+      }
+    }, error => error.phase === 'smoke' && error.rollbackCommand === null && error.rollbackFloorVersionId === uuid);
+    const textErr = formatDeployWorkerError(smokeError, { json: false });
+    assert.match(textErr, new RegExp(`rollbackFloorVersionId: ${uuid}`));
+    assert.doesNotMatch(textErr, /rollback:/u);
+    const jsonErr = JSON.parse(formatDeployWorkerError(smokeError, { json: true }));
+    assert.equal(jsonErr.status, 'FAILED');
+    assert.equal(jsonErr.phase, 'smoke');
+    assert.equal(jsonErr.rollbackFloorVersionId, uuid);
+    assert.equal(jsonErr.rollbackCommand, null);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
