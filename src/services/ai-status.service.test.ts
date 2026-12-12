@@ -33,8 +33,8 @@ it('keeps attempts available on inconclusive probes and supports manual recovery
 it('publishes cooldowns, polls while subscribed and stops on unsubscribe', async () => {
   const service = await import('./ai-status.service');
   const listener = vi.fn();
-  const stop = service.subscribeAIStatus(listener);
   probe.mockResolvedValueOnce({ available: false, checkedAt: 2, shortestCooldownRemaining: 12 });
+  const stop = service.subscribeAIStatus(listener);
   await service.refreshAIStatus();
   expect(service.getAIStatusSnapshot()).toMatchObject({ loaded: true, details: { available: false, shortestCooldownRemaining: 12 } });
   await vi.advanceTimersByTimeAsync(30000);
