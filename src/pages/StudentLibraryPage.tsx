@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useMaterialLibrary, preloadMaterialLibraryData } from '../hooks/useMaterialLibrary';
 import { useAuth } from '../hooks/useAuth';
@@ -9,7 +9,6 @@ import { useScreenSize } from '../core/platform';
 import { clearSoloProgress } from '../hooks/solo/useSoloAutoSave';
 import { SoloResumeModal } from '../components/test/SoloResumeModal';
 import type { SoloSessionProgress } from '../types/practice.types';
-import { readSoloProgress } from '../services/soloProgress.service';
 import type {
   StudentMaterialSearchItem,
   StudentMaterialSearchSort,
@@ -278,27 +277,14 @@ export const StudentLibraryPage: React.FC = () => {
     );
   };
 
-  const handleResumeContinueCard = async (materialId: string, title: string) => {
+  const handleResumeContinueCard = (materialId: string) => {
     trackAction('resumeLibraryContinue', { materialId });
     const matched = authorizedCatalogItems.find(
       (item) => item.materialId === materialId || item.id === materialId,
     );
     if (matched) {
       setPreviewItem(matched);
-      return;
     }
-    const { progress } = await readSoloProgress({
-      materialId,
-      studentId,
-      scopeContext: { mode: 'self_study' },
-    });
-    if (progress) {
-      setPendingMaterial({ id: materialId, title, questionCount: 0 });
-      setPendingProgress(progress);
-      setResumeModalOpen(true);
-      return;
-    }
-    navigateToLibraryPractice(materialId, title);
   };
 
   const resetResultsScroll = () => {
@@ -306,10 +292,10 @@ export const StudentLibraryPage: React.FC = () => {
     if (resultsPaneRef.current) resultsPaneRef.current.scrollTop = 0;
   };
 
-  const prepareWorkspaceTransition = () => {
+  const prepareWorkspaceTransition = useCallback(() => {
     captureWorkspaceMotion();
     workspaceTransitionPendingRef.current = true;
-  };
+  }, [captureWorkspaceMotion]);
 
   const openSearchWorkspace = () => {
     if (!isBrowseMode) return;
@@ -317,6 +303,18 @@ export const StudentLibraryPage: React.FC = () => {
     prepareWorkspaceTransition();
     setBrowseMode(false);
   };
+
+  const returnToBrowse = useCallback(() => {
+    if (isBrowseMode) return;
+    resultsScrollRef.current = {
+      pane: resultsPaneRef.current?.scrollTop ?? 0,
+      page: window.scrollY,
+    };
+    prepareWorkspaceTransition();
+    commitSearchQuery('');
+    setBrowseMode(true);
+    trackAction('returnToLibraryBrowse');
+  }, [commitSearchQuery, isBrowseMode, prepareWorkspaceTransition, setBrowseMode, trackAction]);
 
   useEffect(() => {
     const input = searchInputRef.current;
@@ -334,22 +332,13 @@ export const StudentLibraryPage: React.FC = () => {
       const pane = resultsPaneRef.current;
       if (pane && path.includes(pane) && target instanceof Element && target.closest('button, a, select')) return;
 
-      resultsScrollRef.current = {
-        pane: pane?.scrollTop ?? 0,
-        page: page.defaultView?.scrollY ?? 0,
-      };
-      captureWorkspaceMotion();
-      workspaceTransitionPendingRef.current = true;
-      commitSearchQuery('');
-      setBrowseMode(true);
-      trackAction('returnToLibraryBrowse');
+      returnToBrowse();
     };
 
     page.addEventListener('click', dismissEmptySearch);
     return () => page.removeEventListener('click', dismissEmptySearch);
   }, [
-    captureWorkspaceMotion, commitSearchQuery, filterOpen, isBrowseMode, previewItem,
-    resumeModalOpen, setBrowseMode, trackAction,
+    filterOpen, isBrowseMode, previewItem, resumeModalOpen, returnToBrowse,
   ]);
 
   const restoreInputFocus = () => {
@@ -371,6 +360,11 @@ export const StudentLibraryPage: React.FC = () => {
   };
 
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      returnToBrowse();
+      return;
+    }
     if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault();
       submitSearch();
@@ -391,6 +385,18 @@ export const StudentLibraryPage: React.FC = () => {
             Library
           </StudentMarkedHeading>
           {isBrowseMode && <p className="student-lib__subtitle">Find something worth learning.</p>}
+          {!isBrowseMode && (
+            <button
+              type="button"
+              className="student-lib__back-link"
+              onClick={() => {
+                returnToBrowse();
+                restoreInputFocus();
+              }}
+            >
+              <span aria-hidden="true">←</span> Back to browse
+            </button>
+          )}
         </header>
 
         {/* Unified elevated search-first console (LB-1, LB-4, LB-6, discovery-1366x768.png) */}
@@ -665,7 +671,7 @@ export const StudentLibraryPage: React.FC = () => {
                             key={entry.id}
                             type="button"
                             className="student-lib__resume-ticket"
-                            onClick={() => void handleResumeContinueCard(entry.materialId, entry.title)}
+                            onClick={() => handleResumeContinueCard(entry.materialId)}
                           >
                             <span className="student-lib__resume-ring">
                               <svg viewBox="0 0 64 64" aria-hidden="true">

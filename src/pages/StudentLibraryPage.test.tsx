@@ -6,7 +6,6 @@ import { MemoryRouter } from 'react-router-dom';
 import { StudentLibraryPage } from './StudentLibraryPage';
 import * as searchService from '../services/studentMaterialSearch.service';
 import * as discoveryService from '../services/materialDiscoveryService';
-import * as soloProgressService from '../services/soloProgress.service';
 import * as homeSelectors from '../components/student/home/homeSelectors';
 import * as viewStateService from '../services/studentViewState.service';
 import * as platformHooks from '../core/platform';
@@ -67,7 +66,7 @@ vi.mock('../services/materialDiscoveryService', () => ({
 }));
 
 vi.mock('../services/soloProgress.service', () => ({
-  readSoloProgress: vi.fn(),
+  readSoloProgress: vi.fn().mockResolvedValue({ progress: null, matchedKey: null }),
 }));
 
 vi.mock('../hooks/solo/useSoloAutoSave', () => ({
@@ -150,10 +149,6 @@ describe('StudentLibraryPage (PRD 0064 Task 3.3, LB-1..LB-10)', () => {
     vi.mocked(discoveryService.getRecommendedMaterials).mockResolvedValue([
       { id: 'thcs-g9-midterm', title: 'Đề thi giữa kỳ Tiếng Anh lớp 9 — Unit 1-3' } as never,
     ]);
-    vi.mocked(soloProgressService.readSoloProgress).mockResolvedValue({
-      progress: null,
-      matchedKey: null,
-    });
     vi.mocked(viewStateService.loadStudentViewState).mockResolvedValue(null);
   });
 
@@ -171,6 +166,11 @@ describe('StudentLibraryPage (PRD 0064 Task 3.3, LB-1..LB-10)', () => {
     expect(screen.getByTestId('library-recent-section')).toBeInTheDocument();
     expect(screen.getByTestId('library-bookshelf-section')).toBeInTheDocument();
     expect(screen.getByTestId('library-explore-section')).toBeInTheDocument();
+    expect(searchService.loadAuthorizedStudentCatalogue).toHaveBeenCalledWith(
+      'student-1',
+      expect.objectContaining({ forceRefresh: true }),
+    );
+    expect(discoveryService.getRecommendedMaterials).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByTestId('library-all-books-link'));
     expect(mockNavigateTo).toHaveBeenCalledWith(
@@ -271,7 +271,7 @@ describe('StudentLibraryPage (PRD 0064 Task 3.3, LB-1..LB-10)', () => {
     expect(screen.getByTestId('library-row-cam18-r2')).toBeInTheDocument();
   });
 
-  it('dismisses search on an outside click only when the query is empty', async () => {
+  it('keeps an explicit exit path and dismisses empty search on an outside click', async () => {
     const student = userEvent.setup();
     render(
       <MemoryRouter initialEntries={['/student/library']}>
@@ -284,7 +284,6 @@ describe('StudentLibraryPage (PRD 0064 Task 3.3, LB-1..LB-10)', () => {
     const heading = screen.getByRole('heading', { name: 'Library', level: 1 });
     await student.click(input);
     expect(await screen.findByTestId('library-results-section')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Back to browse' })).not.toBeInTheDocument();
 
     await student.click(input);
     expect(screen.getByTestId('library-results-section')).toBeInTheDocument();
@@ -294,9 +293,18 @@ describe('StudentLibraryPage (PRD 0064 Task 3.3, LB-1..LB-10)', () => {
     await student.type(input, 'cam18');
     expect(input).toHaveValue('cam18');
     expect(await screen.findByTestId('library-row-cam18-r2')).toBeInTheDocument();
-    await student.click(heading);
-    expect(screen.getByTestId('library-results-section')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to browse' })).toBeInTheDocument();
+    await student.click(screen.getByRole('button', { name: 'Back to browse' }));
+    expect(screen.queryByTestId('library-results-section')).not.toBeInTheDocument();
+    expect(input).toHaveFocus();
 
+    await student.type(input, 'cam18');
+    expect(await screen.findByTestId('library-row-cam18-r2')).toBeInTheDocument();
+    await student.keyboard('{Escape}');
+    expect(screen.queryByTestId('library-results-section')).not.toBeInTheDocument();
+
+    await student.click(input);
+    await student.type(input, 'cam18');
     await student.click(screen.getByRole('button', { name: 'Clear search' }));
     expect(screen.getByTestId('library-results-section')).toBeInTheDocument();
     await student.click(heading);
