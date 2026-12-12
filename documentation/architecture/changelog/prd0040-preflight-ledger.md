@@ -1,5 +1,9 @@
 # PRD-0040 Preflight Ledger
 
+## 2026-12-09 Result governance documentation migration
+
+Active result-governance change records now live under `documentation/`. Migrated material under `documentation/legacy-reference/` is historical, not an active source of rule or runtime authority. This change does not move a result surface or alter its visibility.
+
 ## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor change record
 
 The Listening V2 Master Collection Editor changes teacher authoring. It stores collection intent and pending visibility in the owner draft and publishes through the Listening V2 Worker. Coverage includes draft reopen and Worker retries in `listeningV2MasterComposition.service.test.ts` and `useListeningV2MasterModal.test.ts`, pin reuse and provenance in `listeningV2Repository.service.test.ts`, both direct routes in `ListeningV2StudioPage.test.tsx`, and current RTDB draft write rules in `listeningV2M4Rules.emulator.test.ts`. Saved-result shells, routes, and storage paths are outside this change.
@@ -1020,3 +1024,27 @@ Registers `internalCopy` and `internalPaste` under `FEATURE_IDS.testTaking` in `
 ## 2026-12-08 Reading V2 Modernization Phase 0c orphan Studio cleanup
 
 Removes the dead `toolbarMoreMenu` Reading V2 Studio action from `src/config/featureRegistry.ts` alongside orphaned Studio files with zero changes to result views, visibility policies, ownership rules, or stored result schemas. Regression coverage: `src/config/featureRegistry.test.ts`, `src/components/reading-v2/studio/ReadingV2StudioShell.test.tsx`, `src/components/reading-v2/studio/ReadingV2BuildWorkspace.test.tsx`.
+
+## 2026-12-09 PRD 0064 Student Experience Reimagining change record
+
+Domain: saved-result student shell and student workspace entry owners (`ResultSlidePanel`, `SharedSavedResultCore`, `OverviewTab`, `AttemptHistory`, `BookResultAdapter`, `AcademicRecordPage`, `AcademicRecordHistoryPage`, `ResultDetailPage`, `StudentDashboardPage`, `StudentHomeworkListPage`, `StudentHomeworkDetailPage`, `SubmissionCompletePage`, plus `src/config/featureRegistry.ts` and `src/config/routeSecurity.ts`). Preserves exactly three canonical saved-result shells (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), canonical `test_results/{resultId}` storage and RTDB read/write rules, live-session release-state gating, teacher/admin `ResultDetailModal` and `LegacyResultDetailView` isolation, and Book Public vs Homework rules; no fourth shell, new result data path, or PRD-0040 FR closure status change is introduced. `database.rules.json` adds only an isolated `/student_agenda/$studentId` subtree (`.write: false`, owner-only `.read`). Regression coverage: `ResultSlidePanel.test.tsx`, `SharedSavedResultCore.test.tsx`, `LegacyResultDetailView.test.tsx`, `ResultDetailModal.test.tsx`, `AcademicRecordPage.test.tsx`, `AcademicRecordHistoryPage.test.tsx`, `ResultDetailPage.test.tsx`, `StudentDashboardPage.teachers.test.jsx`, `StudentDashboardPage.feedFilters.test.jsx`, `StudentHomeworkListPage.test.tsx`, `StudentHomeworkDetailPage.test.tsx`, `StudentClassDetailPage.test.tsx`, `featureRegistry.test.ts`, and `cloudflare/test/student-agenda-rules.test.ts`.
+
+## 2026-12-09 Student View Documentation System Consolidation change record
+
+Documentation-only update (`docs/student-view-documentation-system`) creates `documentation/student-view/`, adds existing host `AcademicRecordHistoryPage` + `AcademicRecordHistoryPage.test.tsx` to `documentation/rules/result-view-reuse.md`, reconciles active rules/docs with shipped PRD 0064, and relocates 318 historical/unimportant docs into `documentation/legacy-reference/`. Zero runtime code, routes, shells, rules, or PRD-0040 closure states changed.
+
+## 2026-12-09 Student Home Layout Preference change record
+
+`feat/student-home-layout-preference` adds both approved desktop Home layouts (`Beside Agenda` and `Above Agenda`), defaulting to per-visit `Surprise me (Random)` selectable in `/student/settings`, and registers `updateHomeLayoutPreference` in `src/config/featureRegistry.ts`. Saved-result shells, result visibility, RTDB rules, and PRD-0040 FR closure rows are unchanged.
+
+## 2026-12-09 Result score display rounding change record
+
+`fix/score-display-rounding` rounds float noise (e.g. `3.0763999999999996/10.000000000000007`) out of displayed points in the Overview tab and the post-submit results page. Saved-result shells, result visibility, RTDB rules, and FR closure rows are unchanged. `TestResultsModal.tsx` is intentionally untouched because it still imports `@mantine/core` (Rule 15 boundary).
+
+## 2026-12-10 Student Library On-Focus Search Workspace change record
+
+`feat/student-view-design` makes **On focus** the single Student Library search workspace trigger with FLIP/staggered transition (`useLibraryWorkspaceMotion.ts`), removes the redundant query suggestions popover, and updates Student Library action IDs in `src/config/featureRegistry.ts` (`openLibrarySearchOnFocus`, `returnToLibraryBrowse`, `clearLibraryQuery`, `resetLibrarySearch`; removes `selectLibrarySuggestion`). Saved-result shells, result visibility, RTDB rules, and PRD-0040 FR closure rows are unchanged.
+
+## 2026-12-11 Student Academic Record Redesign & Student Home Polish change record
+
+`feat/student-academic-record-redesign` updates the Academic Record and Result History one-screen workspace (`AcademicRecordPage.tsx`, `AcademicRecordHistoryPage.tsx`, `src/components/student/academic-record/*`), polishes Student Home (`StudentDashboardPage.jsx`, `StudentLayout.tsx`, `StudentDesktopFloatingBar.tsx`, `HomeAgendaModule.tsx`, `HomeReviewImproveModule.tsx`), and registers Academic Record interaction actions in `src/config/featureRegistry.ts`. Saved-result shells (`DeferredResultSlidePanel` / `ResultSlidePanel`), result visibility, homework release gating, RTDB rules, and PRD-0040 FR closure rows are unchanged. Regression coverage: `AcademicRecordPage.test.tsx`, `AcademicRecordHistoryPage.test.tsx`, `academicRecordSelectors.test.ts`, `academicRecordBookResults.service.test.ts`, `StudentLayout.test.tsx`, and `StudentDashboardPage.navigation.test.jsx`.

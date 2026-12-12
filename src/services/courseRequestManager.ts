@@ -125,17 +125,30 @@ export async function getRequestsByCourse(courseId: string): Promise<CourseReque
 }
 
 /**
- * Get requests for a specific student
+ * Get requests for a specific student.
+ * Pass `{ skipAutoExpire: true }` on read-only student mounts (`student-data-loading.md`)
+ * so opening My Courses performs zero RTDB writes while still marking expired pending
+ * requests in memory.
  */
-export async function getRequestsByStudent(studentId: string): Promise<CourseRequest[]> {
+export async function getRequestsByStudent(
+    studentId: string,
+    options?: { skipAutoExpire?: boolean }
+): Promise<CourseRequest[]> {
     try {
-        await cleanupExpiredRequests(); // Auto-cleanup on view
+        if (!options?.skipAutoExpire) {
+            await cleanupExpiredRequests(); // Auto-cleanup on explicit mutation/teacher flows
+        }
         const requestsRef = ref(database, REQUESTS_REF);
         const studentQuery = query(requestsRef, orderByChild('studentId'), equalTo(studentId));
         const snapshot = await get(studentQuery);
 
         if (snapshot.exists()) {
-            return Object.values(snapshot.val()) as CourseRequest[];
+            const currentTime = now();
+            return (Object.values(snapshot.val()) as CourseRequest[]).map((req) =>
+                options?.skipAutoExpire && req.status === 'pending' && req.expiresAt < currentTime
+                    ? { ...req, status: 'expired' as const }
+                    : req
+            );
         }
         return [];
     } catch (error) {

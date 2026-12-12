@@ -110,6 +110,13 @@ export type NotificationTemplateInput =
     | { kind: 'homework-submitted'; studentName?: unknown; homeworkTitle?: unknown; sourceNameSnapshot?: unknown }
     | { kind: 'homework-reset'; homeworkTitle?: unknown; materialTitle?: unknown }
     | { kind: 'homework-reminder'; homeworkTitle?: unknown; materialTitle?: unknown }
+    | {
+        kind: 'study-reminder';
+        targetKind: 'personal_event' | 'academic_obligation';
+        title?: unknown;
+        fallbackTitle?: unknown;
+        leadMinutes?: number;
+    }
     | { kind: 'thcs-homework-assigned'; homeworkTitle?: unknown; materialTitle?: unknown; dueDate?: unknown }
     | { kind: 'writing-submitted-teacher'; studentName?: unknown; fallbackStudentName?: unknown; taskTitle?: unknown; fallbackTaskTitle?: unknown }
     | { kind: 'writing-submitted-student'; taskTitle?: unknown; fallbackTaskTitle?: unknown }
@@ -140,6 +147,8 @@ export function getNotificationTemplateMeta(input: NotificationTemplateInput): {
             return { type: 'info', title: 'Homework reset' };
         case 'homework-reminder':
             return { type: 'homework_reminder', title: 'Homework reminder' };
+        case 'study-reminder':
+            return { type: 'info', title: 'Study reminder' };
         case 'thcs-homework-assigned':
             return { type: 'info', title: 'New THCS homework' };
         case 'writing-submitted-teacher':
@@ -201,6 +210,27 @@ export function renderNotificationMessage(
         case 'homework-reminder': {
             const title = firstDisplayText([input.homeworkTitle, input.materialTitle], labelMax) || 'Homework';
             return `Your teacher reminded you to complete "${title}".`;
+        }
+        case 'study-reminder': {
+            const title = firstDisplayText([input.title, input.fallbackTitle], labelMax);
+            const isEvent = input.targetKind === 'personal_event';
+            const verb = isEvent ? 'starts' : 'is due';
+            let timing = 'is coming up';
+            if (input.leadMinutes === 0) {
+                timing = `${verb} now`;
+            } else if (input.leadMinutes === 60) {
+                timing = `${verb} in 1 hour`;
+            } else if (typeof input.leadMinutes === 'number' && Number.isSafeInteger(input.leadMinutes) && input.leadMinutes > 0) {
+                timing = `${verb} in ${input.leadMinutes} min`;
+            }
+            if (isEvent) {
+                return title
+                    ? `Study block "${title}" ${timing}.`
+                    : `Your planned study session ${timing}.`;
+            }
+            return title
+                ? `Homework "${title}" ${timing}.`
+                : `Your homework ${timing}.`;
         }
         case 'thcs-homework-assigned': {
             const title = firstDisplayText([input.homeworkTitle, input.materialTitle], labelMax) || 'THCS homework';
@@ -323,6 +353,7 @@ const MESSAGE_PATTERNS: Record<NotificationTemplateKind, RegExp> = {
     'homework-submitted': /^.+ submitted ".+"\.$/u,
     'homework-reset': /^Your teacher removed a homework attempt(?: for ".+")?\. Open Homework to check your current status\.$/u,
     'homework-reminder': /^Your teacher reminded you to complete (?:"[^"]+"|your homework)\.$/u,
+    'study-reminder': /^(?:Study block "[^"]+"|Your planned study session|Homework "[^"]+"|Your homework) (?:starts now|starts in \d+ min|starts in 1 hour|is due now|is due in \d+ min|is due in 1 hour|is coming up)\.$/u,
     'thcs-homework-assigned': /^Your teacher assigned (?:"[^"]+"(?: \(due [A-Z][a-z]{2} \d{1,2}, \d{4}\))?|new THCS homework)\.$/u,
     'writing-submitted-teacher': /^.+ submitted writing for (?:".+"|review)\.$/u,
     'writing-submitted-student': /^Your writing submission(?: for ".+")? has been received for review\.$/u,

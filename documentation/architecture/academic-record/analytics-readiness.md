@@ -1,4 +1,4 @@
-﻿# Academic Record Analytics Readiness
+# Academic Record Analytics Readiness
 
 ## Purpose
 
@@ -48,8 +48,7 @@ Without this layer, progression and recommendation logic becomes unreliable.
 
 These metrics are mature enough for lightweight Academic Record use now:
 - total tests completed
-- average score across visible results
-- best score
+- average and best score within a single native scale
 - latest result per test
 - recent activity ordering
 - skill-grouped latest-result browsing
@@ -57,6 +56,8 @@ These metrics are mature enough for lightweight Academic Record use now:
 - progressive-feedback narrative windows
 - lightweight THCS summary metrics
 - lightweight writing-aware IELTS summary metrics
+- rolling weekly counts and local-calendar month counts from authorized assessment attempts
+- trends by IELTS skill and for THCS. Each series shows up to eight graded points on its native scale.
 
 These are suitable because they are explainable and easy to verify against the result history.
 
@@ -91,7 +92,7 @@ Safe to expose today:
 ### Next Phase
 
 Safe after metric contracts are documented and validated:
-- per-skill trend summaries
+- finer THCS subject trends once saved results carry reliable subject metadata
 - weak-area clustering
 - teacher-facing intervention signals
 - recommendation evidence cards
@@ -132,4 +133,3 @@ Any future system that uses Academic Record as input should:
 - distinguish between practice frequency and mastery
 - avoid high-confidence recommendations on sparse histories
 - preserve traceability back to concrete results and lenses
-

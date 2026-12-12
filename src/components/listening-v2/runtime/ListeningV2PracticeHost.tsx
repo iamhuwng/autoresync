@@ -66,6 +66,7 @@ export interface ListeningV2PracticeHostProps {
   readonly resolvePartAudioUrl?: (
     part: ListeningV2StudentPart,
   ) => Promise<ListeningV2ResolvedAudio> | ListeningV2ResolvedAudio;
+  readonly returnContext?: unknown;
   readonly onSubmitted?: (response: ListeningV2SubmitClientResponse) => void;
   readonly onExit?: (action: ListeningV2ExitAction) => void | Promise<void>;
 }
@@ -139,6 +140,7 @@ function useListeningV2Submission({
   antiCheatConfig,
   integrity,
   draftSubmissionIdRef,
+  returnContext,
   onSubmitted,
 }: {
   testId: string;
@@ -147,6 +149,7 @@ function useListeningV2Submission({
   antiCheatConfig: AntiCheatConfig | null;
   integrity: ReturnType<typeof useTestIntegrity>;
   draftSubmissionIdRef: React.MutableRefObject<string | null>;
+  returnContext?: unknown;
   onSubmitted?: ListeningV2PracticeHostProps['onSubmitted'];
 }) {
   const { navigateTo } = useNavigation('student');
@@ -187,6 +190,10 @@ function useListeningV2Submission({
         toast.success('Listening test submitted.');
         if (onSubmitted) {
           onSubmitted(response);
+        } else if (returnContext) {
+          navigateTo('RESULT_DETAIL', { resultId: response.resultId }, {
+            state: { returnContext },
+          });
         } else {
           navigateTo('RESULT_DETAIL', { resultId: response.resultId });
         }
@@ -209,6 +216,7 @@ function useListeningV2Submission({
       antiCheatConfig,
       integrity,
       draftSubmissionIdRef,
+      returnContext,
       onSubmitted,
       navigateTo,
     ],
@@ -346,6 +354,7 @@ export const ListeningV2PracticeHost: React.FC<ListeningV2PracticeHostProps> = (
   skipSoundCheck = false,
   audioReplaced = false,
   resolvePartAudioUrl,
+  returnContext,
   onSubmitted,
   onExit,
 }) => {
@@ -435,6 +444,7 @@ export const ListeningV2PracticeHost: React.FC<ListeningV2PracticeHostProps> = (
     antiCheatConfig,
     integrity,
     draftSubmissionIdRef,
+    returnContext,
     onSubmitted,
   });
 

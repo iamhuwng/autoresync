@@ -10,6 +10,7 @@ interface PublishedFeedbackPanelProps {
     selectedFeedbackAnchorViewportTop?: number | null;
     selectionRequestKey?: number;
     alignToEssay?: boolean;
+    onSelectFeedback?: (feedbackId: string) => void;
     emptyMessage?: string;
     maxHeight?: string;
 }
@@ -21,6 +22,7 @@ export default function PublishedFeedbackPanel({
     selectedFeedbackAnchorViewportTop = null,
     selectionRequestKey = 0,
     alignToEssay = false,
+    onSelectFeedback,
     emptyMessage = 'No published comments or corrections for this task.',
     maxHeight = 'min(68vh, 720px)',
 }: PublishedFeedbackPanelProps) {
@@ -160,6 +162,18 @@ export default function PublishedFeedbackPanel({
         anchorText: string;
         children: React.ReactNode;
     }) {
+        const isInteractive = typeof onSelectFeedback === 'function';
+        const handleActivate = () => {
+            onSelectFeedback?.(id);
+        };
+        const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+            if (!isInteractive) return;
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                handleActivate();
+            }
+        };
+
         return (
             <article
                 ref={(node) => {
@@ -167,11 +181,17 @@ export default function PublishedFeedbackPanel({
                 }}
                 data-feedback-card-id={id}
                 data-highlighted={selected ? 'true' : 'false'}
+                role={isInteractive ? 'button' : undefined}
+                tabIndex={isInteractive ? 0 : undefined}
+                aria-label={isInteractive ? `Locate ${headerLabel}${anchorText ? ` on "${anchorText}"` : ''} in essay` : undefined}
+                onClick={isInteractive ? handleActivate : undefined}
+                onKeyDown={isInteractive ? handleKeyDown : undefined}
                 style={{
                     ...mutedPanelStyle(),
                     border: selected ? '1px solid #818cf8' : '1px solid #e5e7eb',
                     background: selected ? '#eef2ff' : '#f9fafb',
                     boxShadow: selected ? '0 0 0 3px rgba(99, 102, 241, 0.18), 0 16px 32px rgba(79, 70, 229, 0.12)' : 'none',
+                    cursor: isInteractive ? 'pointer' : undefined,
                     transition: 'border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease',
                 }}
             >
@@ -190,6 +210,11 @@ export default function PublishedFeedbackPanel({
                     ) : null}
                 </div>
                 {children}
+                {isInteractive && !alignToEssay && (
+                    <div style={{ marginTop: '0.55rem', fontSize: '0.75rem', fontWeight: 600, color: '#4c6547' }}>
+                        Locate in essay ↑
+                    </div>
+                )}
             </article>
         );
     }

@@ -30,12 +30,23 @@ import { isPermissionDeniedError, AccessLostState, ACCESS_LOST_INITIAL } from '.
 import type { WritingSubmission } from '../../types/ielts-writing.types';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import './ResultSlidePanel.css';
+import './ResultSlidePanel.student.css';
 
 /* ─── Props ──────────────────────────────────────────────────────────────── */
 
 export interface ResultSlidePanelProps {
   resultId: string;
   onClose: () => void;
+  /** Optional host callback to sync `?result=<nextResultId>` when switching attempts (AR-7, RP-5). */
+  onAttemptSelect?: (nextResultId: string) => void;
+  /** Optional set of locked homework result IDs excluded from AttemptHistory (HW-5, HW-8). */
+  lockedResultIds?: ReadonlySet<string>;
+  /** Optional set of positively confirmed released homework result IDs (HW-8, CJ-5). */
+  releasedResultIds?: ReadonlySet<string>;
+  /** Whether the host's homework release list has loaded without error (defaults to true for Teacher/Admin). */
+  homeworkReleaseReady?: boolean;
+  /** Optional visual presentation mode (`student` enables stepped V1/V2/V3 attempt switcher). */
+  presentation?: 'default' | 'student';
 }
 
 const LazyWritingResultView = lazyWithRetry(
@@ -190,7 +201,15 @@ const DEFAULT_SAVED_RESULT_RELEASE_GATE: SavedResultReleaseGate = {
 
 /* ─── Component ──────────────────────────────────────────────────────────── */
 
-export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({ resultId, onClose }) => {
+export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({
+  resultId,
+  onClose,
+  onAttemptSelect,
+  lockedResultIds,
+  releasedResultIds,
+  homeworkReleaseReady = true,
+  presentation = 'default',
+}) => {
   const { isMobile } = useScreenSize();
 
   // ── Shared state (Task 5.2) ──────────────────────────────────────────────
@@ -199,7 +218,7 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({ resultId, on
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeAttemptResultId, setActiveAttemptResultId] = useState<string>(resultId);
-  const [_highlightedQuestionNumber, setHighlightedQuestionNumber] = useState<number | null>(null);
+  const [highlightedQuestionNumber, setHighlightedQuestionNumber] = useState<number | null>(null);
   // ── FR-035: Access-lost state (Task 3.3) ────────────────────────────────
   const [accessLost, setAccessLost] = useState<AccessLostState>(ACCESS_LOST_INITIAL);
   const [savedResultReleaseGate, setSavedResultReleaseGate] = useState<SavedResultReleaseGate>(
@@ -208,11 +227,63 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({ resultId, on
   const [writingSubmission, setWritingSubmission] = useState<WritingSubmission | null>(null);
   const [writingSubmissionLoading, setWritingSubmissionLoading] = useState(false);
 
-  // ── Closing animation ────────────────────────────────────────────────────
+  // ── Closing animation & focus restoration (RP-1, RP-2) ──────────────────
   const [isClosing, setIsClosing] = useState(false);
+  const closingRef = useRef(false);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const studentId = result?.studentId || (result as any)?.userId;
   const { attempts, loading: attemptsLoading } = useTestAttempts(studentId, result?.testId);
+  // HW-5 / HW-8: Filter locked or unconfirmed homework attempts out of AttemptHistory so an unreleased
+  // attempt sharing the same material can never expose its score or become selectable.
+  const visibleAttempts = useMemo(
+    () => attempts.filter((attempt) => {
+      if ((attempt as { feedbackReleased?: boolean }).feedbackReleased === false) {
+        return false;
+      }
+      if (attempt.resultId === result?.resultId) {
+        return true;
+      }
+      if (lockedResultIds?.has(attempt.resultId)) {
+        return false;
+      }
+      const isHomeworkAttempt =
+        attempt.context?.type === 'homework'
+        || Boolean((attempt as { homeworkId?: string }).homeworkId)
+        || Boolean((attempt as { sessionId?: string }).sessionId?.startsWith('hw_'));
+      if (isHomeworkAttempt && (presentation === 'student' || releasedResultIds !== undefined)) {
+        if (!homeworkReleaseReady || !releasedResultIds?.has(attempt.resultId)) {
+          return false;
+        }
+      }
+      return true;
+    }),
+    [attempts, homeworkReleaseReady, lockedResultIds, presentation, releasedResultIds, result?.resultId],
+  );
+  const isHomeworkLoadedResult = useMemo(
+    () => Boolean(
+      result && (
+        result.context?.type === 'homework'
+        || Boolean((result as { homeworkId?: string }).homeworkId)
+        || Boolean((result as { sessionId?: string }).sessionId?.startsWith('hw_'))
+      ),
+    ),
+    [result],
+  );
+  const isHomeworkResultBlocked = useMemo(
+    () => Boolean(
+      result && (
+        lockedResultIds?.has(result.resultId)
+        || (
+          isHomeworkLoadedResult
+          && (presentation === 'student' || releasedResultIds !== undefined)
+          && (!homeworkReleaseReady || !releasedResultIds?.has(result.resultId))
+        )
+      ),
+    ),
+    [homeworkReleaseReady, isHomeworkLoadedResult, lockedResultIds, presentation, releasedResultIds, result],
+  );
   const isPotentiallyGovernedSavedResult = useMemo(
     () => (result ? isSessionGovernedSavedResult(result) : false),
     [result],
@@ -260,8 +331,11 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({ resultId, on
       releaseVisibility.showScoreSummary,
     ],
   );
-  const feedbackAutoTriggerEnabled = !isPotentiallyGovernedSavedResult
-    || (releaseGateResolved && effectiveSavedResultReleaseState === 'feedback-released');
+  const feedbackAutoTriggerEnabled = !isHomeworkResultBlocked
+    && (
+      !isPotentiallyGovernedSavedResult
+      || (releaseGateResolved && effectiveSavedResultReleaseState === 'feedback-released')
+    );
   const isEligibleForAIFeedback = isEligibleForSavedResultFeedback(result);
   const availableTabs = useMemo(() => {
     const tabs: ResultSlidePanelTab[] = [TABS[0]];
@@ -349,12 +423,42 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({ resultId, on
   }, [activeTab, availableTabs]);
 
   const handleClose = useCallback(() => {
+    if (closingRef.current) {
+      return;
+    }
+    closingRef.current = true;
     setIsClosing(true);
-    // Wait for animation to finish before calling onClose
-    setTimeout(() => {
+    // Wait for exit animation to finish before calling onClose
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null;
       onClose();
     }, 250);
   }, [onClose]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // ── Focus management on open & restore on close (RP-2) ──────────────────
+  useEffect(() => {
+    previousFocusRef.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+
+    panelRef.current?.focus({ preventScroll: true });
+
+    return () => {
+      const prev = previousFocusRef.current;
+      if (prev && typeof prev.focus === 'function' && prev.isConnected) {
+        prev.focus({ preventScroll: true });
+      }
+    };
+  }, []);
 
   // ── Lock body scroll (Task 5.4) ──────────────────────────────────────────
   useEffect(() => {
@@ -365,15 +469,51 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({ resultId, on
     };
   }, []);
 
-  // ── Escape key close (Task 5.6) ──────────────────────────────────────────
+  // ── Escape key close & Tab focus trap (Task 5.6, RP-2) ──────────────────
   useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (event.defaultPrevented) {
+          return;
+        }
         handleClose();
+        return;
+      }
+      if (event.key === 'Tab' && panelRef.current) {
+        const focusables = Array.from(
+          panelRef.current.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((el) => {
+          if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') {
+            return false;
+          }
+          const style = typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+            ? window.getComputedStyle(el)
+            : null;
+          if (style && (style.display === 'none' || style.visibility === 'hidden')) {
+            return false;
+          }
+          return true;
+        });
+        if (focusables.length === 0) {
+          event.preventDefault();
+          panelRef.current.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (event.shiftKey && (document.activeElement === first || document.activeElement === panelRef.current)) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
-    document.addEventListener('keydown', handleEsc);
-    return () => document.removeEventListener('keydown', handleEsc);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
   }, [handleClose]);
 
   // ── Data loading (Task 5.3) ──────────────────────────────────────────────
@@ -491,9 +631,12 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({ resultId, on
     })();
   }, [activeAttemptResultId]);
 
-  // ── Attempt change handler (Task 6.8) ─────────────────────────────────
+  // ── Attempt change handler (Task 6.8, AR-7, RP-5) ─────────────────────
   const handleAttemptChange = useCallback((newResultId: string) => {
     if (newResultId === activeAttemptResultId) {
+      return;
+    }
+    if (lockedResultIds?.has(newResultId)) {
       return;
     }
 
@@ -503,7 +646,9 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({ resultId, on
     setResult(null);           // clear stale data
     setLoading(true);
     setError(null);
-  }, [activeAttemptResultId]);
+    panelRef.current?.focus({ preventScroll: true });
+    onAttemptSelect?.(newResultId);
+  }, [activeAttemptResultId, lockedResultIds, onAttemptSelect]);
 
   // Feedback generation, auto-trigger, and dedupe are now centralized
   // in useFeedbackAutoTrigger (PRD-0040 Task 3.6)
@@ -660,6 +805,24 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({ resultId, on
       );
     }
 
+    if (isHomeworkResultBlocked) {
+      return (
+        <div className="rsp-error-card rsp-restricted-card" data-testid="rsp-homework-locked-notice" role="status">
+          <p className="rsp-restricted-message">
+            Answers and feedback appear when your teacher releases them.
+          </p>
+          <button
+            type="button"
+            className="rsp-retry-btn"
+            onClick={handleClose}
+            data-testid="rsp-homework-locked-close-btn"
+          >
+            Close
+          </button>
+        </div>
+      );
+    }
+
     const renderedResult = visibleResult || result;
     const releaseNotice = savedResultReleaseGate.isGoverned && effectiveSavedResultReleaseState !== 'feedback-released' ? (
       <div
@@ -763,12 +926,60 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({ resultId, on
             onRetryFeedback: releaseVisibility.showFeedbackControls ? handleFeedbackRetry : undefined,
           }}
           onNavigateToQuestion={handleCoreNavigateToQuestion}
+          highlightedQuestionNumber={highlightedQuestionNumber}
+          onHighlightComplete={() => setHighlightedQuestionNumber(null)}
           canNavigateToReview={availableTabs.some((tab) => tab.id === 'review')}
           reviewVariant="student"
         />
       </>
     );
   };
+
+  const studentHeaderScore = useMemo<{
+    readonly value: string;
+    readonly isPending: boolean;
+  } | null>(() => {
+    if (
+      presentation !== 'student'
+      || !result
+      || loading
+      || accessLost.isAccessLost
+      || isHomeworkResultBlocked
+    ) {
+      return null;
+    }
+
+    const effective = visibleResult || result;
+    const isPending =
+      effective.markingStatus === 'pending-review'
+      || (isWritingResult && !(typeof effective.bandScore === 'number' && Number.isFinite(effective.bandScore) && effective.bandScore > 0));
+    if (isPending) {
+      return { value: 'Pending review', isPending: true };
+    }
+
+    const thcsScaled = effective.thcsData?.scaledScore;
+    if (typeof thcsScaled === 'number' && Number.isFinite(thcsScaled)) {
+      return { value: `${thcsScaled.toFixed(1)}/10`, isPending: false };
+    }
+
+    if (typeof effective.bandScore === 'number' && Number.isFinite(effective.bandScore)) {
+      return { value: `Band ${effective.bandScore.toFixed(1)}`, isPending: false };
+    }
+
+    if (typeof effective.percentage === 'number' && Number.isFinite(effective.percentage)) {
+      return { value: `${Math.round(effective.percentage)}%`, isPending: false };
+    }
+
+    return null;
+  }, [
+    accessLost.isAccessLost,
+    isHomeworkResultBlocked,
+    isWritingResult,
+    loading,
+    presentation,
+    result,
+    visibleResult,
+  ]);
 
   // ── Backdrop click handler (desktop only, Task 5.6) ──────────────────────
   const handleBackdropClick = useCallback(() => {
@@ -792,6 +1003,7 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({ resultId, on
       {/* Panel */}
       <div
         ref={panelRef}
+        tabIndex={-1}
         className={[
           'rsp-panel',
           isWritingResult && !isMobile && 'rsp-panel--writing',
@@ -807,22 +1019,24 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({ resultId, on
       >
         {/* Header (Task 5.7) */}
         <div className="rsp-header">
-          <button
-            className="rsp-back-btn"
-            onClick={handleClose}
-            aria-label="Close panel"
-            data-testid="rsp-back-btn"
-          >
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-              <path
-                d="M12.5 15L7.5 10L12.5 5"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
+          {presentation !== 'student' && (
+            <button
+              className="rsp-back-btn"
+              onClick={handleClose}
+              aria-label="Close panel"
+              data-testid="rsp-back-btn"
+            >
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+                <path
+                  d="M12.5 15L7.5 10L12.5 5"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          )}
 
           <div className="rsp-header-content">
             {result ? (
@@ -841,13 +1055,26 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({ resultId, on
                       <span className="rsp-subtitle-text">{subtitle}</span>
                     </div>
                   </div>
-                  <div className="rsp-attempt-slot" data-testid="rsp-header-attempt">
-                    <AttemptHistory
-                      currentResult={result}
-                      attempts={attempts}
-                      loading={attemptsLoading}
-                      onAttemptChange={handleAttemptChange}
-                    />
+                  <div className="rsp-header-trailing">
+                    {studentHeaderScore && (
+                      <span
+                        className={`rsp-header-score ${studentHeaderScore.isPending ? 'rsp-header-score--pending' : ''}`}
+                        data-testid="rsp-header-native-score"
+                      >
+                        {studentHeaderScore.value}
+                      </span>
+                    )}
+                    {!isHomeworkResultBlocked && (
+                      <div className="rsp-attempt-slot" data-testid="rsp-header-attempt">
+                        <AttemptHistory
+                          currentResult={result}
+                          attempts={visibleAttempts}
+                          loading={attemptsLoading}
+                          onAttemptChange={handleAttemptChange}
+                          variant={presentation === 'student' ? 'stepped' : 'dropdown'}
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
               </>
@@ -868,7 +1095,7 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({ resultId, on
           </button>
         </div>
 
-        {!isWritingResult && (
+        {!isWritingResult && !isHomeworkResultBlocked && (
           <div className="rsp-tab-bar" data-testid="rsp-tab-bar">
             {availableTabs.map((tab) => (
               <button

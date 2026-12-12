@@ -1,5 +1,9 @@
 # Result View Surface Map
 
+## 2026-12-09 Result governance documentation migration
+
+Use this checked-in inventory as the authority for result surfaces. Migrated reference material can provide history, but it does not establish that a route or host is reachable. This cleanup changes no route, host, or runtime entry.
+
 ## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
 
 Teacher Lobby hosts `ListeningV2MasterEditModal` for published Listening V2 Masters and collection drafts. Studio's /revise and /drafts routes hand off editing to Lobby. `ListeningV2StudioPage.test.tsx`, `TeacherLobbyPage.test.jsx`, and `ListeningV2CrossBrowserCss.test.ts` cover the authoring routes, Lobby integration baseline, and modal stylesheet. The saved-result surface inventory below describes the result routes.
@@ -181,3 +185,27 @@ Reading V2 saved-result review displays one prompt spanning multiple answer slot
 ## 2026-12-08 Reading V2 Modernization Phase 0c orphan Studio cleanup
 
 `src/config/featureRegistry.ts` removes the dead `toolbarMoreMenu` action from Teacher Reading V2 Studio observability. No result surface, shell owner, or result data path changed.
+
+## 2026-12-09 PRD 0064 Student Experience Reimagining
+
+PRD 0064 (`feat/student-view-overhaul`) refreshes the student workspace chrome across `ResultSlidePanel`, `SharedSavedResultCore`, `OverviewTab`, `AttemptHistory`, `BookResultAdapter`, `AcademicRecordPage`, `AcademicRecordHistoryPage`, `ResultDetailPage`, `StudentDashboardPage`, `StudentHomeworkListPage`, `StudentHomeworkDetailPage`, and `SubmissionCompletePage`, and registers `/student/agenda` and `/student/settings` plus student-shell actions in `src/config/featureRegistry.ts` and `src/config/routeSecurity.ts`. The three canonical saved-result shells (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), their entry owners, and canonical `test_results/{resultId}` storage remain intact; `ResultSlidePanel` gains `100dvh` mobile height, URL-synced attempt switching, Reading V2 grouped answer-map jump, and Writing mobile phrase-comment sync without creating a fourth shell or altering teacher/admin shells (`ResultDetailModal`, `LegacyResultDetailView`).
+
+## 2026-12-09 Student View Documentation System Consolidation
+
+Documentation-only update (`docs/student-view-documentation-system`) adds `documentation/student-view/` and lists existing host `AcademicRecordHistoryPage` in `documentation/rules/result-view-reuse.md`. No saved-result shell, route, runtime code, or data path changed.
+
+## 2026-12-09 Student Home Layout Preference (`Beside Agenda` + `Above Agenda` + `Random`)
+
+`feat/student-home-layout-preference` adds desktop Home layout selection (`random` default, `beside`, `above`) in `StudentDashboardPage.jsx`, `HomeAttentionPyramid.tsx`, `StudentSettingsPage.tsx`, and registers `updateHomeLayoutPreference` in `src/config/featureRegistry.ts`. No saved-result shell, result route, or `test_results/{resultId}` path changed.
+
+## 2026-12-09 Result score display rounding
+
+`fix/score-display-rounding` rounds displayed points to at most 2 decimals in `OverviewTab.tsx` (shared by `ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`) and `StudentTestResultsPage.tsx`, and lets Overview stat cards shrink/wrap. No result surface, shell owner, or result data path changed; stored `totalScore`/`maxScore` are untouched.
+
+## 2026-12-10 Student Library On-Focus Search Workspace
+
+`feat/student-view-design` transitions `/student/library` into an anchored search workspace on focus/typing (`StudentLibraryPage.tsx`, `useLibraryWorkspaceMotion.ts`, `useMaterialLibrary.ts`), drops the redundant suggestions popover, and updates Library action IDs in `src/config/featureRegistry.ts`. No saved-result shell, result route, or `test_results/{resultId}` path changed.
+
+## 2026-12-11 Student Academic Record Redesign & Student Home Polish
+
+`feat/student-academic-record-redesign` updates the presentation and one-screen layout of `AcademicRecordPage.tsx`, `AcademicRecordHistoryPage.tsx`, `src/components/student/academic-record/*`, and `StudentDashboardPage.jsx` / Home polish components, and registers Academic Record interaction actions (`openPendingHistory`, `openProgramTrend`, `filterAcademicRecord`, `jumpToRecordMonth`, `toggleThcsSkillSummary`) in `src/config/featureRegistry.ts`. All three canonical saved-result shells (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), their entry owners (`DeferredResultSlidePanel` with `?result=<resultId>`), and `test_results/{resultId}` storage remain unchanged.

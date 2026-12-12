@@ -1,0 +1,1421 @@
+/* Student Personal Agenda & Study Reminders (PRD 0064 Stream P — AG-1..AG-8, NT-2, ST-4, PR-4)
+ * Strictly scoped under `.student-view-root.student-workspace-shell` and `.student-overlay-surface`.
+ */
+
+/* ── Agenda Page Toolbar & Week Controls ── */
+.student-view-root.student-workspace-shell .student-agenda-page.student-agenda-page--wide {
+  max-width: 1120px;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__header-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__week-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  min-width: 36px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--student-border-quiet, #E1DBCF);
+  background: rgba(255, 253, 247, 0.85);
+  color: var(--student-ink, #333C32);
+  font-family: var(--student-font-body);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__nav-btn:hover {
+  background: var(--student-surface, #FFFDF7);
+  border-color: #CFC8B8;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__action-caption {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 12px;
+  border: 1px solid #40593A;
+  background: #4C6547;
+  color: #FFFDF7;
+  font-family: var(--student-font-body);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__add-btn:hover {
+  background: #40573C;
+}
+
+/* ── Personal Event Card (distinct from Homework Deadline Card) ── */
+.student-view-root.student-workspace-shell .student-agenda-page__card--personal {
+  background: var(--student-surface, #FFFDF7);
+  border-color: var(--student-border-quiet, #E1DBCF);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__card--personal:hover {
+  background: #FCF9F1;
+  border-color: #CFC7B7;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__card--personal .student-agenda-page__card-time strong {
+  color: var(--student-ink, #333C32);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__card--done {
+  opacity: 0.84;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__card--skipped {
+  opacity: 0.72;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__card--done .student-agenda-page__card-body strong {
+  text-decoration: line-through;
+  text-decoration-color: #858C7D;
+}
+
+.student-view-root.student-workspace-shell .agenda-tone--apricot {
+  background: #E8D2C3;
+  color: #6E442F;
+}
+
+.student-view-root.student-workspace-shell .agenda-tone--sage {
+  background: #DCE5D5;
+  color: #3E5937;
+}
+
+.student-view-root.student-workspace-shell .agenda-tone--lavender {
+  background: #E7E3F1;
+  color: #4A3F5C;
+}
+
+.student-view-root.student-workspace-shell .agenda-tone--honey {
+  background: #EFE4CA;
+  color: #5E481A;
+}
+
+.student-view-root.student-workspace-shell .agenda-tone--rose {
+  background: #EFE0DD;
+  color: #63332D;
+}
+
+.student-view-root.student-workspace-shell .agenda-tone--neutral {
+  background: #EAE6DC;
+  color: #555046;
+}
+
+/* ── Week Day Row Header with Quick-Add `+` (agenda-week-375.png) ── */
+.student-view-root.student-workspace-shell .student-agenda-page__week-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__week-quick-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--student-ink-secondary, #756F64);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__week-quick-add:hover {
+  background: rgba(76, 101, 71, 0.1);
+  color: #3F523A;
+}
+
+/* ── Desktop Unified Editorial Toolbar (>= 768px) ── */
+.student-view-root.student-workspace-shell .student-agenda-desktop-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-desktop-toolbar__title-group {
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-desktop-toolbar__segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #EAE6DC;
+  border: 1px solid #DFD9CC;
+  justify-self: center;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-desktop-toolbar__seg-btn {
+  min-height: 32px;
+  padding: 4px 16px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--student-ink-secondary, #756F64);
+  font-family: var(--student-font-body);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-desktop-toolbar__seg-btn--active {
+  background: var(--student-surface, #FFFDF7);
+  color: var(--student-ink-heading, #3F523A);
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(52, 47, 33, 0.08);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-desktop-toolbar__actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-desktop-toolbar .student-agenda-page__add-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 980px) {
+  .student-view-root.student-workspace-shell .student-agenda-desktop-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 10px;
+  }
+
+  .student-view-root.student-workspace-shell .student-agenda-desktop-toolbar__segmented {
+    justify-self: end;
+  }
+
+  .student-view-root.student-workspace-shell .student-agenda-desktop-toolbar__actions {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+}
+
+/* ── Desktop Interactive Hourly Calendar Canvas (>= 768px) ── */
+.student-view-root.student-workspace-shell .student-agenda-calendar {
+  background: rgba(255, 253, 247, 0.92);
+  border: 1px solid var(--student-border-quiet, #E1DBCF);
+  border-radius: 18px;
+  box-shadow: 0 6px 26px rgba(62, 65, 46, 0.045);
+  overflow: hidden;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__header {
+  display: grid;
+  grid-template-columns: 56px repeat(7, minmax(0, 1fr));
+  border-bottom: 1px solid var(--student-border-quiet, #E1DBCF);
+  background: #FAF7EF;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__tz {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #8A8478;
+  border-right: 1px solid var(--student-border-quiet, #E1DBCF);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 7px 6px 7px 8px;
+  border-right: 1px solid rgba(225, 219, 207, 0.72);
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__day-head:last-child {
+  border-right: none;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__day-head--today {
+  background: #EDF3E7;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__day-btn {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--student-ink, #333C32);
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__day-btn:hover {
+  background: rgba(76, 101, 71, 0.08);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__dow {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__num {
+  font-family: var(--student-font-display, Georgia, serif);
+  font-size: 1.05rem;
+  line-height: 1;
+  color: var(--student-ink, #333C32);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__day-head--today .student-agenda-grid__dow,
+.student-view-root.student-workspace-shell .student-agenda-grid__day-head--today .student-agenda-grid__num {
+  color: #36502E;
+  font-weight: 650;
+}
+
+/* Read-only Homework Deadlines Strip (top of week calendar) */
+.student-view-root.student-workspace-shell .student-agenda-grid__deadlines-row {
+  display: grid;
+  grid-template-columns: 56px repeat(7, minmax(0, 1fr));
+  border-bottom: 1px solid var(--student-border-quiet, #E1DBCF);
+  background: #FCF9F2;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__deadlines-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.66rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #9A6447;
+  border-right: 1px solid var(--student-border-quiet, #E1DBCF);
+  padding: 6px 4px;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__deadlines-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px;
+  border-right: 1px solid rgba(225, 219, 207, 0.72);
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__deadlines-cell:last-child {
+  border-right: none;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__deadline-pill {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid #E5CEB8;
+  background: #F4E6D8;
+  color: #6B3F28;
+  font-size: 0.69rem;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__deadline-pill:hover {
+  background: #EEDAC6;
+  border-color: #D2AE8D;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__deadline-pill-time {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__deadline-pill-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Interactive Hourly Time-Grid Body */
+.student-view-root.student-workspace-shell .student-agenda-grid__body {
+  display: grid;
+  grid-template-columns: 56px repeat(7, minmax(0, 1fr));
+  position: relative;
+  background: #FAF8F2;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__body--single {
+  grid-template-columns: 56px minmax(0, 1fr);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__axis {
+  position: relative;
+  border-right: 1px solid var(--student-border-quiet, #E1DBCF);
+  background: #FAF7EF;
+  user-select: none;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__axis span {
+  position: absolute;
+  right: 8px;
+  transform: translateY(-50%);
+  font-size: 0.67rem;
+  font-variant-numeric: tabular-nums;
+  color: #827C70;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__axis span:first-child {
+  transform: translateY(2px);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__axis span:last-child {
+  transform: translateY(-100%);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__track {
+  position: relative;
+  border-right: 1px solid rgba(225, 219, 207, 0.72);
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      rgba(225, 219, 207, 0.78) 0px,
+      rgba(225, 219, 207, 0.78) 1px,
+      transparent 1px,
+      transparent 24px,
+      rgba(225, 219, 207, 0.34) 24px,
+      rgba(225, 219, 207, 0.34) 25px,
+      transparent 25px,
+      transparent 48px
+    ),
+    #FCFBF7;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__track:last-child {
+  border-right: none;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__track--today {
+  background-color: #F4F7EE;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__track--interactive {
+  cursor: crosshair;
+}
+
+/* Subtle Hover Ghost Slot Preview */
+.student-view-root.student-workspace-shell .student-agenda-grid__ghost {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  border-radius: 8px;
+  border: 1.5px dashed rgba(76, 101, 71, 0.52);
+  background: rgba(220, 229, 213, 0.42);
+  pointer-events: none;
+  display: flex;
+  align-items: flex-start;
+  padding: 3px 6px;
+  z-index: 1;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__ghost span {
+  font-size: 0.68rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: #3B5535;
+}
+
+/* Live Vietnam Current-Time Hairline */
+.student-view-root.student-workspace-shell .student-agenda-grid__now-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #A96B4B;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__now-line::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #A96B4B;
+}
+
+/* Terracotta Homework Deadline Hairline (never occupies time slots) */
+.student-view-root.student-workspace-shell .student-agenda-grid__deadline-line {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: 3px;
+  border: none;
+  padding: 0;
+  border-radius: 999px;
+  background: #BB8867;
+  transform: translateY(-50%);
+  cursor: pointer;
+  z-index: 3;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__deadline-line::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__deadline-line:hover {
+  background: #9B5D3B;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__deadline-tag {
+  position: absolute;
+  right: 4px;
+  top: -11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #F4E6D8;
+  border: 1px solid #DFC2A7;
+  color: #6E3F27;
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: calc(100% - 8px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Proportional Student-Owned Event Blocks */
+.student-view-root.student-workspace-shell .student-agenda-grid__block {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  padding: 4px 7px;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  z-index: 2;
+  transition: box-shadow 120ms ease, filter 120ms ease;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__block:hover,
+.student-view-root.student-workspace-shell .student-agenda-grid__block:focus-visible {
+  z-index: 5;
+  box-shadow: 0 4px 14px rgba(51, 60, 50, 0.14);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__block--class {
+  background: #DCE6D5;
+  border: 1px solid #9CB491;
+  border-left: 3px solid #59794F;
+  color: #263B21;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__block--personal {
+  background: #F4EFE2;
+  border: 1px dashed #A39A84;
+  border-left: 3px solid #9A795E;
+  color: #36382E;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__block--done {
+  opacity: 0.78;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__block--done .student-agenda-grid__block-title {
+  text-decoration: line-through;
+  text-decoration-color: #7D8476;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__block--skipped {
+  opacity: 0.62;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__block-time {
+  font-size: 0.65rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__block-bell {
+  margin-left: 3px;
+  font-size: 0.64rem;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__block-title {
+  font-size: 0.74rem;
+  font-weight: 650;
+  line-height: 1.22;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: break-word;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__block--compact {
+  padding: 2px 6px;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__block--compact .student-agenda-grid__block-title {
+  -webkit-line-clamp: 1;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__block-meta {
+  font-size: 0.64rem;
+  opacity: 0.78;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-calendar__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-top: 1px solid var(--student-border-quiet, #E1DBCF);
+  background: #FAF7EF;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-calendar__hint {
+  font-size: 0.72rem;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+/* ── Desktop 2-Column Interactive Day View (>= 768px) ── */
+.student-view-root.student-workspace-shell .student-agenda-day-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(280px, 340px);
+  gap: 18px;
+  align-items: start;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-day-split__head {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding-right: 14px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--student-border-quiet, #E1DBCF);
+  background: #FAF7EF;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-day-split__head-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--student-font-display, Georgia, serif);
+  font-size: 1.08rem;
+  color: var(--student-ink-heading, #3F523A);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-day-split__today-pill {
+  font-family: var(--student-font-body);
+  font-size: 0.68rem;
+  font-weight: 650;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #DCE5D5;
+  color: #35502D;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-day-rail__card {
+  background: rgba(255, 253, 247, 0.92);
+  border: 1px solid var(--student-border-quiet, #E1DBCF);
+  border-radius: 18px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 6px 26px rgba(62, 65, 46, 0.045);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-day-rail__heading {
+  font-size: 1.18rem;
+  color: var(--student-ink-heading, #3F523A);
+  margin: 0;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-day-rail__empty {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #F6F2E9;
+  border: 1px solid #E5DFD2;
+  color: var(--student-ink-secondary, #6F695E);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 920px) {
+  .student-view-root.student-workspace-shell .student-agenda-day-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── Compact Interactive Home Week Board (student-home-visual-review.html) ── */
+.student-view-root.student-workspace-shell .student-home-week-board {
+  display: grid;
+  grid-template-columns: 36px repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  margin: 10px 0 4px;
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__day {
+  display: grid;
+  place-items: center;
+  min-height: 34px;
+  padding: 3px 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--student-ink-secondary, #756F64);
+  font-size: 0.68rem;
+  line-height: 1.15;
+  cursor: pointer;
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__day b {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--student-ink, #333C32);
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__day:hover {
+  background: #EEEDE4;
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__day--today {
+  background: #DCE5D4;
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__day--today b {
+  color: #36502E;
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__axis,
+.student-view-root.student-workspace-shell .student-home-week-board__track {
+  position: relative;
+  height: clamp(230px, 32dvh, 330px);
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__axis span {
+  position: absolute;
+  left: 0;
+  transform: translateY(-50%);
+  font-size: 0.62rem;
+  color: var(--student-ink-secondary, #756F64);
+  font-variant-numeric: tabular-nums;
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__axis span:first-child {
+  transform: translateY(0);
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__axis span:last-child {
+  transform: translateY(-100%);
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__track {
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      #E4DED3 0px,
+      #E4DED3 1px,
+      transparent 1px,
+      transparent calc(100% / var(--home-board-intervals, 8))
+    ),
+    #F6F3EB;
+  border-radius: 6px;
+  border-bottom: 1px solid #E4DED3;
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__track--today {
+  background-color: #EDF0E6;
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__track--interactive {
+  cursor: crosshair;
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__block {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  min-height: 12px;
+  padding: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  overflow: hidden;
+  opacity: 0.94;
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__block:hover,
+.student-view-root.student-workspace-shell .student-home-week-board__block:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--student-accent, #4C6547);
+  outline-offset: 1px;
+  z-index: 2;
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__block--class {
+  background: #98B08A;
+  border: 1px solid #79946E;
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__block--study {
+  background: #D7D2BE;
+  border: 1px dashed #938E78;
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__block--done {
+  opacity: 0.65;
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__block--done span {
+  text-decoration: line-through;
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__block--skipped {
+  opacity: 0.5;
+  filter: grayscale(0.35);
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__block span {
+  display: block;
+  color: #293A23;
+  font-size: 0.6rem;
+  line-height: 1.15;
+  padding: 2px;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  max-height: 100%;
+  text-align: left;
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__block--deadline {
+  background: #BB8867;
+  border: 0;
+  height: 3px !important;
+  min-height: 3px;
+  border-radius: 2px;
+  transform: translateY(-50%);
+}
+
+.student-view-root.student-workspace-shell .student-home-week-board__block--deadline::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+
+/* ── Desktop 7-Day Chronological Week Grid (>= 768px) ── */
+.student-view-root.student-workspace-shell .student-agenda-desktop-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 10px;
+  align-items: stretch;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-desktop-col {
+  background: rgba(255, 253, 247, 0.86);
+  border: 1px solid var(--student-border-quiet, #E1DBCF);
+  border-radius: 14px;
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 260px;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-desktop-col--today {
+  background: var(--student-surface, #FFFDF7);
+  border-color: #B8C9AE;
+  box-shadow: 0 3px 14px rgba(64, 91, 56, 0.06);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-desktop-col__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--student-border-quiet, #E1DBCF);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-desktop-col__date {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-desktop-col__dow {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-desktop-col--today .student-agenda-desktop-col__dow,
+.student-view-root.student-workspace-shell .student-agenda-desktop-col--today .student-agenda-desktop-col__num {
+  color: #3F523A;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-desktop-col__num {
+  font-family: var(--student-font-display);
+  font-size: 1.15rem;
+  line-height: 1.15;
+  color: var(--student-ink, #333C32);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-desktop-col__add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--student-ink-secondary, #756F64);
+  font-size: 1rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-desktop-col__add:hover {
+  background: #E5ECE0;
+  color: #3B5234;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-desktop-col__items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-desktop-col__free {
+  font-size: 0.74rem;
+  color: #8A8478;
+  padding: 6px 2px;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-chip-card {
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--student-border-quiet, #E1DBCF);
+  background: var(--student-surface, #FFFDF7);
+  color: var(--student-ink, #333C32);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-chip-card:hover {
+  border-color: #C3BCAA;
+  background: #FAF6EC;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-chip-card--deadline {
+  background: #F1E5D8;
+  border-color: #E5CFB9;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-chip-card--class {
+  border-left: 3px solid #6F8B65;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-chip-card--study,
+.student-view-root.student-workspace-shell .student-agenda-chip-card--practice,
+.student-view-root.student-workspace-shell .student-agenda-chip-card--review,
+.student-view-root.student-workspace-shell .student-agenda-chip-card--exam_prep,
+.student-view-root.student-workspace-shell .student-agenda-chip-card--other {
+  border-left: 3px solid #B58A6C;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-chip-card__time {
+  font-size: 0.68rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-agenda-chip-card--deadline .student-agenda-chip-card__time {
+  color: #8A593E;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-chip-card__title {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--student-ink, #333C32);
+  line-height: 1.28;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-chip-card__meta {
+  font-size: 0.68rem;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+/* ── Empty day prompt with direct creation (AG-8) ── */
+.student-view-root.student-workspace-shell .student-agenda-page__empty-card--actionable {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+/* ── Home Agenda Legend & +Study Button (approved-1366x768.png) ── */
+.student-view-root.student-workspace-shell .student-home-agenda__sub-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda__add-study {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--student-accent, #4C6547);
+  font-family: var(--student-font-body);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda__add-study:hover {
+  background: rgba(76, 101, 71, 0.08);
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda__add-study--icon {
+  justify-self: end;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 9px;
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda__legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--student-border-quiet, #E1DBCF);
+  font-size: 0.7rem;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda__legend-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda__legend-swatch--class {
+  background: #76936B;
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda__legend-swatch--study {
+  background: #A99F91;
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda__legend-swatch--deadline {
+  width: 10px;
+  height: 4px;
+  border-radius: 999px;
+  background: #A66E51;
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda-row__time-stack {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--student-ink-secondary, #756F64);
+}
+
+.student-view-root.student-workspace-shell .student-home-agenda-row__time-stack strong {
+  color: var(--student-ink, #333C32);
+  font-weight: 600;
+}
+
+/* ── Event Form Sheet & Detail Sheet Styles ── */
+.student-agenda-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.student-agenda-form__two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.student-agenda-form__weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.student-agenda-form__weekday-chip {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid #D9D5C9;
+  background: #FAF8F1;
+  color: #55594E;
+  font-family: var(--student-font-body, 'Inter', sans-serif);
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.student-agenda-form__weekday-chip--active {
+  background: #DCE5D5;
+  border-color: #9EB393;
+  color: #2F462A;
+  font-weight: 650;
+}
+
+.student-agenda-form__scope-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #F6F2E9;
+  border: 1px solid #E1DBCF;
+}
+
+.student-agenda-form__scope-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 40px;
+  padding: 4px 2px;
+  cursor: pointer;
+  font-size: 0.86rem;
+  color: #333C32;
+}
+
+.student-agenda-form__scope-option input[type="radio"] {
+  margin-top: 3px;
+  width: 18px;
+  height: 18px;
+  accent-color: #4C6547;
+  flex-shrink: 0;
+}
+
+.student-agenda-form__conflict {
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: #F4E4DC;
+  border: 1px solid #C88A72;
+  color: #7A3824;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  font-weight: 500;
+}
+
+.student-agenda-form__preview-warn {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #F6ECE4;
+  border: 1px solid #D6B09A;
+  color: #6E3A24;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.student-agenda-form__helper {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #6B665B;
+  line-height: 1.45;
+}
+
+.student-agenda-form__footer-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.student-agenda-form__delete-link {
+  min-height: 44px;
+  width: 100%;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: #8F432E;
+  font-family: var(--student-font-body, 'Inter', sans-serif);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.student-agenda-form__delete-link:hover {
+  background: rgba(143, 67, 46, 0.08);
+}
+
+/* ── Event Detail Sheet ── */
+.student-agenda-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.student-agenda-detail__meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #FAF7EF;
+  border: 1px solid #E5DFD2;
+}
+
+.student-agenda-detail__meta-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.86rem;
+}
+
+.student-agenda-detail__meta-row dt {
+  color: #6E695E;
+}
+
+.student-agenda-detail__meta-row dd {
+  margin: 0;
+  color: #333C32;
+  font-weight: 550;
+  text-align: right;
+}
+
+.student-agenda-detail__status-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.student-agenda-detail__status-btn {
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid #D9D5C8;
+  background: #FAF8F1;
+  color: #54594E;
+  font-family: var(--student-font-body, 'Inter', sans-serif);
+  font-size: 0.84rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.student-agenda-detail__status-btn--active {
+  background: #DCE5D5;
+  border-color: #7E9A72;
+  color: #2E4629;
+  font-weight: 650;
+}
+
+.student-agenda-detail__material-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #E1DBCF;
+  background: #FAF7EF;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.student-agenda-detail__material-card--unavailable {
+  background: #F5ECE6;
+  border-color: #DBC0B0;
+}
+
+/* ── Homework Obligation Reminder Control & Settings Defaults ── */
+.student-obligation-reminder {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #DFD9CC;
+  background: #FAF7EF;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.student-obligation-reminder__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.student-obligation-reminder__label {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #3F523A;
+}
+
+.student-obligation-reminder__select {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid #CFD4C5;
+  background: #FFFDF7;
+  color: #333C32;
+  font-family: var(--student-font-body, 'Inter', sans-serif);
+  font-size: 0.86rem;
+}
+
+.student-obligation-reminder__helper {
+  margin: 0;
+  font-size: 0.76rem;
+  color: #6B665B;
+  line-height: 1.45;
+}
+
+.student-settings__study-reminders {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #E5DFD2;
+}
+
+.student-settings__toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.student-settings__toggle-row input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: #4C6547;
+  flex-shrink: 0;
+}
+
+@media (max-width: 767.98px) {
+  .student-view-root.student-workspace-shell .student-agenda-page__nav-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .student-view-root.student-workspace-shell .student-home-agenda__add-study {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .student-agenda-form__two-col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

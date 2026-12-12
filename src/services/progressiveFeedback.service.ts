@@ -313,8 +313,13 @@ function isDryProgressiveSummary(summary: string): boolean {
     );
 }
 
-async function buildProgressiveFeedbackRecord(studentId: string, now: number): Promise<ProgressiveFeedbackRecord | null> {
-    const allResults = await getResultsByStudent(studentId);
+async function buildProgressiveFeedbackRecord(
+    studentId: string,
+    now: number,
+    allowedResultFilter?: (result: EnhancedTestResultRecord) => boolean,
+): Promise<ProgressiveFeedbackRecord | null> {
+    const rawResults = await getResultsByStudent(studentId);
+    const allResults = allowedResultFilter ? rawResults.filter(allowedResultFilter) : rawResults;
     const recentResults = [...allResults]
         .filter(result => !!result.submittedAt)
         .sort((a, b) => b.submittedAt - a.submittedAt)
@@ -402,7 +407,11 @@ export const refreshProgressiveFeedback = withRestoreGuard(
     null as ProgressiveFeedbackRecord | null,
 )(async function _refreshProgressiveFeedback(
     studentId: string,
-    options?: { manual?: boolean; force?: boolean }
+    options?: {
+        manual?: boolean;
+        force?: boolean;
+        allowedResultFilter?: (result: EnhancedTestResultRecord) => boolean;
+    }
 ): Promise<ProgressiveFeedbackRecord | null> {
     const manual = options?.manual === true;
     const force = options?.force === true;
@@ -418,7 +427,7 @@ export const refreshProgressiveFeedback = withRestoreGuard(
         }
     }
 
-    const nextRecord = await buildProgressiveFeedbackRecord(studentId, now);
+    const nextRecord = await buildProgressiveFeedbackRecord(studentId, now, options?.allowedResultFilter);
     if (!nextRecord) {
         return null;
     }

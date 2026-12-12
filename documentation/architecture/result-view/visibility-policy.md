@@ -1,5 +1,9 @@
 # Result View Visibility Policy
 
+## 2026-12-09 Result governance documentation migration
+
+The checked-in visibility policy remains authoritative. Moving historical documentation does not alter ownership checks, release gates, or datastore access rules.
+
 ## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
 
 The Listening V2 Master Editor saves pending visibility with the owner draft. Publishing applies it to the catalog and Master metadata using the existing Worker rules. `listeningV2M4Rules.emulator.test.ts` exercises collection draft writes and verifies pending visibility leaves catalog metadata private. Saved-result visibility continues to use the result ownership and release rules below.
@@ -186,3 +190,27 @@ Server-owned `result-completed`, `result-reviewed`, and `feedback-saved` notific
 ## 2026-12-08 Reading V2 Modernization Phase 0c orphan Studio cleanup
 
 `src/config/featureRegistry.ts` removes the dead `toolbarMoreMenu` Studio action; no result visibility, ownership, or release-gate policy changed.
+
+## 2026-12-09 PRD 0064 Student Experience Reimagining
+
+PRD 0064 (`feat/student-view-overhaul`) updates student-shell saved-result presentation (`ResultSlidePanel`, `SharedSavedResultCore`, `OverviewTab`, `AttemptHistory`, `BookResultAdapter`, `AcademicRecordPage`, `AcademicRecordHistoryPage`, `StudentDashboardPage`, `StudentHomeworkListPage`, `StudentHomeworkDetailPage`) and adds an isolated, Worker-written `/student_agenda/$studentId` subtree (`.write: false`, owner-only `.read`) in `database.rules.json`. RTDB `test_results/{resultId}` rules, the two-step teacher visibility gate, live-session `reviewState` release gating, `ResultDetailPage` student redirect + teacher/admin `LegacyResultDetailView` ownership checks, solo-practice analytics exclusion, and Book Public vs Homework visibility rules remain unchanged.
+
+## 2026-12-09 Student View Documentation System Consolidation
+
+Documentation-only update (`docs/student-view-documentation-system`) lists existing host `AcademicRecordHistoryPage` in `documentation/rules/result-view-reuse.md` and consolidates student docs under `documentation/student-view/`. No result visibility, ownership, release-gate, or Firebase rule policy changed.
+
+## 2026-12-09 Student Home Layout Preference (`Beside Agenda` + `Above Agenda` + `Random`)
+
+`feat/student-home-layout-preference` persists only a client-side desktop Home layout preference (`random` | `beside` | `above`) via `src/core/platform/storage.ts` and updates `StudentDashboardPage.jsx` / `StudentSettingsPage.tsx` / `featureRegistry.ts`. No result visibility, ownership, release-gate, or Firebase rule policy changed.
+
+## 2026-12-09 Result score display rounding
+
+`fix/score-display-rounding` is a display-only formatting change (2-decimal rounding of points in `OverviewTab.tsx` and `StudentTestResultsPage.tsx`). No result visibility, ownership, release-gate, or Firebase rule policy changed.
+
+## 2026-12-10 Student Library On-Focus Search Workspace
+
+`feat/student-view-design` updates client-side Student Library search workspace transitions and `src/config/featureRegistry.ts` action IDs only. No result visibility, ownership, release-gate, or Firebase rule policy changed.
+
+## 2026-12-11 Student Academic Record Redesign & Student Home Polish
+
+`feat/student-academic-record-redesign` updates client-side Academic Record / Result History and Student Home layout and presentation (`AcademicRecordPage.tsx`, `AcademicRecordHistoryPage.tsx`, `StudentDashboardPage.jsx`) and registers Academic Record telemetry actions in `src/config/featureRegistry.ts`. Existing homework release gating (`filterAuthorizedAcademicResults`), THCS locked-homework skill hiding, `DeferredResultSlidePanel` ownership/release checks, and Firebase rules remain unchanged.

@@ -5,14 +5,70 @@
 
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ROUTES } from '../constants/routes';
+import { ROUTES, buildRoute, type RouteName, type RouteParams } from '../constants/routes';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { Card, CardBody, Button } from '../components/modern';
+
+interface SubmissionReturnContext {
+  route?: RouteName;
+  params?: RouteParams;
+  path?: string;
+  search?: string;
+  originLabel?: string;
+}
 
 interface SubmissionCompleteState {
   sessionCode?: string;
   testId?: string;
   studentName?: string;
+  returnContext?: SubmissionReturnContext;
+}
+
+const ALLOWED_RETURN_ROUTES = new Set<RouteName>([
+  'STUDENT_DASHBOARD',
+  'STUDENT_HOMEWORK',
+  'STUDENT_HOMEWORK_DETAIL',
+  'STUDENT_LIBRARY',
+  'STUDENT_LIBRARY_BOOKS',
+  'STUDENT_COURSES',
+  'STUDENT_COURSE_DETAIL',
+  'STUDENT_CLASS_DETAIL',
+  'STUDENT_ACADEMIC_RECORD',
+  'STUDENT_AGENDA',
+]);
+
+function resolveReturnTarget(returnContext?: SubmissionReturnContext): string {
+  if (!returnContext) {
+    return ROUTES.STUDENT_DASHBOARD;
+  }
+
+  const safeSearch =
+    typeof returnContext.search === 'string' && returnContext.search.startsWith('?')
+      ? returnContext.search
+      : '';
+
+  if (returnContext.route && ALLOWED_RETURN_ROUTES.has(returnContext.route)) {
+    try {
+      const built = buildRoute(returnContext.route, returnContext.params);
+      if (built && !built.includes(':')) {
+        return `${built}${safeSearch}`;
+      }
+    } catch {
+      return ROUTES.STUDENT_DASHBOARD;
+    }
+  }
+
+  if (
+    typeof returnContext.path === 'string'
+    && (returnContext.path === '/student' || returnContext.path.startsWith('/student/'))
+    && !returnContext.path.includes('..')
+    && !returnContext.path.includes('\\')
+    && !/[\r\n]/.test(returnContext.path)
+  ) {
+    return `${returnContext.path}${safeSearch}`;
+  }
+
+  return ROUTES.STUDENT_DASHBOARD;
 }
 
 export const SubmissionCompletePage: React.FC = () => {
@@ -20,7 +76,7 @@ export const SubmissionCompletePage: React.FC = () => {
   const navigate = useNavigate();
   const { trackAction } = useFeatureTracking('results');
   const state = (location.state as SubmissionCompleteState) || {};
-  const { sessionCode, testId, studentName } = state;
+  const { sessionCode, testId, studentName, returnContext } = state;
 
   React.useEffect(() => {
     if (!sessionCode && !testId) {
@@ -30,11 +86,13 @@ export const SubmissionCompletePage: React.FC = () => {
   }, [navigate, sessionCode, testId]);
 
   const handleReturnToDashboard = () => {
+    const targetPath = resolveReturnTarget(returnContext);
     trackAction('returnToDashboard', {
       source: 'submission_complete',
       hasSessionCode: Boolean(sessionCode),
+      ...(returnContext?.route ? { returnRoute: returnContext.route } : {}),
     });
-    navigate(ROUTES.STUDENT_DASHBOARD, { replace: true });
+    navigate(targetPath, { replace: true });
   };
 
   return (

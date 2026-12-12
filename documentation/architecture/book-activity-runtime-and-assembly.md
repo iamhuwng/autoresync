@@ -89,9 +89,8 @@ Every new RTDB node, Firestore collection, R2/Worker path, route, notification, 
 
 ### Public Books Catalog Data Owner
 
-`StudentLibraryPage` owns the dedicated Books tab through `usePublicBookCatalog`;
-`StudentPublicBooksPanel` only renders summaries and dispatches navigation/actions.
-The dataset is separate from the generic material tabs and shared right-rail data.
+`StudentLibraryPage` (`/student/library`) and the dedicated full books catalogue `StudentAllBooksPage` (`/student/library/books`, added in PRD 0064) consume public book readiness via `usePublicBookCatalog` / authorized catalog loaders (`StudentPublicBooksPanel` / `LibraryBookCard` only render summaries and dispatch navigation/actions).
+The dataset is separate from the generic material tabs and `StudentShellDataContext` shell data.
 Its only list read is `material_catalog/public_book_readiness`, ordered by
 `updatedAt` with a 12-row page plus one sentinel and an exact timestamp/Book-key
 cursor. Firebase snapshot iteration order is authoritative for equal timestamps.
@@ -117,7 +116,8 @@ Books tab, launch, PDF, autosave/submission and Results; substituted external
 transports qualify that evidence as local integration. These requirements do not
 claim lane acceptance or deployed state. Student host ownership and refresh rules
 follow `documentation/rules/student-data-loading.md` and shell composition follows
-`documentation/architecture/student-shell-right-rail-architecture.md`.
+`documentation/student-view/README.md` and `documentation/student-view/shell-navigation-and-overlays.md`
+(the permanent right rail was retired in PRD 0064).
 
 ## Source PDF Delivery
 
@@ -210,6 +210,8 @@ These files may remain for unrelated legacy flows until separately retired. Any 
 
 ## Related Docs
 
+- `documentation/student-view/README.md`
+- `documentation/student-view/pages-and-journeys.md`
 - `documentation/architecture/book-editor-authoring-modal-architecture.md`
 - `documentation/architecture/student-test-delivery-projections.md`
 - `documentation/architecture/course-class-management.md`
