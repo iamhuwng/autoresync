@@ -1,0 +1,179 @@
+#!/usr/bin/env node
+/**
+ * Teacher Workspace Legacy-Residue Guardrail
+ *
+ * Prevents migrated Teacher Workspace pages and shared `teacher-ui` primitives from
+ * regressing back to legacy chrome (`TeacherHeader`), glass cards, native browser
+ * alert/confirm dialogs, CSS `zoom:`, mojibake, or banned `@mantine/` imports.
+ *
+ * Add every newly migrated Teacher page (and its CSS/sub-directory) to
+ * `MIGRATED_TEACHER_TARGETS` as each overhaul slice lands.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const MIGRATED_TEACHER_TARGETS = [
+    'src/pages/TeacherHomePage.tsx',
+    'src/pages/TeacherHomePage.css',
+    'src/pages/TeacherLobbyPage.jsx',
+    'src/pages/TeacherStudentsPage.tsx',
+    'src/pages/TeacherStudentsPage.css',
+    'src/pages/teacher-students',
+    'src/components/teacher-ui',
+];
+
+const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.css']);
+const TEST_FILE_PATTERN = /\.(test|spec)\.[jt]sx?$/;
+
+/**
+ * Explicit narrow grandfather budgets for Tier 1 (Refine) pages with pre-existing
+ * test assertions on legacy browser dialogs. Count can only stay equal or decrease;
+ * adding even 1 new violation fails CI.
+ */
+const GRANDFATHERED_RULE_BUDGETS = {
+    'src/pages/TeacherLobbyPage.jsx': {
+        'no-browser-dialogs': 2,
+    },
+};
+
+const JS_COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/;
+
+export const LEGACY_RESIDUE_RULES = [
+    {
+        id: 'no-mantine-import',
+        label: 'Banned @mantine/* import',
+        appliesTo: (relPath) => !relPath.endsWith('.css'),
+        pattern: /from\s+['"]@mantine\/|import\s+['"]@mantine\//,
+    },
+    {
+        id: 'no-legacy-teacher-header',
+        label: 'Direct legacy TeacherHeader usage (use TeacherWorkspaceShell or a TeacherPageArchetype instead)',
+        appliesTo: (relPath) => !relPath.endsWith('.css') && relPath !== 'src/components/teacher-ui/TeacherWorkspaceShell.tsx',
+        pattern: /<TeacherHeader\b|import\s+\{[^}]*\bTeacherHeader\b[^}]*\}/,
+    },
+    {
+        id: 'no-legacy-glass-card',
+        label: 'Legacy Card variant="glass" (use warm matte --teacher-surface tokens instead)',
+        appliesTo: (relPath) => !relPath.endsWith('.css'),
+        pattern: /variant\s*=\s*["']glass["']/,
+    },
+    {
+        id: 'no-browser-dialogs',
+        label: 'Native window.alert/confirm/prompt (use TeacherConfirmDialog or shared toast instead)',
+        appliesTo: (relPath) => !relPath.endsWith('.css'),
+        pattern: /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/,
+    },
+    {
+        id: 'no-css-zoom',
+        label: 'CSS zoom property (use shared --teacher-* typography and density tokens instead)',
+        appliesTo: (relPath) => relPath.endsWith('.css'),
+        pattern: /(?:^|[;{\s])zoom\s*:/,
+    },
+    {
+        id: 'no-mojibake',
+        label: 'UTF-8 mojibake sequence (e.g. "Â·" or "Ã")',
+        appliesTo: () => true,
+        pattern: /\u00c2\u00b7|\u00c3[\u0080-\u00bf]/,
+    },
+];
+
+function toPosixPath(value) {
+    return value.split(path.sep).join('/');
+}
+
+function collectFilesFromTarget(repoRoot, targetRelPath) {
+    const absoluteTarget = path.resolve(repoRoot, targetRelPath);
+    if (!fs.existsSync(absoluteTarget)) {
+        return [];
+    }
+
+    const stat = fs.statSync(absoluteTarget);
+    if (stat.isFile()) {
+        return [toPosixPath(path.relative(repoRoot, absoluteTarget))];
+    }
+
+    const collected = [];
+    const stack = [absoluteTarget];
+    while (stack.length > 0) {
+        const current = stack.pop();
+        for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+            const fullPath = path.join(current, entry.name);
+            if (entry.isDirectory()) {
+                stack.push(fullPath);
+                continue;
+            }
+            const ext = path.extname(entry.name);
+            if (!SOURCE_EXTENSIONS.has(ext) || TEST_FILE_PATTERN.test(entry.name)) {
+                continue;
+            }
+            collected.push(toPosixPath(path.relative(repoRoot, fullPath)));
+        }
+    }
+    return collected.sort();
+}
+
+export function scanSourceForLegacyResidue(relPath, content) {
+    const normalizedPath = toPosixPath(relPath);
+    const isCss = normalizedPath.endsWith('.css');
+    const violations = [];
+    const lines = content.split(/\r?\n/);
+
+    for (const rule of LEGACY_RESIDUE_RULES) {
+        if (!rule.appliesTo(normalizedPath)) continue;
+        const ruleMatches = [];
+        lines.forEach((line, index) => {
+            if (!isCss && rule.id !== 'no-mojibake' && JS_COMMENT_LINE.test(line)) {
+                return;
+            }
+            if (rule.pattern.test(line)) {
+                ruleMatches.push({
+                    file: normalizedPath,
+                    line: index + 1,
+                    ruleId: rule.id,
+                    label: rule.label,
+                    snippet: line.trim().slice(0, 120),
+                });
+            }
+        });
+
+        const allowedBudget = GRANDFATHERED_RULE_BUDGETS[normalizedPath]?.[rule.id] ?? 0;
+        if (ruleMatches.length > allowedBudget) {
+            violations.push(...ruleMatches.slice(allowedBudget));
+        }
+    }
+
+    return violations;
+}
+
+export function runTeacherLegacyResidueCheck({
+    repoRoot = process.cwd(),
+    targets = MIGRATED_TEACHER_TARGETS,
+} = {}) {
+    const files = Array.from(
+        new Set(targets.flatMap((target) => collectFilesFromTarget(repoRoot, target)))
+    ).sort();
+
+    const violations = [];
+    for (const relPath of files) {
+        const content = fs.readFileSync(path.resolve(repoRoot, relPath), 'utf8');
+        violations.push(...scanSourceForLegacyResidue(relPath, content));
+    }
+
+    return { files, violations };
+}
+
+const isCliEntry = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isCliEntry) {
+    const { files, violations } = runTeacherLegacyResidueCheck();
+    if (violations.length > 0) {
+        console.error(`[teacher-legacy-residue] FAIL: ${violations.length} violation(s) found across ${files.length} migrated file(s):`);
+        for (const item of violations) {
+            console.error(`  - ${item.file}:${item.line} [${item.ruleId}] ${item.label}`);
+            console.error(`      ${item.snippet}`);
+        }
+        process.exit(1);
+    }
+    console.log(`[teacher-legacy-residue] OK: ${files.length} migrated teacher workspace file(s) clean.`);
+}

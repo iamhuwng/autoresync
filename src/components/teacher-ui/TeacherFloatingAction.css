@@ -1,0 +1,52 @@
+.teacher-floating-action {
+    position: fixed;
+    inset-inline-end: 28px;
+    inset-block-end: max(24px, env(safe-area-inset-bottom, 0px));
+    z-index: 32;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-block-size: 46px;
+    padding: 0 18px;
+    border: 1px solid #345849;
+    border-radius: 999px;
+    background: var(--teacher-accent);
+    color: #fffefa;
+    box-shadow: 0 8px 22px rgba(63, 106, 88, 0.24);
+    font: 600 var(--teacher-body-size)/1 var(--teacher-sans);
+    cursor: pointer;
+    transition: background-color 0.14s ease, transform 0.14s ease;
+}
+
+.teacher-floating-action:hover:not(:disabled) {
+    background: #345849;
+}
+
+.teacher-floating-action:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.teacher-floating-action.is-raised {
+    inset-block-end: max(76px, calc(env(safe-area-inset-bottom, 0px) + 56px));
+}
+
+.teacher-floating-action:focus-visible {
+    outline: 2px solid var(--teacher-accent);
+    outline-offset: 3px;
+}
+
+@container teacher-workspace (max-width: 699px) {
+    .teacher-floating-action {
+        inset-inline-end: 16px;
+        inset-block-end: max(16px, env(safe-area-inset-bottom, 0px));
+        inline-size: 46px;
+        block-size: 46px;
+        padding: 0;
+        justify-content: center;
+    }
+
+    .teacher-floating-action__label {
+        display: none;
+    }
+}

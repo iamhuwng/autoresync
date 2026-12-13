@@ -160,3 +160,50 @@ export const RecordDetailLayout: React.FC<RecordDetailLayoutProps> = ({
         </TeacherWorkspaceShell>
     );
 };
+
+export interface FocusedStudioLayoutProps extends ShellPassThrough {
+    readonly toolbar?: React.ReactNode;
+    readonly statusBar?: React.ReactNode;
+    readonly inspector?: React.ReactNode;
+    readonly inspectorOpen?: boolean;
+    readonly mainId?: string;
+    readonly mainClassName?: string;
+    readonly children: React.ReactNode;
+}
+
+/**
+ * Archetype 4 — Focused Studio & Authoring (Reading V2 Studio, Listening V2 Studio,
+ * THCS Test Editor, Writing Grading).
+ * Full-width workspace canvas inside the persistent Teacher Workspace Shell with
+ * optional sticky action toolbar, status bar, unsaved-work navigationGuard, and inspector.
+ */
+export const FocusedStudioLayout: React.FC<FocusedStudioLayoutProps> = ({
+    toolbar,
+    statusBar,
+    inspector,
+    inspectorOpen = false,
+    mainId = 'teacher-workspace-main',
+    mainClassName,
+    children,
+    ...shellProps
+}) => {
+    const mainClasses = ['teacher-archetype-studio-main', mainClassName].filter(Boolean).join(' ');
+
+    return (
+        <TeacherWorkspaceShell {...shellProps} skipHref={shellProps.skipHref ?? `#${mainId}`}>
+            <main
+                className={mainClasses}
+                id={mainId}
+                tabIndex={-1}
+                data-inspector-open={inspectorOpen ? 'true' : 'false'}
+            >
+                {toolbar && <div className="teacher-archetype-studio-toolbar">{toolbar}</div>}
+                <div className="teacher-archetype-studio-stage" data-inspector-open={inspectorOpen ? 'true' : 'false'}>
+                    <section className="teacher-archetype-studio-canvas">{children}</section>
+                    {inspectorOpen && inspector}
+                </div>
+                {statusBar && <footer className="teacher-archetype-studio-status">{statusBar}</footer>}
+            </main>
+        </TeacherWorkspaceShell>
+    );
+};

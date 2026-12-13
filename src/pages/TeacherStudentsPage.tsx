@@ -10,7 +10,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
-    IconPlus,
     IconUserPlus,
     IconUsers,
 } from '@tabler/icons-react';
@@ -29,10 +28,14 @@ import {
     WorkspaceLedgerLayout,
     TeacherStateBlock,
     TeacherConfirmDialog,
+    TeacherUnderlineTabs,
+    TeacherBulkDock,
+    TeacherFloatingAction,
     createTeacherOriginState,
     readTeacherOriginState,
     toast,
     type TeacherBreadcrumbItem,
+    type TeacherUnderlineTabItem,
 } from '../components/teacher-ui';
 import {
     getStudentDisplayName,
@@ -538,67 +541,53 @@ const TeacherStudentsPage: React.FC = () => {
 
     const bulkActionMarksDone = statusFilter !== 'done';
 
+    const tabItems: readonly TeacherUnderlineTabItem<TeacherStudentsTab>[] = [
+        {
+            id: 'students',
+            label: 'Students',
+            icon: <IconUsers size={15} stroke={1.75} aria-hidden="true" />,
+        },
+        {
+            id: 'requests',
+            label: 'My Requests',
+            icon: <IconUserPlus size={15} stroke={1.75} aria-hidden="true" />,
+            count: roster.pendingRequestCount,
+            countTestId: 'stat-pending-requests',
+        },
+    ];
+
     const tabsNode = (
-        <nav className="ts-tabs" role="tablist" aria-label="Student workspace sections">
-            <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'students'}
-                className={`ts-tab${activeTab === 'students' ? ' is-active' : ''}`}
-                onClick={() => handleSwitchTab('students')}
-            >
-                <IconUsers size={15} stroke={1.75} aria-hidden="true" />
-                <span>Students</span>
-            </button>
-            <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'requests'}
-                className={`ts-tab${activeTab === 'requests' ? ' is-active' : ''}`}
-                onClick={() => handleSwitchTab('requests')}
-            >
-                <IconUserPlus size={15} stroke={1.75} aria-hidden="true" />
-                <span>My Requests</span>
-                {roster.pendingRequestCount > 0 && (
-                    <span className="ts-count-pill" data-testid="stat-pending-requests">
-                        {roster.pendingRequestCount}
-                    </span>
-                )}
-            </button>
-        </nav>
+        <TeacherUnderlineTabs
+            items={tabItems}
+            activeId={activeTab}
+            onChange={handleSwitchTab}
+            ariaLabel="Student workspace sections"
+        />
     );
 
-    const selectionDockNode = activeTab === 'students' && selectionMode && selectedStudents.length > 0 ? (
-        <div className="ts-selection-dock" role="region" aria-label="Bulk student actions">
-            <span className="ts-selection-dock__count">
-                <strong>{selectedStudents.length}</strong>{' '}
-                {selectedStudents.length === 1 ? 'student' : 'students'} selected
-            </span>
-            <div className="ts-selection-dock__actions">
-                <button
-                    type="button"
-                    className="ts-selection-dock__btn is-primary"
-                    onClick={() =>
+    const selectionDockNode = activeTab === 'students' && selectionMode ? (
+        <TeacherBulkDock
+            selectedCount={selectedStudents.length}
+            itemLabelSingular="student"
+            itemLabelPlural="students"
+            ariaLabel="Bulk student actions"
+            actions={[
+                {
+                    id: 'toggle-done',
+                    label: bulkActionMarksDone ? 'Mark as Done' : 'Restore to Active',
+                    tone: 'primary',
+                    onClick: () =>
                         setPendingDoneAction({
                             students: selectedStudents,
                             markAsDone: bulkActionMarksDone,
-                        })
-                    }
-                >
-                    {bulkActionMarksDone ? 'Mark as Done' : 'Restore to Active'}
-                </button>
-                <button
-                    type="button"
-                    className="ts-selection-dock__btn"
-                    onClick={() => {
-                        setSelectedIds(new Set());
-                        setSelectionMode(false);
-                    }}
-                >
-                    Clear
-                </button>
-            </div>
-        </div>
+                        }),
+                },
+            ]}
+            onClear={() => {
+                setSelectedIds(new Set());
+                setSelectionMode(false);
+            }}
+        />
     ) : null;
 
     const inspectorNode = inspectedStudent ? (
@@ -788,17 +777,12 @@ const TeacherStudentsPage: React.FC = () => {
             )}
 
             {/* Floating Request Student action (hidden while inspector is open) */}
-            {!inspectedStudent && (
-                <button
-                    type="button"
-                    className={`ts-request-fab${selectionMode && selectedStudents.length > 0 ? ' is-raised' : ''}`}
-                    aria-label="Request Student"
-                    onClick={() => handleOpenRequestModal()}
-                >
-                    <IconPlus size={17} stroke={2} aria-hidden="true" />
-                    <span>Request Student</span>
-                </button>
-            )}
+            <TeacherFloatingAction
+                label="Request Student"
+                hidden={Boolean(inspectedStudent)}
+                raised={selectionMode && selectedStudents.length > 0}
+                onClick={() => handleOpenRequestModal()}
+            />
 
             {/* Warm Editorial Native <dialog> Modals */}
             <StudentsRequestModal
