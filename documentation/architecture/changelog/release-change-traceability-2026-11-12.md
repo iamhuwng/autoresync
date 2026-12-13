@@ -19,9 +19,10 @@ their target scope.
 
 - The thin planner suggests changed CL records. Suggestions do not establish
   inclusion, test adequacy, service compatibility or authorization.
-- The existing exact-source compatibility review selects `changeIds`; the guarded
-  Hosting route validates IDs against the selected commit. `[]` requires a
-  `changelogNotApplicable` explanation. No separate approval file is introduced.
+- The existing exact-source compatibility review selects the reviewed change
+  references; the guarded Hosting route validates them against the selected
+  commit. An empty selection requires an explicit scope explanation. No
+  separate approval file is introduced.
 - Targets retain their selected IDs through draft selection, intent, artifact/config
   enrichment, archive and fresh-store recovery. Retries cannot change associations;
   outcomes cannot inject them. A different change set cannot consume pending work.
