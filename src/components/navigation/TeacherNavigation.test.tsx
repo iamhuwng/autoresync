@@ -70,6 +70,15 @@ describe('TeacherNavigation', () => {
         expect(mockOnNavigate).toHaveBeenCalledWith(ROUTES.LOBBY, 'nav_to_materials');
     });
 
+    it('opens Home without treating Homework as the Home route', () => {
+        renderComponent({}, ROUTES.TEACHER_HOMEWORK);
+        const home = screen.getByRole('button', { name: 'Home' });
+        expect(home.className).not.toContain('btn-primary');
+        expect(screen.getByRole('button', { name: 'Homework' }).className).toContain('btn-primary');
+        fireEvent.click(home);
+        expect(mockOnNavigate).toHaveBeenCalledWith(ROUTES.TEACHER_HOME, 'nav_to_home');
+    });
+
     it('calls onNavigate when Students button is clicked (teacher role)', () => {
         renderComponent({ userRole: 'teacher' });
 

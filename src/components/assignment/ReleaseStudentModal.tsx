@@ -9,7 +9,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { IconAlertCircle, IconUserMinus } from '@tabler/icons-react';
 import type { StudentTeacherAssignment } from '../../types/assignment.types';
-import { NativeDialog } from './NativeDialog';
+import { NativeDialog, setNativeDialogAutofocus } from './NativeDialog';
 
 export interface ReleaseStudentModalProps {
     opened: boolean;
@@ -110,7 +110,7 @@ export const ReleaseStudentModal: React.FC<ReleaseStudentModalProps> = ({
                     className="assignment-dialog__btn assignment-dialog__btn--secondary"
                     onClick={onClose}
                     disabled={loading}
-                    autoFocus
+                    ref={setNativeDialogAutofocus}
                 >
                     Cancel
                 </button>

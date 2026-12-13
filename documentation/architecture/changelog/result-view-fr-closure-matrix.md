@@ -241,3 +241,7 @@ Documentation-only update (`docs/student-view-documentation-system`) records `Ac
 ## 2026-12-11 Student Academic Record Redesign & Student Home Polish
 
 `feat/student-academic-record-redesign` updates `AcademicRecordPage.tsx`, `AcademicRecordHistoryPage.tsx`, `src/components/student/academic-record/*`, `StudentDashboardPage.jsx`, `StudentLayout.tsx`, and `src/config/featureRegistry.ts` with regression tests in `AcademicRecordPage.test.tsx`, `AcademicRecordHistoryPage.test.tsx`, `academicRecordSelectors.test.ts`, `academicRecordBookResults.service.test.ts`, `StudentLayout.test.tsx`, and `StudentDashboardPage.navigation.test.jsx`. No PRD-0040/PRD-0041 FR closure status changed.
+
+## 2026-12-13 Teacher Overhaul Foundation (Persistent Shell, Home & Materials)
+
+`feat/teacher-overhaul-foundation` adds persistent `TeacherShellRoute`, `src/components/teacher-ui/` primitives, `TeacherHomePage.tsx`, refactored `TeacherLobbyPage.jsx`, and updates `src/config/featureRegistry.ts` and `src/config/routeSecurity.ts` with regression coverage in `TeacherFoundation.test.tsx`, `TeacherHomePage.test.tsx`, `TeacherLobbyPage.test.jsx`, `teacherRoutes.test.tsx`, and `featureRegistry.test.ts`. No PRD-0040/PRD-0041 FR closure status changed.

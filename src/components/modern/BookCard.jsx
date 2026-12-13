@@ -56,6 +56,8 @@ const BookCard = ({
   onArchiveBook,
   selection,
 }) => {
+  const published = book.visibility === 'public-library-published';
+  const openLabel = published ? 'View' : 'Edit';
   const broken = hasBrokenRefs(book);
   const brokenRefCount = Number(book.brokenRefCount || 0);
   const brokenRefReasons = Array.isArray(book.brokenRefReasons) ? book.brokenRefReasons : [];
@@ -113,12 +115,12 @@ const BookCard = ({
           type="button"
           className="book-card__action book-card__action--primary"
           disabled={!canOpenBookEditor}
-          title={canOpenBookEditor ? 'Edit Book' : 'Book editor is not available'}
+          title={canOpenBookEditor ? openLabel + ' Book' : 'Book editor is not available'}
           onClick={(event) => onOpenBook?.(book, event.currentTarget)}
         >
-          Edit
+          {openLabel}
         </button>
-        {broken && (
+        {broken && !published && (
           <button
             type="button"
             className="book-card__action book-card__action--warning"
@@ -132,7 +134,8 @@ const BookCard = ({
           <button
             type="button"
             className="book-card__action"
-            onClick={() => onCreateSuccessor?.(book)}
+            disabled={typeof onCreateSuccessor !== 'function'}
+            onClick={(event) => onCreateSuccessor?.(book, event.currentTarget)}
           >
             Change mode
           </button>

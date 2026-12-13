@@ -1,6 +1,18 @@
 import type { MaterialSummary } from '../../../services/materialCatalog/materialSummaryPort.service';
 import type { ArchivedListeningPartRow } from '../../../services/listening-v2/listeningV2ArchiveClient';
 
+const DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+
+function formatUpdatedDate(value?: string | number | null): string {
+  if (!value) return '--';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '--' : DATE_FORMATTER.format(date);
+}
+
 export interface ActivePartRowOptions {
   readonly ownerId: string;
   readonly busyMaterialId: string | null;
@@ -41,7 +53,7 @@ export function buildActiveListeningPartRow(row: MaterialSummary, options: Activ
       }] : []),
     ],
     itemLabel: `${row.questionCount ?? 0} questions`,
-    updatedLabel: new Date(row.updatedAt).toLocaleDateString(),
+    updatedLabel: formatUpdatedDate(row.updatedAt),
     selection: !onSelect && onToggleSelect
       ? {
         checked: Boolean(selected),
@@ -154,7 +166,7 @@ export function buildArchivedListeningPartRow(
       ...(row.sourceFullTestTitle ? [{ key: 'source', label: row.sourceFullTestTitle, tone: 'neutral' }] : []),
     ],
     itemLabel: `${row.questionCount ?? 0} questions`,
-    updatedLabel: row.archivedAt ? new Date(row.archivedAt).toLocaleDateString() : '--',
+    updatedLabel: formatUpdatedDate(row.archivedAt),
     actions: [
       {
         key: 'preview-part',

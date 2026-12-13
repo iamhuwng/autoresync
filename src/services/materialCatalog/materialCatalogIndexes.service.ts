@@ -62,7 +62,7 @@ const toIndexRow = (summary: MaterialCatalogIndexSummary): MaterialCatalogIndexR
     materialKind: summary.materialKind,
     testTypeIds,
     testTypeMembership: Object.fromEntries(testTypeIds.map((testTypeId) => [testTypeId, true])),
-    sourceFullTestId: summary.sourceFullTestId,
+    ...(summary.sourceFullTestId !== undefined ? { sourceFullTestId: summary.sourceFullTestId } : {}),
     updatedAt: summary.updatedAt,
   };
 };

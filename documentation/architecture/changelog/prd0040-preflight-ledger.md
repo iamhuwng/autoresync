@@ -1059,3 +1059,7 @@ visibility policy. Coverage includes `src/config/featureRegistry.test.ts` and
 ## 2026-12-13 AI Gateway app-wide caller migration
 
 PR #392 routes Reading V2, THCS import and repair, writing, formative and progressive feedback, Listening import, and AI status through named gateway tasks. This change does not add a result-view shell, change result ownership or visibility, alter `test_results/{resultId}` storage, or change PRD-0040 closure status. Result-related callers preserve their existing host pages and persistence contracts while provider selection, prompt rendering, quota state, and fallback move behind the gateway. Verification is covered by the gateway task suites, caller regression suites, and the release integration checks.
+
+## 2026-12-13 Teacher Overhaul Foundation (Persistent Shell, Home & Materials)
+
+`feat/teacher-overhaul-foundation` introduces persistent `TeacherShellRoute`, shared `src/components/teacher-ui/` primitives, Teacher Home (`/teacher/home`), and the refactored Teacher Materials workspace (`/lobby`), registering `/teacher/home` in `src/config/routeSecurity.ts` and `teacherHome`/Materials actions in `src/config/featureRegistry.ts`. This change does not add a result-view shell, change result ownership or visibility, alter `test_results/{resultId}` storage, or change PRD-0040 closure status. Verification is covered by 16 focused Vitest suites (220 tests), Mantine/assessment/PRD-0062 guardrails, production build + bundle budget, and live browser checks across desktop, tablet, and phone viewports.

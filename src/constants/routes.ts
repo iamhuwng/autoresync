@@ -14,6 +14,7 @@ export const ROUTES = {
   PROFILE: '/profile',
 
   // Teacher Routes
+  TEACHER_HOME: '/teacher/home',
   TEACHER_LOBBY: '/teacher-lobby/:sessionCode',
   TEACHER_TEST_MONITOR: '/teacher-test/:sessionCode',
   TEACHER_TEST_RESULTS: '/teacher-test-results/:sessionCode',

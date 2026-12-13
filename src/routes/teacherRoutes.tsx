@@ -14,6 +14,7 @@ import TeacherMaterialBookRedirect from './TeacherMaterialBookRedirect';
 import RetiredMaterialNoticePage from '../pages/RetiredMaterialNoticePage';
 
 const TeacherLobbyPage = lazyWithRetry(() => import('../pages/TeacherLobbyPage.jsx'));
+const TeacherHomePage = lazyWithRetry(() => import('../pages/TeacherHomePage'));
 const SessionManagementPage = lazyWithRetry(() => import('../pages/SessionManagementPage.tsx'));
 const TeacherResultsDashboard = lazyWithRetry(() => import('../pages/TeacherResultsDashboard.jsx'));
 const TestBuilderRouter = lazyWithRetry(() => import('../pages/TestBuilderRouter'));
@@ -101,6 +102,10 @@ export const createTeacherRoutes = (
     options.exposeMaterialBookEditorRoutes ?? isMaterialBookEditorEnabled();
 
   return [
+  {
+    path: ROUTES.TEACHER_HOME,
+    element: asTeacherPage(<TeacherHomePage />, FEATURE_IDS.teacherHome),
+  },
   {
     path: '/teacher/students',
     element: asTeacherPage(<TeacherStudentsPage />, FEATURE_IDS.teacherStudents),

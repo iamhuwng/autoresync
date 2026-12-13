@@ -107,31 +107,86 @@ describe('MaterialListRow', () => {
     expect(screen.getByRole('button', { name: 'Assign homework' })).not.toHaveStyle({ gridColumn: '4' });
   });
 
-  it('uses row highlight and row click for Reading Passage selection', async () => {
+  it('keeps the fixed action rail visible in ledger rows', async () => {
     const user = userEvent.setup();
-    const onChange = vi.fn();
+    const onSelect = vi.fn();
+    const onClone = vi.fn();
+    const onAssign = vi.fn();
+    render(<MaterialListRow actionLayout="ledger" row={makeRow({
+      selection: { checked: false, label: 'Select Very Long Material Title', onChange: onSelect },
+      actions: [
+        { key: 'use-as-is', label: 'Use as-is', iconKind: 'use-as-is' },
+        { key: 'edit', label: 'Edit', iconKind: 'edit' },
+        { key: 'assign-homework', label: 'Assign HW', onSelect: onAssign },
+        { key: 'clone', label: 'Clone to My Library', onSelect: onClone },
+        { key: 'archive', label: 'Archive', disabled: true, disabledReason: 'Owner only' },
+      ],
+    })} />);
 
-    render(
-      <MaterialListRow
-        row={makeRow({
-          title: 'Passage A',
-          selection: {
-            checked: false,
-            label: 'Select Passage A',
-            onChange,
-          },
-        })}
-      />
-    );
+    expect(screen.getByRole('button', { name: 'Use as-is' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Clone to My Library' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Archive' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Archive' })).toHaveAttribute('title', 'Owner only');
+    expect(document.querySelectorAll('.material-list-row__action-placeholder')).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Clone to My Library' }));
+    expect(onClone).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Assign HW' }));
+    expect(onAssign).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('preserves the engine label as the emphasized family when a broad type label also exists', () => {
+    render(<MaterialListRow actionLayout="ledger" row={makeRow({
+      badges: [
+        { key: 'type', label: 'IELTS - Reading' },
+        { key: 'engine', label: 'Reading V2' },
+      ],
+    })} />);
+
+    expect(screen.getByText('Reading V2')).toHaveAttribute('data-material-family');
+    expect(screen.getByText('IELTS - Reading')).not.toHaveAttribute('data-material-family');
+  });
+
+  it('exposes one checkbox-free selection stop with the full title and both states', async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    function SelectableRow() {
+      const [checked, setChecked] = React.useState(false);
+      return <MaterialListRow actionLayout="ledger" row={makeRow({
+        title: 'Passage A',
+        titleTooltip: 'Reading Passage A with its complete title',
+        selection: { checked, onChange: () => setChecked((value) => !value) },
+        actions: [{ key: 'open', label: 'Open', iconKind: 'view', onSelect: onOpen }],
+      })} />;
+    }
+    render(<SelectableRow />);
 
     const row = screen.getByTestId('material-list-row-row-1');
+    const name = 'Select Reading Passage A with its complete title';
+    const unselected = screen.getByRole('button', { name, pressed: false });
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(row).not.toHaveAttribute('aria-selected');
 
-    expect(screen.queryByRole('checkbox', { name: 'Select Passage A' })).not.toBeInTheDocument();
-    expect(row).toHaveAttribute('aria-selected', 'false');
+    await user.tab();
+    expect(unselected).toHaveFocus();
+    await user.keyboard(' ');
+    expect(screen.getByRole('button', { name, pressed: true })).toHaveFocus();
+    expect(row).toHaveClass('is-selected');
+
+    await user.keyboard('{Enter}');
+    expect(unselected).toHaveAttribute('aria-pressed', 'false');
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Open' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(unselected).toHaveAttribute('aria-pressed', 'false');
 
     await user.click(row);
-
-    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(unselected).toHaveAttribute('aria-pressed', 'true');
+    await user.click(unselected);
+    expect(unselected).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('does not toggle row selection when clicking row actions', async () => {
@@ -143,6 +198,7 @@ describe('MaterialListRow', () => {
       <MaterialListRow
         row={makeRow({
           title: 'Passage A',
+          titleTooltip: 'Passage A',
           selection: {
             checked: true,
             label: 'Select Passage A',
@@ -157,7 +213,7 @@ describe('MaterialListRow', () => {
 
     const row = screen.getByTestId('material-list-row-row-1');
     expect(row).toHaveClass('is-selected');
-    expect(row).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('button', { name: 'Select Passage A', pressed: true })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Open' }));
 

@@ -1,7 +1,6 @@
-// Rule 15 Exception: Mantine Modal/Select moved from TeacherLobbyPage.jsx — see PRD-0033 NG-1
-import React from 'react';
-import { Modal } from '@mantine/core';
-import { Button } from '../components/modern';
+import React, { useState } from 'react';
+import { NativeDialog } from './assignment/NativeDialog';
+import { Button } from './modern/Button';
 import { doc, collection, setDoc } from 'firebase/firestore';
 import { firestore as db } from '../services/firebase';
 
@@ -30,15 +29,26 @@ async function saveLinkedTestReference(userId, test) {
 }
 
 const UseAsIsModal = ({ test, opened, onClose, onStartLiveSession, onAssignHomework, userId }) => {
+  const [saving, setSaving] = useState(false);
   if (!test) return null;
 
+  const saveAndContinue = async (onContinue) => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await saveLinkedTestReference(userId, test);
+      onContinue(test);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <Modal
+    <NativeDialog
       opened={opened}
       onClose={onClose}
       title="Use Test As-Is"
-      centered
-      size="md"
+      busy={saving}
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
         <div style={{
@@ -69,27 +79,23 @@ const UseAsIsModal = ({ test, opened, onClose, onStartLiveSession, onAssignHomew
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.25rem' }}>
           <Button
             variant="primary"
-            onClick={async () => {
-              await saveLinkedTestReference(userId, test);
-              onStartLiveSession(test);
-            }}
+            disabled={saving}
+            onClick={() => saveAndContinue(onStartLiveSession)}
             style={{ width: '100%', justifyContent: 'center' }}
           >
             🎯 Start Live Session
           </Button>
           <Button
             variant="glass"
-            onClick={async () => {
-              await saveLinkedTestReference(userId, test);
-              onAssignHomework(test);
-            }}
+            disabled={saving}
+            onClick={() => saveAndContinue(onAssignHomework)}
             style={{ width: '100%', justifyContent: 'center', color: '#7c3aed' }}
           >
             📋 Assign as Homework
           </Button>
         </div>
       </div>
-    </Modal>
+    </NativeDialog>
   );
 };
 

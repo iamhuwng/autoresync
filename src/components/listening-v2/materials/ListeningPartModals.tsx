@@ -16,16 +16,18 @@ export function ListeningPartsBulkToolbar(props: {
   onAssign: () => void;
   onCreateFullTest: () => void;
   onArchive: () => void;
+  onClear: () => void;
 }) {
   const {
     selectedCount, selectedRowsCount, assignableCount, ownedActiveCount,
-    creatingFullTest, onAssign, onCreateFullTest, onArchive,
+    creatingFullTest, onAssign, onCreateFullTest, onArchive, onClear,
   } = props;
   const canCreateFullTest = selectedRowsCount >= 2 && selectedRowsCount <= 4 && assignableCount === selectedRowsCount;
   return (
     <MaterialSelectionToolbar
       selectedCount={selectedCount}
       itemLabel={selectedCount === 1 ? 'Listening Part' : 'Listening Parts'}
+      onClear={onClear}
       actions={[
         {
           key: 'assign-selected-parts',

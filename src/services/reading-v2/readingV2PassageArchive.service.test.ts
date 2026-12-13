@@ -243,6 +243,7 @@ describe('readingV2PassageArchive.service', () => {
       },
       [readingV2StoragePaths.studentSafeTests('passage-1', 'snapshot-1')]: {
         ownerId: 'teacher-1',
+        materialId: 'passage-1',
         projectionKind: 'student-safe',
         sourceSnapshotVersionId: 'snapshot-1',
       },
@@ -304,6 +305,74 @@ describe('readingV2PassageArchive.service', () => {
     expect(repo.removes).toEqual([]);
   });
 
+  it('restores a standalone passage without adding an undefined source to the legacy indexes', async () => {
+    const metadataPath = readingV2StoragePaths.materialMetadata('passage-1');
+    const materialPath = readingV2StoragePaths.readingPassageMaterials('passage-1');
+    const archivePath = getReadingV2ArchiveIndexPath('teacher-1', 'passage-1');
+    const archivedRecords = lifecyclePreflightReadMap('archived');
+    const repo = repository({
+      [metadataPath]: { ...archivedRecords[metadataPath], title: 'Standalone Passage', testTypeIds: ['ielts'] },
+      [materialPath]: { ...archivedRecords[materialPath], currentSnapshotVersionId: 'snapshot-1' },
+      [readingV2StoragePaths.readingPassageMaterialVersions('passage-1', 'snapshot-1')]: {
+        passageMaterialId: 'passage-1',
+        ownerId: 'teacher-1',
+        currentSnapshotVersionId: 'snapshot-1',
+      },
+      [readingV2StoragePaths.studentSafeTests('passage-1', 'snapshot-1')]: {
+        materialId: 'passage-1',
+        ownerId: 'teacher-1',
+        projectionKind: 'student-safe',
+        sourceSnapshotVersionId: 'snapshot-1',
+      },
+      [archivePath]: {
+        materialId: 'passage-1',
+        ownerId: 'teacher-1',
+        title: 'Standalone Passage',
+        visibility: 'private',
+        archivedAt: '2026-06-02T00:00:00.000Z',
+        archivedBy: 'teacher-1',
+        currentVersionId: 'snapshot-1',
+        questionCount: 13,
+      },
+    });
+
+    await expect(restoreReadingV2PassageMaterial({
+      actorUserId: 'teacher-1',
+      actorRole: 'teacher',
+      passage: {
+        materialId: 'passage-1',
+        ownerId: 'teacher-1',
+        title: 'Standalone Passage',
+        visibility: 'private',
+        materialKind: 'reading-passage',
+        testTypeIds: [],
+        updatedAt: '2026-06-02T00:00:00.000Z',
+      },
+      restoreVisibility: 'private',
+      repository: repo.adapter,
+      now: '2026-06-03T00:00:00.000Z',
+      correlationId: 'corr-restore-standalone',
+      sourceFeatureId: 'teacher_materials_reading_passage_restore',
+      sourceRoute: '/lobby',
+    })).resolves.toMatchObject({ title: 'Standalone Passage' });
+
+    expect(repo.adapter.update).toHaveBeenCalledTimes(1);
+    const updates = repo.updates[0];
+    expect(updates[`${metadataPath}/state`]).toBe('published');
+    expect(updates[`${materialPath}/state`]).toBe('published');
+    expect(updates[archivePath]).toBeNull();
+    expect(updates['material_catalog/material_summary_indexes/v1/by_owner/teacher-1/passage-1']).toMatchObject({
+      sourceSnapshotVersionId: 'snapshot-1',
+      hasStudentSafeProjection: true,
+    });
+    for (const path of activeIndexPaths.filter((path) => !path.includes('/by_source_full_test/'))) {
+      const row = updates[path];
+      expect(row).toMatchObject({ materialId: 'passage-1', title: 'Standalone Passage' });
+      expect(row).not.toHaveProperty('sourceFullTestId');
+    }
+    expect(Object.keys(updates).some((path) => path.includes('/by_source_full_test/'))).toBe(false);
+  });
+
   it('skips missing active-index and duplicate-index cleanup writes on archive retry preflight', async () => {
     const repo = repository({
       ...lifecyclePreflightReadMap('archived'),
@@ -356,6 +425,7 @@ describe('readingV2PassageArchive.service', () => {
       },
       [readingV2StoragePaths.studentSafeTests('passage-1', 'snapshot-1')]: {
         ownerId: 'teacher-1',
+        materialId: 'passage-1',
         projectionKind: 'student-safe',
         sourceSnapshotVersionId: 'snapshot-1',
       },
@@ -413,6 +483,38 @@ describe('readingV2PassageArchive.service', () => {
       sourceFeatureId: 'teacher_materials_reading_passage_archive',
       sourceRoute: '/lobby',
     })).rejects.toThrow(/owner/);
+  });
+
+  it.each([
+    ['another canonical passage', 'record', { passageMaterialId: 'unrelated' }, /archived Reading Passage/],
+    ['another owner', 'metadata', { ownerId: 'other-teacher' }, /publication base/],
+    ['an active source', 'metadata', { state: 'published' }, /metadata disagree/],
+    ['another passage version', 'version', { passageMaterialId: 'unrelated' }, /matching current version/],
+    ['a projection from the old pin', 'projection', { sourceSnapshotVersionId: 'snapshot-old' }, /matching student-safe projection/],
+  ] as const)('rejects %s when resolving the source head', async (_label, target, changes, expectedError) => {
+    const metadataPath = readingV2StoragePaths.materialMetadata('passage-1');
+    const recordPath = readingV2StoragePaths.readingPassageMaterials('passage-1');
+    const versionPath = readingV2StoragePaths.readingPassageMaterialVersions('passage-1', 'snapshot-1');
+    const projectionPath = readingV2StoragePaths.studentSafeTests('passage-1', 'snapshot-1');
+    const paths = { metadata: metadataPath, record: recordPath, version: versionPath, projection: projectionPath };
+    const records = {
+      ...lifecyclePreflightReadMap('archived'),
+      [versionPath]: { passageMaterialId: 'passage-1', currentSnapshotVersionId: 'snapshot-1', ownerId: 'teacher-1' },
+      [projectionPath]: { materialId: 'passage-1', sourceSnapshotVersionId: 'snapshot-1', ownerId: 'teacher-1', projectionKind: 'student-safe' },
+    };
+    const repo = repository({ ...records, [paths[target]]: { ...records[paths[target]], ...changes } });
+
+    await expect(restoreReadingV2PassageMaterial({
+      actorUserId: 'teacher-1',
+      actorRole: 'teacher',
+      passage: passage({ currentVersionId: undefined, publishedSnapshotVersionId: undefined }),
+      restoreVisibility: 'private',
+      repository: repo.adapter,
+      correlationId: 'corr-restore-source',
+      sourceFeatureId: 'teacher_materials_reading_passage_restore',
+      sourceRoute: '/lobby',
+    })).rejects.toThrow(expectedError);
+    expect(repo.adapter.update).not.toHaveBeenCalled();
   });
 
   it('lists archived passages from the owner-scoped archive index without canonical payloads', async () => {

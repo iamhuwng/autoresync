@@ -76,7 +76,7 @@ describe('BookCardGrid', () => {
     await user.click(within(card).getByRole('button', { name: 'Archive' }));
 
     expect(onOpenBook).toHaveBeenCalledWith(book, expect.any(HTMLButtonElement));
-    expect(onCreateSuccessor).toHaveBeenCalledWith(book);
+    expect(onCreateSuccessor).toHaveBeenCalledWith(book, expect.any(HTMLButtonElement));
     expect(onArchiveBook).toHaveBeenCalledWith(book);
   });
 
@@ -96,9 +96,12 @@ describe('BookCardGrid', () => {
   });
 
   it('hides owner-only Archive for non-owned public Books', () => {
-    render(<BookCardGrid books={[makeBook({ isOwner: false, visibility: 'public-library-published' })]} />);
+    render(<BookCardGrid books={[makeBook({
+      isOwner: false, visibility: 'public-library-published', hasBrokenRefs: true, brokenRefCount: 1,
+    })]} />);
 
-    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Fix broken refs' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit metadata' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Change mode' })).not.toBeInTheDocument();

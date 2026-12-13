@@ -24,6 +24,7 @@ export interface BreadcrumbConfig {
  * Format: [route]: { parent, label }
  */
 export const BREADCRUMB_HIERARCHY: Record<string, BreadcrumbConfig> = {
+    TEACHER_HOME: { label: 'Home' },
     // ===========================
     // Teacher Routes
     // ===========================

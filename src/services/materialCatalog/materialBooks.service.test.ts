@@ -7,6 +7,7 @@ import {
 import type { SourceSetCandidate } from '../../types/bookAssembly.types';
 import { createComponentPdfActivationReceipt, fingerprintComponentPdfActivationValue } from '../book-assembly/componentPdfActivation.service';
 import { createComponentStudentDocument } from '../book-assembly/componentStudentDocument.types';
+import { materialCatalogPaths } from './materialCatalogPaths';
 import { DEFAULT_MATERIAL_TEST_TYPES } from './testTypeConfig.service';
 import { createMaterialBookSummary } from './materialSummaryAdapters.service';
 import {
@@ -271,6 +272,19 @@ describe('materialBooks.service', () => {
     expect(pdfBook.bookRevision).toBe(0);
     expect(pdfBook.sourceSetRevision).toBe(0);
     expect(pdfBook).not.toHaveProperty('sourceSet');
+  });
+
+  it('lets a moderator archive a public Book and removes its public projection atomically', async () => {
+    const repo = createRepo([metadata({ visibility: 'public-library-published', status: 'ready' })]);
+    const archived = await updateBookMetadata('book-1', { status: 'archived' }, repo, {
+      actorId: 'admin-1', actorRole: 'super_admin', testTypeConfigs: DEFAULT_MATERIAL_TEST_TYPES,
+    });
+    expect(archived).toMatchObject({ status: 'archived', visibility: 'private' });
+    expect(repo.updates).toHaveLength(1);
+    expect(repo.updates[0]).toMatchObject({
+      [materialCatalogPaths.publicBookProjections('book-1')]: null,
+      'material_catalog/book_indexes/by_visibility/public-library-published/book-1': null,
+    });
   });
 
   it('increments PDF Book revisions while preserving source authority', async () => {

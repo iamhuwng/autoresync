@@ -357,14 +357,35 @@ describe('LoginPage', () => {
     expect(mockLoginWithEmail).toHaveBeenCalledWith('student@test.com', 'student');
   });
 
-  it('redirects teachers to the lobby', async () => {
+  it('redirects teachers to Home', async () => {
     mockUseAuth.mockReturnValueOnce({
       user: { uid: 'teacher-1' }, profile: { role: 'teacher' }, loading: false,
       login: mockLogin, loginWithEmail: mockLoginWithEmail, loginWithStudentId: mockLoginWithStudentId,
       registerWithEmail: mockRegisterWithEmail, sendPasswordReset: mockSendPasswordReset,
     });
     renderPage();
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/lobby', { replace: true }));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/teacher/home', { replace: true }));
+  });
+
+  it.each([
+    ['teacher', '/teacher/grading?source=home#queue'],
+    ['student', '/student'],
+  ])('resolves direct grading intent for the %s role', (role, destination) => {
+    mockUseAuth.mockReturnValue({
+      ...mockUseAuth(),
+      user: { uid: 'signed-in-user' },
+      profile: { role, status: 'active' },
+    });
+    render(
+      <MemoryRouter initialEntries={[{
+        pathname: '/login',
+        state: { from: { pathname: '/teacher/grading', search: '?source=home', hash: '#queue' } },
+      }]}>
+        <LoginPage />
+      </MemoryRouter>,
+    );
+
+    expect(mockNavigate).toHaveBeenCalledWith(destination, { replace: true });
   });
 
   it('redirects students to the student dashboard', async () => {

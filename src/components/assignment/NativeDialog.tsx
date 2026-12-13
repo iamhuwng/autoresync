@@ -8,7 +8,7 @@
  * - Scroll containment via CSS overscroll-behavior on dialog:modal and dialog::backdrop
  */
 
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { IconX } from '@tabler/icons-react';
 import './AssignmentModals.css';
 
@@ -22,6 +22,11 @@ export interface NativeDialogProps {
     children: React.ReactNode;
 }
 
+// Let showModal() apply autofocus after it records the current focus.
+export function setNativeDialogAutofocus(element: HTMLElement | null) {
+    element?.setAttribute('autofocus', '');
+}
+
 const isPointerOutsideDialog = (event: PointerEvent, dialog: HTMLDialogElement): boolean => {
     const rect = dialog.getBoundingClientRect();
     return (
@@ -32,8 +37,10 @@ const isPointerOutsideDialog = (event: PointerEvent, dialog: HTMLDialogElement):
     );
 };
 
-export const NativeDialog: React.FC<NativeDialogProps> = ({
-    opened,
+export const NativeDialog: React.FC<NativeDialogProps> = ({ opened, ...props }) =>
+    opened ? <OpenNativeDialog {...props} /> : null;
+
+const OpenNativeDialog: React.FC<Omit<NativeDialogProps, 'opened'>> = ({
     onClose,
     title,
     icon,
@@ -46,28 +53,27 @@ export const NativeDialog: React.FC<NativeDialogProps> = ({
     const busyRef = useRef(busy);
     busyRef.current = busy;
 
-    // Sync React `opened` prop with native <dialog> top-layer state.
-    useEffect(() => {
+    useLayoutEffect(() => {
         const dialog = dialogRef.current;
         if (!dialog) return;
 
-        if (opened) {
-            if (!dialog.open) {
-                if (typeof dialog.showModal === 'function') {
-                    dialog.showModal();
-                } else {
-                    // Fallback for minimal test environments (e.g. jsdom without showModal).
-                    dialog.setAttribute('open', '');
-                }
-            }
-        } else if (dialog.open) {
+        if (typeof dialog.showModal === 'function') {
+            dialog.showModal();
+        } else {
+            // Fallback for minimal test environments (e.g. jsdom without showModal).
+            dialog.setAttribute('open', '');
+        }
+
+        return () => {
+            // Close while mounted so the browser can restore focus to the invoker.
+            if (!dialog.open) return;
             if (typeof dialog.close === 'function') {
                 dialog.close();
             } else {
                 dialog.removeAttribute('open');
             }
-        }
-    }, [opened]);
+        };
+    }, []);
 
     // Handle native close/cancel and light-dismiss fallback when `closedBy` is unsupported.
     useEffect(() => {
@@ -81,6 +87,7 @@ export const NativeDialog: React.FC<NativeDialogProps> = ({
         };
 
         const handleClose = () => {
+            if (!dialog.isConnected || dialog.open) return;
             dialog.returnValue = '';
             onClose();
         };
@@ -122,10 +129,6 @@ export const NativeDialog: React.FC<NativeDialogProps> = ({
             }
         };
     }, [onClose]);
-
-    if (!opened) {
-        return null;
-    }
 
     const dialogAttrs = {
         closedby: busy ? 'none' : 'any',

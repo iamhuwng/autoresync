@@ -201,6 +201,33 @@ describe('readingV2StudioFirebaseHydration.service', () => {
       }
       expect(source.recovery?.locator.kind).toBe(extract ? 'inline' : 'published-snapshot');
     }
+    if (materialKind === 'reading-passage') {
+      const metadataPath = readingV2StoragePaths.materialMetadata(materialId);
+      records[metadataPath] = { ...(records[metadataPath] as object), state: 'archived' };
+      vi.mocked(get).mockClear();
+
+      const archived = await loadReadingV2PublishedRevisionSource(materialId, {
+        ownerId: 'teacher-1', role: 'teacher',
+      });
+
+      expect(archived.status).toBe('loaded');
+      expect(archived.snapshot?.document).toEqual(documents[1]);
+      expect(archived.workflowOrigin).toBeUndefined();
+      expect(archived.recovery).toBeUndefined();
+      expect(vi.mocked(get).mock.calls.some(([path]) => String(path).includes('/provenance/'))).toBe(false);
+
+      const unrelated = await loadReadingV2PublishedRevisionSource(materialId, {
+        ownerId: 'teacher-2', role: 'teacher',
+      });
+      expect(unrelated.status).toBe('invalid-snapshot');
+
+      const snapshotPath = readingV2StoragePaths.publishedSnapshots(materialId, archived.snapshot!.snapshotVersionId);
+      records[snapshotPath] = { ...(records[snapshotPath] as object), materialId: 'unrelated' };
+      const mismatched = await loadReadingV2PublishedRevisionSource(materialId, {
+        ownerId: 'teacher-1', role: 'teacher',
+      });
+      expect(mismatched.status).toBe('invalid-snapshot');
+    }
     if (extract) {
       expect(records[`reading_v2/published_snapshots/${materialId}/snapshot-v1`]).toBeUndefined();
       expect(records[`reading_v2/published_snapshots/${materialId}/snapshot-v2`]).toBeUndefined();

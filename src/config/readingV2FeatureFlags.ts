@@ -182,6 +182,7 @@ export interface TeacherMaterialsCapabilities {
   readonly canAssignReadingPassageHomework: boolean;
   readonly canUseMaterialBooks: boolean;
   readonly canUseMaterialBookEditor: boolean;
+  readonly canUseListeningParts: boolean;
 }
 
 export const getTeacherMaterialsCapabilities = (
@@ -193,4 +194,5 @@ export const getTeacherMaterialsCapabilities = (
   canAssignReadingPassageHomework: isReadingPassageHomeworkEnabled(input.readingPassageHomeworkMode),
   canUseMaterialBooks: isMaterialBooksEnabled(input.materialBooksMode),
   canUseMaterialBookEditor: isMaterialBookEditorEnabled(input.materialBookEditorMode),
+  canUseListeningParts: true,
 });

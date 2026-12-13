@@ -6,6 +6,9 @@ import {
   createTeacherRoutes,
   TEACHER_MATERIALS_BOOK_EDITOR_DISABLED_NOTICE,
 } from './teacherRoutes';
+import { ROUTES } from '../constants/routes';
+import { ROUTE_SECURITY_CONFIG } from '../config/routeSecurity';
+import { FEATURE_IDS, resolveFeatureFromRoute } from '../config/featureRegistry';
 
 const routePaths = (routes: ReturnType<typeof createTeacherRoutes>) =>
   routes.map((route) => route.path);
@@ -32,6 +35,15 @@ const findElementByTypeName = (
 };
 
 describe('teacherRoutes', () => {
+  it('registers Home with teacher access and tracking while retaining Materials', () => {
+    const routes = createTeacherRoutes();
+    const home = findRoute(routes, ROUTES.TEACHER_HOME);
+    expect(home).toBeDefined();
+    expect(findElementByTypeName(home?.element, 'PrivateRoute')?.props.allowedRoles).toEqual(['teacher']);
+    expect(ROUTE_SECURITY_CONFIG[ROUTES.TEACHER_HOME].allowedRoles).toEqual(['teacher', 'super_admin']);
+    expect(resolveFeatureFromRoute(ROUTES.TEACHER_HOME)).toBe(FEATURE_IDS.teacherHome);
+    expect(findRoute(routes, ROUTES.LOBBY)).toBeDefined();
+  });
   it('keeps the Material Book editor route behind PRD-0052 capabilities', () => {
     expect(routePaths(createTeacherRoutes({
       exposeMaterialBookEditorRoutes: false,

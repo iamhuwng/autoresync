@@ -1,8 +1,7 @@
-// Rule 15 Exception: Mantine Modal/Select moved from TeacherLobbyPage.jsx — see PRD-0033 NG-1
 import React from 'react';
-import { Modal, Select } from '@mantine/core';
-import { Button } from '../components/modern';
-import { AudioModeSelector } from '../components/test/AudioModeSelector';
+import { NativeDialog, setNativeDialogAutofocus } from './assignment/NativeDialog';
+import { Button } from './modern/Button';
+import { AudioModeSelector } from './test/AudioModeSelector';
 
 const ClassSelectionModal = ({
   opened,
@@ -20,24 +19,28 @@ const ClassSelectionModal = ({
   onExamModeChange,
 }) => {
   return (
-    <Modal
+    <NativeDialog
       opened={opened}
       onClose={onClose}
       title={isListening ? "Start Listening Test Session" : "Start Session"}
-      centered
-      size={isListening ? "lg" : "md"}
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
         <p>Would you like to link this session to a specific class?</p>
 
-        <Select
-          label="Select Class (Optional)"
-          placeholder="Choose a class or leave empty for standalone"
-          data={classes}
-          value={selectedClassId}
-          onChange={onClassChange}
-          clearable
-        />
+        <label className="assignment-dialog__field">
+          <span className="assignment-dialog__label">Select Class (Optional)</span>
+          <select
+            ref={setNativeDialogAutofocus}
+            className="assignment-dialog__select"
+            value={selectedClassId ?? ''}
+            onChange={(event) => onClassChange(event.target.value || null)}
+          >
+            <option value="">No class (standalone session)</option>
+            {classes.map(({ value, label }) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        </label>
 
         {/* Audio Mode Selection for Listening Tests */}
         {isListening && (
@@ -59,7 +62,7 @@ const ClassSelectionModal = ({
               />
 
               {showAudioModeError && (
-                <div style={{
+                <div role="alert" style={{
                   marginTop: '0.5rem',
                   padding: '0.5rem 0.75rem',
                   background: 'rgba(239, 68, 68, 0.1)',
@@ -126,7 +129,7 @@ const ClassSelectionModal = ({
           )}
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '1rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '1rem', marginTop: '1rem' }}>
           <Button variant="glass" onClick={onClose}>
             Cancel
           </Button>
@@ -135,7 +138,7 @@ const ClassSelectionModal = ({
           </Button>
         </div>
       </div>
-    </Modal>
+    </NativeDialog>
   );
 };
 

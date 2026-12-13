@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   AlertTriangleIcon,
+  BookIcon,
   CloneIcon,
   DeleteIcon,
   EditIcon,
@@ -8,6 +9,7 @@ import {
   HeadphonesIcon,
   PlayIcon,
   SchoolIcon,
+  SwapIcon,
   UseAsIsIcon,
   ViewIcon,
 } from './icons.jsx';
@@ -17,6 +19,8 @@ import './MaterialListRow.css';
 const ICONS = {
   archive: DeleteIcon,
   'assign-homework': CloneIcon,
+  'change-mode': SwapIcon,
+  'fix-broken-refs': AlertTriangleIcon,
   edit: EditIcon,
   delete: DeleteIcon,
   play: PlayIcon,
@@ -27,6 +31,7 @@ const ICONS = {
 };
 
 const ROW_ICONS = {
+  book: BookIcon,
   school: SchoolIcon,
   reading: FileIcon,
   listening: HeadphonesIcon,
@@ -55,12 +60,12 @@ const reportActionError = (item, error) => {
   console.error('Material row action failed:', error);
 };
 
-const runAction = (item) => {
+const runAction = (item, event) => {
   if (item.disabled) {
     return;
   }
   try {
-    const result = item.onSelect?.();
+    const result = item.onSelect?.(event);
     if (result && typeof result.then === 'function') {
       Promise.resolve(result).catch((error) => reportActionError(item, error));
     }
@@ -69,11 +74,16 @@ const runAction = (item) => {
   }
 };
 
-const MaterialListRow = ({ row }) => {
+const MaterialListRow = ({ row, actionLayout = 'inline' }) => {
   const RowIcon = ROW_ICONS[row.iconKind] || FileIcon;
   const canSelect = Boolean(row.selection && !row.selection.disabled);
   const isSelected = Boolean(row.selection?.checked);
+  const Title = canSelect ? 'button' : 'div';
+  const fullTitle = row.titleTooltip || row.title;
   const actions = getSortedActions(row.actions);
+  const ledger = actionLayout === 'ledger';
+  const familyBadge = ['kind', 'engine', 'type']
+    .find((key) => row.badges.some((badge) => badge.key === key));
 
   const toggleSelection = () => {
     if (canSelect) {
@@ -88,36 +98,36 @@ const MaterialListRow = ({ row }) => {
     toggleSelection();
   };
 
-  const handleRowKeyDown = (event) => {
-    if (!canSelect || event.target !== event.currentTarget) {
-      return;
-    }
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      toggleSelection();
-    }
-  };
-
-  const renderActionButton = (item) => {
-    if (item.key === 'assign-homework') {
-      return <TeacherLobbyAssignmentAction key={item.key} action={item} />;
-    }
-
-    const ActionIcon = ICONS[item.iconKind] || null;
-    return (
+  const renderActionButton = (item, placement, beforeInvoke) => {
+    const invoke = (event) => {
+      beforeInvoke?.();
+      runAction(item, event);
+    };
+    const ActionIcon = ICONS[item.iconKind];
+    const button = item.key === 'assign-homework' ? (
+      <TeacherLobbyAssignmentAction action={item} placement={placement} onInvoke={invoke} />
+    ) : (
       <button
-        key={item.key}
         type="button"
         data-row-action="true"
+        data-action-placement={placement}
         className={`material-list-row__action material-list-row__action--${item.variant || 'secondary'}`}
         aria-label={item.label}
         disabled={item.disabled}
         title={item.disabled ? item.disabledReason : item.label}
-        onClick={() => runAction(item)}
+        onClick={invoke}
       >
         {ActionIcon && <ActionIcon size={14} />}
         <span className="material-list-row__action-label">{item.label}</span>
       </button>
+    );
+    return (
+      <React.Fragment key={item.key}>
+        {button}
+        {placement === 'overflow' && item.disabled && item.disabledReason && (
+          <span className="material-list-row__disabled-reason">{item.disabledReason}</span>
+        )}
+      </React.Fragment>
     );
   };
 
@@ -125,29 +135,40 @@ const MaterialListRow = ({ row }) => {
     <div
       className={[
         'material-list-row',
+        ledger ? 'material-list-row--ledger' : '',
         `material-list-row--${row.accentKind || 'lavender'}`,
         row.selection ? 'material-list-row--selectable' : '',
         isSelected ? 'is-selected' : '',
       ].filter(Boolean).join(' ')}
       data-testid={`material-list-row-${row.id}`}
-      aria-label={row.selection?.label}
-      aria-selected={row.selection ? isSelected : undefined}
-      tabIndex={canSelect ? 0 : undefined}
+      role="group"
       onClick={handleRowClick}
-      onKeyDown={handleRowKeyDown}
     >
       <div className="material-list-row__accent" aria-hidden="true" />
       <div className="material-list-row__icon-tile" aria-hidden="true">
-        <RowIcon size={20} />
+        <RowIcon className="material-list-row__type-icon" size={18} />
+        <svg className="material-list-row__check" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5 13l4.5 4.5L19 7.5" />
+        </svg>
       </div>
 
       <div className="material-list-row__material">
-        <div className="material-list-row__title" title={row.titleTooltip || row.title}>
+        <Title className="material-list-row__title" title={fullTitle} {...(canSelect && {
+          type: 'button',
+          'aria-label': `Select ${fullTitle}`,
+          'aria-pressed': isSelected,
+          onClick: toggleSelection,
+        })}>
           {row.title}
-        </div>
+        </Title>
         <div className="material-list-row__badges" aria-label={`${row.title} metadata`}>
+          {ledger && !familyBadge && row.statusKind === 'reading-passage' && (
+            <span className="material-list-row__badge" data-material-family="">Reading Passage</span>
+          )}
           {row.badges.map((badge) => (
-            <span key={badge.key} className={`material-list-row__badge material-list-row__badge--${badge.tone || 'neutral'}`}>
+            <span key={badge.key} data-badge-key={badge.key} data-material-family={badge.key === familyBadge ? '' : undefined}
+              className={`material-list-row__badge material-list-row__badge--${badge.tone || 'neutral'}`}>
               {badge.label}
             </span>
           ))}
@@ -159,10 +180,12 @@ const MaterialListRow = ({ row }) => {
         <span>{row.itemLabel}</span>
       </div>
       <div className="material-list-row__updated">
-        {row.updatedLabel}
+        <span title={row.updatedLabel}>{row.updatedLabel}</span>
       </div>
       <div className="material-list-row__actions" aria-label={`${row.title} actions`}>
-        {actions.map((item) => renderActionButton(item))}
+        {ledger
+          ? actions.map((item, index) => renderActionButton(item, `slot-${index + 1}`))
+          : actions.map((item) => renderActionButton(item))}
       </div>
     </div>
   );

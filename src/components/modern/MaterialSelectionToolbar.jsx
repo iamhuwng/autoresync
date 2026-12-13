@@ -21,6 +21,7 @@ const MaterialSelectionToolbar = ({
   itemLabel = 'materials',
   actions = [],
   error,
+  onClear,
 }) => {
   if (selectedCount <= 0) {
     return null;
@@ -28,7 +29,7 @@ const MaterialSelectionToolbar = ({
 
   return (
     <div className="material-selection-toolbar-shell">
-      <div className="material-selection-toolbar" aria-label="Material selection actions">
+      <div className="material-selection-toolbar" role="group" aria-label="Material selection actions">
         <span className="material-selection-toolbar__count">
           {selectedCount} selected
         </span>
@@ -51,6 +52,9 @@ const MaterialSelectionToolbar = ({
             </button>
           );
         })}
+        {onClear && (
+          <button type="button" className="material-selection-toolbar__button" onClick={onClear}>Clear</button>
+        )}
         {error && (
           <span className="material-selection-toolbar__error" role="status">
             {error}

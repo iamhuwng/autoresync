@@ -33,6 +33,7 @@ Teacher Lobby Materials supports selection on these tabs:
 | Public Library | Visible public tests | `MaterialListRow.selection` |
 | Drafts | Visible drafts | `DraftCard.selection` |
 | Reading Passage | Visible active Reading Passage summary rows | `MaterialListRow.selection` |
+| Listening Parts | Visible active Listening Part summary rows | `MaterialListRow.selection` |
 | Book | Owned Book summary rows | `BookCard.selection` through `BookCardGrid` |
 
 Selection is scoped to the active tab and visible filtered rows. Switching tabs or filtering away selected items prunes the selected ids.
@@ -41,7 +42,7 @@ Selection is scoped to the active tab and visible filtered rows. Switching tabs 
 
 `MaterialSelectionToolbar` renders only when at least one item in the active tab is selected.
 
-The page, not the toolbar, owns action policy. The toolbar receives already-filtered action descriptors and only renders count, item label, buttons, disabled states, and error copy.
+The Materials collection owns action policy. The shared dock renders the selected count, item label, eligible commands, disabled states, error copy, and Clear. Clear returns keyboard focus to the selection control in the first selected row.
 
 Toolbar actions must use shared announcements for create, assign, archive, remove, and delete outcomes. Do not add `alert()` or one-off success banners for bulk actions.
 
@@ -52,7 +53,8 @@ Toolbar actions must use shared announcements for create, assign, archive, remov
 | My Content | `Assign homework`, `Delete selected`, `Delete simple selected`, `Review Reading V2 removal` | Multiple assignable materials, including mixed test types, open a sequential homework flow that keeps one target and creates one homework per material. Type-specific settings, including THCS, stay inside the shared modal. Reading V2 master removal is reviewed one master at a time. |
 | Public Library | `Assign homework` | Public rows never expose owner-only delete/archive actions. The action is disabled with a material-specific reason when the selected public test is not assignable. |
 | Drafts | `Delete selected` | Deletes selected draft ids through `useTeacherDrafts.deleteDraft`. |
-| Reading Passage | `Assign selected`, `Create full test from selected`, `Archive selected` | `Create full test from selected` is Reading Passage only. Multiple selected passages are assigned through the sequential homework flow as separate homework records. |
+| Reading Passage | `Assign selected`, `Create full test from selected`, `Archive selected` | Composition creates a Reading V2 draft. Multiple selected passages are assigned through the sequential homework flow as separate homework records. |
+| Listening Parts | `Assign selected`, `Create Full Test from selected`, `Archive selected` | Composition requires two to four published Parts with student-safe versions. Archive applies to owned active Parts. The course picker uses single-item selection. |
 | Book | `Archive selected` | Archives owned Books through Book metadata status, not through source-material deletion. |
 
 ## Type-Aware Delete Contract

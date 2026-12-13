@@ -100,6 +100,7 @@ export const TeacherNavigation: React.FC<TeacherNavigationProps> = ({
     }, [menuOpen, navMenuOpen, handleClickOutside]);
 
     const navItems = [
+        { id: 'home', label: 'Home', route: ROUTES.TEACHER_HOME, reason: 'nav_to_home', active: currentPath === ROUTES.TEACHER_HOME },
         {
             id: 'materials',
             label: 'Materials',
@@ -259,6 +260,8 @@ export const TeacherNavigation: React.FC<TeacherNavigationProps> = ({
             {!compact && (
                 <>
                     {/* Primary Group: Materials */}
+                    <Button variant={currentPath === ROUTES.TEACHER_HOME ? 'primary' : 'glass'} size="sm" style={headerTabButtonStyle}
+                        onClick={() => onNavigate(ROUTES.TEACHER_HOME, 'nav_to_home')}>Home</Button>
                     <Button
                         variant={isMaterialsActive ? 'primary' : 'glass'}
                         size="sm"

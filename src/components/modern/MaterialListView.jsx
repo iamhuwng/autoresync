@@ -2,9 +2,9 @@ import React from 'react';
 import MaterialListRow from './MaterialListRow';
 import './MaterialListView.css';
 
-const MaterialListView = ({ rows, itemLabel = 'tests', showLoadedCount = true }) => {
+const MaterialListView = ({ rows, itemLabel = 'tests', showLoadedCount = true, actionLayout = 'inline' }) => {
   return (
-    <section className="material-list-view" aria-label="Materials list view">
+    <section className="material-list-view" data-action-layout={actionLayout} aria-label="Materials list view">
       <div className="material-list-view__header" role="row">
         <div className="material-list-view__header-material">Material</div>
         <div className="material-list-view__header-items">Items</div>
@@ -14,7 +14,7 @@ const MaterialListView = ({ rows, itemLabel = 'tests', showLoadedCount = true })
 
       <div className="material-list-view__rows">
         {rows.map((row) => (
-          <MaterialListRow key={row.id} row={row} />
+          <MaterialListRow key={row.id} row={row} actionLayout={actionLayout} />
         ))}
       </div>
 

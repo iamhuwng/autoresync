@@ -40,6 +40,12 @@ export interface RouteSecurityConfig {
  * 3. Run security tests
  */
 export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
+    '/teacher/home': {
+        path: '/teacher/home',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['teacher', 'super_admin'],
+        description: 'Teacher operational Home',
+    },
     // =========================================================================
     // PUBLIC ROUTES - No authentication required
     // =========================================================================
@@ -286,6 +292,12 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
         accessLevel: 'role-restricted',
         allowedRoles: ['teacher', 'super_admin'],
         description: 'IELTS Writing test builder — edit existing draft (PRD-0030)'
+    },
+    '/teacher/grading': {
+        path: '/teacher/grading',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['teacher', 'super_admin'],
+        description: 'Teacher grading workspace'
     },
     '/teacher/grading/writing': {
         path: '/teacher/grading/writing',

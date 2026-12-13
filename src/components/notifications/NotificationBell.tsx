@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useImperativeHandle, type Ref } from 'react';
+import { useState, useEffect, useRef, useCallback, useImperativeHandle, type CSSProperties, type Ref } from 'react';
 import { IconBell, IconBellFilled } from '@tabler/icons-react';
 import {
     subscribeToNotifications,
@@ -25,6 +25,8 @@ export interface NotificationBellHandle {
 }
 
 interface NotificationBellProps {
+    /** Compact outline trigger for the approved teacher floating workspace. Inbox behavior stays shared. */
+    compact?: boolean;
     ref?: Ref<NotificationBellHandle>;
     hideTrigger?: boolean;
     userId: string;
@@ -42,6 +44,7 @@ export function NotificationBell({
     role = 'student',
     ref,
     hideTrigger = false,
+    compact = false,
     onNavigateToSettings,
     onUnreadCountChange,
     onOpenChange,
@@ -214,7 +217,7 @@ export function NotificationBell({
     };
 
     return (
-        <div ref={containerRef} style={{ display: 'inline-block', position: 'relative' }} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); closeNotifications(); } }}>
+        <div ref={containerRef} style={{ display: 'inline-block', position: 'var(--notification-bell-container-position, relative)' as CSSProperties['position'] }} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); closeNotifications(); } }}>
             {!hideTrigger && <div style={{ position: 'relative', display: 'inline-block' }}>
                 <button
                     ref={triggerButtonRef}
@@ -227,28 +230,28 @@ export function NotificationBell({
                         setOpened(o => !o);
                     }}
                     style={{
-                        background: opened ? 'rgba(59,130,246,0.1)' : 'transparent',
-                        color: opened ? '#3b82f6' : '#64748b',
+                        background: opened ? (compact ? 'var(--teacher-accent-soft)' : 'rgba(59,130,246,0.1)') : 'transparent',
+                        color: compact ? 'var(--teacher-ink)' : opened ? '#3b82f6' : '#64748b',
                         border: 'none',
                         borderRadius: '0.375rem',
                         padding: '0.375rem',
                         cursor: 'pointer',
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        minWidth: '44px', minHeight: '44px',
+                        minWidth: compact ? 'var(--teacher-control-size)' : '44px', minHeight: compact ? 'var(--teacher-control-size)' : '44px',
                         transition: 'background 0.2s, color 0.2s'
                     }}
                     aria-label="Notifications"
                     aria-expanded={opened}
                 >
-                    {unreadCount > 0 ? <IconBellFilled size={22} /> : <IconBell size={22} />}
+                    {unreadCount > 0 && !compact ? <IconBellFilled size={22} /> : <IconBell size={compact ? 16 : 22} stroke={compact ? 1.8 : 2} />}
                 </button>
                 {unreadCount > 0 && (
                     <div className="notification-bell-badge" title="Unread among the latest 10 notifications" style={{
-                        position: 'absolute', top: -2, right: -2,
-                        background: '#ef4444', color: 'white',
-                        fontSize: '0.65rem', fontWeight: 700,
-                        border: '2px solid white', borderRadius: '1rem',
-                        padding: '0 0.25rem', minWidth: '1rem', height: '1rem',
+                        position: 'absolute', top: compact ? 3 : -2, right: compact ? 3 : -2,
+                        background: compact ? 'var(--teacher-warm-ink)' : '#ef4444', color: 'white',
+                        fontSize: compact ? '9.5px' : '0.65rem', fontWeight: 700,
+                        border: compact ? 'none' : '2px solid white', borderRadius: '1rem',
+                        padding: compact ? '0 4px' : '0 0.25rem', minWidth: compact ? 15 : '1rem', height: compact ? 15 : '1rem',
                         display: 'flex', alignItems: 'center', justifyContent: 'center'
                     }}>
                         {unreadCount > 99 ? '99+' : unreadCount}
@@ -258,11 +261,12 @@ export function NotificationBell({
 
             {opened && (
                 <div ref={panelRef} tabIndex={-1} role="dialog" className="notification-bell-dialog" aria-label={history ? 'Notification history' : 'Notifications'} style={{
-                    position: hideTrigger ? 'fixed' : 'absolute', top: hideTrigger ? 64 : 'calc(100% + 0.5rem)', right: hideTrigger ? 12 : 0,
-                    width: 'min(340px, calc(100vw - 24px))', background: 'white',
+                    position: hideTrigger ? 'fixed' : 'absolute', top: hideTrigger ? 64 : 'var(--notification-bell-panel-top, calc(100% + 0.5rem))', right: hideTrigger ? 12 : 0,
+                    width: 'var(--notification-bell-panel-width, min(340px, calc(100vw - 24px)))', background: 'white',
                     borderRadius: '0.5rem', boxShadow: '0 10px 25px rgba(0,0,0,0.1)',
                     border: '1px solid #e2e8f0', zIndex: 1000,
-                    overflow: 'hidden'
+                    maxHeight: 'var(--notification-bell-panel-max-height, none)',
+                    overflow: 'var(--notification-bell-panel-overflow, hidden)'
                 }}>
                     <NotificationPanel
                         title={history ? 'Notification history' : 'Notifications'}

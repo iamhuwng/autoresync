@@ -11,6 +11,8 @@ import { createReadingV2CanonicalFixture } from './fixtures/readingV2CanonicalFi
 import { readingV2StoragePaths } from './readingV2StoragePaths.service';
 import type { ReadingV2Document, ReadingV2PublishedSnapshot } from '../../types/readingV2.types';
 
+vi.mock('../firebase', () => ({ database: {} }));
+
 describe('readingV2TeacherComposition.service', () => {
   const readWithPublicationBase = (
     sourceSnapshots: Record<string, unknown>,
@@ -830,6 +832,8 @@ describe('readingV2TeacherComposition.service', () => {
 
     expect(updates).toEqual(expect.objectContaining({
       [`${readingV2StoragePaths.fullTestCompositions(composition.compositionId)}/state`]: 'removed',
+      [`${readingV2StoragePaths.fullTestCompositions(composition.compositionId)}/materialRevision`]: 2,
+      [`${readingV2StoragePaths.materialMetadata(composition.testMaterialId)}/materialRevision`]: 2,
       [`${readingV2StoragePaths.materialMetadata(composition.testMaterialId)}/state`]: 'removed',
     }));
     expect(Object.keys(updates)).toEqual(expect.arrayContaining([

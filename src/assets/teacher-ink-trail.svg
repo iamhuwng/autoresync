@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 44" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="ink">
+      <stop stop-color="#68836b" stop-opacity="0"/>
+      <stop offset=".23" stop-color="#68836b"/>
+      <stop offset=".7" stop-color="#ac7951"/>
+      <stop offset="1" stop-color="#ac7951" stop-opacity="0"/>
+    </linearGradient>
+    <path id="trail" d="M11 27C71 32 103 10 150 15S225 32 304 22" pathLength="1"/>
+  </defs>
+  <use href="#trail" stroke="url(#ink)" stroke-width="9" opacity=".16"/>
+  <use href="#trail" stroke="url(#ink)" stroke-width="2.8"/>
+  <path d="M262 14l7 6 13-13m12 21 6-4" stroke="#71886c" stroke-width="2.5"/>
+</svg>

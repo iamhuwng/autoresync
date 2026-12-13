@@ -192,7 +192,7 @@ export function HomeworkAssignmentFlow({ intent, onFinish }: HomeworkAssignmentF
     if (intent.kind === 'batch') {
       const committedIds = [...(batchSubmissionRef.current?.committedIds ?? [])];
       const failure = lastBatchFailureRef.current;
-      if (failure && committedIds.length > 0) {
+      if (failure && (failure.uncertain || committedIds.length > 0)) {
         emitFinishOnce({
           status: 'partial',
           kind: 'batch',

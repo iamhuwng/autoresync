@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
   updateProfile: vi.fn(async () => undefined),
+  savePins: vi.fn(async (_teacherId: string, pinnedTestTypeIds: string[]) => ({ pinnedTestTypeIds })),
   uploadAvatar: vi.fn(async () => ({ url: 'https://cdn.example/avatar.png' })),
   getStudentBadges: vi.fn(async () => [
     { id: 'b1', type: BadgeType.FIRST_TEST, earnedAt: 1700000000000, testId: 'test-42' },
@@ -56,6 +57,12 @@ vi.mock('@/hooks/useFeatureTracking', () => ({
 }));
 vi.mock('@/components/modern/ToastNotification', () => ({
   toast: { success: mocks.success, error: mocks.error },
+  useDialogToastTarget: vi.fn(),
+}));
+vi.mock('@/services/materialCatalog/teacherTestTypePreferences.service', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/services/materialCatalog/teacherTestTypePreferences.service')>(),
+  getPinnedTestTypesForTeacher: vi.fn(async () => ({ source: 'admin-default', testTypes: [] })),
+  savePinnedTestTypesForTeacher: mocks.savePins,
 }));
 vi.mock('@/services/profileService', () => ({
   getProfile: async () => mocks.profileData,
@@ -194,6 +201,27 @@ describe('ProfilePage (PRD 0064 Phase 5.1 & Teacher Isolation)', () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  it('edits and saves the signed-in teacher’s Materials pins from Profile', async () => {
+    HTMLDialogElement.prototype.close = function close() {
+      this.removeAttribute('open');
+    };
+    mocks.authProfile = { uid: mocks.user.uid, role: 'teacher' };
+    render(<MemoryRouter><ProfilePage /></MemoryRouter>);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit pinned Test Types' }));
+    expect(await screen.findByRole('dialog', { name: 'Test Type preferences' })).toBeInTheDocument();
+    expect(mocks.track).toHaveBeenCalledWith('openTestTypePreferences', { source: 'teacher_profile' });
+    const save = screen.getByRole('button', { name: 'Save preferences' });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(mocks.savePins).toHaveBeenCalledWith(
+      mocks.user.uid, ['ielts', 'toeic', 'toefl', 'thcs'], { uid: mocks.user.uid, role: 'teacher' },
+      expect.objectContaining({ preferenceRepository: expect.any(Object) }),
+    ));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Test Type preferences' })).not.toBeInTheDocument());
+    expect(mocks.success).toHaveBeenCalledWith('Saved Test Type preferences.');
+  });
+
   it('renders student identity-only Profile without forbidden account/stats/goals controls (PF-1, PF-3)', async () => {
     mocks.authProfile = { uid: mocks.user.uid, role: 'student' };
     render(
@@ -215,6 +243,7 @@ describe('ProfilePage (PRD 0064 Phase 5.1 & Teacher Isolation)', () => {
     expect(screen.queryByText(/Total Homework/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Set up student login/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Teacher Invitation/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit pinned Test Types' })).not.toBeInTheDocument();
     expect(screen.queryByText(/Deactivate Account|Delete Account/i)).not.toBeInTheDocument();
     expect(screen.queryByTestId('student-zalo-status-box')).not.toBeInTheDocument();
   });

@@ -22,7 +22,7 @@ describe('TeacherRequestModal Component', () => {
     it('should render modal when opened is true', () => {
         render(<TeacherRequestModal {...defaultProps} />);
         expect(screen.getByText('Request Student')).toBeInTheDocument();
-        expect(screen.getByLabelText(/Student Email/i)).toBeInTheDocument();
+        expect(screen.getByLabelText(/Student Email/i)).toHaveAttribute('autofocus');
     });
 
     it('should validate empty email', () => {

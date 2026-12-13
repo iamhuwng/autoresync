@@ -1,0 +1,266 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { IconMenu2, IconSearch, IconLock, IconChevronDown, IconDots } from '@tabler/icons-react';
+import { NotificationBell, type NotificationBellHandle } from '../notifications/NotificationBell';
+import type { RouteName, RouteParams } from '../../constants/routes';
+import { useNavigation } from '../../hooks/useNavigation';
+import { toast } from '../modern/ToastNotification';
+import type { TeacherBreadcrumbItem } from '../../context/TeacherShellContext';
+import type { TeacherHeaderProps } from './TeacherHeader';
+import './TeacherWorkspaceHeader.css';
+
+// Private presentation owned by TeacherHeader / TeacherShellRoute.
+function Disclosure({ label, children, trigger, onToggle, className = 'teacher-workspace-icon' }: {
+    label: string; children: ReactNode; trigger: ReactNode; onToggle: (open: boolean) => void; className?: string;
+}) {
+    const id = useId();
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    const [native] = useState(() => typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover'));
+    if (!native) return <details className="teacher-workspace-disclosure" onToggle={event => onToggle(event.currentTarget.open)}
+        onKeyDown={event => {
+            if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); }
+        }}>
+        <summary className={className} aria-label={label}>{trigger}</summary><div className="teacher-workspace-panel" onClick={event => {
+            if ((event.target as HTMLElement).closest('button')) event.currentTarget.closest('details')?.removeAttribute('open');
+        }}>{children}</div>
+    </details>;
+    return <>
+        <button type="button" className={className} popoverTarget={id} aria-label={label} ref={triggerRef}
+            onPointerDown={event => {
+                // Keep a collapsed trigger under the pointer until native click opens it.
+                // Focusing first would expand the box and move the trigger before pointerup.
+                if (event.currentTarget.closest('header')?.dataset.collapsed === 'true') event.preventDefault();
+            }}>{trigger}</button>
+        <div id={id} popover="auto" className="teacher-workspace-panel" onToggle={event => {
+            const open = event.newState === 'open';
+            onToggle(open);
+            if (open) triggerRef.current?.focus();
+        }}
+            onClick={event => { if ((event.target as HTMLElement).closest('button')) event.currentTarget.hidePopover(); }}>
+            {children}
+        </div>
+    </>;
+}
+
+function resolveBreadcrumbs(
+    workspaceRoute: RouteName,
+    pageTitle: string,
+    breadcrumbs?: readonly TeacherBreadcrumbItem[],
+): readonly TeacherBreadcrumbItem[] {
+    if (breadcrumbs && breadcrumbs.length > 0) {
+        return breadcrumbs;
+    }
+    if (workspaceRoute === 'TEACHER_HOME') {
+        return [{ label: 'Home' }];
+    }
+    return [
+        { label: 'Home', route: 'TEACHER_HOME' },
+        { label: pageTitle },
+    ];
+}
+
+export function TeacherWorkspaceHeader({
+    pageTitle,
+    userId,
+    userDisplayName,
+    userEmail,
+    userAvatarUrl,
+    userRole,
+    onLogout,
+    dateLabel,
+    workspaceRoute = 'TEACHER_HOME',
+    breadcrumbs,
+    beforeNavigate,
+    onWorkspaceAction = () => {},
+}: TeacherHeaderProps) {
+    const { navigateTo } = useNavigation(userRole === 'super_admin' ? 'admin' : 'teacher');
+    const bell = useRef<NotificationBellHandle>(null);
+    const accountTrigger = useRef<HTMLDivElement>(null);
+    const header = useRef<HTMLElement>(null);
+
+    // Component-local counterpart of the approved HTML's scroll-collapse behavior.
+    // There is no shared scroll abstraction in the current platform layer.
+    useEffect(() => {
+        const viewport = header.current?.closest<HTMLElement>('.teacher-workspace-viewport');
+        let lastY = Math.max(0, viewport?.scrollTop ?? window.scrollY);
+        const onScroll = () => {
+            const root = header.current;
+            if (!root) return;
+            const page = viewport ?? document.documentElement;
+            const y = Math.max(0, Math.min(viewport?.scrollTop ?? window.scrollY, Math.max(0, page.scrollHeight - page.clientHeight)));
+            if (Math.abs(y - lastY) < 12) return;
+            const open = root.querySelector('[role="dialog"], details[open]')
+                || [...root.querySelectorAll('[popover]')].some(panel => panel.matches(':popover-open'));
+            if (!open) root.dataset.collapsed = String(y > lastY && y > 64);
+            lastY = y;
+        };
+        const scrollTarget = viewport ?? window;
+        scrollTarget.addEventListener('scroll', onScroll, { passive: true });
+        return () => scrollTarget.removeEventListener('scroll', onScroll);
+    }, []);
+
+    const displayName = userDisplayName?.trim() || 'Teacher';
+
+    const go = async (route: RouteName, action = 'openWorkspace', params?: RouteParams) => {
+        if (beforeNavigate) {
+            const allowed = await beforeNavigate();
+            if (!allowed) return;
+        }
+        onWorkspaceAction(action, { destination: route, ...(params ?? {}) });
+        navigateTo(route, params, {
+            reason: workspaceRoute === 'TEACHER_HOME' ? 'teacher_home_navigation' : 'teacher_workspace_navigation',
+            userInitiated: true,
+        });
+    };
+
+    const handleLogoutClick = async () => {
+        if (beforeNavigate) {
+            const allowed = await beforeNavigate();
+            if (!allowed) return;
+        }
+        onWorkspaceAction('signOut');
+        onLogout();
+    };
+
+    const handleLockedSessionsClick = () => {
+        onWorkspaceAction('lockedSessionsNotice', { feature: 'sessions' });
+        toast.info('Live Sessions are currently paused.');
+    };
+
+    const items: [string, RouteName][] = [
+        ['Home', 'TEACHER_HOME'], ['Materials', 'LOBBY'], ['Homework', 'TEACHER_HOMEWORK'],
+        ['Grading', 'TEACHER_GRADING'], ['Classes', 'TEACHER_CLASSES'], ['Courses', 'TEACHER_COURSES'],
+        ['Students', userRole === 'super_admin' ? 'ADMIN_USERS' : 'TEACHER_STUDENTS'],
+    ];
+
+    const trail = resolveBreadcrumbs(workspaceRoute, pageTitle, breadcrumbs);
+    const shouldFoldTrail = trail.length >= 4;
+    const firstCrumb = trail[0];
+    const middleCrumbs = shouldFoldTrail ? trail.slice(1, -2) : trail.slice(1, -1);
+    const penultimateCrumb = shouldFoldTrail ? trail[trail.length - 2] : null;
+    const lastCrumb = trail.length > 1 ? trail[trail.length - 1] : null;
+
+    const renderCrumb = (crumb: TeacherBreadcrumbItem, key: string, isCurrent = false) => {
+        if (isCurrent || !crumb.route) {
+            return (
+                <span
+                    key={key}
+                    className="teacher-workspace-breadcrumb-current"
+                    aria-current={isCurrent ? 'page' : undefined}
+                    title={crumb.label}
+                >
+                    {crumb.label}
+                </span>
+            );
+        }
+        return (
+            <button
+                key={key}
+                type="button"
+                className="teacher-workspace-breadcrumb-link"
+                title={crumb.label}
+                onClick={() => void go(crumb.route!, 'openWorkspace', crumb.params)}
+            >
+                {crumb.label}
+            </button>
+        );
+    };
+
+    return <header className="teacher-workspace-header" data-workspace-route={workspaceRoute} ref={header}>
+        <div className="teacher-workspace-heading">
+            <h1>{pageTitle}</h1>
+        </div>
+        <div className="teacher-workspace-search">
+            <div className="teacher-workspace-search-pill" aria-label="Search, coming later"><IconSearch size={13} aria-hidden="true" /><span>Search</span><small><span className="teacher-workspace-later-full">Coming later</span><span className="teacher-workspace-later-short">Later</span></small></div>
+            {dateLabel && <p className="teacher-workspace-date">{dateLabel}</p>}
+        </div>
+        <div className="teacher-workspace-floating">
+            <div className="teacher-workspace-controls">
+                <Disclosure label="Open teacher navigation" trigger={<IconMenu2 size={17} stroke={1.9} aria-hidden="true" />}
+                    onToggle={open => {
+                        if (open && header.current) header.current.dataset.collapsed = 'false';
+                        onWorkspaceAction('toggleNavigation', { open });
+                    }}>
+                    <p className="teacher-workspace-panel-label">Your workspace</p>
+                    <nav aria-label="Teacher workspaces">
+                        {items.map(([label, route]) => <button type="button" key={route} aria-current={route === workspaceRoute ? 'page' : undefined}
+                            onClick={() => void go(route)}>{label}</button>)}
+                    </nav>
+                    <button
+                        type="button"
+                        className="teacher-workspace-locked"
+                        data-locked="true"
+                        aria-label="Sessions (Locked)"
+                        onClick={handleLockedSessionsClick}
+                    >
+                        <span>Sessions</span>
+                        <span><IconLock size={13} aria-hidden="true" /> Locked</span>
+                    </button>
+                </Disclosure>
+                <span className="teacher-workspace-split" aria-hidden="true" />
+                {userId && <div className="teacher-workspace-secondary"><NotificationBell ref={bell} userId={userId} compact role={userRole === 'super_admin' ? 'admin' : 'teacher'} /></div>}
+                <span className="teacher-workspace-split" aria-hidden="true" />
+                <div ref={accountTrigger} className="teacher-workspace-secondary">
+                    <Disclosure label="Open teacher account" trigger={<span className="teacher-workspace-account-trigger"><span className="teacher-workspace-avatar">{userAvatarUrl
+                        ? <img src={userAvatarUrl} alt="" /> : displayName.slice(0, 1).toUpperCase()}</span><span className="teacher-workspace-name" title={displayName}>{displayName}</span><IconChevronDown size={12} stroke={1.9} aria-hidden="true" /></span>}
+                        onToggle={open => onWorkspaceAction('toggleAccount', { open })}>
+                        <p className="teacher-workspace-account-name">{displayName}</p>
+                        {userEmail && <p className="teacher-workspace-account-email">{userEmail}</p>}
+                        <button type="button" onClick={() => void go('PROFILE', 'openProfile')}>Profile</button>
+                        {userId && <button type="button" onClick={() => {
+                            onWorkspaceAction('openNotificationHistory');
+                            bell.current?.openHistory(accountTrigger.current?.querySelector<HTMLElement>('button, summary') ?? undefined);
+                        }}>Notification history</button>}
+                        <button type="button" onClick={() => void handleLogoutClick()}>Sign out</button>
+                    </Disclosure>
+                </div>
+            </div>
+            <nav className="teacher-workspace-breadcrumb" aria-label="Breadcrumb">
+                {renderCrumb(firstCrumb, 'crumb-0', trail.length === 1)}
+                {shouldFoldTrail ? (
+                    <>
+                        <span aria-hidden="true">›</span>
+                        <Disclosure
+                            label="Show intermediate breadcrumbs"
+                            className="teacher-workspace-breadcrumb-more"
+                            trigger={<IconDots size={13} aria-hidden="true" />}
+                            onToggle={() => {}}
+                        >
+                            {middleCrumbs.map((crumb, idx) => (
+                                crumb.route ? (
+                                    <button
+                                        key={`mid-${idx}`}
+                                        type="button"
+                                        onClick={() => void go(crumb.route!, 'openWorkspace', crumb.params)}
+                                    >
+                                        {crumb.label}
+                                    </button>
+                                ) : (
+                                    <span key={`mid-${idx}`} className="teacher-workspace-panel-label">{crumb.label}</span>
+                                )
+                            ))}
+                        </Disclosure>
+                        {penultimateCrumb && (
+                            <>
+                                <span aria-hidden="true">›</span>
+                                {renderCrumb(penultimateCrumb, 'crumb-penultimate', false)}
+                            </>
+                        )}
+                    </>
+                ) : (
+                    middleCrumbs.map((crumb, idx) => (
+                        <span key={`mid-wrap-${idx}`} className="teacher-workspace-breadcrumb-segment">
+                            <span aria-hidden="true">›</span>
+                            {renderCrumb(crumb, `mid-${idx}`, false)}
+                        </span>
+                    ))
+                )}
+                {lastCrumb && (
+                    <>
+                        <span aria-hidden="true">›</span>
+                        {renderCrumb(lastCrumb, 'crumb-last', true)}
+                    </>
+                )}
+            </nav>
+        </div>
+    </header>;
+}

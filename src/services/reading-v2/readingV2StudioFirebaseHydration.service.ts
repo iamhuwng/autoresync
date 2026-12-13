@@ -189,9 +189,15 @@ export const loadReadingV2PublishedRevisionSource = async (
     return { status: 'invalid-snapshot', materialId, message: 'Published material metadata identity does not match.' };
   }
 
-  const recoveryAuthorized = Boolean(
+  const canReadAuthoringSource = Boolean(
     options.ownerId && (options.role === 'super_admin' || options.ownerId === metadata.ownerId),
   );
+  const isArchivedPassage = metadata.materialKind === 'reading-passage' && metadata.state === 'archived';
+  if (isArchivedPassage && !canReadAuthoringSource) {
+    return { status: 'invalid-snapshot', materialId, message: 'Only the owner can view this archived Reading Passage.' };
+  }
+  // Archive views only need the canonical snapshot and never open an editable revision.
+  const recoveryAuthorized = canReadAuthoringSource && !isArchivedPassage;
 
   try {
     const readRecovery = async (versionId: string): Promise<ReadingV2AuthoringRecoveryRecord | undefined> => {

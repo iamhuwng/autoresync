@@ -1,0 +1,112 @@
+.teacher-materials-confirm-modal[open] {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  display: grid;
+  align-items: safe center;
+  justify-items: center;
+  padding: 24px;
+  background: transparent;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.teacher-materials-confirm-modal::backdrop {
+  background: rgba(15, 23, 42, 0.5);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.teacher-materials-confirm-modal__panel {
+  display: grid;
+  gap: 14px;
+  width: min(520px, 100%);
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  border-radius: 8px;
+  padding: 22px;
+  background: #ffffff;
+  color: #172033;
+  box-shadow: 0 24px 70px rgba(15, 23, 42, 0.24);
+}
+
+.teacher-materials-confirm-modal__panel h2,
+.teacher-materials-confirm-modal__panel p {
+  margin: 0;
+}
+
+.teacher-materials-confirm-modal__summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.teacher-materials-confirm-modal__summary span {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px;
+  background: #f8fafc;
+  color: #334155;
+  font-weight: 700;
+}
+
+.teacher-materials-confirm-modal__check {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  color: #7f1d1d;
+  font-weight: 700;
+}
+
+.teacher-materials-confirm-modal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.teacher-materials-confirm-modal__actions button {
+  min-height: 40px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 8px 12px;
+  background: #ffffff;
+  color: #172033;
+  font: inherit;
+  font-weight: 700;
+}
+
+.teacher-materials-confirm-modal__actions button:last-child {
+  border-color: #0f766e;
+  background: #0f766e;
+  color: #ffffff;
+}
+
+.teacher-materials-confirm-modal__actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+@media (max-width: 560px) {
+  .teacher-materials-confirm-modal[open] {
+    padding: 12px;
+  }
+
+  .teacher-materials-confirm-modal__summary {
+    grid-template-columns: 1fr;
+  }
+}
+
+.reading-passage-selection-toolbar__error {
+  max-width: min(34rem, 100%);
+  color: #b91c1c;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
