@@ -781,4 +781,116 @@ describe('registry restore drill', () => {
     }, new StatusTracker('restore'))).rejects.toThrow(/drift|ETag/i);
     expect(writes).toEqual([]);
   });
+
+  it('captures teacher_student_done in pre-restore snapshots and restores it after users before unknown nodes', async () => {
+    const backupRtdb = {
+      z_misc: { 'misc-1': { ok: true } },
+      teacher_student_done: {
+        'teacher-1': {
+          'student-1': 1_700_000_000_000,
+          'student-2': 1_700_000_050_000,
+        },
+      },
+      users: {
+        'teacher-1': { role: 'teacher' },
+      },
+    };
+    const manifest = buildBackupManifest({
+      backupId: 'BK-teacher-done-drill',
+      trigger: 'manual',
+      createdAt: '2026-12-13T00:00:00.000Z',
+      completedAt: '2026-12-13T00:01:00.000Z',
+      durationMs: 60_000,
+      status: 'complete',
+      includesFirestore: false,
+      firestoreSkipReason: null,
+      firestoreCollectionsIncluded: [],
+      firebaseProject: 'project-done-drill',
+      rtdbBytesRead: JSON.stringify(backupRtdb).length,
+      firestoreDocsRead: 0,
+      entityCounts: {
+        rtdb: { users: 1, teacher_student_done: 1, z_misc: 1 },
+        firestore: {},
+      },
+      totalSizeBytes: 0,
+      checksums: {},
+      previousBackupId: null,
+    });
+    const { zipData } = await createBackupZip({
+      rtdb: backupRtdb,
+      firestore: null,
+      manifest,
+      mediaManifest: buildMediaManifest([], manifest.backupId),
+    });
+
+    const r2 = new FakeR2Client();
+    await r2.putObject(`backups/${manifest.backupId}.zip`, zipData);
+
+    const liveRtdb = new Map<string, unknown>([
+      ['users', { 'teacher-live': { role: 'teacher' } }],
+      ['teacher_student_done', { 'teacher-live': { 'student-live': 1_700_000_111_000 } }],
+      ['z_misc', {}],
+      ['system_flags', null],
+    ]);
+    const patchOrder: string[] = [];
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const method = init?.method ?? 'GET';
+      const path = url.pathname.replace(/^\//, '').replace(/\.json$/, '');
+
+      if (path === 'system_flags/restore_in_progress' && method === 'PUT') {
+        liveRtdb.set('system_flags', JSON.parse(String(init?.body ?? 'null')));
+        return json({ ok: true });
+      }
+      if (path === '' && method === 'GET' && url.searchParams.get('shallow') === 'true') {
+        // Deliberately omit teacher_student_done from shallow root listing to prove RTDB_REQUIRED_SNAPSHOT_NODES captures it.
+        return json({ users: true, z_misc: true });
+      }
+      if (method === 'GET' && url.searchParams.get('shallow') === 'true') {
+        const current = liveRtdb.get(path);
+        if (!current || typeof current !== 'object') return json(null);
+        return json(Object.fromEntries(Object.keys(current as Record<string, unknown>).map((key) => [key, true])));
+      }
+      if (method === 'GET') {
+        return json(liveRtdb.get(path) ?? null);
+      }
+      if (method === 'PATCH') {
+        patchOrder.push(path);
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        const existing = (liveRtdb.get(path) as Record<string, unknown> | undefined) ?? {};
+        liveRtdb.set(path, { ...existing, ...body });
+        return json(body);
+      }
+      return json({ ok: true });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await executeRestore(
+      {
+        FIREBASE_PROJECT_ID: 'project-done-drill',
+        FIREBASE_DB_URL: 'https://db.example.test',
+        GOOGLE_SA_KEY: '{}',
+      } as WorkerEnv,
+      r2 as never,
+      manifest.backupId,
+      { scope: ['all'], mode: 'smart_auto' },
+      new StatusTracker('restore'),
+    );
+
+    expect(patchOrder.indexOf('users')).toBeGreaterThanOrEqual(0);
+    expect(patchOrder.indexOf('teacher_student_done')).toBeGreaterThan(patchOrder.indexOf('users'));
+    expect(patchOrder.indexOf('teacher_student_done')).toBeLessThan(patchOrder.indexOf('z_misc'));
+    expect(liveRtdb.get('teacher_student_done')).toMatchObject({
+      'teacher-1': {
+        'student-1': 1_700_000_000_000,
+        'student-2': 1_700_000_050_000,
+      },
+    });
+
+    const preRestoreKey = [...r2.objects.keys()].find((key) => key.startsWith('pre-restore/'));
+    expect(preRestoreKey).toBeTruthy();
+    const preRestoreZip = await extractBackupZip(r2.objects.get(preRestoreKey!)!);
+    expect(preRestoreZip.rtdb).toHaveProperty('teacher_student_done.teacher-live.student-live', 1_700_000_111_000);
+  });
 });

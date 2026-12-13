@@ -1,3 +1,7 @@
+.teacher-workspace-viewport[data-inspector-scroll-lock="true"] {
+    overflow: hidden;
+}
+
 .teacher-inspector-host {
     position: relative;
     min-inline-size: 0;

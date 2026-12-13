@@ -453,7 +453,7 @@ describe('useTeacherTests universal material summaries', () => {
       delete index[successId];
       realtimeSuccess?.();
     });
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const confirmAction = vi.fn().mockResolvedValue(true);
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     try {
@@ -470,7 +470,7 @@ describe('useTeacherTests universal material summaries', () => {
             removeConfirmed: assessments.removeConfirmed, refresh: assessments.refresh,
           },
           drafts: undefined, passages: undefined, books: undefined,
-          setSelectedIds: selection.setSelectedMaterialIds, trackAction: vi.fn(),
+          setSelectedIds: selection.setSelectedMaterialIds, trackAction: vi.fn(), confirmAction,
         });
         return { assessments, selection, actions };
       });
@@ -501,7 +501,6 @@ describe('useTeacherTests universal material summaries', () => {
       expect(result.current.selection.selectedActiveMaterials.map((row) => row.id)).toEqual([failureId]);
     } finally {
       mockUpdate.mockReset().mockResolvedValue(undefined);
-      confirm.mockRestore();
       log.mockRestore();
     }
   });

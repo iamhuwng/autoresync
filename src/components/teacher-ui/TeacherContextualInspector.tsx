@@ -1,9 +1,10 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { IconX } from '@tabler/icons-react';
 import { useScreenSize } from '../../core/platform/hooks/useScreenSize';
 import './TeacherContextualInspector.css';
 
 const OVERLAY_MAX_WIDTH_PX = 1119;
+const WORKSPACE_CONTAINER_SELECTOR = '.teacher-workspace-viewport';
 const FOCUSABLE_SELECTOR = [
     'a[href]',
     'button:not([disabled])',
@@ -37,8 +38,10 @@ export interface TeacherContextualInspectorProps {
 /**
  * Responsive contextual right-side inspector shared across Teacher Archetype 2 & 3 pages:
  * - >= 1120px: push/split column beside the main sheet (non-modal)
- * - 700px–1119px: right-side slide-over overlay with scrim (modal + focus trap)
- * - < 700px: full-screen sheet (modal + focus trap)
+ * - 700px–1119px: right-side slide-over overlay with scrim (modal + focus trap + scroll lock)
+ * - < 700px: full-screen sheet (modal + focus trap + scroll lock)
+ * Observes the `.teacher-workspace-viewport` container inline width to stay synchronized with
+ * `@container teacher-workspace (max-width: 1119px)` even inside constrained layouts.
  * Restores focus to the triggering element on close and dismisses on Escape or scrim click.
  */
 export const TeacherContextualInspector: React.FC<TeacherContextualInspectorProps> = ({
@@ -51,11 +54,61 @@ export const TeacherContextualInspector: React.FC<TeacherContextualInspectorProp
     children,
 }) => {
     const titleId = useId();
-    const { width } = useScreenSize();
-    const isOverlay = width <= OVERLAY_MAX_WIDTH_PX;
+    const { width: viewportWidth } = useScreenSize();
+    const [containerWidth, setContainerWidth] = useState<number | null>(null);
+    const hostRef = useRef<HTMLDivElement | null>(null);
     const panelRef = useRef<HTMLElement | null>(null);
     const closeButtonRef = useRef<HTMLButtonElement | null>(null);
     const previousFocusRef = useRef<HTMLElement | null>(null);
+
+    useEffect(() => {
+        if (!open) {
+            setContainerWidth(null);
+            return;
+        }
+        const container = hostRef.current?.closest<HTMLElement>(WORKSPACE_CONTAINER_SELECTOR) ?? null;
+        if (!container) {
+            setContainerWidth(null);
+            return;
+        }
+
+        const updateFromContainer = (measuredWidth: number) => {
+            if (measuredWidth > 0) {
+                setContainerWidth(measuredWidth);
+            }
+        };
+
+        updateFromContainer(container.getBoundingClientRect().width);
+
+        if (typeof ResizeObserver === 'undefined') {
+            return;
+        }
+        const observer = new ResizeObserver((entries) => {
+            const nextWidth = entries[0]?.contentRect?.width ?? container.getBoundingClientRect().width;
+            updateFromContainer(nextWidth);
+        });
+        observer.observe(container);
+        return () => observer.disconnect();
+    }, [open]);
+
+    const effectiveWidth = containerWidth !== null && containerWidth > 0 ? containerWidth : viewportWidth;
+    const isOverlay = effectiveWidth <= OVERLAY_MAX_WIDTH_PX;
+
+    useEffect(() => {
+        if (!open || !isOverlay) return;
+        const container = hostRef.current?.closest<HTMLElement>(WORKSPACE_CONTAINER_SELECTOR) ?? null;
+        if (container) {
+            container.setAttribute('data-inspector-scroll-lock', 'true');
+            return () => {
+                container.removeAttribute('data-inspector-scroll-lock');
+            };
+        }
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        return () => {
+            document.body.style.overflow = previousOverflow;
+        };
+    }, [open, isOverlay]);
 
     useEffect(() => {
         if (open) {
@@ -122,7 +175,12 @@ export const TeacherContextualInspector: React.FC<TeacherContextualInspectorProp
     }
 
     return (
-        <div className="teacher-inspector-host" data-open="true" data-overlay={isOverlay ? 'true' : 'false'}>
+        <div
+            ref={hostRef}
+            className="teacher-inspector-host"
+            data-open="true"
+            data-overlay={isOverlay ? 'true' : 'false'}
+        >
             <div
                 className="teacher-inspector-scrim"
                 aria-hidden="true"

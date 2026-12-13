@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import TeacherShellRoute from '../../routes/TeacherShellRoute';
 import {
@@ -253,6 +253,79 @@ describe('Teacher Overhaul Foundation (Shell, Archetypes & Primitives)', () => {
             expect(screen.getByRole('dialog', { name: 'Minh Anh' })).toHaveAttribute('aria-modal', 'false');
         } finally {
             setWidth(originalInnerWidth);
+        }
+    });
+
+    it('tracks constrained .teacher-workspace-viewport container width via ResizeObserver and locks viewport scroll in overlay mode', () => {
+        const originalInnerWidth = window.innerWidth;
+        const originalResizeObserver = globalThis.ResizeObserver;
+        let observerCallback: ResizeObserverCallback | null = null;
+
+        class MockResizeObserver {
+            constructor(cb: ResizeObserverCallback) {
+                observerCallback = cb;
+            }
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        }
+
+        Object.defineProperty(window, 'innerWidth', {
+            configurable: true,
+            writable: true,
+            value: 1440,
+        });
+        globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+
+        try {
+            const { container, rerender } = render(
+                <div className="teacher-workspace-viewport" data-testid="workspace-container">
+                    <TeacherContextualInspector
+                        open
+                        title="Minh Anh"
+                        onClose={vi.fn()}
+                    >
+                        <button type="button">Action</button>
+                    </TeacherContextualInspector>
+                </div>,
+            );
+
+            const workspaceEl = container.querySelector('.teacher-workspace-viewport') as HTMLElement;
+            // Viewport is 1440px, so initially non-modal and unlocked
+            expect(screen.getByRole('dialog', { name: 'Minh Anh' })).toHaveAttribute('aria-modal', 'false');
+            expect(workspaceEl).not.toHaveAttribute('data-inspector-scroll-lock');
+
+            // Constrain the workspace container to 960px while viewport stays 1440px
+            act(() => {
+                observerCallback?.(
+                    [{ contentRect: { width: 960 } } as ResizeObserverEntry],
+                    {} as ResizeObserver,
+                );
+            });
+
+            expect(screen.getByRole('dialog', { name: 'Minh Anh' })).toHaveAttribute('aria-modal', 'true');
+            expect(workspaceEl).toHaveAttribute('data-inspector-scroll-lock', 'true');
+
+            // Closing the inspector clears the scroll lock cleanly
+            rerender(
+                <div className="teacher-workspace-viewport" data-testid="workspace-container">
+                    <TeacherContextualInspector
+                        open={false}
+                        title="Minh Anh"
+                        onClose={vi.fn()}
+                    >
+                        <button type="button">Action</button>
+                    </TeacherContextualInspector>
+                </div>,
+            );
+            expect(workspaceEl).not.toHaveAttribute('data-inspector-scroll-lock');
+        } finally {
+            Object.defineProperty(window, 'innerWidth', {
+                configurable: true,
+                writable: true,
+                value: originalInnerWidth,
+            });
+            globalThis.ResizeObserver = originalResizeObserver;
         }
     });
 
