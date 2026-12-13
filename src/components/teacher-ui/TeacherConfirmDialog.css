@@ -1,3 +1,46 @@
+/* Warm editorial dialog surface shared by TeacherConfirmDialog and Teacher Workspace modals */
+.assignment-dialog.teacher-modal-dialog {
+    border: 1px solid var(--teacher-border, #e7e3d8);
+    border-radius: 16px;
+    background: var(--teacher-surface, #fffefa);
+    color: var(--teacher-ink, #2f3831);
+    box-shadow: 0 24px 72px rgba(32, 39, 33, 0.2);
+}
+
+.assignment-dialog.teacher-modal-dialog::backdrop {
+    background: rgba(35, 42, 36, 0.34);
+    backdrop-filter: blur(3px);
+}
+
+.assignment-dialog.teacher-modal-dialog .assignment-dialog__header {
+    padding: 20px 22px 14px;
+    border-bottom: 1px solid var(--teacher-border-soft, #efece3);
+}
+
+.assignment-dialog.teacher-modal-dialog .assignment-dialog__title {
+    font: 400 1.375rem/1.2 Georgia, 'Iowan Old Style', serif;
+    color: var(--teacher-heading, #384a3b);
+}
+
+.assignment-dialog.teacher-modal-dialog .assignment-dialog__close {
+    border: 1px solid var(--teacher-border, #e7e3d8);
+    color: var(--teacher-muted, #63685e);
+}
+
+.assignment-dialog.teacher-modal-dialog .assignment-dialog__close:hover:not(:disabled) {
+    background: var(--teacher-subtle, #f3f1ea);
+    color: var(--teacher-ink, #2f3831);
+}
+
+.assignment-dialog.teacher-modal-dialog .assignment-dialog__close:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 2px;
+}
+
+.assignment-dialog.teacher-modal-dialog .assignment-dialog__body {
+    padding: 16px 22px 22px;
+}
+
 .teacher-confirm-dialog {
     display: flex;
     flex-direction: column;
@@ -35,7 +78,7 @@
 }
 
 .teacher-confirm-dialog__btn.is-primary {
-    border-color: var(--teacher-accent, #3f6a58);
+    border: 1px solid var(--teacher-accent, #3f6a58);
     background: var(--teacher-accent, #3f6a58);
     color: #fffefa;
 }
@@ -45,7 +88,7 @@
 }
 
 .teacher-confirm-dialog__btn.is-danger {
-    border-color: var(--teacher-red-ink, #9a3d34);
+    border: 1px solid var(--teacher-red-ink, #9a3d34);
     background: var(--teacher-red-ink, #9a3d34);
     color: #fffefa;
 }

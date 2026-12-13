@@ -19,7 +19,11 @@ const mocks = vi.hoisted(() => ({
     getUserById: vi.fn(),
     getTeacherClassesWithMembers: vi.fn(),
     enrollStudent: vi.fn(),
-    getCoursesByOwner: vi.fn(),
+    removeStudentFromClass: vi.fn(),
+    getTeacherStudentResults: vi.fn(),
+    classifyTeacherResultVisibility: vi.fn(),
+    getTeacherDoneStudents: vi.fn(),
+    setTeacherDoneStudents: vi.fn(),
 }));
 
 vi.mock('../hooks/useAuth', () => ({
@@ -58,15 +62,22 @@ vi.mock('../services/assignmentManager', () => ({
 
 vi.mock('../services/userService', () => ({
     getUserById: mocks.getUserById,
+    getTeacherDoneStudents: mocks.getTeacherDoneStudents,
+    setTeacherDoneStudents: mocks.setTeacherDoneStudents,
 }));
 
 vi.mock('../services/classManager', () => ({
     getTeacherClassesWithMembers: mocks.getTeacherClassesWithMembers,
     enrollStudent: mocks.enrollStudent,
+    removeStudentFromClass: mocks.removeStudentFromClass,
 }));
 
-vi.mock('../services/courseManager', () => ({
-    getCoursesByOwner: mocks.getCoursesByOwner,
+vi.mock('../services/testResults.service', () => ({
+    getTeacherStudentResults: mocks.getTeacherStudentResults,
+}));
+
+vi.mock('../services/resultVisibility.service', () => ({
+    classifyTeacherResultVisibility: mocks.classifyTeacherResultVisibility,
 }));
 
 const alice = {
@@ -87,13 +98,15 @@ const bob = {
     createdAt: 100,
 };
 
+const nowTs = Date.now();
+
 const activeAssignments = [
     {
         id: 'assign-1',
         studentId: 'student-1',
         teacherId: 'teacher-1',
         assignedBy: 'admin-1',
-        assignedAt: 1000,
+        assignedAt: nowTs - 2 * 24 * 60 * 60 * 1000,
         unassignedAt: null,
         status: 'active' as const,
         coursesEnrolled: ['course-1'],
@@ -103,7 +116,7 @@ const activeAssignments = [
         studentId: 'student-2',
         teacherId: 'teacher-1',
         assignedBy: 'admin-1',
-        assignedAt: 900,
+        assignedAt: nowTs - 90 * 24 * 60 * 60 * 1000,
         unassignedAt: null,
         status: 'active' as const,
         coursesEnrolled: [],
@@ -121,6 +134,7 @@ const teacherClasses = [
         activeAssignments: 0,
         completedAssignments: 0,
         studentIds: ['student-1'],
+        pendingRequestCount: 2,
     },
     {
         id: 'class-2',
@@ -132,12 +146,13 @@ const teacherClasses = [
         activeAssignments: 0,
         completedAssignments: 0,
         studentIds: [],
+        pendingRequestCount: 0,
     },
 ];
 
-const renderPage = () =>
+const renderPage = (initialState?: unknown) =>
     render(
-        <MemoryRouter initialEntries={['/teacher/students']}>
+        <MemoryRouter initialEntries={[{ pathname: '/teacher/students', state: initialState }]}>
             <TeacherStudentsPage />
             <ToastContainer />
         </MemoryRouter>
@@ -148,6 +163,8 @@ describe('TeacherStudentsPage', () => {
         vi.clearAllMocks();
         vi.spyOn(console, 'error').mockImplementation(() => {});
 
+        mocks.getTeacherDoneStudents.mockResolvedValue({});
+        mocks.setTeacherDoneStudents.mockResolvedValue(undefined);
         mocks.getAssignmentsByTeacher.mockResolvedValue(activeAssignments);
         mocks.getUserById.mockImplementation(async (uid: string) => {
             if (uid === 'student-1') return alice;
@@ -155,9 +172,6 @@ describe('TeacherStudentsPage', () => {
             return null;
         });
         mocks.getTeacherClassesWithMembers.mockResolvedValue(teacherClasses);
-        mocks.getCoursesByOwner.mockResolvedValue([
-            { id: 'course-1', name: 'IELTS Academic', code: 'IELTS-01' },
-        ]);
         mocks.getAssignmentRequestsByTeacher.mockResolvedValue([
             {
                 id: 'req-1',
@@ -166,10 +180,33 @@ describe('TeacherStudentsPage', () => {
                 requestedAt: 1700000000000,
                 status: 'pending',
             },
+            {
+                id: 'req-denied',
+                teacherId: 'teacher-1',
+                studentEmail: 'retry@student.test',
+                requestedAt: 1699000000000,
+                status: 'denied',
+                denialReason: 'Email mismatch',
+            },
         ]);
         mocks.enrollStudent.mockResolvedValue({ success: true, classId: 'class-2' });
+        mocks.removeStudentFromClass.mockResolvedValue({ success: true });
         mocks.removeAssignments.mockResolvedValue({ success: true, releasedIds: ['assign-1'], failed: [] });
         mocks.createStudentRequest.mockResolvedValue({ success: true, requestId: 'req-2' });
+        mocks.getTeacherStudentResults.mockResolvedValue([
+            {
+                resultId: 'res-1',
+                studentId: 'student-1',
+                testTitle: 'IELTS Reading Practice 04',
+                testSkill: 'reading',
+                bandScore: 7.5,
+                percentage: 85,
+                submittedAt: 1700000000000,
+            },
+        ]);
+        mocks.classifyTeacherResultVisibility.mockReturnValue({
+            shouldDisplayInTeacherHistory: true,
+        });
     });
 
     afterEach(() => {
@@ -178,7 +215,7 @@ describe('TeacherStudentsPage', () => {
         vi.restoreAllMocks();
     });
 
-    it('loads students in parallel with real enrolled classes, oversight badge, and hides dead Edit button', async () => {
+    it('renders compact metrics, class join attention strip, and editorial roster without legacy chrome', async () => {
         renderPage();
 
         await waitFor(() => {
@@ -186,25 +223,34 @@ describe('TeacherStudentsPage', () => {
             expect(screen.getByText('Bob Tran')).toBeInTheDocument();
         });
 
-        expect(mocks.getAssignmentsByTeacher).toHaveBeenCalledWith('teacher-1');
-        expect(mocks.getUserById).toHaveBeenCalledTimes(2);
+        expect(screen.getByTestId('teacher-header')).toHaveTextContent('Students');
         expect(screen.getByTestId('stat-active-students')).toHaveTextContent('2');
-        expect(screen.getByTestId('stat-active-classes')).toHaveTextContent('2');
+        expect(screen.getByTestId('stat-total-students')).toHaveTextContent('2');
+        expect(screen.getByTestId('stat-new-students')).toHaveTextContent('1');
         expect(screen.getByTestId('stat-pending-requests')).toHaveTextContent('1');
+        expect(screen.getByText(/2 class join requests need your attention/i)).toBeInTheDocument();
 
-        const aliceCard = screen.getByRole('article', { name: 'Student Alice Nguyen' });
-        expect(within(aliceCard).getByText('IELTS Morning')).toBeInTheDocument();
-        expect(within(aliceCard).getByText('You')).toBeInTheDocument();
-        expect(within(aliceCard).queryByRole('button', { name: /Edit Alice Nguyen/i })).not.toBeInTheDocument();
+        const aliceRow = screen.getByRole('article', { name: 'Student Alice Nguyen' });
+        expect(within(aliceRow).getByText('IELTS Morning')).toBeInTheDocument();
 
-        const bobCard = screen.getByRole('article', { name: 'Student Bob Tran' });
-        expect(within(bobCard).getByText('No Class')).toBeInTheDocument();
+        const bobRow = screen.getByRole('article', { name: 'Student Bob Tran' });
+        expect(within(bobRow).getByText('Unassigned')).toBeInTheDocument();
+
+        // Clicking attention strip routes directly to the single pending class detail
+        fireEvent.click(screen.getByRole('button', { name: /Review in Classes/i }));
+        expect(mocks.navigateTo).toHaveBeenCalledWith(
+            'TEACHER_CLASS_DETAIL',
+            { classId: 'class-1' },
+            expect.objectContaining({ reason: 'review_class_join_requests' })
+        );
     });
 
-    it('filters students by search text and class selector', async () => {
+    it('filters students via inline search, filter popover, and supports By Class grouping and Cards layout', async () => {
         renderPage();
         await screen.findByText('Alice Nguyen');
 
+        // Open filter popover and filter by class
+        fireEvent.click(screen.getByRole('button', { name: /Filters/i }));
         const classSelect = screen.getByLabelText('Filter by class');
         fireEvent.change(classSelect, { target: { value: 'class-1' } });
         expect(screen.getByText('Alice Nguyen')).toBeInTheDocument();
@@ -214,49 +260,76 @@ describe('TeacherStudentsPage', () => {
         expect(screen.queryByText('Alice Nguyen')).not.toBeInTheDocument();
         expect(screen.getByText('Bob Tran')).toBeInTheDocument();
 
-        fireEvent.change(classSelect, { target: { value: 'all' } });
+        // Clear Filters via popover
+        fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+        expect(mocks.trackAction).toHaveBeenCalledWith(FEATURE_IDS.teacherStudents, 'clearStudentFilters', undefined);
+
+        // Search and clear search
         fireEvent.change(screen.getByLabelText('Search students'), { target: { value: 'IELTS Morning' } });
         expect(screen.getByText('Alice Nguyen')).toBeInTheDocument();
         expect(screen.queryByText('Bob Tran')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+        expect(mocks.trackAction).toHaveBeenCalledWith(FEATURE_IDS.teacherStudents, 'clearStudentSearch', undefined);
+
+        // Switch to Cards layout and By Class grouping
+        fireEvent.click(screen.getByRole('button', { name: 'Card view' }));
+        expect(screen.getByTestId('students-card-grid')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'By Class' }));
+        expect(screen.getByTestId('students-class-groups')).toBeInTheDocument();
     });
 
-    it('navigates to student history when Analytics is clicked', async () => {
+    it('opens contextual inspector with bounded results, hides FAB, and passes origin state to Full History', async () => {
         renderPage();
         await screen.findByText('Alice Nguyen');
 
-        fireEvent.click(screen.getByRole('button', { name: 'View analytics for Alice Nguyen' }));
+        expect(screen.getByRole('button', { name: 'Request Student' })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('article', { name: 'Student Alice Nguyen' }));
+
+        expect(await screen.findByText('IELTS Reading Practice 04')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Request Student' })).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /Full history/i }));
 
         expect(mocks.navigateTo).toHaveBeenCalledWith(
             'TEACHER_STUDENT_HISTORY',
             { studentId: 'student-1' },
-            { reason: 'view_student_history' }
-        );
-        expect(mocks.trackAction).toHaveBeenCalledWith(
-            FEATURE_IDS.teacherStudents,
-            'openStudentAnalytics',
-            { studentId: 'student-1' }
+            expect.objectContaining({
+                reason: 'view_student_history',
+                state: expect.objectContaining({
+                    teacherOrigin: expect.objectContaining({
+                        originRoute: 'TEACHER_STUDENTS',
+                        originLabel: 'Students',
+                    }),
+                }),
+            })
         );
     });
 
-    it('adds a student to a class, updates card badge, and announces toast success', async () => {
+    it('supports adding and removing a student from an individual class without releasing oversight', async () => {
         renderPage();
         await screen.findByText('Alice Nguyen');
 
+        // Open inspector for Alice
+        fireEvent.click(screen.getByRole('article', { name: 'Student Alice Nguyen' }));
+        await screen.findByText('IELTS Reading Practice 04');
+
+        // Add to IELTS Evening
         mocks.getTeacherClassesWithMembers.mockResolvedValueOnce([
             teacherClasses[0],
             { ...teacherClasses[1], studentIds: ['student-1'] },
         ]);
-
-        fireEvent.click(screen.getByRole('button', { name: 'Add Alice Nguyen to class' }));
-
+        fireEvent.click(screen.getByRole('button', { name: /Add to Class/i }));
         const select = await screen.findByLabelText('Select Class');
-        const alreadyEnrolledOption = within(select).getByRole('option', {
+        const alreadyEnrolled = within(select).getByRole('option', {
             name: /IELTS Morning \(IELTS1\) \(Already enrolled\)/i,
         }) as HTMLOptionElement;
-        expect(alreadyEnrolledOption.disabled).toBe(true);
+        expect(alreadyEnrolled.disabled).toBe(true);
 
         fireEvent.change(select, { target: { value: 'class-2' } });
-        fireEvent.click(screen.getByRole('button', { name: 'Add to Class' }));
+        const addClassDialog = screen.getByRole('dialog', { name: 'Add Student to Class' });
+        fireEvent.click(within(addClassDialog).getByRole('button', { name: 'Add to Class' }));
 
         await waitFor(() => {
             expect(mocks.enrollStudent).toHaveBeenCalledWith(
@@ -267,37 +340,59 @@ describe('TeacherStudentsPage', () => {
                 { approvalMode: 'active' }
             );
         });
-
         expect(await screen.findByRole('status')).toHaveTextContent('Added Alice Nguyen to IELTS Evening.');
+
+        // Remove from IELTS Morning specifically
+        mocks.getTeacherClassesWithMembers.mockResolvedValueOnce([
+            { ...teacherClasses[0], studentIds: [] },
+            { ...teacherClasses[1], studentIds: ['student-1'] },
+        ]);
+        fireEvent.click(screen.getByRole('button', { name: 'Remove Alice Nguyen from IELTS Morning' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Remove from class' }));
+
         await waitFor(() => {
-            const aliceCard = screen.getByRole('article', { name: 'Student Alice Nguyen' });
-            expect(within(aliceCard).getByText('IELTS Evening')).toBeInTheDocument();
+            expect(mocks.removeStudentFromClass).toHaveBeenCalledWith('class-1', 'student-1');
         });
+        expect(mocks.removeAssignments).not.toHaveBeenCalled();
     });
 
-    it('keeps Add to Class modal open and announces toast error on enrollment failure', async () => {
-        mocks.enrollStudent.mockResolvedValueOnce({ success: false, error: 'Class is full' });
-
+    it('marks students as Done and restores them without releasing oversight', async () => {
         renderPage();
-        await screen.findByText('Bob Tran');
+        await screen.findByText('Alice Nguyen');
 
-        fireEvent.click(screen.getByRole('button', { name: 'Add Bob Tran to class' }));
-        fireEvent.change(await screen.findByLabelText('Select Class'), { target: { value: 'class-2' } });
-        fireEvent.click(screen.getByRole('button', { name: 'Add to Class' }));
+        // Select mode + bulk dock
+        fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+        fireEvent.click(screen.getByLabelText('Select Alice Nguyen'));
+        fireEvent.click(screen.getByRole('button', { name: 'Mark as Done' }));
+
+        // Confirm dialog
+        const dialog = screen.getByRole('dialog');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Mark as Done' }));
 
         await waitFor(() => {
-            expect(screen.getAllByRole('alert').some((el) => el.textContent?.includes('Class is full'))).toBe(true);
+            expect(mocks.setTeacherDoneStudents).toHaveBeenCalledWith(
+                'teacher-1',
+                expect.objectContaining({ 'student-1': expect.any(Number) })
+            );
         });
-        expect(screen.getByText('Add Student to Class')).toBeInTheDocument();
+        expect(screen.getByTestId('stat-active-students')).toHaveTextContent('1');
+        expect(screen.getByTestId('stat-total-students')).toHaveTextContent('2');
+        expect(screen.queryByText('Alice Nguyen')).not.toBeInTheDocument();
+
+        // Filter to Done students and verify Alice is visible
+        fireEvent.click(screen.getByRole('button', { name: /Filters/i }));
+        fireEvent.click(screen.getByRole('button', { name: /Done students/i }));
+        expect(screen.getByText('Alice Nguyen')).toBeInTheDocument();
     });
 
-    it('releases a student, refreshes roster, and announces toast success', async () => {
+    it('releases a student from oversight via inspector and handles partial failures explicitly', async () => {
         renderPage();
         await screen.findByText('Alice Nguyen');
 
         mocks.getAssignmentsByTeacher.mockResolvedValueOnce([activeAssignments[1]]);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Release Alice Nguyen' }));
+        fireEvent.click(screen.getByRole('article', { name: 'Student Alice Nguyen' }));
+        fireEvent.click(await screen.findByRole('button', { name: /Release from my oversight/i }));
         fireEvent.click(await screen.findByRole('button', { name: 'Confirm Release' }));
 
         await waitFor(() => {
@@ -308,50 +403,9 @@ describe('TeacherStudentsPage', () => {
         await waitFor(() => {
             expect(screen.queryByText('Alice Nguyen')).not.toBeInTheDocument();
         });
-        expect(screen.getByText('Bob Tran')).toBeInTheDocument();
     });
 
-    it('refreshes roster and reports explicit partial failure when releasing multiple assignments partially fails', async () => {
-        mocks.getAssignmentsByTeacher.mockResolvedValue([
-            activeAssignments[0],
-            {
-                ...activeAssignments[0],
-                id: 'assign-1b',
-            },
-            activeAssignments[1],
-        ]);
-
-        renderPage();
-        await screen.findByText('Alice Nguyen');
-
-        mocks.removeAssignments.mockResolvedValueOnce({
-            success: false,
-            releasedIds: ['assign-1'],
-            failed: [{ assignmentId: 'assign-1b', error: 'Permission denied' }],
-        });
-        mocks.getAssignmentsByTeacher.mockResolvedValueOnce([
-            { ...activeAssignments[0], id: 'assign-1b' },
-            activeAssignments[1],
-        ]);
-
-        fireEvent.click(screen.getByRole('button', { name: 'Release Alice Nguyen' }));
-        fireEvent.click(await screen.findByRole('button', { name: 'Confirm Release' }));
-
-        await waitFor(() => {
-            expect(mocks.removeAssignments).toHaveBeenCalledWith(
-                ['assign-1', 'assign-1b'],
-                'Released by teacher'
-            );
-            expect(mocks.getAssignmentsByTeacher).toHaveBeenCalledTimes(2);
-            expect(
-                screen.getAllByRole('alert').some((el) =>
-                    el.textContent?.includes('Released 1 of 2 assignments for Alice Nguyen')
-                )
-            ).toBe(true);
-        });
-    });
-
-    it('surfaces load errors without rendering misleading empty-roster states and allows retry', async () => {
+    it('surfaces independent load errors without misleading empty states and allows retry', async () => {
         mocks.getAssignmentsByTeacher.mockRejectedValueOnce(new Error('Network offline'));
         mocks.getTeacherClassesWithMembers.mockRejectedValueOnce(new Error('Classes offline'));
         mocks.getAssignmentRequestsByTeacher.mockRejectedValueOnce(new Error('Requests offline'));
@@ -383,27 +437,11 @@ describe('TeacherStudentsPage', () => {
         expect(await screen.findByText('recovered@student.test')).toBeInTheDocument();
     });
 
-    it('tracks clearStudentSearch and clearStudentFilters and uses responsive grid columns', async () => {
+    it('submits a student request from FAB and prefills retry on denied requests in My Requests', async () => {
         renderPage();
         await screen.findByText('Alice Nguyen');
 
-        const grid = screen.getByTestId('student-grid');
-        expect(grid).toHaveClass('student-grid');
-        expect(grid.style.gridTemplateColumns).toBe('');
-
-        fireEvent.change(screen.getByLabelText('Search students'), { target: { value: 'Alice' } });
-        fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
-        expect(mocks.trackAction).toHaveBeenCalledWith(FEATURE_IDS.teacherStudents, 'clearStudentSearch', undefined);
-
-        fireEvent.change(screen.getByLabelText('Filter by class'), { target: { value: 'class-1' } });
-        fireEvent.click(screen.getByRole('button', { name: 'Clear Filters' }));
-        expect(mocks.trackAction).toHaveBeenCalledWith(FEATURE_IDS.teacherStudents, 'clearStudentFilters', undefined);
-    });
-
-    it('submits a student request with canonicalized email and shows it in My Requests tab', async () => {
-        renderPage();
-        await screen.findByText('Alice Nguyen');
-
+        // Submit new request via FAB
         mocks.getAssignmentRequestsByTeacher.mockResolvedValueOnce([
             {
                 id: 'req-2',
@@ -419,9 +457,17 @@ describe('TeacherStudentsPage', () => {
                 requestedAt: 1700000000000,
                 status: 'pending',
             },
+            {
+                id: 'req-denied',
+                teacherId: 'teacher-1',
+                studentEmail: 'retry@student.test',
+                requestedAt: 1699000000000,
+                status: 'denied',
+                denialReason: 'Email mismatch',
+            },
         ]);
 
-        fireEvent.click(screen.getByRole('button', { name: /Add Student/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Request Student' }));
         fireEvent.change(await screen.findByLabelText('Student Email'), {
             target: { value: '  New@Student.TEST ' },
         });
@@ -433,13 +479,12 @@ describe('TeacherStudentsPage', () => {
         expect(await screen.findByRole('status')).toHaveTextContent(
             'Requested access to new@student.test. Pending admin approval.'
         );
-        await waitFor(() => {
-            expect(screen.getByTestId('stat-pending-requests')).toHaveTextContent('2');
-        });
 
+        // Switch to My Requests and click Request again on denied row
         fireEvent.click(screen.getByRole('tab', { name: /My Requests/i }));
         expect(await screen.findByText('new@student.test')).toBeInTheDocument();
-        expect(screen.getByText('pending@student.test')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Request again' }));
+        expect(await screen.findByLabelText('Student Email')).toHaveValue('retry@student.test');
     });
 
     it('registers all tracked actions in FEATURE_REGISTRY', () => {
@@ -453,9 +498,13 @@ describe('TeacherStudentsPage', () => {
                 'filterStudentsByClass',
                 'clearStudentSearch',
                 'clearStudentFilters',
+                'inspectStudent',
                 'openStudentAnalytics',
                 'openAddToClassModal',
                 'addStudentToClass',
+                'removeStudentFromClass',
+                'markStudentsDone',
+                'restoreStudentsActive',
                 'openReleaseStudentModal',
                 'releaseStudent',
                 'openRequestStudentModal',

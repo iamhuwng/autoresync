@@ -116,7 +116,7 @@
 }
 
 .teacher-state-block__btn.is-primary {
-    border-color: var(--teacher-accent);
+    border: 1px solid var(--teacher-accent);
     background: var(--teacher-accent);
     color: #fffefa;
 }

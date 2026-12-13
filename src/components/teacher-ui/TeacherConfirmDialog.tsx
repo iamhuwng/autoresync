@@ -38,6 +38,7 @@ export const TeacherConfirmDialog: React.FC<TeacherConfirmDialogProps> = ({
             title={title}
             size="sm"
             busy={busy}
+            className="teacher-modal-dialog"
         >
             <div className="teacher-confirm-dialog">
                 <p className="teacher-confirm-dialog__message">{message}</p>

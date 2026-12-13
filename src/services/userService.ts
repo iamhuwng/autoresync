@@ -1,4 +1,4 @@
-import { ref, get, update, remove, query, orderByChild, equalTo } from 'firebase/database';
+import { ref, get, set, update, remove, query, orderByChild, equalTo } from 'firebase/database';
 import { database } from './firebase';
 import { SecurityAuthContext } from '../types/security.types';
 import { validateAdminAccess, validateTeacherAccess, assertAccess } from './securityMiddleware';
@@ -357,5 +357,41 @@ export const unblockUser = async (
 
 export const updateUserGroup = async (uid: string, group: string): Promise<void> => {
     await updateUserProfile(uid, { studentGroup: group });
+};
+
+/**
+ * Read a teacher's Done student classification map (`users/{teacherId}/teacherStudentDone`).
+ * Done is a teaching-engagement classification only; it never mutates assignments or enrollments.
+ */
+export const getTeacherDoneStudents = async (teacherId: string): Promise<Record<string, number>> => {
+    if (!teacherId) return {};
+    const snapshot = await get(ref(database, `users/${teacherId}/teacherStudentDone`));
+    if (!snapshot.exists()) return {};
+    const raw = snapshot.val();
+    if (!raw || typeof raw !== 'object') return {};
+    const result: Record<string, number> = {};
+    for (const [studentId, value] of Object.entries(raw as Record<string, unknown>)) {
+        if (!studentId) continue;
+        if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+            result[studentId] = value;
+        } else if (value === true) {
+            result[studentId] = Date.now();
+        }
+    }
+    return result;
+};
+
+/**
+ * Persist a teacher's Done student classification map under `users/{teacherId}/teacherStudentDone`.
+ */
+export const setTeacherDoneStudents = async (
+    teacherId: string,
+    doneMap: Record<string, number>
+): Promise<void> => {
+    if (!teacherId) {
+        throw new Error('Teacher ID is required.');
+    }
+    const payload = Object.keys(doneMap).length > 0 ? doneMap : null;
+    await set(ref(database, `users/${teacherId}/teacherStudentDone`), payload);
 };
 

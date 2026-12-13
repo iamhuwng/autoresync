@@ -1063,3 +1063,8 @@ PR #392 routes Reading V2, THCS import and repair, writing, formative and progre
 ## 2026-12-13 Teacher Overhaul Foundation (Persistent Shell, Home & Materials)
 
 `feat/teacher-overhaul-foundation` introduces persistent `TeacherShellRoute`, shared `src/components/teacher-ui/` primitives, Teacher Home (`/teacher/home`), and the refactored Teacher Materials workspace (`/lobby`), registering `/teacher/home` in `src/config/routeSecurity.ts` and `teacherHome`/Materials actions in `src/config/featureRegistry.ts`. This change does not add a result-view shell, change result ownership or visibility, alter `test_results/{resultId}` storage, or change PRD-0040 closure status. Verification is covered by 16 focused Vitest suites (220 tests), Mantine/assessment/PRD-0062 guardrails, production build + bundle budget, and live browser checks across desktop, tablet, and phone viewports.
+
+## 2026-12-13 Preflight Non-Impact — Teacher Students Tier 3 Reimagination
+
+- **Scope:** `feat/teacher-students-reimagine` rebuilds `/teacher/students` onto `WorkspaceLedgerLayout` + `TeacherContextualInspector`, reads bounded recent results through existing `getTeacherStudentResults` + `classifyTeacherResultVisibility`, wires `TeacherOriginState` back navigation in `TeacherStudentHistoryPage.tsx`, and registers Students actions in `src/config/featureRegistry.ts`.
+- **PRD-0040 Impact:** None. No canonical result shell, visibility classifier rule, or `test_results/{resultId}` storage path was modified.
