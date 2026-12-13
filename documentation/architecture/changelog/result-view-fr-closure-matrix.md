@@ -245,3 +245,7 @@ Documentation-only update (`docs/student-view-documentation-system`) records `Ac
 ## 2026-12-13 Teacher Overhaul Foundation (Persistent Shell, Home & Materials)
 
 `feat/teacher-overhaul-foundation` adds persistent `TeacherShellRoute`, `src/components/teacher-ui/` primitives, `TeacherHomePage.tsx`, refactored `TeacherLobbyPage.jsx`, and updates `src/config/featureRegistry.ts` and `src/config/routeSecurity.ts` with regression coverage in `TeacherFoundation.test.tsx`, `TeacherHomePage.test.tsx`, `TeacherLobbyPage.test.jsx`, `teacherRoutes.test.tsx`, and `featureRegistry.test.ts`. No PRD-0040/PRD-0041 FR closure status changed.
+
+## 2026-12-13 Non-Impact Record — Teacher Students Tier 3 Reimagination
+
+`feat/teacher-students-reimagine` updates `/teacher/students`, adds `TeacherOriginState` return handling in `TeacherStudentHistoryPage.tsx`, and adds Students telemetry actions in `src/config/featureRegistry.ts`. No PRD-0040 functional requirement closure state changed; all existing saved-result visibility and history tests remain green.

@@ -10,9 +10,14 @@
  */
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getAuth, signOut } from 'firebase/auth';
 import { buildRoute } from '../constants/routes';
+import {
+    buildOriginBackLabel,
+    createTeacherOriginState,
+    readTeacherOriginState,
+} from '../utils/teacherOriginState';
 import {
     getTeacherStudentResults,
     TestResultRecord,
@@ -265,8 +270,10 @@ const ResultRow: React.FC<{
 };
 
 export const TeacherStudentHistoryPage: React.FC = () => {
+    const location = useLocation();
     const navigate = useNavigate();
     const { studentId } = useParams<{ studentId: string }>();
+    const originState = useMemo(() => readTeacherOriginState(location.state), [location.state]);
     const auth = getAuth();
     const currentUser = auth.currentUser;
     const { trackAction } = useFeatureTracking('results');
@@ -492,6 +499,26 @@ export const TeacherStudentHistoryPage: React.FC = () => {
         navigate(buildRoute('LOGIN'), { replace: true });
     };
 
+    const handleReturnToOrigin = () => {
+        if (originState) {
+            navigate(buildRoute(originState.originRoute, originState.originParams), {
+                state: createTeacherOriginState(originState),
+            });
+            return;
+        }
+        navigate(-1);
+    };
+
+    const handleReturnToStudents = () => {
+        if (originState) {
+            navigate(buildRoute(originState.originRoute, originState.originParams), {
+                state: createTeacherOriginState(originState),
+            });
+            return;
+        }
+        navigate(buildRoute('TEACHER_STUDENTS'));
+    };
+
     const showAccessLostState = !ownershipLoading && !loading && !error && !canViewStudent;
 
     return (
@@ -511,7 +538,9 @@ export const TeacherStudentHistoryPage: React.FC = () => {
                     ownershipLoading,
                     loading,
                     error,
-                    navigate,
+                    backLabel: originState ? buildOriginBackLabel(originState, 'Students') : 'Back',
+                    onBack: handleReturnToOrigin,
+                    onBackToStudents: handleReturnToStudents,
                     studentName,
                     stats,
                     analyticsResultCount: analyticsResults.length,
@@ -542,7 +571,9 @@ type RenderPageContentArgs = {
     ownershipLoading: boolean;
     loading: boolean;
     error: string | null;
-    navigate: ReturnType<typeof useNavigate>;
+    backLabel: string;
+    onBack: () => void;
+    onBackToStudents: () => void;
     studentName: string;
     stats: {
         totalTests: number;
@@ -576,7 +607,9 @@ function renderPageContent({
     ownershipLoading,
     loading,
     error,
-    navigate,
+    backLabel,
+    onBack,
+    onBackToStudents,
     studentName,
     stats,
     analyticsResultCount,
@@ -623,7 +656,7 @@ function renderPageContent({
                 <div>
                     <Button
                         variant="primary"
-                        onClick={() => navigate(buildRoute('TEACHER_STUDENTS'))}
+                        onClick={onBackToStudents}
                     >
                         Back to Students
                     </Button>
@@ -638,7 +671,7 @@ function renderPageContent({
                 <div>
                     <Button
                         variant="primary"
-                        onClick={() => navigate(buildRoute('TEACHER_STUDENTS'))}
+                        onClick={onBackToStudents}
                     >
                         Back to Students
                     </Button>
@@ -656,8 +689,8 @@ function renderPageContent({
                         Performance analytics from the shared teacher visibility pipeline.
                     </div>
                 </div>
-                <Button variant="secondary" onClick={() => navigate(-1)}>
-                    Back
+                <Button variant="secondary" onClick={onBack}>
+                    {backLabel}
                 </Button>
             </div>
 

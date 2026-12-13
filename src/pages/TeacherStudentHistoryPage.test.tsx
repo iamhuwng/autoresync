@@ -768,4 +768,39 @@ describe('TeacherStudentHistoryPage', () => {
         expect(screen.queryByText('Listening Test')).not.toBeInTheDocument();
         expect(screen.getByText('Teacher Header: Student History')).toBeInTheDocument();
     });
+
+    it('uses TeacherOriginState to render Back to Students and return with exact origin context', async () => {
+        const originCarrier = {
+            teacherOrigin: {
+                originRoute: 'TEACHER_STUDENTS' as const,
+                originLabel: 'Students',
+                tab: 'students',
+                search: 'Alice',
+                filters: { classFilter: 'class-1', statusFilter: 'active' },
+                grouping: 'all',
+                layout: 'list',
+                scrollTop: 120,
+            },
+        };
+
+        render(
+            <MemoryRouter
+                initialEntries={[
+                    {
+                        pathname: '/teacher/student/student-1/history',
+                        state: originCarrier,
+                    },
+                ]}
+            >
+                <Routes>
+                    <Route path="/teacher/student/:studentId/history" element={<TeacherStudentHistoryPage />} />
+                    <Route path="/teacher/students" element={<div>Students Route Restored</div>} />
+                </Routes>
+            </MemoryRouter>,
+        );
+
+        await screen.findByText("Student One's History");
+        fireEvent.click(screen.getByRole('button', { name: 'Back to Students' }));
+        expect(await screen.findByText('Students Route Restored')).toBeInTheDocument();
+    });
 });

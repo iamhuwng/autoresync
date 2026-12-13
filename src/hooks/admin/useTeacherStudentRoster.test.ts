@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
     getAssignmentRequestsByTeacher: vi.fn(),
     getTeacherClassesWithMembers: vi.fn(),
     getUserById: vi.fn(),
+    getTeacherDoneStudents: vi.fn(),
+    setTeacherDoneStudents: vi.fn(),
 }));
 
 vi.mock('../../services/assignmentManager', () => ({
@@ -23,6 +25,8 @@ vi.mock('../../services/classManager', () => ({
 
 vi.mock('../../services/userService', () => ({
     getUserById: mocks.getUserById,
+    getTeacherDoneStudents: mocks.getTeacherDoneStudents,
+    setTeacherDoneStudents: mocks.setTeacherDoneStudents,
 }));
 
 function createDeferred<T>() {
@@ -83,6 +87,8 @@ describe('useTeacherStudentRoster', () => {
         mocks.getUserById.mockResolvedValue(studentOne);
         mocks.getTeacherClassesWithMembers.mockResolvedValue([classOne]);
         mocks.getAssignmentRequestsByTeacher.mockResolvedValue([requestOne]);
+        mocks.getTeacherDoneStudents.mockResolvedValue({});
+        mocks.setTeacherDoneStudents.mockResolvedValue(undefined);
     });
 
     it('surfaces load errors and retains previous data when subsequent refreshes fail', async () => {

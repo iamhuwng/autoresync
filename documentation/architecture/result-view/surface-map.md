@@ -226,3 +226,7 @@ Documentation-only update (`docs/student-view-documentation-system`) adds `docum
 ## 2026-12-13 Teacher Overhaul Foundation (Persistent Shell, Home & Materials)
 
 `feat/teacher-overhaul-foundation` adds persistent `TeacherShellRoute`, `TeacherWorkspaceShell`, Page Archetype wrappers (`src/components/teacher-ui/`), Teacher Home (`/teacher/home`), and the refactored Teacher Materials workspace (`/lobby`), registering `teacherHome` and Materials actions in `src/config/featureRegistry.ts` and `/teacher/home` in `src/config/routeSecurity.ts`. No saved-result shell, result route, or `test_results/{resultId}` path changed.
+
+## 2026-12-13 Teacher Students Tier 3 Reimagination
+
+`feat/teacher-students-reimagine` rebuilds `/teacher/students` (`TeacherStudentsPage.tsx`, `src/pages/teacher-students/*`) onto `WorkspaceLedgerLayout` + `TeacherContextualInspector`, adds bounded 5-result preview reads via the existing `getTeacherStudentResults` + `classifyTeacherResultVisibility` pipeline, adds `TeacherOriginState` return support in `TeacherStudentHistoryPage.tsx`, and registers Students actions (`inspectStudent`, `removeStudentFromClass`, `markStudentsDone`, `restoreStudentsActive`) in `src/config/featureRegistry.ts`. No saved-result shell, result route, or `test_results/{resultId}` storage path changed.

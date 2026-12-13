@@ -19,6 +19,7 @@ export interface NativeDialogProps {
     icon?: React.ReactNode;
     size?: 'sm' | 'md';
     busy?: boolean;
+    className?: string;
     children: React.ReactNode;
 }
 
@@ -46,6 +47,7 @@ const OpenNativeDialog: React.FC<Omit<NativeDialogProps, 'opened'>> = ({
     icon,
     size = 'md',
     busy = false,
+    className,
     children,
 }) => {
     const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -134,10 +136,16 @@ const OpenNativeDialog: React.FC<Omit<NativeDialogProps, 'opened'>> = ({
         closedby: busy ? 'none' : 'any',
     } as Record<string, unknown>;
 
+    const dialogClassName = [
+        'assignment-dialog',
+        size === 'sm' ? 'assignment-dialog--sm' : '',
+        className || '',
+    ].filter(Boolean).join(' ');
+
     return (
         <dialog
             ref={dialogRef}
-            className={`assignment-dialog${size === 'sm' ? ' assignment-dialog--sm' : ''}`}
+            className={dialogClassName}
             aria-labelledby={titleId}
             {...dialogAttrs}
         >

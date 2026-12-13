@@ -231,3 +231,7 @@ Documentation-only update (`docs/student-view-documentation-system`) lists exist
 ## 2026-12-13 Teacher Overhaul Foundation (Persistent Shell, Home & Materials)
 
 `feat/teacher-overhaul-foundation` adds client-side Teacher Home (`/teacher/home`), persistent `TeacherShellRoute`, shared `src/components/teacher-ui/` primitives, and the refactored Teacher Materials workspace (`/lobby`), updating `src/config/featureRegistry.ts` and `src/config/routeSecurity.ts` for `/teacher/home`. No result visibility, ownership, release-gate, or Firebase rule policy changed.
+
+## 2026-12-13 Teacher Students Tier 3 Reimagination
+
+`feat/teacher-students-reimagine` rebuilds `/teacher/students` onto `WorkspaceLedgerLayout` + `TeacherContextualInspector`, preserves `classifyTeacherResultVisibility` filtering for bounded recent results in the inspector, adds `TeacherOriginState` back navigation in `TeacherStudentHistoryPage.tsx`, and registers new Students telemetry actions in `src/config/featureRegistry.ts`. No result visibility, ownership, release-gate, or Firebase rule policy changed.
