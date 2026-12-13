@@ -384,28 +384,29 @@ export const archiveReadingV2PassageMaterial = async (
 };
 
 const assertRestoreProjectionIsValid = async (
-  input: ReadingV2PassageRestoreInput,
+  materialId: string,
+  ownerId: string,
   currentVersionId: string,
   read: (path: string) => Promise<unknown>,
 ): Promise<void> => {
   const version = await read(
-    readingV2StoragePaths.readingPassageMaterialVersions(input.passage.materialId, currentVersionId),
+    readingV2StoragePaths.readingPassageMaterialVersions(materialId, currentVersionId),
   );
-  if (!version || typeof version !== 'object') {
-    throw new Error('Reading Passage restore requires an existing current version.');
+  if (!isRecord(version) || version.passageMaterialId !== materialId || version.ownerId !== ownerId
+    || version.currentSnapshotVersionId !== currentVersionId) {
+    throw new Error('Reading Passage restore requires a matching current version.');
   }
 
-  const projection = await read(
-    readingV2StoragePaths.studentSafeTests(input.passage.materialId, currentVersionId),
-  );
-  if (!projection || typeof projection !== 'object') {
-    throw new Error('Reading Passage restore requires an existing student-safe projection.');
+  const projection = await read(readingV2StoragePaths.studentSafeTests(materialId, currentVersionId));
+  if (!isRecord(projection) || projection.materialId !== materialId || projection.ownerId !== ownerId
+    || projection.sourceSnapshotVersionId !== currentVersionId || projection.projectionKind !== 'student-safe') {
+    throw new Error('Reading Passage restore requires a matching student-safe projection.');
   }
 };
 
 export const restoreReadingV2PassageMaterial = async (
   input: ReadingV2PassageRestoreInput,
-): Promise<ReadingV2PassageArchiveResult> => {
+): Promise<ReadingV2PassageArchiveResult & { readonly title: string }> => {
   const materialId = input.passage.materialId.trim();
   if (!materialId) {
     throw new Error('Reading Passage restore requires a material id and current version id.');
@@ -422,12 +423,13 @@ export const restoreReadingV2PassageMaterial = async (
     ownerId: input.passage.ownerId,
     expectedHead: input.passage.currentVersionId ?? input.passage.publishedSnapshotVersionId,
   });
-  if (base.metadata.state !== 'archived' || base.record.state !== 'archived') {
+  if (base.metadata.materialKind !== 'reading-passage' || base.record.passageMaterialId !== materialId
+    || base.metadata.state !== 'archived' || base.record.state !== 'archived') {
     throw new Error('Only archived Reading Passage materials can be restored.');
   }
   const currentVersionId = base.snapshotVersionId;
-  await assertRestoreProjectionIsValid(input, currentVersionId, read);
-  const authoritativePassage = { ...input.passage, ...base.record,
+  await assertRestoreProjectionIsValid(materialId, base.ownerId, currentVersionId, read);
+  const authoritativePassage = { ...input.passage, ...base.metadata, ...base.record,
     materialId,
     ownerId: base.ownerId,
     currentVersionId,
@@ -469,7 +471,7 @@ export const restoreReadingV2PassageMaterial = async (
     updatedAt: restoredAt,
   });
   const auditWrite = buildAuditWrite(
-    input,
+    { ...input, passage: authoritativePassage },
     'reading_passage_restored',
     restoredAt,
     { state: 'published', visibility: input.restoreVisibility, restoredAt },
@@ -496,7 +498,7 @@ export const restoreReadingV2PassageMaterial = async (
 
   await input.repository.update(updatePayload);
 
-  return { changedPaths: Object.keys(updatePayload) };
+  return { changedPaths: Object.keys(updatePayload), title: authoritativePassage.title };
 };
 
 export const listArchivedReadingV2PassagesForOwner = async (input: {

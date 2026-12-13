@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import MaterialPagination from './MaterialPagination';
 
@@ -10,19 +10,17 @@ function setup() {
   const onLoadMore = vi.fn();
   const props = { count: 25, hasMore: true, loading: false, scopeKey: 'public', onLoadMore };
   const view = render(<MaterialPagination {...props} />);
-  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ top: 600, bottom: 700 });
   Object.defineProperty(document, 'scrollingElement', { configurable: true,
-    value: { scrollTop: 1000, scrollHeight: 1000 + window.innerHeight } });
+    value: { scrollTop: 1000, clientHeight: window.innerHeight, scrollHeight: 1000 + window.innerHeight } });
   return { props, ...view };
 }
 
 describe('MaterialPagination', () => {
-  it('shows one compact count and keeps the button available', () => {
+  it('renders no footer while idle', () => {
     const { props } = setup();
-    expect(screen.getByText('25 loaded - Recent first')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-    fireEvent.wheel(window, { deltaY: 100 });
-    expect(props.onLoadMore).toHaveBeenCalledExactlyOnceWith('button');
+    expect(screen.queryByText(/loaded/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(props.onLoadMore).not.toHaveBeenCalled();
   });
 
   it('requires a downward wheel at the bottom and locks until the page finishes', () => {
@@ -50,10 +48,22 @@ describe('MaterialPagination', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('ignores offscreen footers and wheel gestures in dialogs or scrollable panels', () => {
-    const { props } = setup();
-    Element.prototype.getBoundingClientRect.mockReturnValueOnce({ top: 2000, bottom: 2100 });
+  it('shows progress while a wheel request is pending', async () => {
+    const { props, rerender } = setup();
+    let finishRequest;
+    props.onLoadMore.mockImplementationOnce(() => new Promise((resolve) => { finishRequest = resolve; }));
     fireEvent.wheel(window, { deltaY: 100 });
+    expect(props.onLoadMore).toHaveBeenCalledExactlyOnceWith('wheel');
+    rerender(<MaterialPagination {...props} loading />);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading more');
+
+    await act(async () => finishRequest());
+    rerender(<MaterialPagination {...props} loading={false} />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('ignores wheel gestures in dialogs or scrollable panels', () => {
+    const { props } = setup();
     const dialog = document.createElement('div');
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
@@ -68,5 +78,27 @@ describe('MaterialPagination', () => {
     fireEvent.wheel(panel, { deltaY: 100 });
     panel.remove();
     expect(props.onLoadMore).not.toHaveBeenCalled();
+  });
+  it('loads once when the collection itself scrolls down to the boundary', () => {
+    const onLoadMore = vi.fn();
+    const root = document.createElement('div');
+    document.body.append(root);
+    Object.defineProperties(root, {
+      clientHeight: { value: 500 },
+      scrollHeight: { value: 900 },
+    });
+    const view = render(<MaterialPagination count={25} hasMore loading={false}
+      onLoadMore={onLoadMore} getScrollRoot={() => root} />);
+    root.scrollTop = 390;
+    fireEvent.scroll(root);
+    fireEvent.wheel(root, { deltaY: 100 });
+    root.scrollTop = 400;
+    fireEvent.wheel(document.body, { deltaY: 100 });
+    expect(onLoadMore).not.toHaveBeenCalled();
+    fireEvent.scroll(root);
+    fireEvent.wheel(root, { deltaY: 100 });
+    expect(onLoadMore).toHaveBeenCalledExactlyOnceWith('scroll');
+    view.unmount();
+    root.remove();
   });
 });

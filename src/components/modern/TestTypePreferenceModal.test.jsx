@@ -1,11 +1,10 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import TestTypePreferenceModal from './TestTypePreferenceModal';
-
-const NOW = '2026-06-01T00:00:00.000Z';
+import { ToastContainer, toast } from './ToastNotification';
 
 const testTypes = [
   {
@@ -88,32 +87,12 @@ const testTypes = [
   },
 ];
 
-const createPreferenceRepository = () => {
-  const writes = [];
-
-  return {
-    writes,
-    readPreference: vi.fn(async () => null),
-    writePreference: vi.fn(async (preference) => {
-      writes.push(preference);
-    }),
-  };
-};
-
 const baseProps = (overrides = {}) => ({
   opened: true,
-  teacherId: 'teacher-1',
-  context: {
-    uid: 'teacher-1',
-    role: 'teacher',
-    now: () => NOW,
-  },
   testTypes,
   pinnedTestTypeIds: ['ielts', 'toeic', 'toefl', 'thcs'],
-  preferenceRepository: createPreferenceRepository(),
-  onClose: vi.fn(),
-  onSaved: vi.fn(),
-  onTrackAction: vi.fn(),
+  onCancel: vi.fn(),
+  onSave: vi.fn(),
   ...overrides,
 });
 
@@ -129,6 +108,24 @@ describe('TestTypePreferenceModal', () => {
     expect(screen.queryByRole('option', { name: /Hidden Type/i })).not.toBeInTheDocument();
   });
 
+  it('waits for the saved order before presenting editable pins', async () => {
+    const user = userEvent.setup();
+    const props = baseProps({ waitingForPins: true });
+    const { rerender } = render(<TestTypePreferenceModal {...props} />);
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading Test Type preferences.');
+    expect(screen.queryByLabelText('Pinned Test Type 1')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save preferences' })).toBeDisabled();
+
+    rerender(<TestTypePreferenceModal {...props} waitingForPins={false} />);
+    expect(screen.getByLabelText('Pinned Test Type 1')).toHaveValue('ielts');
+    await user.click(screen.getByRole('button', { name: 'Move TOEIC up' }));
+
+    rerender(<TestTypePreferenceModal {...props} waitingForPins={false} onSave={vi.fn()} />);
+    expect(screen.getByLabelText('Pinned Test Type 1')).toHaveValue('toeic');
+  });
+
+
   it('reorders pinned choices with accessible controls', async () => {
     const user = userEvent.setup();
     render(<TestTypePreferenceModal {...baseProps()} />);
@@ -139,19 +136,36 @@ describe('TestTypePreferenceModal', () => {
     expect(screen.getByLabelText('Pinned Test Type 2')).toHaveValue('ielts');
   });
 
-  it('allows replacing a pinned Test Type and saves through the preference service', async () => {
+  it('wraps Tab and Shift+Tab at the dialog boundaries', async () => {
     const user = userEvent.setup();
-    const preferenceRepository = createPreferenceRepository();
-    const onSaved = vi.fn();
-    render(
-      <TestTypePreferenceModal
-        {...baseProps({
-          pinnedTestTypeIds: ['ielts', 'toeic', 'toefl', 'thcs'],
-          preferenceRepository,
-          onSaved,
-        })}
-      />,
-    );
+    render(<TestTypePreferenceModal {...baseProps()} />);
+
+    const close = screen.getByRole('button', { name: 'Close Test Type preferences' });
+    const save = screen.getByRole('button', { name: 'Save preferences' });
+    close.focus();
+
+    await user.tab({ shift: true });
+    expect(save).toHaveFocus();
+    await user.tab();
+    expect(close).toHaveFocus();
+
+    const fourthPin = screen.getByLabelText('Pinned Test Type 4');
+    fourthPin.focus();
+    await user.selectOptions(fourthPin, 'ielts');
+    expect(fourthPin).toHaveFocus();
+    expect(save).toBeDisabled();
+    close.focus();
+
+    await user.tab({ shift: true });
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.tab();
+    expect(close).toHaveFocus();
+  });
+
+  it('submits the selected order when the choices are valid', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(<TestTypePreferenceModal {...baseProps({ onSave })} />);
 
     await user.selectOptions(screen.getByLabelText('Pinned Test Type 4'), 'ielts');
     expect(screen.getByText(/Choose each Test Type once/i)).toBeInTheDocument();
@@ -160,20 +174,8 @@ describe('TestTypePreferenceModal', () => {
     await user.selectOptions(screen.getByLabelText('Pinned Test Type 4'), 'thcs');
     await user.click(screen.getByRole('button', { name: 'Save preferences' }));
 
-    expect(preferenceRepository.writePreference).toHaveBeenCalledWith({
-      teacherId: 'teacher-1',
-      pinnedTestTypeIds: ['ielts', 'toeic', 'toefl', 'thcs'],
-      updatedAt: NOW,
-      updatedBy: 'teacher-1',
-    });
-    expect(onSaved).toHaveBeenCalledWith({
-      teacherId: 'teacher-1',
-      pinnedTestTypeIds: ['ielts', 'toeic', 'toefl', 'thcs'],
-      updatedAt: NOW,
-      updatedBy: 'teacher-1',
-    });
+    expect(onSave).toHaveBeenCalledWith(['ielts', 'toeic', 'toefl', 'thcs']);
   });
-
   it('requires unavailable pinned Test Types to be replaced when enough active alternatives exist', async () => {
     const user = userEvent.setup();
     render(
@@ -193,13 +195,13 @@ describe('TestTypePreferenceModal', () => {
 
   it('saves all available Test Types with modal-only microcopy when fewer than four are active', async () => {
     const user = userEvent.setup();
-    const preferenceRepository = createPreferenceRepository();
+    const onSave = vi.fn();
     render(
       <TestTypePreferenceModal
         {...baseProps({
           testTypes: testTypes.slice(0, 2),
           pinnedTestTypeIds: undefined,
-          preferenceRepository,
+          onSave,
         })}
       />,
     );
@@ -209,26 +211,45 @@ describe('TestTypePreferenceModal', () => {
 
     await user.click(screen.getByRole('button', { name: 'Save preferences' }));
 
-    expect(preferenceRepository.writePreference).toHaveBeenCalledWith(
-      expect.objectContaining({ pinnedTestTypeIds: ['ielts', 'toeic'] }),
-    );
+    expect(onSave).toHaveBeenCalledWith(['ielts', 'toeic']);
   });
 
-  it('tracks cancel and closes without saving', async () => {
+  it.each(['Cancel button', 'Escape close request'])('handles cancellation via %s without saving', async (method) => {
     const user = userEvent.setup();
-    const preferenceRepository = createPreferenceRepository();
-    const onClose = vi.fn();
-    const onTrackAction = vi.fn();
+    const onSave = vi.fn();
+    const onCancel = vi.fn();
     render(
       <TestTypePreferenceModal
-        {...baseProps({ preferenceRepository, onClose, onTrackAction })}
+        {...baseProps({ onSave, onCancel })}
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const modal = screen.getByRole('dialog', { name: 'Test Type preferences' });
+    expect(modal).toHaveAttribute('open');
+    if (method === 'Cancel button') {
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    } else {
+      const closeRequest = new Event('cancel', { cancelable: true });
+      fireEvent(modal, closeRequest);
+      expect(closeRequest.defaultPrevented).toBe(true);
+    }
 
-    expect(preferenceRepository.writePreference).not.toHaveBeenCalled();
-    expect(onTrackAction).toHaveBeenCalledWith('cancelTestTypePreferenceModal', undefined);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the dialog open and reenables Save after an unsuccessful write', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async () => { toast.error('Could not save pins'); });
+    render(<><TestTypePreferenceModal {...baseProps({ onSave })} /><ToastContainer /></>);
+
+    const save = screen.getByRole('button', { name: 'Save preferences' });
+    await user.click(save);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not save pins');
+    expect(screen.getByRole('dialog')).toContainElement(alert);
+    act(() => toast.clear());
+    expect(save).toBeEnabled();
   });
 });

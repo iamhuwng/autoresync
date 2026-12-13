@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildTestMaterialListRow, toReadingPassageRowModel } from './materialListAdapter';
+import {
+  buildTestMaterialListRow,
+  toBookMaterialListRow,
+  toDraftMaterialListRow,
+  toReadingPassageRowModel,
+} from './materialListAdapter';
 
 describe('materialListAdapter', () => {
   it('maps regular IELTS tests into compact list rows', () => {
@@ -38,15 +43,8 @@ describe('materialListAdapter', () => {
       'IELTS - Reading',
       '60 min',
     ]);
-    expect(row.actions.map((item) => item.label)).toEqual(['Edit', 'Delete', 'Start Test', 'Assign HW']);
-    expect(row.actions.map((item) => item.slot)).toEqual([1, 2, 3, 4]);
-    expect(row.actions.find((item) => item.key === 'assign-homework')?.assignability).toMatchObject({
-      assignable: true,
-      contentRef: {
-        contentKind: 'ielts_reading',
-        contentId: 'ielts-1',
-      },
-    });
+    expect(row.actions.map((item) => item.label)).toEqual(['Edit', 'Delete', 'Start Test']);
+    expect(row.actions.map((item) => item.slot)).toEqual([1, 2, 3]);
     row.selection.onChange();
     expect(onToggleSelection).toHaveBeenCalledWith(row.source);
   });
@@ -220,8 +218,8 @@ describe('materialListAdapter', () => {
       isPublicLibrary: true,
     });
 
-    expect(row.actions.map((item) => item.label)).toEqual(['View', 'Start Test', 'Assign HW']);
-    expect(row.actions.map((item) => item.slot)).toEqual([1, 3, 4]);
+    expect(row.actions.map((item) => item.label)).toEqual(['View', 'Start Test']);
+    expect(row.actions.map((item) => item.slot)).toEqual([1, 3]);
     expect(row.actions.map((item) => item.label)).not.toContain('Delete');
   });
 
@@ -258,7 +256,7 @@ describe('materialListAdapter', () => {
     expect(row.actions.map((item) => item.key)).not.toContain('assign-homework');
   });
 
-  it('shows Assign HW on owned My Content IELTS Reading/Listening rows enriched via metadata', () => {
+  it('offers assignment only for Listening among owned legacy Reading and Listening rows with readiness metadata', () => {
     const ownedReading = buildTestMaterialListRow({
       id: 'ielts-reading-owned',
       title: 'Owned Reading',
@@ -287,12 +285,8 @@ describe('materialListAdapter', () => {
       metadata: { deliveryProjectionReady: true },
     });
 
-    expect(ownedReading.assignability).toMatchObject({
-      assignable: true,
-      contentRef: { contentKind: 'ielts_reading', contentId: 'ielts-reading-owned' },
-    });
-    expect(ownedReading.actions.map((item) => item.key)).toContain('assign-homework');
-    expect(ownedReading.actions.find((item) => item.key === 'assign-homework')?.slot).toBe(4);
+    expect(ownedReading.assignability).toMatchObject({ assignable: false, reasonCode: 'CONTENT_NOT_ASSIGNABLE' });
+    expect(ownedReading.actions.map((item) => item.key)).not.toContain('assign-homework');
 
     expect(ownedListening.assignability).toMatchObject({
       assignable: true,
@@ -342,7 +336,7 @@ describe('materialListAdapter', () => {
     expect(row.actions.map((item) => item.key)).toContain('assign-homework');
   });
 
-  it('shows Assign HW on thin owned legacy Reading/Listening rows when safe projection is proven', () => {
+  it('offers assignment only for Listening among thin legacy Reading and Listening rows with safe projections', () => {
     const thinReading = buildTestMaterialListRow({
       id: 'reading-thin-owned',
       title: 'Thin Reading',
@@ -362,11 +356,8 @@ describe('materialListAdapter', () => {
       deliveryProjectionReady: true,
     });
 
-    expect(thinReading.assignability).toMatchObject({
-      assignable: true,
-      contentRef: { contentKind: 'ielts_reading', contentId: 'reading-thin-owned' },
-    });
-    expect(thinReading.actions.map((item) => item.key)).toContain('assign-homework');
+    expect(thinReading.assignability).toMatchObject({ assignable: false, reasonCode: 'CONTENT_NOT_ASSIGNABLE' });
+    expect(thinReading.actions.map((item) => item.key)).not.toContain('assign-homework');
 
     expect(thinListening.assignability).toMatchObject({
       assignable: true,
@@ -701,5 +692,95 @@ describe('materialListAdapter', () => {
     expect(JSON.stringify(row.source)).not.toContain('raw document text');
     expect(JSON.stringify(row.source)).not.toContain('full passage body');
     expect(JSON.stringify(row.source)).not.toContain('answer');
+  });
+
+  it('maps Drafts into unified editorial ledger rows with Resume and Delete actions', () => {
+    const onResume = vi.fn();
+    const onDelete = vi.fn();
+    const onToggleSelection = vi.fn();
+    const draft = {
+      id: 'draft-lv2-1',
+      draftKind: 'listening-v2',
+      questionCount: 14,
+      draftClassificationLabel: '2 Parts · Full Test',
+      metadata: { title: 'Cambridge 18 Test 2 Draft', duration: 30 },
+      updatedAt: new Date('2026-12-08T00:00:00Z'),
+    };
+    const row = toDraftMaterialListRow(draft, {
+      selected: true,
+      handlers: { onResume, onDelete, onToggleSelection },
+    });
+
+    expect(row).toMatchObject({
+      id: 'draft-lv2-1',
+      title: 'Cambridge 18 Test 2 Draft',
+      iconKind: 'listening',
+      accentKind: 'mint',
+      itemLabel: '14 questions',
+      updatedLabel: 'Dec 8, 2026',
+    });
+    expect(row.selection).toMatchObject({ checked: true, label: 'Select Cambridge 18 Test 2 Draft' });
+    expect(row.badges.map((badge) => badge.label)).toEqual([
+      'IELTS Listening',
+      'Listening V2',
+      '2 Parts · Full Test',
+      '30 min',
+      'Ready to publish',
+    ]);
+    expect(row.actions.map((item) => item.label)).toEqual(['Resume Editing', 'Delete Draft']);
+    row.actions[0].onSelect();
+    row.actions[1].onSelect();
+    expect(onResume).toHaveBeenCalledWith(draft);
+    expect(onDelete).toHaveBeenCalledWith(draft);
+  });
+
+  it('maps Books into unified editorial ledger rows with repair, mode-change, and archive actions', () => {
+    const onOpenBook = vi.fn();
+    const onCreateSuccessor = vi.fn();
+    const onArchiveBook = vi.fn();
+    const book = {
+      id: 'book-pdf-1',
+      bookId: 'book-pdf-1',
+      bookMode: 'pdf',
+      title: 'IELTS Trainer PDF',
+      authors: ['Cambridge'],
+      visibility: 'private',
+      status: 'needs-repair',
+      hasBrokenRefs: true,
+      brokenRefCount: 2,
+      brokenRefReasons: ['archived'],
+      testTypes: [{ testTypeId: 'ielts', shortLabel: 'IELTS' }],
+      updatedAt: '2026-12-06T00:00:00Z',
+      isOwner: true,
+    };
+    const row = toBookMaterialListRow(book, {
+      canOpenBookEditor: true,
+      selectable: true,
+      selected: false,
+      handlers: { onOpenBook, onCreateSuccessor, onArchiveBook },
+    });
+
+    expect(row).toMatchObject({
+      id: 'book-pdf-1',
+      title: 'IELTS Trainer PDF',
+      iconKind: 'book',
+      accentKind: 'incomplete',
+      itemLabel: '2 refs broken',
+      updatedLabel: 'Dec 6, 2026',
+    });
+    expect(row.badges.map((badge) => badge.label)).toEqual([
+      'PDF Book',
+      'IELTS',
+      'Cambridge',
+      'Private',
+      'needs-repair',
+      '2 refs need repair (Removed)',
+    ]);
+    expect(row.actions.map((item) => item.label)).toEqual([
+      'Edit',
+      'Fix broken refs',
+      'Change mode',
+      'Archive',
+    ]);
   });
 });

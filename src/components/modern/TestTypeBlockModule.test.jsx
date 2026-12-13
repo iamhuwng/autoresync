@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import TestTypeBlockModule from './TestTypeBlockModule';
@@ -66,7 +66,6 @@ describe('TestTypeBlockModule', () => {
         pinnedTestTypeIds={['toeic', 'archived', 'ielts']}
         activeTestTypeId={null}
         onActiveTestTypeChange={vi.fn()}
-        onOpenPreferences={vi.fn()}
       />,
     );
 
@@ -78,13 +77,20 @@ describe('TestTypeBlockModule', () => {
     expect(screen.queryByRole('button', { name: /all/i })).not.toBeInTheDocument();
   });
 
+  it('positions replacement covers when the number of pins stays the same', () => {
+    const { rerender } = render(<TestTypeBlockModule testTypes={testTypes} pinnedTestTypeIds={['ielts', 'toeic']} />);
+    rerender(<TestTypeBlockModule testTypes={testTypes} pinnedTestTypeIds={['ielts', 'long-label']} />);
+
+    expect(screen.getByRole('button', { name: /Filter materials by Very Long Institution/ }).style.transform)
+      .toContain('translate3d(');
+  });
+
   it('falls back to admin default top four, uses logo alt text, and avoids repeated visible title when logo exists', () => {
     render(
       <TestTypeBlockModule
         testTypes={testTypes}
         activeTestTypeId={null}
         onActiveTestTypeChange={vi.fn()}
-        onOpenPreferences={vi.fn()}
       />,
     );
 
@@ -103,12 +109,11 @@ describe('TestTypeBlockModule', () => {
         testTypes={testTypes}
         activeTestTypeId={null}
         onActiveTestTypeChange={vi.fn()}
-        onOpenPreferences={vi.fn()}
       />,
     );
 
     const placementBlock = screen.getByRole('button', {
-      name: /Very Long Institution Specific Placement Exam/i,
+      name: /Filter materials by Very Long Institution Specific Placement Exam/i,
     });
 
     expect(within(placementBlock).queryByRole('img')).not.toBeInTheDocument();
@@ -116,6 +121,16 @@ describe('TestTypeBlockModule', () => {
       'title',
       'Very Long Institution Specific Placement Exam',
     );
+  });
+
+  it('falls back to the configured initials if cover artwork fails to load', () => {
+    render(<TestTypeBlockModule testTypes={testTypes} pinnedTestTypeIds={['ielts']} />);
+
+    const cover = screen.getByRole('button', { name: 'Filter materials by IELTS' });
+    fireEvent.error(within(cover).getByRole('img', { name: 'IELTS logo' }));
+
+    expect(within(cover).getByText('IELTS')).toHaveAttribute('title', 'IELTS');
+    expect(cover.querySelectorAll('.book-cover')).toHaveLength(1);
   });
 
   it('toggles active filter from block body and clears when clicked again', async () => {
@@ -126,7 +141,6 @@ describe('TestTypeBlockModule', () => {
         testTypes={testTypes}
         activeTestTypeId={null}
         onActiveTestTypeChange={onActiveTestTypeChange}
-        onOpenPreferences={vi.fn()}
       />,
     );
 
@@ -138,7 +152,6 @@ describe('TestTypeBlockModule', () => {
         testTypes={testTypes}
         activeTestTypeId="ielts"
         onActiveTestTypeChange={onActiveTestTypeChange}
-        onOpenPreferences={vi.fn()}
       />,
     );
 
@@ -146,43 +159,26 @@ describe('TestTypeBlockModule', () => {
     expect(onActiveTestTypeChange).toHaveBeenLastCalledWith(null);
   });
 
-  it('opens preferences from settings icon without toggling the active filter', async () => {
-    const user = userEvent.setup();
-    const onActiveTestTypeChange = vi.fn();
-    const onOpenPreferences = vi.fn();
-    render(
-      <TestTypeBlockModule
-        testTypes={testTypes}
-        activeTestTypeId={null}
-        onActiveTestTypeChange={onActiveTestTypeChange}
-        onOpenPreferences={onOpenPreferences}
-      />,
-    );
+  it('announces when the selected Test Type is cleared outside the shelf', () => {
+    const { rerender } = render(<TestTypeBlockModule testTypes={testTypes} activeTestTypeId="ielts" />);
+    expect(screen.getByRole('status')).toHaveTextContent('Filtered by IELTS');
 
-    await user.click(screen.getAllByRole('button', { name: 'Edit pinned Test Types' })[0]);
+    rerender(<TestTypeBlockModule testTypes={testTypes} activeTestTypeId={null} />);
 
-    expect(onOpenPreferences).toHaveBeenCalledWith(
-      expect.objectContaining({ source: 'settings-icon', testTypeId: 'ielts' }),
-    );
-    expect(onActiveTestTypeChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('Showing all Test Types');
   });
 
-  it('keeps settings icon keyboard discoverable without relying on logo focus', async () => {
+  it('keeps cover navigation on the keyboard', async () => {
     const user = userEvent.setup();
-    render(
-      <TestTypeBlockModule
-        testTypes={testTypes}
-        activeTestTypeId={null}
-        onActiveTestTypeChange={vi.fn()}
-        onOpenPreferences={vi.fn()}
-      />,
-    );
+    const onActiveTestTypeChange = vi.fn();
+    render(<TestTypeBlockModule testTypes={testTypes} onActiveTestTypeChange={onActiveTestTypeChange} />);
 
     await user.tab();
-
-    expect(screen.getByRole('button', { name: /filter materials by IELTS/i })).toHaveFocus();
-    expect(screen.getAllByRole('button', { name: 'Edit pinned Test Types' })[0]).toHaveClass(
-      'test-type-block__settings',
-    );
+    expect(screen.getByRole('button', { name: 'Filter materials by IELTS' })).toHaveFocus();
+    await user.keyboard('{ArrowRight}{Enter}');
+    expect(screen.getByRole('button', { name: 'Filter materials by TOEIC' })).toHaveFocus();
+    expect(onActiveTestTypeChange).toHaveBeenCalledExactlyOnceWith('toeic');
+    expect(screen.queryByLabelText('Test Type positions')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit pinned Test Types' })).not.toBeInTheDocument();
   });
 });

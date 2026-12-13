@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import ListeningPartsPanel from './ListeningPartsPanel';
 
@@ -12,6 +12,11 @@ const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
+
+async function partRowAction(name: string, rowId?: string) {
+  const actions = rowId ? within(await screen.findByTestId(`material-list-row-${rowId}`)) : screen;
+  return actions.findByRole('button', { name });
+}
 
 vi.mock('../../../services/firebase', () => ({ database: {} }));
 vi.mock('../../../services/materialCatalog/materialSummaryPort.service', () => ({
@@ -139,7 +144,7 @@ it('toggles owned Part visibility with shared toast announcement and action trac
   });
 
   render(<ListeningPartsPanel ownerId="teacher-1" />);
-  const toggleBtn = await screen.findByRole('button', { name: 'Make Public' });
+  const toggleBtn = await partRowAction('Make Public');
   fireEvent.click(toggleBtn);
 
   await waitFor(() => {
@@ -154,7 +159,7 @@ it('toggles owned Part visibility with shared toast announcement and action trac
     visibility: 'public',
   });
   expect(mocks.toastSuccess).toHaveBeenCalledWith('Updated "Hotel Booking" to Public.');
-  expect(await screen.findByRole('button', { name: 'Make Private' })).toBeInTheDocument();
+  expect(await partRowAction('Make Private')).toBeInTheDocument();
 });
 
 it('navigates to Part-only Studio on Edit and archives owned Part via modal + Worker', async () => {
@@ -179,12 +184,11 @@ it('navigates to Part-only Studio on Edit and archives owned Part via modal + Wo
   });
 
   render(<ListeningPartsPanel ownerId="teacher-1" />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+  fireEvent.click(await partRowAction('Edit'));
   expect(mocks.track).toHaveBeenCalledWith('teacher_materials_listening_part_edit', { materialId: 'source_part_part-3' });
   expect(mocks.navigateTo).toHaveBeenCalledWith('TEACHER_LISTENING_V2_DRAFT', { testId: 'source_part_part-3' }, { reason: 'listening_part_edit' });
 
-  const row = screen.getByTestId('material-list-row-source_part_part-3');
-  fireEvent.click(row.querySelector('button[aria-label="Archive"]')!);
+  fireEvent.click(await partRowAction('Archive', 'source_part_part-3'));
   const confirmBtn = await screen.findByRole('button', { name: 'Archive Part' });
   await waitFor(() => expect(confirmBtn).not.toBeDisabled());
   fireEvent.click(confirmBtn);

@@ -227,3 +227,7 @@ Documentation-only update (`docs/student-view-documentation-system`) lists exist
 ## 2026-12-11 Student Academic Record Redesign & Student Home Polish
 
 `feat/student-academic-record-redesign` updates client-side Academic Record / Result History and Student Home layout and presentation (`AcademicRecordPage.tsx`, `AcademicRecordHistoryPage.tsx`, `StudentDashboardPage.jsx`) and registers Academic Record telemetry actions in `src/config/featureRegistry.ts`. Existing homework release gating (`filterAuthorizedAcademicResults`), THCS locked-homework skill hiding, `DeferredResultSlidePanel` ownership/release checks, and Firebase rules remain unchanged.
+
+## 2026-12-13 Teacher Overhaul Foundation (Persistent Shell, Home & Materials)
+
+`feat/teacher-overhaul-foundation` adds client-side Teacher Home (`/teacher/home`), persistent `TeacherShellRoute`, shared `src/components/teacher-ui/` primitives, and the refactored Teacher Materials workspace (`/lobby`), updating `src/config/featureRegistry.ts` and `src/config/routeSecurity.ts` for `/teacher/home`. No result visibility, ownership, release-gate, or Firebase rule policy changed.

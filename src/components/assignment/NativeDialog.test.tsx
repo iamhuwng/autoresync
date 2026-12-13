@@ -45,6 +45,7 @@ describe('NativeDialog', () => {
         );
 
         const dialog = container.querySelector('dialog')!;
+        expect(dialog).toHaveAttribute('closedby', 'none');
         const cancelWhenBusy = new Event('cancel', { cancelable: true });
         dialog.dispatchEvent(cancelWhenBusy);
         expect(cancelWhenBusy.defaultPrevented).toBe(true);
@@ -55,12 +56,40 @@ describe('NativeDialog', () => {
             </NativeDialog>
         );
 
+        expect(dialog).toHaveAttribute('closedby', 'any');
         const cancelWhenIdle = new Event('cancel', { cancelable: true });
         dialog.dispatchEvent(cancelWhenIdle);
         expect(cancelWhenIdle.defaultPrevented).toBe(false);
 
+        dialog.removeAttribute('open');
         dialog.dispatchEvent(new Event('close'));
         expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes the native dialog before removing it when the owner dismisses it', () => {
+        const onClose = vi.fn();
+        const { rerender } = render(
+            <NativeDialog opened={true} onClose={onClose} title="Session Setup">
+                <p>Content</p>
+            </NativeDialog>
+        );
+        const dialog = screen.getByRole('dialog', { name: 'Session Setup' }) as HTMLDialogElement;
+        const close = vi.fn(() => {
+            expect(dialog).toBeInTheDocument();
+            dialog.removeAttribute('open');
+        });
+        dialog.close = close;
+
+        rerender(
+            <NativeDialog opened={false} onClose={onClose} title="Session Setup">
+                <p>Content</p>
+            </NativeDialog>
+        );
+
+        expect(close).toHaveBeenCalledOnce();
+        expect(dialog).not.toBeInTheDocument();
+        dialog.dispatchEvent(new Event('close'));
+        expect(onClose).not.toHaveBeenCalled();
     });
 
     it('supports pointerdown/pointerup backdrop light-dismiss only when not busy', () => {
@@ -87,6 +116,10 @@ describe('NativeDialog', () => {
         // Click inside should NOT dismiss
         fireEvent.pointerDown(dialog, { clientX: 200, clientY: 200 });
         fireEvent.pointerUp(dialog, { clientX: 200, clientY: 200 });
+        expect(onClose).not.toHaveBeenCalled();
+
+        fireEvent.pointerDown(dialog, { clientX: 200, clientY: 200 });
+        fireEvent.pointerUp(dialog, { clientX: 10, clientY: 10 });
         expect(onClose).not.toHaveBeenCalled();
 
         // Click outside should dismiss

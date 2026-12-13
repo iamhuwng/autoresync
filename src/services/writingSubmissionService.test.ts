@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { get, push, set, update, runTransaction } from 'firebase/database';
 import { auth } from './firebase';
-import { deleteDoc, getDoc, getDocFromServer, getDocs, setDoc, updateDoc, runTransaction as runFirestoreTransaction } from 'firebase/firestore';
+import { deleteDoc, getDoc, getDocFromServer, getDocs, setDoc, updateDoc, where, runTransaction as runFirestoreTransaction } from 'firebase/firestore';
 import {
     autoSubmitFromRTDB,
     createSubmission,
@@ -1217,11 +1217,43 @@ describe('writingSubmissionService', () => {
         const { getPendingSubmissions } = await import('./writingSubmissionService');
         const result = await getPendingSubmissions('teacher-1');
 
+        expect(getDocs).toHaveBeenCalledTimes(2);
+        expect(vi.mocked(where).mock.calls).toEqual([
+            ['context.assigningTeacherId', '==', 'teacher-1'],
+            ['context.selectedTeacherId', '==', 'teacher-1'],
+        ]);
         expect(result.data).toHaveLength(1);
         expect(result.data?.[0]).toMatchObject({
             id: 'submission-2',
             context: { assigningTeacherId: 'teacher-1' },
         });
+    });
+
+    it('combines both teacher assignment paths without duplicate or graded submissions', async () => {
+        const pending = { id: 'pending', markingStatus: 'pending-review', context: { selectedTeacherId: 'teacher-1', assigningTeacherId: 'teacher-1' } };
+        const graded = { ...pending, id: 'graded', markingStatus: 'graded' };
+        const selected = { id: 'selected', markingStatus: 'pending-review', context: { selectedTeacherId: 'teacher-1' } };
+        const snapshot = (rows: Array<typeof pending | typeof selected>) => ({
+            forEach: (callback: (doc: { id: string; data: () => unknown }) => void) => {
+                for (const row of rows) callback({ id: row.id, data: () => row });
+            },
+        }) as Awaited<ReturnType<typeof getDocs>>;
+        vi.mocked(getDocs)
+            .mockResolvedValueOnce(snapshot([pending, graded]))
+            .mockResolvedValueOnce(snapshot([pending, selected]));
+
+        const { getPendingSubmissions } = await import('./writingSubmissionService');
+        expect(await getPendingSubmissions('teacher-1')).toEqual({ success: true, data: [pending, selected] });
+    });
+
+    it('reports a failed assignment query and skips reads without a teacher ID', async () => {
+        vi.mocked(getDocs).mockRejectedValueOnce(new Error('offline'));
+        const { getPendingSubmissions } = await import('./writingSubmissionService');
+        expect(await getPendingSubmissions('teacher-1')).toEqual({ success: false, error: 'offline' });
+
+        vi.mocked(getDocs).mockClear();
+        expect(await getPendingSubmissions('')).toEqual({ success: true, data: [] });
+        expect(getDocs).not.toHaveBeenCalled();
     });
 
     it('fails closed for malformed trusted notification identities', async () => {

@@ -1,0 +1,154 @@
+.teacher-workspace-skip {
+    position: absolute;
+    inset-inline-start: -9999px;
+}
+
+.teacher-workspace-skip:focus {
+    inset-inline-start: 16px;
+    inset-block-start: 12px;
+    z-index: 90;
+    padding: 8px 14px;
+    border-radius: 8px;
+    background: var(--teacher-accent);
+    color: #fffefa;
+    text-decoration: none;
+    font-size: var(--teacher-meta-size);
+}
+
+/* Shared main width & bottom clearance across Archetypes 2 & 3 */
+.teacher-archetype-ledger-main,
+.teacher-archetype-detail-main {
+    inline-size: min(100%, 1300px);
+    margin-inline: auto;
+    padding: 16px var(--teacher-page-inline) var(--teacher-bottom-clearance);
+    min-inline-size: 0;
+}
+
+.teacher-archetype-ledger-top {
+    margin-block-end: 16px;
+}
+
+.teacher-archetype-ledger-stage,
+.teacher-archetype-detail-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--teacher-gap);
+    align-items: start;
+    min-inline-size: 0;
+}
+
+@container teacher-workspace (min-width: 1120px) {
+    .teacher-archetype-ledger-stage[data-inspector-open="true"],
+    .teacher-archetype-detail-stage[data-inspector-open="true"] {
+        grid-template-columns: minmax(0, 1fr) minmax(340px, 400px);
+    }
+}
+
+.teacher-archetype-ledger-primary {
+    position: relative;
+    min-inline-size: 0;
+}
+
+.teacher-archetype-sheet-wrap {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+}
+
+.teacher-archetype-sheet-tabs {
+    position: relative;
+    z-index: 3;
+}
+
+.teacher-archetype-sheet {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    background: var(--teacher-surface);
+    border: 1px solid var(--teacher-border);
+    border-radius: 12px;
+    box-shadow: 0 2px 10px rgba(56, 74, 59, 0.045);
+    overflow: hidden;
+}
+
+.teacher-archetype-sheet-toolbar {
+    padding: 12px 16px;
+    border-block-end: 1px solid var(--teacher-border-soft);
+    background: var(--teacher-surface);
+}
+
+.teacher-archetype-sheet-body {
+    min-inline-size: 0;
+}
+
+/* Archetype 3 — Record Detail */
+.teacher-archetype-detail-return {
+    margin-block-end: 12px;
+}
+
+.teacher-archetype-back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-block-size: 32px;
+    padding: 0 10px 0 6px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--teacher-muted);
+    font: 500 var(--teacher-meta-size)/1 var(--teacher-sans);
+    cursor: pointer;
+}
+
+.teacher-archetype-back-btn:hover {
+    background: rgba(56, 74, 59, 0.06);
+    color: var(--teacher-ink);
+}
+
+.teacher-archetype-back-btn:focus-visible {
+    outline: 2px solid var(--teacher-accent);
+    outline-offset: 2px;
+}
+
+.teacher-archetype-detail-masthead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-block-end: 16px;
+    padding: 16px 20px;
+    background: var(--teacher-surface);
+    border: 1px solid var(--teacher-border);
+    border-radius: 12px;
+}
+
+.teacher-archetype-detail-meta {
+    min-inline-size: 0;
+    flex: 1 1 260px;
+}
+
+.teacher-archetype-detail-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.teacher-archetype-detail-tabs {
+    margin-block-end: 14px;
+}
+
+.teacher-archetype-detail-body {
+    min-inline-size: 0;
+    background: var(--teacher-surface);
+    border: 1px solid var(--teacher-border);
+    border-radius: 12px;
+    padding: var(--teacher-panel-padding);
+}
+
+@media (pointer: coarse) {
+    .teacher-archetype-back-btn {
+        min-block-size: 44px;
+    }
+}

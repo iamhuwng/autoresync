@@ -103,7 +103,7 @@ Required rules:
 - Never fall back from a missing card `ownerId` to the acting teacher UID for the removal write. A missing owner or composition id must block or use canonical metadata.
 - Emit `reading_v2_master_remove_preflight` before the write with actor, card owner, canonical owner, resolved owner, card composition, canonical composition, resolved composition, published version, canonical composition loaded/count state, owner source, linked-passage intent, and canonical load errors when present.
 - If ownership, canonical composition identity, published-version identity, or canonical composition payload cannot be verified, or ownership does not match the actor, block before RTDB write, emit `reading_v2_master_remove_blocked`, and show the shared announcement error. Thin legacy composition payloads with no `passageRefs` may still be removed as master-only rows; they cannot supply linked-passage archive targets.
-- Master removal writes `reading_v2/full_test_compositions/{compositionId}` at the full-node boundary with required ref-only fields intact and `state: removed`; it must not write only `full_test_compositions/{compositionId}/state` because RTDB rules validate the parent node.
+- Master removal preserves the canonical ref-only composition and applies its lifecycle child-path writes, catalog removal, publication revision and audit event in a single atomic update.
 - Linked passage removal still requires linked passage ownership review. Master removal and linked passage archive writes remain separate service calls and separate audit events.
 
 ## Listening V2 Master Collection Editing Contract

@@ -1,0 +1,61 @@
+/* Shared foundations for Teacher Home and Materials. */
+/* Retire modern.css's mobile root reduction only while a migrated workspace is mounted.
+   One density decision owns type sizing; browser font preferences and zoom still apply. */
+@media (min-width: 768px) and (pointer: fine) {
+    :root:has(.teacher-workspace-viewport) { font-size: 75%; }
+}
+.teacher-workspace-viewport {
+    --teacher-canvas: #faf8f3; --teacher-surface: #fffefa; --teacher-accent-soft: #e7f0e4;
+    --teacher-accent: #3f6a58; --teacher-ink: #2f3831; --teacher-heading: #384a3b;
+    --teacher-section-ink: #263d31; --teacher-pencil: #68836b; --teacher-pencil-warm: #ac7951;
+    --teacher-muted: #63685e; --teacher-dim: #77786d; --teacher-border: #e7e3d8;
+    --teacher-border-soft: #efece3; --teacher-border-strong: #d7d3c6; --teacher-subtle: #f3f1ea;
+    --teacher-warm-ink: #8c4a2f; --teacher-warm: #f4e4d8; --teacher-red-ink: #9a3d34; --teacher-red: #f5e2df;
+    --teacher-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, 'Segoe UI', sans-serif;
+    container: teacher-workspace / size;
+    block-size: 100dvh;
+    overflow: auto;
+    color: var(--teacher-ink);
+    background: radial-gradient(ellipse 64% 48% at 92% 4%, rgba(222,235,217,.48), transparent 65%),
+        radial-gradient(ellipse 56% 44% at 8% 12%, rgba(244,234,216,.38), transparent 66%), var(--teacher-canvas);
+    -webkit-font-smoothing: antialiased;
+}
+.teacher-workspace-layout {
+    --teacher-title-size: 1.875rem; --teacher-section-size: 1.25rem;
+    --teacher-body-size: .8125rem; --teacher-meta-size: .75rem;
+    --teacher-gap: 12px; --teacher-panel-padding: 14px;
+    --teacher-page-inline: 18px; --teacher-page-block: 28px;
+    --teacher-control-size: 36px;
+    --teacher-top-clearance: max(var(--teacher-page-block), env(safe-area-inset-top, 0px));
+    --teacher-bottom-clearance: max(var(--teacher-page-block), env(safe-area-inset-bottom, 0px));
+    min-block-size: 100%;
+    font: 400 var(--teacher-body-size)/1.45 var(--teacher-sans);
+}
+@container teacher-workspace (min-width: 900px) and (min-height: 680px) {
+    .teacher-workspace-layout {
+        --teacher-title-size: 2.25rem; --teacher-section-size: 1.5rem;
+        --teacher-body-size: .875rem; --teacher-meta-size: .75rem;
+        --teacher-gap: 20px; --teacher-panel-padding: 20px;
+        --teacher-page-inline: 32px; --teacher-page-block: 44px;
+    }
+}
+@container teacher-workspace (min-width: 700px) and (min-height: 900px) {
+    .teacher-workspace-layout {
+        --teacher-title-size: 2.25rem; --teacher-section-size: 1.5rem;
+        --teacher-body-size: .875rem; --teacher-meta-size: .75rem;
+        --teacher-gap: 20px; --teacher-panel-padding: 20px;
+        --teacher-page-inline: 32px; --teacher-page-block: 44px;
+    }
+}
+@container teacher-workspace (min-width: 1280px) and (min-height: 850px) {
+    .teacher-workspace-layout {
+        --teacher-title-size: 2.5rem; --teacher-section-size: 1.625rem;
+        --teacher-body-size: .90625rem; --teacher-meta-size: .78125rem;
+        --teacher-gap: 28px; --teacher-panel-padding: 26px;
+        --teacher-page-inline: 44px; --teacher-page-block: 56px;
+    }
+}
+@container teacher-workspace (max-width: 699px) {
+    .teacher-workspace-layout { --teacher-control-size: 44px; --teacher-page-inline: 14px; }
+}
+@media (pointer: coarse) { .teacher-workspace-layout { --teacher-control-size: 44px; } }

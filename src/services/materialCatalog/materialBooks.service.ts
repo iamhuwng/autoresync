@@ -338,7 +338,8 @@ const normalizePublicBookProjection = (
   authors: Array.isArray(value.authors) ? value.authors : [],
   testTypeIds: Array.isArray(value.testTypeIds) ? value.testTypeIds : [],
   tags: Array.isArray(value.tags) ? value.tags : [],
-  nodes: value.nodes.map((node) => ({
+  // RTDB omits the empty node array for a PDF without a Materials tree.
+  nodes: (value.nodes ?? []).map((node) => ({
     ...node,
     parentNodeId: node.parentNodeId ?? null,
     materialRefs: Array.isArray(node.materialRefs) ? node.materialRefs : [],
@@ -383,7 +384,9 @@ const isPublicBookProjection = (value: unknown): value is MaterialBookPublicProj
   typeof value === 'object' &&
   typeof (value as MaterialBookPublicProjection).bookId === 'string' &&
   (value as MaterialBookPublicProjection).visibility === 'public-library-published' &&
-  Array.isArray((value as MaterialBookPublicProjection).nodes);
+  (Array.isArray((value as MaterialBookPublicProjection).nodes) ||
+    ((value as MaterialBookPublicProjection).bookMode === 'pdf' &&
+      (value as MaterialBookPublicProjection).nodes === undefined));
 
 const toIndexRow = (book: MaterialBookMetadata): MaterialBooksIndexRow => {
   const testTypeIds = unique(book.testTypeIds);
@@ -628,6 +631,12 @@ const nextBookRevision = (current: MaterialBookMetadata): number | undefined => 
     return current.bookRevision;
   }
 
+  // First-time PDF setup requires both revisions to stay at zero until activation.
+  if (current.bookRevision === 0 && current.sourceSetRevision === 0
+    && !current.sourceSet && !current.setupActivations) {
+    return 0;
+  }
+
   return isSafeRevision(current.bookRevision) ? current.bookRevision + 1 : 1;
 };
 
@@ -730,10 +739,13 @@ export const updateBookMetadata = async (
   const current = await requireBook(repository, bookId);
   const nodes = await repository.listBookNodes(bookId);
   const now = contextNow(context);
+  const archivesPublicBook = updates.status === 'archived' && current.visibility === 'public-library-published'
+    && context.actorRole === 'super_admin';
   const moderationOnly = Object.keys(updates).every((key) => ['visibility', 'publicReview', 'updatedAt', 'updatedBy'].includes(key));
   let next: MaterialBookMetadata = {
     ...current,
     ...updates,
+    ...(archivesPublicBook ? { visibility: 'private' } : {}),
     bookId: current.bookId,
     modeSuccessorLineage: current.modeSuccessorLineage,
     reusedActivityRefs: current.reusedActivityRefs,
@@ -743,7 +755,10 @@ export const updateBookMetadata = async (
     createdAt: current.createdAt,
     createdBy: current.createdBy,
     testTypeIds: updates.testTypeIds ? unique(updates.testTypeIds) : current.testTypeIds,
-    status: moderationOnly ? current.status : updates.status ?? deriveMaterialBookStatus(nodes, current.status === 'archived'),
+    // PDF activation owns readiness independently of the Materials tree.
+    status: updates.status ?? (moderationOnly || current.bookMode === 'pdf'
+      ? current.status
+      : deriveMaterialBookStatus(nodes, current.status === 'archived')),
     updatedAt: now,
     updatedBy: context.actorId,
   };
@@ -754,7 +769,10 @@ export const updateBookMetadata = async (
 
   assertValid(validateMaterialBook({ metadata: next, nodes, context }));
   assertValid(validateMaterialBookModerationTransition(current, next, context));
-  await commitMaterialBookUpdate(repository, buildBookWithIndexesUpdate(next, current));
+  await commitMaterialBookUpdate(repository, {
+    ...buildBookWithIndexesUpdate(next, current),
+    ...(archivesPublicBook ? { [materialCatalogPaths.publicBookProjections(bookId)]: null } : {}),
+  });
   return next;
 };
 

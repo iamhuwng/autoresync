@@ -22,10 +22,22 @@ import { Breadcrumbs } from './Breadcrumbs';
 import { MobileMenu, HamburgerButton } from './MobileMenu';
 import { useNavigationContext } from '../../hooks/useNavigationContext';
 import { NotificationBell, type NotificationBellHandle } from '../notifications/NotificationBell';
-import { ROUTES } from '../../constants/routes';
+import { ROUTES, type RouteName } from '../../constants/routes';
 import { useDocumentTitle, useScreenSize } from '../../core/platform';
+import { TeacherWorkspaceHeader } from './TeacherWorkspaceHeader';
+import type { TeacherBreadcrumbItem, TeacherNavigationGuard } from '../../context/TeacherShellContext';
+import { reportingService } from '../../services/reportingService';
+import { FEATURE_IDS } from '../../config/featureRegistry';
 
 export interface TeacherHeaderProps {
+    /** Opt-in presentation for migrated workspace pages; existing pages retain their current chrome. */
+    presentation?: 'current' | 'workspace';
+    dateLabel?: string;
+    workspaceRoute?: RouteName;
+    documentTitle?: string;
+    breadcrumbs?: readonly TeacherBreadcrumbItem[];
+    beforeNavigate?: TeacherNavigationGuard;
+    onWorkspaceAction?: (action: string, metadata?: Record<string, unknown>) => void;
     /** Page title to display */
     pageTitle: string;
     /** Current user ID for notifications */
@@ -69,11 +81,18 @@ export const TeacherHeader: React.FC<TeacherHeaderProps> = ({
     hideBackButton = false,
     hideNavigation = false,
     hideBreadcrumbs = false,
+    presentation = 'current',
+    dateLabel,
+    workspaceRoute,
+    documentTitle,
+    breadcrumbs,
+    beforeNavigate,
+    onWorkspaceAction,
 }) => {
     const navigate = useNavigate();
-    const { isRoot, navigateToParent, breadcrumbs } = useNavigationContext();
+    const { isRoot, navigateToParent, breadcrumbs: contextBreadcrumbs } = useNavigationContext();
     const { width } = useScreenSize();
-    useDocumentTitle(pageTitle);
+    useDocumentTitle(documentTitle ?? (presentation === 'workspace' && (workspaceRoute ?? 'TEACHER_HOME') === 'TEACHER_HOME' ? 'Home' : pageTitle));
 
     const useMobileDrawerNavigation = width <= 768;
     const shouldUseCompactNavigation = width < 1280;
@@ -85,19 +104,21 @@ export const TeacherHeader: React.FC<TeacherHeaderProps> = ({
     const showBackButton = !isRoot && !hideBackButton;
 
     // Convert breadcrumbs from navigation context to breadcrumb component format
-    const breadcrumbItems = breadcrumbs.map((item, index) => ({
+    const breadcrumbItems = contextBreadcrumbs.map((item, index) => ({
         label: item.label,
-        path: index < breadcrumbs.length - 1 ? item.path : undefined,
-        isActive: index === breadcrumbs.length - 1,
+        path: index < contextBreadcrumbs.length - 1 ? item.path : undefined,
+        isActive: index === contextBreadcrumbs.length - 1,
     }));
 
     const handleNavigate = (route: string, _reason: string) => {
+        if (route === ROUTES.TEACHER_HOME) reportingService.trackAction(FEATURE_IDS.teacherHome, 'openWorkspace', { destination: 'TEACHER_HOME', source: 'teacher_header' });
         navigate(route);
     };
 
     // Mobile menu items
     const mobileMenuItems = [
-        { id: 'materials', label: 'Materials', icon: '📚', onClick: () => navigate(ROUTES.TEACHER_LOBBY), isActive: false },
+        { id: 'home', label: 'Home', onClick: () => handleNavigate(ROUTES.TEACHER_HOME, 'nav_to_home'), isActive: false },
+        { id: 'materials', label: 'Materials', icon: '📚', onClick: () => navigate(ROUTES.LOBBY), isActive: false },
         { id: 'classes', label: 'Classes', icon: '🏫', onClick: () => navigate(ROUTES.TEACHER_CLASSES), isActive: false },
         { id: 'courses', label: 'Courses', icon: '📖', onClick: () => navigate(ROUTES.TEACHER_COURSES), isActive: false },
         { id: 'homework', label: 'Homework', icon: '📋', onClick: () => navigate(ROUTES.TEACHER_HOMEWORK), isActive: false },
@@ -105,6 +126,14 @@ export const TeacherHeader: React.FC<TeacherHeaderProps> = ({
         { id: 'students', label: 'Students', icon: '👥', onClick: () => navigate(ROUTES.TEACHER_STUDENTS), isActive: false },
         ...(userId ? [{ id: 'notification-history', label: 'Notification history', onClick: () => notificationBellRef.current?.openHistory(mobileControlsRef.current?.querySelector<HTMLButtonElement>('[aria-label="Toggle menu"]') ?? undefined), isActive: false }] : []),
     ];
+
+    if (presentation === 'workspace') return <TeacherWorkspaceHeader pageTitle={pageTitle} userId={userId}
+        workspaceRoute={workspaceRoute}
+        documentTitle={documentTitle}
+        breadcrumbs={breadcrumbs}
+        beforeNavigate={beforeNavigate}
+        userRole={userRole} userDisplayName={userDisplayName} userEmail={userEmail} userAvatarUrl={userAvatarUrl}
+        onLogout={onLogout} dateLabel={dateLabel} onWorkspaceAction={onWorkspaceAction} />;
 
     return (
         <div

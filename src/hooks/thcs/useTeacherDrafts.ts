@@ -21,6 +21,7 @@ import {
 interface UseTeacherDraftsParams {
   userId: string;
   enabled: boolean;
+  scope?: 'all' | 'thcs-writing';
 }
 
 export type DraftKind = 'thcs' | 'writing' | 'listening' | 'listening-v2' | 'reading-v2-composition';
@@ -50,11 +51,12 @@ const sortRecent = (a: LobbyDraft, b: LobbyDraft) => {
   || (a.draftKind < b.draftKind ? -1 : a.draftKind > b.draftKind ? 1 : 0);
 };
 
-export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
+export function useTeacherDrafts({ userId, enabled, scope = 'all' }: UseTeacherDraftsParams) {
   const [drafts, setDrafts] = useState<LobbyDraft[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const [hasLoadedMore, setHasLoadedMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [partialError, setPartialError] = useState<string | null>(null);
   const cursors = useRef<Partial<Record<FirestoreDraftKind, Cursor>>>({});
@@ -62,6 +64,14 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
   const listeningOffset = useRef(0);
   const remainingListeningV2Drafts = useRef<LobbyDraft[]>([]);
   const remainingReadingV2Drafts = useRef<LobbyDraft[]>([]);
+  const firstPageSnapshot = useRef<{
+    drafts: LobbyDraft[];
+    hasMore: boolean;
+    cursors: Partial<Record<FirestoreDraftKind, Cursor>>;
+    listeningOffset: number;
+    remainingListeningV2Drafts: LobbyDraft[];
+    remainingReadingV2Drafts: LobbyDraft[];
+  } | null>(null);
   const generation = useRef(0);
   const loadingMoreNow = useRef(false);
   const loadingNow = useRef(false);
@@ -76,10 +86,12 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
       listeningOffset.current = 0;
       remainingListeningV2Drafts.current = [];
       remainingReadingV2Drafts.current = [];
+      firstPageSnapshot.current = null;
       loadingMoreNow.current = false;
       loadingNow.current = true;
       setDrafts([]);
       setHasMore(false);
+      setHasLoadedMore(false);
       setLoading(true);
       setLoadingMore(false);
       setPartialError(null);
@@ -90,18 +102,19 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
     setError(null);
 
     try {
+      const readOtherKinds = reset && scope === 'all';
       const [thcs, writing, listening, listeningV2Result, readingV2Result] = await Promise.all([
         listTeacherThcsDraftPage(userId, cursors.current.thcs),
         listTeacherWritingDraftPage(userId, cursors.current.writing),
-        reset
+        readOtherKinds
           ? listTeacherListeningDrafts(userId)
           : Promise.resolve({ success: true as const, data: listeningBuffer.current.slice(listeningOffset.current) }),
-        reset
+        readOtherKinds
           ? listTeacherListeningV2Metadata(userId)
             .then((data) => ({ success: true as const, data }))
             .catch((err) => ({ success: false as const, error: err instanceof Error ? err.message : 'Listening V2 drafts unavailable', data: [] }))
           : Promise.resolve({ success: true as const, data: [] }),
-        reset
+        readOtherKinds
           ? listTeacherReadingV2CompositionDrafts(userId)
             .then((data) => ({ success: true as const, data }))
             .catch((err) => ({ success: false as const, error: err instanceof Error ? err.message : 'Reading V2 drafts unavailable', data: [] }))
@@ -202,9 +215,10 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
         }
       }
 
-      if (!thcs.success && !writing.success && !listening.success
+      const otherKindsUnavailable = !listening.success
         && (!listeningV2Result.success || remainingListeningV2Drafts.current.length === 0)
-        && (!readingV2Result.success || remainingReadingV2Drafts.current.length === 0)) {
+        && (!readingV2Result.success || remainingReadingV2Drafts.current.length === 0);
+      if (!thcs.success && !writing.success && (scope === 'thcs-writing' || otherKindsUnavailable)) {
         throw new Error(failures[0] || 'Failed to load drafts');
       }
 
@@ -244,11 +258,25 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
       remainingListeningV2Drafts.current = remainingListeningV2Drafts.current.slice(consumedListeningV2);
       remainingReadingV2Drafts.current = remainingReadingV2Drafts.current.slice(consumedReadingV2);
       const visible = consumed.filter(isUnpublishedDraft);
+      const nextHasMore = rows.length > PAGE_SIZE;
+      if (reset) {
+        firstPageSnapshot.current = {
+          drafts: visible,
+          hasMore: nextHasMore,
+          cursors: { ...nextCursors },
+          listeningOffset: listeningOffset.current,
+          remainingListeningV2Drafts: [...remainingListeningV2Drafts.current],
+          remainingReadingV2Drafts: [...remainingReadingV2Drafts.current],
+        };
+        setHasLoadedMore(false);
+      } else {
+        setHasLoadedMore(true);
+      }
       setDrafts((previous) => {
         const seen = new Set(previous.map((draft) => draft.draftKind + ':' + draft.id));
         return (reset ? visible : [...previous, ...visible.filter((draft) => !seen.has(draft.draftKind + ':' + draft.id))]).sort(sortRecent);
       });
-      setHasMore(rows.length > PAGE_SIZE);
+      setHasMore(nextHasMore);
       setPartialError(failures.length > 0 ? failures.join(' · ') : null);
     } catch (err) {
       if (request === generation.current) {
@@ -273,7 +301,7 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
         }
       }
     }
-  }, [userId, enabled]);
+  }, [userId, enabled, scope]);
 
   useEffect(() => {
     if (enabled && userId) void fetchPage(true);
@@ -284,10 +312,12 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
       listeningOffset.current = 0;
       remainingListeningV2Drafts.current = [];
       remainingReadingV2Drafts.current = [];
+      firstPageSnapshot.current = null;
       loadingNow.current = false;
       loadingMoreNow.current = false;
       setDrafts([]);
       setHasMore(false);
+      setHasLoadedMore(false);
       setError(null);
       setPartialError(null);
       setLoading(false);
@@ -298,6 +328,25 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
 
   const refreshDrafts = () => fetchPage(true);
   const loadMore = () => hasMore ? fetchPage(false) : Promise.resolve();
+  const collapseToFirstPage = useCallback(() => {
+    const first = firstPageSnapshot.current;
+    if (!first) return;
+    generation.current += 1;
+    loadingMoreNow.current = false;
+    cursors.current = { ...first.cursors };
+    listeningOffset.current = first.listeningOffset;
+    remainingListeningV2Drafts.current = [...first.remainingListeningV2Drafts];
+    remainingReadingV2Drafts.current = [...first.remainingReadingV2Drafts];
+    setLoadingMore(false);
+    setHasLoadedMore(false);
+    setDrafts((previous) => {
+      const currentByKey = new Map(previous.map((draft) => [`${draft.draftKind}:${draft.id}`, draft]));
+      return first.drafts
+        .map((draft) => currentByKey.get(`${draft.draftKind}:${draft.id}`))
+        .filter((draft): draft is LobbyDraft => Boolean(draft));
+    });
+    setHasMore(first.hasMore);
+  }, []);
 
   const deleteDraft = async (target: DeleteDraftTarget): Promise<boolean> => {
     try {
@@ -332,6 +381,26 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
       } else if (draft.draftKind === 'reading-v2-composition') {
         remainingReadingV2Drafts.current = remainingReadingV2Drafts.current.filter((item) => item.id !== draft.id);
       }
+      if (firstPageSnapshot.current) {
+        const wasOnFirstPage = firstPageSnapshot.current.drafts.some(
+          (row) => row.id === draft.id && row.draftKind === draft.draftKind,
+        );
+        firstPageSnapshot.current = {
+          ...firstPageSnapshot.current,
+          drafts: firstPageSnapshot.current.drafts.filter(
+            (row) => !(row.id === draft.id && row.draftKind === draft.draftKind),
+          ),
+          listeningOffset: draft.draftKind === 'listening' && wasOnFirstPage
+            ? Math.max(0, firstPageSnapshot.current.listeningOffset - 1)
+            : firstPageSnapshot.current.listeningOffset,
+          remainingListeningV2Drafts: draft.draftKind === 'listening-v2'
+            ? firstPageSnapshot.current.remainingListeningV2Drafts.filter((item) => item.id !== draft.id)
+            : firstPageSnapshot.current.remainingListeningV2Drafts,
+          remainingReadingV2Drafts: draft.draftKind === 'reading-v2-composition'
+            ? firstPageSnapshot.current.remainingReadingV2Drafts.filter((item) => item.id !== draft.id)
+            : firstPageSnapshot.current.remainingReadingV2Drafts,
+        };
+      }
       setDrafts((previous) => previous.filter((row) => !(row.id === draft.id && row.draftKind === draft.draftKind)));
       return true;
     } catch (err) {
@@ -345,10 +414,12 @@ export function useTeacherDrafts({ userId, enabled }: UseTeacherDraftsParams) {
     loading,
     loadingMore,
     hasMore,
+    hasLoadedMore,
     error,
     partialError,
     deleteDraft,
     refreshDrafts,
     loadMore,
+    collapseToFirstPage,
   };
 }

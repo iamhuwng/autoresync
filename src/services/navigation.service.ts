@@ -39,7 +39,8 @@ class NavigationService {
   private navigationStack: NavigationRecord[] = [];
   private debugMode = false;
   private maxStackSize = 10;
-  private loopDetectionWindow = 3; // Check last 3 navigations for loops
+  private loopDetectionWindow = 3; // Check last 3 navigations for rapid loops
+  private loopWindowMs = 1500; // Only treat rapid automated redirects within 1.5s as a loop
 
   // Pending navigation to retry when current navigation completes
   private pendingNavigation: {
@@ -145,6 +146,11 @@ class NavigationService {
     // Guard: Check for programmatic navigation loops (never block explicit user clicks)
     const loopDetected = !options?.userInitiated && this.isNavigationLoop(from, to);
     if (loopDetected) {
+      console.warn('[NavigationService] Blocked rapid navigation loop:', {
+        from,
+        to,
+        reason: options?.reason,
+      });
       this.log('🔴 Navigation loop detected!', {
         from,
         to,
@@ -321,31 +327,42 @@ class NavigationService {
   }
 
   /**
-   * Detect navigation loops
-   * Checks recent navigation history for repeating patterns
+   * Detect rapid automated navigation loops
+   * Checks recent navigation history within the short loop window so normal
+   * user journeys (such as A → B → C → A studio create → draft → exit) are never blocked.
    */
   private isNavigationLoop(from: string, to: string): boolean {
     if (this.navigationStack.length < 2) {
       return false; // Not enough history to detect loop
     }
 
-    const recent = this.navigationStack.slice(-this.loopDetectionWindow);
+    const now = Date.now();
+    const recent = this.navigationStack
+      .slice(-this.loopDetectionWindow)
+      .filter((record) => now - record.timestamp <= this.loopWindowMs);
 
-    // Check for A→B→A pattern (immediate loop)
-    if (recent.length >= 2) {
-      const lastTwo = recent.slice(-2);
-      if (lastTwo[0]?.from === to && lastTwo[1]?.to === from) {
-        return true;
-      }
+    if (recent.length < 2) {
+      return false;
     }
 
-    // Check for repeated back-and-forth within window
+    // Check for rapid A→B→A→B ping-pong bounce loop
+    const lastTwo = recent.slice(-2);
+    if (
+      lastTwo[0]?.from === from &&
+      lastTwo[0]?.to === to &&
+      lastTwo[1]?.from === to &&
+      lastTwo[1]?.to === from
+    ) {
+      return true;
+    }
+
+    // Check for repeated identical edge within the rapid window
     const pathPairs = recent.map(r => `${r.from}→${r.to}`);
     const currentPair = `${from}→${to}`;
 
     const occurrences = pathPairs.filter(pair => pair === currentPair).length;
     if (occurrences >= 2) {
-      return true; // Same navigation happened multiple times recently
+      return true; // Same navigation happened multiple times rapidly
     }
 
     return false;

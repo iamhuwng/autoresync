@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { toast } from '../../components/modern/ToastNotification';
 
 const values = new Map<string, unknown>();
 type QueryTarget = { path?: string; constraints?: Array<{ kind: string; value?: string | number; key?: string }> };
@@ -64,6 +65,8 @@ vi.mock('../../services/firebase', () => ({
 }));
 
 import { useTeacherTests } from '../test/useTeacherTests';
+import { useMaterialSelection } from '../test/useMaterialSelection';
+import { buildMaterialsBulkSelection } from '../../pages/teacher-materials/materialsBulkSelection';
 
 const summary = (overrides: Record<string, unknown> = {}) =>
   Object.fromEntries(Object.entries({
@@ -82,6 +85,14 @@ const summary = (overrides: Record<string, unknown> = {}) =>
     updatedAt: '2026-07-07T00:00:00.000Z',
     ...overrides,
   }).filter(([, value]) => value !== undefined));
+
+function seedPagedAssessments() {
+  values.set('material_catalog/material_summary_indexes/v1/by_owner_family/teacher-1/assessment',
+    Object.fromEntries(Array.from({ length: 27 }, (_, index) => {
+      const materialId = `item-${String(index).padStart(2, '0')}`;
+      return [materialId, summary({ materialId })];
+    })));
+}
 
 describe('useTeacherTests universal material summaries', () => {
   beforeEach(() => {
@@ -339,11 +350,7 @@ describe('useTeacherTests universal material summaries', () => {
   });
 
   it('loads bounded pages without repeating tied-timestamp rows', async () => {
-    values.set('material_catalog/material_summary_indexes/v1/by_owner_family/teacher-1/assessment',
-      Object.fromEntries(Array.from({ length: 27 }, (_, index) => {
-        const materialId = `item-${String(index).padStart(2, '0')}`;
-        return [materialId, summary({ materialId })];
-      })));
+    seedPagedAssessments();
     const { result } = renderHook(() => useTeacherTests({ ownerId: 'teacher-1', realtime: false }));
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.tests).toHaveLength(25);
@@ -362,6 +369,214 @@ describe('useTeacherTests universal material summaries', () => {
         kind: 'endBefore', key: 'item-02',
       })]),
     }));
+  });
+
+  it('ignores continuation during realtime refresh and can continue after an unchanged page returns', async () => {
+    seedPagedAssessments();
+    const { result } = renderHook(() => useTeacherTests({ ownerId: 'teacher-1' }));
+    await waitFor(() => expect(mockOnValue).toHaveBeenCalledOnce());
+    act(() => realtimeSuccess?.());
+    const readPage = mockGet.getMockImplementation()!;
+    let finishRefresh!: () => void;
+    mockGet.mockImplementationOnce((target) => new Promise((resolve) => {
+      finishRefresh = () => resolve(readPage(target));
+    }));
+    act(() => realtimeSuccess?.());
+
+    await act(async () => result.current.loadMore());
+    expect(mockGet).toHaveBeenCalledTimes(2);
+    expect(result.current.loadingMore).toBe(false);
+    await act(async () => finishRefresh());
+    expect(result.current.tests).toHaveLength(25);
+    expect(result.current.hasMore).toBe(true);
+
+    await act(async () => result.current.loadMore());
+    expect(result.current.tests).toHaveLength(27);
+  });
+
+  it('retains the loaded assessments and retries the same cursor after a transient failure', async () => {
+    seedPagedAssessments();
+    const announceError = vi.spyOn(toast, 'error').mockReturnValue('test-toast');
+    try {
+      const { result } = renderHook(() => useTeacherTests({ ownerId: 'teacher-1', realtime: false }));
+      await waitFor(() => expect(result.current.tests).toHaveLength(25));
+      const loadedTests = result.current.tests;
+      mockGet.mockRejectedValueOnce(new Error('Connection interrupted'));
+
+      await act(async () => result.current.loadMore());
+      const failedQuery = mockGet.mock.lastCall?.[0];
+      expect(announceError).toHaveBeenCalledExactlyOnceWith('Could not load more assessments. Scroll down to retry.');
+      expect(result.current.tests).toBe(loadedTests);
+      expect(result.current.loadedScope).toBe('owned');
+      expect(result.current.hasMore).toBe(true);
+      expect(result.current.error).toBeNull();
+      expect(result.current.loadingMore).toBe(false);
+
+      await act(async () => result.current.loadMore());
+      expect(mockGet).toHaveBeenLastCalledWith(failedQuery);
+      expect(new Set(result.current.tests.map((row) => row.id)).size).toBe(27);
+      expect(result.current.hasMore).toBe(false);
+    } finally {
+      announceError.mockRestore();
+    }
+  });
+
+  it('clears loaded assessments if continuation loses permission', async () => {
+    seedPagedAssessments();
+    const { result } = renderHook(() => useTeacherTests({ ownerId: 'teacher-1', realtime: false }));
+    await waitFor(() => expect(result.current.tests).toHaveLength(25));
+    mockGet.mockRejectedValueOnce(new Error('PERMISSION_DENIED: Permission denied'));
+
+    await act(async () => result.current.loadMore());
+    expect(result.current.tests).toEqual([]);
+    expect(result.current.loadedScope).toBeNull();
+    expect(result.current.hasMore).toBe(false);
+    expect(result.current.error).toMatch(/permission denied/i);
+  });
+
+  it('keeps a failed bulk delete selected on a loaded page through realtime and Load More', async () => {
+    const ownerId = 'teacher-1';
+    const successId = 'item-54';
+    const failureId = 'item-07';
+    const index = Object.fromEntries(Array.from({ length: 55 }, (_, number) => {
+      const materialId = `item-${String(number).padStart(2, '0')}`;
+      return [materialId, summary({ materialId })];
+    }));
+    values.set('material_catalog/material_summary_indexes/v1/by_owner_family/teacher-1/assessment', index);
+    for (const id of [successId, failureId]) {
+      values.set(`tests/${id}`, {
+        title: id, ownerId, testType: 'IELTS', skill: 'Reading', updatedAt: index[id].updatedAt,
+      });
+    }
+    mockUpdate.mockImplementation(async (_target, writes) => {
+      if (`tests/${failureId}` in writes) throw new Error('Permission denied');
+      delete index[successId];
+      realtimeSuccess?.();
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const { result } = renderHook(() => {
+        const assessments = useTeacherTests({ ownerId });
+        const selection = useMaterialSelection({
+          ownerId, collection: 'my', tests: assessments.tests, drafts: [], passages: [], books: [],
+        });
+        const { actions } = buildMaterialsBulkSelection({
+          collection: 'my', ownerId, role: 'teacher', selected: selection.selectedActiveMaterials,
+        }, {
+          assessments: {
+            assign: vi.fn(), deleteOne: vi.fn(), deleteConfirmed: assessments.deleteTest,
+            removeConfirmed: assessments.removeConfirmed, refresh: assessments.refresh,
+          },
+          drafts: undefined, passages: undefined, books: undefined,
+          setSelectedIds: selection.setSelectedMaterialIds, trackAction: vi.fn(),
+        });
+        return { assessments, selection, actions };
+      });
+      await waitFor(() => expect(mockOnValue).toHaveBeenCalledOnce());
+      act(() => realtimeSuccess?.());
+      await act(async () => result.current.assessments.loadMore());
+      expect(result.current.assessments.tests).toHaveLength(50);
+
+      act(() => {
+        result.current.selection.toggleMaterial(successId);
+        result.current.selection.toggleMaterial(failureId);
+      });
+      const deleteSelected = result.current.actions.find((action) => action.key === 'delete-selected-tests')?.onClick;
+      expect(deleteSelected).toBeTypeOf('function');
+      await act(async () => deleteSelected?.());
+
+      expect(mockUpdate).toHaveBeenCalledTimes(2);
+      expect(result.current.assessments.tests.map((row) => row.id)).not.toContain(successId);
+      expect([...result.current.selection.selectedMaterialIdSet]).toEqual([failureId]);
+      expect(result.current.selection.selectedActiveMaterials.map((row) => row.id)).toEqual([failureId]);
+      expect(result.current.assessments.tests).toHaveLength(50);
+      expect(result.current.assessments.hasMore).toBe(true);
+
+      await act(async () => result.current.assessments.loadMore());
+      const ids = result.current.assessments.tests.map((row) => row.id);
+      expect(ids).toEqual(Object.keys(index).reverse());
+      expect(result.current.assessments.hasMore).toBe(false);
+      expect(result.current.selection.selectedActiveMaterials.map((row) => row.id)).toEqual([failureId]);
+    } finally {
+      mockUpdate.mockReset().mockResolvedValue(undefined);
+      confirm.mockRestore();
+      log.mockRestore();
+    }
+  });
+
+  it('retains loaded Public Library pages and selection across realtime refresh', async () => {
+    const ownerId = 'teacher-1';
+    const index = Object.fromEntries(Array.from({ length: 30 }, (_, number) => {
+      const materialId = `public-item-${String(number).padStart(2, '0')}`;
+      return [materialId, summary({
+        materialId,
+        ownerId: number % 2 === 0 ? ownerId : 'teacher-2',
+        visibility: 'public',
+      })];
+    }));
+    values.set('material_catalog/material_summary_indexes/v1/by_visibility_family/public/assessment', index);
+
+    const { result } = renderHook(() => {
+      const assessments = useTeacherTests({ ownerId, contentFilter: 'public' });
+      const selection = useMaterialSelection({
+        ownerId, collection: 'public', tests: assessments.tests, drafts: [], passages: [], books: [],
+      });
+      return { assessments, selection };
+    });
+
+    await waitFor(() => expect(mockOnValue).toHaveBeenCalledOnce());
+    act(() => realtimeSuccess?.());
+    await waitFor(() => expect(result.current.assessments.tests).toHaveLength(25));
+
+    await act(async () => result.current.assessments.loadMore());
+    expect(result.current.assessments.tests).toHaveLength(30);
+    expect(result.current.assessments.hasMore).toBe(false);
+
+    const pageTwoId = 'public-item-02';
+    act(() => result.current.selection.toggleMaterial(pageTwoId));
+    expect(result.current.selection.selectedActiveMaterials.map((row) => row.id)).toEqual([pageTwoId]);
+
+    index['public-item-29'] = summary({
+      materialId: 'public-item-29',
+      ownerId: 'teacher-2',
+      title: 'Updated public title',
+      visibility: 'public',
+    });
+    await act(async () => {
+      realtimeSuccess?.();
+    });
+
+    await waitFor(() => expect(result.current.assessments.tests[0]?.title).toBe('Updated public title'));
+    expect(result.current.assessments.tests).toHaveLength(30);
+    expect(result.current.assessments.tests.map((row) => row.id)).toContain(pageTwoId);
+    expect(result.current.selection.selectedActiveMaterials.map((row) => row.id)).toEqual([pageTwoId]);
+  });
+
+  it('collapses back to the default first page and allows loading page 2 again', async () => {
+    seedPagedAssessments();
+    const { result } = renderHook(() => useTeacherTests({ ownerId: 'teacher-1', realtime: false }));
+    await waitFor(() => expect(result.current.tests).toHaveLength(25));
+    expect(result.current.hasMore).toBe(true);
+    expect(result.current.hasLoadedMore).toBe(false);
+
+    await act(async () => result.current.loadMore());
+    expect(result.current.tests).toHaveLength(27);
+    expect(result.current.hasMore).toBe(false);
+    expect(result.current.hasLoadedMore).toBe(true);
+
+    const callsBeforeCollapse = mockGet.mock.calls.length;
+    act(() => result.current.collapseToFirstPage());
+    expect(mockGet).toHaveBeenCalledTimes(callsBeforeCollapse);
+    expect(result.current.tests).toHaveLength(25);
+    expect(result.current.hasMore).toBe(true);
+    expect(result.current.hasLoadedMore).toBe(false);
+
+    await act(async () => result.current.loadMore());
+    expect(result.current.tests).toHaveLength(27);
+    expect(result.current.hasMore).toBe(false);
+    expect(result.current.hasLoadedMore).toBe(true);
   });
 
   it('changes to a type index and clears stale rows if that page is malformed', async () => {

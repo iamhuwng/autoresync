@@ -80,9 +80,7 @@ describe('teacherLobbyAssignability', () => {
   });
 
   it.each([
-    ['IELTS Reading', { ...publishedBase, id: 'ielts-reading-metadata-1', skill: 'Reading', metadata: { hasStudentSafeProjection: true } }, 'ielts_reading'],
     ['IELTS Listening', { ...publishedBase, id: 'ielts-listening-metadata-1', skill: 'Listening', metadata: { deliveryProjectionReady: true } }, 'ielts_listening'],
-    ['legacy IELTS Reading without testType', { id: 'reading-thin-1', title: 'Thin Reading', skill: 'Reading', status: 'published', isComplete: true, hasStudentSafeProjection: true }, 'ielts_reading'],
     ['legacy IELTS Listening without testType', { id: 'listening-thin-1', title: 'Thin Listening', skill: 'Listening', status: 'published', isComplete: true, hasStudentSafeProjection: true }, 'ielts_listening'],
   ])('returns assignable metadata for %s when safe projection readiness lives under metadata', (_label, item, contentKind) => {
     const result = resolveTeacherLobbyAssignability(item, { family: 'test' });
@@ -103,6 +101,8 @@ describe('teacherLobbyAssignability', () => {
     ['Deleted item', { ...publishedBase, deleted: true }, 'test', HOMEWORK_ASSIGNMENT_REASON_CODES.CONTENT_NOT_ASSIGNABLE],
     ['Archived item', { ...publishedBase, archived: true }, 'test', HOMEWORK_ASSIGNMENT_REASON_CODES.CONTENT_NOT_ASSIGNABLE],
     ['IELTS Reading missing safe projection', { ...publishedBase, skill: 'Reading', deliveryProjectionReady: false }, 'test', HOMEWORK_ASSIGNMENT_REASON_CODES.CONTENT_NOT_ASSIGNABLE],
+    ['Legacy IELTS Reading with a safe projection', { ...publishedBase, skill: 'Reading', metadata: { hasStudentSafeProjection: true } }, 'test', HOMEWORK_ASSIGNMENT_REASON_CODES.CONTENT_NOT_ASSIGNABLE],
+    ['Legacy Reading without a Test Type', { id: 'reading-thin-1', title: 'Thin Reading', skill: 'Reading', status: 'published', isComplete: true, hasStudentSafeProjection: true }, 'test', HOMEWORK_ASSIGNMENT_REASON_CODES.CONTENT_NOT_ASSIGNABLE],
     ['IELTS Listening missing safe projection', { ...publishedBase, skill: 'Listening', deliveryProjectionReady: false }, 'test', HOMEWORK_ASSIGNMENT_REASON_CODES.CONTENT_NOT_ASSIGNABLE],
     [
       'Reading V2 missing snapshot version',

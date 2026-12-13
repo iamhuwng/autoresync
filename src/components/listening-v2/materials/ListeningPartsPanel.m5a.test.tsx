@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ListeningPartsPanel from './ListeningPartsPanel';
 
@@ -13,6 +13,11 @@ const mockRestoreViaWorker = vi.fn();
 const mockCreateMasterFromSelected = vi.fn();
 const mockToastSuccess = vi.fn();
 const mockToastError = vi.fn();
+
+async function partRowAction(name: string, rowId?: string) {
+  const actions = rowId ? within(await screen.findByTestId(`material-list-row-${rowId}`)) : screen;
+  return actions.findByRole('button', { name });
+}
 
 vi.mock('../../../services/firebase', () => ({ database: {} }));
 
@@ -156,8 +161,7 @@ describe('M5A ListeningPartsPanel', () => {
 
     // Reset to All Parts and open Archive Where-Used modal
     fireEvent.click(screen.getByRole('button', { name: 'All Parts' }));
-    const row = screen.getByTestId('material-list-row-part-1');
-    fireEvent.click(row.querySelector('button[aria-label="Archive"]')!);
+    fireEvent.click(await partRowAction('Archive', 'part-1'));
 
     await waitFor(() => {
       expect(screen.getByText(/Used in 1 owned material/i)).toBeInTheDocument();
@@ -178,7 +182,7 @@ describe('M5A ListeningPartsPanel', () => {
     await waitFor(() => {
       expect(screen.getByText('Archived Lecture')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    fireEvent.click(await partRowAction('Restore', 'part-arch-1'));
     fireEvent.click(screen.getByRole('button', { name: /Restore as Public/i }));
 
     await waitFor(() => {
@@ -205,6 +209,14 @@ describe('M5A ListeningPartsPanel', () => {
     });
     fireEvent.click(screen.getByTestId('material-list-row-part-1'));
     fireEvent.click(screen.getByTestId('material-list-row-part-2'));
+
+    const toggles = screen.getAllByRole('button', { name: /^Select / });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear', exact: true }));
+    expect(screen.queryByText('2 selected')).not.toBeInTheDocument();
+    expect(toggles[0]).toHaveFocus();
+    expect(toggles.every((toggle) => toggle.getAttribute('aria-pressed') === 'false')).toBe(true);
+    fireEvent.click(toggles[0]);
+    fireEvent.click(toggles[1]);
 
     const createFullBtn = screen.getByRole('button', { name: 'Create Full Test from selected' });
     expect(createFullBtn).not.toBeDisabled();
@@ -261,7 +273,7 @@ describe('M5A ListeningPartsPanel', () => {
     });
 
     // Load more on My Parts, then switch to Public -> cursor must be undefined and My Parts rows replaced
-    fireEvent.click(screen.getByRole('button', { name: /Load More/i }));
+    fireEvent.wheel(window, { deltaY: 100 });
     await waitFor(() => expect(screen.getByText('Part C')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: /^Public$/i }));
     await waitFor(() => expect(screen.getByText('Public Part X')).toBeInTheDocument());

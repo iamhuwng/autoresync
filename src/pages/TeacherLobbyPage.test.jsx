@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TeacherLobbyPage from './TeacherLobbyPage';
@@ -11,6 +11,14 @@ vi.mock('../features/assessment/listening/authoring/listeningTestEditing', () =>
   loadListeningTestForEditing: vi.fn(async test => test),
 }));
 
+async function rowAction(user, row, name) {
+  const actions = within(row);
+  if (!actions.queryByRole('button', { name })) {
+    await user.click(actions.getByRole('button', { name: /^More actions for / }));
+  }
+  return actions.getByRole('button', { name });
+}
+
 const mocks = vi.hoisted(() => ({
   tests: [],
   drafts: [],
@@ -20,14 +28,12 @@ const mocks = vi.hoisted(() => ({
   refreshTests: vi.fn(),
   refreshDrafts: vi.fn(),
   deleteTest: vi.fn(),
+  removeConfirmedTests: vi.fn(),
   deleteDraft: vi.fn(),
   openEditTest: vi.fn(),
   openEditThcsTest: vi.fn(),
   loadThcsTest: vi.fn(),
-  openTestCreation: vi.fn(),
-  openUseAsIs: vi.fn(),
-  openHwDialog: vi.fn(),
-  startSession: vi.fn(),
+  createSession: vi.fn(),
   listReadingPassages: vi.fn(),
   listTeacherBooks: vi.fn(),
   readBook: vi.fn(),
@@ -38,13 +44,12 @@ const mocks = vi.hoisted(() => ({
   homeworkModalProps: [],
   createHomework: vi.fn(),
   notifyCommitted: vi.fn(),
-  useAsIsTest: null,
-  closeUseAsIs: vi.fn(),
   logDiagnostic: vi.fn(),
   loadedScope: 'owned',
   locationState: null,
   dbReads: {},
   dbWrites: [],
+  failedDatabaseUpdatePath: null,
   masterModalProps: [],
   capabilities: {
     canUseTestTypeBlocks: true,
@@ -117,6 +122,8 @@ vi.mock('firebase/database', () => ({
   ref: (_database, path = '') => path,
   query: (pathRef) => pathRef,
   orderByChild: () => ({}),
+  limitToLast: () => ({}),
+  endBefore: () => ({}),
   equalTo: () => ({}),
   get: vi.fn(async (path) => ({
     exists: () => mocks.dbReads[path] != null,
@@ -126,6 +133,9 @@ vi.mock('firebase/database', () => ({
     recordDatabaseWrite(path, value);
   }),
   update: vi.fn(async (_path, updates) => {
+    if (Object.hasOwn(updates, mocks.failedDatabaseUpdatePath)) {
+      throw new Error('Linked passage write failed.');
+    }
     Object.entries(updates).forEach(([path, value]) => {
       recordDatabaseWrite(path, value);
     });
@@ -210,7 +220,11 @@ vi.mock('@mantine/core', () => {
 });
 
 vi.mock('../utils/lazyWithRetry.ts', () => ({
-  lazyWithRetry: () => function MockLazyComponent() {
+  lazyWithRetry: () => function MockLazyComponent({ test }) {
+    if (test) {
+      const recordEditor = test.testType === 'THCS-THPT' ? mocks.openEditThcsTest : mocks.openEditTest;
+      recordEditor(test);
+    }
     return <div data-testid="legacy-lazy-component">Legacy lazy component</div>;
   },
 }));
@@ -239,34 +253,13 @@ vi.mock('../hooks/useFeatureTracking', () => ({
   }),
 }));
 
-vi.mock('../hooks/useModalManager', () => ({
-  useModalManager: () => ({
-    state: {
-      editTest: { show: false, test: null },
-      editThcsTest: { show: false, test: null },
-      testCreation: { show: false },
-      hwDialog: { show: false, test: null },
-      useAsIs: { show: Boolean(mocks.useAsIsTest), test: mocks.useAsIsTest },
-    },
-    openEditTest: mocks.openEditTest,
-    closeEditTest: vi.fn(),
-    openEditThcsTest: mocks.openEditThcsTest,
-    closeEditThcsTest: vi.fn(),
-    openTestCreation: mocks.openTestCreation,
-    closeTestCreation: vi.fn(),
-    openUseAsIs: mocks.openUseAsIs,
-    closeUseAsIs: mocks.closeUseAsIs,
-    openHwDialog: mocks.openHwDialog,
-    closeHwDialog: vi.fn(),
-  }),
-}));
-
 vi.mock('../hooks/test/useTeacherTests', () => ({
   useTeacherTests: () => ({
     tests: mocks.tests,
     loading: false,
     loadedScope: mocks.loadedScope,
     deleteTest: mocks.deleteTest,
+    removeConfirmed: mocks.removeConfirmedTests,
     togglePublic: vi.fn(),
     refresh: mocks.refreshTests,
   }),
@@ -283,28 +276,13 @@ vi.mock('../hooks/thcs/useTeacherDrafts', () => ({
   }),
 }));
 
-vi.mock('../hooks/session/useSessionManager', () => ({
-  useSessionManager: () => ({
-    sessionLoading: false,
-    sessionError: null,
-    sessionData: null,
-    classes: [],
-    selectedClassId: '',
-    setSelectedClassId: vi.fn(),
-    showClassModal: false,
-    cancelSession: vi.fn(),
-    confirmSession: vi.fn(),
-    pendingSession: null,
-    isListening: false,
-    selectedAudioMode: 'speaker',
-    setSelectedAudioMode: vi.fn(),
-    setShowAudioModeError: vi.fn(),
-    lastUsedAudioMode: null,
-    showAudioModeError: false,
-    examMode: 'standard',
-    setExamMode: vi.fn(),
-    startSession: mocks.startSession,
-  }),
+vi.mock('../services/sessionManager', () => ({
+  createSession: (...args) => mocks.createSession(...args),
+}));
+
+vi.mock('../services/classManager', async (importOriginal) => ({
+  ...await importOriginal(),
+  getClasses: async () => [{ id: 'class-1', name: 'Demo Class', classCode: 'DEMO' }],
 }));
 
 vi.mock('../components/navigation', () => ({
@@ -339,22 +317,8 @@ vi.mock('../components/modern/ThcsTestCard', () => ({
   ),
 }));
 
-vi.mock('../components/modern/DraftCard', () => ({
-  default: ({ draft, onResume, onDelete, selection }) => (
-    <article data-testid={`draft-card-${draft.id}`}>
-      {selection && (
-        <button type="button" aria-pressed={selection.checked} onClick={selection.onChange}>
-          {selection.label}
-        </button>
-      )}
-      <h2>{draft.metadata?.title || 'Untitled Draft'}</h2>
-      <button type="button" onClick={() => onResume(draft)}>Resume Editing</button>
-      <button type="button" onClick={() => onDelete(draft)}>Delete Draft</button>
-    </article>
-  ),
-}));
-
-vi.mock('../components/modern/ContentTabs', () => ({
+vi.mock('../components/modern/ContentTabs', async (importOriginal) => ({
+  ...await importOriginal(),
   default: ({ activeTab, onTabChange }) => (
     <nav className="content-tabs" aria-label="Teacher lobby content tabs" data-active-tab={activeTab} role="tablist">
       <button type="button" role="tab" onClick={() => onTabChange('my')}>My Content</button>
@@ -380,7 +344,7 @@ vi.mock('../components/modern/SearchFilterBar', () => ({
     draftKindFilter = 'all',
     onDraftKindFilterChange,
   }) => (
-    <div data-testid="search-filter-bar">
+    <div data-testid="search-filter-bar" className="search-filter-bar__search">
       <label htmlFor="materials-search">Search</label>
       <input
         id="materials-search"
@@ -455,6 +419,7 @@ vi.mock('../components/modern/MaterialListView', () => ({
               key={action.key}
               type="button"
               disabled={action.disabled}
+              title={action.disabled ? action.disabledReason : action.label}
               onClick={action.onSelect}
             >
               {action.label}
@@ -480,13 +445,25 @@ vi.mock('../components/SessionBanner', () => ({
 }));
 
 vi.mock('../components/ClassSelectionModal', () => ({
-  default: () => null,
+  default: ({ opened, onConfirm, classes, selectedClassId, onClassChange }) => opened && (
+    <div role="dialog" aria-label="Start Session">
+      <label>
+        Select Class
+        <select value={selectedClassId ?? ''} onChange={(event) => onClassChange(event.target.value)}>
+          <option value="">Standalone</option>
+          {classes.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
+      <button type="button" onClick={onConfirm}>Start Session</button>
+    </div>
+  ),
 }));
 
 vi.mock('../components/UseAsIsModal', () => ({
-  default: ({ test, opened, onAssignHomework }) => (
+  default: ({ test, opened, onAssignHomework, onStartLiveSession }) => (
     opened ? (
       <div role="dialog" aria-label="Use Test As-Is">
+        <button type="button" onClick={() => onStartLiveSession(test)}>Start Live Session</button>
         <button type="button" onClick={() => onAssignHomework(test)}>Assign as Homework</button>
       </div>
     ) : null
@@ -567,6 +544,23 @@ const renderTeacherLobbyWithToasts = () => render(
 );
 
 describe('TeacherLobbyPage Reading V2 integration', () => {
+  // jsdom has no modal methods. Real top-layer behavior is verified in the browser.
+  const dialogInvokers = new WeakMap();
+  beforeEach(() => {
+    if (!HTMLDialogElement.prototype.showModal) {
+      HTMLDialogElement.prototype.showModal = function showModal() {
+        dialogInvokers.set(this, this.ownerDocument.activeElement);
+        this.setAttribute('open', '');
+        this.querySelector('[autofocus]')?.focus();
+      };
+      HTMLDialogElement.prototype.close = function close() {
+        this.removeAttribute('open');
+        dialogInvokers.get(this)?.focus();
+        dialogInvokers.delete(this);
+      };
+    }
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
@@ -577,7 +571,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     mocks.locationState = null;
     mocks.dbReads = {};
     mocks.dbWrites = [];
-    mocks.useAsIsTest = null;
+    mocks.failedDatabaseUpdatePath = null;
     mocks.capabilities = {
       canUseTestTypeBlocks: true,
       canManageAdminTestTypes: true,
@@ -587,18 +581,20 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
       canUseMaterialBookEditor: true,
     };
     mocks.homeworkModalProps = [];
+    mocks.navigateTo.mockReset().mockReturnValue({ success: true });
+    mocks.createSession.mockReset().mockResolvedValue({ success: true, sessionCode: 'LIVE01' });
     mocks.createHomework.mockReset().mockResolvedValue('homework-worker-1');
     mocks.notifyCommitted.mockReset().mockResolvedValue({});
     mocks.masterModalProps = [];
-    mocks.closeUseAsIs.mockReset();
     mocks.listReadingPassages.mockResolvedValue([]);
-    mocks.listTeacherBooks.mockResolvedValue([]);
+    mocks.listTeacherBooks.mockReset().mockResolvedValue([]);
     mocks.readBook.mockResolvedValue(null);
     mocks.listBookNodes.mockResolvedValue([]);
     mocks.createBookDraft.mockReset();
     mocks.updateBookMetadata.mockReset();
     mocks.loadThcsTest.mockReset();
     mocks.deleteTest.mockReset();
+    mocks.removeConfirmedTests.mockReset();
     mocks.deleteDraft.mockReset().mockResolvedValue(true);
     mocks.refreshTests.mockReset();
     mocks.refreshDrafts.mockReset();
@@ -664,6 +660,46 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     await user.click(within(await screen.findByTestId(`material-list-row-${id}`)).getByRole('button', { name: 'Edit' }));
 
     expect(await screen.findByText(/stored test has no editable questions/i)).toBeInTheDocument();
+    expect(mocks.openEditTest).not.toHaveBeenCalled();
+  });
+
+  it('consumes a Material Profile handoff by replacing Materials with the intended Studio route', async () => {
+    const id = 'listening-v2-scratch';
+    mocks.locationState = { editMaterialId: id };
+    mocks.dbReads[`tests/${id}`] = { id, ownerId: 'teacher-1', engine: 'listening-v2', title: 'Listening draft' };
+
+    renderTeacherLobbyWithToasts();
+
+    await waitFor(() => expect(mocks.navigateTo).toHaveBeenCalledWith(
+      'TEACHER_LISTENING_V2_REVISE', { testId: id }, { force: true, replace: true },
+    ));
+    expect(mocks.navigateTo).not.toHaveBeenCalledWith('LOBBY', expect.anything(), expect.anything());
+  });
+
+  it('uses the owned canonical IELTS record for a Material Profile edit and consumes the intent', async () => {
+    const id = 'profile-listening';
+    const test = { id, ownerId: 'teacher-1', type: 'IELTS', skill: 'Listening', questions: [{ id: 'q1' }] };
+    mocks.locationState = { editMaterialId: id };
+    mocks.dbReads[`tests/${id}`] = test;
+
+    renderTeacherLobbyWithToasts();
+
+    await waitFor(() => expect(mocks.openEditTest).toHaveBeenCalledWith({ ...test, testType: 'IELTS' }));
+    expect(mocks.navigateTo).toHaveBeenCalledWith(
+      'LOBBY', {}, expect.objectContaining({ reason: 'teacher_material_profile_edit_handoff_consumed' }),
+    );
+  });
+
+  it.each([
+    ['unsafe/key', 'teacher-1', /material could not be identified/i],
+    ['foreign-test', 'teacher-2', /do not have permission to edit/i],
+  ])('rejects a Material Profile edit for %s before the editor opens', async (id, ownerId, message) => {
+    mocks.locationState = { editMaterialId: id };
+    mocks.dbReads[`tests/${id}`] = { id, ownerId, type: 'IELTS', skill: 'Listening', questions: [{ id: 'q1' }] };
+
+    renderTeacherLobbyWithToasts();
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
     expect(mocks.openEditTest).not.toHaveBeenCalled();
   });
 
@@ -774,7 +810,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     renderTeacherLobbyWithToasts();
 
     const row = await screen.findByTestId('material-list-row-delete-failure-test');
-    await user.click(within(row).getByRole('button', { name: 'Delete' }));
+    await user.click(await rowAction(user, row, 'Delete'));
 
     expect(mocks.confirm).toHaveBeenCalledWith('Are you sure you want to delete "Delete Failure Test"?');
     await waitFor(() => {
@@ -1076,7 +1112,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
       }));
     });
 
-    // Step back to Material 1 — its exact saved draft must be restored (NOT wiped)
+    // Step back to Material 1 â€” its exact saved draft must be restored (NOT wiped)
     act(() => {
       mocks.homeworkModalProps.at(-1).onPreviousMaterial();
     });
@@ -1287,9 +1323,10 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
 
     await user.click(screen.getByRole('button', { name: 'Assign homework' }));
 
-    expect(mocks.openHwDialog).toHaveBeenCalledWith(expect.objectContaining({
-      id: 'public-thcs-bulk',
-      _assignmentContentRef: expect.objectContaining({
+    expect(mocks.homeworkModalProps.at(-1)).toEqual(expect.objectContaining({
+      preselectedMaterialId: 'public-thcs-bulk',
+      preselectedMaterialFilter: 'thcs-test',
+      preselectedContentRef: expect.objectContaining({
         contentKind: 'thcs_test',
         contentId: 'public-thcs-bulk',
         title: 'Public THCS Bulk',
@@ -1342,6 +1379,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     });
     expect(mocks.deleteTest).toHaveBeenCalledWith(expect.objectContaining({ id: 'delete-test-a' }));
     expect(mocks.deleteTest).toHaveBeenCalledWith(expect.objectContaining({ id: 'delete-test-b' }));
+    expect(mocks.removeConfirmedTests).toHaveBeenCalledExactlyOnceWith(['delete-test-a', 'delete-test-b']);
     expect(mocks.refreshTests).toHaveBeenCalled();
     expect(mocks.trackAction).toHaveBeenCalledWith(
       'testCreation',
@@ -1599,9 +1637,9 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     expect(within(listeningRow).queryByRole('button', { name: 'Assign HW' })).not.toBeInTheDocument();
   });
 
-  it('opens THCS homework dialog with normalized contentRef from Use as-is assignment', async () => {
+  it('starts THCS live sessions and opens Homework from the public Use as-is dialog', async () => {
     const user = userEvent.setup();
-    mocks.useAsIsTest = {
+    mocks.tests = [{
       id: 'public-thcs-1',
       testType: 'THCS-THPT',
       title: 'Public THCS Practice',
@@ -1616,16 +1654,30 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
       isComplete: true,
       questionCount: 20,
       questions: [{ id: 'q1' }],
-    };
+    }];
 
     renderTeacherLobbyWithToasts();
+    await user.click(screen.getByRole('tab', { name: 'Public Library' }));
+    const row = await screen.findByTestId('material-list-row-public-thcs-1');
+    await user.click(await rowAction(user, row, 'Use as-is'));
 
-    await user.click(screen.getByRole('button', { name: /Assign as Homework/i }));
+    const useAsIs = screen.getByRole('dialog', { name: 'Use Test As-Is' });
+    await user.click(within(useAsIs).getByRole('button', { name: 'Start Live Session' }));
+    expect(useAsIs).not.toBeInTheDocument();
+    const chooser = screen.getByRole('dialog', { name: 'Start Session' });
+    await user.selectOptions(within(chooser).getByLabelText('Select Class'), 'class-1');
+    await user.click(within(chooser).getByRole('button', { name: 'Start Session' }));
+    expect(mocks.createSession).toHaveBeenCalledWith({
+      testId: 'public-thcs-1', mode: 'test', classId: 'class-1', createdBy: 'teacher-1',
+    });
 
-    expect(mocks.closeUseAsIs).toHaveBeenCalled();
-    expect(mocks.openHwDialog).toHaveBeenCalledWith(expect.objectContaining({
-      id: 'public-thcs-1',
-      _assignmentContentRef: expect.objectContaining({
+    await user.click(await rowAction(user, row, 'Use as-is'));
+    await user.click(within(screen.getByRole('dialog', { name: 'Use Test As-Is' })).getByRole('button', { name: 'Assign as Homework' }));
+    expect(screen.queryByRole('dialog', { name: 'Use Test As-Is' })).not.toBeInTheDocument();
+    expect(mocks.homeworkModalProps.at(-1)).toEqual(expect.objectContaining({
+      preselectedMaterialId: 'public-thcs-1',
+      preselectedMaterialFilter: 'thcs-test',
+      preselectedContentRef: expect.objectContaining({
         contentKind: 'thcs_test',
         contentId: 'public-thcs-1',
         title: 'Public THCS Practice',
@@ -1633,41 +1685,26 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     }));
   });
 
-  it('keeps the unified TeacherHeader attached to the page root', () => {
+  it('keeps the unified TeacherHeader attached to the workspace shell', () => {
     const { container } = render(<TeacherLobbyPage />);
-    const pageRoot = container.firstElementChild;
+    const workspace = container.querySelector('.teacher-materials-layout');
     const teacherHeader = screen.getByTestId('teacher-header');
 
-    expect(teacherHeader.parentElement).toBe(pageRoot);
-    expect(pageRoot.firstElementChild).toBe(teacherHeader);
+    expect(workspace.firstElementChild).toBe(teacherHeader);
     expect(teacherHeader.nextElementSibling?.tagName).toBe('MAIN');
   });
 
-  it('renders Test Type controls above attached content tabs without changing the left subtitle block', () => {
+  it('renders the Test Type shelf above the attached tabs and catalog search', () => {
     const { container } = render(<TeacherLobbyPage />);
+    const stage = container.querySelector('.teacher-materials-stage');
+    const shelf = stage.querySelector('.book-shelf-section');
+    const catalog = within(stage).getByRole('region', { name: 'Materials catalog' });
+    const tabs = within(catalog).getByRole('tablist', { name: 'Teacher lobby content tabs' });
+    const search = catalog.querySelector('.teacher-materials-controls');
 
-    const subtitle = screen.getByText('Manage your tests and start formal assessment sessions');
-    const tabNav = screen.getByRole('tablist', { name: 'Teacher lobby content tabs' });
-    const header = container.querySelector('.teacher-lobby-page-header');
-    const subhead = container.querySelector('.teacher-lobby-page-subhead');
-    const controls = container.querySelector('.teacher-lobby-header-controls');
-    const testTypeDock = container.querySelector('.teacher-lobby-test-type-dock');
-    const tabDock = container.querySelector('.teacher-lobby-content-tab-dock');
-    const searchCard = container.querySelector('.teacher-materials-search-card');
-
-    expect(subtitle).toBeInTheDocument();
-    expect(header).not.toBeNull();
-    expect(subhead).not.toBeNull();
-    expect(controls).not.toBeNull();
-    expect(testTypeDock).not.toBeNull();
-    expect(tabDock).not.toBeNull();
-    expect(searchCard).not.toBeNull();
-    expect(subhead).toContainElement(subtitle);
-    expect(controls).toContainElement(testTypeDock);
-    expect(controls).toContainElement(tabDock);
-    expect(tabDock).toContainElement(tabNav);
-    expect(testTypeDock.compareDocumentPosition(tabDock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(header.compareDocumentPosition(searchCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(stage).toHaveAttribute('data-browse', 'false');
+    expect(shelf.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(tabs.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('surfaces a route notice when disabled Book editor navigation redirects back to Materials', () => {
@@ -1675,7 +1712,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
 
     renderTeacherLobbyWithToasts();
 
-    expect(screen.getByRole('status')).toHaveTextContent('Book editing is disabled for this rollout.');
+    expect(screen.getByText('Book editing is disabled for this rollout.')).toHaveAttribute('role', 'status');
   });
 
   it('opens published Reading V2 master rows in the master edit modal, not full-test Studio', async () => {
@@ -1728,9 +1765,9 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
       })
     );
 
-    await user.click(within(screen.getByTestId('material-list-row-material-v2')).getByRole('button', { name: 'Start Test' }));
+    await user.click(await rowAction(user, screen.getByTestId('material-list-row-material-v2'), 'Start Test'));
 
-    expect(mocks.startSession).toHaveBeenCalledWith('material-v2', 'test');
+    expect(screen.getByRole('dialog', { name: 'Start Session' })).toBeInTheDocument();
   });
 
   it('hydrates published Reading V2 master references from canonical composition before opening the edit modal', async () => {
@@ -1791,6 +1828,68 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
         expect.objectContaining({ passageMaterialId: 'passage-b', titleSnapshot: 'Passage B' }),
       ],
     }));
+
+    const onRestored = vi.fn();
+    act(() => {
+      mocks.masterModalProps.at(-1).onRestoreBrokenSource({
+        passageMaterialId: 'passage-a',
+        snapshotVersionId: 'snapshot-a',
+        titleSnapshot: 'Passage A',
+        ownerId: 'teacher-1',
+      }, onRestored);
+    });
+
+    const restoreReview = screen.getByRole('dialog', { name: 'Restore Reading Passage' });
+    expect(restoreReview).toHaveTextContent('Passage A');
+    await user.click(within(restoreReview).getByRole('button', { name: 'Cancel' }));
+    expect(restoreReview).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Edit Reading V2 master' })).toBeInTheDocument();
+    expect(onRestored).not.toHaveBeenCalled();
+
+    const sourcePath = readingV2StoragePaths.readingPassageMaterials('passage-a');
+    const metadataPath = readingV2StoragePaths.materialMetadata('passage-a');
+    mocks.dbReads[sourcePath] = {
+      ownerId: 'teacher-1', passageMaterialId: 'passage-a', state: 'archived',
+      currentSnapshotVersionId: 'snapshot-a-v2', materialRevision: 3, title: 'Passage A republished',
+    };
+    mocks.dbReads[metadataPath] = {
+      ownerId: 'teacher-1', materialId: 'passage-a', materialKind: 'reading-passage', state: 'archived',
+      publishedSnapshotVersionId: 'snapshot-a-v2', materialRevision: 3, title: 'Passage A republished',
+    };
+    mocks.dbReads[readingV2StoragePaths.readingPassageMaterialVersions('passage-a', 'snapshot-a-v2')] = {
+      ...mocks.dbReads[sourcePath], state: 'published',
+    };
+    mocks.dbReads[readingV2StoragePaths.studentSafeTests('passage-a', 'snapshot-a-v2')] = {
+      ownerId: 'teacher-1', materialId: 'passage-a', projectionKind: 'student-safe',
+      sourceSnapshotVersionId: 'snapshot-a-v2',
+    };
+
+    act(() => {
+      mocks.masterModalProps.at(-1).onRestoreBrokenSource({
+        passageMaterialId: 'passage-a', snapshotVersionId: 'snapshot-a',
+        titleSnapshot: 'Passage A', ownerId: 'teacher-1', reason: 'archived',
+      }, onRestored);
+    });
+    const confirmRestore = within(screen.getByRole('dialog', { name: 'Restore Reading Passage' }))
+      .getByRole('button', { name: 'Restore as Private' });
+    mocks.failedDatabaseUpdatePath = `${sourcePath}/state`;
+    await user.click(confirmRestore);
+    expect(await screen.findAllByText('Failed to restore Reading Passage.')).not.toHaveLength(0);
+    expect(onRestored).not.toHaveBeenCalled();
+    expect(mocks.dbReads[sourcePath].state).toBe('archived');
+
+    mocks.failedDatabaseUpdatePath = null;
+    await user.click(confirmRestore);
+    await waitFor(() => {
+      expect(mocks.dbWrites).toContainEqual({ path: `${sourcePath}/state`, value: 'published' });
+      expect(onRestored).toHaveBeenCalledTimes(1);
+    });
+    expect(mocks.dbWrites).toContainEqual(expect.objectContaining({
+      path: expect.stringMatching(/^reading_v2\/audit_events\/.*:reading_passage_restored:/),
+      value: expect.objectContaining({ snapshotVersionId: 'snapshot-a-v2' }),
+    }));
+    expect(mocks.dbWrites.some(({ path }) => path.startsWith('reading_v2/full_test_compositions/'))).toBe(false);
+    expect(mocks.masterModalProps.at(-1).master.passageRefs[0].snapshotVersionId).toBe('snapshot-a');
   });
 
   it('hydrates master refs from canonical metadata when the list row has no compositionId', async () => {
@@ -2018,7 +2117,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
       compositionLoadState: 'ready',
     }));
 
-    await user.click(within(screen.getByTestId(`material-list-row-${materialId}`)).getByRole('button', { name: 'Delete' }));
+    await user.click(await rowAction(user, screen.getByTestId(`material-list-row-${materialId}`), 'Delete'));
     expect(screen.getByRole('dialog', { name: 'Remove Reading V2 master?' })).toHaveTextContent('3 linked Reading Passages');
     expect(within(screen.getByRole('dialog', { name: 'Remove Reading V2 master?' })).getByRole('button', { name: 'Remove master and linked passages' })).toBeDisabled();
     await user.click(within(screen.getByRole('dialog', { name: 'Remove Reading V2 master?' })).getByRole('button', { name: 'Remove master only' }));
@@ -2102,7 +2201,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
 
     renderTeacherLobbyWithToasts();
     const row = screen.getByTestId('material-list-row-master-1');
-    await user.click(within(row).getByRole('button', { name: 'Delete' }));
+    await user.click(await rowAction(user, row, 'Delete'));
 
     expect(window.confirm).not.toHaveBeenCalled();
     const dialog = screen.getByRole('dialog', { name: 'Remove Reading V2 master?' });
@@ -2147,7 +2246,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     seedPublishedComposition({ ...mocks.tests[0], testMaterialId: 'master-1', state: 'published' });
 
     renderTeacherLobbyWithToasts();
-    await user.click(within(screen.getByTestId('material-list-row-master-1')).getByRole('button', { name: 'Delete' }));
+    await user.click(await rowAction(user, screen.getByTestId('material-list-row-master-1'), 'Delete'));
     await user.click(within(screen.getByRole('dialog', { name: 'Remove Reading V2 master?' })).getByRole('button', { name: 'Remove master only' }));
 
     await waitFor(() => {
@@ -2175,7 +2274,11 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     expect(mocks.refreshTests).toHaveBeenCalled();
   });
 
-  it('archives owned linked Reading Passages when removing a Reading V2 master with linked passages', async () => {
+  it.each([
+    ['archives owned linked Reading Passages with the master', 'success'],
+    ['blocks linked Passage archive if the canonical master owner changed', 'wrong-owner'],
+    ['retries a partial linked Reading Passage archive without repeating the first transition', 'retry'],
+  ])('%s', async (_name, outcome) => {
     const user = userEvent.setup();
     mocks.tests = [
       {
@@ -2229,11 +2332,31 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
 
     seedPublishedComposition({ ...mocks.tests[0], testMaterialId: 'master-1', state: 'published' });
 
+    if (outcome === 'wrong-owner') {
+      mocks.dbReads[readingV2StoragePaths.materialMetadata('master-1')].ownerId = 'other-teacher';
+    } else if (outcome === 'retry') {
+      mocks.failedDatabaseUpdatePath = 'reading_v2/material_metadata/passage-2/state';
+    }
     renderTeacherLobbyWithToasts();
-    await user.click(within(screen.getByTestId('material-list-row-master-1')).getByRole('button', { name: 'Delete' }));
+    await user.click(await rowAction(user, screen.getByTestId('material-list-row-master-1'), 'Delete'));
     const dialog = screen.getByRole('dialog', { name: 'Remove Reading V2 master?' });
     await user.click(within(dialog).getByRole('checkbox', { name: /I understand/i }));
     await user.click(within(dialog).getByRole('button', { name: 'Remove master and linked passages' }));
+
+    if (outcome === 'wrong-owner') {
+      const notice = await within(dialog).findByText('Could not verify ownership of this Reading V2 master.');
+      expect(notice).toBeInTheDocument();
+      expect(mocks.dbWrites).toEqual([]);
+      return;
+    }
+
+    if (outcome === 'retry') {
+      await within(dialog).findByText(/1 linked Reading Passage\(s\) archived before master removal failed/);
+      expect(mocks.dbReads[readingV2StoragePaths.materialMetadata('master-1')].state).toBe('published');
+      expect(mocks.dbReads[readingV2StoragePaths.materialMetadata('passage-2')].state).toBe('published');
+      mocks.failedDatabaseUpdatePath = null;
+      await user.click(within(dialog).getByRole('button', { name: 'Remove master and linked passages' }));
+    }
 
     await waitFor(() => {
       expect(mocks.dbWrites).toEqual(expect.arrayContaining([
@@ -2252,10 +2375,14 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
       ]));
     });
     expect(mocks.dbWrites.some((write) => write.path === 'reading_v2/material_metadata/master-1/state' && write.value === 'removed')).toBe(true);
-    await waitFor(() => {
-      expect(screen.getByText('Removed "IELTS Cambridge 10 - Test 02: Reading". 2 linked Reading Passages were archived.').closest('.toast-card'))
-        .toBeInTheDocument();
-    });
+    expect(mocks.dbWrites.filter(({ value }) => (
+      value?.action === 'reading_passage_archived' && value?.entityId === 'passage-1'
+    ))).toHaveLength(1);
+    expect(mocks.dbReads[readingV2StoragePaths.materialMetadata('passage-1')].materialRevision).toBe(2);
+    const notice = outcome === 'retry'
+      ? 'Removed "IELTS Cambridge 10 - Test 02: Reading". 1 linked Reading Passage was archived.'
+      : 'Removed "IELTS Cambridge 10 - Test 02: Reading". 2 linked Reading Passages were archived.';
+    expect((await screen.findByText(notice)).closest('.toast-card')).toBeInTheDocument();
   });
 
   it('blocks linked-passage master removal when any linked Reading Passage is not owner-owned', async () => {
@@ -2288,7 +2415,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     ];
 
     renderTeacherLobbyWithToasts();
-    await user.click(within(screen.getByTestId('material-list-row-master-1')).getByRole('button', { name: 'Delete' }));
+    await user.click(await rowAction(user, screen.getByTestId('material-list-row-master-1'), 'Delete'));
 
     const dialog = screen.getByRole('dialog', { name: 'Remove Reading V2 master?' });
     expect(dialog).toHaveTextContent('Linked passage removal is blocked because 1 passage is not owned by you.');
@@ -2314,8 +2441,15 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     expect(screen.getByTestId('material-list-view')).toBeInTheDocument();
     expect(screen.getByTestId('material-list-row-legacy-reading-1')).toBeInTheDocument();
 
-    await user.click(within(screen.getByTestId('material-list-row-legacy-reading-1')).getByRole('button', { name: 'Start Test' }));
-    expect(mocks.startSession).toHaveBeenCalledWith('legacy-reading-1', 'test');
+    await user.click(await rowAction(user, screen.getByTestId('material-list-row-legacy-reading-1'), 'Start Test'));
+    const chooser = screen.getByRole('dialog', { name: 'Start Session' });
+    await user.click(within(chooser).getByRole('button', { name: 'Start Session' }));
+    expect(mocks.createSession).toHaveBeenCalledWith({
+      testId: 'legacy-reading-1', mode: 'test', classId: null, createdBy: 'teacher-1',
+    });
+    expect(mocks.navigateTo).toHaveBeenCalledWith(
+      'TEACHER_TEST_MONITOR', { sessionCode: 'LIVE01' }, expect.objectContaining({ reason: 'teacher_new_test_session' }),
+    );
   });
 
   it('logs list-only Teacher Materials render diagnostics', async () => {
@@ -2460,7 +2594,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     );
   });
 
-  it('opens the dedicated Book modal and creates an empty draft Book into the Book grid', async () => {
+  it('opens the dedicated Book modal and keeps a pending-review creation in the owner catalog', async () => {
     const user = userEvent.setup();
     const createdBook = {
       id: 'book-ielts',
@@ -2469,7 +2603,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
       ownerId: 'teacher-1',
       title: 'IELTS Reading Pack',
       authors: [],
-      visibility: 'private',
+      visibility: 'public-library-pending-review',
       status: 'draft-empty',
       testTypeIds: ['ielts'],
       testTypes: [{ testTypeId: 'ielts', label: 'IELTS', shortLabel: 'IELTS', active: true }],
@@ -2478,6 +2612,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
       isOwner: true,
     };
     mocks.listTeacherBooks
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([createdBook]);
     mocks.createBookDraft.mockResolvedValue({
@@ -2496,6 +2631,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     renderTeacherLobbyWithToasts();
 
     await user.click(screen.getByRole('tab', { name: 'Book' }));
+    await user.click(screen.getByRole('button', { name: 'Public' }));
     await user.click(await screen.findByRole('button', { name: 'Create New Book' }));
 
     expect(screen.getByRole('dialog', { name: 'Create Book' })).toBeInTheDocument();
@@ -2508,6 +2644,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     await user.click(screen.getByLabelText('Materials'));
     await user.type(screen.getByLabelText('Title'), 'IELTS Reading Pack');
     await user.click(screen.getByLabelText('IELTS'));
+    await user.click(within(screen.getByRole('dialog', { name: 'Create Book' })).getByLabelText('Public'));
     await user.click(screen.getByRole('button', { name: 'Save Book' }));
 
     await waitFor(() => {
@@ -2516,7 +2653,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
           ownerId: 'teacher-1',
           title: 'IELTS Reading Pack',
           testTypeIds: ['ielts'],
-          visibility: 'private',
+          visibility: 'public-library-pending-review',
         }),
         expect.anything(),
         expect.objectContaining({
@@ -2526,10 +2663,11 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
       );
     });
 
-    expect(await screen.findByTestId('book-card-book-ielts')).toBeInTheDocument();
+    expect(await screen.findByTestId('material-list-row-book-ielts')).toBeInTheDocument();
+    expect(mocks.listTeacherBooks).toHaveBeenLastCalledWith(expect.objectContaining({ scope: 'private' }), undefined);
     expect(await screen.findByRole('dialog', { name: 'IELTS Reading Pack' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Content' })).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Created "IELTS Reading Pack".');
+    expect(screen.getByText('Created "IELTS Reading Pack".').closest('.toast-card')).toHaveAttribute('role', 'status');
     expect(screen.queryByTestId('legacy-lazy-component')).not.toBeInTheDocument();
     expect(mocks.trackAction).toHaveBeenCalledWith(
       'testCreation',
@@ -2647,21 +2785,73 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     const cursor = { updatedAt: '2026-06-01T00:00:00.000Z', materialId: 'book-a' };
     mocks.listTeacherBooks
       .mockResolvedValueOnce({ rows: [book('book-a')], cursor, hasMore: true })
+      .mockResolvedValueOnce({ rows: [book('book-b')], cursor: null, hasMore: false })
       .mockResolvedValueOnce({ rows: [book('book-b')], cursor: null, hasMore: false });
 
     render(<TeacherLobbyPage />);
     await user.click(screen.getByRole('tab', { name: 'Book' }));
-    expect(await screen.findByTestId('book-card-book-a')).toBeInTheDocument();
-    expect(screen.getByText('1 loaded - Recent first')).toBeInTheDocument();
+    expect(await screen.findByTestId('material-list-row-book-a')).toBeInTheDocument();
+    expect(screen.queryByText(/loaded - Recent first/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Search and filters cover loaded results/)).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Load more' }));
-    expect(await screen.findByTestId('book-card-book-b')).toBeInTheDocument();
-    expect(screen.getByTestId('book-card-book-a')).toBeInTheDocument();
-    expect(screen.getByText('2 loaded - Recent first')).toBeInTheDocument();
+    const results = screen.getByRole('region', { name: 'Materials results' });
+    fireEvent.wheel(results, { deltaY: 100 });
+    expect(await screen.findByTestId('material-list-row-book-b')).toBeInTheDocument();
+    expect(screen.getByTestId('material-list-row-book-a')).toBeInTheDocument();
+    const stage = document.querySelector('.teacher-materials-stage');
+    expect(stage).toHaveAttribute('data-browse', 'true');
+    const input = screen.getByLabelText('Search');
+    await user.click(input);
+    // Clicking an internal catalog control after focusing an empty search must NOT collapse 2-column browsing
+    await user.click(screen.getByTestId('material-list-row-book-a'));
+    expect(stage).toHaveAttribute('data-browse', 'true');
+    expect(screen.getByTestId('material-list-row-book-b')).toBeInTheDocument();
+    // Clicking outside both catalog and shelf with empty search resets to 1-column + first page
+    await user.click(document.body);
+    expect(stage).toHaveAttribute('data-browse', 'false');
+    expect(screen.getByTestId('material-list-row-book-a')).toBeInTheDocument();
+    expect(screen.queryByTestId('material-list-row-book-b')).not.toBeInTheDocument();
+
+    // Scrolling down again after resetting re-loads page 2 and re-enters 2-column layout
+    fireEvent.wheel(results, { deltaY: 100 });
+    expect(await screen.findByTestId('material-list-row-book-b')).toBeInTheDocument();
+    expect(stage).toHaveAttribute('data-browse', 'true');
     expect(mocks.listTeacherBooks).toHaveBeenLastCalledWith(expect.objectContaining({
       teacherId: 'teacher-1', scope: 'private',
     }), cursor);
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+  });
+
+  it('keeps selected Books and retries the same cursor after an append failure', async () => {
+    const user = userEvent.setup();
+    const book = {
+      id: 'book-selected', bookId: 'book-selected', bookMode: 'materials', ownerId: 'teacher-1',
+      title: 'Selected Book', visibility: 'private', status: 'draft-empty', testTypeIds: ['ielts'],
+      tags: [], updatedAt: '2026-06-01T00:00:00.000Z', isOwner: true,
+    };
+    const cursor = { updatedAt: book.updatedAt, materialId: book.bookId };
+    mocks.listTeacherBooks
+      .mockResolvedValueOnce({ rows: [book], cursor, hasMore: true })
+      .mockRejectedValueOnce(new Error('Continuation failed'))
+      .mockResolvedValueOnce({ rows: [{ ...book, id: 'next-book', bookId: 'next-book' }], cursor: null, hasMore: false });
+
+    renderTeacherLobbyWithToasts();
+    const tab = screen.getByRole('tab', { name: 'Book' });
+    await user.click(tab);
+    const selected = await screen.findByRole('button', { name: 'Select Selected Book' });
+    await user.click(selected);
+    const results = screen.getByRole('region', { name: 'Materials results' });
+    fireEvent.wheel(results, { deltaY: 100 });
+    expect(await screen.findByText('Could not load more Books. Scroll down to retry.')).toBeInTheDocument();
+    expect(selected).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(screen.queryByText(/Loading more/)).not.toBeInTheDocument());
+
+    fireEvent.wheel(results, { deltaY: 100 });
+    expect(await screen.findByTestId('material-list-row-next-book')).toBeInTheDocument();
+    expect(selected).toHaveAttribute('aria-pressed', 'true');
+    await user.click(tab);
+    expect(screen.getByTestId('material-list-row-next-book')).toBeInTheDocument();
+    expect(selected).toHaveAttribute('aria-pressed', 'true');
+    expect(mocks.listTeacherBooks.mock.calls.map(([, requested]) => requested)).toEqual([undefined, cursor, cursor]);
   });
 
   it('ignores a stale Book page after switching visibility scope', async () => {
@@ -2681,10 +2871,10 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     render(<TeacherLobbyPage />);
     await user.click(screen.getByRole('tab', { name: 'Book' }));
     await user.click(screen.getByRole('button', { name: 'Public' }));
-    expect(await screen.findByTestId('book-card-book-public')).toBeInTheDocument();
+    expect(await screen.findByTestId('material-list-row-book-public')).toBeInTheDocument();
     await act(async () => finishPrivate({ rows: [{ id: 'book-private', bookId: 'book-private', title: 'Private Book' }], cursor: null, hasMore: false }));
-    expect(screen.queryByTestId('book-card-book-private')).not.toBeInTheDocument();
-    expect(screen.getByTestId('book-card-book-public')).toBeInTheDocument();
+    expect(screen.queryByTestId('material-list-row-book-private')).not.toBeInTheDocument();
+    expect(screen.getByTestId('material-list-row-book-public')).toBeInTheDocument();
   });
 
   it('opens Book cards in the Teacher Materials modal and omits whole-Book student actions', async () => {
@@ -2736,7 +2926,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     render(<TeacherLobbyPage />);
 
     await user.click(screen.getByRole('tab', { name: 'Book' }));
-    const card = await screen.findByTestId('book-card-book-action');
+    const card = await screen.findByTestId('material-list-row-book-action');
 
     expect(within(card).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
     expect(within(card).queryByRole('button', { name: 'Edit metadata' })).not.toBeInTheDocument();
@@ -2824,7 +3014,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     render(<TeacherLobbyPage />);
 
     await user.click(screen.getByRole('tab', { name: 'Book' }));
-    const card = await screen.findByTestId('book-card-book-pdf');
+    const card = await screen.findByTestId('material-list-row-book-pdf');
     await user.click(within(card).getByRole('button', { name: 'Edit' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'PDF Assembly Book' });
@@ -2870,7 +3060,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     renderTeacherLobbyWithToasts();
 
     await user.click(screen.getByRole('tab', { name: 'Book' }));
-    await user.click(await screen.findByRole('checkbox', { name: 'Select Bulk Archive Book' }));
+    await user.click(await screen.findByRole('button', { name: 'Select Bulk Archive Book' }));
     await user.click(screen.getByRole('button', { name: 'Archive selected' }));
 
     expect(mocks.confirm).toHaveBeenCalledWith('Archive 1 selected Books?');
@@ -2916,7 +3106,9 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     render(<TeacherLobbyPage />);
 
     await user.click(screen.getByRole('tab', { name: 'Book' }));
-    const card = await screen.findByTestId('book-card-book-disabled');
+    const card = await screen.findByTestId('material-list-row-book-disabled');
+    expect(screen.queryByRole('button', { name: 'Create New Book' })).not.toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Change mode' })).toBeDisabled();
     const openButton = within(card).getByRole('button', { name: 'Edit' });
 
     expect(openButton).toBeDisabled();
@@ -3113,51 +3305,13 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     expect(screen.queryByTestId('material-list-row-toeic-alpha')).not.toBeInTheDocument();
   });
 
-  it('renders no All Test Type block and settings click does not toggle the active filter', async () => {
+  it('leaves pin settings and the duplicate clear control out of Materials', async () => {
     const user = userEvent.setup();
-    mocks.tests = [
-      {
-        id: 'ielts-reading',
-        ownerId: 'teacher-1',
-        title: 'IELTS Reading',
-        testTypeIds: ['ielts'],
-      },
-      {
-        id: 'toeic-listening',
-        ownerId: 'teacher-1',
-        title: 'TOEIC Listening',
-        testTypeIds: ['toeic'],
-      },
-    ];
-
     render(<TeacherLobbyPage />);
 
-    expect(screen.queryByRole('button', { name: /^All$/i })).not.toBeInTheDocument();
-
-    await user.click(screen.getAllByRole('button', { name: 'Edit pinned Test Types' })[0]);
-
-    expect(screen.getByTestId('material-list-row-ielts-reading')).toBeInTheDocument();
-    expect(screen.getByTestId('material-list-row-toeic-listening')).toBeInTheDocument();
-  });
-
-  it('opens Test Type preferences from the block settings icon', async () => {
-    const user = userEvent.setup();
-
-    render(<TeacherLobbyPage />);
-
-    await user.click(screen.getAllByRole('button', { name: 'Edit pinned Test Types' })[0]);
-
-    expect(screen.getByRole('dialog', { name: /Test Type preferences/i })).toBeInTheDocument();
-    expect(mocks.trackAction).toHaveBeenCalledWith(
-      'testCreation',
-      'openTestTypePreferences',
-      expect.objectContaining({ source: 'teacher_materials_test_type_block' }),
-    );
-    expect(mocks.trackAction).toHaveBeenCalledWith(
-      'testCreation',
-      'teacher_materials_test_type_preferences_opened',
-      expect.objectContaining({ source: 'teacher_materials_test_type_block' }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Filter materials by IELTS' }));
+    expect(screen.queryByRole('button', { name: 'Clear IELTS Test Type filter' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit pinned Test Types' })).not.toBeInTheDocument();
   });
 
   it('keeps Test Type logo controls mounted when opening Drafts', async () => {
@@ -3171,10 +3325,10 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
       },
     ];
 
-    const { container } = render(<TeacherLobbyPage />);
+    render(<TeacherLobbyPage />);
 
-    const testTypeDock = container.querySelector('.teacher-lobby-test-type-dock');
-    const tabDock = container.querySelector('.teacher-lobby-content-tab-dock');
+    const testTypeDock = screen.getByRole('region', { name: 'Test Type filters' });
+    const tabDock = screen.getByRole('region', { name: 'Materials catalog' });
 
     await user.click(screen.getByRole('tab', { name: 'Drafts' }));
 
@@ -3182,7 +3336,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     expect(testTypeDock).not.toBeNull();
     expect(tabDock).not.toBeNull();
     expect(testTypeDock.compareDocumentPosition(tabDock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByTestId('draft-card-draft-v2')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('material-list-row-draft-v2')).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Reading V2 Studio modal adapter' })).not.toBeInTheDocument();
     expect(mocks.navigateTo).not.toHaveBeenCalled();
   });
@@ -3298,10 +3452,10 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
 
     const publicRow = await screen.findByTestId('material-list-row-passage-public');
     expect(publicRow).toBeInTheDocument();
+    expect(await rowAction(user, publicRow, 'Clone to my library')).toBeInTheDocument();
     expect(within(publicRow).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(within(publicRow).queryByRole('button', { name: 'Revise' })).not.toBeInTheDocument();
     expect(within(publicRow).queryByRole('button', { name: 'View' })).not.toBeInTheDocument();
-    expect(within(publicRow).getByRole('button', { name: 'Clone to my library' })).toBeInTheDocument();
     expect(within(publicRow).getByRole('button', { name: 'Assign homework' })).toBeInTheDocument();
     expect(screen.getByRole('tablist', { name: 'Teacher lobby content tabs' })).toHaveAttribute('data-active-tab', 'reading-passage');
     expect(mocks.listReadingPassages).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -3368,10 +3522,11 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
       },
     ] : []));
     mocks.dbReads[readingV2StoragePaths.readingPassageMaterialVersions('passage-owner', 'snapshot-owner')] = {
-      materialId: 'passage-owner',
+      passageMaterialId: 'passage-owner', ownerId: 'teacher-1', currentSnapshotVersionId: 'snapshot-owner',
     };
     mocks.dbReads[readingV2StoragePaths.studentSafeTests('passage-owner', 'snapshot-owner')] = {
-      content: {},
+      materialId: 'passage-owner', ownerId: 'teacher-1', sourceSnapshotVersionId: 'snapshot-owner',
+      projectionKind: 'student-safe',
     };
     mocks.dbReads[readingV2StoragePaths.materialMetadata('passage-owner')] = {
       materialId: 'passage-owner',
@@ -3412,8 +3567,15 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
       expect.objectContaining({ materialId: 'passage-owner' }),
     );
 
-    await user.click(within(row).getByRole('button', { name: 'Remove from library' }));
-    const archiveDialog = screen.getByRole('dialog', { name: 'Archive Reading Passage?' });
+    await user.click(await rowAction(user, row, 'Remove from library'));
+    const archiveTrigger = within(row).getByRole('button', { name: 'Remove from library' });
+    let archiveDialog = screen.getByRole('dialog', { name: 'Archive Reading Passage?' });
+    expect(within(archiveDialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.click(within(archiveDialog).getByRole('button', { name: 'Cancel' }));
+    expect(archiveDialog).not.toBeInTheDocument();
+    expect(archiveTrigger).toHaveFocus();
+    await user.click(await rowAction(user, row, 'Remove from library'));
+    archiveDialog = screen.getByRole('dialog', { name: 'Archive Reading Passage?' });
     expect(archiveDialog).toHaveTextContent('1 affected master');
     expect(archiveDialog).toHaveTextContent('1 affected Book');
     expect(archiveDialog).toHaveTextContent('2 active assignment blockers');
@@ -3421,7 +3583,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     expect(within(archiveDialog).getByRole('button', { name: 'Remove from library' })).toBeDisabled();
 
     await user.click(within(archiveDialog).getByRole('checkbox', { name: /I understand/i }));
-    await user.click(within(archiveDialog).getByRole('button', { name: 'Remove from library' }));
+    await user.click(await rowAction(user, archiveDialog, 'Remove from library'));
 
     await waitFor(() => {
       expect(mocks.dbWrites).toEqual(expect.arrayContaining([
@@ -3456,9 +3618,21 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
 
     await user.click(screen.getByRole('button', { name: 'Archive' }));
 
-    expect(await screen.findByTestId('material-list-row-passage-owner')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Restore' }));
-    const restoreDialog = screen.getByRole('dialog', { name: 'Restore Reading Passage' });
+    const archivedRow = await screen.findByTestId('material-list-row-passage-owner');
+    await user.click(await rowAction(user, archivedRow, 'View read-only'));
+    expect(mocks.navigateTo).toHaveBeenCalledWith(
+      'TEACHER_READING_V2_REVISE',
+      { materialId: 'passage-owner' },
+      { reason: 'teacher_materials_open_reading_passage' },
+    );
+    await user.click(await rowAction(user, archivedRow, 'Restore'));
+    let restoreDialog = screen.getByRole('dialog', { name: 'Restore Reading Passage' });
+    expect(within(restoreDialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.click(within(restoreDialog).getByRole('button', { name: 'Cancel' }));
+    expect(restoreDialog).not.toBeInTheDocument();
+    expect(within(archivedRow).getByRole('button', { name: 'Restore' })).toHaveFocus();
+    await user.click(await rowAction(user, archivedRow, 'Restore'));
+    restoreDialog = screen.getByRole('dialog', { name: 'Restore Reading Passage' });
     await user.click(within(restoreDialog).getByRole('button', { name: 'Restore as Private' }));
 
     await waitFor(() => {
@@ -3479,6 +3653,37 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
       expect.objectContaining({ materialId: 'passage-owner', restoreVisibility: 'private' }),
     );
   }, 30000);
+
+  it('keeps the unarchived Reading Passage selected after a partial bulk archive', async () => {
+    const user = userEvent.setup();
+    const passages = ['a', 'b'].map((key) => ({
+      materialId: `archive-${key}`,
+      ownerId: 'teacher-1',
+      title: `Archive ${key}`,
+      materialKind: 'reading-passage',
+      updatedAt: '2026-05-12T00:00:00Z',
+      visibility: 'private',
+      publishedSnapshotVersionId: `snapshot-${key}`,
+      isOwner: true,
+      selectable: true,
+      testTypeIds: ['ielts'],
+      actions: [{ key: 'open', label: 'Open' }],
+    }));
+    mocks.listReadingPassages.mockResolvedValue(passages);
+    seedPublishedPassage('archive-a', 'snapshot-a');
+
+    renderTeacherLobbyWithToasts();
+    await user.click(screen.getByRole('tab', { name: 'Reading Passage' }));
+    await user.click(await screen.findByRole('button', { name: 'Select Archive a' }));
+    await user.click(screen.getByRole('button', { name: 'Select Archive b' }));
+    await user.click(screen.getByRole('button', { name: 'Archive selected' }));
+
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove from library' }));
+    expect(await screen.findByText('Removed 1 of 2 Reading Passages. Retry the remaining selection.')).toBeInTheDocument();
+    expect(screen.queryByTestId('material-list-row-archive-a')).not.toBeInTheDocument();
+    expect(screen.getByTestId('material-list-row-archive-b')).toBeInTheDocument();
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+  });
 
   it('supports Reading Passage bulk selection actions', async () => {
     const user = userEvent.setup();
@@ -3819,17 +4024,17 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     render(<TeacherLobbyPage />);
 
     await user.click(screen.getByRole('tab', { name: 'Drafts' }));
-    expect(screen.getByTestId('draft-card-draft-ed850cad2ea2b1654693ba73cd56cd28')).toBeInTheDocument();
-    expect(screen.getByTestId('draft-card-thcs-draft-1')).toBeInTheDocument();
+    expect(screen.getByTestId('material-list-row-draft-ed850cad2ea2b1654693ba73cd56cd28')).toBeInTheDocument();
+    expect(screen.getByTestId('material-list-row-thcs-draft-1')).toBeInTheDocument();
 
     // Filter to IELTS Listening only
     await user.selectOptions(screen.getByLabelText('Draft Type'), 'listening');
-    expect(screen.getByTestId('draft-card-draft-ed850cad2ea2b1654693ba73cd56cd28')).toBeInTheDocument();
-    expect(screen.queryByTestId('draft-card-thcs-draft-1')).not.toBeInTheDocument();
-    expect(screen.getByText('Showing 1 of 2 loaded drafts')).toBeInTheDocument();
+    expect(screen.getByTestId('material-list-row-draft-ed850cad2ea2b1654693ba73cd56cd28')).toBeInTheDocument();
+    expect(screen.queryByTestId('material-list-row-thcs-draft-1')).not.toBeInTheDocument();
+    expect(screen.queryByText(/loaded drafts?/i)).not.toBeInTheDocument();
 
     // Resume Listening draft navigates cleanly through centralized CREATE_TEST route + query
-    const listeningCard = screen.getByTestId('draft-card-draft-ed850cad2ea2b1654693ba73cd56cd28');
+    const listeningCard = screen.getByTestId('material-list-row-draft-ed850cad2ea2b1654693ba73cd56cd28');
     await user.click(within(listeningCard).getByRole('button', { name: 'Resume Editing' }));
     expect(mocks.navigateTo).toHaveBeenCalledWith(
       'CREATE_TEST',
@@ -3851,7 +4056,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
 
     // Clear filters restores both drafts
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(screen.getByTestId('draft-card-thcs-draft-1')).toBeInTheDocument();
+    expect(screen.getByTestId('material-list-row-thcs-draft-1')).toBeInTheDocument();
     confirmSpy.mockRestore();
   });
 
@@ -3969,7 +4174,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
 
     // 1. Open Drafts tab and Resume the Reading V2 composition draft
     await user.click(screen.getByRole('tab', { name: 'Drafts' }));
-    const draftCard = screen.getByTestId(`draft-card-${compositionId}`);
+    const draftCard = screen.getByTestId(`material-list-row-${compositionId}`);
     await user.click(within(draftCard).getByRole('button', { name: 'Resume Editing' }));
 
     const dialog = await screen.findByRole('dialog', { name: /edit reading v2 master/i });
@@ -4004,7 +4209,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     expect(mocks.dbReads[compositionPath].updatedAt).not.toBe(initialDraftRecord.updatedAt);
     expect(mocks.dbReads[compositionPath].passageRefs.map((ref) => ref.passageMaterialId))
       .toEqual(['passage-b', 'passage-a']);
-    expect(await screen.findByRole('status')).toHaveTextContent('Saved draft "Saved Draft After Reorder".');
+    expect((await screen.findByText('Saved draft "Saved Draft After Reorder".')).closest('.toast-card')).toHaveAttribute('role', 'status');
     expect(mocks.trackAction).toHaveBeenCalledWith(
       'testCreation',
       'reading_v2_master_metadata_saved',
@@ -4062,7 +4267,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     );
 
     await user.click(screen.getByRole('tab', { name: 'Drafts' }));
-    const reloadedCard = screen.getByTestId(`draft-card-${compositionId}`);
+    const reloadedCard = screen.getByTestId(`material-list-row-${compositionId}`);
     await user.click(within(reloadedCard).getByRole('button', { name: 'Resume Editing' }));
 
     const reloadedDialog = await screen.findByRole('dialog', { name: /edit reading v2 master/i });
@@ -4084,7 +4289,7 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
 
     // 3. Delete unpublished draft from Drafts tab, and ensure stale Resume does not reopen deleted draft
     await user.click(screen.getByRole('tab', { name: 'Drafts' }));
-    const cardToDelete = screen.getByTestId(`draft-card-${compositionId}`);
+    const cardToDelete = screen.getByTestId(`material-list-row-${compositionId}`);
     await user.click(within(cardToDelete).getByRole('button', { name: 'Delete Draft' }));
     expect(confirmSpy).toHaveBeenCalledWith('Delete draft "Saved Draft After Reorder"? This cannot be undone.');
     expect(mocks.deleteDraft).toHaveBeenCalledWith(expect.objectContaining({

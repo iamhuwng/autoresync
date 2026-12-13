@@ -560,6 +560,7 @@ export async function getClass(classId: string): Promise<ClassSession | null> {
 
 export interface TeacherClassWithMembers extends ClassSummary {
   studentIds: string[];
+  pendingRequestCount: number;
 }
 
 /**
@@ -606,6 +607,7 @@ export async function getTeacherClassesWithMembers(
       classes.push({
         ...buildClassSummary(id, cls),
         studentIds,
+        pendingRequestCount: Object.values(normalized.students).filter(student => student.status === 'pending_approval').length,
       });
     }
 

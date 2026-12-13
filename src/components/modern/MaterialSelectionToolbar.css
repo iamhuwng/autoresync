@@ -1,81 +1,115 @@
 .material-selection-toolbar-shell {
+  position: absolute;
+  inset-inline: 12px;
+  bottom: 12px;
+  z-index: 6;
   display: flex;
-  justify-content: flex-end;
-  margin: 1rem 0 0.75rem;
-  min-width: 0;
+  justify-content: center;
+  pointer-events: none;
 }
 
 .material-selection-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
+  pointer-events: auto;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  min-width: 0;
-  color: #334155;
-  font-size: 0.88rem;
-  font-weight: 600;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-inline-size: 100%;
+  padding: 5px 8px 5px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(31, 47, 39, 0.92);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  box-shadow:
+    0 12px 28px rgba(20, 32, 26, 0.24),
+    0 2px 6px rgba(20, 32, 26, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  color: #fffefa;
+  font: 500 12px/1.3 var(--teacher-sans, system-ui);
 }
 
 .material-selection-toolbar__count {
   display: inline-flex;
   align-items: center;
-  min-height: 34px;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(92, 160, 132, 0.28);
+  color: #e7f5ee;
+  font-weight: 600;
   white-space: nowrap;
 }
 
 .material-selection-toolbar__item-label {
-  color: #64748b;
+  color: rgba(255, 254, 250, 0.72);
   font-weight: 500;
+  border-inline-end: 1px solid rgba(255, 255, 255, 0.18);
+  padding-inline-end: 10px;
+  margin-inline-end: 2px;
 }
 
 .material-selection-toolbar__button {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  min-height: 34px;
-  border: 1px solid rgba(203, 213, 225, 0.85);
-  border-radius: 6px;
-  padding: 0 0.85rem;
-  background: rgba(255, 255, 255, 0.92);
-  color: #334155;
-  font-size: 0.86rem;
-  font-weight: 600;
+  gap: 5px;
+  min-height: 28px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 0 11px;
+  font: 600 11.5px/1.2 var(--teacher-sans, system-ui);
+  background: transparent;
+  color: rgba(255, 254, 250, 0.86);
   cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.material-selection-toolbar__button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fffefa;
 }
 
 .material-selection-toolbar__button--primary {
-  border-color: rgba(99, 102, 241, 0.5);
-  background: #4f46e5;
-  color: #ffffff;
+  background: #fffefa;
+  color: #1f3329;
+}
+
+.material-selection-toolbar__button--primary:hover:not(:disabled) {
+  background: #e7f0e4;
+  color: #1a2c23;
 }
 
 .material-selection-toolbar__button--danger {
-  border-color: rgba(244, 63, 94, 0.5);
-  background: #e11d48;
-  color: #ffffff;
+  color: #f8b4b8;
+}
+
+.material-selection-toolbar__button--danger:hover:not(:disabled) {
+  background: rgba(214, 92, 108, 0.22);
+  color: #ffe4e6;
+}
+
+.material-selection-toolbar__button:focus-visible {
+  outline: 2px solid #fffefa;
+  outline-offset: 2px;
 }
 
 .material-selection-toolbar__button:disabled {
   cursor: not-allowed;
-  opacity: 0.62;
+  opacity: 0.52;
 }
 
 .material-selection-toolbar__error {
   max-width: min(34rem, 100%);
-  color: #b91c1c;
-  font-size: 0.82rem;
-  font-weight: 600;
-  line-height: 1.3;
+  overflow-wrap: anywhere;
+  color: #fecdd3;
+  font-size: 11.5px;
 }
 
-@media (max-width: 980px) {
+@container teacher-workspace (max-width: 699px) or (max-height: 540px) {
   .material-selection-toolbar-shell {
-    justify-content: stretch;
-  }
-
-  .material-selection-toolbar {
-    align-items: stretch;
-    justify-content: flex-start;
+    position: fixed;
+    inset-inline: 10px;
+    bottom: max(12px, env(safe-area-inset-bottom));
   }
 }

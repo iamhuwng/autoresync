@@ -2,6 +2,9 @@ import { ProfileCompletionForm } from './ProfileCompletionForm';
 import { TeacherHeader } from '@/components/navigation/TeacherHeader';
 import { ExternalAudioStorage } from '@/components/external-audio/ExternalAudioStorage';
 import { ExternalConnectionManagePanel } from '@/components/notifications/external';
+import TestTypePreferenceModal from '@/components/modern/TestTypePreferenceModal';
+import { isTeacherMaterialsTestTypeBlocksEnabled } from '@/config/readingV2FeatureFlags';
+import { useMaterialsTestTypes } from '@/pages/teacher-materials/useMaterialsTestTypes';
 import { COUNTRY_CODES } from '@/types/profile.types';
 import type { UserProfile } from '@/types/user.types';
 import './TeacherProfileView.css';
@@ -29,7 +32,41 @@ interface TeacherProfileViewProps {
     onCancelDeletion: () => void;
     onLogout: () => Promise<void>;
     getAudioIdToken: () => Promise<string>;
-    trackAction: (action: string) => void;
+    trackAction: (action: string, metadata?: Record<string, unknown>) => void;
+}
+
+function ProfileTestTypePreferences({ userId, userRole, trackAction }: Pick<
+    TeacherProfileViewProps, 'userId' | 'userRole' | 'trackAction'
+>) {
+    const preferences = useMaterialsTestTypes({
+        teacherId: userId,
+        role: userRole,
+        liveConfigEnabled: isTeacherMaterialsTestTypeBlocksEnabled(),
+        trackAction,
+    });
+
+    return (
+        <section className="teacher-profile-card" aria-label="Materials preferences">
+            <div className="teacher-profile-card-row">
+                <h3>Pinned Test Types</h3>
+                <button type="button" className="teacher-profile-btn-outline" onClick={(event) => {
+                    event.currentTarget.focus({ preventScroll: true });
+                    preferences.openPreferences();
+                }}>
+                    Edit pinned Test Types
+                </button>
+            </div>
+            <TestTypePreferenceModal
+                opened={preferences.preferencesOpen}
+                testTypes={preferences.testTypeConfigs}
+                pinnedTestTypeIds={preferences.pinnedTestTypeIds}
+                waitingForPins={!preferences.pinsReady}
+                pinReadFailed={preferences.pinReadFailed}
+                onCancel={preferences.cancelPreferences}
+                onSave={preferences.savePreferences}
+            />
+        </section>
+    );
 }
 
 function getInitials(firstName?: string, familyName?: string, fallback?: string): string {
@@ -217,6 +254,10 @@ export function TeacherProfileView({
                                 )}
                             </dl>
                         </section>
+
+                        {userId && (
+                            <ProfileTestTypePreferences key={userId} userId={userId} userRole={userRole} trackAction={trackAction} />
+                        )}
 
                         <ExternalConnectionManagePanel mode={userRole} />
 

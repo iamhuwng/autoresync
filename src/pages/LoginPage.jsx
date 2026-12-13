@@ -4,6 +4,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { resolvePostLoginRedirectTarget } from '../config/routeSecurity';
+import { ROUTES } from '../constants/routes';
 import { Card, CardBody, Button, toast } from '../components/modern';
 import { IconBrandGoogle } from '@tabler/icons-react';
 import { sessionStore } from '../core/platform/storage';
@@ -38,7 +39,7 @@ const preloadAuthenticatedShell = (roleHint = null) => {
     void import('./StudentDashboardPage.jsx').catch(() => { });
   } else if (roleHint === 'teacher') {
     void import('../routes/TeacherRoleRoutes').catch(() => { });
-    void import('./TeacherLobbyPage.jsx').catch(() => { });
+    void import('./TeacherHomePage').catch(() => { });
   } else if (roleHint === 'super_admin') {
     void import('../routes/AdminRoleRoutes').catch(() => { });
   }
@@ -159,7 +160,7 @@ const LoginPage = () => {
       if (profile.role === 'super_admin') {
         navigate('/admin/dashboard', { replace: true });
       } else if (profile.role === 'teacher') {
-        navigate('/lobby', { replace: true });
+        navigate(ROUTES.TEACHER_HOME, { replace: true });
       } else {
         navigate('/student', { replace: true });
       }

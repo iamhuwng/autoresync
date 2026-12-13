@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_MATERIAL_TEST_TYPES,
   sortMaterialTestTypesByDisplayOrder,
 } from '../../services/materialCatalog/testTypeConfig.service';
-import { savePinnedTestTypesForTeacher } from '../../services/materialCatalog/teacherTestTypePreferences.service';
+
 import { Button } from './Button';
+import { useDialogToastTarget } from './ToastNotification';
 import './TestTypePreferenceModal.css';
 
 const EXPECTED_PINNED_LIMIT = 4;
@@ -66,15 +67,15 @@ const moveItem = (items, fromIndex, toIndex) => {
 
 const TestTypePreferenceModal = ({
   opened,
-  teacherId,
-  context,
   testTypes = DEFAULT_MATERIAL_TEST_TYPES,
   pinnedTestTypeIds,
-  preferenceRepository,
-  onClose,
-  onSaved,
-  onTrackAction,
+  waitingForPins = false,
+  pinReadFailed = false,
+  onCancel,
+  onSave,
 }) => {
+  const dialogRef = useRef(null);
+  useDialogToastTarget(dialogRef, opened);
   const allById = useMemo(
     () => new Map((testTypes ?? []).map((testType) => [toId(testType.testTypeId), testType])),
     [testTypes],
@@ -90,21 +91,25 @@ const TestTypePreferenceModal = ({
   const expectedCount = Math.min(EXPECTED_PINNED_LIMIT, activeTestTypes.length);
   const [selectedIds, setSelectedIds] = useState([]);
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState('');
+
+  const canEditPins = !waitingForPins && !pinReadFailed;
 
   useEffect(() => {
-    if (!opened) {
+    if (!opened || !canEditPins) {
       return;
     }
 
     setSelectedIds(resolveInitialSelection(pinnedTestTypeIds, activeTestTypes, expectedCount));
-    setSaveError('');
-    onTrackAction?.('openTestTypePreferenceModal', undefined);
-  }, [activeTestTypes, expectedCount, onTrackAction, opened, pinnedTestTypeIds]);
+  }, [activeTestTypes, canEditPins, expectedCount, opened, pinnedTestTypeIds]);
 
-  if (!opened) {
-    return null;
-  }
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (opened === dialog.open) return;
+
+    if (opened && dialog.showModal) dialog.showModal();
+    else if (!opened && dialog.close) dialog.close();
+    else dialog.open = opened;
+  }, [opened]);
 
   const unavailableSelections = selectedIds
     .map((id) => allById.get(id))
@@ -119,21 +124,29 @@ const TestTypePreferenceModal = ({
     (hasDuplicateSelections ? 'Choose each Test Type once.' : '') ||
     (hasWrongCount ? `Choose exactly ${expectedCount} Test Types.` : '');
   const canSave =
-    Boolean(teacherId) &&
-    Boolean(context?.uid) &&
-    Boolean(preferenceRepository) &&
+    canEditPins &&
+    Boolean(onSave) &&
     expectedCount > 0 &&
     !validationMessage &&
     !saving;
 
   const handleSelect = (index, nextId) => {
     setSelectedIds((current) => current.map((id, currentIndex) => (currentIndex === index ? nextId : id)));
-    setSaveError('');
   };
 
-  const handleCancel = () => {
-    onTrackAction?.('cancelTestTypePreferenceModal', undefined);
-    onClose?.();
+  const handleTab = (event) => {
+    if (event.key !== 'Tab' || event.defaultPrevented) return;
+
+    // Native modality keeps the page inert, but Tab can still leave for browser chrome.
+    const stops = Array.from(event.currentTarget.querySelectorAll(':is(button, select)'))
+      .filter((control) => !control.disabled);
+    const first = stops[0];
+    const last = stops.at(-1);
+    const boundary = event.shiftKey ? first : last;
+    if (event.target === boundary) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
   };
 
   const handleSave = async () => {
@@ -142,61 +155,58 @@ const TestTypePreferenceModal = ({
     }
 
     setSaving(true);
-    setSaveError('');
 
     try {
-      const preference = await savePinnedTestTypesForTeacher(teacherId, selectedIds, context, {
-        activeTestTypes,
-        preferenceRepository,
-      });
-      onTrackAction?.('saveTestTypePreferences', { pinnedCount: preference.pinnedTestTypeIds.length });
-      onSaved?.(preference);
-      onClose?.();
-    } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Failed to save Test Type preferences.');
+      await onSave(selectedIds);
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="test-type-preference-modal__backdrop">
-      <section
-        className="test-type-preference-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="test-type-preference-title"
-      >
+    <dialog
+      ref={dialogRef}
+      className="test-type-preference-modal"
+      aria-labelledby="test-type-preference-title"
+      onKeyDown={handleTab}
+      onCancel={(event) => {
+        event.preventDefault();
+        onCancel?.();
+      }}
+    >
         <header className="test-type-preference-modal__header">
           <div>
             <h2 id="test-type-preference-title">Test Type preferences</h2>
-            <p>Choose the Test Type blocks shown under Materials search.</p>
+            <p>Choose which Test Types appear first in Materials.</p>
           </div>
           <button
             type="button"
             className="test-type-preference-modal__close"
             aria-label="Close Test Type preferences"
-            onClick={handleCancel}
+            onClick={onCancel}
           >
             x
           </button>
         </header>
 
-        {activeTestTypes.length < EXPECTED_PINNED_LIMIT && (
+        {waitingForPins && !pinReadFailed && <p role="status">Loading Test Type preferences.</p>}
+        {pinReadFailed && <p role="status">Could not load your pinned Test Types. Reopen Pins to retry.</p>}
+
+        {canEditPins && activeTestTypes.length < EXPECTED_PINNED_LIMIT && (
           <p className="test-type-preference-modal__microcopy">
             Only {activeTestTypes.length} active Test Types are available. All available types will be saved.
           </p>
         )}
 
         <div className="test-type-preference-modal__list">
-          {selectedIds.map((selectedId, index) => {
+          {canEditPins && selectedIds.map((selectedId, index) => {
             const selected = allById.get(selectedId);
             const selectedLabel = selected?.label ?? selectedId;
             const isUnavailable = selected && !activeById.has(selectedId);
 
             return (
               <div
-                key={`${selectedId}-${index}`}
+                key={index}
                 className={`test-type-preference-modal__row${isUnavailable ? ' is-unavailable' : ''}`}
               >
                 <span className="test-type-preference-modal__rank">{index + 1}</span>
@@ -242,22 +252,21 @@ const TestTypePreferenceModal = ({
           })}
         </div>
 
-        {(validationMessage || saveError) && (
+        {canEditPins && validationMessage && (
           <p className="test-type-preference-modal__error" role="alert">
-            {saveError || validationMessage}
+            {validationMessage}
           </p>
         )}
 
         <footer className="test-type-preference-modal__footer">
-          <Button variant="glass" onClick={handleCancel}>
+          <Button variant="glass" onClick={onCancel}>
             Cancel
           </Button>
           <Button variant="primary" onClick={handleSave} disabled={!canSave} loading={saving}>
             Save preferences
           </Button>
         </footer>
-      </section>
-    </div>
+    </dialog>
   );
 };
 

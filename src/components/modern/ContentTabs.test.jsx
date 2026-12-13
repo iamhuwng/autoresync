@@ -36,6 +36,23 @@ describe('ContentTabs', () => {
     expect(onTabChange).toHaveBeenNthCalledWith(3, 'listening-part');
   }, 15000);
 
+  it('draws all six folder faces on the initial mount', () => {
+    const measure = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ width: 118, height: 39 });
+    try {
+      render(<ContentTabs activeTab="my" onTabChange={vi.fn()} capabilities={enabledCapabilities} />);
+
+      const tabs = screen.getAllByRole('tab');
+      expect(tabs).toHaveLength(6);
+      for (const tab of tabs) {
+        expect(tab.querySelector('.s-tab__svg')).toHaveAttribute('viewBox', '0 0 118 39');
+        expect(tab.querySelectorAll('.s-tab__svg path')).toHaveLength(2);
+      }
+    } finally {
+      measure.mockRestore();
+    }
+  });
+
   it('hides PRD-0052 gated tabs when capabilities are disabled', () => {
     render(<ContentTabs activeTab="my" onTabChange={vi.fn()} capabilities={{
       canUseReadingPassageLibrary: false,

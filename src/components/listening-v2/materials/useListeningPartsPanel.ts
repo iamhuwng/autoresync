@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { endBefore, get, limitToLast, orderByChild, query, ref } from 'firebase/database';
 import { database } from '../../../services/firebase';
 import {
@@ -59,6 +59,14 @@ export function useListeningPartsData(ownerId: string, scope: ListeningPartScope
   }>({ scope, testTypeId, nonce: 0 });
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [hasLoadedMore, setHasLoadedMore] = useState(false);
+  const requestVersion = useRef(0);
+  const firstPageSnapshot = useRef<{
+    scope: ListeningPartScope;
+    testTypeId: string | null;
+    rows: readonly MaterialSummary[];
+    cursor?: MaterialSummaryPageCursor;
+  } | null>(null);
 
   const effectiveCursor = request.scope === scope && request.testTypeId === testTypeId
     ? request.cursor
@@ -66,42 +74,70 @@ export function useListeningPartsData(ownerId: string, scope: ListeningPartScope
 
   useEffect(() => {
     let current = true;
+    const version = ++requestVersion.current;
+    const isActive = () => current && version === requestVersion.current;
     setLoading(true);
     setFailed(false);
     if (!effectiveCursor) {
+      firstPageSnapshot.current = null;
+      setHasLoadedMore(false);
       setRows([]);
       setArchivedRows([]);
       setCursor(undefined);
     }
     if (scope === 'archived') {
       void listArchivedListeningV2Parts(ownerId)
-        .then((items) => { if (current) { setArchivedRows(items); setCursor(undefined); } })
-        .catch(() => { if (current) { setArchivedRows([]); setFailed(true); } })
-        .finally(() => { if (current) setLoading(false); });
+        .then((items) => { if (isActive()) { setArchivedRows(items); setCursor(undefined); } })
+        .catch(() => { if (isActive()) { setArchivedRows([]); setFailed(true); } })
+        .finally(() => { if (isActive()) setLoading(false); });
       return () => { current = false; };
     }
     void loadActivePage(ownerId, scope, testTypeId, effectiveCursor)
       .then((page) => {
-        if (!current) return;
+        if (!isActive()) return;
+        const nextCursor = page.hasMore ? page.cursor ?? undefined : undefined;
+        if (!effectiveCursor) {
+          firstPageSnapshot.current = { scope, testTypeId, rows: page.rows, cursor: nextCursor };
+          setHasLoadedMore(false);
+        } else {
+          setHasLoadedMore(true);
+        }
         setRows((prev) => (effectiveCursor ? [...prev, ...page.rows] : page.rows));
-        setCursor(page.hasMore ? page.cursor ?? undefined : undefined);
+        setCursor(nextCursor);
       })
       .catch(() => {
-        if (!current) return;
+        if (!isActive()) return;
         if (!effectiveCursor) {
           setRows([]);
           setCursor(undefined);
         }
         setFailed(true);
       })
-      .finally(() => { if (current) setLoading(false); });
+      .finally(() => { if (isActive()) setLoading(false); });
     return () => { current = false; };
   }, [ownerId, scope, testTypeId, effectiveCursor, request.nonce]);
 
-  const reload = (nextCursor?: MaterialSummaryPageCursor) =>
+  const reload = (nextCursor?: MaterialSummaryPageCursor) => {
+    setLoading(true);
     setRequest((prev) => ({ scope, testTypeId, cursor: nextCursor, nonce: prev.nonce + 1 }));
+  };
 
-  return { rows, setRows, archivedRows, setArchivedRows, cursor, loading, failed, reload };
+  const collapseToFirstPage = useCallback(() => {
+    const first = firstPageSnapshot.current;
+    if (!first || first.scope !== scope || first.testTypeId !== testTypeId) return;
+    requestVersion.current += 1;
+    setLoading(false);
+    setHasLoadedMore(false);
+    setRows((current) => {
+      const currentById = new Map(current.map((item) => [item.materialId, item]));
+      return first.rows
+        .map((item) => currentById.get(item.materialId))
+        .filter((item): item is MaterialSummary => Boolean(item));
+    });
+    setCursor(first.cursor);
+  }, [scope, testTypeId]);
+
+  return { rows, setRows, archivedRows, setArchivedRows, cursor, loading, failed, hasLoadedMore, reload, collapseToFirstPage };
 }
 
 function useListeningPartBulkActions(params: {

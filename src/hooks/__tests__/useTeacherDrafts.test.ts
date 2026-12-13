@@ -131,7 +131,43 @@ describe('useTeacherDrafts', () => {
     expect(result.current.drafts).toEqual([]);
   });
 
-  it('sets an error when all draft sources fail', async () => {
+  it('applies the scope before paging and skips unrelated draft readers', async () => {
+    const listeningRows = Array.from({ length: 25 }, (_, index) => ({
+      id: `listening-${index}`,
+      status: 'editing',
+      updatedAt: new Date('2026-04-02T10:00:00Z'),
+    }));
+    mockListTeacherListeningDrafts.mockResolvedValue({ success: true, data: listeningRows });
+
+    const { result, rerender } = renderHook(
+      ({ scoped }) => useTeacherDrafts({
+        userId: 'user-1',
+        enabled: true,
+        scope: scoped ? 'thcs-writing' : undefined,
+      }),
+      { initialProps: { scoped: false } },
+    );
+    await waitFor(() => expect(result.current.drafts).toHaveLength(25));
+    expect(result.current.drafts.every(draft => draft.draftKind === 'listening')).toBe(true);
+    expect(result.current.hasMore).toBe(true);
+
+    rerender({ scoped: true });
+    await waitFor(() => expect(result.current.drafts.map(draft => draft.id)).toEqual(['draft-2', 'draft-1']));
+    expect(result.current.hasMore).toBe(false);
+    expect(mockListTeacherThcsDraftPage).toHaveBeenLastCalledWith('user-1', undefined);
+    expect(mockListTeacherWritingDraftPage).toHaveBeenLastCalledWith('user-1', undefined);
+    expect(mockListTeacherListeningDrafts).toHaveBeenCalledTimes(1);
+    expect(mockListTeacherListeningV2Metadata).toHaveBeenCalledTimes(1);
+    expect(mockListTeacherReadingV2CompositionDrafts).toHaveBeenCalledTimes(1);
+
+    rerender({ scoped: false });
+    await waitFor(() => expect(result.current.drafts).toHaveLength(25));
+    expect(mockListTeacherListeningDrafts).toHaveBeenCalledTimes(2);
+    expect(mockListTeacherListeningV2Metadata).toHaveBeenCalledTimes(2);
+    expect(mockListTeacherReadingV2CompositionDrafts).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['all', 'thcs-writing'] as const)('sets an error when all %s draft sources fail', async (scope) => {
     mockListTeacherThcsDraftPage.mockResolvedValue({
       success: false,
       error: 'THCS drafts failed',
@@ -146,7 +182,7 @@ describe('useTeacherDrafts', () => {
     });
 
     const { result } = renderHook(() =>
-      useTeacherDrafts({ userId: 'user-1', enabled: true })
+      useTeacherDrafts({ userId: 'user-1', enabled: true, scope })
     );
 
     await waitFor(() => {

@@ -178,8 +178,6 @@ describe('featureRegistry', () => {
           'teacher_materials_tab_changed',
           'teacher_materials_test_type_filter_selected',
           'teacher_materials_test_type_filter_cleared',
-          'teacher_materials_test_type_preferences_opened',
-          'teacher_materials_test_type_preferences_saved',
           'teacher_materials_book_create_opened',
           'teacher_materials_book_created',
           'teacher_materials_book_updated',

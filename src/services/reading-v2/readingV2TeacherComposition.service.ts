@@ -1382,7 +1382,9 @@ export const publishReadingV2TeacherSelectedPassageCompositionEdit = async (inpu
   }
 
   if (input.composition.state === 'draft') {
-    const existing = await input.repository.read(
+    const read = input.repository.read;
+    if (!read) throw new Error('Publishing a Reading V2 draft requires reading the current draft revision.');
+    const existing = await read(
       readingV2StoragePaths.fullTestCompositions(input.composition.compositionId),
     );
     if (!isRecord(existing)) {
@@ -1542,7 +1544,11 @@ export const removeReadingV2MasterComposition = async (input: {
     readonly removedBy?: string;
     readonly mode?: string;
   };
-  const currentComposition = { ...input.composition, ...compositionRecord };
+  const currentComposition = {
+    ...input.composition,
+    ...compositionRecord,
+    passageRefs: Array.isArray(compositionRecord.passageRefs) ? compositionRecord.passageRefs : [],
+  };
   const publishedVersionId =
     (typeof compositionRecord.publishedVersionId === 'string' && compositionRecord.publishedVersionId) ||
     (typeof compositionRecord.publishedSnapshotVersionId === 'string' && compositionRecord.publishedSnapshotVersionId) ||

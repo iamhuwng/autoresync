@@ -682,6 +682,318 @@ export function toReadingPassageRowModel(record, options = {}) {
   };
 }
 
+const DRAFT_KIND_LABELS = {
+  'reading-v2-composition': 'IELTS Reading',
+  listening: 'IELTS Listening',
+  'listening-v2': 'IELTS Listening',
+  writing: 'IELTS Writing',
+  thcs: 'THCS-THPT',
+};
+
+function resolveDraftKind(draft) {
+  if (draft?.draftKind === 'reading-v2-composition') {
+    return 'reading-v2-composition';
+  }
+  if (draft?.draftKind === 'listening-v2' || draft?.engine === 'listening-v2') {
+    return 'listening-v2';
+  }
+  if (draft?.draftKind === 'listening' || (draft?.testType === 'IELTS' && String(draft?.skill || '').toLowerCase() === 'listening')) {
+    return 'listening';
+  }
+  if (draft?.draftKind === 'writing' || (draft?.testType === 'IELTS' && String(draft?.skill || '').toLowerCase() === 'writing')) {
+    return 'writing';
+  }
+  return 'thcs';
+}
+
+function getDraftVisuals(draftKind) {
+  if (draftKind === 'reading-v2-composition') {
+    return { iconKind: 'reading', accentKind: 'rose', familyTone: 'rose' };
+  }
+  if (draftKind === 'listening-v2') {
+    return { iconKind: 'listening', accentKind: 'mint', familyTone: 'mint' };
+  }
+  if (draftKind === 'listening') {
+    return { iconKind: 'listening', accentKind: 'indigo', familyTone: 'purple' };
+  }
+  if (draftKind === 'writing') {
+    return { iconKind: 'writing', accentKind: 'lavender', familyTone: 'purple' };
+  }
+  return { iconKind: 'school', accentKind: 'sky', familyTone: 'purple' };
+}
+
+export function toDraftMaterialListRow(draft, options = {}) {
+  const { selected = false, handlers = {} } = options;
+  const meta = draft?.metadata || {};
+  const draftKind = resolveDraftKind(draft);
+  const visuals = getDraftVisuals(draftKind);
+  const title = meta.title || draft?.title || 'Untitled Draft';
+
+  const taskCount = Array.isArray(draft?.tasks)
+    ? draft.tasks.length
+    : (meta.format === 'full-test' ? 2 : (meta.format ? 1 : 0));
+  const questionCount = Number(draft?.questionCount) || 0;
+  const passageCount = Number(draft?.passageCount)
+    || (Array.isArray(draft?.composition?.passageRefs) ? draft.composition.passageRefs.length : 0);
+  const answeredCount = Number(draft?.answeredCount ?? 0);
+  const sectionCount = Number(draft?.sectionCount) || 0;
+  const audioReadyCount = Number(draft?.audioReadyCount) || 0;
+
+  const isReadyToPublish = (
+    (draftKind === 'listening'
+      && questionCount > 0
+      && answeredCount === questionCount
+      && sectionCount > 0
+      && audioReadyCount === sectionCount)
+    || (draftKind === 'listening-v2' && questionCount > 0)
+    || (draftKind === 'reading-v2-composition' && passageCount > 0)
+    || (draftKind === 'writing' && taskCount > 0)
+    || (draftKind === 'thcs' && questionCount > 0)
+  );
+  const readinessLabel = draft?.status === 'published'
+    ? 'Published'
+    : (isReadyToPublish ? 'Ready to publish' : 'In progress');
+
+  const itemLabel = draftKind === 'writing'
+    ? pluralize(taskCount, 'task')
+    : draftKind === 'reading-v2-composition' && questionCount === 0
+      ? pluralize(passageCount, 'passage')
+      : pluralize(questionCount, 'question');
+
+  const badges = [
+    { key: 'type', label: DRAFT_KIND_LABELS[draftKind], tone: visuals.familyTone },
+  ];
+
+  if (draftKind === 'reading-v2-composition') {
+    badges.push({ key: 'engine', label: 'Reading V2', tone: 'rose' });
+    badges.push({ key: 'passages', label: pluralize(passageCount, 'passage'), tone: 'neutral' });
+    badges.push({ key: 'visibility', label: draft?.visibility === 'public' ? 'Public' : 'Private', tone: 'neutral' });
+  } else if (draftKind === 'listening-v2') {
+    badges.push({ key: 'engine', label: 'Listening V2', tone: 'mint' });
+    const classification = compactValue(draft?.draftClassificationLabel || meta.draftClassificationLabel);
+    if (classification) {
+      badges.push({ key: 'classification', label: classification, tone: 'neutral' });
+    }
+    badges.push({ key: 'duration', label: `${meta.duration || 30} min`, tone: 'green' });
+  } else if (draftKind === 'listening') {
+    if (questionCount > 0) {
+      badges.push({ key: 'answered', label: `${answeredCount}/${questionCount} answered`, tone: 'neutral' });
+    }
+    if (sectionCount > 0) {
+      badges.push({ key: 'audio', label: `${audioReadyCount}/${sectionCount} audio`, tone: 'neutral' });
+    }
+    badges.push({ key: 'visibility', label: draft?.isPublic ? 'Public' : 'Private', tone: 'neutral' });
+  } else if (draftKind === 'writing') {
+    badges.push({ key: 'duration', label: `${meta.duration || 60} min`, tone: 'green' });
+  } else {
+    const grade = compactValue(meta.gradeLevel);
+    if (grade) {
+      badges.push({ key: 'grade', label: `Grade ${grade}`, tone: 'purple' });
+    }
+    const examType = compactValue(meta.examType);
+    if (examType) {
+      badges.push({ key: 'exam', label: examType, tone: 'purple' });
+    }
+  }
+
+  badges.push({
+    key: 'status',
+    label: readinessLabel,
+    tone: draft?.status === 'published' || isReadyToPublish ? 'green' : 'warning',
+  });
+
+  return {
+    id: String(draft?.id || 'draft'),
+    source: draft,
+    title,
+    titleTooltip: title,
+    iconKind: visuals.iconKind,
+    accentKind: visuals.accentKind,
+    badges,
+    itemLabel,
+    durationLabel: getDurationLabel(draft),
+    updatedLabel: getUpdatedLabel(draft),
+    statusKind: 'draft',
+    isOwner: true,
+    selection: {
+      checked: Boolean(selected),
+      label: `Select ${title}`,
+      onChange: () => handlers?.onToggleSelection?.(draft),
+    },
+    actions: [
+      action({
+        key: 'edit',
+        label: 'Resume Editing',
+        variant: 'secondary',
+        iconKind: 'edit',
+        slot: 1,
+        onSelect: () => handlers?.onResume?.(draft),
+        onError: handlers?.onActionError,
+      }),
+      action({
+        key: 'delete',
+        label: 'Delete Draft',
+        variant: 'danger',
+        iconKind: 'delete',
+        slot: 2,
+        onSelect: () => handlers?.onDelete?.(draft),
+        onError: handlers?.onActionError,
+      }),
+    ],
+  };
+}
+
+function getBookVisibilityLabel(visibility) {
+  return String(visibility || '').startsWith('public-library-') ? 'Public' : 'Private';
+}
+
+function getBookAuthorLine(book) {
+  if (Array.isArray(book?.authors) && book.authors.length > 0) {
+    return book.authors.join(', ');
+  }
+  return compactValue(book?.publisher || book?.series);
+}
+
+function getBrokenRefReasonLabel(reason) {
+  if (reason === 'archived') return 'Removed';
+  if (reason === 'missing-version') return 'Missing version';
+  if (reason === 'missing-projection') return 'Missing projection';
+  if (reason === 'missing' || reason === 'deleted') return 'Missing';
+  if (reason === 'inaccessible') return 'No access';
+  return String(reason || 'Needs repair');
+}
+
+export function toBookMaterialListRow(book, options = {}) {
+  const {
+    canOpenBookEditor = true,
+    selectable = false,
+    selected = false,
+    handlers = {},
+  } = options;
+  const bookId = String(book?.bookId || book?.id || 'book');
+  const title = book?.title || 'Untitled Book';
+  const published = book?.visibility === 'public-library-published';
+  const isPdf = book?.bookMode === 'pdf';
+  const brokenRefCount = Number(book?.brokenRefCount || 0);
+  const broken = Boolean(book?.hasBrokenRefs || brokenRefCount > 0 || book?.status === 'needs-repair');
+  const brokenRefReasons = Array.isArray(book?.brokenRefReasons) ? book.brokenRefReasons : [];
+  const openLabel = published ? 'View' : 'Edit';
+
+  const badges = [
+    { key: 'kind', label: isPdf ? 'PDF Book' : 'Book', tone: isPdf ? 'peach' : 'purple' },
+  ];
+
+  const testTypeLabel = firstReadableTestTypeLabel(book);
+  if (testTypeLabel) {
+    badges.push({ key: 'type', label: testTypeLabel, tone: 'purple' });
+  }
+
+  const authorLine = getBookAuthorLine(book);
+  if (authorLine) {
+    badges.push({ key: 'author', label: authorLine, tone: 'neutral' });
+  }
+
+  badges.push({
+    key: 'visibility',
+    label: getBookVisibilityLabel(book?.visibility),
+    tone: published ? 'green' : 'neutral',
+  });
+
+  if (book?.status) {
+    badges.push({
+      key: 'status',
+      label: book.status,
+      tone: broken ? 'warning' : 'neutral',
+    });
+  }
+
+  if (broken) {
+    const repairText = brokenRefCount === 1 ? '1 ref needs repair' : `${brokenRefCount || 1} refs need repair`;
+    const reasonText = brokenRefReasons.map(getBrokenRefReasonLabel).join(', ');
+    badges.push({
+      key: 'repair',
+      label: reasonText ? `${repairText} (${reasonText})` : repairText,
+      tone: 'warning',
+    });
+  }
+
+  const actions = [
+    action({
+      key: published ? 'view' : 'edit',
+      label: openLabel,
+      variant: 'secondary',
+      iconKind: published ? 'view' : 'edit',
+      slot: 1,
+      disabled: !canOpenBookEditor,
+      disabledReason: canOpenBookEditor ? undefined : 'Book editor is not available',
+      onSelect: (event) => handlers?.onOpenBook?.(book, event?.currentTarget),
+      onError: handlers?.onActionError,
+    }),
+  ];
+
+  if (broken && !published) {
+    actions.push(action({
+      key: 'fix-broken-refs',
+      label: 'Fix broken refs',
+      variant: 'secondary',
+      iconKind: 'fix-broken-refs',
+      slot: 2,
+      disabled: !canOpenBookEditor,
+      disabledReason: canOpenBookEditor ? undefined : 'Book editor is not available',
+      onSelect: (event) => handlers?.onOpenBook?.(book, event?.currentTarget, { focus: 'broken-refs' }),
+      onError: handlers?.onActionError,
+    }));
+  }
+
+  if (book?.isOwner) {
+    actions.push(action({
+      key: 'change-mode',
+      label: 'Change mode',
+      variant: 'secondary',
+      iconKind: 'change-mode',
+      slot: 3,
+      disabled: typeof handlers?.onCreateSuccessor !== 'function',
+      disabledReason: typeof handlers?.onCreateSuccessor === 'function' ? undefined : 'Book editor is not available',
+      onSelect: (event) => handlers?.onCreateSuccessor?.(book, event?.currentTarget),
+      onError: handlers?.onActionError,
+    }));
+    actions.push(action({
+      key: 'archive',
+      label: 'Archive',
+      variant: 'danger',
+      iconKind: 'archive',
+      slot: 4,
+      onSelect: () => handlers?.onArchiveBook?.(book),
+      onError: handlers?.onActionError,
+    }));
+  }
+
+  return {
+    id: bookId,
+    source: book,
+    title,
+    titleTooltip: title,
+    iconKind: 'book',
+    accentKind: broken ? 'incomplete' : (isPdf ? 'peach' : 'indigo'),
+    badges,
+    itemLabel: broken
+      ? `${brokenRefCount || 1} ref${brokenRefCount === 1 ? '' : 's'} broken`
+      : isPdf
+        ? 'PDF Book'
+        : 'Materials Book',
+    durationLabel: EMPTY_LABEL,
+    updatedLabel: getUpdatedLabel(book),
+    statusKind: 'book',
+    isOwner: Boolean(book?.isOwner),
+    selection: selectable ? {
+      checked: Boolean(selected),
+      label: `Select ${title}`,
+      onChange: () => handlers?.onToggleBookSelection?.(book),
+    } : undefined,
+    actions,
+  };
+}
+
 export const materialListAdapterInternals = {
   EMPTY_LABEL,
   getDurationLabel,

@@ -188,6 +188,7 @@ import {
   createClass,
   getClass,
   getClasses,
+  getTeacherClassesWithMembers,
   enrollStudent,
   getStudentClasses,
   addStudent,
@@ -238,6 +239,19 @@ describe('Class Manager - Class Creation', () => {
 
   afterEach(async () => {
     await cleanupTestData();
+  });
+
+  it('returns pending approval counts separately from active members and never includes another teacher', async () => {
+    const own = await createClass({ name: 'Own class' }, TEST_TEACHER_UID);
+    await createClass({ name: 'Other teacher' }, TEST_TEACHER_UID_2);
+    await set(ref(database, `classes/${own.classId}/students`), {
+      active: { uid: 'active', name: 'Active', status: 'active' },
+      pending: { uid: 'pending', name: 'Pending', status: 'pending_approval' },
+      removed: { uid: 'removed', name: 'Removed', status: 'removed' },
+    });
+    const rows = await getTeacherClassesWithMembers(TEST_TEACHER_UID);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: own.classId, studentIds: ['active'], pendingRequestCount: 1 });
   });
 
   it('should create a class with teacher UID as ownerId', async () => {

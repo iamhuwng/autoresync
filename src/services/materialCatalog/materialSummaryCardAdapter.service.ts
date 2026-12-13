@@ -10,9 +10,11 @@ const displaySkill = (skillId: string | undefined): string =>
 const displayTestType = (summary: MaterialSummary): string =>
   resolveLegacyTestTypeLabelFromMaterialTestTypeIds([summary.primaryTestTypeId, ...summary.testTypeIds], 'Custom');
 
+type TeacherMaterialSummaryCard = Record<string, unknown> & { id: string };
+
 export const adaptMaterialSummaryToTeacherCard = (
   summary: MaterialSummary,
-): Record<string, unknown> => {
+): TeacherMaterialSummaryCard => {
   const testType = displayTestType(summary);
   const readingV2 = summary.producerId.startsWith('reading-v2-');
   const listeningV2 = summary.producerId === 'listening-v2';
@@ -90,5 +92,5 @@ export const adaptMaterialSummaryToTeacherCard = (
 
 export const adaptMaterialSummariesToTeacherCards = (
   summaries: readonly MaterialSummary[],
-): Record<string, unknown>[] =>
+): TeacherMaterialSummaryCard[] =>
   summaries.map(adaptMaterialSummaryToTeacherCard);

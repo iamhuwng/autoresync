@@ -7,7 +7,7 @@
 
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import { IconSchool, IconAlertCircle } from '@tabler/icons-react';
-import { NativeDialog } from './NativeDialog';
+import { NativeDialog, setNativeDialogAutofocus } from './NativeDialog';
 
 export interface AddToClassModalProps {
     opened: boolean;
@@ -108,7 +108,7 @@ export const AddToClassModal: React.FC<AddToClassModalProps> = ({
                                 if (error) setError(null);
                             }}
                             disabled={loading || availableCount === 0}
-                            autoFocus
+                            ref={setNativeDialogAutofocus}
                             required
                         >
                             <option value="">

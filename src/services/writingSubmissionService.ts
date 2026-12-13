@@ -1659,31 +1659,32 @@ export const updateGrading = withRestoreGuard<{ success: boolean; error?: string
 
 /**
  * Get pending submissions for a teacher.
- * [GAP-04] Uses ONLY markingStatus filter in Firestore query,
- * then filters client-side for teacher ownership to avoid composite index requirement.
+ * Query each assignment field separately so the queue uses single-field indexes.
  */
 export async function getPendingSubmissions(
     teacherId: string
 ): Promise<{ success: boolean; data?: WritingSubmission[]; error?: string }> {
+    if (!teacherId) return { success: true, data: [] };
+
     try {
-        const q = query(
-            collection(db, SUBMISSIONS_COLLECTION),
-            where('markingStatus', '==', 'pending-review')
+        const submissions = collection(db, SUBMISSIONS_COLLECTION);
+        const snapshots = await Promise.all(
+            ['context.assigningTeacherId', 'context.selectedTeacherId'].map(field =>
+                getDocs(query(submissions, where(field, '==', teacherId)))
+            )
         );
-        const snap = await getDocs(q);
-        const all: WritingSubmission[] = [];
-
-        snap.forEach((docSnap) => {
-            all.push(docSnap.data() as WritingSubmission);
-        });
-
-        // Client-side filter for teacher assignment metadata only.
-        const filtered = all.filter(s =>
-            s.context?.assigningTeacherId === teacherId ||
-            s.context?.selectedTeacherId === teacherId
-        );
-
-        return { success: true, data: filtered };
+        const pending = new Map<string, WritingSubmission>();
+        for (const snapshot of snapshots) {
+            snapshot.forEach(docSnap => {
+                const submission = docSnap.data() as WritingSubmission;
+                if (submission.markingStatus === 'pending-review' &&
+                    (submission.context?.assigningTeacherId === teacherId || submission.context?.selectedTeacherId === teacherId)) {
+                    const id = docSnap.id || submission.id;
+                    pending.set(id, { ...submission, id });
+                }
+            });
+        }
+        return { success: true, data: [...pending.values()] };
     } catch (error) {
         console.error('❌ Failed to get pending submissions:', error);
         return {

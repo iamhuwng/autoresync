@@ -46,12 +46,23 @@ const SearchFilterBar = ({
       <div className="search-filter-bar__search">
         <Input
           placeholder="Search by title or keyword..."
-          icon={<SearchIcon size={18} />}
+          aria-label="Search materials"
+          icon={<SearchIcon size={16} />}
           value={searchTerm}
           onChange={(e) => onSearchChange(e.target.value)}
           variant="default"
           size="md"
         />
+        {searchTerm && (
+          <button
+            type="button"
+            className="search-filter-bar__clear"
+            aria-label="Clear search"
+            onClick={() => onSearchChange('')}
+          >
+            <span aria-hidden="true">×</span>
+          </button>
+        )}
       </div>
 
       {(contentFilter === 'my' || contentFilter === 'public') && (
@@ -72,7 +83,6 @@ const SearchFilterBar = ({
                   { value: '11', label: 'Grade 11' },
                   { value: '12', label: 'Grade 12' },
                 ]}
-                minWidth="130px"
               />
               <NativeSelect
                 aria-label="Exam Type"
@@ -86,7 +96,6 @@ const SearchFilterBar = ({
                   { value: '15 Phút', label: '15 Phút' },
                   { value: 'THPT QG', label: 'THPT QG' },
                 ]}
-                minWidth="145px"
               />
             </>
           ) : onSkillFilterChange && (
@@ -97,12 +106,12 @@ const SearchFilterBar = ({
                 { value: 'listening', label: 'Listening' },
                 { value: 'writing', label: 'Writing' },
                 { value: 'speaking', label: 'Speaking' },
-              ]} minWidth="130px" />
+              ]} />
           )}
           {contentFilter === 'my' && onVisibilityFilterChange && (
             <NativeSelect aria-label="Visibility" value={visibilityFilter} onChange={onVisibilityFilterChange}
               options={[{ value: 'all', label: 'All Visibility' }, { value: 'private', label: 'Private' },
-                { value: 'public', label: 'Public' }]} minWidth="130px" />
+                { value: 'public', label: 'Public' }]} />
           )}
         </>
       )}
@@ -119,7 +128,6 @@ const SearchFilterBar = ({
             { value: 'writing', label: 'IELTS Writing' },
             { value: 'thcs', label: 'THCS-THPT' },
           ]}
-          minWidth="150px"
         />
       )}
 
@@ -160,12 +168,8 @@ const SearchFilterBar = ({
         <Button
           variant="primary"
           onClick={onCreateNew}
-          style={{
-            background: 'linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%)',
-            flexShrink: 0,
-          }}
         >
-          <PlusIcon size={16} style={{ marginRight: '0.5rem' }} />
+          {!createLabel.startsWith('+') && <PlusIcon size={15} aria-hidden="true" />}
           {createLabel}
         </Button>
       )}

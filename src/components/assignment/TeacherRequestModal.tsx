@@ -6,7 +6,7 @@
 
 import React, { useEffect, useId, useState } from 'react';
 import { IconAlertCircle, IconUserPlus } from '@tabler/icons-react';
-import { NativeDialog } from './NativeDialog';
+import { NativeDialog, setNativeDialogAutofocus } from './NativeDialog';
 
 export interface TeacherRequestModalProps {
     opened: boolean;
@@ -98,7 +98,7 @@ export const TeacherRequestModal: React.FC<TeacherRequestModalProps> = ({
                         }}
                         disabled={loading}
                         autoComplete="email"
-                        autoFocus
+                        ref={setNativeDialogAutofocus}
                         required
                     />
                 </div>
