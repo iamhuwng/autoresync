@@ -10,16 +10,26 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Card, CardBody, Button } from '../modern';
-// @ts-ignore - aiService has parseAnswerKeyOnly method
-import { aiService } from '../../services/ai/router.service';
+import {
+  formatAnswerKeyPortError,
+  inferAnswerKeyViaPort,
+  parseAnswerKeyViaPort,
+  type ParsedAnswerKeyResult,
+} from '../../services/ai-port';
 
 interface MissingAnswerKeyDialogProps {
   isOpen: boolean;
   onClose: () => void;
   missingCount: number;
   totalCount: number;
-  questionsWithoutAnswers: Array<{ number: number; questionText: string; type?: string; options?: string[] }>;
-  onAnswersParsed: (answers: Record<number, string>) => void;
+  questionsWithoutAnswers: Array<{
+    number: number;
+    questionText: string;
+    type?: string;
+    options?: string[];
+    labeledOptions?: Record<string, string>;
+  }>;
+  onAnswersParsed: (answers: ParsedAnswerKeyResult['answerKey']) => void;
   onSaveIncomplete: () => void;
   /** Full test content for AI to generate suggestions */
   testContent?: string;
@@ -38,7 +48,7 @@ export const MissingAnswerKeyDialog: React.FC<MissingAnswerKeyDialogProps> = ({
   const [answerKeyText, setAnswerKeyText] = useState('');
   const [isParsing, setIsParsing] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
-  const [parsedPreview, setParsedPreview] = useState<Record<number, string> | null>(null);
+  const [parsedPreview, setParsedPreview] = useState<ParsedAnswerKeyResult['answerKey'] | null>(null);
   
   // AI auto-suggestion states
   const [isLoadingAISuggestions, setIsLoadingAISuggestions] = useState(false);
@@ -89,17 +99,19 @@ export const MissingAnswerKeyDialog: React.FC<MissingAnswerKeyDialogProps> = ({
       const questionsForAI = questionsWithoutAnswers.map(q => ({
         number: q.number,
         questionText: q.questionText,
-        type: q.type,
-        options: q.options,
+        ...(q.type ? { type: q.type } : {}),
+        ...(q.options ? { options: q.options } : {}),
+        ...(q.labeledOptions ? { labeledOptions: q.labeledOptions } : {}),
       }));
       
       console.log(`🤖 Asking AI to generate answers for ${questionsForAI.length} questions...`);
       
-      // Use the new generateAnswersFromContent method
-      // @ts-ignore - method exists on aiService
-      const result = await aiService.generateAnswersFromContent(testContent, questionsForAI);
+      const result = await inferAnswerKeyViaPort({
+        passagesText: testContent,
+        questions: questionsForAI,
+      });
       
-      if (result.success && result.data) {
+      if (result.ok) {
         const suggestions = result.data.answerKey;
         const foundCount = Object.keys(suggestions).length;
         
@@ -110,7 +122,12 @@ export const MissingAnswerKeyDialog: React.FC<MissingAnswerKeyDialogProps> = ({
           setAiSuggestionError('AI could not generate suggestions. Please paste the answer key manually.');
         }
       } else {
-        setAiSuggestionError((result as any).error || 'Could not generate AI suggestions. Please paste the answer key manually.');
+        setAiSuggestionError(
+          formatAnswerKeyPortError(
+            result,
+            'Could not generate AI suggestions. Please paste the answer key manually.',
+          ),
+        );
       }
     } catch (error) {
       console.error('Error fetching AI suggestions:', error);
@@ -135,13 +152,17 @@ export const MissingAnswerKeyDialog: React.FC<MissingAnswerKeyDialogProps> = ({
     try {
       // Get the question numbers that need answers
       const questionNumbers = questionsWithoutAnswers.map(q => q.number);
-      const startQuestion = Math.min(...questionNumbers);
-      const endQuestion = Math.max(...questionNumbers);
+      const startQuestion = questionNumbers.length > 0 ? Math.min(...questionNumbers) : 1;
+      const endQuestion = questionNumbers.length > 0 ? Math.max(...questionNumbers) : Math.max(1, totalCount);
 
-      // Use AI to parse the answer key
-      const result = await aiService.parseAnswerKeyOnly(answerKeyText, startQuestion, endQuestion);
+      // Use AI gateway to parse the answer key
+      const result = await parseAnswerKeyViaPort({
+        answerKeyText,
+        startQuestion,
+        endQuestion,
+      });
 
-      if (result.success && result.data) {
+      if (result.ok) {
         const parsedAnswers = result.data.answerKey;
         const foundCount = Object.keys(parsedAnswers).length;
 
@@ -152,7 +173,12 @@ export const MissingAnswerKeyDialog: React.FC<MissingAnswerKeyDialogProps> = ({
           console.log(`✅ Parsed ${foundCount} answers from answer key`);
         }
       } else {
-        setParseError((result as any).error || 'Failed to parse answer key. Please try again.');
+        setParseError(
+          formatAnswerKeyPortError(
+            result,
+            'Failed to parse answer key. Please enter answers manually.',
+          ),
+        );
       }
     } catch (error) {
       console.error('Error parsing answer key:', error);
@@ -458,7 +484,7 @@ export const MissingAnswerKeyDialog: React.FC<MissingAnswerKeyDialogProps> = ({
                   >
                     <span style={{ fontWeight: '600', color: '#047857' }}>Q{num}:</span>{' '}
                     <span style={{ color: '#1e293b' }}>
-                      {typeof answer === 'string' ? answer : JSON.stringify(answer)}
+                      {Array.isArray(answer) ? answer.join(', ') : answer}
                     </span>
                   </div>
                 ))}

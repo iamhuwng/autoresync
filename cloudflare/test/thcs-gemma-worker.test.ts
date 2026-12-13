@@ -15,6 +15,51 @@ const makeRequest = (token = 'valid-token') => new Request('https://worker.examp
 });
 
 const aiRun = vi.fn();
+const makeStubLedgerBinding = (
+  records: Map<string, { value: string; metadata: Record<string, unknown> }>,
+) => {
+  const stub = {
+    listKeys: async (isAdmin: boolean) => {
+      const all = [...records.values()].map(({ metadata }) => metadata);
+      return isAdmin
+        ? all
+        : all.filter((entry) => entry.isActive).map(({ id, provider }) => ({ id, provider }));
+    },
+    createKey: async ({ provider, label, key, createdBy }: { provider: string; label: string; key: string; createdBy: string }) => {
+      const id = '11111111-1111-4111-8111-111111111111';
+      const entry = {
+        id,
+        provider,
+        label,
+        key,
+        keyPreview: `...${key.slice(-4)}`,
+        isActive: true,
+        createdAt: Date.now(),
+        createdBy,
+      };
+      const { key: _k, ...metadata } = entry;
+      records.set(`ai-key:${id}`, { value: JSON.stringify(entry), metadata });
+      return { created: true, key: metadata };
+    },
+    acquire: async (provider: string, _model: string, _limits: unknown, keyId?: string) => {
+      if (keyId) {
+        const raw = records.get(`ai-key:${keyId}`);
+        const entry = raw ? JSON.parse(raw.value) : null;
+        if (!entry || entry.provider !== provider || !entry.isActive) {
+          return { error: 'key_unavailable' };
+        }
+        return { keyId };
+      }
+      return { error: 'no_keys' };
+    },
+    report: async () => ({ cooldownUntil: Date.now() + 60_000, retryAfter: 60 }),
+  };
+  return {
+    idFromName: () => 'global',
+    get: () => stub,
+  };
+};
+
 const env = {
   FIREBASE_DB_URL: 'https://example.firebaseio.test',
   AI: { run: aiRun },
@@ -94,6 +139,7 @@ it('keeps provider keys in KV and sends them only to the provider', async () => 
   const records = new Map<string, { value: string; metadata: Record<string, unknown> }>();
   const aiEnv = {
     ...env,
+    AI_QUOTA_LEDGER: makeStubLedgerBinding(records),
     AI_KEYS: {
       list: async () => ({ list_complete: true, keys: [...records.values()].map(({ metadata }) => ({ metadata })) }),
       get: async (key: string) => JSON.parse(records.get(key)?.value ?? 'null'),
@@ -140,9 +186,13 @@ it('routes Gemini through the authenticated US relay without a direct fallback',
     return relay(url, options);
   });
   vi.stubGlobal('fetch', fetchMock);
+  const records = new Map<string, { value: string; metadata: Record<string, unknown> }>([
+    [`ai-key:${id}`, { value: JSON.stringify({ id, provider: 'gemini', key, isActive: true }), metadata: { id, provider: 'gemini', isActive: true } }],
+  ]);
   const aiEnv = {
     ...env,
     GEMINI_RELAY_TOKEN: 'relay-secret',
+    AI_QUOTA_LEDGER: makeStubLedgerBinding(records),
     AI_KEYS: { get: async () => ({ id, provider: 'gemini', key, isActive: true }) },
   };
   const request = () => new Request('https://worker.example/ai/gemini', {
@@ -188,6 +238,9 @@ it('backs off and retries transient Gemini capacity failures at the Worker bound
     if (String(url).includes('firebase')) return Response.json({ role: 'teacher', status: 'active' });
     return relay(url, options);
   }));
+  const records = new Map<string, { value: string; metadata: Record<string, unknown> }>([
+    [`ai-key:${id}`, { value: JSON.stringify({ id, provider: 'gemini', key: 'gemini-provider-secret', isActive: true }), metadata: { id, provider: 'gemini', isActive: true } }],
+  ]);
   const responsePromise = makeWorker().fetch(new Request('https://worker.example/ai/gemini', {
     method: 'POST',
     headers: { Origin: 'http://localhost:5173', Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
@@ -195,6 +248,7 @@ it('backs off and retries transient Gemini capacity failures at the Worker bound
   }), {
     ...env,
     GEMINI_RELAY_TOKEN: 'relay-secret',
+    AI_QUOTA_LEDGER: makeStubLedgerBinding(records),
     AI_KEYS: { get: async () => ({ id, provider: 'gemini', key: 'gemini-provider-secret', isActive: true }) },
   });
 
@@ -210,6 +264,7 @@ it('returns a distinct 429 error for per-user AI throttling', async () => {
   const throttledEnv = {
     ...env,
     THCS_RATE_LIMITER: { limit: async () => ({ success: false }) },
+    AI_QUOTA_LEDGER: makeStubLedgerBinding(new Map()),
     AI_KEYS: { get: vi.fn() },
   };
 
@@ -233,7 +288,7 @@ it('rejects unsupported enterprise-only models before reading a provider key', a
     body: JSON.stringify({ keyId: '11111111-1111-4111-8111-111111111111', request: {
       model: 'llama-3.3-70b-versatile', messages: [{ role: 'user', content: 'Hello' }],
     } }),
-  }), { ...env, AI_KEYS: keys });
+  }), { ...env, AI_QUOTA_LEDGER: makeStubLedgerBinding(new Map()), AI_KEYS: keys });
   expect(response.status).toBe(400);
   expect(await response.json()).toEqual({ error: 'model_not_allowed' });
   expect(keys.get).not.toHaveBeenCalled();
@@ -244,8 +299,12 @@ it('denies key management to teachers and rejects disabled keys', async () => {
   const entry = { id, provider: 'gemini', label: 'Test', key: 'hidden-gemini-key', isActive: false };
   const upstream = vi.fn(async () => Response.json({ role: 'teacher', status: 'active' }));
   vi.stubGlobal('fetch', upstream);
+  const records = new Map<string, { value: string; metadata: Record<string, unknown> }>([
+    [`ai-key:${id}`, { value: JSON.stringify(entry), metadata: { id, provider: 'gemini', label: 'Test', isActive: false } }],
+  ]);
   const aiEnv = {
     ...env,
+    AI_QUOTA_LEDGER: makeStubLedgerBinding(records),
     AI_KEYS: {
       list: async () => ({ list_complete: true, keys: [{ metadata: { id, provider: 'gemini', label: 'Test', isActive: false } }] }),
       get: async () => entry,

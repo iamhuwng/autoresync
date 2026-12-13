@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDoc, setDoc } from 'firebase/firestore';
-import { aiService } from './ai/router.service';
+import { runWritingSuggestions } from './ai-port';
 import {
     getOrCreateWritingSuggestionCache,
     inferTask1SuggestionType,
@@ -37,20 +37,10 @@ vi.mock('./restoreGuard', () => ({
                 fn,
 }));
 
-vi.mock('./ai/router.service', () => ({
-    aiService: {
-        generateWritingSuggestionBatch: vi.fn(),
-    },
-}));
+vi.mock('./ai-port', () => ({ runWritingSuggestions: vi.fn() }));
 
 vi.mock('./ai-status.service', () => ({
     getAIAvailability: mockGetAIAvailability,
-}));
-
-vi.mock('./ai/writingSuggestionKeyLease.service', () => ({
-    acquireGeminiSuggestionKeyLeases: vi.fn().mockResolvedValue([]),
-    getUsableGeminiSuggestionKeyCount: vi.fn().mockResolvedValue(0),
-    releaseGeminiSuggestionKeyLeases: vi.fn(),
 }));
 
 function createTask(overrides: Partial<WritingSubmissionTask> = {}): WritingSubmissionTask {
@@ -148,8 +138,6 @@ describe('writingSuggestionService', () => {
         vi.clearAllMocks();
         mockGetAIAvailability.mockResolvedValue({
             available: true,
-            geminiAvailable: true,
-            groqAvailable: true,
             totalKeys: 4,
             benchedKeys: 0,
             checkedAt: Date.now(),
@@ -213,7 +201,7 @@ describe('writingSuggestionService', () => {
         });
 
         expect(result.success).toBe(true);
-        expect(aiService.generateWritingSuggestionBatch).not.toHaveBeenCalled();
+        expect(runWritingSuggestions).not.toHaveBeenCalled();
         expect(setDoc).not.toHaveBeenCalled();
     });
 
@@ -222,8 +210,9 @@ describe('writingSuggestionService', () => {
             exists: () => false,
             data: () => undefined,
         } as any);
-        vi.mocked(aiService.generateWritingSuggestionBatch).mockResolvedValue({
-            success: true,
+        mockGetAIAvailability.mockResolvedValueOnce({ available: false, inconclusive: true });
+        vi.mocked(runWritingSuggestions).mockResolvedValue({
+            ok: true,
             data: {
                 findings: [
                     {
@@ -239,15 +228,9 @@ describe('writingSuggestionService', () => {
                     },
                 ],
                 hasMorePotential: true,
-                provider: 'gemini',
-                model: 'gemini-2.5-flash',
-                rawPrompt: 'prompt',
-                rawResponse: 'response',
-                repairedParsedJson: { findings: [], hasMorePotential: true },
-                finishReason: 'STOP',
-                usageMetadata: null,
-                keyLeaseId: null,
             },
+            meta: { provider: 'groq', model: 'groq/qwen3.8-27b', attempts: [], taskVersion: 2 },
+            text: 'response',
         } as any);
 
         const result = await getOrCreateWritingSuggestionCache(createSubmission([
@@ -261,7 +244,7 @@ describe('writingSuggestionService', () => {
         });
 
         expect(result.success).toBe(true);
-        expect(aiService.generateWritingSuggestionBatch).toHaveBeenCalledTimes(1);
+        expect(runWritingSuggestions).toHaveBeenCalledTimes(1);
         expect(result.success && result.data.perTask[1]?.grammar.corrections[0]?.anchorText).toBe('show');
         expect(result.success && result.data.perTask[2]).toBeUndefined();
         expect(result.success && result.data.runStateByTask?.[1]?.lastRunHasMorePotential).toBe(true);

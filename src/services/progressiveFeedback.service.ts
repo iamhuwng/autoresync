@@ -2,7 +2,7 @@ import { get, ref, update } from 'firebase/database';
 import { database } from './firebase';
 import { withRestoreGuard } from './restoreGuard';
 import { getResultsByStudent } from './academicRecordService';
-import { executeGeminiWithKeyRotation } from './ai/gemini-key-rotation.service';
+import { runProgressiveFeedback } from './ai-port';
 import type { EnhancedTestResultRecord } from '../types/results.types';
 import type { ProgressiveFeedbackRecord, ProgressiveFeedbackSnapshot } from '../types/academicRecord.types';
 
@@ -231,72 +231,15 @@ async function generateAIProgressiveNarrative(context: {
     deterministicNarrative: ProgressiveAIFeedback;
 }): Promise<{ narrative: ProgressiveAIFeedback; model: string } | null> {
     try {
-        const prompt = {
+        const result = await runProgressiveFeedback({
             current: context.current,
             previous: context.previous,
             positives: context.positives,
             regressions: context.regressions,
             repetitions: context.repetitions,
             deterministicNarrative: context.deterministicNarrative,
-        };
-
-        const rotationResult = await executeGeminiWithKeyRotation<{
-            narrative: ProgressiveAIFeedback;
-            model: string;
-        }>({
-            callerName: 'ProgressiveFeedback',
-            exhaustedError: 'All Gemini keys exhausted',
-            attempt: async ({ key, GoogleGenerativeAI }) => {
-                const client = new GoogleGenerativeAI(key);
-                const model = client.getGenerativeModel({
-                    model: 'gemini-2.5-flash',
-                    generationConfig: {
-                        temperature: 0.2,
-                        maxOutputTokens: 2048,
-                        responseMimeType: 'application/json',
-                    },
-                });
-
-                const result = await model.generateContent(
-                    `You are an academic progress coach for a secondary-school student preparing for increasingly demanding English assessments.
-Write in a warm, observant, deeply human coaching voice.
-The student should feel understood, not processed.
-Write as one natural paragraph for the summary field.
-Do not write like a report.
-Do not use rigid labels or robotic transitions.
-Do not just name skill or task types without explaining what is actually going wrong or improving.
-Use the patterns in the recent results to explain what seems to be getting stronger, what is slipping, and what is repeating enough to risk fossilizing into a habit.
-When a weakness is mentioned, phrase it clearly in learning terms, not as a bare category name.
-When a repeated mistake is mentioned, make it clear that it may become a bad habit if left uncorrected.
-Offer guidance that feels calm, specific, and study-oriented.
-Do not mention AI, models, data windows, or exam names.
-Focus on patterns, changes, repeated mistakes, and the next best learning actions.
-The tone should guide the student toward stronger foundations, better accuracy, and more stable performance under test conditions.
-Return ONLY valid JSON with keys summary, progression, regression, repetition, advice.\n\n${JSON.stringify(prompt)}`
-                );
-
-                const text = result.response.text();
-                if (!text) {
-                    return { status: 'continue' };
-                }
-
-                const parsed = JSON.parse(text) as ProgressiveAIFeedback;
-                if (!parsed.summary || !parsed.advice) {
-                    return { status: 'continue' };
-                }
-
-                return {
-                    status: 'success',
-                    value: { narrative: parsed, model: 'gemini-2.5-flash' },
-                };
-            },
         });
-
-        if (rotationResult.success && rotationResult.value) {
-            return rotationResult.value;
-        }
-
-        return null;
+        return result.ok ? { narrative: result.data, model: result.meta.model } : null;
     } catch {
         return null;
     }

@@ -263,8 +263,6 @@ export interface TestCreationModalProps {
     onAction?: (actionName: string, metadata?: Record<string, unknown>) => void;
     /** Starts the Reading V2 draft-master flow from existing published Reading Passages. */
     onCreateReadingV2FromExistingPassages?: (metadata: ReadingV2ExistingPassagesInitialMetadata) => void;
-    /** Dev/test override. Auto V4 is the only active Auto lane. */
-    readingV2AutoPipelineLane?: Extract<ReadingV2AutoPipelineLane, 'v4-full-doc'>;
 }
 
 export interface ReadingV2ExistingPassagesInitialMetadata {
@@ -282,7 +280,7 @@ export interface ReadingV2ExistingPassagesInitialMetadata {
 
 const TABLE_PRESENTATION_DIAG_PREFIX = '[Diag][TablePresentationAudit]';
 const READING_V2_AUTO_IMPORT_DIAG_PREFIX = '[Diag][ReadingV2AutoImport]';
-const READING_V2_AUTO_ACTIVE_PIPELINE_LANE: Extract<ReadingV2AutoPipelineLane, 'v4-full-doc'> = 'v4-full-doc';
+const READING_V2_AUTO_ACTIVE_PIPELINE_LANE: ReadingV2AutoPipelineLane = 'v4-full-doc';
 const READING_V2_AUTO_SECRET_PATTERN = /\b(?:AIza[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{12,})\b/g;
 const READING_V2_AUTO_WINDOWS_PATH_PATTERN = /[A-Z]:\\[^:\n\r"]+/g;
 
@@ -592,7 +590,6 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
     initialData,
     onAction,
     onCreateReadingV2FromExistingPassages,
-    readingV2AutoPipelineLane = READING_V2_AUTO_ACTIVE_PIPELINE_LANE,
 }) => {
     const navigate = useNavigate();
     // ─── Auth ────────────────────────────────────────────────────
@@ -1197,8 +1194,6 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
         const requestId = readingV2AutoRequestIdRef.current + 1;
         const providerLabel = 'auto-v4';
         const autoImportOptions = {
-            pipelineLane: READING_V2_AUTO_ACTIVE_PIPELINE_LANE,
-            forceV4Pipeline: true,
             onDiagnosticEvent: appendReadingV2AutoDiagnosticLog,
         };
         readingV2AutoRequestIdRef.current = requestId;
@@ -1404,7 +1399,6 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
         navigate,
         onAction,
         onClose,
-        readingV2AutoPipelineLane,
         readingV2AutoSource,
         stepData.testType,
     ]);

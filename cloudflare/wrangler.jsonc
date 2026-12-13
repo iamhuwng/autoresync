@@ -17,6 +17,12 @@
   "ai": {
     "binding": "AI"
   },
+  "services": [
+    {
+      "binding": "THCS_GEMMA",
+      "service": "thcs-gemma"
+    }
+  ],
   "r2_buckets": [
     {
       "binding": "R2_BUCKET",

@@ -25,7 +25,7 @@ describe('AiQuotaLedger behaviour-free DO floor (Slice 2a)', () => {
     const status = await stub.status();
     expect(status).toEqual({
       ready: true,
-      mode: 'floor',
+      mode: 'active',
       sqliteOk: true,
     });
   });

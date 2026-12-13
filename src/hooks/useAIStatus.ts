@@ -4,7 +4,7 @@
  * Provides shared AI availability status for UI components.
  * Subscribes to the centralized AI status store and exposes:
  * - Whether AI is available
- * - Whether the system is in "maintenance" mode (all keys exhausted)
+ * - Whether the system is in "maintenance" mode (gateway unavailable)
  * - A human-readable reason string for banners
  *
  * @module useAIStatus
@@ -24,7 +24,7 @@ import {
 export interface AIStatusState {
     /** Whether at least one AI provider is available */
     available: boolean;
-    /** True when all keys are exhausted (maintenance mode) */
+    /** True when the gateway has no available capacity (maintenance mode) */
     maintenance: boolean;
     /** Human-readable reason when unavailable */
     reason: string | undefined;
@@ -48,7 +48,7 @@ export function useAIStatus(): [AIStatusState, AIStatusActions] {
 
     const details = snapshot.details;
     const available = details?.available ?? true;
-    const maintenance = Boolean(details && !details.available && details.totalKeys > 0);
+    const maintenance = Boolean(details && !details.available && !details.inconclusive);
 
     const refresh = useCallback(async () => {
         invalidateAIStatusCache();

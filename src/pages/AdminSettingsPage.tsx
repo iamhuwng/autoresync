@@ -11,6 +11,7 @@ import { get, onValue, ref, remove as removeDb, set, update as updateDb } from '
 import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
 import { AdminTagManager } from '../components/admin/AdminTagManager';
+import { AiGatewayControlsPanel } from '../components/admin/AiGatewayControlsPanel';
 import { TestTypeAdminPanel } from '../components/admin/TestTypeAdminPanel';
 import { PublicBookReviewPanel } from '../components/admin/PublicBookReviewPanel';
 import { AdminLayout } from '../components/navigation';
@@ -891,6 +892,11 @@ const AdminSettingsPage: React.FC = () => {
         []
     );
 
+    const handleKeysReconciled = useCallback(async () => {
+        const refreshed = await getAPIKeys(true);
+        setConfig(refreshed);
+    }, []);
+
     const handleSectionChange = useCallback(
         (section: AdminSettingsSection) => {
             setActiveSection(section);
@@ -1046,6 +1052,12 @@ const AdminSettingsPage: React.FC = () => {
                     <ExternalConnectionManagePanel mode="super_admin" />
                 ) : (
                     <>
+                        {/* AI Gateway Model Switches, Health & Key Reconciliation */}
+                        <AiGatewayControlsPanel
+                            onKeysReconciled={handleKeysReconciled}
+                            onTrackAction={trackAdminAction}
+                        />
+
                         {/* Gemini API Keys */}
                         <Card variant="glass" style={{ padding: '1.5rem', marginBottom: '1.5rem' }}>
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
