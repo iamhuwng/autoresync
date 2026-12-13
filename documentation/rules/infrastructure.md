@@ -155,6 +155,20 @@ Rules:
 - `StudentAgendaObject` enforces Rule 11 Restore Guard fail-closed against `system_flags/restore_in_progress` and uses ETag-verified mirror reconciliation so a restored RTDB backup is never overwritten by stale Durable Object state.
 - Backup coverage: `r2-backup-worker/src/backup/data-backup.ts` includes `'student_agenda'` in `RTDB_REQUIRED_NODES`. Any change to the agenda mirror schema or backup/restore discovery must preserve backup and pre-restore snapshot coverage.
 
+### Teacher Done Student Classification Node
+
+Teacher "Done" teaching-engagement classifications live under a dedicated teacher-private top-level RTDB path:
+
+```text
+teacher_student_done/{teacherId}/{studentId}: <positiveEpochMs>
+```
+
+Rules:
+- Never store `teacherStudentDone` under `users/{teacherId}` because `users/$uid/.read` is `auth != null` (ancestor read cannot be revoked by child rules). `users/$uid/$field/.write` explicitly denies `$field === 'teacherStudentDone'`.
+- `database.rules.json` denies root writes and restricts `teacher_student_done/$teacherId` read/write strictly to the owning `teacher`/`super_admin` (`$teacherId === auth.uid`) or `super_admin`, validating every value as a positive number (`newData.isNumber() && newData.val() > 0`).
+- Backup coverage: `r2-backup-worker/src/backup/data-backup.ts` includes `'teacher_student_done'` in `RTDB_REQUIRED_NODES`.
+- Deploy requirement: changes to `database.rules.json` require `firebase deploy --only database` (never assume local/emulator rule tests prove deployed remote rules).
+
 ---
 
 ## Rule 13 — Client-Driven Multi-Step for Heavy Serverless Workloads

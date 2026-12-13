@@ -14,7 +14,7 @@
         ".read": "auth != null",
         ".write": "root.child('users').child(auth.uid).child('role').val() === 'super_admin' || ($uid === auth.uid && !data.exists() && newData.child('role').val() === 'student' && newData.child('status').val() === 'active' && !newData.child('roles').exists())",
         "$field": {
-          ".write": "$uid === auth.uid && data.parent().exists() && $field !== 'role' && $field !== 'roles' && $field !== 'status'"
+          ".write": "$uid === auth.uid && data.parent().exists() && $field !== 'role' && $field !== 'roles' && $field !== 'status' && $field !== 'teacherStudentDone'"
         }
       },
       ".indexOn": [
@@ -2768,6 +2768,17 @@
       "$studentId": {
         ".read": "auth != null && auth.uid === $studentId",
         ".write": "false"
+      }
+    },
+    "teacher_student_done": {
+      ".read": "root.child('users').child(auth.uid).child('role').val() === 'super_admin'",
+      ".write": false,
+      "$teacherId": {
+        ".read": "auth != null && (($teacherId === auth.uid && (root.child('users').child(auth.uid).child('role').val() === 'teacher' || root.child('users').child(auth.uid).child('role').val() === 'super_admin')) || root.child('users').child(auth.uid).child('role').val() === 'super_admin')",
+        ".write": "auth != null && (($teacherId === auth.uid && (root.child('users').child(auth.uid).child('role').val() === 'teacher' || root.child('users').child(auth.uid).child('role').val() === 'super_admin')) || root.child('users').child(auth.uid).child('role').val() === 'super_admin')",
+        "$studentId": {
+          ".validate": "newData.isNumber() && newData.val() > 0"
+        }
       }
     },
     "history": {

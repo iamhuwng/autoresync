@@ -229,6 +229,14 @@ describe('data backup RTDB step', () => {
         });
       }
 
+      if (path === 'teacher_student_done') {
+        return json({
+          'teacher-1': {
+            'student-1': 1_700_000_000_000,
+          },
+        });
+      }
+
       throw new Error(`Unexpected fetch ${url.toString()}`);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -340,6 +348,11 @@ describe('data backup RTDB step', () => {
           version: 2,
         }),
       },
+      teacher_student_done: {
+        'teacher-1': {
+          'student-1': 1_700_000_000_000,
+        },
+      },
     });
     expect(savedData).not.toHaveProperty('system_flags');
     expect(savedMeta?.entityCounts.rtdb).toMatchObject({
@@ -353,6 +366,7 @@ describe('data backup RTDB step', () => {
       book_activity: 2,
       tests: 1,
       student_agenda: 1,
+      teacher_student_done: 1,
     });
   });
 
@@ -419,6 +433,14 @@ describe('data backup RTDB step', () => {
         });
       }
 
+      if (path === 'teacher_student_done') {
+        return json({
+          'teacher-1': {
+            'student-1': 1_700_000_000_000,
+          },
+        });
+      }
+
       throw new Error(`Unexpected fetch ${url.toString()}`);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -441,9 +463,11 @@ describe('data backup RTDB step', () => {
 
     expect(savedData).toHaveProperty('book_activity.materials.activity-1.ownerId', 'teacher-1');
     expect(savedData).toHaveProperty('student_agenda.student-1.events.evt-1.title', 'IELTS Reading Block');
+    expect(savedData).toHaveProperty('teacher_student_done.teacher-1.student-1', 1_700_000_000_000);
     expect(savedMeta?.entityCounts.rtdb).toMatchObject({
       book_activity: 2,
       student_agenda: 1,
+      teacher_student_done: 1,
     });
   });
 

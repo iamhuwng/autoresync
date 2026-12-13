@@ -360,12 +360,12 @@ export const updateUserGroup = async (uid: string, group: string): Promise<void>
 };
 
 /**
- * Read a teacher's Done student classification map (`users/{teacherId}/teacherStudentDone`).
+ * Read a teacher's Done student classification map (`teacher_student_done/{teacherId}`).
  * Done is a teaching-engagement classification only; it never mutates assignments or enrollments.
  */
 export const getTeacherDoneStudents = async (teacherId: string): Promise<Record<string, number>> => {
     if (!teacherId) return {};
-    const snapshot = await get(ref(database, `users/${teacherId}/teacherStudentDone`));
+    const snapshot = await get(ref(database, `teacher_student_done/${teacherId}`));
     if (!snapshot.exists()) return {};
     const raw = snapshot.val();
     if (!raw || typeof raw !== 'object') return {};
@@ -374,15 +374,13 @@ export const getTeacherDoneStudents = async (teacherId: string): Promise<Record<
         if (!studentId) continue;
         if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
             result[studentId] = value;
-        } else if (value === true) {
-            result[studentId] = Date.now();
         }
     }
     return result;
 };
 
 /**
- * Persist a teacher's Done student classification map under `users/{teacherId}/teacherStudentDone`.
+ * Persist a teacher's Done student classification map under `teacher_student_done/{teacherId}`.
  */
 export const setTeacherDoneStudents = async (
     teacherId: string,
@@ -392,6 +390,6 @@ export const setTeacherDoneStudents = async (
         throw new Error('Teacher ID is required.');
     }
     const payload = Object.keys(doneMap).length > 0 ? doneMap : null;
-    await set(ref(database, `users/${teacherId}/teacherStudentDone`), payload);
+    await set(ref(database, `teacher_student_done/${teacherId}`), payload);
 };
 
