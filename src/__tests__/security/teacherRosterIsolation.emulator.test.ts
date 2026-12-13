@@ -701,4 +701,70 @@ describe('RTDB Teacher Roster Isolation Rules', () => {
     });
     await assertSucceeds(teacherB.ref('classes/class-counterless-remove/students/student-1').remove());
   });
+
+  it('isolates teacher_student_done strictly to the owning teacher or super_admin and blocks legacy users/$uid/teacherStudentDone writes', async () => {
+    const teacherA = env.authenticatedContext('teacher-a').database();
+    const teacherB = env.authenticatedContext('teacher-b').database();
+    const student1 = env.authenticatedContext('student-1').database();
+    const admin = env.authenticatedContext('admin-1').database();
+    const unauth = env.unauthenticatedContext().database();
+
+    // Owning teacher can write, read, update, and clear their own Done map
+    await assertSucceeds(
+      teacherA.ref('teacher_student_done/teacher-a').set({
+        'student-1': 1700000000000,
+      })
+    );
+    const ownSnap = await assertSucceeds(teacherA.ref('teacher_student_done/teacher-a').get());
+    expect(ownSnap.val()).toEqual({ 'student-1': 1700000000000 });
+
+    await assertSucceeds(
+      teacherA.ref('teacher_student_done/teacher-a/student-2').set(1700000005000)
+    );
+
+    // Invalid Done timestamp values are rejected
+    await assertFails(teacherA.ref('teacher_student_done/teacher-a/student-1').set(true));
+    await assertFails(teacherA.ref('teacher_student_done/teacher-a/student-1').set(0));
+    await assertFails(teacherA.ref('teacher_student_done/teacher-a/student-1').set(-1));
+    await assertFails(teacherA.ref('teacher_student_done/teacher-a/student-1').set('now'));
+    await assertFails(teacherA.ref('teacher_student_done/teacher-a/student-1').set({ ts: 123 }));
+
+    // Another teacher cannot enumerate root or read/write/delete Teacher A's Done map
+    await assertFails(teacherB.ref('teacher_student_done').get());
+    await assertFails(teacherB.ref('teacher_student_done/teacher-a').get());
+    await assertFails(teacherB.ref('teacher_student_done/teacher-a/student-1').get());
+    await assertFails(teacherB.ref('teacher_student_done/teacher-a').set({ 'student-1': 1700000010000 }));
+    await assertFails(teacherB.ref('teacher_student_done/teacher-a/student-1').remove());
+    await assertFails(teacherB.ref('teacher_student_done').set(null));
+
+    // Students cannot read or write any teacher_student_done path (including their own uid)
+    await assertFails(student1.ref('teacher_student_done').get());
+    await assertFails(student1.ref('teacher_student_done/teacher-a').get());
+    await assertFails(student1.ref('teacher_student_done/student-1').get());
+    await assertFails(student1.ref('teacher_student_done/student-1').set({ 'student-2': 1700000000000 }));
+    await assertFails(student1.ref('teacher_student_done/teacher-a').set(null));
+
+    // Unauthenticated clients cannot read or write
+    await assertFails(unauth.ref('teacher_student_done/teacher-a').get());
+    await assertFails(unauth.ref('teacher_student_done/teacher-a').set({ 'student-1': 1700000000000 }));
+
+    // Retired world-readable users/$uid/teacherStudentDone write path is denied
+    await assertFails(
+      teacherA.ref('users/teacher-a/teacherStudentDone').set({ 'student-1': 1700000000000 })
+    );
+
+    // Super admin retains read/write access for admin/backup operations
+    const adminSnap = await assertSucceeds(admin.ref('teacher_student_done').get());
+    expect(adminSnap.val()).toEqual({
+      'teacher-a': {
+        'student-1': 1700000000000,
+        'student-2': 1700000005000,
+      },
+    });
+
+    // Owning teacher can restore/clear their Done map back to empty (null)
+    await assertSucceeds(teacherA.ref('teacher_student_done/teacher-a').set(null));
+    const clearedSnap = await assertSucceeds(teacherA.ref('teacher_student_done/teacher-a').get());
+    expect(clearedSnap.exists()).toBe(false);
+  });
 });
