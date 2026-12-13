@@ -2,6 +2,10 @@
 
 Canonical repository-native documentation index. For agent entry instructions, start at root [`AGENTS.md`](../AGENTS.md) and [`DESIGN.md`](../DESIGN.md).
 
+Documentation maintenance
+
+Keep current contracts, policies, ownership rules, and system boundaries in their owning architecture or rules document. Historical changelog records are read-only context and are not a required maintenance ledger.
+
 ---
 
 ## 1. Student View Documentation System (PRD 0064)

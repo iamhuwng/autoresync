@@ -49,7 +49,7 @@ Record the deployment ID.
 Repeat the shared check with `--worker-phase postdeploy` and a separate receipt.
 The observed active version must equal the version this operation promoted.
 Record live evidence and the authenticated browser verification result, if
-available, in the master changelog. If publication is interrupted, query
+available, in the retained release evidence. If publication is interrupted, query
 Cloudflare deployments and versions for this operation before retrying a write.
 If a confirmed rollout causes a regression, use the same traffic-only command
 to restore version `7f4edb63-4727-4d0c-9e46-ade6dd51a602` to 100% and re-run

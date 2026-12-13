@@ -234,3 +234,9 @@ Documentation-only update (`docs/student-view-documentation-system`) adds `docum
 ## 2026-12-14 Teacher Student History Tier 2 Overhaul
 
 `feat/teacher-student-history-overhaul` migrates `TeacherStudentHistoryPage.tsx` (`/teacher/student/:studentId/history`) onto `RecordDetailLayout` (Archetype 3) inside the persistent `TeacherShellRoute`, extracts `StudentHistoryRow.tsx`, harmonizes its 4 exclusive widgets (`ResultFilters.tsx`, `BandScoreProgress.tsx`, `ProgressLineChart.tsx`, `SkillRadarChart.tsx`) onto warm matte `--teacher-*` tokens with explicit `Asia/Ho_Chi_Minh` date boundaries and per-chart `ErrorBoundary` containment, fixes `.teacher-workspace-header` scroll overlap in `TeacherWorkspaceHeader.css`, and registers all migrated files in `scripts/check-teacher-legacy-residue.mjs`. No saved-result shell (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), `ResultDetailPage` dispatch, result route, or `test_results/{resultId}` storage path changed.
+
+## Documentation maintenance boundary
+
+This map is the living source for current result surfaces. Archived change records
+provide historical context and do not require updates during routine implementation,
+review, release, or handoff work.

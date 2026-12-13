@@ -6,7 +6,6 @@ Companion docs:
 - `documentation/architecture/result-visibility-ownership-governance.md`
 - `documentation/result-visibility-producer-consumer-contract.md`
 - `documentation/architecture/result-view/visibility-policy.md`
-- `documentation/architecture/changelog/homework-result-visibility-repair.md`
 
 ## Absolute Rule
 
@@ -50,7 +49,6 @@ Result visibility is determined by teaching-context ownership and permitted solo
 - updated `documentation/architecture/result-view/visibility-policy.md`
 - updated `documentation/result-visibility-producer-consumer-contract.md`
 - updated `documentation/rules/result-visibility-review-checklist.md`
-- updated `documentation/architecture/changelog/result-view-fr-closure-matrix.md` when closure mapping changes
 
 ## Grep Audit Prompts
 

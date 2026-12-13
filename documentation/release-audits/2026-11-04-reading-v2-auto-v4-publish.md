@@ -42,7 +42,7 @@ deployment configuration and dependencies are unchanged from the live base.
 
 The first activation attempt was rejected by Firebase because its generated
 release message exceeded 255 characters. A supported, source-bound 135-character
-pending changelog entry fixed the retry; no deployment safeguards were bypassed.
+pending release record fixed the retry; no deployment safeguards were bypassed.
 The failed attempt's logs remain under `tmp/reading-v2-publish-release/attempt-1*`.
 
 Source-fidelity blockers require a corrected import. This release performs no
