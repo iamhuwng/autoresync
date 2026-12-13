@@ -12,7 +12,7 @@ import {
 } from '../config/readingV2FeatureFlags';
 import { logTeacherMaterialsDiagnostic } from '../utils/teacherMaterialsDiagnostics';
 import { toast } from '../components/modern';
-import { TeacherWorkspaceShell } from '../components/teacher-ui';
+import { TeacherConfirmDialog, TeacherWorkspaceShell } from '../components/teacher-ui';
 import { createMaterialBooksRepository } from '../services/materialCatalog/materialBooks.service';
 import { database } from '../services/firebase';
 import { shouldShowReadingV2TeacherLobbyItem } from '../services/reading-v2/readingV2TeacherLobbyIntegration.service';
@@ -134,6 +134,29 @@ const TeacherLobbyPage = () => {
   });
   const { testTypeConfigs, pinnedTestTypeIds } = testTypes;
   const [listeningV2ArchiveTarget, setListeningV2ArchiveTarget] = useState(null);
+  const [pendingConfirm, setPendingConfirm] = useState(null);
+  const pendingConfirmResolveRef = useRef(null);
+  const requestConfirmation = useCallback(({ title, message, confirmLabel = 'Confirm', tone = 'danger' }) => (
+    new Promise((resolve) => {
+      if (pendingConfirmResolveRef.current) {
+        pendingConfirmResolveRef.current(false);
+      }
+      pendingConfirmResolveRef.current = resolve;
+      setPendingConfirm({ title, message, confirmLabel, tone });
+    })
+  ), []);
+  const resolveConfirmation = useCallback((accepted) => {
+    const resolve = pendingConfirmResolveRef.current;
+    pendingConfirmResolveRef.current = null;
+    setPendingConfirm(null);
+    if (resolve) resolve(accepted);
+  }, []);
+  useEffect(() => () => {
+    if (pendingConfirmResolveRef.current) {
+      pendingConfirmResolveRef.current(false);
+      pendingConfirmResolveRef.current = null;
+    }
+  }, []);
   const [thcsGradeFilter, setThcsGradeFilter] = useState('all');
   const [thcsExamTypeFilter, setThcsExamTypeFilter] = useState('all');
   const [draftKindFilter, setDraftKindFilter] = useState('all');
@@ -505,7 +528,13 @@ const TeacherLobbyPage = () => {
         return 'reviewing-listening-v2-master';
       }
 
-      if (!window.confirm(`Are you sure you want to ${verb} "${testTitle || 'this test'}"?`)) {
+      const confirmed = await requestConfirmation({
+        title: archive ? 'Archive test' : 'Delete test',
+        message: `Are you sure you want to ${verb} "${testTitle || 'this test'}"?`,
+        confirmLabel: archive ? 'Archive' : 'Delete',
+        tone: 'danger',
+      });
+      if (!confirmed) {
         return 'cancelled';
       }
       await deleteTest(test);
@@ -517,7 +546,7 @@ const TeacherLobbyPage = () => {
       toast.error(message);
       return 'failed';
     }
-  }, [deleteTest, reviewReadingMasterRemoval, trackAction]);
+  }, [deleteTest, requestConfirmation, reviewReadingMasterRemoval, trackAction]);
 
   const handleDeleteDraft = useCallback(async (draft) => {
     const draftTitle = draft.metadata?.title || draft?.title || 'Untitled Draft';
@@ -525,7 +554,13 @@ const TeacherLobbyPage = () => {
     const confirmMessage = isListeningDraft
       ? `Discard Listening draft "${draftTitle}"?`
       : `Delete draft "${draftTitle}"? This cannot be undone.`;
-    if (!window.confirm(confirmMessage)) return;
+    const confirmed = await requestConfirmation({
+      title: isListeningDraft ? 'Discard Listening draft' : 'Delete draft',
+      message: confirmMessage,
+      confirmLabel: isListeningDraft ? 'Discard' : 'Delete',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     trackAction(isListeningDraft ? 'discardListeningDraft' : 'deleteDraft', {
       draftId: draft.id,
       draftKind: draft.draftKind,
@@ -544,7 +579,7 @@ const TeacherLobbyPage = () => {
           : 'Could not delete draft. Refresh Drafts and try again.',
       );
     }
-  }, [deleteDraft, trackAction]);
+  }, [deleteDraft, requestConfirmation, trackAction]);
 
   const handleToggleTestSelection = useCallback((test) => {
     handleToggleMaterialSelection(getTestSelectionId(test));
@@ -603,7 +638,7 @@ const TeacherLobbyPage = () => {
       compose: createFromPassages, composition: readingMasterCreation,
     },
     books: { archive: bookWorkflow.archiveBooks },
-    setSelectedIds: setSelectedMaterialIds, trackAction,
+    setSelectedIds: setSelectedMaterialIds, trackAction, confirmAction: requestConfirmation,
   });
 
   const handleMaterialListActionError = useCallback((error) => {
@@ -873,6 +908,15 @@ const TeacherLobbyPage = () => {
           void refreshTests();
         }}
         onClose={() => setListeningV2ArchiveTarget(null)}
+      />
+      <TeacherConfirmDialog
+        open={Boolean(pendingConfirm)}
+        title={pendingConfirm?.title ?? 'Confirm action'}
+        message={pendingConfirm?.message ?? ''}
+        confirmLabel={pendingConfirm?.confirmLabel ?? 'Confirm'}
+        tone={pendingConfirm?.tone ?? 'danger'}
+        onConfirm={() => resolveConfirmation(true)}
+        onCancel={() => resolveConfirmation(false)}
       />
     </TeacherWorkspaceShell>
   );

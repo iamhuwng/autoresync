@@ -812,7 +812,10 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     const row = await screen.findByTestId('material-list-row-delete-failure-test');
     await user.click(await rowAction(user, row, 'Delete'));
 
-    expect(mocks.confirm).toHaveBeenCalledWith('Are you sure you want to delete "Delete Failure Test"?');
+    const deleteDialog = await screen.findByRole('dialog', { name: 'Delete test' });
+    expect(deleteDialog).toHaveTextContent('Are you sure you want to delete "Delete Failure Test"?');
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    await user.click(within(deleteDialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => {
       expect(screen.getByText('Summary write failed').closest('.toast-card')).toBeInTheDocument();
     });
@@ -1373,7 +1376,10 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
 
     await user.click(screen.getByRole('button', { name: 'Delete selected' }));
 
-    expect(mocks.confirm).toHaveBeenCalledWith('Delete 2 selected tests? This cannot be undone.');
+    const bulkDeleteDialog = await screen.findByRole('dialog', { name: 'Delete selected tests' });
+    expect(bulkDeleteDialog).toHaveTextContent('Delete 2 selected tests? This cannot be undone.');
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    await user.click(within(bulkDeleteDialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => {
       expect(mocks.deleteTest).toHaveBeenCalledTimes(2);
     });
@@ -1462,7 +1468,10 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     expect(screen.getByRole('button', { name: 'Review Reading V2 removal' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Delete simple selected' }));
-    expect(mocks.confirm).toHaveBeenCalledWith('Are you sure you want to delete "Simple Delete Test"?');
+    const simpleDeleteDialog = await screen.findByRole('dialog', { name: 'Delete test' });
+    expect(simpleDeleteDialog).toHaveTextContent('Are you sure you want to delete "Simple Delete Test"?');
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    await user.click(within(simpleDeleteDialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => {
       expect(mocks.deleteTest).toHaveBeenCalledWith(expect.objectContaining({ id: 'simple-delete-test' }));
     });
@@ -3357,7 +3366,10 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     await user.click(await screen.findByRole('button', { name: 'Select Bulk Draft Delete' }));
     await user.click(screen.getByRole('button', { name: 'Delete selected' }));
 
-    expect(mocks.confirm).toHaveBeenCalledWith('Delete 1 selected draft? This cannot be undone.');
+    const bulkDraftDialog = await screen.findByRole('dialog', { name: 'Delete selected drafts' });
+    expect(bulkDraftDialog).toHaveTextContent('Delete 1 selected draft? This cannot be undone.');
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    await user.click(within(bulkDraftDialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => {
       expect(mocks.deleteDraft).toHaveBeenCalledWith(expect.objectContaining({ id: 'draft-bulk-delete' }));
     });
@@ -3379,6 +3391,9 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     await user.click(screen.getByRole('tab', { name: 'Drafts' }));
     await user.click(screen.getByRole('button', { name: 'Select Unpublished draft' }));
     await user.click(screen.getByRole('button', { name: 'Delete selected' }));
+
+    const failedDraftDialog = await screen.findByRole('dialog', { name: 'Delete selected drafts' });
+    await user.click(within(failedDraftDialog).getByRole('button', { name: 'Delete' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not delete selected drafts.');
     expect(screen.queryByText(/Deleted 1 draft\./)).not.toBeInTheDocument();
@@ -4047,12 +4062,17 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
 
     // Discard Listening draft passes full draft object and uses discard confirmation + announcement
     await user.click(within(listeningCard).getByRole('button', { name: 'Delete Draft' }));
-    expect(confirmSpy).toHaveBeenCalledWith('Discard Listening draft "IELTS Cambridge 14: Test 1 - Listening"?');
-    expect(mocks.deleteDraft).toHaveBeenCalledWith(expect.objectContaining({
-      id: 'draft-ed850cad2ea2b1654693ba73cd56cd28',
-      draftKind: 'listening',
-      conflictToken: 5,
-    }));
+    const discardDialog = await screen.findByRole('dialog', { name: 'Discard Listening draft' });
+    expect(discardDialog).toHaveTextContent('Discard Listening draft "IELTS Cambridge 14: Test 1 - Listening"?');
+    expect(confirmSpy).not.toHaveBeenCalled();
+    await user.click(within(discardDialog).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => {
+      expect(mocks.deleteDraft).toHaveBeenCalledWith(expect.objectContaining({
+        id: 'draft-ed850cad2ea2b1654693ba73cd56cd28',
+        draftKind: 'listening',
+        conflictToken: 5,
+      }));
+    });
 
     // Clear filters restores both drafts
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
@@ -4291,11 +4311,16 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     await user.click(screen.getByRole('tab', { name: 'Drafts' }));
     const cardToDelete = screen.getByTestId(`material-list-row-${compositionId}`);
     await user.click(within(cardToDelete).getByRole('button', { name: 'Delete Draft' }));
-    expect(confirmSpy).toHaveBeenCalledWith('Delete draft "Saved Draft After Reorder"? This cannot be undone.');
-    expect(mocks.deleteDraft).toHaveBeenCalledWith(expect.objectContaining({
-      id: compositionId,
-      draftKind: 'reading-v2-composition',
-    }));
+    const draftDeleteDialog = await screen.findByRole('dialog', { name: 'Delete draft' });
+    expect(draftDeleteDialog).toHaveTextContent('Delete draft "Saved Draft After Reorder"? This cannot be undone.');
+    expect(confirmSpy).not.toHaveBeenCalled();
+    await user.click(within(draftDeleteDialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => {
+      expect(mocks.deleteDraft).toHaveBeenCalledWith(expect.objectContaining({
+        id: compositionId,
+        draftKind: 'reading-v2-composition',
+      }));
+    });
 
     toast.clear();
     mocks.dbReads[compositionPath] = null;

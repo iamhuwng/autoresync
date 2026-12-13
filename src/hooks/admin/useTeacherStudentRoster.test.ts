@@ -297,4 +297,80 @@ describe('useTeacherStudentRoster', () => {
         expect(result.current.classes.map((c) => c.id)).toEqual(['teacher-2-class']);
         expect(result.current.requests.map((r) => r.id)).toEqual(['teacher-2-req']);
     });
+
+    it('serializes overlapping Done mutations so neither whole-map write drops the other', async () => {
+        const firstWrite = createDeferred<void>();
+        mocks.setTeacherDoneStudents
+            .mockImplementationOnce(() => firstWrite.promise)
+            .mockResolvedValueOnce(undefined);
+
+        const { result } = renderHook(() => useTeacherStudentRoster('teacher-1'));
+
+        await waitFor(() => {
+            expect(result.current.loading).toBe(false);
+        });
+
+        let first!: Promise<void>;
+        let second!: Promise<void>;
+        act(() => {
+            first = result.current.setStudentsDone(['student-1'], true);
+            second = result.current.setStudentsDone(['student-2'], true);
+        });
+
+        await waitFor(() => expect(mocks.setTeacherDoneStudents).toHaveBeenCalledTimes(1));
+        expect(mocks.setTeacherDoneStudents).toHaveBeenLastCalledWith('teacher-1', {
+            'student-1': expect.any(Number),
+        });
+
+        await act(async () => {
+            firstWrite.resolve();
+            await Promise.all([first, second]);
+        });
+
+        expect(mocks.setTeacherDoneStudents).toHaveBeenCalledTimes(2);
+        expect(mocks.setTeacherDoneStudents).toHaveBeenLastCalledWith('teacher-1', {
+            'student-1': expect.any(Number),
+            'student-2': expect.any(Number),
+        });
+        expect(result.current.doneStudentIds).toEqual({
+            'student-1': expect.any(Number),
+            'student-2': expect.any(Number),
+        });
+    });
+
+    it('keeps the Done write queue healthy after a failed mutation without poisoning local state', async () => {
+        mocks.setTeacherDoneStudents
+            .mockRejectedValueOnce(new Error('RTDB write failed'))
+            .mockResolvedValueOnce(undefined);
+
+        const { result } = renderHook(() => useTeacherStudentRoster('teacher-1'));
+
+        await waitFor(() => {
+            expect(result.current.loading).toBe(false);
+        });
+
+        let caughtError: unknown = null;
+        await act(async () => {
+            try {
+                await result.current.setStudentsDone(['student-1'], true);
+            } catch (err) {
+                caughtError = err;
+            }
+        });
+
+        expect(caughtError).toBeInstanceOf(Error);
+        expect((caughtError as Error).message).toBe('RTDB write failed');
+        expect(result.current.doneStudentIds).toEqual({});
+
+        await act(async () => {
+            await result.current.setStudentsDone(['student-2'], true);
+        });
+
+        expect(mocks.setTeacherDoneStudents).toHaveBeenLastCalledWith('teacher-1', {
+            'student-2': expect.any(Number),
+        });
+        expect(result.current.doneStudentIds).toEqual({
+            'student-2': expect.any(Number),
+        });
+    });
 });

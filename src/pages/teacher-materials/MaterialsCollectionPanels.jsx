@@ -1,5 +1,4 @@
 import React from 'react';
-import { Card } from '../../components/modern';
 import MaterialListView from '../../components/modern/MaterialListView';
 import { isListeningV2Item, toBookMaterialListRow } from '../../components/modern/materialListAdapter';
 import { getBookSelectionId } from '../../hooks/test/useMaterialSelection';
@@ -17,14 +16,14 @@ export function CollectionLoading({ label }) {
 
 export function CollectionMessage({ title, children, isError = false, onRetry, action }) {
   return (
-    <Card variant="glass" className="materials-collection-message">
+    <div className="materials-collection-message" role={isError ? 'alert' : 'status'}>
       <h3 className={isError ? 'materials-collection-message__title is-error' : 'materials-collection-message__title'}>
         {title}
       </h3>
       <p>{children}</p>
       {isError && onRetry && <button type="button" onClick={() => void onRetry()}>Retry</button>}
       {!isError && action}
-    </Card>
+    </div>
   );
 }
 

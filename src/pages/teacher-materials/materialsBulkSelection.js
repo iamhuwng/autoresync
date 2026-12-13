@@ -70,7 +70,7 @@ async function refreshAfterRemoval(refresh, itemLabel) {
   }
 }
 
-async function deleteSelectedAssessments(items, selectionCount, commands, reconcile, trackAction) {
+async function deleteSelectedAssessments(items, selectionCount, commands, reconcile, trackAction, confirmAction) {
   const reconcileDeleted = async (deleted) => {
     const ids = deleted.map(getTestSelectionId);
     reconcile(ids);
@@ -88,7 +88,13 @@ async function deleteSelectedAssessments(items, selectionCount, commands, reconc
     return;
   }
 
-  if (!window.confirm(`Delete ${items.length} selected tests? This cannot be undone.`)) return;
+  const confirmed = await confirmAction({
+    title: 'Delete selected tests',
+    message: `Delete ${items.length} selected tests? This cannot be undone.`,
+    confirmLabel: 'Delete',
+    tone: 'danger',
+  });
+  if (!confirmed) return;
   recordAction(trackAction, 'deleteSelectedMaterials', 'test', items.length);
   const deleted = await runRemovals(items, commands.deleteConfirmed, () => true);
   if (deleted.length) {
@@ -108,7 +114,7 @@ const draftCount = (count, draftLabel) => `${count} ${draftLabel}${count === 1 ?
 const isListeningDraft = (draft) => draft?.draftKind === 'listening';
 const isOwnedPassage = (passage) => Boolean(passage?.isOwner);
 
-function draftAction(items, commands, reconcile, trackAction) {
+function draftAction(items, commands, reconcile, trackAction, confirmAction) {
   const listening = items.filter(isListeningDraft).length;
   const other = items.length - listening;
   const label = other === 0 ? 'Discard selected' : listening ? 'Remove selected' : 'Delete selected';
@@ -121,7 +127,13 @@ function draftAction(items, commands, reconcile, trackAction) {
       : listening
         ? `Discard ${discardLabel} and delete ${deleteLabel}?`
         : `Delete ${draftCount(other, 'selected draft')}? This cannot be undone.`;
-    if (!window.confirm(prompt)) return;
+    const confirmed = await confirmAction({
+      title: other === 0 ? 'Discard selected drafts' : listening ? 'Remove selected drafts' : 'Delete selected drafts',
+      message: prompt,
+      confirmLabel: other === 0 ? 'Discard' : listening ? 'Remove' : 'Delete',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
 
     recordAction(trackAction, 'deleteSelectedMaterials', 'draft', items.length);
     const removed = await runRemovals(items, commands.delete, (result) => result === true);
@@ -155,7 +167,7 @@ function assignmentRecords(items, family) {
   return { all, assignable };
 }
 
-function assessmentActions(items, collection, ownerId, role, commands, reconcile, trackAction) {
+function assessmentActions(items, collection, ownerId, role, commands, reconcile, trackAction, confirmAction) {
   const { all, assignable } = assignmentRecords(items, 'test');
   const assignmentReason = all.length === 1 && !all[0].assignability.assignable
     ? homeworkAssignmentReasonMessage(all[0].assignability.reasonCode)
@@ -191,7 +203,7 @@ function assessmentActions(items, collection, ownerId, role, commands, reconcile
   if (simple.length) {
     actions.push(selectionAction(
       'delete-selected-tests', reading.length ? 'Delete simple selected' : 'Delete selected', 'danger', 'delete',
-      () => deleteSelectedAssessments(simple, items.length, commands, reconcile, trackAction),
+      () => deleteSelectedAssessments(simple, items.length, commands, reconcile, trackAction, confirmAction),
     ));
   }
   if (listening.length) {
@@ -231,7 +243,7 @@ function passageActions(items, { assign, archive, compose, composition }) {
 
 export function buildMaterialsBulkSelection(
   { collection, selected, ownerId, role },
-  { assessments, drafts, passages, books, setSelectedIds, trackAction },
+  { assessments, drafts, passages, books, setSelectedIds, trackAction, confirmAction },
 ) {
   const itemLabel = ITEM_LABELS[collection] ?? 'tests';
   if (!selected.length) return { itemLabel, actions: [] };
@@ -244,9 +256,9 @@ export function buildMaterialsBulkSelection(
   switch (collection) {
     case 'my':
     case 'public':
-      return { itemLabel, actions: assessmentActions(selected, collection, ownerId, role, assessments, reconcile, trackAction) };
+      return { itemLabel, actions: assessmentActions(selected, collection, ownerId, role, assessments, reconcile, trackAction, confirmAction) };
     case 'drafts':
-      return { itemLabel, actions: [draftAction(selected, drafts, reconcile, trackAction)] };
+      return { itemLabel, actions: [draftAction(selected, drafts, reconcile, trackAction, confirmAction)] };
     case 'reading-passage':
       return { itemLabel, actions: passageActions(selected, passages) };
     case 'book':

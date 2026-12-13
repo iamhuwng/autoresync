@@ -50,7 +50,11 @@ describe('check-teacher-legacy-residue', () => {
 
     it('passes against all currently migrated Teacher Workspace files in the repository', () => {
         const { files, violations } = runTeacherLegacyResidueCheck({ repoRoot });
-        assert.ok(files.length >= 10, `Expected at least 10 migrated files, found ${files.length}`);
+        assert.ok(files.length >= 35, `Expected at least 35 migrated files (including teacher-materials), found ${files.length}`);
+        assert.ok(
+            files.includes('src/pages/teacher-materials/MaterialsCollectionPanels.jsx'),
+            'Expected teacher-materials subtree to be covered by the guardrail'
+        );
         assert.deepEqual(violations, []);
     });
 });
