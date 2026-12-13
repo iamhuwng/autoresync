@@ -235,3 +235,7 @@ Documentation-only update (`docs/student-view-documentation-system`) lists exist
 ## 2026-12-13 Teacher Students Tier 3 Reimagination
 
 `feat/teacher-students-reimagine` rebuilds `/teacher/students` onto `WorkspaceLedgerLayout` + `TeacherContextualInspector`, preserves `classifyTeacherResultVisibility` filtering for bounded recent results in the inspector, adds `TeacherOriginState` back navigation in `TeacherStudentHistoryPage.tsx`, and registers new Students telemetry actions in `src/config/featureRegistry.ts`. No result visibility, ownership, release-gate, or Firebase rule policy changed.
+
+## 2026-12-14 Teacher Student History Tier 2 Overhaul
+
+`feat/teacher-student-history-overhaul` migrates `TeacherStudentHistoryPage.tsx` and its exclusive history widgets onto `RecordDetailLayout` + persistent `TeacherShellRoute`, preserves `useStudentDataAccessCheck`, `getTeacherStudentResults`, `classifyTeacherResultVisibility`, solo-practice analytics exclusion, and immediate mid-view revocation clearing (plus full state reset on `studentId` route switch). No result visibility, ownership, release-gate, or Firebase rule policy changed.

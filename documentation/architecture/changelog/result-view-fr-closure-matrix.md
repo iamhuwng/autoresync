@@ -249,3 +249,7 @@ Documentation-only update (`docs/student-view-documentation-system`) records `Ac
 ## 2026-12-13 Non-Impact Record — Teacher Students Tier 3 Reimagination
 
 `feat/teacher-students-reimagine` updates `/teacher/students`, adds `TeacherOriginState` return handling in `TeacherStudentHistoryPage.tsx`, and adds Students telemetry actions in `src/config/featureRegistry.ts`. No PRD-0040 functional requirement closure state changed; all existing saved-result visibility and history tests remain green.
+
+## 2026-12-14 Non-Impact Record — Teacher Student History Tier 2 Overhaul
+
+`feat/teacher-student-history-overhaul` migrates `TeacherStudentHistoryPage.tsx` and its 4 exclusive widgets (`ResultFilters.tsx`, `BandScoreProgress.tsx`, `ProgressLineChart.tsx`, `SkillRadarChart.tsx`) onto `RecordDetailLayout` + persistent `TeacherShellRoute` with regression anchors in `TeacherStudentHistoryPage.test.tsx`, `ResultFilters.test.tsx`, `ChartComponents.test.tsx`, and `TeacherFoundation.test.tsx`. No PRD-0040/PRD-0041 FR closure status changed.

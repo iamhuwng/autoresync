@@ -1,4 +1,3 @@
-
 import React from 'react';
 import {
     LineChart,
@@ -10,7 +9,10 @@ import {
     ResponsiveContainer,
     Legend
 } from 'recharts';
-import { Card, CardBody } from '../modern';
+import './TeacherHistoryWidgets.css';
+
+const PERCENTAGE_COLOR = '#b07142';
+const BAND_SCORE_COLOR = '#3f6a58';
 
 interface ProgressData {
     date: string;
@@ -34,42 +36,31 @@ export const ProgressLineChart: React.FC<ProgressLineChartProps> = ({
 }) => {
     if (!data || data.length === 0) {
         return (
-            <Card variant="glass">
-                <CardBody style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>
+            <div className="teacher-history-widget">
+                <div className="teacher-history-widget__body teacher-history-widget__empty">
                     No progress data available yet.
-                </CardBody>
-            </Card>
+                </div>
+            </div>
         );
     }
 
     // Sort data by timestamp
     const sortedData = [...data].sort((a, b) => a.timestamp - b.timestamp);
 
-    const CustomTooltip = ({ active, payload, label }: any) => {
+    const CustomTooltip = ({ active, payload }: any) => {
         if (active && payload && payload.length) {
             const point = payload[0].payload;
             return (
-                <div style={{
-                    background: 'rgba(255, 255, 255, 0.95)',
-                    padding: '1rem',
-                    border: '1px solid #e2e8f0',
-                    borderRadius: '0.5rem',
-                    boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
-                    minWidth: '200px'
-                }}>
-                    <div style={{ fontWeight: 700, color: '#1e293b', marginBottom: '0.5rem' }}>
-                        {point.date}
+                <div className="teacher-history-tooltip">
+                    <div className="teacher-history-tooltip__date">{point.date}</div>
+                    <div className="teacher-history-tooltip__title">{point.testTitle}</div>
+                    <div className="teacher-history-tooltip__row">
+                        <span className="teacher-history-tooltip__label teacher-history-tooltip__label--percentage">Score:</span>
+                        <span className="teacher-history-tooltip__value">{point.percentage}%</span>
                     </div>
-                    <div style={{ fontSize: '0.9rem', color: '#64748b', marginBottom: '0.5rem' }}>
-                        {point.testTitle}
-                    </div>
-                    <div style={{ display: 'flex', gap: '1rem', marginBottom: '0.25rem' }}>
-                        <span style={{ color: '#8b5cf6', fontWeight: 600 }}>Score:</span>
-                        <span>{point.percentage}%</span>
-                    </div>
-                    <div style={{ display: 'flex', gap: '1rem' }}>
-                        <span style={{ color: '#10b981', fontWeight: 600 }}>Band:</span>
-                        <span>{point.bandScore}</span>
+                    <div className="teacher-history-tooltip__row">
+                        <span className="teacher-history-tooltip__label teacher-history-tooltip__label--band">Band:</span>
+                        <span className="teacher-history-tooltip__value">{point.bandScore}</span>
                     </div>
                 </div>
             );
@@ -78,58 +69,53 @@ export const ProgressLineChart: React.FC<ProgressLineChartProps> = ({
     };
 
     return (
-        <Card variant="glass">
-            <CardBody style={{ padding: '1.5rem' }}>
-                <h3 style={{
-                    margin: '0 0 1.5rem 0',
-                    fontSize: '1.25rem',
-                    fontWeight: 700,
-                    color: '#1e293b'
-                }}>
-                    {title}
-                </h3>
+        <div className="teacher-history-widget">
+            <div className="teacher-history-widget__body">
+                <h3 className="teacher-history-widget__title">{title}</h3>
 
-                <div style={{ width: '100%', height }}>
+                <div className="teacher-history-chart-frame" style={{ height }}>
                     <ResponsiveContainer>
                         <LineChart
                             data={sortedData}
-                            margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
+                            margin={{ top: 8, right: 20, left: 10, bottom: 5 }}
                         >
-                            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                            <CartesianGrid strokeDasharray="3 3" stroke="var(--teacher-border, #e7e3d8)" />
                             <XAxis
                                 dataKey="date"
-                                stroke="#64748b"
+                                stroke="var(--teacher-muted, #63685e)"
                                 fontSize={12}
                                 tickMargin={10}
                             />
                             <YAxis
                                 yAxisId="left"
-                                stroke="#8b5cf6"
+                                width={42}
+                                stroke={PERCENTAGE_COLOR}
                                 fontSize={12}
                                 domain={[0, 100]}
-                                label={{ value: 'Percentage (%)', angle: -90, position: 'insideLeft', fill: '#8b5cf6' }}
+                                label={{ value: 'Percentage (%)', angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' }, fill: PERCENTAGE_COLOR, fontSize: 11 }}
                             />
                             <YAxis
                                 yAxisId="right"
+                                width={38}
                                 orientation="right"
-                                stroke="#10b981"
+                                stroke={BAND_SCORE_COLOR}
                                 fontSize={12}
                                 domain={[0, 9]}
                                 ticks={[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]}
-                                label={{ value: 'Band Score', angle: 90, position: 'insideRight', fill: '#10b981' }}
+                                label={{ value: 'Band Score', angle: 90, position: 'insideRight', style: { textAnchor: 'middle' }, fill: BAND_SCORE_COLOR, fontSize: 11 }}
                             />
                             <Tooltip content={<CustomTooltip />} />
-                            <Legend />
+                            <Legend wrapperStyle={{ fontSize: '0.82rem', paddingTop: '8px' }} />
 
                             <Line
                                 yAxisId="left"
                                 type="monotone"
                                 dataKey="percentage"
                                 name="Percentage"
-                                stroke="#8b5cf6"
-                                strokeWidth={3}
-                                dot={{ r: 4, fill: '#8b5cf6', strokeWidth: 2, stroke: '#fff' }}
-                                activeDot={{ r: 6 }}
+                                stroke={PERCENTAGE_COLOR}
+                                strokeWidth={2.5}
+                                dot={{ r: 4, fill: PERCENTAGE_COLOR, strokeWidth: 2, stroke: '#fffefa' }}
+                                activeDot={{ r: 6, fill: PERCENTAGE_COLOR, stroke: '#fffefa', strokeWidth: 2 }}
                             />
 
                             <Line
@@ -137,15 +123,15 @@ export const ProgressLineChart: React.FC<ProgressLineChartProps> = ({
                                 type="monotone"
                                 dataKey="bandScore"
                                 name="Band Score"
-                                stroke="#10b981"
-                                strokeWidth={3}
-                                dot={{ r: 4, fill: '#10b981', strokeWidth: 2, stroke: '#fff' }}
-                                activeDot={{ r: 6 }}
+                                stroke={BAND_SCORE_COLOR}
+                                strokeWidth={2.5}
+                                dot={{ r: 4, fill: BAND_SCORE_COLOR, strokeWidth: 2, stroke: '#fffefa' }}
+                                activeDot={{ r: 6, fill: BAND_SCORE_COLOR, stroke: '#fffefa', strokeWidth: 2 }}
                             />
                         </LineChart>
                     </ResponsiveContainer>
                 </div>
-            </CardBody>
-        </Card>
+            </div>
+        </div>
     );
 };
