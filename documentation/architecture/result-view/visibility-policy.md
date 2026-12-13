@@ -239,3 +239,9 @@ Documentation-only update (`docs/student-view-documentation-system`) lists exist
 ## 2026-12-14 Teacher Student History Tier 2 Overhaul
 
 `feat/teacher-student-history-overhaul` migrates `TeacherStudentHistoryPage.tsx` and its exclusive history widgets onto `RecordDetailLayout` + persistent `TeacherShellRoute`, preserves `useStudentDataAccessCheck`, `getTeacherStudentResults`, `classifyTeacherResultVisibility`, solo-practice analytics exclusion, and immediate mid-view revocation clearing (plus full state reset on `studentId` route switch). No result visibility, ownership, release-gate, or Firebase rule policy changed.
+
+## Documentation maintenance boundary
+
+This policy is the living source for current result visibility and ownership rules.
+Archived change records provide historical context and do not require updates during
+routine implementation, review, release, or handoff work.
