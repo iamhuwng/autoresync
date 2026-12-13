@@ -45,7 +45,7 @@ Current release instructions require integrated Hosting recording. The clean
 source predated that integration. The existing canonical recorder modules were
 ported with the guarded deploy integration, selected-cwd safety and a minimal
 build-config classifier prerequisite. These are release tools, not product
-backend changes. No manual changelog description was added; the guarded release
+backend changes. No manual release description was added; the guarded release
 created its integrated intent before publication, as recorded below.
 
 ## Evidence and unresolved gates
@@ -171,7 +171,7 @@ at 2026-10-30T01:20:10Z (08:20 Bangkok).
 | Recovery version | `ce578e2ffde92f63`, source `89a139c2` |
 
 The saved entry is at
-`C:/Users/The Lord/.luyentap/changelog/temp-a1437/state.json`. The exact release
+`C:/Users/The Lord/.luyentap/release-state/temp-a1437/state.json`. The exact release
 branch and annotated tag `deployed-listening-classic-2026-10-30` are pushed.
 No recovery was executed. Hosting recovery would not roll back backend data or
 Workers; no backend rollback belongs to this presentation change.

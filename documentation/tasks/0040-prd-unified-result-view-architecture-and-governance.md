@@ -5,7 +5,7 @@
 > **Updated:** 2026-03-24
 > **Related Research:** `C:/Users/The Lord/Desktop/component_overlap_analysis.md`
 > **Related PRDs:** `0039-prd-test-results-slide-panel.md`, `0016-prd-rbac-security-hardening.md`
-> **Related Closure Docs:** `documentation/architecture/changelog/result-view-map.md`, `documentation/architecture/changelog/result-view-permission-matrix.md`, `documentation/rules/result-view-reuse.md`, `documentation/architecture/changelog/result-view-fr-closure-matrix.md`
+> **Related Closure Docs:** `documentation/architecture/result-view/surface-map.md`, `documentation/architecture/result-view/visibility-policy.md`, `documentation/rules/result-view-reuse.md`, `documentation/tasks/0040-prd-unified-result-view-architecture-and-governance.md`
 > **Audience:** Junior developer implementing result-view architecture without inventing new patterns
 
 ---
@@ -150,15 +150,15 @@ If a fourth active saved-result shell is discovered during the pre-implementatio
 
 | ID | Requirement |
 |----|-------------|
-| FR-001 | Create `documentation/architecture/changelog/result-view-map.md` as the living structural map for all result surfaces. |
-| FR-002 | Create `documentation/architecture/changelog/result-view-permission-matrix.md` as the living access/action matrix for all roles and result shells. |
+| FR-001 | Create `documentation/architecture/result-view/surface-map.md` as the living structural map for all result surfaces. |
+| FR-002 | Create `documentation/architecture/result-view/visibility-policy.md` as the living access/action matrix for all roles and result shells. |
 | FR-003 | Create `documentation/rules/result-view-reuse.md` as the reuse-before-new-view rule for all future result work. |
 | FR-004 | The result-view map must classify every known result-related surface as `active`, `legacy`, `unwired`, or `demo-only`. |
 | FR-005 | The result-view map must record domain type: saved-result, session/post-test, guest-result/claim, writing, live-monitoring, or unwired/demo. |
 | FR-005A | For the writing domain, the result-view map must also record lifecycle role for each active surface: `draft`, `monitor`, `queue`, `editor`, `result`, or `alternate/dormant`. |
-| FR-006 | Every future result-related change must update the result-view map and permission matrix in the same change set. |
+| FR-006 | The completed task updated the result-view map and permission matrix in the same change set. |
 | FR-007 | Every future result-related deviation from the PRD must also be recorded in the teams existing change-tracking habit: conversation log in `documentation`, or Knowns, or Antigravity Knowledge. |
-| FR-008 | Reviewer guidance must state that a result-related merge is blocked if the map, matrix, and required change record are missing. |
+| FR-008 | Reviewer guidance must state that a result-related merge is blocked if the map, matrix, and required historical task evidence are missing. |
 | FR-009 | The reuse rule must require each result-related PRD/task to name the canonical surface, target roles, target entry points, and explicit non-goals before coding starts. |
 | FR-010 | The reuse rule must require a usage/import/route/test audit before any component is treated as active migration scope. |
 
@@ -255,7 +255,7 @@ Phase 2 must be treated as a controlled restriction and release-state migration 
 | NG-3 | Adding risky admin editing actions to the result screen | Too much security and data-integrity risk for this initiative |
 | NG-4 | Creating a separate admin-only result body | Would duplicate architecture |
 | NG-5 | Leaving deprecated or unwired result components in indefinite limbo | The initiative must resolve them |
-| NG-6 | Depending on PRD updates alone for ongoing truth | The team already uses logs/Knowns/Antigravity Knowledge, so living docs and change records must coexist |
+| NG-6 | Depending on PRD updates alone for ongoing truth | The team already uses logs/Knowns/Antigravity Knowledge, so living docs and historical task evidence must coexist |
 | NG-7 | Turning every preserved Appendix A writing finding into an immediate normative requirement in this PRD | The main body should capture only the lifecycle/boundary/classification constraints needed to protect the architecture; defect-level follow-up belongs in named tasks |
 
 ---
@@ -368,10 +368,10 @@ Phase 1 must preserve these working entry owners even when the shared core is ex
 
 | File | Purpose |
 |------|---------|
-| `documentation/architecture/changelog/result-view-map.md` | Permanent result architecture map |
-| `documentation/architecture/changelog/result-view-permission-matrix.md` | Permanent role/action matrix |
+| `documentation/architecture/result-view/surface-map.md` | Permanent result architecture map |
+| `documentation/architecture/result-view/visibility-policy.md` | Permanent role/action matrix |
 | `documentation/rules/result-view-reuse.md` | Reuse-before-new-view rule |
-| Change record in conversation log and/or Knowns/Antigravity Knowledge | Required rationale trail |
+| Historical task evidence | Rationale trail for this completed packet |
 
 ### 8.4 Verification Baseline
 
@@ -448,7 +448,7 @@ Phase 1 is complete only when:
 - permission boundaries remain intact
 - any continued student ownership gap is documented explicitly rather than implied away by the PRD
 - test baseline passes
-- living docs and change records are updated
+- living docs and historical task evidence are updated
 
 ## Phase 2: Session/Post-Test Selective Reuse
 
@@ -597,7 +597,7 @@ The implementer must **not** do any of the following:
 | Entry-point preservation | Academic record, homework, dashboard/notification, teacher-homework, and teacher-student-history entry contracts survive shared-core extraction without placeholder regressions |
 | Feedback parity | Active saved-result shells show and can safely trigger feedback under the approved contract |
 | Live-session release compliance | Locked student views never expose unreleased correct answers or explanations, and release-state behavior is consistent across student entry points |
-| Governance compliance | Every result-related change updates map, matrix, and change record |
+| Governance compliance | Every result-related change updates map, matrix, and historical task evidence |
 | Inventory hygiene | No result component remains uncategorized |
 | Dead component reduction | Unwired/demo result components are resolved, not left ambiguous |
 | Security preservation | No permission broadening, non-canonical path drift, or cross-role control leakage |

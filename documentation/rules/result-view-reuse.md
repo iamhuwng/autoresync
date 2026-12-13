@@ -13,8 +13,6 @@ Companion docs:
 Reviewers block merge for any result-related change if any required artifact is missing:
 - the updated result-view map
 - the updated visibility policy
-- the updated FR closure matrix when PRD-0040 closure status changes
-- the required change record in `documentation/` when the work deviates from the PRD
 
 Missing any of the above means the task is not review-complete.
 
@@ -149,7 +147,6 @@ Default policy:
 Before removing any result surface, record:
 - a recoverable git version reference
 - a removal note in the living docs
-- a matching change record in `documentation/`
 
 ## 7. Forbidden Shortcuts
 

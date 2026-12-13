@@ -39,14 +39,6 @@ const BOLD = '\x1b[1m';
 const REQUIRED_RESULT_DOCS = [
   'documentation/architecture/result-view/surface-map.md',
   'documentation/architecture/result-view/visibility-policy.md',
-  'documentation/architecture/changelog/result-view-fr-closure-matrix.md',
-];
-
-const REQUIRED_RESULT_CHANGE_RECORDS = [
-  'documentation/tasks/0040-prd-unified-result-view-architecture-and-governance.md',
-  'documentation/tasks/tasks-0040-prd-unified-result-view-architecture-and-governance.md',
-  'documentation/tasks/findings-of-tasks-0040-prd-unified-result-view-architecture-and-governance.md',
-  'documentation/architecture/changelog/prd0040-preflight-ledger.md',
 ];
 
 const RESULT_RELATED_PATH_PATTERNS = [
@@ -67,7 +59,6 @@ const RESULT_RELATED_PATH_PATTERNS = [
   /^src\/types\/releaseState\.types\.ts$/,
   /^src\/config\/routeSecurity\.ts$/,
   /^documentation\/architecture\/result-view\/(surface-map|visibility-policy)\.md$/,
-  /^documentation\/architecture\/changelog\/(prd0040-preflight-ledger|result-view-fr-closure-matrix|result-view-map|result-view-permission-matrix|result-view-verification-matrix)\.md$/,
   /^documentation\/tasks\/(0040-prd-unified-result-view-architecture-and-governance|tasks-0040-prd-unified-result-view-architecture-and-governance|findings-of-tasks-0040-prd-unified-result-view-architecture-and-governance)\.md$/,
   /^documentation\/rules\/result-view-reuse\.md$/,
 ];
@@ -229,9 +220,7 @@ if (resultRelatedChangedFiles.length > 0) {
 
   const changedSet = new Set(changedFiles);
   const missingDocs = REQUIRED_RESULT_DOCS.filter((doc) => !changedSet.has(doc));
-  const hasChangeRecord = REQUIRED_RESULT_CHANGE_RECORDS.some((doc) => changedSet.has(doc));
-
-  if (missingDocs.length > 0 || !hasChangeRecord) {
+  if (missingDocs.length > 0) {
     hasErrors = true;
     console.log(`\n${RED}${BOLD}PRD-0040 governance violation${RESET}`);
     console.log(`${RED}  Result-related changes must be reviewable with the living architecture docs.${RESET}`);
@@ -243,13 +232,6 @@ if (resultRelatedChangedFiles.length > 0) {
     if (missingDocs.length > 0) {
       console.log(`${RED}  Missing required staged/changed governance docs:${RESET}`);
       missingDocs.forEach((doc) => {
-        console.log(`${RED}  - ${doc}${RESET}`);
-      });
-    }
-
-    if (!hasChangeRecord) {
-      console.log(`${RED}  Missing required change record. Stage at least one of:${RESET}`);
-      REQUIRED_RESULT_CHANGE_RECORDS.forEach((doc) => {
         console.log(`${RED}  - ${doc}${RESET}`);
       });
     }

@@ -2,6 +2,8 @@
 
 This file is the chronological index for durable change history. Detailed records live in `documentation/architecture/changelog/` and carry stable `CL-*` IDs.
 
+The changelog process is retired. This index is read-only historical context. Do not add entries, assign IDs, or update it during implementation, review, release, or handoff work.
+
 Order: newest first. Architecture docs stay focused on current contracts, authority, policies, and system shape.
 
 ## Unreleased

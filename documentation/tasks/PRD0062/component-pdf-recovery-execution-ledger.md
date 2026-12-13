@@ -757,7 +757,7 @@ The planner comparison identified the root cause of AC-AD's ordinary-route failu
 - UTF-8 tracked-file check: **PASS 5,585 files**.
 - Production Vite build and bundle budget: **PASS**; Vite build completed and bundle budget reported root entry 257KB within budget.
 - `tooling:doctor`: **PASS**, all repository-owned runtimes/dependencies present; warnings are pre-existing duplicate caches/worktrees and no missing required item.
-- `enforce:check`: **BLOCKED by unrelated dirty `src/config/featureRegistry.ts` governance state**; it requires PRD0040 result-view documents/change record not part of this Book-PDF task. No unrelated governance files were fabricated.
+- `enforce:check`: **BLOCKED by unrelated dirty `src/config/featureRegistry.ts` governance state**; it requires current result-view documents not part of this Book-PDF task. No unrelated governance files were fabricated.
 - AC-AD-001: **UNQUALIFIED at this historical checkpoint**; exact missing fixture contract was the production-shaped projection/activity/document records installed by D2, after three focused auth/navigation attempts. D2 Runtime remained **PASS 1/1**. Superseded by the later auth/session repair below.
 - Ticket-71: **PASS 5/5** authenticated teacher fixture matrix.
 

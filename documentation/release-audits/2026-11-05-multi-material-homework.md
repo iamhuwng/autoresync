@@ -1,7 +1,7 @@
 # Multi-material homework Hosting release — 2026-11-05
 
 Status: **Published and verified through native Hosting readback.**
-Feature history: [CL-20261105-MULTI-MATERIAL-HOMEWORK](../architecture/changelog/multi-material-homework-2026-11-05.md).
+Feature history: historical release record.
 
 ## Source and publication
 
@@ -10,7 +10,7 @@ Feature history: [CL-20261105-MULTI-MATERIAL-HOMEWORK](../architecture/changelog
 - Deployed source: `71d6caa0481fdf5ca2b128a09488bf8c71d73865`; tree `49e564d69df033855b1a125d08bd098f382e01aa`.
 - Scope: the client feature, serialized THCS notices, and release-branch CI coverage. No Worker, Firebase rules, database or migration deployment occurred.
 - Live provider version: `e5858cfe6121f3d1`, released 2026-11-05 14:42:23 UTC.
-- Guarded deployment finished with exit code 0 at 14:44:23 UTC. Shared changelog intent `91ceb304-4b06-4de3-8d23-c95d02fe22ae` records `published`, verification `passed`.
+- Guarded deployment finished with exit code 0 at 14:44:23 UTC. Shared release intent `91ceb304-4b06-4de3-8d23-c95d02fe22ae` records `published`, verification `passed`.
 
 ## Evidence
 
@@ -34,7 +34,7 @@ The older Homework Worker inventory entry records a different qualified artifact
 
 ## Failed attempt, recovery and limits
 
-The first attempt finalized version `aeceb59102b38259`, but activation failed with HTTP 400 because the generated message exceeded Firebase's 255-character limit. Independent readback confirmed prior version `5a72ee8a355cd518` remained live. The supported source-bound changelog mechanism supplied a 113-character message, and the same guarded route revalidated and published the retry. First intent `d4c3d82b-715d-4da0-8a97-543c11de23db` remains unconfirmed; the successful retry has its own record.
+The first attempt finalized version `aeceb59102b38259`, but activation failed with HTTP 400 because the generated message exceeded Firebase's 255-character limit. Independent readback confirmed prior version `5a72ee8a355cd518` remained live. The supported source-bound release mechanism supplied a 113-character message, and the same guarded route revalidated and published the retry. First release intent `d4c3d82b-715d-4da0-8a97-543c11de23db` remains unconfirmed; the successful retry has its own record.
 
 The prior Hosting version is the recovery reference; rollback was not rehearsed. Hosting recovery does not reverse assignment or notification writes.
 

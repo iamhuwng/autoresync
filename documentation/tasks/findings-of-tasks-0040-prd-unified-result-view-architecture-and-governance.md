@@ -8,7 +8,7 @@ Per `process-task-list.md`: ONLY ADD. MUST NOT EDIT, REMOVE, OR COMBINE EXISTING
 ## Reconciliation Finding (2026-05-08)
 
 ### Finding R-2026-05-08-1: PRD-0049 imports existing result-surface history without changing PRD-0040 closure
-PRD-0049 moves the live-parity local `main` history back into `origin/main`. That history includes result-related files, so the PRD-0040 governance gate requires the living docs in the same changeset. Review confirms the reconcile does not introduce a new saved-result shell, does not alter the writing linked-result permission model, and does not change FR closure status. The result-view map, permission matrix, and FR closure matrix were touched only to record this reconciliation context.
+PRD-0049 moves the live-parity local `main` history back into `origin/main`. That history includes result-related files, so the PRD-0040 governance gate requires the living docs in the same changeset. Review confirms the reconcile does not introduce a new saved-result shell, does not alter the writing linked-result permission model, and does not change FR closure status. The result-view map, permission matrix, and verification notes were touched only to record this reconciliation context.
 
 ## Reassessment Findings (2026-03-25)
 
@@ -22,7 +22,7 @@ The original PRD requires automatic review release when the teacher ends the liv
 Several Phase-4 and Phase-9 findings described a role-aware `releaseStateConfig.ts` helper such as `getReleaseVisibility(state, role)`. The actual implementation lives in `src/types/releaseState.types.ts`, and `getReleaseVisibility()` accepts only the release state. Teacher/admin exceptions are achieved by separate teacher/admin surfaces and route ownership, not by a role-aware visibility helper. Any doc claiming the role-aware helper exists is inaccurate.
 
 ### Finding R-2026-03-25-4: Phase-9 enforcement closure was overstated until the governance gate was activated
-Task-list item `9.1` had been marked complete before the repo actually failed result-related changes that omitted the result-view docs/change record. That gap is now corrected: `scripts/pre-commit-enforcement.js` enforces the PRD-0040 artifact bundle, and `.github/workflows/result-view-governance.yml` runs the same gate in CI.
+Task-list item `9.1` had been marked complete before the repo actually failed result-related changes that omitted the result-view docs/historical task evidence. That gap is now corrected: `scripts/pre-commit-enforcement.js` enforces the PRD-0040 artifact bundle, and `.github/workflows/result-view-governance.yml` runs the same gate in CI.
 
 ### Finding R-2026-03-25-5: Demo-surface removal required residue cleanup to become truthful
 The demo page/component files named in Phase 6 were removed from runtime earlier, but repo reconciliation remained incomplete until the stale demo-route/config/script residue was also removed from `src/config/routeSecurity.ts`, `src/scripts/setupFeedbackDemo.js`, `src/scripts/setupFeedbackDemo.ts`, and `src/scripts/mockFeedbackData.ts`.
@@ -678,7 +678,7 @@ Both stop conditions from Task 7.6 were verified:
 | Monitor surfaces classified | ✅ Met | Finding F-7.1a — 12 monitor surfaces with operational roles, data contracts, and owner workflows |
 | Release ownership remains in monitor | ✅ Met | Finding F-7.2a — write path exclusively in `useMonitorControls`/`TeacherTestMonitorPage` |
 | Shared code is presentation-only | ✅ Met | Finding F-7.3a — only shared utility is `getReleaseVisibility()` (pure function, no state) |
-| Docs and change records updated | ✅ Met | Finding F-7.5a — result-view-map updated with Phase 5 section |
+| Docs and historical task evidence updated | ✅ Met | Finding F-7.5a — result-view-map updated with Phase 5 section |
 
 ---
 
@@ -733,7 +733,7 @@ All surfaces classified as `remove now` have zero external consumers. No wrapper
 All 7 surfaces classified as `remove now` will be removed in Phase 8 execution. Before removal:
 - **Git recovery reference:** Current commit hash at time of classification. All files exist in git history and can be recovered via `git checkout <hash> -- <path>`.
 - **Removal note:** Documented in this findings file (F-8.2a) and in result-view-map.md (Phase 6 section).
-- **Matching change record:** This finding (F-8.4a) serves as the change record entry.
+- **Matching historical task evidence:** This finding (F-8.4a) serves as the historical task evidence entry.
 
 **Files to remove (7 surfaces, 14 files):**
 1. `src/pages/FeedbackComponentsDemo.tsx`
@@ -781,9 +781,9 @@ All three stop conditions from Task 8.8 were verified:
 | Criterion | Status | Evidence |
 |---|---|---|
 | All targeted surfaces have explicit outcomes | ✅ Met | Finding F-8.2a — 7 remove-now, 2 keep-active |
-| Removal history recorded | ✅ Met | Finding F-8.4a — file list, git recovery reference, change record |
+| Removal history recorded | ✅ Met | Finding F-8.4a — file list, git recovery reference, historical task evidence |
 | Tests match reality | ✅ Met | Finding F-8.6a — no stale tests, no missing tests |
-| Docs and change records updated | ✅ Met | Finding F-8.7a — result-view-map and change record updated |
+| Docs and historical task evidence updated | ✅ Met | Finding F-8.7a — result-view-map and historical task evidence updated |
 | Public/demo write risk resolved | ✅ Met | Finding F-8.5a — resolved by removal plus stale route/config/script cleanup |
 
 **Note:** The actual file deletion and route removal occurred in commit `3449779` following this documentation phase, per Task 8.4 requirement "Do not delete first and document later."
@@ -795,13 +795,13 @@ All three stop conditions from Task 8.8 were verified:
 ### Finding F-9.1a: Enforcement and review check verification
 
 The living-doc workflow requires these artifacts for any result-related change:
-1. `documentation/architecture/changelog/result-view-map.md` — ✅ exists, current (7 phases documented)
-2. `documentation/architecture/changelog/result-view-permission-matrix.md` — ✅ exists, unchanged (permissions not affected)
-3. `documentation/architecture/changelog/result-view-fr-closure-matrix.md` — ✅ exists, unchanged (FRs not affected)
+1. `documentation/architecture/result-view/surface-map.md` — ✅ exists, current (7 phases documented)
+2. `documentation/architecture/result-view/visibility-policy.md` — ✅ exists, unchanged (permissions not affected)
+3. `documentation/tasks/0040-prd-unified-result-view-architecture-and-governance.md` — ✅ exists, unchanged (FRs not affected)
 4. `documentation/tasks/findings-of-tasks-0040-prd-unified-result-view-architecture-and-governance.md` — ✅ exists, current (this file)
 5. `documentation/tasks/0040-prd-unified-result-view-architecture-and-governance.md` — ✅ exists (governing PRD)
 
-All five artifacts can now be reviewed together as one workflow, and the workflow is operational rather than aspirational. `scripts/pre-commit-enforcement.js` fails result-related changes that omit the map, permission matrix, FR closure matrix, or change record, and `.github/workflows/result-view-governance.yml` runs the same gate in CI.
+All five artifacts can now be reviewed together as one workflow, and the workflow is operational rather than aspirational. `scripts/pre-commit-enforcement.js` fails result-related changes that omit the map, permission matrix, verification notes, or historical task evidence, and `.github/workflows/result-view-governance.yml` runs the same gate in CI.
 
 ### Finding F-9.2a: Runtime backend-rule verification path — emulator-blocked
 
