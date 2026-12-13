@@ -174,6 +174,88 @@ describe('Teacher Overhaul Foundation (Shell, Archetypes & Primitives)', () => {
         expect(document.activeElement).toBe(opener);
     });
 
+    it('sets aria-modal="true" and traps Tab focus in overlay viewports (<= 1119px) while leaving desktop (>= 1120px) non-modal', () => {
+        const originalInnerWidth = window.innerWidth;
+        const setWidth = (value: number) => {
+            Object.defineProperty(window, 'innerWidth', {
+                configurable: true,
+                writable: true,
+                value,
+            });
+            fireEvent(window, new Event('resize'));
+        };
+
+        try {
+            setWidth(900);
+            const onClose = vi.fn();
+            const { rerender } = render(
+                <div>
+                    <button type="button">Outside Action</button>
+                    <TeacherContextualInspector
+                        open
+                        title="Minh Anh"
+                        onClose={onClose}
+                        footer={<button type="button">Mark as Done</button>}
+                    >
+                        <button type="button">View History</button>
+                        <button type="button" hidden>Hidden Action</button>
+                    </TeacherContextualInspector>
+                </div>,
+            );
+
+            const dialog = screen.getByRole('dialog', { name: 'Minh Anh' });
+            expect(dialog).toHaveAttribute('aria-modal', 'true');
+
+            const closeBtn = screen.getByRole('button', { name: 'Close Minh Anh' });
+            const doneBtn = screen.getByRole('button', { name: 'Mark as Done' });
+
+            // Shift+Tab on first focusable wraps to last visible focusable
+            closeBtn.focus();
+            fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+            expect(document.activeElement).toBe(doneBtn);
+
+            // Tab on last visible focusable wraps to first focusable
+            fireEvent.keyDown(document, { key: 'Tab' });
+            expect(document.activeElement).toBe(closeBtn);
+
+            // Tab while focus is outside pulls focus inside
+            screen.getByRole('button', { name: 'Outside Action' }).focus();
+            fireEvent.keyDown(document, { key: 'Tab' });
+            expect(document.activeElement).toBe(closeBtn);
+
+            // Yield Escape and Tab when a top-layer native <dialog open> is active
+            rerender(
+                <div>
+                    <button type="button">Outside Action</button>
+                    <TeacherContextualInspector
+                        open
+                        title="Minh Anh"
+                        onClose={onClose}
+                        footer={<button type="button">Mark as Done</button>}
+                    >
+                        <button type="button">View History</button>
+                    </TeacherContextualInspector>
+                    <dialog open>
+                        <button type="button">Confirm Nested Action</button>
+                    </dialog>
+                </div>,
+            );
+
+            const nestedBtn = screen.getByRole('button', { name: 'Confirm Nested Action' });
+            nestedBtn.focus();
+            fireEvent.keyDown(document, { key: 'Escape' });
+            expect(onClose).not.toHaveBeenCalled();
+            fireEvent.keyDown(document, { key: 'Tab' });
+            expect(document.activeElement).toBe(nestedBtn);
+
+            // Desktop >= 1120px renders non-modal push panel
+            setWidth(1440);
+            expect(screen.getByRole('dialog', { name: 'Minh Anh' })).toHaveAttribute('aria-modal', 'false');
+        } finally {
+            setWidth(originalInnerWidth);
+        }
+    });
+
     it('renders TeacherStateBlock variants and TeacherConfirmDialog', () => {
         const retryMock = vi.fn();
         const confirmMock = vi.fn();

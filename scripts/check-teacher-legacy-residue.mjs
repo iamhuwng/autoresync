@@ -18,6 +18,7 @@ export const MIGRATED_TEACHER_TARGETS = [
     'src/pages/TeacherHomePage.tsx',
     'src/pages/TeacherHomePage.css',
     'src/pages/TeacherLobbyPage.jsx',
+    'src/pages/teacher-materials',
     'src/pages/TeacherStudentsPage.tsx',
     'src/pages/TeacherStudentsPage.css',
     'src/pages/teacher-students',
@@ -32,11 +33,7 @@ const TEST_FILE_PATTERN = /\.(test|spec)\.[jt]sx?$/;
  * test assertions on legacy browser dialogs. Count can only stay equal or decrease;
  * adding even 1 new violation fails CI.
  */
-const GRANDFATHERED_RULE_BUDGETS = {
-    'src/pages/TeacherLobbyPage.jsx': {
-        'no-browser-dialogs': 2,
-    },
-};
+const GRANDFATHERED_RULE_BUDGETS = {};
 
 const JS_COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/;
 

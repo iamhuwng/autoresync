@@ -116,6 +116,9 @@ export function useTeacherStudentRoster(teacherId: string | null | undefined): T
     const classesRequestIdRef = useRef(0);
     const requestsRequestIdRef = useRef(0);
     const doneRequestIdRef = useRef(0);
+    // Serialize Done mutations so two quick confirmations cannot each persist
+    // a stale whole-map snapshot and silently discard the other update.
+    const doneWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
     const currentTeacherIdRef = useRef<string | null>(teacherId ?? null);
     currentTeacherIdRef.current = teacherId ?? null;
     const hasLoadedRef = useRef(false);
@@ -291,26 +294,36 @@ export function useTeacherStudentRoster(teacherId: string | null | undefined): T
         const uniqueIds = Array.from(new Set(studentIds.filter(Boolean)));
         if (uniqueIds.length === 0) return;
 
-        const nextMap: Record<string, number> = { ...doneStudentIdsRef.current };
-        const now = Date.now();
-        for (const id of uniqueIds) {
-            if (markAsDone) {
-                nextMap[id] = now;
-            } else {
-                delete nextMap[id];
-            }
-        }
+        const write = doneWriteQueueRef.current
+            .catch(() => undefined)
+            .then(async () => {
+                if (currentTeacherIdRef.current !== teacherId) return;
+                doneRequestIdRef.current += 1;
+                const nextMap: Record<string, number> = { ...doneStudentIdsRef.current };
+                const now = Date.now();
+                for (const id of uniqueIds) {
+                    if (markAsDone) {
+                        nextMap[id] = now;
+                    } else {
+                        delete nextMap[id];
+                    }
+                }
 
-        if (typeof setTeacherDoneStudents === 'function') {
-            await setTeacherDoneStudents(teacherId, nextMap);
-        }
-        if (currentTeacherIdRef.current === teacherId) {
-            setDoneStudentIds(nextMap);
-        }
+                if (typeof setTeacherDoneStudents === 'function') {
+                    await setTeacherDoneStudents(teacherId, nextMap);
+                }
+                if (currentTeacherIdRef.current === teacherId) {
+                    doneStudentIdsRef.current = nextMap;
+                    setDoneStudentIds(nextMap);
+                }
+            });
+        doneWriteQueueRef.current = write.then(() => undefined, () => undefined);
+        await write;
     }, [teacherId]);
 
     useEffect(() => {
         hasLoadedRef.current = false;
+        doneStudentIdsRef.current = {};
         setStudents([]);
         setAssignments([]);
         setClasses([]);
