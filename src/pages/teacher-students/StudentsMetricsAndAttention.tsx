@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
     IconAlertTriangle,
     IconArrowUpRight,
@@ -6,6 +6,10 @@ import {
     IconCalendarPlus,
     IconUsers,
 } from '@tabler/icons-react';
+import {
+    TeacherMetricStrip,
+    type TeacherMetricItem,
+} from '../../components/teacher-ui';
 import type { TeacherClassWithMembers } from '../../services/classManager';
 
 export interface StudentsMetricsAndAttentionProps {
@@ -31,6 +35,37 @@ export const StudentsMetricsAndAttention: React.FC<StudentsMetricsAndAttentionPr
     totalPendingClassJoins,
     onReviewClassJoins,
 }) => {
+    const metrics = useMemo<TeacherMetricItem[]>(() => [
+        {
+            id: 'active',
+            label: 'Active Students',
+            value: activeCount,
+            note: isPartial ? 'Verified active' : 'Currently teaching',
+            icon: <IconUsers size={17} stroke={1.65} />,
+            testId: 'stat-active-students',
+        },
+        {
+            id: 'total',
+            label: 'Total Students',
+            value: totalCount,
+            note: isPartial
+                ? `${totalCount} of ${expectedCount} verified`
+                : doneCount > 0
+                    ? `Includes ${doneCount} Done`
+                    : 'Assigned to you',
+            icon: <IconBook2 size={17} stroke={1.65} />,
+            testId: 'stat-total-students',
+        },
+        {
+            id: 'new-30d',
+            label: 'New · Last 30 Days',
+            value: newLast30DaysCount,
+            note: 'Joined your roster',
+            icon: <IconCalendarPlus size={17} stroke={1.65} />,
+            testId: 'stat-new-students',
+        },
+    ], [activeCount, totalCount, expectedCount, isPartial, doneCount, newLast30DaysCount]);
+
     const classNamesSummary = (() => {
         if (classesWithPendingJoins.length === 0) return '';
         if (classesWithPendingJoins.length <= 2) {
@@ -43,54 +78,7 @@ export const StudentsMetricsAndAttention: React.FC<StudentsMetricsAndAttentionPr
 
     return (
         <div className="ts-top-context">
-            <section className="ts-metrics" aria-label="Student roster summary">
-                <article className="ts-metric">
-                    <span className="ts-metric__mark" aria-hidden="true">
-                        <IconUsers size={17} stroke={1.65} />
-                    </span>
-                    <span className="ts-metric__copy">
-                        <span className="ts-metric__label">Active Students</span>
-                        <strong className="ts-metric__value" data-testid="stat-active-students">
-                            {activeCount}
-                        </strong>
-                        <span className="ts-metric__note">
-                            {isPartial ? 'Verified active' : 'Currently teaching'}
-                        </span>
-                    </span>
-                </article>
-
-                <article className="ts-metric">
-                    <span className="ts-metric__mark" aria-hidden="true">
-                        <IconBook2 size={17} stroke={1.65} />
-                    </span>
-                    <span className="ts-metric__copy">
-                        <span className="ts-metric__label">Total Students</span>
-                        <strong className="ts-metric__value" data-testid="stat-total-students">
-                            {totalCount}
-                        </strong>
-                        <span className="ts-metric__note">
-                            {isPartial
-                                ? `${totalCount} of ${expectedCount} verified`
-                                : doneCount > 0
-                                    ? `Includes ${doneCount} Done`
-                                    : 'Assigned to you'}
-                        </span>
-                    </span>
-                </article>
-
-                <article className="ts-metric">
-                    <span className="ts-metric__mark" aria-hidden="true">
-                        <IconCalendarPlus size={17} stroke={1.65} />
-                    </span>
-                    <span className="ts-metric__copy">
-                        <span className="ts-metric__label">New · Last 30 Days</span>
-                        <strong className="ts-metric__value" data-testid="stat-new-students">
-                            {newLast30DaysCount}
-                        </strong>
-                        <span className="ts-metric__note">Joined your roster</span>
-                    </span>
-                </article>
-            </section>
+            <TeacherMetricStrip items={metrics} ariaLabel="Student roster summary" />
 
             {totalPendingClassJoins > 0 && (
                 <div className="ts-attention-strip" role="region" aria-label="Pending class join requests">

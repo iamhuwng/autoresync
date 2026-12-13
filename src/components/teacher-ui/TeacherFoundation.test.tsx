@@ -6,9 +6,14 @@ import TeacherShellRoute from '../../routes/TeacherShellRoute';
 import {
     WorkspaceLedgerLayout,
     RecordDetailLayout,
+    FocusedStudioLayout,
     TeacherContextualInspector,
     TeacherStateBlock,
     TeacherConfirmDialog,
+    TeacherMetricStrip,
+    TeacherUnderlineTabs,
+    TeacherBulkDock,
+    TeacherFloatingAction,
     createTeacherOriginState,
     readTeacherOriginState,
     buildOriginBackLabel,
@@ -220,5 +225,65 @@ describe('Teacher Overhaul Foundation (Shell, Archetypes & Primitives)', () => {
         expect(parsed?.filters?.classId).toBe('cls-1');
         expect(buildOriginBackLabel(parsed, 'Roster')).toBe('Back to Students');
         expect(buildOriginBackLabel(null, 'Roster')).toBe('Back to Roster');
+    });
+
+    it('renders FocusedStudioLayout and shared TeacherMetricStrip, TeacherUnderlineTabs, TeacherBulkDock, and TeacherFloatingAction', () => {
+        const onTabChange = vi.fn();
+        const onBulkAction = vi.fn();
+        const onBulkClear = vi.fn();
+        const onFabClick = vi.fn();
+
+        render(
+            <MemoryRouter initialEntries={['/teacher/home']}>
+                <FocusedStudioLayout
+                    route="TEACHER_HOME"
+                    pageTitle="Studio"
+                    toolbar={<div>Studio Toolbar</div>}
+                    statusBar={<span>Saved</span>}
+                >
+                    <TeacherMetricStrip
+                        ariaLabel="Summary metrics"
+                        items={[
+                            { id: 'one', label: 'Active', value: 12, note: 'Teaching', testId: 'metric-active' },
+                            { id: 'two', label: 'Pending', value: 3, note: 'Awaiting review' },
+                        ]}
+                    />
+                    <TeacherUnderlineTabs
+                        ariaLabel="Section tabs"
+                        activeId="list"
+                        onChange={onTabChange}
+                        items={[
+                            { id: 'list', label: 'List' },
+                            { id: 'requests', label: 'Requests', count: 4, countTestId: 'tab-req-count' },
+                        ]}
+                    />
+                    <TeacherBulkDock
+                        selectedCount={2}
+                        itemLabelSingular="homework"
+                        itemLabelPlural="homeworks"
+                        actions={[{ id: 'archive', label: 'Archive', tone: 'primary', onClick: onBulkAction }]}
+                        onClear={onBulkClear}
+                    />
+                    <TeacherFloatingAction label="New Homework" raised onClick={onFabClick} />
+                </FocusedStudioLayout>
+            </MemoryRouter>,
+        );
+
+        expect(screen.getByText('Studio Toolbar')).toBeInTheDocument();
+        expect(screen.getByText('Saved')).toBeInTheDocument();
+        expect(screen.getByTestId('metric-active')).toHaveTextContent('12');
+        expect(screen.getByTestId('tab-req-count')).toHaveTextContent('4');
+
+        fireEvent.click(screen.getByRole('tab', { name: /Requests/i }));
+        expect(onTabChange).toHaveBeenCalledWith('requests');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+        expect(onBulkAction).toHaveBeenCalledTimes(1);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+        expect(onBulkClear).toHaveBeenCalledTimes(1);
+
+        fireEvent.click(screen.getByRole('button', { name: 'New Homework' }));
+        expect(onFabClick).toHaveBeenCalledTimes(1);
     });
 });

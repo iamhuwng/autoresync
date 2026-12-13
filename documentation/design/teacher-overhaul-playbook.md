@@ -157,7 +157,9 @@ Before reimagining Students, Homework, or Profile, extract and standardize these
 | Primitive | Source / Reference | Responsibility |
 |---|---|---|
 | **`TeacherWorkspaceShell` + `TeacherWorkspaceHeader`** | Unify `TeacherWorkspaceHeader.tsx` (Home + Materials) + `@tavrixui/breadcrumb` folding | Persistent shell route, 3-zone top band, multi-level breadcrumb, scroll-collapse, clearance, locked Sessions, nav guard. |
-| **`TeacherPageArchetypes`** | `OperationalHubLayout`, `WorkspaceLedgerLayout`, `RecordDetailLayout` | Enforce consistent container widths, top/bottom clearance, sheet framing, and responsive breakpoints. |
+| **`TeacherPageArchetypes`** | `OperationalHubLayout`, `WorkspaceLedgerLayout`, `RecordDetailLayout`, `FocusedStudioLayout` | Enforce consistent container widths, top/bottom clearance, sheet framing, studio canvas, and responsive breakpoints. |
+| **`TeacherMetricStrip` + `TeacherUnderlineTabs`** | Domain-agnostic editorial metric strip & underline section tabs (`src/components/teacher-ui/`) | Compact 2–4 column summary strips and horizontal editorial section tabs with count pills across Students, Homework, Classes, Courses, and Profile. |
+| **`TeacherBulkDock` + `TeacherFloatingAction`** | Domain-agnostic dark-sage bulk dock & warm-sage floating action pill (`src/components/teacher-ui/`) | Zero-space floating bulk actions (`Clear` + primary/danger buttons) and responsive primary FAB (pill on desktop, 46px circle on phone, lifts above bulk dock). |
 | **`TeacherEditorialTabs`** | Materials `ContentTabs` (Layered Paper Stack) + segmented tab variant | Single-row horizontally scrollable tabs with edge fades, roving arrow keys, and seam-free sheet join. |
 | **`TeacherFilterBar`** | Materials `SearchFilterBar` + `@tavrixui/filter-menu` popover pattern | Compact `32px`/`44px` search input (SVG icon, contextual clear), framed filters, removable chips, primary sage CTA. |
 | **`TeacherEditorialLedger`** | Materials `MaterialListView` / `MaterialListRow` | Unified matte `#FFFEFA` grid rows, semantic accent stripe + squircle, tabular metadata, packed outline icon rail, checkbox-free selection. |
@@ -191,7 +193,7 @@ Before editing or deleting legacy UI code, declare in the slice brief:
 - Preserve observability tracking (`FEATURE_IDS` + `useFeatureTracking`) and mobile portability rules (`useScreenSize`, no direct `window.innerWidth` / `localStorage` / `dangerouslySetInnerHTML`).
 
 ### Gate 4 — Automated & Zero-Legacy Residue Audit
-Run focused Vitest, ESLint, `npm run lint:mantine`, `npm run build` (including bundle budget), and `git diff --check`, **plus** verify every item on the **Zero-Legacy Checklist**:
+Run focused Vitest, ESLint, `npm run lint:mantine`, `npm run check:teacher-legacy` (CI-enforced via `scripts/check-teacher-legacy-residue.mjs` — register every newly migrated page in `MIGRATED_TEACHER_TARGETS`), `npm run build` (including bundle budget), and `git diff --check`, **plus** verify every item on the **Zero-Legacy Checklist**:
 - [ ] Renders inside `TeacherShellRoute` / `TeacherWorkspaceShell` (no legacy `TeacherHeader` bar).
 - [ ] Single editorial Georgia `<h1>` in Shell top-left (zero duplicate `<h1>`, zero banned explanatory subtitle).
 - [ ] Natural compact desktop density (`zoom: 1`; zero CSS `zoom` hacks).

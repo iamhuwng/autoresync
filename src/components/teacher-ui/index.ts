@@ -3,9 +3,11 @@ export {
     OperationalHubLayout,
     WorkspaceLedgerLayout,
     RecordDetailLayout,
+    FocusedStudioLayout,
     type OperationalHubLayoutProps,
     type WorkspaceLedgerLayoutProps,
     type RecordDetailLayoutProps,
+    type FocusedStudioLayoutProps,
 } from './TeacherPageArchetypes';
 export {
     TeacherContextualInspector,
@@ -20,6 +22,25 @@ export {
     TeacherConfirmDialog,
     type TeacherConfirmDialogProps,
 } from './TeacherConfirmDialog';
+export {
+    TeacherMetricStrip,
+    type TeacherMetricItem,
+    type TeacherMetricStripProps,
+} from './TeacherMetricStrip';
+export {
+    TeacherUnderlineTabs,
+    type TeacherUnderlineTabItem,
+    type TeacherUnderlineTabsProps,
+} from './TeacherUnderlineTabs';
+export {
+    TeacherBulkDock,
+    type TeacherBulkDockAction,
+    type TeacherBulkDockProps,
+} from './TeacherBulkDock';
+export {
+    TeacherFloatingAction,
+    type TeacherFloatingActionProps,
+} from './TeacherFloatingAction';
 export {
     useTeacherShellHeader,
     useTeacherNavigationGuard,

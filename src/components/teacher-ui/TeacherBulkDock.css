@@ -1,0 +1,77 @@
+.teacher-bulk-dock {
+    position: fixed;
+    inset-block-end: max(22px, env(safe-area-inset-bottom, 0px));
+    inset-inline-start: 50%;
+    transform: translateX(-50%);
+    z-index: 45;
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    padding: 9px 12px 9px 16px;
+    border-radius: 999px;
+    background: #263d31;
+    color: #f6f4ee;
+    box-shadow: 0 14px 34px rgba(24, 38, 30, 0.28);
+    font-size: var(--teacher-meta-size);
+}
+
+.teacher-bulk-dock__count {
+    white-space: nowrap;
+}
+
+.teacher-bulk-dock__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.teacher-bulk-dock__btn {
+    min-block-size: 32px;
+    padding: 0 12px;
+    border: 1px solid rgba(255, 254, 250, 0.24);
+    border-radius: 999px;
+    background: transparent;
+    color: #fffefa;
+    font: 600 var(--teacher-meta-size)/1 var(--teacher-sans);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.teacher-bulk-dock__btn:hover:not(:disabled) {
+    background: rgba(255, 254, 250, 0.12);
+}
+
+.teacher-bulk-dock__btn.is-primary {
+    border: 1px solid #e7f0e4;
+    background: #e7f0e4;
+    color: #263d31;
+}
+
+.teacher-bulk-dock__btn.is-primary:hover:not(:disabled) {
+    background: #d8e7d4;
+}
+
+.teacher-bulk-dock__btn.is-danger {
+    border: 1px solid #f5c6c0;
+    background: #f5e2df;
+    color: #9a3d34;
+}
+
+.teacher-bulk-dock__btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.teacher-bulk-dock__btn:focus-visible {
+    outline: 2px solid #e7f0e4;
+    outline-offset: 2px;
+}
+
+@container teacher-workspace (max-width: 699px) {
+    .teacher-bulk-dock {
+        inline-size: calc(100vw - 24px);
+        justify-content: space-between;
+        border-radius: 14px;
+    }
+}

@@ -147,6 +147,63 @@
     padding: var(--teacher-panel-padding);
 }
 
+/* Archetype 4 — Focused Studio & Authoring */
+.teacher-archetype-studio-main {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    inline-size: 100%;
+    padding: 12px var(--teacher-page-inline) var(--teacher-bottom-clearance);
+    min-inline-size: 0;
+}
+
+.teacher-archetype-studio-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    border: 1px solid var(--teacher-border);
+    border-radius: 12px;
+    background: var(--teacher-surface);
+}
+
+.teacher-archetype-studio-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--teacher-gap);
+    align-items: start;
+    min-inline-size: 0;
+}
+
+@container teacher-workspace (min-width: 1120px) {
+    .teacher-archetype-studio-stage[data-inspector-open="true"] {
+        grid-template-columns: minmax(0, 1fr) minmax(340px, 400px);
+    }
+}
+
+.teacher-archetype-studio-canvas {
+    min-inline-size: 0;
+    border: 1px solid var(--teacher-border);
+    border-radius: 12px;
+    background: var(--teacher-surface);
+    padding: var(--teacher-panel-padding);
+}
+
+.teacher-archetype-studio-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 14px;
+    border: 1px solid var(--teacher-border-soft);
+    border-radius: 10px;
+    background: var(--teacher-subtle);
+    color: var(--teacher-muted);
+    font-size: var(--teacher-meta-size);
+}
+
 @media (pointer: coarse) {
     .teacher-archetype-back-btn {
         min-block-size: 44px;
