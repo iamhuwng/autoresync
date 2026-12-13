@@ -2,12 +2,6 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ResultFilters } from './ResultFilters';
 
-vi.mock('../modern', () => ({
-    Button: ({ children, ...props }: any) => <button {...props}>{children}</button>,
-    Card: ({ children, ...props }: any) => <div {...props}>{children}</div>,
-    CardBody: ({ children, ...props }: any) => <div {...props}>{children}</div>,
-}));
-
 describe('ResultFilters', () => {
     it('derives test type and skill options from the classified results provided by the parent', () => {
         render(
@@ -73,5 +67,31 @@ describe('ResultFilters', () => {
             skill: 'writing',
         });
         expect(onClear).toHaveBeenCalledTimes(1);
+    });
+
+    it('uses Ho Chi Minh day boundaries for date filters', () => {
+        const onChange = vi.fn();
+
+        render(
+            <ResultFilters
+                filters={{ scoreMin: 0, scoreMax: 100 }}
+                onChange={onChange}
+                onClear={vi.fn()}
+            />,
+        );
+
+        fireEvent.change(screen.getByLabelText('Date From'), { target: { value: '2024-01-15' } });
+        fireEvent.change(screen.getByLabelText('Date To'), { target: { value: '2024-01-16' } });
+
+        expect(onChange).toHaveBeenNthCalledWith(1, {
+            scoreMin: 0,
+            scoreMax: 100,
+            dateFrom: Date.parse('2024-01-15T00:00:00+07:00'),
+        });
+        expect(onChange).toHaveBeenNthCalledWith(2, {
+            scoreMin: 0,
+            scoreMax: 100,
+            dateTo: Date.parse('2024-01-16T23:59:59.999+07:00'),
+        });
     });
 });

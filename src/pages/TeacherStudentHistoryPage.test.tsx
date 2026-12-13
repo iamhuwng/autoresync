@@ -8,11 +8,13 @@ const {
     signOutMock,
     trackActionMock,
     renderResultFiltersMock,
+    chartShouldThrow,
 } = vi.hoisted(() => ({
     getTeacherStudentResultsMock: vi.fn(),
     signOutMock: vi.fn(),
     trackActionMock: vi.fn(),
     renderResultFiltersMock: vi.fn(),
+    chartShouldThrow: { value: false },
 }));
 
 const { classifyTeacherResultVisibilityMock } = vi.hoisted(() => ({
@@ -40,12 +42,22 @@ let currentUser: {
     displayName: 'Teacher One',
     photoURL: null,
 };
+let authLoading = false;
 
 vi.mock('firebase/auth', () => ({
     getAuth: () => ({
         currentUser,
     }),
     signOut: signOutMock,
+}));
+
+vi.mock('../hooks/useAuth', () => ({
+    useAuth: () => ({
+        user: currentUser,
+        profile: currentUser ? { role: 'teacher', displayName: currentUser.displayName, email: currentUser.email } : null,
+        loading: authLoading,
+        logout: signOutMock,
+    }),
 }));
 
 vi.mock('../services/testResults.service', () => ({
@@ -79,7 +91,10 @@ vi.mock('../components/modern', () => ({
 }));
 
 vi.mock('../components/results/ProgressLineChart', () => ({
-    ProgressLineChart: () => <div>Progress Chart</div>,
+    ProgressLineChart: () => {
+        if (chartShouldThrow.value) throw new Error('chart failed');
+        return <div>Progress Chart</div>;
+    },
 }));
 
 vi.mock('../components/results/SkillRadarChart', () => ({
@@ -121,6 +136,8 @@ describe('TeacherStudentHistoryPage', () => {
             displayName: 'Teacher One',
             photoURL: null,
         };
+        authLoading = false;
+        chartShouldThrow.value = false;
 
         getTeacherStudentResultsMock.mockResolvedValue([
             {
@@ -226,6 +243,13 @@ describe('TeacherStudentHistoryPage', () => {
         renderPage();
 
         expect(screen.getByText('Teacher Header: Student History')).toBeInTheDocument();
+        expect(screen.getByText('Loading student history...')).toBeInTheDocument();
+        expect(getTeacherStudentResultsMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps auth hydration in-shell and does not fetch before auth resolves', () => {
+        authLoading = true;
+        renderPage();
         expect(screen.getByText('Loading student history...')).toBeInTheDocument();
         expect(getTeacherStudentResultsMock).not.toHaveBeenCalled();
     });
@@ -596,6 +620,55 @@ describe('TeacherStudentHistoryPage', () => {
         });
     });
 
+    it('supports accessible row expansion and full report navigation', async () => {
+        render(
+            <MemoryRouter initialEntries={['/teacher/student/student-1/history']}>
+                <Routes>
+                    <Route path="/teacher/student/:studentId/history" element={<TeacherStudentHistoryPage />} />
+                    <Route path="/result/:resultId" element={<div>Result Detail Route</div>} />
+                </Routes>
+            </MemoryRouter>,
+        );
+        await screen.findByText('Listening Test');
+        const rowToggle = screen.getByRole('button', { name: /Listening Test/i });
+        expect(rowToggle).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(rowToggle);
+        expect(rowToggle).toHaveAttribute('aria-expanded', 'true');
+        fireEvent.click(screen.getByRole('button', { name: 'Open Full Report' }));
+        expect(await screen.findByText('Result Detail Route')).toBeInTheDocument();
+        expect(trackActionMock).toHaveBeenCalledWith('viewResults', expect.objectContaining({
+            resultId: 'result-2',
+            source: 'teacher_student_history',
+        }));
+    });
+
+    it('retries a transient fetch error and recovers in place', async () => {
+        getTeacherStudentResultsMock.mockRejectedValueOnce(new Error('temporary'));
+        renderPage();
+        await screen.findByText('Failed to load student history.');
+        getTeacherStudentResultsMock.mockResolvedValueOnce([{
+            resultId: 'retry-result', sessionCode: 'retry-session', testId: 'retry-test', studentId: 'student-1', studentName: 'Student One', teacherId: 'teacher-1', totalScore: 10, maxScore: 10, percentage: 100, bandScore: 9, questionResults: [], correct: 10, incorrect: 0, partialCredit: 0, totalQuestions: 10, submittedAt: 1_700_000_000_000, timeElapsed: 1_000, testDuration: 3_600, createdAt: 1_700_000_000_000, testTitle: 'Recovered Result', testType: 'test', testSkill: 'reading', visibility: { contextType: 'class_session', sourceType: 'session', sourceId: 'retry-session', sourceNameSnapshot: 'Recovered Result', visibilityOwnerTeacherId: 'teacher-1', ownerResolutionSource: 'session.createdByUserId', ownershipResolved: true, unresolvedReason: null, homeworkId: null, sessionCode: 'retry-session', courseId: null, classId: null, assignmentId: null },
+        }]);
+        classifyTeacherResultVisibilityMock.mockReturnValue({ shouldDisplayInTeacherHistory: true, excludeFromAnalytics: false });
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(await screen.findByText('Recovered Result')).toBeInTheDocument();
+    });
+
+    it('renders exactly one page heading owned by the shell', async () => {
+        renderPage();
+        await screen.findByText("Student One's History");
+        expect(screen.queryAllByRole('heading', { level: 1 })).toHaveLength(0);
+        expect(screen.getByRole('heading', { level: 2, name: "Student One's History" })).toBeInTheDocument();
+    });
+
+    it('contains a chart failure while keeping history rows rendered', async () => {
+        chartShouldThrow.value = true;
+        renderPage();
+
+        await screen.findByText('Band Score History unavailable');
+        expect(screen.getByText('Listening Test')).toBeInTheDocument();
+    });
+
     it('keeps the teacher shell when auth is missing and shows the error state', async () => {
         currentUser = null;
 
@@ -742,6 +815,39 @@ describe('TeacherStudentHistoryPage', () => {
         await screen.findByText('Access denied');
         expect(screen.getByText('Teacher Header: Student History')).toBeInTheDocument();
         expect(getTeacherStudentResultsMock).not.toHaveBeenCalled();
+    });
+
+    it('returns direct URL entry to the students route', async () => {
+        render(
+            <MemoryRouter initialEntries={['/teacher/student/student-1/history']}>
+                <Routes>
+                    <Route path="/teacher/student/:studentId/history" element={<TeacherStudentHistoryPage />} />
+                    <Route path="/teacher/students" element={<div>Students Route</div>} />
+                </Routes>
+            </MemoryRouter>,
+        );
+
+        await screen.findByText("Student One's History");
+        fireEvent.click(screen.getByRole('button', { name: 'Back to Students' }));
+        expect(await screen.findByText('Students Route')).toBeInTheDocument();
+    });
+
+    it('resets access history and rows when switching students', async () => {
+        const view = renderPage();
+        await screen.findByText('Listening Test');
+
+        ownershipCheckState = { allowed: false, loading: false, denialReason: 'ownership' };
+        view.rerender(
+            <MemoryRouter key="student-2" initialEntries={['/teacher/student/student-2/history']}>
+                <Routes>
+                    <Route path="/teacher/student/:studentId/history" element={<TeacherStudentHistoryPage />} />
+                </Routes>
+            </MemoryRouter>,
+        );
+
+        expect(await screen.findByText('Access denied')).toBeInTheDocument();
+        expect(screen.queryByText('Listening Test')).not.toBeInTheDocument();
+        expect(screen.queryByText('Student One\'s History')).not.toBeInTheDocument();
     });
 
     it('clears visible history and shows an in-shell access-revoked state after mid-view revocation', async () => {

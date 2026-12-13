@@ -1,6 +1,6 @@
-
 import React, { useMemo } from 'react';
-import { Card, CardBody, Button } from '../modern';
+import './TeacherHistoryWidgets.css';
+
 import { ResultFilters as Filters } from '../../types/results.types';
 
 type FilterResultOptionSource = {
@@ -36,119 +36,85 @@ export const ResultFilters: React.FC<ResultFiltersProps> = ({
     );
 
     return (
-        <Card variant="glass" style={{ marginBottom: '2rem' }}>
-            <CardBody style={{ padding: '1.5rem' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.5rem' }}>
+        <div className="teacher-history-widget teacher-history-filters">
+            <div className="teacher-history-widget__body teacher-history-filters__body">
+                <div className="teacher-history-filters__grid">
+                    {/* Test Type */}
+                    <div className="teacher-history-filters__field">
+                        <label
+                            htmlFor="result-filter-test-type"
+                            className="teacher-history-filters__label"
+                        >
+                            Test Type
+                        </label>
+                        <select
+                            id="result-filter-test-type"
+                            aria-label="Test Type"
+                            className="teacher-history-filters__control"
+                            value={filters.testType || ''}
+                            onChange={(e) => handleChange('testType', e.target.value || undefined)}
+                        >
+                            <option value="">All Types</option>
+                            {testTypeOptions.map((option) => (
+                                <option key={option} value={option}>
+                                    {formatFilterOptionLabel(option)}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
 
-                    {/* Test Type & Skill */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                            <label
-                                htmlFor="result-filter-test-type"
-                                style={{ fontSize: '0.875rem', fontWeight: 600, color: '#64748b' }}
-                            >
-                                Test Type
-                            </label>
-                            <select
-                                id="result-filter-test-type"
-                                aria-label="Test Type"
-                                value={filters.testType || ''}
-                                onChange={(e) => handleChange('testType', e.target.value || undefined)}
-                                style={{
-                                    padding: '0.75rem',
-                                    borderRadius: '0.5rem',
-                                    border: '1px solid #cbd5e1',
-                                    background: 'rgba(255, 255, 255, 0.8)',
-                                    fontSize: '0.9rem',
-                                    outline: 'none',
-                                    cursor: 'pointer'
-                                }}
-                            >
-                                <option value="">All Types</option>
-                                {testTypeOptions.map((option) => (
-                                    <option key={option} value={option}>
-                                        {formatFilterOptionLabel(option)}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                            <label
-                                htmlFor="result-filter-skill"
-                                style={{ fontSize: '0.875rem', fontWeight: 600, color: '#64748b' }}
-                            >
-                                Skill
-                            </label>
-                            <select
-                                id="result-filter-skill"
-                                aria-label="Skill"
-                                value={filters.skill || ''}
-                                onChange={(e) => handleChange('skill', e.target.value || undefined)}
-                                style={{
-                                    padding: '0.75rem',
-                                    borderRadius: '0.5rem',
-                                    border: '1px solid #cbd5e1',
-                                    background: 'rgba(255, 255, 255, 0.8)',
-                                    fontSize: '0.9rem',
-                                    outline: 'none',
-                                    cursor: 'pointer'
-                                }}
-                            >
-                                <option value="">All Skills</option>
-                                {skillOptions.map((option) => (
-                                    <option key={option} value={option}>
-                                        {formatFilterOptionLabel(option)}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
+                    {/* Skill */}
+                    <div className="teacher-history-filters__field">
+                        <label
+                            htmlFor="result-filter-skill"
+                            className="teacher-history-filters__label"
+                        >
+                            Skill
+                        </label>
+                        <select
+                            id="result-filter-skill"
+                            aria-label="Skill"
+                            className="teacher-history-filters__control"
+                            value={filters.skill || ''}
+                            onChange={(e) => handleChange('skill', e.target.value || undefined)}
+                        >
+                            <option value="">All Skills</option>
+                            {skillOptions.map((option) => (
+                                <option key={option} value={option}>
+                                    {formatFilterOptionLabel(option)}
+                                </option>
+                            ))}
+                        </select>
                     </div>
 
                     {/* Date Range */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    <div className="teacher-history-filters__field teacher-history-filters__field--date">
                         <label
                             htmlFor="result-filter-date-from"
-                            style={{ fontSize: '0.875rem', fontWeight: 600, color: '#64748b' }}
+                            className="teacher-history-filters__label"
                         >
                             Date Range
                         </label>
-                        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                        <div className="teacher-history-filters__date-range">
                             <input
                                 id="result-filter-date-from"
                                 aria-label="Date From"
                                 type="date"
                                 placeholder="From"
+                                className="teacher-history-filters__control teacher-history-filters__date-input"
                                 value={formatDateInputValue(filters.dateFrom)}
-                                style={{
-                                    padding: '0.75rem',
-                                    borderRadius: '0.5rem',
-                                    border: '1px solid #cbd5e1',
-                                    background: 'rgba(255, 255, 255, 0.8)',
-                                    fontSize: '0.9rem',
-                                    outline: 'none',
-                                    width: '100%'
-                                }}
                                 onChange={(e) => {
                                     const val = e.target.value ? getStartOfDayTimestamp(e.target.value) : undefined;
                                     handleChange('dateFrom', val);
                                 }}
                             />
-                            <span style={{ color: '#94a3b8' }}>-</span>
+                            <span className="teacher-history-filters__date-sep" aria-hidden="true">-</span>
                             <input
                                 aria-label="Date To"
                                 type="date"
                                 placeholder="To"
+                                className="teacher-history-filters__control teacher-history-filters__date-input"
                                 value={formatDateInputValue(filters.dateTo)}
-                                style={{
-                                    padding: '0.75rem',
-                                    borderRadius: '0.5rem',
-                                    border: '1px solid #cbd5e1',
-                                    background: 'rgba(255, 255, 255, 0.8)',
-                                    fontSize: '0.9rem',
-                                    outline: 'none',
-                                    width: '100%'
-                                }}
                                 onChange={(e) => {
                                     const val = e.target.value ? getEndOfDayTimestamp(e.target.value) : undefined;
                                     handleChange('dateTo', val);
@@ -158,49 +124,44 @@ export const ResultFilters: React.FC<ResultFiltersProps> = ({
                     </div>
 
                     {/* Score Range */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                        <label style={{ fontSize: '0.875rem', fontWeight: 600, color: '#64748b' }}>
+                    <div className="teacher-history-filters__field teacher-history-filters__field--score">
+                        <label
+                            htmlFor="result-filter-min-score"
+                            className="teacher-history-filters__label"
+                        >
                             Min Score (%)
                         </label>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                        <div className="teacher-history-filters__range-row">
                             <input
+                                id="result-filter-min-score"
                                 aria-label="Min Score"
                                 type="range"
                                 min="0"
                                 max="100"
                                 step="5"
+                                className="teacher-history-filters__range"
                                 value={filters.scoreMin || 0}
                                 onChange={(e) => handleChange('scoreMin', parseInt(e.target.value))}
-                                style={{
-                                    flex: 1,
-                                    accentColor: '#8b5cf6',
-                                    cursor: 'pointer'
-                                }}
                             />
-                            <span style={{
-                                minWidth: '3rem',
-                                textAlign: 'right',
-                                fontWeight: 600,
-                                color: '#8b5cf6'
-                            }}>
+                            <span className="teacher-history-filters__range-value">
                                 {filters.scoreMin || 0}%
                             </span>
                         </div>
-
-                        <div style={{ marginTop: 'auto' }}>
-                            <Button
-                                variant="glass"
-                                onClick={onClear}
-                                style={{ width: '100%' }}
-                            >
-                                Clear Filters
-                            </Button>
-                        </div>
                     </div>
 
+                    {/* Clear Action */}
+                    <div className="teacher-history-filters__actions">
+                        <button
+                            type="button"
+                            className="teacher-history-button teacher-history-filter-clear"
+                            onClick={onClear}
+                        >
+                            Clear Filters
+                        </button>
+                    </div>
                 </div>
-            </CardBody>
-        </Card>
+            </div>
+        </div>
     );
 };
 
@@ -227,15 +188,18 @@ function formatDateInputValue(timestamp?: number): string {
         return '';
     }
 
-    const date = new Date(timestamp);
-    const normalized = new Date(date.getTime() - (date.getTimezoneOffset() * 60_000));
-    return normalized.toISOString().slice(0, 10);
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).format(new Date(timestamp));
 }
 
 function getStartOfDayTimestamp(value: string): number {
-    return new Date(`${value}T00:00:00`).getTime();
+    return Date.parse(`${value}T00:00:00+07:00`);
 }
 
 function getEndOfDayTimestamp(value: string): number {
-    return new Date(`${value}T23:59:59.999`).getTime();
+    return Date.parse(`${value}T23:59:59.999+07:00`);
 }

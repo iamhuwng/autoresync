@@ -23,6 +23,14 @@ export const MIGRATED_TEACHER_TARGETS = [
     'src/pages/TeacherStudentsPage.css',
     'src/pages/teacher-students',
     'src/components/teacher-ui',
+    'src/pages/TeacherStudentHistoryPage.tsx',
+    'src/pages/TeacherStudentHistoryPage.css',
+    'src/pages/teacher-student-history',
+    'src/components/results/ResultFilters.tsx',
+    'src/components/results/BandScoreProgress.tsx',
+    'src/components/results/ProgressLineChart.tsx',
+    'src/components/results/SkillRadarChart.tsx',
+    'src/components/results/TeacherHistoryWidgets.css',
 ];
 
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.css']);

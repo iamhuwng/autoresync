@@ -1,0 +1,512 @@
+/* ==========================================================================
+   Teacher Student History — Analytics Widgets & Filter Toolbar
+   Warm Sage-Eucalyptus editorial tokens (--teacher-*), regular-weight Georgia
+   headings, tabular numerals, and zero-overflow responsive geometry.
+   ========================================================================== */
+
+.teacher-history-widget {
+    min-inline-size: 0;
+    border: 1px solid var(--teacher-border, #e7e3d8);
+    border-radius: 12px;
+    background: var(--teacher-surface, #fffefa);
+    box-shadow: 0 2px 10px rgba(56, 74, 59, 0.045);
+}
+
+.teacher-history-widget__body {
+    min-inline-size: 0;
+    padding: 18px 20px;
+}
+
+.teacher-history-widget__empty {
+    color: var(--teacher-muted, #63685e);
+    font-size: var(--teacher-body-size, 0.875rem);
+    text-align: center;
+    padding-block: 28px;
+}
+
+.teacher-history-widget__title {
+    margin: 0 0 14px;
+    color: var(--teacher-heading, #384a3b);
+    font-family: Georgia, 'Iowan Old Style', 'New York', serif;
+    font-size: 1.2rem;
+    font-weight: 400;
+    line-height: 1.25;
+    text-wrap: balance;
+}
+
+.teacher-history-widget__title--centered {
+    text-align: center;
+}
+
+.teacher-history-chart-frame {
+    inline-size: 100%;
+    min-inline-size: 0;
+}
+
+/* Crisp Opaque Chart Tooltips */
+.teacher-history-tooltip {
+    min-inline-size: 180px;
+    max-inline-size: 260px;
+    padding: 10px 13px;
+    border: 1px solid var(--teacher-border-strong, #d7d3c6);
+    border-radius: 10px;
+    background: var(--teacher-surface, #fffefa);
+    box-shadow: 0 6px 18px rgba(47, 56, 49, 0.1);
+    color: var(--teacher-ink, #2f3831);
+    font-size: 0.82rem;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+}
+
+.teacher-history-tooltip--compact {
+    min-inline-size: 120px;
+    padding: 8px 12px;
+}
+
+.teacher-history-tooltip__date {
+    margin-block-end: 2px;
+    color: var(--teacher-heading, #384a3b);
+    font-weight: 600;
+}
+
+.teacher-history-tooltip__title {
+    margin-block-end: 8px;
+    color: var(--teacher-muted, #63685e);
+    font-size: 0.78rem;
+    overflow-wrap: break-word;
+}
+
+.teacher-history-tooltip__row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-block-start: 3px;
+}
+
+.teacher-history-tooltip__label {
+    font-weight: 600;
+}
+
+.teacher-history-tooltip__label--percentage {
+    color: #b07142;
+}
+
+.teacher-history-tooltip__label--band {
+    color: #3f6a58;
+}
+
+.teacher-history-tooltip__value {
+    color: var(--teacher-ink, #2f3831);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Band Score Progress Widget */
+.teacher-band-progress__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px 16px;
+    margin-block-end: 18px;
+}
+
+.teacher-band-progress__heading-group {
+    min-inline-size: 0;
+}
+
+.teacher-band-progress__title {
+    margin-block-end: 4px;
+}
+
+.teacher-band-progress__current {
+    color: var(--teacher-muted, #63685e);
+    font-size: var(--teacher-meta-size, 0.8rem);
+}
+
+.teacher-band-progress__current-value {
+    color: var(--teacher-accent, #3f6a58);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.teacher-band-progress__target {
+    text-align: right;
+    flex-shrink: 0;
+}
+
+.teacher-band-progress__target-label {
+    color: var(--teacher-muted, #63685e);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.teacher-band-progress__target-value {
+    color: var(--teacher-accent, #3f6a58);
+    font-size: 1.45rem;
+    font-weight: 600;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+}
+
+.teacher-band-progress__track-wrap {
+    --band-dot-row-size: 24px;
+    position: relative;
+    padding-block-start: 2px;
+    padding-block-end: 4px;
+    min-inline-size: 0;
+}
+
+.teacher-band-progress__track,
+.teacher-band-progress__fill {
+    position: absolute;
+    inset-block-start: calc(2px + (var(--band-dot-row-size) - 6px) / 2);
+    inset-inline-start: 0;
+    block-size: 6px;
+    border-radius: 999px;
+}
+
+.teacher-band-progress__track {
+    inset-inline-end: 0;
+    background: var(--teacher-border, #e7e3d8);
+    z-index: 1;
+}
+
+.teacher-band-progress__fill {
+    background: linear-gradient(90deg, #3f6a58 0%, #68836b 100%);
+    z-index: 2;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .teacher-band-progress__fill {
+        transition: width 0.6s ease;
+    }
+}
+
+.teacher-band-progress__milestones {
+    position: relative;
+    z-index: 3;
+    display: grid;
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+    align-items: start;
+    gap: 2px;
+}
+
+.teacher-band-progress__milestone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    min-inline-size: 0;
+}
+
+.teacher-band-progress__milestone.is-dimmed {
+    opacity: 0.5;
+}
+
+.teacher-band-progress__dot-slot {
+    display: grid;
+    place-items: center;
+    inline-size: var(--band-dot-row-size);
+    block-size: var(--band-dot-row-size);
+}
+
+.teacher-band-progress__dot {
+    display: block;
+    inline-size: 13px;
+    block-size: 13px;
+    border-radius: 50%;
+    background: var(--teacher-subtle, #f3f1ea);
+    border: 2.5px solid var(--teacher-border-strong, #d7d3c6);
+    box-sizing: border-box;
+}
+
+.teacher-band-progress__milestone.is-achieved .teacher-band-progress__dot {
+    background: #68836b;
+    border-color: var(--teacher-surface, #fffefa);
+    box-shadow: 0 0 0 1px rgba(63, 106, 88, 0.24);
+}
+
+.teacher-band-progress__milestone.is-current .teacher-band-progress__dot {
+    inline-size: 20px;
+    block-size: 20px;
+    background: #3f6a58;
+    border: 3px solid var(--teacher-surface, #fffefa);
+    box-shadow: 0 0 0 4px rgba(63, 106, 88, 0.22);
+}
+
+.teacher-band-progress__label {
+    color: var(--teacher-dim, #77786d);
+    font-size: 0.74rem;
+    font-weight: 500;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.teacher-band-progress__milestone.is-achieved .teacher-band-progress__label {
+    color: var(--teacher-ink, #2f3831);
+    font-weight: 600;
+}
+
+.teacher-band-progress__milestone.is-current .teacher-band-progress__label {
+    color: var(--teacher-heading, #384a3b);
+    font-weight: 700;
+}
+
+/* Result Filters Editorial Toolbar Card */
+.teacher-history-filters__body {
+    padding: 14px 16px;
+}
+
+.teacher-history-filters__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.55fr) minmax(0, 1.1fr) auto;
+    gap: 12px 14px;
+    align-items: end;
+    min-inline-size: 0;
+}
+
+.teacher-history-filters__field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-inline-size: 0;
+}
+
+.teacher-history-filters__label {
+    color: var(--teacher-muted, #63685e);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: 1.25;
+}
+
+.teacher-history-filters__control {
+    inline-size: 100%;
+    min-inline-size: 0;
+    min-block-size: 36px;
+    padding: 6px 10px;
+    border: 1px solid var(--teacher-border-strong, #d7d3c6);
+    border-radius: 8px;
+    background: var(--teacher-surface, #fffefa);
+    color: var(--teacher-ink, #2f3831);
+    font: 400 var(--teacher-body-size, 0.875rem)/1.25 var(--teacher-sans, system-ui, sans-serif);
+    box-sizing: border-box;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.teacher-history-filters__control:hover {
+    border-color: var(--teacher-accent, #3f6a58);
+}
+
+.teacher-history-filters__control:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 2px;
+    border-color: var(--teacher-accent, #3f6a58);
+}
+
+select.teacher-history-filters__control {
+    cursor: pointer;
+}
+
+.teacher-history-filters__date-range {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-inline-size: 0;
+}
+
+.teacher-history-filters__date-input {
+    flex: 1 1 124px;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    font-variant-numeric: tabular-nums;
+}
+
+.teacher-history-filters__date-sep {
+    flex-shrink: 0;
+    color: var(--teacher-dim, #77786d);
+    font-weight: 600;
+}
+
+.teacher-history-filters__range-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-block-size: 36px;
+    min-inline-size: 0;
+}
+
+.teacher-history-filters__range {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    accent-color: var(--teacher-accent, #3f6a58);
+    color-scheme: light;
+    cursor: pointer;
+}
+
+.teacher-history-filters__range:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 4px;
+    border-radius: 4px;
+}
+
+@supports not (accent-color: auto) {
+    .teacher-history-filters__range {
+        -webkit-appearance: none;
+        appearance: none;
+        background: transparent;
+    }
+
+    .teacher-history-filters__range::-webkit-slider-runnable-track {
+        inline-size: 100%;
+        block-size: 6px;
+        border-radius: 999px;
+        background: var(--teacher-border-strong, #d7d3c6);
+    }
+
+    .teacher-history-filters__range::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        inline-size: 16px;
+        block-size: 16px;
+        border-radius: 50%;
+        background: var(--teacher-accent, #3f6a58);
+        margin-block-start: -5px;
+        cursor: pointer;
+    }
+
+    .teacher-history-filters__range::-moz-range-track {
+        inline-size: 100%;
+        block-size: 6px;
+        border-radius: 999px;
+        background: var(--teacher-border-strong, #d7d3c6);
+    }
+
+    .teacher-history-filters__range::-moz-range-thumb {
+        inline-size: 16px;
+        block-size: 16px;
+        border: 0;
+        border-radius: 50%;
+        background: var(--teacher-accent, #3f6a58);
+        cursor: pointer;
+    }
+}
+
+.teacher-history-filters__range-value {
+    min-inline-size: 2.75rem;
+    text-align: right;
+    color: var(--teacher-accent, #3f6a58);
+    font-size: var(--teacher-body-size, 0.875rem);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.teacher-history-filters__actions {
+    display: flex;
+    align-items: flex-end;
+    min-inline-size: 0;
+}
+
+.teacher-history-filter-clear {
+    white-space: nowrap;
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 1040px) {
+    .teacher-history-filters__grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .teacher-history-filters__field--date {
+        grid-column: 1 / -1;
+    }
+
+    .teacher-history-filters__actions {
+        justify-content: flex-end;
+    }
+}
+
+@media (max-width: 699px) {
+    .teacher-history-widget__body {
+        padding: 14px;
+    }
+
+    .teacher-history-filters__grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 10px;
+    }
+
+    .teacher-history-filters__control,
+    .teacher-history-filter-clear {
+        min-block-size: 44px;
+    }
+
+    .teacher-history-filters__range-row {
+        min-block-size: 44px;
+    }
+
+    .teacher-history-filters__actions {
+        justify-content: stretch;
+    }
+
+    .teacher-history-filter-clear {
+        inline-size: 100%;
+    }
+}
+
+@media (max-width: 480px) {
+    .teacher-band-progress__track-wrap {
+        --band-dot-row-size: 18px;
+    }
+
+    .teacher-band-progress__track,
+    .teacher-band-progress__fill {
+        block-size: 5px;
+        inset-block-start: calc(2px + (var(--band-dot-row-size) - 5px) / 2);
+    }
+
+    .teacher-band-progress__dot {
+        inline-size: 10px;
+        block-size: 10px;
+        border-width: 2px;
+    }
+
+    .teacher-band-progress__milestone.is-current .teacher-band-progress__dot {
+        inline-size: 15px;
+        block-size: 15px;
+        border-width: 2px;
+        box-shadow: 0 0 0 3px rgba(63, 106, 88, 0.22);
+    }
+
+    .teacher-band-progress__label {
+        font-size: 0.64rem;
+    }
+
+    .teacher-history-filters__date-range {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 6px;
+    }
+
+    .teacher-history-filters__date-sep {
+        display: none;
+    }
+}
+
+@media (pointer: coarse) {
+    .teacher-history-filters__control,
+    .teacher-history-filter-clear {
+        min-block-size: 44px;
+    }
+
+    .teacher-history-filters__range-row {
+        min-block-size: 44px;
+    }
+}

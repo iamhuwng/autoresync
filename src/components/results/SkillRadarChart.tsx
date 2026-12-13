@@ -1,4 +1,3 @@
-
 import React from 'react';
 import {
     Radar,
@@ -9,7 +8,7 @@ import {
     ResponsiveContainer,
     Tooltip
 } from 'recharts';
-import { Card, CardBody } from '../modern';
+import './TeacherHistoryWidgets.css';
 
 interface SkillData {
     skill: string;
@@ -30,11 +29,11 @@ export const SkillRadarChart: React.FC<SkillRadarChartProps> = ({
 }) => {
     if (!data || data.length === 0) {
         return (
-            <Card variant="glass">
-                <CardBody style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>
+            <div className="teacher-history-widget">
+                <div className="teacher-history-widget__body teacher-history-widget__empty">
                     No skill data available.
-                </CardBody>
-            </Card>
+                </div>
+            </div>
         );
     }
 
@@ -46,22 +45,15 @@ export const SkillRadarChart: React.FC<SkillRadarChartProps> = ({
         fullMark: d.fullMark
     }));
 
-    const CustomTooltip = ({ active, payload, label }: any) => {
+    const CustomTooltip = ({ active, payload }: any) => {
         if (active && payload && payload.length) {
             const point = payload[0].payload;
             return (
-                <div style={{
-                    background: 'rgba(255, 255, 255, 0.95)',
-                    padding: '0.5rem 1rem',
-                    border: '1px solid #e2e8f0',
-                    borderRadius: '0.5rem',
-                    boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
-                }}>
-                    <div style={{ fontWeight: 600, color: '#1e293b' }}>
-                        {point.subject}
-                    </div>
-                    <div style={{ color: '#8b5cf6' }}>
-                        Score: {point.A}
+                <div className="teacher-history-tooltip teacher-history-tooltip--compact">
+                    <div className="teacher-history-tooltip__date">{point.subject}</div>
+                    <div className="teacher-history-tooltip__row">
+                        <span className="teacher-history-tooltip__label teacher-history-tooltip__label--band">Score:</span>
+                        <span className="teacher-history-tooltip__value">{point.A}</span>
                     </div>
                 </div>
             );
@@ -70,25 +62,19 @@ export const SkillRadarChart: React.FC<SkillRadarChartProps> = ({
     };
 
     return (
-        <Card variant="glass">
-            <CardBody style={{ padding: '1.5rem' }}>
-                <h3 style={{
-                    margin: '0 0 1rem 0',
-                    fontSize: '1.25rem',
-                    fontWeight: 700,
-                    color: '#1e293b',
-                    textAlign: 'center'
-                }}>
+        <div className="teacher-history-widget">
+            <div className="teacher-history-widget__body">
+                <h3 className="teacher-history-widget__title teacher-history-widget__title--centered">
                     {title}
                 </h3>
 
-                <div style={{ width: '100%', height }}>
+                <div className="teacher-history-chart-frame" style={{ height }}>
                     <ResponsiveContainer>
-                        <RadarChart cx="50%" cy="50%" outerRadius="80%" data={chartData}>
-                            <PolarGrid stroke="#e2e8f0" />
+                        <RadarChart cx="50%" cy="50%" outerRadius="78%" data={chartData}>
+                            <PolarGrid stroke="var(--teacher-border, #e7e3d8)" />
                             <PolarAngleAxis
                                 dataKey="subject"
-                                tick={{ fill: '#64748b', fontSize: 12, fontWeight: 600 }}
+                                tick={{ fill: 'var(--teacher-muted, #63685e)', fontSize: 12, fontWeight: 600 }}
                             />
                             <PolarRadiusAxis
                                 angle={30}
@@ -99,16 +85,16 @@ export const SkillRadarChart: React.FC<SkillRadarChartProps> = ({
                             <Radar
                                 name="Skill"
                                 dataKey="A"
-                                stroke="#8b5cf6"
+                                stroke="#3f6a58"
                                 strokeWidth={2}
-                                fill="#8b5cf6"
-                                fillOpacity={0.5}
+                                fill="#3f6a58"
+                                fillOpacity={0.26}
                             />
                             <Tooltip content={<CustomTooltip />} />
                         </RadarChart>
                     </ResponsiveContainer>
                 </div>
-            </CardBody>
-        </Card>
+            </div>
+        </div>
     );
 };
