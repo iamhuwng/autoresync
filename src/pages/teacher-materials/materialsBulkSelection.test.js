@@ -26,7 +26,7 @@ const passage = {
 };
 
 function setup(collection, selected, ids = selected.map((item) => item.id)) {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  const confirmAction = vi.fn().mockResolvedValue(true);
   const commands = {
     assessments: {
       assign: vi.fn(), deleteOne: vi.fn(), deleteConfirmed: vi.fn(), removeConfirmed: vi.fn(), refresh: vi.fn(),
@@ -39,10 +39,11 @@ function setup(collection, selected, ids = selected.map((item) => item.id)) {
     books: { archive: vi.fn() },
     setSelectedIds: vi.fn((update) => { ids = update(ids); }),
     trackAction: vi.fn(),
+    confirmAction,
   };
   const model = () => buildMaterialsBulkSelection({ collection, selected, ownerId, role: 'teacher' }, commands);
   const action = (key) => model().actions.find((entry) => entry.key === key);
-  return { action, commands, confirm, model, remaining: () => ids };
+  return { action, commands, confirmAction, model, remaining: () => ids };
 }
 
 afterEach(() => {
@@ -149,10 +150,17 @@ describe('Materials bulk removal commands', () => {
       .mockImplementationOnce(() => new Promise((resolve) => { finishWriting = resolve; }));
 
     const result = action('delete-selected-tests').onClick();
+    await vi.waitFor(() => expect(finishWriting).toBeTypeOf('function'));
     expect(commands.assessments.refresh).not.toHaveBeenCalled();
     finishWriting();
     await result;
 
+    expect(commands.confirmAction).toHaveBeenCalledWith({
+      title: 'Delete selected tests',
+      message: 'Delete 2 selected tests? This cannot be undone.',
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
     expect(commands.assessments.deleteConfirmed.mock.calls).toEqual([[thcs], [writing]]);
     expect(commands.assessments.removeConfirmed).toHaveBeenCalledExactlyOnceWith(['writing']);
     expect(commands.assessments.refresh).not.toHaveBeenCalled();
@@ -162,13 +170,13 @@ describe('Materials bulk removal commands', () => {
   });
 
   it('keeps single test cancellation and the domain command’s confirmation path', async () => {
-    const { action, commands, confirm, remaining } = setup('my', [thcs]);
+    const { action, commands, confirmAction, remaining } = setup('my', [thcs]);
     commands.assessments.deleteOne.mockResolvedValueOnce('cancelled').mockResolvedValueOnce('deleted');
     await action('delete-selected-tests').onClick();
     expect(remaining()).toEqual(['thcs']);
     expect(commands.assessments.refresh).not.toHaveBeenCalled();
     await action('delete-selected-tests').onClick();
-    expect(confirm).not.toHaveBeenCalled();
+    expect(confirmAction).not.toHaveBeenCalled();
     expect(remaining()).toEqual([]);
     expect(commands.assessments.removeConfirmed).toHaveBeenCalledExactlyOnceWith(['thcs']);
     expect(commands.assessments.refresh).toHaveBeenCalledTimes(1);
@@ -186,14 +194,19 @@ describe('Materials bulk removal commands', () => {
   it('passes kind-qualified draft targets and keeps the failed same-ID draft selected', async () => {
     const listeningDraft = { id: 'shared', draftKind: 'listening', conflictToken: 4 };
     const writingDraft = { id: 'shared', draftKind: 'writing' };
-    const { action, commands, confirm, remaining } = setup(
+    const { action, commands, confirmAction, remaining } = setup(
       'drafts', [listeningDraft, writingDraft], ['listening:shared', 'writing:shared', 'thcs:new-selection'],
     );
     commands.drafts.delete.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 
     await action('delete-selected-drafts').onClick();
 
-    expect(confirm).toHaveBeenCalledWith('Discard 1 Listening draft and delete 1 other draft?');
+    expect(confirmAction).toHaveBeenCalledWith({
+      title: 'Remove selected drafts',
+      message: 'Discard 1 Listening draft and delete 1 other draft?',
+      confirmLabel: 'Remove',
+      tone: 'danger',
+    });
     expect(commands.drafts.delete.mock.calls).toEqual([[listeningDraft], [writingDraft]]);
     expect(remaining()).toEqual(['writing:shared', 'thcs:new-selection']);
     expect(commands.drafts.refresh).not.toHaveBeenCalled();
@@ -208,5 +221,20 @@ describe('Materials bulk removal commands', () => {
     expect(remaining()).toEqual([]);
     expect(commands.drafts.refresh).toHaveBeenCalledTimes(1);
     expect(toast.success).toHaveBeenCalledWith('Discarded 1 Listening draft and deleted 1 draft.');
+  });
+
+  it('aborts bulk deletion when confirmAction returns false and fails clearly if confirmAction is missing', async () => {
+    const { action, commands, confirmAction, remaining } = setup('my', [thcs, writing]);
+    confirmAction.mockResolvedValueOnce(false);
+    await action('delete-selected-tests').onClick();
+    expect(commands.assessments.deleteConfirmed).not.toHaveBeenCalled();
+    expect(remaining()).toEqual(['thcs', 'writing']);
+
+    const { actions } = buildMaterialsBulkSelection(
+      { collection: 'my', selected: [thcs, writing], ownerId, role: 'teacher' },
+      { ...commands, confirmAction: undefined },
+    );
+    const deleteAction = actions.find((entry) => entry.key === 'delete-selected-tests');
+    await expect(deleteAction.onClick()).rejects.toThrow(/confirmAction callback/i);
   });
 });

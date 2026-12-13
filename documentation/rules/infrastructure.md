@@ -166,7 +166,7 @@ teacher_student_done/{teacherId}/{studentId}: <positiveEpochMs>
 Rules:
 - Never store `teacherStudentDone` under `users/{teacherId}` because `users/$uid/.read` is `auth != null` (ancestor read cannot be revoked by child rules). `users/$uid/$field/.write` explicitly denies `$field === 'teacherStudentDone'`.
 - `database.rules.json` denies root writes and restricts `teacher_student_done/$teacherId` read/write strictly to the owning `teacher`/`super_admin` (`$teacherId === auth.uid`) or `super_admin`, validating every value as a positive number (`newData.isNumber() && newData.val() > 0`).
-- Backup coverage: `r2-backup-worker/src/backup/data-backup.ts` includes `'teacher_student_done'` in `RTDB_REQUIRED_NODES`.
+- Backup & restore coverage: `r2-backup-worker/src/backup/data-backup.ts` includes `'teacher_student_done'` in `RTDB_REQUIRED_NODES`, and `r2-backup-worker/src/restore/restore-execute.ts` includes `'teacher_student_done'` in `RTDB_RESTORE_ORDER` and `RTDB_REQUIRED_SNAPSHOT_NODES`.
 - Deploy requirement: changes to `database.rules.json` require `firebase deploy --only database` (never assume local/emulator rule tests prove deployed remote rules).
 
 ---

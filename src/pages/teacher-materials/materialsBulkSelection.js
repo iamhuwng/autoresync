@@ -70,6 +70,13 @@ async function refreshAfterRemoval(refresh, itemLabel) {
   }
 }
 
+async function requestBulkConfirmation(confirmAction, options) {
+  if (typeof confirmAction !== 'function') {
+    throw new Error('buildMaterialsBulkSelection requires a confirmAction callback for bulk deletions.');
+  }
+  return Boolean(await confirmAction(options));
+}
+
 async function deleteSelectedAssessments(items, selectionCount, commands, reconcile, trackAction, confirmAction) {
   const reconcileDeleted = async (deleted) => {
     const ids = deleted.map(getTestSelectionId);
@@ -88,7 +95,7 @@ async function deleteSelectedAssessments(items, selectionCount, commands, reconc
     return;
   }
 
-  const confirmed = await confirmAction({
+  const confirmed = await requestBulkConfirmation(confirmAction, {
     title: 'Delete selected tests',
     message: `Delete ${items.length} selected tests? This cannot be undone.`,
     confirmLabel: 'Delete',
@@ -127,7 +134,7 @@ function draftAction(items, commands, reconcile, trackAction, confirmAction) {
       : listening
         ? `Discard ${discardLabel} and delete ${deleteLabel}?`
         : `Delete ${draftCount(other, 'selected draft')}? This cannot be undone.`;
-    const confirmed = await confirmAction({
+    const confirmed = await requestBulkConfirmation(confirmAction, {
       title: other === 0 ? 'Discard selected drafts' : listening ? 'Remove selected drafts' : 'Delete selected drafts',
       message: prompt,
       confirmLabel: other === 0 ? 'Discard' : listening ? 'Remove' : 'Delete',
