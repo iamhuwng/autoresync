@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { ROUTES } from '@/constants/routes';
 import { STUDENT_EXTERNAL_NOTIFICATIONS_SECTION_ID } from '@/components/notifications/external/externalNotificationUiHelpers';
@@ -12,164 +12,157 @@ import {
   hasPendingDeletion,
   requestDeletion,
 } from '@/services/accountDeletionService';
-import {
-  fetchWithCache,
-  retryWithFeedback,
-  showErrorToast,
-  showSuccessToast,
-} from '@/utils/errorHandling';
+import { fetchWithCache } from '@/utils/errorHandling';
 import { useFeatureTracking } from '@/hooks/useFeatureTracking';
 import { FEATURE_IDS } from '@/config/featureRegistry';
 import { toast } from '@/components/modern/ToastNotification';
 import { resolveExternalAudioOrigin } from '@/services/externalAudioClient';
+import {
+  createTeacherOriginState,
+  readTeacherOriginState,
+} from '@/utils/teacherOriginState';
+import { isExternalAudioDeepLink } from './teacher-profile/teacherProfileHelpers';
 import { TeacherProfileView } from './TeacherProfileView';
 import { StudentProfileView } from './StudentProfileView';
 
-function SvgTrash({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-      <polyline points="3 6 5 6 21 6" />
-      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-    </svg>
-  );
-}
-
-function SvgAlertTriangle({ size = 20 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-      <line x1="12" y1="9" x2="12" y2="13" />
-      <line x1="12" y1="17" x2="12.01" y2="17" />
-    </svg>
-  );
-}
-
-const teacherDialogStyles: Record<string, React.CSSProperties> = {
-  dialog: {
-    border: 'none',
-    borderRadius: 16,
-    padding: '28px 24px',
-    maxWidth: 480,
-    width: '90%',
-    boxShadow: '0 8px 32px rgba(0,0,0,0.12)',
-  },
-  dialogTitle: {
-    margin: 0,
-    fontSize: '1.125rem',
-    fontWeight: 700,
-    color: '#2b3437',
-  },
-  outlineButton: {
-    backgroundColor: 'transparent',
-    color: '#586064',
-    borderRadius: 4,
-    padding: '10px 16px',
-    fontWeight: 700,
-    border: '1px solid #abb3b7',
-    cursor: 'pointer',
-    fontSize: '0.6875rem',
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  dangerButton: {
-    backgroundColor: '#fff2f2',
-    color: '#9e3f4e',
-    borderRadius: 4,
-    padding: '10px 16px',
-    fontWeight: 600,
-    border: '1px solid rgba(158, 63, 78, 0.20)',
-    cursor: 'pointer',
-    fontSize: '0.6875rem',
-    letterSpacing: '0.1em',
-    textTransform: 'uppercase',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-};
+type NotificationPreferences = NonNullable<
+  NonNullable<UserProfile['preferences']>['notifications']
+>;
 
 export function ProfilePage() {
   const { user, profile: authProfile, logout } = useAuth();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.profile);
-  const audioOrigin = user && authProfile?.uid === user.uid ? resolveExternalAudioOrigin(authProfile) : null;
-  const getAudioIdToken = useCallback(() => user?.getIdToken() ?? Promise.resolve(''), [user]);
-  const { navigateTo } = useNavigation(
-    authProfile?.role === 'teacher' || authProfile?.role === 'super_admin' ? 'teacher' : 'student',
-  );
   const location = useLocation();
-
-  const wantsExternalAudioTab = (loc: ReturnType<typeof useLocation>) => {
-    const state = loc.state as { section?: string } | null | undefined;
-    if (state?.section === 'external-audio') return true;
-    if (loc.hash === '#external-audio') return true;
-    return new URLSearchParams(loc.search).get('tab') === 'external-audio';
-  };
-
-  const [activeSection, setActiveSection] = useState<'profile' | 'external-audio'>(() =>
-    wantsExternalAudioTab(location) ? 'external-audio' : 'profile',
+  const { navigateTo } = useNavigation(
+    authProfile?.role === 'teacher' || authProfile?.role === 'super_admin'
+      ? 'teacher'
+      : 'student',
   );
 
-  useEffect(() => {
-    if (wantsExternalAudioTab(location)) {
-      setActiveSection('external-audio');
-    }
-  }, [location]);
+  const audioOrigin =
+    user && authProfile?.uid === user.uid
+      ? resolveExternalAudioOrigin(authProfile)
+      : null;
+  const getAudioIdToken = useCallback(
+    () => user?.getIdToken() ?? Promise.resolve(''),
+    [user],
+  );
+
+  const originState = useMemo(
+    () => readTeacherOriginState(location.state),
+    [location.state],
+  );
+  const externalAudioDeepLink = useMemo(
+    () => isExternalAudioDeepLink(location),
+    [location],
+  );
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [editMode, setEditMode] = useState(false);
   const [saving, setSaving] = useState(false);
   const [hasPending, setHasPending] = useState(false);
   const [daysRemaining, setDaysRemaining] = useState<number | null>(null);
-  const [deletionModalOpen, setDeletionModalOpen] = useState(false);
   const [deletionProcessing, setDeletionProcessing] = useState(false);
 
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const activeUidRef = useRef<string | undefined>(user?.uid);
+  const loadRequestIdRef = useRef(0);
+  const deletionRequestIdRef = useRef(0);
+  activeUidRef.current = user?.uid;
 
-  const effectiveRole = authProfile?.uid === user?.uid ? authProfile?.role : profile?.role;
+  const validatedProfile =
+    profile && user?.uid && (!profile.uid || profile.uid === user.uid)
+      ? profile
+      : null;
+
+  const effectiveRole =
+    authProfile?.uid === user?.uid ? authProfile?.role : validatedProfile?.role;
   const isTeacherSurface =
     effectiveRole === 'teacher'
     || effectiveRole === 'super_admin'
-    || profile?.role === 'teacher'
-    || profile?.role === 'super_admin';
+    || validatedProfile?.role === 'teacher'
+    || validatedProfile?.role === 'super_admin';
 
-  const loadProfile = useCallback(async (forceRefresh = false) => {
-    if (!user?.uid) return;
-    setLoading(true);
+  useEffect(() => {
+    loadRequestIdRef.current += 1;
+    deletionRequestIdRef.current += 1;
+    setProfile(null);
     setLoadError(null);
-    try {
-      const data = await fetchWithCache(
-        `profile-${user.uid}`,
-        () => getProfile(user.uid),
-        { ttl: 300000, forceRefresh },
-      );
-      if (data) {
-        setProfile(data);
-      } else {
-        setLoadError('Profile record was not found.');
-      }
-    } catch (error) {
-      setLoadError('Failed to load profile. Please check your connection and try again.');
-      showErrorToast('Failed to load profile', 'Please check your connection and try again');
-      console.error('Failed to load profile:', error);
-    } finally {
-      setLoading(false);
-    }
+    setHasPending(false);
+    setDaysRemaining(null);
+    setLoading(Boolean(user?.uid));
   }, [user?.uid]);
 
+  const loadProfile = useCallback(
+    async (forceRefresh = false) => {
+      const targetUid = user?.uid;
+      if (!targetUid) return;
+      const requestId = ++loadRequestIdRef.current;
+      setLoading(true);
+      setLoadError(null);
+      try {
+        const data = await fetchWithCache(
+          `profile-${targetUid}`,
+          () => getProfile(targetUid),
+          { ttl: 300000, forceRefresh },
+        );
+        if (
+          requestId !== loadRequestIdRef.current
+          || activeUidRef.current !== targetUid
+        ) {
+          return;
+        }
+        if (data && (!data.uid || data.uid === targetUid)) {
+          setProfile(data);
+        } else {
+          setProfile(null);
+          setLoadError('Profile record was not found.');
+        }
+      } catch (error) {
+        if (
+          requestId !== loadRequestIdRef.current
+          || activeUidRef.current !== targetUid
+        ) {
+          return;
+        }
+        const message =
+          'Failed to load profile. Please check your connection and try again.';
+        setLoadError(message);
+        toast.error(message);
+        console.error('Failed to load profile:', error);
+      } finally {
+        if (
+          requestId === loadRequestIdRef.current
+          && activeUidRef.current === targetUid
+        ) {
+          setLoading(false);
+        }
+      }
+    },
+    [user?.uid],
+  );
+
   const checkDeletionStatus = useCallback(async () => {
-    if (!user?.uid) return;
+    const targetUid = user?.uid;
+    if (!targetUid) return;
+    const requestId = ++deletionRequestIdRef.current;
     try {
-      const pending = await hasPendingDeletion(user.uid);
+      const pending = await hasPendingDeletion(targetUid);
+      if (
+        requestId !== deletionRequestIdRef.current
+        || activeUidRef.current !== targetUid
+      ) {
+        return;
+      }
       setHasPending(pending);
       if (pending) {
-        const days = await getDaysUntilDeletion(user.uid);
+        const days = await getDaysUntilDeletion(targetUid);
+        if (
+          requestId !== deletionRequestIdRef.current
+          || activeUidRef.current !== targetUid
+        ) {
+          return;
+        }
         setDaysRemaining(days);
       } else {
         setDaysRemaining(null);
@@ -189,33 +182,61 @@ export function ProfilePage() {
     void checkDeletionStatus();
   }, [checkDeletionStatus, isTeacherSurface, user?.uid]);
 
-  useEffect(() => {
-    if (!isTeacherSurface) return;
-    if (deletionModalOpen) {
-      dialogRef.current?.showModal();
-    } else {
-      dialogRef.current?.close();
-    }
-  }, [deletionModalOpen, isTeacherSurface]);
+  const handleTeacherSave = useCallback(
+    async (
+      data: Partial<UserProfile>,
+      successMessage = 'Profile updated.',
+    ): Promise<boolean> => {
+      if (!user?.uid) return false;
+      setSaving(true);
+      try {
+        let lastError: unknown;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try {
+            await updateProfile(user.uid, data);
+            lastError = undefined;
+            break;
+          } catch (error) {
+            lastError = error;
+          }
+        }
+        if (lastError) {
+          throw lastError;
+        }
+        setProfile((current) => (current ? { ...current, ...data } : current));
+        await loadProfile(true);
+        toast.success(successMessage);
+        return true;
+      } catch (error) {
+        console.error('Failed to update teacher profile:', error);
+        toast.error('Could not save your changes. Please try again.');
+        return false;
+      } finally {
+        setSaving(false);
+      }
+    },
+    [loadProfile, user?.uid],
+  );
 
-  const handleTeacherSave = async (data: Partial<UserProfile>) => {
-    if (!user?.uid) return;
-    setSaving(true);
-    try {
-      await retryWithFeedback(
-        () => updateProfile(user.uid, data),
-        'Save Profile',
-        { maxAttempts: 3, delayMs: 1000 },
+  const handleSaveAlertPreferences = useCallback(
+    async (notifications: NotificationPreferences): Promise<void> => {
+      if (!user?.uid) return;
+      const nextPreferences = {
+        ...(profile?.preferences || {}),
+        notifications,
+      };
+      await updateProfile(user.uid, { preferences: nextPreferences });
+      setProfile((current) =>
+        current
+          ? {
+              ...current,
+              preferences: nextPreferences,
+            }
+          : current,
       );
-      await loadProfile(true);
-      setEditMode(false);
-      showSuccessToast('Profile saved', 'Your changes have been saved successfully');
-    } catch (error) {
-      console.error('Failed to update profile:', error);
-    } finally {
-      setSaving(false);
-    }
-  };
+    },
+    [profile?.preferences, user?.uid],
+  );
 
   const handleStudentSaveFields = async (
     fields: Partial<UserProfile>,
@@ -238,133 +259,102 @@ export function ProfilePage() {
     }
   };
 
-  const handleRequestDeletion = async () => {
-    if (!user?.uid) return;
+  const handleRequestDeletion = useCallback(async (): Promise<boolean> => {
+    if (!user?.uid) return false;
     setDeletionProcessing(true);
     try {
       await requestDeletion(user.uid, 'User requested via profile page');
-      showSuccessToast(
-        'Deletion Requested',
-        'Your account will be permanently deleted in 30 days. You can cancel this at any time.',
+      toast.success(
+        'Account deletion scheduled. You can cancel within 30 days.',
       );
-      setDeletionModalOpen(false);
       await checkDeletionStatus();
+      return true;
     } catch (error) {
       console.error('Failed to request deletion:', error);
-      showErrorToast('Error', 'Failed to request account deletion. Please try again.');
+      toast.error('Failed to request account deletion. Please try again.');
+      return false;
     } finally {
       setDeletionProcessing(false);
     }
-  };
+  }, [checkDeletionStatus, user?.uid]);
 
-  const handleCancelDeletion = async () => {
+  const handleCancelDeletion = useCallback(async (): Promise<void> => {
     if (!user?.uid) return;
     setDeletionProcessing(true);
     try {
       await cancelDeletion(user.uid);
-      showSuccessToast('Deletion Cancelled', 'Your account deletion has been cancelled.');
+      toast.success('Account deletion cancelled.');
       await checkDeletionStatus();
     } catch (error) {
       console.error('Failed to cancel deletion:', error);
-      showErrorToast('Error', 'Failed to cancel deletion. Please try again.');
+      toast.error('Failed to cancel deletion. Please try again.');
     } finally {
       setDeletionProcessing(false);
     }
-  };
+  }, [checkDeletionStatus, user?.uid]);
+
+  const handleBackToOrigin = useCallback(() => {
+    if (!originState) return;
+    navigateTo(originState.originRoute, originState.originParams, {
+      state: createTeacherOriginState(originState),
+      reason: 'teacher_profile_back_to_origin',
+    });
+  }, [navigateTo, originState]);
+
+  const handleTeacherLogout = useCallback(async () => {
+    await logout();
+    navigateTo('LOGIN_PAGE', undefined, {
+      reason: 'teacher_logout',
+      replace: true,
+    });
+  }, [logout, navigateTo]);
 
   if (isTeacherSurface) {
-    const deletionDialog = (
-      <dialog
-        ref={dialogRef}
-        onClose={() => setDeletionModalOpen(false)}
-        style={teacherDialogStyles.dialog}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <h3 style={teacherDialogStyles.dialogTitle}>Delete Account</h3>
-          <div
-            style={{
-              background: '#fff2f2',
-              borderRadius: 8,
-              padding: '12px 16px',
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: 10,
-              color: '#9e3f4e',
-              fontSize: '0.875rem',
-            }}
-          >
-            <SvgAlertTriangle size={20} />
-            <span>
-              Your account will be scheduled for permanent deletion in 30 days.
-              During this period, you can cancel the deletion.
-            </span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, marginTop: 8 }}>
-            <button
-              type="button"
-              style={teacherDialogStyles.outlineButton}
-              onClick={() => setDeletionModalOpen(false)}
-              disabled={deletionProcessing}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              style={teacherDialogStyles.dangerButton}
-              onClick={handleRequestDeletion}
-              disabled={deletionProcessing}
-            >
-              <SvgTrash size={16} /> Confirm Deletion
-            </button>
-          </div>
-        </div>
-      </dialog>
-    );
-
     return (
-      <>
-        <TeacherProfileView
-          userId={user?.uid}
-          userRole={effectiveRole === 'super_admin' || profile?.role === 'super_admin' ? 'super_admin' : 'teacher'}
-          userDisplayName={profile?.displayName || user?.displayName || user?.email || undefined}
-          userEmail={profile?.email || user?.email || undefined}
-          userAvatarUrl={profile?.avatarUrl || profile?.photoURL || user?.photoURL || undefined}
-          profile={profile}
-          loading={loading}
-          editMode={editMode}
-          saving={saving}
-          hasPendingDeletion={hasPending}
-          daysRemaining={daysRemaining}
-          deletionProcessing={deletionProcessing}
-          audioOrigin={audioOrigin}
-          activeSection={activeSection}
-          onSelectSection={(next) => {
-            if (next === 'external-audio' && activeSection !== 'external-audio') {
-              trackAction('externalAudioOpen');
-            } else if (next === 'profile' && activeSection === 'external-audio') {
-              trackAction('externalAudioClose');
-            }
-            setActiveSection(next);
-          }}
-          onEditStart={() => setEditMode(true)}
-          onEditCancel={() => setEditMode(false)}
-          onSave={handleTeacherSave}
-          onOpenDeletionModal={() => setDeletionModalOpen(true)}
-          onCancelDeletion={handleCancelDeletion}
-          onLogout={async () => {
-            await logout();
-            navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true });
-          }}
-          getAudioIdToken={getAudioIdToken}
-          trackAction={trackAction}
-        />
-        {deletionDialog}
-      </>
+      <TeacherProfileView
+        key={user?.uid ?? 'teacher-anon'}
+        userId={user?.uid}
+        userRole={
+          effectiveRole === 'super_admin' || validatedProfile?.role === 'super_admin'
+            ? 'super_admin'
+            : 'teacher'
+        }
+        userDisplayName={
+          validatedProfile?.displayName || user?.displayName || user?.email || undefined
+        }
+        userEmail={validatedProfile?.email || user?.email || undefined}
+        userAvatarUrl={
+          validatedProfile?.avatarUrl || validatedProfile?.photoURL || user?.photoURL || undefined
+        }
+        profile={validatedProfile}
+        loading={loading}
+        loadError={loadError}
+        saving={saving}
+        hasPendingDeletion={hasPending}
+        daysRemaining={daysRemaining}
+        deletionProcessing={deletionProcessing}
+        audioOrigin={audioOrigin}
+        initialTab={externalAudioDeepLink ? 'settings' : 'profile'}
+        focusExternalAudio={externalAudioDeepLink}
+        originState={originState}
+        onBackToOrigin={originState ? handleBackToOrigin : undefined}
+        onRetryLoad={() => {
+          void loadProfile(true);
+        }}
+        onSave={handleTeacherSave}
+        onSaveAlertPreferences={handleSaveAlertPreferences}
+        onRequestDeletion={handleRequestDeletion}
+        onCancelDeletion={handleCancelDeletion}
+        onLogout={handleTeacherLogout}
+        getAudioIdToken={getAudioIdToken}
+        trackAction={trackAction}
+      />
     );
   }
 
   const isConfirmedStudent =
-    effectiveRole === 'student' || (!isTeacherSurface && profile?.role === 'student');
+    effectiveRole === 'student'
+    || (!isTeacherSurface && validatedProfile?.role === 'student');
 
   if (
     isConfirmedStudent
@@ -380,8 +370,9 @@ export function ProfilePage() {
 
   return (
     <StudentProfileView
+      key={user?.uid ?? 'student-anon'}
       userId={user?.uid}
-      profile={profile}
+      profile={validatedProfile}
       loading={loading}
       loadError={loadError}
       saving={saving}

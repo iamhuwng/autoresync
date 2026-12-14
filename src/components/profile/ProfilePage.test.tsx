@@ -3,8 +3,12 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProfilePage } from './ProfilePage';
 import { BadgeType } from '@/types/badge.types';
+import { createTeacherOriginState } from '@/utils/teacherOriginState';
+
+vi.mock('@/services/firebase', () => ({ database: {} }));
 
 const originalDialogClose = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'close');
+const originalDialogShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
 
 const mocks = vi.hoisted(() => ({
   user: {
@@ -13,12 +17,18 @@ const mocks = vi.hoisted(() => ({
     getIdToken: vi.fn(async () => 'fixture-id-token'),
   },
   authProfile: undefined as { uid: string; role: string } | undefined,
+  navigateTo: vi.fn(),
   track: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
   updateProfile: vi.fn(async () => undefined),
+  getProfile: vi.fn(async () => mocks.profileData as Record<string, unknown> | null),
   savePins: vi.fn(async (_teacherId: string, pinnedTestTypeIds: string[]) => ({ pinnedTestTypeIds })),
   uploadAvatar: vi.fn(async () => ({ url: 'https://cdn.example/avatar.png' })),
+  hasPendingDeletion: vi.fn(async () => false),
+  getDaysUntilDeletion: vi.fn(async () => null as number | null),
+  requestDeletion: vi.fn(async () => undefined),
+  cancelDeletion: vi.fn(async () => undefined),
   getStudentBadges: vi.fn(async () => [
     { id: 'b1', type: BadgeType.FIRST_TEST, earnedAt: 1700000000000, testId: 'test-42' },
     { id: 'b2', type: BadgeType.MODULE_MASTER, earnedAt: 1700086400000, courseId: 'course-10', moduleId: 'mod-3' },
@@ -51,7 +61,16 @@ vi.mock('@/contexts/AuthContext', () => ({
     logout: vi.fn(),
   }),
 }));
-vi.mock('@/hooks/useNavigation', () => ({ useNavigation: () => ({ navigateTo: vi.fn() }) }));
+vi.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({
+    user: mocks.user,
+    profile: mocks.authProfile,
+    logout: vi.fn(),
+  }),
+}));
+vi.mock('@/hooks/useNavigation', () => ({
+  useNavigation: () => ({ navigateTo: mocks.navigateTo }),
+}));
 vi.mock('@/hooks/useFeatureTracking', () => ({
   useFeatureTracking: () => ({ trackAction: mocks.track }),
 }));
@@ -65,7 +84,7 @@ vi.mock('@/services/materialCatalog/teacherTestTypePreferences.service', async (
   savePinnedTestTypesForTeacher: mocks.savePins,
 }));
 vi.mock('@/services/profileService', () => ({
-  getProfile: async () => mocks.profileData,
+  getProfile: (...args: unknown[]) => mocks.getProfile(...args),
   updateProfile: (...args: unknown[]) => mocks.updateProfile(...args),
 }));
 vi.mock('@/services/badgeService', () => ({
@@ -75,10 +94,10 @@ vi.mock('@/services/r2Storage', () => ({
   default: { uploadAvatar: (...args: unknown[]) => mocks.uploadAvatar(...args) },
 }));
 vi.mock('@/services/accountDeletionService', () => ({
-  hasPendingDeletion: async () => false,
-  getDaysUntilDeletion: vi.fn(),
-  requestDeletion: vi.fn(),
-  cancelDeletion: vi.fn(),
+  hasPendingDeletion: (...args: unknown[]) => mocks.hasPendingDeletion(...args),
+  getDaysUntilDeletion: (...args: unknown[]) => mocks.getDaysUntilDeletion(...args),
+  requestDeletion: (...args: unknown[]) => mocks.requestDeletion(...args),
+  cancelDeletion: (...args: unknown[]) => mocks.cancelDeletion(...args),
 }));
 vi.mock('@/utils/errorHandling', () => ({
   fetchWithCache: mocks.fetchProfile,
@@ -95,13 +114,56 @@ vi.mock('@/core/platform', () => ({
   useScreenSize: () => ({ isMobile: false, isTablet: false, isDesktop: true }),
 }));
 vi.mock('@/components/navigation/TeacherHeader', () => ({
-  TeacherHeader: ({ pageTitle }: { pageTitle: string }) => (
-    <header data-testid="teacher-header">{pageTitle}</header>
+  TeacherHeader: ({
+    pageTitle,
+    breadcrumbs,
+    beforeNavigate,
+  }: {
+    pageTitle: string;
+    breadcrumbs?: ReadonlyArray<{ label: string; route?: string }>;
+    beforeNavigate?: () => boolean | Promise<boolean>;
+  }) => (
+    <header data-testid="teacher-workspace-header">
+      <h1>{pageTitle}</h1>
+      <nav aria-label="Breadcrumb">
+        {breadcrumbs?.map((crumb, index) =>
+          crumb.route ? (
+            <button
+              key={`${crumb.label}-${index}`}
+              type="button"
+              onClick={async () => {
+                if (beforeNavigate) {
+                  const allowed = await beforeNavigate();
+                  if (!allowed) return;
+                }
+                mocks.navigateTo(crumb.route);
+              }}
+            >
+              {crumb.label}
+            </button>
+          ) : (
+            <span key={`${crumb.label}-${index}`} aria-current="page">
+              {crumb.label}
+            </span>
+          ),
+        )}
+      </nav>
+    </header>
   ),
 }));
 vi.mock('./ProfileCompletionForm', () => ({ ProfileCompletionForm: () => null }));
 
-describe('ProfilePage (PRD 0064 Phase 5.1 & Teacher Isolation)', () => {
+function installDialogPolyfill() {
+  HTMLDialogElement.prototype.showModal = function showModal() {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function close() {
+    this.removeAttribute('open');
+    this.dispatchEvent(new Event('close'));
+  };
+}
+
+describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
   afterEach(() => {
     cleanup();
     mocks.user.providerData = [{ providerId: 'google.com' }];
@@ -123,6 +185,9 @@ describe('ProfilePage (PRD 0064 Phase 5.1 & Teacher Isolation)', () => {
         country: 'VN',
       },
     };
+    mocks.getProfile.mockImplementation(async () => mocks.profileData);
+    mocks.hasPendingDeletion.mockImplementation(async () => false);
+    mocks.getDaysUntilDeletion.mockImplementation(async () => null);
     vi.clearAllMocks();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
@@ -131,10 +196,15 @@ describe('ProfilePage (PRD 0064 Phase 5.1 & Teacher Isolation)', () => {
     } else {
       Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
     }
+    if (originalDialogShowModal) {
+      Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalDialogShowModal);
+    } else {
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+    }
   });
 
-  it('only opens the QA panel for the current eligible teacher profile and loads connections on demand', async () => {
-    HTMLDialogElement.prototype.close = vi.fn();
+  it('mounts Teacher Profile on RecordDetailLayout with dynamic breadcrumbs and loads External Audio Storage on demand', async () => {
+    installDialogPolyfill();
     vi.stubEnv('DEV', true);
     vi.stubEnv('VITE_EXTERNAL_AUDIO_LOCAL_QA', 'enabled');
     vi.stubEnv('VITE_FIREBASE_LOCAL_ONLY', 'true');
@@ -153,28 +223,46 @@ describe('ProfilePage (PRD 0064 Phase 5.1 & Teacher Isolation)', () => {
       </MemoryRouter>,
     );
     await screen.findByRole('heading', { name: 'QA Student', exact: true });
-    expect(screen.queryByRole('tab', { name: 'External audio storage' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Settings' })).not.toBeInTheDocument();
     expect(request).not.toHaveBeenCalled();
 
     mocks.authProfile = { uid: mocks.user.uid, role: 'teacher' };
+    mocks.profileData = {
+      ...mocks.profileData,
+      role: 'teacher',
+      firstName: 'Lan',
+      familyName: 'Huong',
+      job: 'IELTS Instructor',
+    };
     root.rerender(
       <MemoryRouter>
         <ProfilePage />
       </MemoryRouter>,
     );
+
     expect(screen.getByTestId('profile-teacher-shell')).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1, name: 'Profile & Settings' })).toBeInTheDocument();
+    expect(screen.getByText('Profile', { selector: '[aria-current="page"]' })).toBeInTheDocument();
     expect(screen.queryByText(/Active Scholar|Total Homework/i)).not.toBeInTheDocument();
-    const storageTab = screen.getByRole('tab', { name: 'External audio storage' });
-    expect(storageTab).toHaveAttribute('aria-selected', 'false');
+
+    const settingsTab = screen.getByRole('tab', { name: 'Settings' });
+    expect(settingsTab).toHaveAttribute('aria-selected', 'false');
     expect(request).not.toHaveBeenCalled();
-    fireEvent.click(storageTab);
+
+    fireEvent.click(settingsTab);
+    expect(settingsTab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Settings', { selector: '[aria-current="page"]' })).toBeInTheDocument();
     expect(await screen.findByText(/No Backblaze B2 account connected/i)).toBeInTheDocument();
     expect(request).toHaveBeenCalledTimes(1);
     expect(mocks.track).toHaveBeenCalledWith('externalAudioOpen');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Profile' }));
+    expect(mocks.track).toHaveBeenCalledWith('externalAudioClose');
   });
 
-  it('opens the dedicated External audio storage tab directly when navigated with router state', async () => {
-    HTMLDialogElement.prototype.close = vi.fn();
+  it('opens Settings and External audio storage directly when navigated with router state, hash, or query', async () => {
+    installDialogPolyfill();
     vi.stubEnv('DEV', true);
     vi.stubEnv('VITE_EXTERNAL_AUDIO_LOCAL_QA', 'enabled');
     vi.stubEnv('VITE_FIREBASE_LOCAL_ONLY', 'true');
@@ -187,39 +275,532 @@ describe('ProfilePage (PRD 0064 Phase 5.1 & Teacher Isolation)', () => {
     vi.stubGlobal('fetch', request);
 
     mocks.authProfile = { uid: mocks.user.uid, role: 'teacher' };
+    mocks.profileData = { ...mocks.profileData, role: 'teacher' };
     render(
       <MemoryRouter initialEntries={[{ pathname: '/profile', state: { section: 'external-audio' } }]}>
         <ProfilePage />
       </MemoryRouter>,
     );
     expect(screen.getByTestId('profile-teacher-shell')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'External audio storage' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByRole('button', { name: 'Add B2 account' })).toBeInTheDocument();
     expect(request).toHaveBeenCalledTimes(1);
   });
 
-  it('edits and saves the signed-in teacher’s Materials pins from Profile', async () => {
-    HTMLDialogElement.prototype.close = function close() {
-      this.removeAttribute('open');
-    };
+  it('renders contextual TeacherOriginState back button and restores origin state', async () => {
+    installDialogPolyfill();
     mocks.authProfile = { uid: mocks.user.uid, role: 'teacher' };
-    render(<MemoryRouter><ProfilePage /></MemoryRouter>);
+    mocks.profileData = { ...mocks.profileData, role: 'teacher' };
+    const originCarrier = createTeacherOriginState({
+      originRoute: 'TEACHER_STUDENTS',
+      originLabel: 'Students',
+      search: 'minh',
+    });
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit pinned Test Types' }));
+    render(
+      <MemoryRouter initialEntries={[{ pathname: '/profile', state: originCarrier }]}>
+        <ProfilePage />
+      </MemoryRouter>,
+    );
+
+    const backBtn = await screen.findByRole('button', { name: 'Back to Students' });
+    fireEvent.click(backBtn);
+    expect(mocks.navigateTo).toHaveBeenCalledWith(
+      'TEACHER_STUDENTS',
+      undefined,
+      expect.objectContaining({
+        state: originCarrier,
+        reason: 'teacher_profile_back_to_origin',
+      }),
+    );
+  });
+
+  it('edits teacher details without blocking on optional fields, preserves avatar, and confirms dirty discard', async () => {
+    installDialogPolyfill();
+    mocks.authProfile = { uid: mocks.user.uid, role: 'teacher' };
+    mocks.profileData = {
+      ...mocks.profileData,
+      role: 'teacher',
+      firstName: 'Lan',
+      familyName: 'Huong',
+      avatarUrl: 'https://cdn.example/existing.png',
+      phone: undefined,
+      dateOfBirth: '',
+      address: undefined,
+    };
+
+    render(
+      <MemoryRouter>
+        <ProfilePage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
+    const firstNameInput = screen.getByLabelText('First name *');
+    fireEvent.change(firstNameInput, { target: { value: 'Minh' } });
+
+    // Dirty cancel prompts confirmation instead of losing changes silently
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByTestId('teacher-details-discard-banner')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByTestId('teacher-details-discard-banner')).not.toBeInTheDocument();
+
+    // Invalid optional phone blocks submit; clearing it allows non-blocking save
+    fireEvent.change(screen.getByLabelText('Phone (optional)'), { target: { value: '123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/6–15 digits/i)).toBeInTheDocument();
+    expect(mocks.updateProfile).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Phone (optional)'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('School / Organization (optional)'), {
+      target: { value: 'Hanoi English Center' },
+    });
+    fireEvent.change(screen.getByLabelText('Role / Title (optional)'), {
+      target: { value: 'Senior Instructor' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => {
+      expect(mocks.updateProfile).toHaveBeenCalledWith(mocks.user.uid, {
+        firstName: 'Minh',
+        familyName: 'Huong',
+        displayName: 'Minh Huong',
+        school: 'Hanoi English Center',
+        job: 'Senior Instructor',
+        dateOfBirth: '',
+      });
+    });
+    const savedPayload = mocks.updateProfile.mock.calls[0][1] as Record<string, unknown>;
+    expect(savedPayload).not.toHaveProperty('avatarUrl');
+    expect(Object.values(savedPayload)).not.toContain(undefined);
+    expect(mocks.success).toHaveBeenCalledWith('Profile updated.');
+  });
+
+  it('stages teacher avatar locally without premature R2 upload, aborts decode failures, and removes photo cleanly', async () => {
+    installDialogPolyfill();
+    mocks.authProfile = { uid: mocks.user.uid, role: 'teacher' };
+    mocks.profileData = {
+      ...mocks.profileData,
+      role: 'teacher',
+      photoURL: 'https://google.example/teacher.jpg',
+      avatarUrl: null,
+    };
+
+    const OriginalFileReader = globalThis.FileReader;
+    const OriginalImage = globalThis.Image;
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    const originalToBlob = HTMLCanvasElement.prototype.toBlob;
+
+    URL.createObjectURL = vi.fn(() => 'blob:teacher-staged-preview');
+    URL.revokeObjectURL = vi.fn();
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+      drawImage: vi.fn(),
+    })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.toBlob = vi.fn((cb: BlobCallback) => {
+      cb(new Blob(['resized'], { type: 'image/png' }));
+    });
+
+    class MockFileReader {
+      result: string | null = 'data:image/png;base64,valid';
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      readAsDataURL() {
+        this.onload?.();
+      }
+    }
+    class MockValidImage {
+      width = 400;
+      height = 200;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        this.onload?.();
+      }
+    }
+
+    vi.stubGlobal('FileReader', MockFileReader);
+    vi.stubGlobal('Image', MockValidImage);
+
+    try {
+      render(
+        <MemoryRouter>
+          <ProfilePage />
+        </MemoryRouter>,
+      );
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Change photo' }));
+      const fileInput = screen.getByLabelText('Choose profile photo');
+      const goodFile = new File(['img-bytes'], 'teacher.png', { type: 'image/png' });
+      fireEvent.change(fileInput, { target: { files: [goodFile] } });
+
+      // Staged locally — ZERO R2 upload until Save photo is clicked
+      await waitFor(() => {
+        expect(screen.getByAltText('Profile photo preview')).toHaveAttribute(
+          'src',
+          'blob:teacher-staged-preview',
+        );
+      });
+      expect(mocks.uploadAvatar).not.toHaveBeenCalled();
+
+      // Cancel + discard triggers zero upload and zero profile write
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByTestId('teacher-avatar-discard-banner')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+      expect(mocks.uploadAvatar).not.toHaveBeenCalled();
+      expect(mocks.updateProfile).not.toHaveBeenCalled();
+
+      // Reopen, select valid image, and Save photo -> uploads once to R2 and saves avatarUrl
+      fireEvent.click(screen.getByRole('button', { name: 'Change photo' }));
+      fireEvent.change(screen.getByLabelText('Choose profile photo'), {
+        target: { files: [goodFile] },
+      });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save photo' })).toBeEnabled());
+      fireEvent.click(screen.getByRole('button', { name: 'Save photo' }));
+
+      await waitFor(() => expect(mocks.uploadAvatar).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect(mocks.updateProfile).toHaveBeenCalledWith(mocks.user.uid, {
+          avatarUrl: 'https://cdn.example/avatar.png',
+        }),
+      );
+      expect(mocks.success).toHaveBeenCalledWith('Profile photo updated.');
+
+      // Reopen and remove photo -> persists avatarUrl: null & photoURL: ''
+      fireEvent.click(screen.getByRole('button', { name: 'Change photo' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Remove photo' }));
+      expect(screen.queryByAltText('Profile photo preview')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Save photo' }));
+      await waitFor(() =>
+        expect(mocks.updateProfile).toHaveBeenCalledWith(mocks.user.uid, {
+          avatarUrl: null,
+          photoURL: '',
+        }),
+      );
+
+      // Corrupt image decode failure aborts cleanly without uploading
+      class MockFailingImage {
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        set src(_value: string) {
+          this.onerror?.();
+        }
+      }
+      vi.stubGlobal('Image', MockFailingImage);
+      mocks.uploadAvatar.mockClear();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Change photo' }));
+      const corruptFile = new File(['bad'], 'bad.png', { type: 'image/png' });
+      fireEvent.change(screen.getByLabelText('Choose profile photo'), {
+        target: { files: [corruptFile] },
+      });
+      expect(await screen.findByText(/Could not decode image/i)).toBeInTheDocument();
+      expect(mocks.uploadAvatar).not.toHaveBeenCalled();
+      expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('Could not decode image'));
+    } finally {
+      vi.stubGlobal('FileReader', OriginalFileReader);
+      vi.stubGlobal('Image', OriginalImage);
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+      HTMLCanvasElement.prototype.getContext = originalGetContext;
+      HTMLCanvasElement.prototype.toBlob = originalToBlob;
+    }
+  });
+
+  it('blocks shell navigation via navigationGuard when teacher edit modal is dirty until confirmed', async () => {
+    installDialogPolyfill();
+    mocks.authProfile = { uid: mocks.user.uid, role: 'teacher' };
+    mocks.profileData = { ...mocks.profileData, role: 'teacher' };
+
+    render(
+      <MemoryRouter>
+        <ProfilePage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
+    fireEvent.change(screen.getByLabelText('First name *'), { target: { value: 'Unsaved' } });
+
+    // Trigger shell breadcrumb navigation while dirty
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    expect(await screen.findByText('Discard unsaved changes?')).toBeInTheDocument();
+    expect(mocks.navigateTo).not.toHaveBeenCalled();
+
+    // Confirming discard resolves guard to true and completes shell navigation
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    await waitFor(() => expect(mocks.navigateTo).toHaveBeenCalledWith('TEACHER_HOME'));
+  });
+
+  it('manages Personal Alert Preferences, Pinned Test Types, and Account Deletion from Settings tab', async () => {
+    installDialogPolyfill();
+    mocks.authProfile = { uid: mocks.user.uid, role: 'teacher' };
+    mocks.profileData = { ...mocks.profileData, role: 'teacher' };
+
+    render(
+      <MemoryRouter>
+        <ProfilePage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Settings' }));
+
+    // Personal alert preferences: toggle + persist, then failure rollback
+    const weeklyCheckbox = screen.getByLabelText(/Weekly summary report/i) as HTMLInputElement;
+    expect(weeklyCheckbox.checked).toBe(true);
+    fireEvent.click(weeklyCheckbox);
+    await waitFor(() =>
+      expect(mocks.updateProfile).toHaveBeenCalledWith(mocks.user.uid, {
+        preferences: {
+          notifications: {
+            emailResults: true,
+            weeklyReport: false,
+            teacherAlerts: true,
+          },
+        },
+      }),
+    );
+    expect(mocks.success).toHaveBeenCalledWith('Alert preferences saved.');
+
+    mocks.updateProfile.mockRejectedValueOnce(new Error('network'));
+    fireEvent.click(weeklyCheckbox);
+    await waitFor(() =>
+      expect(mocks.error).toHaveBeenCalledWith('Could not save alert preferences. Please try again.'),
+    );
+    expect(weeklyCheckbox.checked).toBe(false);
+
+    // Pinned Test Types modal
+    fireEvent.click(screen.getByRole('button', { name: 'Edit pinned Test Types' }));
     expect(await screen.findByRole('dialog', { name: 'Test Type preferences' })).toBeInTheDocument();
     expect(mocks.track).toHaveBeenCalledWith('openTestTypePreferences', { source: 'teacher_profile' });
-    const save = screen.getByRole('button', { name: 'Save preferences' });
-    await waitFor(() => expect(save).toBeEnabled());
-    fireEvent.click(save);
-    await waitFor(() => expect(mocks.savePins).toHaveBeenCalledWith(
-      mocks.user.uid, ['ielts', 'toeic', 'toefl', 'thcs'], { uid: mocks.user.uid, role: 'teacher' },
-      expect.objectContaining({ preferenceRepository: expect.any(Object) }),
-    ));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Test Type preferences' })).not.toBeInTheDocument());
+    const savePinsBtn = screen.getByRole('button', { name: 'Save preferences' });
+    await waitFor(() => expect(savePinsBtn).toBeEnabled());
+    fireEvent.click(savePinsBtn);
+    await waitFor(() =>
+      expect(mocks.savePins).toHaveBeenCalledWith(
+        mocks.user.uid,
+        ['ielts', 'toeic', 'toefl', 'thcs'],
+        { uid: mocks.user.uid, role: 'teacher' },
+        expect.objectContaining({ preferenceRepository: expect.any(Object) }),
+      ),
+    );
     expect(mocks.success).toHaveBeenCalledWith('Saved Test Type preferences.');
+
+    // Account deletion confirmation dialog -> schedule deletion -> pending state -> cancel deletion
+    mocks.hasPendingDeletion.mockResolvedValueOnce(true);
+    mocks.getDaysUntilDeletion.mockResolvedValueOnce(29);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+    expect(await screen.findByText('Schedule account deletion?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule deletion' }));
+    await waitFor(() =>
+      expect(mocks.requestDeletion).toHaveBeenCalledWith(
+        mocks.user.uid,
+        'User requested via profile page',
+      ),
+    );
+    expect(await screen.findByText('29 days remaining')).toBeInTheDocument();
+
+    mocks.hasPendingDeletion.mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel deletion' }));
+    await waitFor(() => expect(mocks.cancelDeletion).toHaveBeenCalledWith(mocks.user.uid));
+    expect(await screen.findByRole('button', { name: 'Delete account' })).toBeInTheDocument();
+  });
+
+  it('renders TeacherStateBlock error state with Retry when teacher profile load fails', async () => {
+    installDialogPolyfill();
+    mocks.authProfile = { uid: mocks.user.uid, role: 'teacher' };
+    mocks.getProfile.mockRejectedValueOnce(new Error('offline'));
+
+    render(
+      <MemoryRouter>
+        <ProfilePage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Could not load profile')).toBeInTheDocument();
+    mocks.profileData = { ...mocks.profileData, role: 'teacher', firstName: 'Recovered', familyName: 'Teacher' };
+    mocks.getProfile.mockResolvedValueOnce(mocks.profileData);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: 'Recovered Teacher' })).toBeInTheDocument();
+  });
+
+  it('clears teacher state and ignores stale in-flight fetches when switching to a student account', async () => {
+    installDialogPolyfill();
+    let resolveTeacherFetch: ((value: Record<string, unknown>) => void) | null = null;
+    mocks.user = {
+      uid: 'teacher-uid-1',
+      providerData: [{ providerId: 'google.com' }],
+      getIdToken: vi.fn(async () => 'fixture-id-token'),
+    };
+    mocks.authProfile = { uid: 'teacher-uid-1', role: 'teacher' };
+    mocks.getProfile.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveTeacherFetch = resolve;
+        }),
+    );
+
+    const view = render(
+      <MemoryRouter>
+        <ProfilePage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('profile-teacher-shell')).toBeInTheDocument();
+
+    // Switch account to student while teacher fetch is still pending
+    mocks.user = {
+      uid: 'student-uid-2',
+      providerData: [{ providerId: 'google.com' }],
+      getIdToken: vi.fn(async () => 'fixture-id-token'),
+    };
+    mocks.authProfile = { uid: 'student-uid-2', role: 'student' };
+    const studentProfile = {
+      ...mocks.profileData,
+      uid: 'student-uid-2',
+      role: 'student',
+      firstName: 'Safe',
+      familyName: 'Student',
+    };
+    mocks.getProfile.mockResolvedValueOnce(studentProfile);
+
+    view.rerender(
+      <MemoryRouter>
+        <ProfilePage />
+      </MemoryRouter>,
+    );
+
+    // Resolve stale teacher request AFTER switching to student
+    resolveTeacherFetch?.({
+      uid: 'teacher-uid-1',
+      role: 'teacher',
+      firstName: 'Leaked',
+      familyName: 'Teacher',
+      email: 'leaked@example.test',
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Safe Student', exact: true })).toBeInTheDocument();
+    expect(screen.queryByTestId('profile-teacher-shell')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Leaked Teacher/i)).not.toBeInTheDocument();
+
+    // Restore default mock uid for subsequent tests
+    mocks.user = {
+      uid: 'google-student',
+      providerData: [{ providerId: 'google.com' }],
+      getIdToken: vi.fn(async () => 'fixture-id-token'),
+    };
+  });
+
+  it('scrolls to #external-audio after Settings panel renders on deep-link navigation', async () => {
+    installDialogPolyfill();
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_EXTERNAL_AUDIO_LOCAL_QA', 'enabled');
+    vi.stubEnv('VITE_FIREBASE_LOCAL_ONLY', 'true');
+    vi.stubEnv('VITE_FIREBASE_PROJECT_ID', 'demo-luyentap-local');
+    vi.stubEnv('VITE_R2_UPLOAD_WORKER_URL', 'http://localhost:8787');
+    vi.stubGlobal('location', new URL('http://localhost:5173/profile'));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ generation: 0, activeConnectionId: null, connections: [] })),
+    );
+
+    const scrollSpy = vi.fn();
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollSpy;
+    try {
+      mocks.authProfile = { uid: mocks.user.uid, role: 'teacher' };
+      mocks.profileData = { ...mocks.profileData, role: 'teacher' };
+      render(
+        <MemoryRouter initialEntries={['/profile?tab=external-audio']}>
+          <ProfilePage />
+        </MemoryRouter>,
+      );
+
+      await waitFor(() => expect(scrollSpy).toHaveBeenCalledWith({ block: 'start' }));
+      expect(await screen.findByRole('button', { name: 'Add B2 account' }, { timeout: 5000 })).toBeInTheDocument();
+    } finally {
+      Element.prototype.scrollIntoView = originalScrollIntoView;
+    }
+  });
+
+  it('reuses already-uploaded R2 avatar URL on retry instead of uploading a duplicate object when RTDB save fails', async () => {
+    installDialogPolyfill();
+    mocks.authProfile = { uid: mocks.user.uid, role: 'teacher' };
+    mocks.profileData = { ...mocks.profileData, role: 'teacher', avatarUrl: null, photoURL: null };
+
+    const OriginalFileReader = globalThis.FileReader;
+    const OriginalImage = globalThis.Image;
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    const originalToBlob = HTMLCanvasElement.prototype.toBlob;
+
+    URL.createObjectURL = vi.fn(() => 'blob:teacher-retry-preview');
+    URL.revokeObjectURL = vi.fn();
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+      drawImage: vi.fn(),
+    })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.toBlob = vi.fn((cb: BlobCallback) => {
+      cb(new Blob(['resized'], { type: 'image/png' }));
+    });
+    class MockFileReader {
+      result: string | null = 'data:image/png;base64,valid';
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      readAsDataURL() {
+        this.onload?.();
+      }
+    }
+    class MockValidImage {
+      width = 300;
+      height = 300;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        this.onload?.();
+      }
+    }
+
+    vi.stubGlobal('FileReader', MockFileReader);
+    vi.stubGlobal('Image', MockValidImage);
+
+    try {
+      render(
+        <MemoryRouter>
+          <ProfilePage />
+        </MemoryRouter>,
+      );
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Change photo' }));
+      const goodFile = new File(['img-bytes'], 'retry.png', { type: 'image/png' });
+      fireEvent.change(screen.getByLabelText('Choose profile photo'), {
+        target: { files: [goodFile] },
+      });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save photo' })).toBeEnabled());
+
+      // First save: R2 succeeds, all 3 RTDB attempts fail
+      mocks.updateProfile
+        .mockRejectedValueOnce(new Error('net1'))
+        .mockRejectedValueOnce(new Error('net2'))
+        .mockRejectedValueOnce(new Error('net3'));
+      fireEvent.click(screen.getByRole('button', { name: 'Save photo' }));
+      await waitFor(() =>
+        expect(mocks.error).toHaveBeenCalledWith('Could not save your changes. Please try again.'),
+      );
+      expect(mocks.uploadAvatar).toHaveBeenCalledTimes(1);
+
+      // Retry save: reuses cached R2 URL without uploading a duplicate object
+      fireEvent.click(screen.getByRole('button', { name: 'Save photo' }));
+      await waitFor(() => expect(mocks.success).toHaveBeenCalledWith('Profile photo updated.'));
+      expect(mocks.uploadAvatar).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.stubGlobal('FileReader', OriginalFileReader);
+      vi.stubGlobal('Image', OriginalImage);
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+      HTMLCanvasElement.prototype.getContext = originalGetContext;
+      HTMLCanvasElement.prototype.toBlob = originalToBlob;
+    }
   });
 
   it('renders student identity-only Profile without forbidden account/stats/goals controls (PF-1, PF-3)', async () => {
