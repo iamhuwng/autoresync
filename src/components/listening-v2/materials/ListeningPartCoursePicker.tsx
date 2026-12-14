@@ -1,3 +1,4 @@
+import '../../course/CourseSubsurfaces.css';
 import { useEffect, useRef, useState } from 'react';
 import { FEATURE_IDS } from '../../../config/featureRegistry';
 import { useFeatureTracking } from '../../../hooks/useFeatureTracking';
@@ -41,16 +42,16 @@ export function ListeningPartCoursePicker({ ownerId, courseId, moduleId, close, 
       ref={dialog}
       onClose={close}
       aria-labelledby="listening-part-course-title"
-      className="m-auto max-h-[85vh] w-full max-w-3xl rounded-lg border border-slate-200 bg-white p-6 shadow-xl backdrop:bg-black/40"
+      className="teacher-modal-dialog course-picker course-picker-wide"
     >
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 id="listening-part-course-title" className="text-lg font-semibold text-slate-900">
+        <h2 id="listening-part-course-title" className="text-lg font-semibold">
           Add a Listening Part
         </h2>
         <button
           type="button"
           onClick={close}
-          className="rounded border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          className="rounded border px-3 py-1.5 text-sm font-medium"
         >
           Cancel
         </button>

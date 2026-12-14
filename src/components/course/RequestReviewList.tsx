@@ -1,195 +1,184 @@
+import { CourseDialogFeedback } from './CourseDialogFeedback';
 import React, { useEffect, useState } from 'react';
+import { NativeDialog } from '../assignment/NativeDialog';
+import { formatCourseVietnamDate } from '../../pages/teacher-courses/coursePresentation';
+import './CourseSubsurfaces.css';
 import {
-    IconCheck, IconX, IconClock, IconUser, IconCalendar
-} from '@tabler/icons-react';
-import { approveCourseRequest, getRequestsByCourse, processCourseRequest } from '../../services/courseRequestManager';
+  approveCourseRequest,
+  getRequestsByCourse,
+  processCourseRequest,
+} from '../../services/courseRequestManager';
 import type { CourseRequest } from '../../types/course.types';
 import { useAuth } from '../../hooks/useAuth';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../../config/featureRegistry';
-import { toast } from '../modern';
+import { toast } from '../modern/ToastNotification';
 
 interface RequestReviewListProps {
-    courseId: string;
-    courseName?: string;
+  courseId: string;
+  courseName?: string;
 }
 
 export const RequestReviewList: React.FC<RequestReviewListProps> = ({ courseId }) => {
-    const { user } = useAuth();
-    const { trackAction } = useFeatureTracking(FEATURE_IDS.courses);
-    const [requests, setRequests] = useState<CourseRequest[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
-    const [processing, setProcessing] = useState<string | null>(null);
+  const { user } = useAuth();
+  const { trackAction } = useFeatureTracking(FEATURE_IDS.courses, { trackPageView: false });
+  const [requests, setRequests] = useState<CourseRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [processing, setProcessing] = useState<string | null>(null);
 
-    // Denial Modal State
-    const [denialRequest, setDenialRequest] = useState<CourseRequest | null>(null);
-    const [rejectionReason, setRejectionReason] = useState('');
+  // Denial Modal State
+  const [denialRequest, setDenialRequest] = useState<CourseRequest | null>(null);
+  const [rejectionReason, setRejectionReason] = useState('');
 
-    useEffect(() => {
-        loadRequests();
-    }, [courseId]);
-
-    const loadRequests = async () => {
-        setLoading(true);
-        try {
-            const data = await getRequestsByCourse(courseId);
-            setRequests(data.filter(r => r.status === 'pending'));
-        } catch (err) {
-            setError('Failed to load requests');
-        } finally {
-            setLoading(false);
-        }
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    setRequests([]);
+    setDenialRequest(null);
+    getRequestsByCourse(courseId)
+      .then((rows) => {
+        if (active) setRequests(rows.filter((r) => r.status === 'pending'));
+      })
+      .catch(() => {
+        if (active) setError('Failed to load requests');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
     };
-
-    const handleApprove = async (request: CourseRequest) => {
-        if (!user) return;
-        trackAction('approveCourseRequest', { requestId: request.id });
-        setProcessing(request.id);
-        try {
-            const processed = await approveCourseRequest(request.id, user.uid);
-            if (!processed.success) throw new Error(processed.error || 'Could not process request');
-            setRequests(prev => prev.filter(r => r.id !== request.id));
-            toast.success('Course request approved.');
-        } catch (err) {
-            toast.error('Failed to approve request: ' + (err instanceof Error ? err.message : 'Unknown error'));
-        } finally {
-            setProcessing(null);
-        }
-    };
-
-    const handleDeny = async () => {
-        if (!user || !denialRequest) return;
-        trackAction('denyCourseRequest', { requestId: denialRequest.id });
-        setProcessing(denialRequest.id);
-        try {
-            const processed = await processCourseRequest(denialRequest.id, 'denied', user.uid, rejectionReason);
-            if (!processed.success) throw new Error(processed.error || 'Could not process request');
-            setRequests(prev => prev.filter(r => r.id !== denialRequest.id));
-            setDenialRequest(null);
-            setRejectionReason('');
-            toast.success('Course request denied.');
-        } catch (err) {
-            toast.error('Failed to deny request');
-        } finally {
-            setProcessing(null);
-        }
-    };
-
-    if (loading) return <p role="status" style={{ marginTop: '1rem' }}>Loading requests…</p>;
-    if (error) return <p role="alert" style={{ marginTop: '1rem', color: '#b91c1c' }}>{error}</p>;
-
-    if (requests.length === 0) {
-        return (
-            <div style={{ alignItems: 'center', display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '3rem 0' }}>
-                <IconCheck size={48} color="#94a3b8" />
-                <strong style={{ color: '#64748b' }}>No pending requests!</strong>
-                <span style={{ color: '#64748b', fontSize: '0.75rem' }}>All students are up to date.</span>
-            </div>
-        );
+  }, [courseId]);
+  const handleApprove = async (request: CourseRequest) => {
+    if (!user) return;
+    trackAction('approveCourseRequest', { requestId: request.id });
+    setProcessing(request.id);
+    try {
+      const processed = await approveCourseRequest(request.id, user.uid);
+      if (!processed.success) throw new Error(processed.error || 'Could not process request');
+      setRequests((prev) => prev.filter((r) => r.id !== request.id));
+      toast.success('Course request approved.');
+    } catch (err) {
+      toast.error(
+        'Failed to approve request: ' + (err instanceof Error ? err.message : 'Unknown error'),
+      );
+    } finally {
+      setProcessing(null);
     }
+  };
 
-    return (
-        <div style={{ marginTop: '1rem' }}>
-            <table style={{ borderCollapse: 'collapse', width: '100%' }}>
-                <thead>
-                    <tr>
-                        <th scope="col" style={{ textAlign: 'left' }}>Student</th>
-                        <th scope="col" style={{ textAlign: 'left' }}>Type</th>
-                        <th scope="col" style={{ textAlign: 'left' }}>Requested</th>
-                        <th scope="col" style={{ textAlign: 'left' }}>Expires</th>
-                        <th scope="col" style={{ textAlign: 'right' }}>Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {requests.map((request) => (
-                        <tr key={request.id}>
-                            <td>
-                                <div style={{ alignItems: 'center', display: 'flex', gap: '0.5rem' }}>
-                                    <IconUser size={16} color="#64748b" />
-                                    <div>
-                                        <strong style={{ display: 'block', fontSize: '0.875rem' }}>{request.studentName || 'Unknown Student'}</strong>
-                                        <span style={{ color: '#64748b', display: 'block', fontSize: '0.75rem' }}>{request.studentId}</span>
-                                    </div>
-                                </div>
-                            </td>
-                            <td>
-                                <span style={{ background: request.type === 'join' ? '#dbeafe' : '#ffedd5', borderRadius: '999px', color: request.type === 'join' ? '#1d4ed8' : '#c2410c', display: 'inline-block', fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}>
-                                    {request.type === 'join' ? 'Enrollment' : 'Unenrollment'}
-                                </span>
-                            </td>
-                            <td>
-                                <div style={{ alignItems: 'center', display: 'flex', gap: '0.25rem' }}>
-                                    <IconCalendar size={14} color="#94a3b8" />
-                                    <span style={{ fontSize: '0.75rem' }}>{new Date(request.requestedAt).toLocaleDateString()}</span>
-                                </div>
-                            </td>
-                            <td>
-                                <div style={{ alignItems: 'center', display: 'flex', gap: '0.25rem' }}>
-                                    <IconClock size={14} color={request.expiresAt < Date.now() ? 'red' : '#94a3b8'} />
-                                    <span style={{ color: request.expiresAt < Date.now() ? '#b91c1c' : '#64748b', fontSize: '0.75rem' }}>
-                                        {new Date(request.expiresAt).toLocaleDateString()}
-                                    </span>
-                                </div>
-                            </td>
-                            <td style={{ textAlign: 'right' }}>
-                                <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
-                                    <button
-                                        type="button"
-                                        aria-label="Approve request"
-                                        aria-busy={processing === request.id}
-                                        onClick={() => handleApprove(request)}
-                                        disabled={!!processing}
-                                        style={{ alignItems: 'center', background: '#dcfce7', border: '1px solid #86efac', borderRadius: '4px', color: '#166534', cursor: 'pointer', display: 'inline-flex', justifyContent: 'center', minHeight: '44px', minWidth: '44px' }}
-                                    >
-                                        <IconCheck size={16} />
-                                    </button>
-                                    <button
-                                        type="button"
-                                        aria-label="Deny request"
-                                        onClick={() => setDenialRequest(request)}
-                                        disabled={!!processing}
-                                        style={{ alignItems: 'center', background: '#fee2e2', border: '1px solid #fca5a5', borderRadius: '4px', color: '#991b1b', cursor: 'pointer', display: 'inline-flex', justifyContent: 'center', minHeight: '44px', minWidth: '44px' }}
-                                    >
-                                        <IconX size={16} />
-                                    </button>
-                                </div>
-                            </td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
+  const handleDeny = async () => {
+    if (!user || !denialRequest) return;
+    trackAction('denyCourseRequest', { requestId: denialRequest.id });
+    setProcessing(denialRequest.id);
+    try {
+      const processed = await processCourseRequest(
+        denialRequest.id,
+        'denied',
+        user.uid,
+        rejectionReason,
+      );
+      if (!processed.success) throw new Error(processed.error || 'Could not process request');
+      setRequests((prev) => prev.filter((r) => r.id !== denialRequest.id));
+      setDenialRequest(null);
+      setRejectionReason('');
+      toast.success('Course request denied.');
+    } catch {
+      toast.error('Failed to deny request');
+    } finally {
+      setProcessing(null);
+    }
+  };
 
-            <dialog
-                open={!!denialRequest}
-                aria-labelledby="deny-request-title"
-                onClose={() => setDenialRequest(null)}
-                onCancel={(event) => {
-                    event.preventDefault();
-                    setDenialRequest(null);
-                }}
-                style={{ border: '1px solid #cbd5e1', borderRadius: '6px', maxWidth: '32rem', padding: '1.25rem', width: 'calc(100% - 2rem)' }}
-            >
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                    <h2 id="deny-request-title" style={{ fontSize: '1.125rem', margin: 0 }}>Deny Request</h2>
-                    <p style={{ fontSize: '0.875rem', margin: 0 }}>
-                        Are you sure you want to deny the <strong>{denialRequest?.type}</strong> request from <strong>{denialRequest?.studentName}</strong>?
-                    </p>
-                    <label htmlFor="rejection-reason">Rejection Reason (Optional)</label>
-                    <input
-                        id="rejection-reason"
-                        type="text"
-                        placeholder="e.g. Please complete prerequisite course first"
-                        value={rejectionReason}
-                        onChange={(event) => setRejectionReason(event.currentTarget.value)}
-                        style={{ border: '1px solid #94a3b8', borderRadius: '4px', minHeight: '44px', padding: '0.5rem' }}
-                    />
-                    <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
-                        <button type="button" onClick={() => setDenialRequest(null)} style={{ background: 'transparent', border: '1px solid #94a3b8', borderRadius: '4px', minHeight: '44px', padding: '0.5rem 1rem' }}>Cancel</button>
-                        <button type="button" onClick={handleDeny} disabled={processing === denialRequest?.id} style={{ background: '#b91c1c', border: '1px solid #991b1b', borderRadius: '4px', color: '#fff', minHeight: '44px', padding: '0.5rem 1rem' }}>Reject Request</button>
+  const close = () => setDenialRequest(null);
+  return (
+    <div className="course-subsurface">
+      {loading ? (
+        <p role="status">Loading requests...</p>
+      ) : error ? (
+        <p role="alert">{error}</p>
+      ) : !requests.length ? (
+        <p className="course-panel">No pending requests</p>
+      ) : (
+        <div className="course-table">
+          <table>
+            <thead>
+              <tr>
+                {['Student', 'Type', 'Requested', 'Expires', 'Actions'].map((h) => (
+                  <th key={h} scope="col">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {requests.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    <strong>{r.studentName || 'Unknown Student'}</strong>
+                    <small>{r.studentId}</small>
+                  </td>
+                  <td>{r.type === 'join' ? 'Enrollment' : 'Unenrollment'}</td>
+                  <td>{formatCourseVietnamDate(r.requestedAt)}</td>
+                  <td>
+                    {formatCourseVietnamDate(r.expiresAt)}
+                    {r.expiresAt < Date.now() && <small>Expired</small>}
+                  </td>
+                  <td>
+                    <div className="course-row">
+                      <button
+                        aria-label="Approve request"
+                        disabled={!!processing}
+                        onClick={() => handleApprove(r)}
+                      >
+                        Approve
+                      </button>
+                      <button
+                        aria-label="Deny request"
+                        disabled={!!processing}
+                        onClick={() => {
+                          setRejectionReason('');
+                          setDenialRequest(r);
+                        }}
+                      >
+                        Deny
+                      </button>
                     </div>
-                </div>
-            </dialog>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-    );
+      )}
+      <NativeDialog
+        opened={!!denialRequest}
+        onClose={close}
+        title="Deny Request"
+        busy={!!processing}
+        size="sm"
+        className="teacher-modal-dialog"
+      >
+        <CourseDialogFeedback />
+        <div className="course-subsurface">
+          Deny the {denialRequest?.type} request from{' '}
+          {denialRequest?.studentName || denialRequest?.studentId}?
+          <label>
+            Rejection Reason (Optional)
+            <input value={rejectionReason} onChange={(e) => setRejectionReason(e.target.value)} />
+          </label>
+          <div className="teacher-confirm-dialog__actions">
+            <button onClick={close} disabled={!!processing}>
+              Cancel
+            </button>
+            <button className="is-danger" disabled={!!processing} onClick={handleDeny}>
+              Reject Request
+            </button>
+          </div>
+        </div>
+      </NativeDialog>
+    </div>
+  );
 };

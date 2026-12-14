@@ -256,3 +256,7 @@ review, release, or handoff work.
 ## 2026-12-14 Teacher Notification System Overhaul
 
 `feat/teacher-notifications-overhaul` overhauls Teacher `NotificationBell`, `NotificationPanel`, `NotificationSettingsModal`, Teacher External Zalo/Email panels, and `ToastNotification.css` onto the warm-matte LisV2 palette, routes Teacher/Admin Bell Settings directly to `/profile#alert-preferences`, and registers `filterInbox` and `openNotificationSettings` in `src/config/featureRegistry.ts`. No saved-result shell, result route, `RESULT_DETAIL` percent-encoding resolution, or `test_results/{resultId}` storage path changed.
+
+## 2026-12-14 Teacher Courses, Course Profile & Option 2 Material Inspection Overhaul
+
+`feat/teacher-courses-overhaul` migrates `/teacher/courses` onto `WorkspaceLedgerLayout`, `/teacher/courses/:courseId` and `/material/:materialId` onto `RecordDetailLayout`, adds the inline Option 2 Course Material Inspector across Course Profile and Class Detail `ModuleList`, retires `@mantine/*` from all course/session modals and sub-surfaces, and registers course/material actions in `src/config/featureRegistry.ts`. No saved-result shell, result route, or `test_results/{resultId}` storage path changed.

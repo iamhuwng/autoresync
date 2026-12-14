@@ -26,6 +26,7 @@ export const ROUTES = {
   TEACHER_CLASS_DETAIL: '/teacher/classes/:classId',
   TEACHER_COURSES: '/teacher/courses',
   TEACHER_COURSE_DETAIL: '/teacher/courses/:courseId',
+  MATERIAL_PROFILE: '/material/:materialId',
   TEACHER_STUDENT_HISTORY: '/teacher/student/:studentId/history',
 
   // Student Routes
