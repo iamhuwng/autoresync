@@ -374,6 +374,7 @@ export const TeacherNavigation: React.FC<TeacherNavigationProps> = ({
                             ref={notificationBellRef}
                             userId={userId}
                             role={userRole === 'super_admin' ? 'admin' : 'teacher'}
+                            onNavigateToSettings={() => onNavigate(`${ROUTES.PROFILE}#alert-preferences`, 'teacher_notification_settings')}
                         />
                     </div>
                 )}

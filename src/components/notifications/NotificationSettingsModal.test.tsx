@@ -3,17 +3,21 @@ import '@testing-library/jest-dom';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { NotificationSettingsModal } from './NotificationSettingsModal';
 import * as userService from '../../services/userService';
+import { toast } from '../modern/ToastNotification';
 
-// Mock userService
 vi.mock('../../services/userService', () => ({
     getUserById: vi.fn(),
     updateUserProfile: vi.fn(),
 }));
 
-// Components no longer use Mantine, render normally
-const renderNormally = (component: React.ReactNode) => {
-    return render(component);
-};
+vi.mock('../modern/ToastNotification', () => ({
+    toast: {
+        success: vi.fn(),
+        error: vi.fn(),
+        warning: vi.fn(),
+        info: vi.fn(),
+    },
+}));
 
 describe('NotificationSettingsModal', () => {
     const mockUserId = 'user123';
@@ -27,35 +31,29 @@ describe('NotificationSettingsModal', () => {
             notifications: {
                 emailResults: false,
                 weeklyReport: true,
-                teacherAlerts: false
-            }
-        }
+                teacherAlerts: false,
+            },
+        },
     };
 
     beforeEach(() => {
         vi.clearAllMocks();
-        (userService.getUserById as any).mockResolvedValue(mockUser);
-
-        // Mock window.alert to avoid error during test execution
-        vi.spyOn(window, 'alert').mockImplementation(() => { });
+        vi.mocked(userService.getUserById).mockResolvedValue(mockUser as never);
     });
 
-    it('renders correctly when opened', async () => {
-        renderNormally(
+    it('renders inside a native dialog element when opened', async () => {
+        const { container } = render(
             <NotificationSettingsModal
                 userId={mockUserId}
                 opened={true}
                 onClose={mockOnClose}
-            />
+            />,
         );
 
-        // Should retrieve user data
         expect(userService.getUserById).toHaveBeenCalledWith(mockUserId);
-
-        // Should display title
+        expect(container.querySelector('dialog')).toBeInTheDocument();
         expect(screen.getByText('Notification Preferences')).toBeInTheDocument();
 
-        // Should display preference labels
         await waitFor(() => {
             expect(screen.getByText('Email Results')).toBeInTheDocument();
             expect(screen.getByText('Weekly Report')).toBeInTheDocument();
@@ -63,53 +61,72 @@ describe('NotificationSettingsModal', () => {
         });
     });
 
-    it('calls updateUserProfile when save button is clicked', async () => {
-        (userService.updateUserProfile as any).mockResolvedValue(undefined);
+    it('saves preferences and announces via shared toast without window.alert', async () => {
+        const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+        vi.mocked(userService.updateUserProfile).mockResolvedValue(undefined);
 
-        renderNormally(
+        render(
             <NotificationSettingsModal
                 userId={mockUserId}
                 opened={true}
                 onClose={mockOnClose}
-            />
+            />,
         );
 
-        // Wait for form to load
-        await waitFor(() => {
-            expect(screen.getByText('Save Preferences')).toBeInTheDocument();
-        });
-
-        // Click Save (without modifying anything, should save current state)
-        const saveButton = screen.getByText('Save Preferences');
+        const saveButton = await screen.findByText('Save Preferences');
         fireEvent.click(saveButton);
 
-        // Should call updateUserProfile
         await waitFor(() => {
             expect(userService.updateUserProfile).toHaveBeenCalledWith(
                 mockUserId,
                 expect.objectContaining({
                     preferences: expect.objectContaining({
-                        notifications: expect.any(Object)
-                    })
-                })
+                        notifications: {
+                            emailResults: false,
+                            weeklyReport: true,
+                            teacherAlerts: false,
+                        },
+                    }),
+                }),
             );
+            expect(toast.success).toHaveBeenCalledWith('Notification preferences saved.');
+            expect(mockOnClose).toHaveBeenCalled();
         });
+        expect(alertSpy).not.toHaveBeenCalled();
+        alertSpy.mockRestore();
     });
 
-    it('closes modal when cancel is clicked', async () => {
-        renderNormally(
+    it('announces save errors via shared toast without closing the dialog', async () => {
+        vi.mocked(userService.updateUserProfile).mockRejectedValue(new Error('network'));
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        render(
             <NotificationSettingsModal
                 userId={mockUserId}
                 opened={true}
                 onClose={mockOnClose}
-            />
+            />,
         );
 
-        await waitFor(() => {
-            expect(screen.getByText('Cancel')).toBeInTheDocument();
-        });
+        fireEvent.click(await screen.findByText('Save Preferences'));
 
-        const cancelButton = screen.getByText('Cancel');
+        await waitFor(() => {
+            expect(toast.error).toHaveBeenCalledWith('Failed to save notification preferences. Please try again.');
+        });
+        expect(mockOnClose).not.toHaveBeenCalled();
+        consoleSpy.mockRestore();
+    });
+
+    it('closes modal when cancel is clicked', async () => {
+        render(
+            <NotificationSettingsModal
+                userId={mockUserId}
+                opened={true}
+                onClose={mockOnClose}
+            />,
+        );
+
+        const cancelButton = await screen.findByText('Cancel');
         fireEvent.click(cancelButton);
 
         expect(mockOnClose).toHaveBeenCalled();

@@ -51,6 +51,7 @@ const mocks = vi.hoisted(() => ({
     },
   } as Record<string, unknown>,
   fetchProfile: vi.fn((_key: string, load: () => unknown) => load()),
+  clearCache: vi.fn(),
 }));
 
 vi.mock('@/contexts/AuthContext', () => ({
@@ -101,6 +102,7 @@ vi.mock('@/services/accountDeletionService', () => ({
 }));
 vi.mock('@/utils/errorHandling', () => ({
   fetchWithCache: mocks.fetchProfile,
+  clearCache: mocks.clearCache,
   retryWithFeedback: vi.fn(),
   showSuccessToast: mocks.success,
   showErrorToast: mocks.error,
@@ -166,6 +168,7 @@ function installDialogPolyfill() {
 describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
   afterEach(() => {
     cleanup();
+    mocks.user.uid = 'google-student';
     mocks.user.providerData = [{ providerId: 'google.com' }];
     mocks.authProfile = undefined;
     mocks.profileData = {
@@ -1005,5 +1008,61 @@ describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
     expect(await screen.findByTestId('settings-redirect-probe')).toHaveTextContent(
       '/student/settings#external-notifications',
     );
+  });
+
+  it('lands directly on Settings -> Personal alert preferences and re-focuses on repeat notification settings intent', async () => {
+    mocks.user.uid = 'teacher-alert-1';
+    mocks.authProfile = { uid: 'teacher-alert-1', role: 'teacher' };
+    mocks.profileData = {
+      uid: 'teacher-alert-1',
+      role: 'teacher',
+      firstName: 'Lan',
+      familyName: 'Nguyen',
+      email: 'lan@example.test',
+      preferences: {
+        notifications: {
+          emailResults: true,
+          weeklyReport: false,
+          teacherAlerts: true,
+        },
+      },
+    };
+
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: '/profile',
+            state: { section: 'alert-preferences', focusRequestId: 1001 },
+          },
+        ]}
+      >
+        <ProfilePage />
+      </MemoryRouter>,
+    );
+
+    const heading = await screen.findByRole('heading', { name: 'Personal alert preferences' });
+    const alertsSection = heading.closest('section');
+    expect(alertsSection).toHaveAttribute('id', 'alert-preferences');
+    await waitFor(() => expect(alertsSection).toHaveFocus());
+
+    // Toggling an alert preference must invalidate the localStorage profile cache to prevent stale reversion
+    const weeklySwitch = screen.getByLabelText(/Weekly summary report/i);
+    fireEvent.click(weeklySwitch);
+    await waitFor(() => {
+      expect(mocks.updateProfile).toHaveBeenCalledWith(
+        'teacher-alert-1',
+        expect.objectContaining({
+          preferences: {
+            notifications: {
+              emailResults: true,
+              weeklyReport: true,
+              teacherAlerts: true,
+            },
+          },
+        }),
+      );
+      expect(mocks.clearCache).toHaveBeenCalledWith('profile-teacher-alert-1');
+    });
   });
 });

@@ -145,6 +145,8 @@ export function getConnectionStatusLabel(status: ConnectionStatus): string {
   }
 }
 
+const VIETNAM_TIMEZONE = 'Asia/Ho_Chi_Minh';
+
 export function formatExternalDueDate(dueMs: number | null | undefined): string {
   if (!dueMs || !Number.isFinite(dueMs)) {
     return 'No deadline';
@@ -155,6 +157,7 @@ export function formatExternalDueDate(dueMs: number | null | undefined): string 
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: VIETNAM_TIMEZONE,
   });
 }
 
@@ -167,6 +170,7 @@ export function formatDeliveryTimestamp(timestampMs?: number | null): string {
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: VIETNAM_TIMEZONE,
   });
 }
 

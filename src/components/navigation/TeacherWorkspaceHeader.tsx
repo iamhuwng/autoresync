@@ -112,6 +112,20 @@ export function TeacherWorkspaceHeader({
         });
     };
 
+    const handleOpenNotificationSettings = async () => {
+        if (beforeNavigate) {
+            const allowed = await beforeNavigate();
+            if (!allowed) return;
+        }
+        onWorkspaceAction('openNotificationSettings', { destination: 'PROFILE', section: 'alert-preferences' });
+        navigateTo('PROFILE', undefined, {
+            state: { section: 'alert-preferences', focusRequestId: Date.now() },
+            force: true,
+            userInitiated: true,
+            reason: 'teacher_notification_settings',
+        });
+    };
+
     const handleLogoutClick = async () => {
         if (beforeNavigate) {
             const allowed = await beforeNavigate();
@@ -197,7 +211,17 @@ export function TeacherWorkspaceHeader({
                     </button>
                 </Disclosure>
                 <span className="teacher-workspace-split" aria-hidden="true" />
-                {userId && <div className="teacher-workspace-secondary"><NotificationBell ref={bell} userId={userId} compact role={userRole === 'super_admin' ? 'admin' : 'teacher'} /></div>}
+                {userId && (
+                    <div className="teacher-workspace-secondary">
+                        <NotificationBell
+                            ref={bell}
+                            userId={userId}
+                            compact
+                            role={userRole === 'super_admin' ? 'admin' : 'teacher'}
+                            onNavigateToSettings={() => void handleOpenNotificationSettings()}
+                        />
+                    </div>
+                )}
                 <span className="teacher-workspace-split" aria-hidden="true" />
                 <div ref={accountTrigger} className="teacher-workspace-secondary">
                     <Disclosure label="Open teacher account" trigger={<span className="teacher-workspace-account-trigger"><span className="teacher-workspace-avatar">{userAvatarUrl

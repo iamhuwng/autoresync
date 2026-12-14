@@ -12,6 +12,7 @@ import {
   formatAddress,
   getTeacherFullName,
   getTeacherInitials,
+  TEACHER_ALERT_PREFERENCES_SECTION_ID,
 } from './teacher-profile/teacherProfileHelpers';
 import { TeacherEditDetailsDialog } from './teacher-profile/TeacherEditDetailsDialog';
 import { TeacherAvatarDialog } from './teacher-profile/TeacherAvatarDialog';
@@ -38,6 +39,8 @@ export interface TeacherProfileViewProps {
   audioOrigin: string | null;
   initialTab?: 'profile' | 'settings';
   focusExternalAudio?: boolean;
+  focusAlertPreferences?: boolean;
+  alertPreferencesFocusToken?: string;
   originState?: TeacherOriginState | null;
   onBackToOrigin?: () => void;
   onRetryLoad: () => void;
@@ -69,6 +72,8 @@ export function TeacherProfileView({
   audioOrigin,
   initialTab = 'profile',
   focusExternalAudio = false,
+  focusAlertPreferences = false,
+  alertPreferencesFocusToken,
   originState,
   onBackToOrigin,
   onRetryLoad,
@@ -82,6 +87,7 @@ export function TeacherProfileView({
 }: TeacherProfileViewProps) {
   const [activeTab, setActiveTab] = useState<'profile' | 'settings'>(initialTab);
   const [pendingScrollToAudio, setPendingScrollToAudio] = useState(focusExternalAudio);
+  const [pendingFocusAlerts, setPendingFocusAlerts] = useState(focusAlertPreferences);
   const [editOpen, setEditOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [editDirty, setEditDirty] = useState(false);
@@ -99,6 +105,12 @@ export function TeacherProfileView({
   }, [focusExternalAudio]);
 
   useEffect(() => {
+    if (!focusAlertPreferences) return;
+    setActiveTab('settings');
+    setPendingFocusAlerts(true);
+  }, [focusAlertPreferences, alertPreferencesFocusToken]);
+
+  useEffect(() => {
     if (!pendingScrollToAudio || activeTab !== 'settings' || !hasAudio || loading || !profile) {
       return;
     }
@@ -108,6 +120,18 @@ export function TeacherProfileView({
       setPendingScrollToAudio(false);
     }
   }, [activeTab, hasAudio, loading, pendingScrollToAudio, profile]);
+
+  useEffect(() => {
+    if (!pendingFocusAlerts || activeTab !== 'settings' || loading || !profile) {
+      return;
+    }
+    const target = document.getElementById(TEACHER_ALERT_PREFERENCES_SECTION_ID);
+    if (target) {
+      target.scrollIntoView?.({ block: 'start' });
+      target.focus({ preventScroll: true });
+      setPendingFocusAlerts(false);
+    }
+  }, [activeTab, loading, pendingFocusAlerts, profile]);
 
   useEffect(
     () => () => {

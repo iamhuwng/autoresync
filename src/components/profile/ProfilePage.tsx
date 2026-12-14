@@ -12,7 +12,7 @@ import {
   hasPendingDeletion,
   requestDeletion,
 } from '@/services/accountDeletionService';
-import { fetchWithCache } from '@/utils/errorHandling';
+import { clearCache, fetchWithCache } from '@/utils/errorHandling';
 import { useFeatureTracking } from '@/hooks/useFeatureTracking';
 import { FEATURE_IDS } from '@/config/featureRegistry';
 import { toast } from '@/components/modern/ToastNotification';
@@ -21,7 +21,11 @@ import {
   createTeacherOriginState,
   readTeacherOriginState,
 } from '@/utils/teacherOriginState';
-import { isExternalAudioDeepLink } from './teacher-profile/teacherProfileHelpers';
+import {
+  getTeacherSettingsFocusToken,
+  isAlertPreferencesDeepLink,
+  isExternalAudioDeepLink,
+} from './teacher-profile/teacherProfileHelpers';
 import { TeacherProfileView } from './TeacherProfileView';
 import { StudentProfileView } from './StudentProfileView';
 
@@ -55,6 +59,14 @@ export function ProfilePage() {
   const externalAudioDeepLink = useMemo(
     () => isExternalAudioDeepLink(location),
     [location],
+  );
+  const alertPreferencesDeepLink = useMemo(
+    () => isAlertPreferencesDeepLink(location),
+    [location],
+  );
+  const alertPreferencesFocusToken = useMemo(
+    () => (alertPreferencesDeepLink ? getTeacherSettingsFocusToken(location) : undefined),
+    [alertPreferencesDeepLink, location],
   );
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -226,6 +238,7 @@ export function ProfilePage() {
         notifications,
       };
       await updateProfile(user.uid, { preferences: nextPreferences });
+      clearCache(`profile-${user.uid}`);
       setProfile((current) =>
         current
           ? {
@@ -334,8 +347,12 @@ export function ProfilePage() {
         daysRemaining={daysRemaining}
         deletionProcessing={deletionProcessing}
         audioOrigin={audioOrigin}
-        initialTab={externalAudioDeepLink ? 'settings' : 'profile'}
+        initialTab={
+          externalAudioDeepLink || alertPreferencesDeepLink ? 'settings' : 'profile'
+        }
         focusExternalAudio={externalAudioDeepLink}
+        focusAlertPreferences={alertPreferencesDeepLink}
+        alertPreferencesFocusToken={alertPreferencesFocusToken}
         originState={originState}
         onBackToOrigin={originState ? handleBackToOrigin : undefined}
         onRetryLoad={() => {

@@ -96,7 +96,7 @@ function useClassExternalSettings(classId: string, teacherId: string, defaultCla
 }
 
 function ClassZaloConnectionSection({
-  classId,
+  className,
   connection,
   destinationId,
   displayName,
@@ -106,7 +106,7 @@ function ClassZaloConnectionSection({
   onSave,
   onRevoke,
 }: {
-  readonly classId: string;
+  readonly className: string;
   readonly connection: GroupConnection | null;
   readonly destinationId: string;
   readonly displayName: string;
@@ -133,8 +133,8 @@ function ClassZaloConnectionSection({
         </span>
       </div>
       <p className="ext-notif-muted">
-        Configure this class&apos;s Zalo group once here. Every future homework assignment for class{' '}
-        <strong>{classId}</strong> will automatically reuse this connection.
+        Configure this class&apos;s Zalo group once here. Every future homework assignment for{' '}
+        <strong>{className}</strong> will automatically reuse this connection.
       </p>
       {connection?.verifiedAt && status === 'verified' ? (
         <p className="ext-notif-muted">Verified: {formatDeliveryTimestamp(connection.verifiedAt)}</p>
@@ -424,7 +424,7 @@ function ClassExternalNotificationSettingsInner({
       ) : (
         <>
           <ClassZaloConnectionSection
-            classId={classId}
+            className={className}
             connection={state.connection}
             destinationId={state.destinationId}
             displayName={state.displayName}

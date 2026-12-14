@@ -53,6 +53,11 @@ export const MIGRATED_TEACHER_TARGETS = [
     'src/pages/teacher-homework',
     'src/components/results/ResultDetailModal.tsx',
     'src/components/results/ResultDetailModal.css',
+    'src/components/navigation/TeacherWorkspaceHeader.tsx',
+    'src/components/navigation/TeacherWorkspaceHeader.css',
+    'src/components/notifications',
+    'src/components/modern/ToastNotification.tsx',
+    'src/components/modern/ToastNotification.css',
 ];
 
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.css']);

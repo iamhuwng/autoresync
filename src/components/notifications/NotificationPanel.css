@@ -1,0 +1,453 @@
+/* Teacher & Shared NotificationPanel — TavrixUI × LisV2 + Student Vibe
+ * Preserves all .notification-panel-* and .notification-item* hooks for studentShell.css.
+ */
+
+.notification-panel-root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: min(580px, 80dvh);
+  font-family: var(--teacher-sans, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, 'Segoe UI', sans-serif);
+  color: var(--teacher-ink, #222b26);
+}
+
+.notification-panel-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--teacher-border, #e6e2d6);
+  background: linear-gradient(180deg, rgba(255, 254, 250, 0.98), rgba(250, 248, 243, 0.7));
+}
+
+.notification-panel-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.notification-panel-title {
+  font-family: 'Iowan Old Style', 'New York', Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+  font-size: 1.0625rem;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--teacher-heading, #2e4035);
+  overflow-wrap: anywhere;
+}
+
+.notification-panel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.notification-panel-mark-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--teacher-accent, #2c675b);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.notification-panel-mark-all:hover {
+  background: rgba(44, 103, 91, 0.09);
+}
+
+.notification-panel-settings-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--teacher-muted, #68736c);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.notification-panel-settings-btn:hover {
+  background: rgba(46, 64, 53, 0.06);
+  color: var(--teacher-ink, #222b26);
+}
+
+.notification-panel-triage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notification-panel-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(28, 36, 33, 0.055);
+  border: 1px solid rgba(28, 36, 33, 0.06);
+}
+
+.notification-panel-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--teacher-muted, #4e5952);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms cubic-bezier(0.25, 0.9, 0.3, 1), color 150ms ease, box-shadow 150ms ease;
+}
+
+.notification-panel-seg-btn:hover:not(.is-active) {
+  color: var(--teacher-ink, #222b26);
+}
+
+.notification-panel-seg-btn.is-active {
+  background: var(--teacher-surface, #fffefa);
+  color: var(--teacher-ink, #222b26);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(28, 36, 33, 0.09);
+}
+
+.notification-panel-seg-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--teacher-warm, #f4e6da);
+  color: var(--teacher-warm-ink, #874b2e);
+  font-size: 0.625rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.notification-panel-tz {
+  font-size: 0.6875rem;
+  color: var(--teacher-dim, #68736c);
+  font-variant-numeric: tabular-nums;
+}
+
+.notification-panel-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  border-bottom: 1px solid var(--teacher-border-soft, #efece3);
+}
+
+.notification-panel-banner--error {
+  background: var(--teacher-red, #f6e4e1);
+  color: var(--teacher-red-ink, #963930);
+}
+
+.notification-panel-banner--loading {
+  background: var(--teacher-subtle, #f3f1ea);
+  color: var(--teacher-muted, #68736c);
+}
+
+.notification-panel-retry-btn {
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(150, 57, 48, 0.35);
+  background: var(--teacher-surface, #fffefa);
+  color: var(--teacher-red-ink, #963930);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.notification-panel-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 380px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(46, 64, 53, 0.18) transparent;
+}
+
+.notification-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 14px;
+  background: transparent;
+  border-bottom: 1px solid var(--teacher-border-soft, #efece3);
+  cursor: default;
+  transition: background-color 140ms ease;
+}
+
+.notification-item--actionable {
+  cursor: pointer;
+}
+
+.notification-item:hover {
+  background: #f8f6ef;
+}
+
+.notification-item--unread {
+  background: #f3f7f2;
+}
+
+.notification-item--unread:hover {
+  background: #ecf3ea;
+}
+
+.notification-item--unread::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--teacher-accent, #2c675b);
+}
+
+.notification-item-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  flex-shrink: 0;
+  margin-top: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--teacher-accent-soft, #e6f0eb);
+  color: var(--teacher-accent, #2c675b);
+}
+
+.notification-item-icon--success {
+  background: #e7f0e4;
+  color: #355442;
+}
+
+.notification-item-icon--warning,
+.notification-item-icon--homework_reminder {
+  background: var(--teacher-warm, #f4e6da);
+  color: var(--teacher-warm-ink, #874b2e);
+}
+
+.notification-item-icon--error {
+  background: var(--teacher-red, #f6e4e1);
+  color: var(--teacher-red-ink, #963930);
+}
+
+.notification-item-icon--feedback,
+.notification-item-icon--info {
+  background: var(--teacher-accent-soft, #e6f0eb);
+  color: var(--teacher-accent, #2c675b);
+}
+
+.notification-item-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.notification-item-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notification-item-title {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--teacher-ink, #222b26);
+  overflow-wrap: anywhere;
+}
+
+.notification-item-unread-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--teacher-accent, #2c675b);
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+
+.notification-item-message {
+  margin-top: 3px;
+  font-size: 0.76rem;
+  line-height: 1.44;
+  color: var(--teacher-muted, #4e5952);
+  overflow-wrap: anywhere;
+}
+
+.notification-item-meta {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notification-item-time {
+  font-size: 0.6875rem;
+  color: var(--teacher-dim, #68736c);
+  font-variant-numeric: tabular-nums;
+}
+
+.notification-item-chevron {
+  display: inline-flex;
+  color: var(--teacher-accent, #2c675b);
+  opacity: 0.72;
+}
+
+.notification-panel-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 156px;
+  padding: 24px 18px;
+  text-align: center;
+}
+
+.notification-panel-empty-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: #e7f0e4;
+  color: var(--teacher-accent, #2c675b);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 2px;
+}
+
+.notification-panel-empty-title {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--teacher-ink, #222b26);
+}
+
+.notification-panel-empty-text {
+  font-size: 0.8rem;
+  color: var(--teacher-muted, #68736c);
+}
+
+.notification-panel-empty-action {
+  margin-top: 4px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--teacher-border-strong, #d7d3c6);
+  background: var(--teacher-surface, #fffefa);
+  color: var(--teacher-ink, #222b26);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.notification-panel-empty-action:hover {
+  background: var(--teacher-subtle, #f3f1ea);
+}
+
+.notification-panel-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--teacher-border, #e6e2d6);
+  background: rgba(250, 248, 243, 0.85);
+}
+
+.notification-panel-footer-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--teacher-ink, #222b26);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.notification-panel-footer-btn:hover:not(:disabled) {
+  background: rgba(46, 64, 53, 0.06);
+}
+
+.notification-panel-footer-btn--primary {
+  color: var(--teacher-accent, #2c675b);
+  font-weight: 600;
+}
+
+.notification-panel-footer-btn--primary:hover:not(:disabled) {
+  background: rgba(44, 103, 91, 0.09);
+}
+
+.notification-panel-footer-btn--quiet {
+  color: var(--teacher-muted, #68736c);
+}
+
+.notification-panel-footer-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.notification-panel-root :focus-visible {
+  outline: 2px solid var(--teacher-accent, #2c675b);
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .notification-panel-mark-all,
+  .notification-panel-settings-btn,
+  .notification-panel-seg-btn,
+  .notification-panel-retry-btn,
+  .notification-panel-empty-action,
+  .notification-panel-footer-btn {
+    min-height: 44px;
+  }
+
+  .notification-panel-settings-btn {
+    min-width: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notification-panel-mark-all,
+  .notification-panel-settings-btn,
+  .notification-panel-seg-btn,
+  .notification-item,
+  .notification-panel-footer-btn {
+    transition: none;
+  }
+}
