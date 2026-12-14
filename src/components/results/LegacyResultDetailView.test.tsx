@@ -64,6 +64,16 @@ vi.mock('../../hooks/useAuth', () => ({
   }),
 }));
 
+vi.mock('../../services/writingSubmissionService', () => ({
+  getSubmission: async () => ({ success: false }),
+}));
+
+vi.mock('../writing-results/WritingTeacherResultSurface', () => ({
+  default: ({ data, onOpenGrading, onReopen }: {
+    data: { viewerMode: string }; onOpenGrading?: () => void; onReopen?: () => void;
+  }) => <div>{data.viewerMode}{onOpenGrading && onReopen && <button onClick={onOpenGrading}>Grade writing</button>}</div>,
+}));
+
 vi.mock('../test/WritingSpeakingPlaceholder', () => ({
   WritingSpeakingPlaceholder: () => <div>Writing speaking placeholder</div>,
 }));
@@ -286,7 +296,7 @@ describe('LegacyResultDetailView', () => {
     expect(printMock).toHaveBeenCalled();
   });
 
-  it('renders solo-practice rows as student-owned and view-only', async () => {
+  it('denies private solo practice even with student assignment access', async () => {
     renderView();
     simulateOnValueSuccess(
       makeResult({
@@ -307,13 +317,39 @@ describe('LegacyResultDetailView', () => {
       }),
     );
 
-    expect(await screen.findByTestId('solo-practice-view-only')).toHaveTextContent('Student-owned');
-    expect(screen.getByTestId('solo-practice-view-only')).toHaveTextContent('View only');
+    expect(await screen.findByText('Access denied page')).toBeInTheDocument();
     expect(screen.queryByText('Teacher overall feedback')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Download Certificate/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Print Results/i)).not.toBeInTheDocument();
-    expect(screen.getByTestId('result-source-metadata')).toBeInTheDocument();
-    expect(screen.getByTestId('result-source-primary-label')).toHaveTextContent('Solo Practice Session');
+  });
+
+  function sharedSolo() {
+    return makeResult({
+      context: { type: 'self_study', selectedTeacherId: 'teacher-1', classId: 'class-1' },
+      visibility: {
+        ...makeResult().visibility, contextType: 'solo_practice', sourceType: 'class',
+        ownershipResolved: true, visibilityOwnerTeacherId: 'teacher-1', classId: 'class-1',
+      },
+    });
+  }
+
+  it('allows selected-teacher Writing grading without solo certificates or printing', async () => {
+    isPDFGenerationAvailableMock.mockResolvedValue(true);
+    renderView();
+    simulateOnValueSuccess({ ...sharedSolo(), testSkill: 'writing', maxScore: 0, percentage: 0 });
+    expect(await screen.findByTestId('solo-practice-shared-badge')).toHaveTextContent('Shared for grading');
+    expect(await screen.findByText('teacher-actionable')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Grade writing' })).toBeEnabled();
+    expect(screen.queryByText(/Download Certificate|Print Results/i)).not.toBeInTheDocument();
+  });
+
+  it('keeps another teacher?s shared solo result view-only for an admin', async () => {
+    mockAuthProfile = { role: 'super_admin' };
+    mockAuthUser = { uid: 'admin', email: 'admin@example.com' };
+    isPDFGenerationAvailableMock.mockResolvedValue(true);
+    renderView();
+    simulateOnValueSuccess(sharedSolo());
+    expect(await screen.findByTestId('solo-practice-view-only-badge')).toHaveTextContent('View only');
+    expect(screen.queryByText('Teacher overall feedback')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Download Certificate|Print Results/i)).not.toBeInTheDocument();
   });
 
   it('renders full source metadata for teacher-visible rows', async () => {
@@ -519,6 +555,21 @@ describe('LegacyResultDetailView', () => {
       });
 
       expect(await screen.findByText('Updated Reading Test')).toBeInTheDocument();
+    });
+  });
+
+  describe('Editorial Tier 2 Overhaul invariants', () => {
+    it('renders zero duplicate h1 headings and tucks source metadata into a collapsed native details disclosure', async () => {
+      const { container } = renderView();
+      simulateOnValueSuccess(makeResult());
+
+      const heading = await screen.findByRole('heading', { level: 2, name: 'Reading Test 1' });
+      expect(heading).toBeInTheDocument();
+      expect(container.querySelectorAll('h1')).toHaveLength(0);
+
+      const provenance = screen.getByTestId('result-source-metadata');
+      expect(provenance.tagName).toBe('DETAILS');
+      expect((provenance as HTMLDetailsElement).open).toBe(false);
     });
   });
 });

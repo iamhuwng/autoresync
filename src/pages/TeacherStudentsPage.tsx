@@ -301,7 +301,7 @@ const TeacherStudentsPage: React.FC = () => {
         trackAction('inspectStudent', { studentId: student.uid });
     };
 
-    const handleViewAnalytics = (studentId: string) => {
+    const handleViewAnalytics = ({ uid: studentId }: UserProfile) => {
         trackAction('openStudentAnalytics', { studentId });
         navigateTo(
             'TEACHER_STUDENT_HISTORY',
@@ -599,7 +599,7 @@ const TeacherStudentsPage: React.FC = () => {
             onClose={() => setInspectedStudentId(null)}
             onAddToClass={handleOpenAddToClass}
             onRemoveFromClass={(student, cls) => setPendingClassRemoval({ student, cls })}
-            onOpenFullHistory={handleViewAnalytics}
+            onOpenFullHistory={() => handleViewAnalytics(inspectedStudent)}
             onToggleDone={(student, markAsDone) =>
                 setPendingDoneAction({ students: [student], markAsDone })
             }
@@ -749,6 +749,7 @@ const TeacherStudentsPage: React.FC = () => {
                                 selectedIds={selectedIds}
                                 inspectedStudentId={inspectedStudentId}
                                 onInspectStudent={handleInspectStudent}
+                                onOpenFullHistory={handleViewAnalytics}
                                 onToggleSelectStudent={handleToggleSelectStudent}
                                 onAddToClass={handleOpenAddToClass}
                                 onToggleDone={(student, markAsDone) =>

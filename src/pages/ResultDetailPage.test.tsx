@@ -15,6 +15,7 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ResultDetailPage } from './ResultDetailPage';
 import { createBookResultRouteHandle } from '../services/bookResult.browser';
+import { createTeacherOriginState } from '../utils/teacherOriginState';
 
 // ─── Mocks ───────────────────────────────────────────────────────────────────
 
@@ -260,6 +261,53 @@ describe('ResultDetailPage', () => {
             expect(screen.getByTestId('result-detail-teacher-shell')).toBeInTheDocument();
             expect(screen.getByTestId('teacher-header')).toHaveTextContent('Result Detail:teacher');
             expect(screen.getByTestId('legacy-access-lost')).toHaveTextContent('Access to this result has been revoked.');
+        });
+
+        it('renders origin back label and navigates back to Student History preserving parentOrigin', () => {
+            mockProfile = { role: 'teacher' };
+            const parentOrigin = {
+                originRoute: 'TEACHER_STUDENTS' as const,
+                originLabel: 'Students',
+                tab: 'active',
+            };
+
+            render(
+                <MemoryRouter
+                    initialEntries={[{
+                        pathname: '/result/result-xyz',
+                        state: createTeacherOriginState({
+                            originRoute: 'TEACHER_STUDENT_HISTORY',
+                            originLabel: "Student One's History",
+                            originParams: { studentId: 'student-1' },
+                            tab: 'results',
+                            filters: { skill: 'reading' },
+                            parentOrigin,
+                        }),
+                    }]}
+                >
+                    <Routes>
+                        <Route path="/result/:resultId" element={<ResultDetailPage />} />
+                    </Routes>
+                </MemoryRouter>,
+            );
+
+            const backButton = screen.getByRole('button', { name: "Back to Student One's History" });
+            expect(backButton).toBeInTheDocument();
+
+            backButton.click();
+
+            expect(mockNavigate).toHaveBeenCalledWith(
+                '/teacher/student/student-1/history',
+                {
+                    state: {
+                        teacherOrigin: parentOrigin,
+                        restoredHistoryContext: {
+                            tab: 'results',
+                            filters: { skill: 'reading' },
+                        },
+                    },
+                },
+            );
         });
     });
 

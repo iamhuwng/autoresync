@@ -457,6 +457,12 @@
     background: rgba(231, 240, 228, 0.42);
 }
 
+.ts-student-row.is-menu-open,
+.ts-student-card.is-menu-open {
+    position: relative;
+    z-index: 40;
+}
+
 .ts-student-row:focus-visible {
     outline: 2px solid var(--teacher-accent);
     outline-offset: -2px;
@@ -580,8 +586,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    inline-size: 32px;
-    block-size: 32px;
+    inline-size: 44px;
+    block-size: 44px;
     border: 1px solid transparent;
     border-radius: 8px;
     background: transparent;
@@ -598,7 +604,8 @@
     position: absolute;
     inset-block-start: calc(100% + 4px);
     inset-inline-end: 0;
-    z-index: 30;
+    z-index: 50;
+    overflow-y: auto;
     min-inline-size: 196px;
     padding: 5px;
     border: 1px solid var(--teacher-border-strong);
@@ -614,7 +621,7 @@
     display: flex;
     align-items: center;
     inline-size: 100%;
-    min-block-size: 34px;
+    min-block-size: 44px;
     padding: 6px 10px;
     border: 0;
     border-radius: 7px;
@@ -650,6 +657,12 @@
     border-radius: 11px;
     background: var(--teacher-surface);
     overflow: hidden;
+}
+
+.ts-class-group:has(.is-menu-open) {
+    position: relative;
+    z-index: 40;
+    overflow: visible;
 }
 
 .ts-class-group__summary {

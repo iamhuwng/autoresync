@@ -11,19 +11,42 @@ export interface TeacherOriginState {
     readonly layout?: string;
     readonly showDone?: boolean;
     readonly scrollTop?: number;
+    readonly parentOrigin?: TeacherOriginState;
 }
 
 export interface TeacherRouteStateCarrier {
     readonly teacherOrigin?: TeacherOriginState;
 }
 
+function cloneTeacherOrigin(origin: TeacherOriginState, depth = 0): TeacherOriginState {
+    return {
+        ...origin,
+        originParams: origin.originParams ? { ...origin.originParams } : undefined,
+        filters: origin.filters ? { ...origin.filters } : undefined,
+        parentOrigin: origin.parentOrigin && depth < 4
+            ? cloneTeacherOrigin(origin.parentOrigin, depth + 1)
+            : undefined,
+    };
+}
+
 export function createTeacherOriginState(origin: TeacherOriginState): TeacherRouteStateCarrier {
     return {
-        teacherOrigin: {
-            ...origin,
-            filters: origin.filters ? { ...origin.filters } : undefined,
-        },
+        teacherOrigin: cloneTeacherOrigin(origin),
     };
+}
+
+function isValidTeacherOrigin(candidate: unknown, depth = 0): candidate is TeacherOriginState {
+    if (!candidate || typeof candidate !== 'object' || depth > 4) {
+        return false;
+    }
+    const record = candidate as Record<string, unknown>;
+    if (typeof record.originRoute !== 'string' || typeof record.originLabel !== 'string') {
+        return false;
+    }
+    if (record.parentOrigin !== undefined && !isValidTeacherOrigin(record.parentOrigin, depth + 1)) {
+        return false;
+    }
+    return true;
 }
 
 export function readTeacherOriginState(locationState: unknown): TeacherOriginState | null {
@@ -31,10 +54,7 @@ export function readTeacherOriginState(locationState: unknown): TeacherOriginSta
         return null;
     }
     const candidate = (locationState as TeacherRouteStateCarrier).teacherOrigin;
-    if (!candidate || typeof candidate !== 'object') {
-        return null;
-    }
-    if (typeof candidate.originRoute !== 'string' || typeof candidate.originLabel !== 'string') {
+    if (!isValidTeacherOrigin(candidate)) {
         return null;
     }
     return candidate;

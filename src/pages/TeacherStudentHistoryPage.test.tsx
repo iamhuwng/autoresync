@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TeacherStudentHistoryPage from './TeacherStudentHistoryPage';
 
@@ -90,19 +90,11 @@ vi.mock('../components/modern', () => ({
     CardBody: ({ children, ...props }: any) => <div {...props}>{children}</div>,
 }));
 
-vi.mock('../components/results/ProgressLineChart', () => ({
-    ProgressLineChart: () => {
+vi.mock('./teacher-student-history/StudentProgressionChart', () => ({
+    StudentProgressionChart: ({ points, metric }: { points: readonly unknown[]; metric: string }) => {
         if (chartShouldThrow.value) throw new Error('chart failed');
-        return <div>Progress Chart</div>;
+        return <div data-testid="student-progression-chart">Progression Chart ({points.length} pts, {metric})</div>;
     },
-}));
-
-vi.mock('../components/results/SkillRadarChart', () => ({
-    SkillRadarChart: () => <div>Skill Radar</div>,
-}));
-
-vi.mock('../components/results/BandScoreProgress', () => ({
-    BandScoreProgress: () => <div>Band Progress</div>,
 }));
 
 vi.mock('../components/results/ResultFilters', () => ({
@@ -220,8 +212,68 @@ describe('TeacherStudentHistoryPage', () => {
             },
         ]);
         classifyTeacherResultVisibilityMock.mockImplementation(({ result }: any) => ({
+            soloPractice: { isSoloPractice: false },
             shouldDisplayInTeacherHistory: result.resultId === 'result-2',
         }));
+    });
+
+    it('scopes chi đỗ’s history, scores and chart by program, source and assessment format', async () => {
+        const rows = [13, 11, 13, 33].map((correct, i) => ({
+            studentName: 'chi đỗ', resultId: String(i), testTitle: `Reading ${i}`, submittedAt: i + 1,
+            testSkill: 'reading', testType: 'ielts', maxScore: i === 3 ? 40 : 13, totalScore: correct,
+            percentage: i === 3 ? 83 : correct * 100 / 13, bandScore: i === 3 ? 7.5 : 9,
+            visibility: { contextType: 'homework' },
+        }));
+        getTeacherStudentResultsMock.mockResolvedValue([
+            ...rows,
+            { ...rows[0], resultId: 'solo', testTitle: 'Solo drill', visibility: { contextType: 'solo_practice' } },
+            { ...rows[3], resultId: 'school', testTitle: 'School test', testType: 'thcs' },
+            { ...rows[0], resultId: 'other', testTitle: 'Quiz', testType: 'quiz', testSkill: 'grammar' },
+        ]);
+        classifyTeacherResultVisibilityMock.mockImplementation(({ result }) => ({
+            shouldDisplayInTeacherHistory: true, soloPractice: { isSoloPractice: result.resultId === 'solo' },
+            excludeFromAnalytics: result.resultId === 'solo',
+        }));
+        renderPage();
+        expect(await screen.findByText('Solo drill')).toBeInTheDocument();
+        const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+        expect(screen.queryByText('School test')).toBeNull();
+        expect(screen.getByTestId('teacher-history-scope-bar')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: 'IELTS Submissions (5)' })).toBeInTheDocument();
+        expect(screen.getByTestId('teacher-history-submissions-meta')).toHaveTextContent('1 standard test · 4 mixed materials');
+        expect(screen.getByTestId('teacher-history-mixed')).toHaveTextContent('94.9%');
+        expect(screen.getByTestId('teacher-history-mixed')).toHaveTextContent('3 materials');
+        click('Assigned work');
+        expect(screen.queryByText('Solo drill')).toBeNull();
+        expect(screen.getByRole('heading', { level: 2, name: 'Assigned IELTS Submissions (4)' })).toBeInTheDocument();
+        expect(screen.getByTestId('teacher-history-submissions-meta')).toHaveTextContent('1 standard test · 3 mixed materials');
+        expect(screen.getByTestId('teacher-history-momentum')).toHaveTextContent('Band 7.5');
+        expect(screen.getByTestId('teacher-history-momentum')).toHaveTextContent('1 test · 83% avg');
+        expect(screen.getAllByText('Mixed Material')).toHaveLength(3);
+        expect(screen.getByText('Standard Test')).toBeInTheDocument();
+        expect(screen.queryByTestId('history-delta-3')).toBeNull();
+        expect(screen.queryByText('Needs grading')).toBeNull();
+        expect(screen.queryByText('9')).toBeNull();
+        fireEvent.click(screen.getByTestId('teacher-history-mixed'));
+        expect(await screen.findByTestId('student-progression-chart')).toHaveTextContent('3 pts');
+        expect(screen.getByTestId('teacher-history-prog-ribbon')).toHaveTextContent('Band 7.5');
+        expect(screen.getByTestId('teacher-history-prog-ribbon')).toHaveTextContent('94.9%');
+        expect(screen.queryByRole('group', { name: 'Filter chart by skill' })).toBeNull();
+        expect(screen.queryByText('Reviewed')).toBeNull();
+        expect(screen.queryByText('Needs practice')).toBeNull();
+        expect(screen.queryByText('Band Score')).toBeNull();
+        click('Standard Tests');
+        expect(screen.getByTestId('student-progression-chart')).toHaveTextContent('1 pts');
+        click('Solo practice');
+        expect(screen.getByTestId('student-progression-chart')).toHaveTextContent('1 pts');
+        fireEvent.click(screen.getByRole('tab', { name: /Overview/ }));
+        expect(screen.getByRole('heading', { level: 2, name: 'IELTS Solo Practice (1)' })).toBeInTheDocument();
+        click('All');
+        click(/THCS/);
+        expect(screen.getByText('School test')).toBeInTheDocument();
+        expect(screen.queryByText('Reading 3')).toBeNull();
+        click(/Other/);
+        expect(screen.getByText('Quiz')).toBeInTheDocument();
     });
 
     it('renders the teacher shell while the history request is still loading', () => {
@@ -297,6 +349,7 @@ describe('TeacherStudentHistoryPage', () => {
             },
         ]);
         classifyTeacherResultVisibilityMock.mockImplementation(({ result }: any) => ({
+            soloPractice: { isSoloPractice: false },
             shouldDisplayInTeacherHistory: result.resultId === 'teacher-owned-row',
             excludeFromAnalytics: false,
         }));
@@ -362,7 +415,7 @@ describe('TeacherStudentHistoryPage', () => {
                 correct: 18,
                 incorrect: 2,
                 partialCredit: 0,
-                totalQuestions: 20,
+                totalQuestions: 40,
                 submittedAt: 1_700_000_000_000,
                 timeElapsed: 900_000,
                 testDuration: 3_600,
@@ -428,8 +481,9 @@ describe('TeacherStudentHistoryPage', () => {
         ]);
 
         classifyTeacherResultVisibilityMock.mockImplementation(({ result }: any) => ({
+            soloPractice: { isSoloPractice: false },
             shouldDisplayInTeacherHistory: true,
-            excludeFromAnalytics: result.visibility?.contextType === 'solo_practice',
+            excludeFromAnalytics: false,
         }));
 
         renderPage();
@@ -439,8 +493,10 @@ describe('TeacherStudentHistoryPage', () => {
         expect(screen.getByText('Teacher-Owned Reading Test')).toBeInTheDocument();
         expect(screen.getByText('Solo Practice Reading')).toBeInTheDocument();
         expect(screen.getByTestId('teacher-history-total-tests')).toHaveTextContent('1');
-        expect(screen.getByTestId('teacher-history-average-band')).toHaveTextContent('8');
-        expect(screen.getByTestId('teacher-history-best-result')).toHaveTextContent('90% (8)');
+        expect(screen.getByTestId('teacher-history-momentum')).toHaveTextContent('Band 8');
+        expect(screen.getByTestId('teacher-history-momentum')).toHaveTextContent('90% avg');
+        expect(screen.getByTestId('teacher-history-mixed')).toHaveTextContent('No mixed materials yet');
+        expect(screen.queryByTestId('history-badge-review-result-solo')).not.toBeInTheDocument();
     });
 
     it('renders solo-practice and deleted-source badges while unresolved rows remain excluded', async () => {
@@ -571,6 +627,7 @@ describe('TeacherStudentHistoryPage', () => {
         ]);
 
         classifyTeacherResultVisibilityMock.mockImplementation(({ result }: any) => ({
+            soloPractice: { isSoloPractice: false },
             shouldDisplayInTeacherHistory: result.resultId !== 'unresolved-row',
         }));
 
@@ -594,6 +651,23 @@ describe('TeacherStudentHistoryPage', () => {
         expect(screen.queryByText(/legacy\/unverified/i)).not.toBeInTheDocument();
     });
 
+    it('preserves literal %2E in the saved result key when opening a report', async () => {
+        const [, listening] = await getTeacherStudentResultsMock();
+        getTeacherStudentResultsMock.mockResolvedValueOnce([{ ...listening, resultId: 'listen%2Eone' }]);
+        classifyTeacherResultVisibilityMock.mockReturnValue({ shouldDisplayInTeacherHistory: true, soloPractice: { isSoloPractice: false } });
+        const ReportPath = () => <div>{useLocation().pathname}</div>;
+        render(
+            <MemoryRouter initialEntries={['/teacher/student/student-1/history']}>
+                <Routes>
+                    <Route path="/teacher/student/:studentId/history" element={<TeacherStudentHistoryPage />} />
+                    <Route path="/result/:resultId" element={<ReportPath />} />
+                </Routes>
+            </MemoryRouter>,
+        );
+        fireEvent.click(await screen.findByRole('button', { name: /^View$/i }));
+        expect(await screen.findByText('/result/listen%252Eone')).toBeInTheDocument();
+    });
+
     it('opens permanent result detail when a teacher clicks View', async () => {
         render(
             <MemoryRouter initialEntries={['/teacher/student/student-1/history']}>
@@ -606,7 +680,7 @@ describe('TeacherStudentHistoryPage', () => {
 
         await screen.findByText('Listening Test');
 
-        fireEvent.click(screen.getByRole('button', { name: /view/i }));
+        fireEvent.click(screen.getByRole('button', { name: /^view$/i }));
 
         await screen.findByText('Result Detail Route');
 
@@ -649,7 +723,7 @@ describe('TeacherStudentHistoryPage', () => {
         getTeacherStudentResultsMock.mockResolvedValueOnce([{
             resultId: 'retry-result', sessionCode: 'retry-session', testId: 'retry-test', studentId: 'student-1', studentName: 'Student One', teacherId: 'teacher-1', totalScore: 10, maxScore: 10, percentage: 100, bandScore: 9, questionResults: [], correct: 10, incorrect: 0, partialCredit: 0, totalQuestions: 10, submittedAt: 1_700_000_000_000, timeElapsed: 1_000, testDuration: 3_600, createdAt: 1_700_000_000_000, testTitle: 'Recovered Result', testType: 'test', testSkill: 'reading', visibility: { contextType: 'class_session', sourceType: 'session', sourceId: 'retry-session', sourceNameSnapshot: 'Recovered Result', visibilityOwnerTeacherId: 'teacher-1', ownerResolutionSource: 'session.createdByUserId', ownershipResolved: true, unresolvedReason: null, homeworkId: null, sessionCode: 'retry-session', courseId: null, classId: null, assignmentId: null },
         }]);
-        classifyTeacherResultVisibilityMock.mockReturnValue({ shouldDisplayInTeacherHistory: true, excludeFromAnalytics: false });
+        classifyTeacherResultVisibilityMock.mockReturnValue({ soloPractice: { isSoloPractice: false }, shouldDisplayInTeacherHistory: true, excludeFromAnalytics: false });
         fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
         expect(await screen.findByText('Recovered Result')).toBeInTheDocument();
     });
@@ -661,11 +735,15 @@ describe('TeacherStudentHistoryPage', () => {
         expect(screen.getByRole('heading', { level: 2, name: "Student One's History" })).toBeInTheDocument();
     });
 
-    it('contains a chart failure while keeping history rows rendered', async () => {
+    it('contains a chart failure on Progression & Skills while keeping tabs and history rows intact', async () => {
         chartShouldThrow.value = true;
         renderPage();
 
-        await screen.findByText('Band Score History unavailable');
+        await screen.findByText('Listening Test');
+        fireEvent.click(screen.getByRole('tab', { name: /Progression & Skills/i }));
+
+        await screen.findByText('Progression chart unavailable');
+        fireEvent.click(screen.getByRole('tab', { name: /Overview & History/i }));
         expect(screen.getByText('Listening Test')).toBeInTheDocument();
     });
 
@@ -726,6 +804,7 @@ describe('TeacherStudentHistoryPage', () => {
         ]);
 
         classifyTeacherResultVisibilityMock.mockReturnValue({
+            soloPractice: { isSoloPractice: false },
             shouldDisplayInTeacherHistory: true,
             excludeFromAnalytics: true,
         });
@@ -793,6 +872,7 @@ describe('TeacherStudentHistoryPage', () => {
         ]);
 
         classifyTeacherResultVisibilityMock.mockImplementation(({ result }: any) => ({
+            soloPractice: { isSoloPractice: false },
             shouldDisplayInTeacherHistory: result.resultId === 'resolved-deleted-source',
         }));
 
@@ -908,5 +988,336 @@ describe('TeacherStudentHistoryPage', () => {
         await screen.findByText("Student One's History");
         fireEvent.click(screen.getByRole('button', { name: 'Back to Students' }));
         expect(await screen.findByText('Students Route Restored')).toBeInTheDocument();
+    });
+
+    it('renders inline same-skill delta pills, teacher review badges, and supports Needs grading quick filtering', async () => {
+        getTeacherStudentResultsMock.mockResolvedValue([
+            {
+                resultId: 'reading-1',
+                sessionCode: 's1',
+                testId: 't1',
+                studentId: 'student-1',
+                studentName: 'Student One',
+                teacherId: 'teacher-1',
+                totalScore: 14,
+                maxScore: 20,
+                percentage: 70,
+                bandScore: 6.5,
+                questionResults: [],
+                correct: 14,
+                incorrect: 6,
+                partialCredit: 0,
+                totalQuestions: 20,
+                submittedAt: 1_700_000_000_000,
+                timeElapsed: 900,
+                testDuration: 30,
+                createdAt: 1_700_000_000_000,
+                testTitle: 'Reading Baseline',
+                testType: 'homework',
+                testSkill: 'reading',
+                markingStatus: 'reviewed',
+                overallFeedback: 'Good foundation.',
+                visibility: {
+                    contextType: 'homework',
+                    sourceType: 'homework',
+                    sourceId: 'hw-1',
+                    sourceNameSnapshot: 'Reading Baseline',
+                    visibilityOwnerTeacherId: 'teacher-1',
+                    ownerResolutionSource: 'homework.createdBy',
+                    ownershipResolved: true,
+                    unresolvedReason: null,
+                    homeworkId: 'hw-1',
+                    sessionCode: 's1',
+                    courseId: null,
+                    classId: null,
+                    assignmentId: null,
+                },
+            },
+            {
+                resultId: 'reading-2',
+                sessionCode: 's2',
+                testId: 't2',
+                studentId: 'student-1',
+                studentName: 'Student One',
+                teacherId: 'teacher-1',
+                totalScore: 16,
+                maxScore: 20,
+                percentage: 80,
+                bandScore: 7.5,
+                questionResults: [],
+                correct: 16,
+                incorrect: 4,
+                partialCredit: 0,
+                totalQuestions: 20,
+                submittedAt: 1_700_100_000_000,
+                timeElapsed: 965,
+                testDuration: 30,
+                createdAt: 1_700_100_000_000,
+                testTitle: 'Reading Follow-up',
+                testType: 'homework',
+                testSkill: 'reading',
+                markingStatus: 'auto-marked',
+                visibility: {
+                    contextType: 'homework',
+                    sourceType: 'homework',
+                    sourceId: 'hw-2',
+                    sourceNameSnapshot: 'Reading Follow-up',
+                    visibilityOwnerTeacherId: 'teacher-1',
+                    ownerResolutionSource: 'homework.createdBy',
+                    ownershipResolved: true,
+                    unresolvedReason: null,
+                    homeworkId: 'hw-2',
+                    sessionCode: 's2',
+                    courseId: null,
+                    classId: null,
+                    assignmentId: null,
+                },
+            },
+            {
+                resultId: 'writing-pending',
+                sessionCode: 's3',
+                testId: 't3',
+                studentId: 'student-1',
+                studentName: 'Student One',
+                teacherId: 'teacher-1',
+                totalScore: 0,
+                maxScore: 0,
+                percentage: 0,
+                bandScore: 0,
+                questionResults: [],
+                correct: 12,
+                incorrect: 8,
+                partialCredit: 0,
+                totalQuestions: 20,
+                submittedAt: 1_700_200_000_000,
+                timeElapsed: 1200,
+                testDuration: 40,
+                createdAt: 1_700_200_000_000,
+                testTitle: 'Writing Task 2',
+                testType: 'homework',
+                testSkill: 'writing',
+                markingStatus: 'pending-review',
+                visibility: {
+                    contextType: 'homework',
+                    sourceType: 'homework',
+                    sourceId: 'hw-3',
+                    sourceNameSnapshot: 'Writing Task 2',
+                    visibilityOwnerTeacherId: 'teacher-1',
+                    ownerResolutionSource: 'homework.createdBy',
+                    ownershipResolved: true,
+                    unresolvedReason: null,
+                    homeworkId: 'hw-3',
+                    sessionCode: 's3',
+                    courseId: null,
+                    classId: null,
+                    assignmentId: null,
+                },
+            },
+        ]);
+        classifyTeacherResultVisibilityMock.mockReturnValue({
+            soloPractice: { isSoloPractice: false },
+            shouldDisplayInTeacherHistory: true,
+            excludeFromAnalytics: false,
+        });
+
+        renderPage();
+
+        await screen.findByText('Reading Follow-up');
+
+        expect(screen.queryByTestId('history-delta-reading-1')).not.toBeInTheDocument();
+        expect(screen.getByTestId('history-delta-reading-2')).toHaveTextContent('+10%');
+        expect(screen.getByTestId('history-badge-review-reading-1')).toHaveTextContent('Reviewed');
+        expect(screen.queryByTestId('history-badge-review-reading-2')).not.toBeInTheDocument();
+        expect(screen.getByTestId('history-badge-review-writing-pending')).toHaveTextContent('Needs grading');
+
+        // Expand row and verify seconds formatting (965s = 16m 5s)
+        fireEvent.click(screen.getByRole('button', { name: /Reading Follow-up/i }));
+        expect(screen.getByText('Time Spent: 16m 5s')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /Writing Task 2/i }));
+        expect(screen.getByText('Status: Pending review')).toBeInTheDocument();
+        expect(screen.queryByText('0.0/0')).not.toBeInTheDocument();
+        const momentum = screen.getByTestId('teacher-history-momentum').textContent;
+        // Click Needs grading quick-filter pill
+        const triagePill = screen.getByTestId('teacher-history-needs-grading-filter');
+        expect(triagePill).toHaveTextContent('Needs grading (1)');
+        fireEvent.click(triagePill);
+
+        expect(screen.queryByText('Reading Baseline')).not.toBeInTheDocument();
+        expect(screen.queryByText('Reading Follow-up')).not.toBeInTheDocument();
+        expect(screen.getByText('Writing Task 2')).toBeInTheDocument();
+
+        expect(screen.getByTestId('teacher-history-momentum').textContent).toBe(momentum);
+        expect(screen.getByTestId('teacher-history-total-tests')).toHaveTextContent('3 assigned results');
+        // Toggle off restores reviewed row
+        fireEvent.click(triagePill);
+        expect(screen.getByText('Reading Baseline')).toBeInTheDocument();
+    });
+
+    it('supports Progression & Skills tab, Skill Focus drill-down, and Filter history to Skill', async () => {
+        getTeacherStudentResultsMock.mockResolvedValue([
+            {
+                resultId: 'r-1',
+                sessionCode: 's1',
+                testId: 't1',
+                studentId: 'student-1',
+                studentName: 'Student One',
+                teacherId: 'teacher-1',
+                totalScore: 18,
+                maxScore: 20,
+                percentage: 90,
+                bandScore: 8,
+                questionResults: [],
+                correct: 18,
+                incorrect: 2,
+                partialCredit: 0,
+                totalQuestions: 20,
+                submittedAt: 1_700_000_000_000,
+                timeElapsed: 900,
+                testDuration: 30,
+                createdAt: 1_700_000_000_000,
+                testTitle: 'Strong Reading',
+                testType: 'homework',
+                testSkill: 'reading',
+                markingStatus: 'reviewed',
+                visibility: {
+                    contextType: 'homework',
+                    sourceType: 'homework',
+                    sourceId: 'hw-1',
+                    sourceNameSnapshot: 'Strong Reading',
+                    visibilityOwnerTeacherId: 'teacher-1',
+                    ownerResolutionSource: 'homework.createdBy',
+                    ownershipResolved: true,
+                    unresolvedReason: null,
+                    homeworkId: 'hw-1',
+                    sessionCode: 's1',
+                    courseId: null,
+                    classId: null,
+                    assignmentId: null,
+                },
+            },
+            {
+                resultId: 'l-1',
+                sessionCode: 's2',
+                testId: 't2',
+                studentId: 'student-1',
+                studentName: 'Student One',
+                teacherId: 'teacher-1',
+                totalScore: 11,
+                maxScore: 20,
+                percentage: 55,
+                bandScore: 5.5,
+                questionResults: [],
+                correct: 11,
+                incorrect: 9,
+                partialCredit: 0,
+                totalQuestions: 20,
+                submittedAt: 1_700_100_000_000,
+                timeElapsed: 1200,
+                testDuration: 30,
+                createdAt: 1_700_100_000_000,
+                testTitle: 'Focus Listening',
+                testType: 'homework',
+                testSkill: 'listening',
+                markingStatus: 'auto-marked',
+                visibility: {
+                    contextType: 'homework',
+                    sourceType: 'homework',
+                    sourceId: 'hw-2',
+                    sourceNameSnapshot: 'Focus Listening',
+                    visibilityOwnerTeacherId: 'teacher-1',
+                    ownerResolutionSource: 'homework.createdBy',
+                    ownershipResolved: true,
+                    unresolvedReason: null,
+                    homeworkId: 'hw-2',
+                    sessionCode: 's2',
+                    courseId: null,
+                    classId: null,
+                    assignmentId: null,
+                },
+            },
+        ]);
+        classifyTeacherResultVisibilityMock.mockReturnValue({
+            soloPractice: { isSoloPractice: false },
+            shouldDisplayInTeacherHistory: true,
+            excludeFromAnalytics: false,
+        });
+
+        renderPage();
+        await screen.findByText('Strong Reading');
+
+        // Default landing is Overview & History (no progression chart rendered on screen 1)
+        expect(screen.queryByTestId('student-progression-chart')).not.toBeInTheDocument();
+
+        // Click Skill Focus snapshot card -> opens Progression & Skills scoped to weakest skill (listening)
+        const skillFocusBtn = screen.getByTestId('teacher-history-skill-focus');
+        expect(skillFocusBtn).toHaveTextContent('Listening · 55%');
+        fireEvent.click(skillFocusBtn);
+
+        await screen.findByTestId('student-progression-chart');
+        expect(screen.getByTestId('student-progression-chart')).toHaveTextContent('1 pts');
+        expect(screen.getByTestId('skill-trajectory-listening')).toBeInTheDocument();
+
+        // Click "Filter submissions to Listening" -> switches back to Overview & History filtered to listening
+        fireEvent.click(screen.getByRole('button', { name: /Filter submissions to Listening/i }));
+        await screen.findByText('Focus Listening');
+        expect(screen.queryByText('Strong Reading')).not.toBeInTheDocument();
+    });
+
+    it('passes TeacherOriginState chain to Result Detail and restores tab and filters from restoredHistoryContext', async () => {
+        let capturedResultState: unknown = null;
+        const ResultDetailProbe = () => {
+            const loc = useLocation();
+            capturedResultState = loc.state;
+            return <div>Result Detail Probe</div>;
+        };
+
+        const parentOrigin = {
+            originRoute: 'TEACHER_STUDENTS' as const,
+            originLabel: 'Students',
+            tab: 'students',
+            search: 'One',
+        };
+
+        render(
+            <MemoryRouter
+                initialEntries={[
+                    {
+                        pathname: '/teacher/student/student-1/history',
+                        state: {
+                            teacherOrigin: parentOrigin,
+                            restoredHistoryContext: {
+                                tab: 'overview',
+                                filters: { skill: 'listening', program: 'ielts', workSource: 'assigned' },
+                            },
+                        },
+                    },
+                ]}
+            >
+                <Routes>
+                    <Route path="/teacher/student/:studentId/history" element={<TeacherStudentHistoryPage />} />
+                    <Route path="/result/:resultId" element={<ResultDetailProbe />} />
+                </Routes>
+            </MemoryRouter>,
+        );
+
+        await screen.findByText('Listening Test');
+
+        fireEvent.click(screen.getByRole('button', { name: /^View$/i }));
+        await screen.findByText('Result Detail Probe');
+
+        expect(capturedResultState).toEqual({
+            teacherOrigin: expect.objectContaining({
+                originRoute: 'TEACHER_STUDENT_HISTORY',
+                originLabel: "Student One's History",
+                originParams: { studentId: 'student-1' },
+                tab: 'overview',
+                filters: { skill: 'listening', program: 'ielts', workSource: 'assigned' },
+                parentOrigin: expect.objectContaining({
+                    originRoute: 'TEACHER_STUDENTS',
+                    originLabel: 'Students',
+                }),
+            }),
+        });
     });
 });
