@@ -1,776 +1,568 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HomeworkAssignment, HomeworkSubmission } from '../types/homework.types';
 import type { UseHomeworkListReturn } from '../hooks/useHomeworkList';
-import type { HomeworkAssignment } from '../types/homework.types';
-import { isBookHomeworkCompatibilityProjection } from '../services/book-homework/bookHomeworkCompatibilityProjection.service';
 import { TeacherHomeworkListPage } from './TeacherHomeworkListPage';
+import {
+    computeTruthfulAssignmentMetrics,
+    getHumanStudentAssignmentStatus,
+    toVietnamDayKey,
+} from './teacher-homework/workspace/homeworkCalendarUtils';
 
 const {
+    mockArchiveHomework,
     mockBulkCloseHomework,
     mockBulkExtendDeadlines,
-    mockDeselectAll,
-    mockFilterByStatus,
-    mockIsSelected,
-    mockLoadMore,
+    mockClearSubsumedOverrides,
+    mockCloseAllPastDueHomework,
+    mockDuplicateHomework,
+    mockExtendDeadline,
+    mockGetHomeworkSubmissions,
+    mockGetStudentSubmissions,
+    mockGetTeacherBookHomeworkProgress,
     mockLogout,
     mockNavigateTo,
+    mockPermanentlyDeleteHomework,
+    mockRecordManualHomeworkReminder,
     mockRefetch,
-    mockSelectAll,
-    mockSelectHomeworkForBulkOperation,
-    mockSetSort,
-    mockSetTagFilter,
+    mockResetStudentHomework,
+    mockRestoreHomework,
     mockTrackAction,
-    mockToggle,
-    useBulkSelectionMock,
+    mockUpdateStudentOverride,
+    mockUseClassRoster,
     useHomeworkListMock,
-    useTargetGridMock,
     useHomeworkTagsMock,
+    mockToast,
 } = vi.hoisted(() => ({
+    mockArchiveHomework: vi.fn(async () => undefined),
     mockBulkCloseHomework: vi.fn(async () => ({ success: 1, failed: 0, total: 1, results: [] })),
     mockBulkExtendDeadlines: vi.fn(async () => ({ success: 1, failed: 0, total: 1, results: [] })),
-    mockDeselectAll: vi.fn(),
-    mockFilterByStatus: vi.fn(),
-    mockIsSelected: vi.fn(() => false),
-    mockLoadMore: vi.fn(async () => undefined),
+    mockClearSubsumedOverrides: vi.fn(async () => undefined),
+    mockCloseAllPastDueHomework: vi.fn(async () => ({ success: 1, failed: 0 })),
+    mockDuplicateHomework: vi.fn(async () => 'hw-copy'),
+    mockExtendDeadline: vi.fn(async () => undefined),
+    mockGetHomeworkSubmissions: vi.fn(async (): Promise<HomeworkSubmission[]> => []),
+    mockGetStudentSubmissions: vi.fn(async (): Promise<HomeworkSubmission[]> => []),
+    mockGetTeacherBookHomeworkProgress: vi.fn(async () => null),
     mockLogout: vi.fn(async () => undefined),
     mockNavigateTo: vi.fn(),
+    mockPermanentlyDeleteHomework: vi.fn(async () => undefined),
+    mockRecordManualHomeworkReminder: vi.fn(async () => undefined),
     mockRefetch: vi.fn(async () => undefined),
-    mockSelectAll: vi.fn(),
-    mockSelectHomeworkForBulkOperation: vi.fn(async () => []),
-    mockSetSort: vi.fn(),
-    mockSetTagFilter: vi.fn(),
+    mockResetStudentHomework: vi.fn(async () => ({
+        submissionsDeleted: 1,
+        resultsDeleted: 1,
+        resultCleanupComplete: true,
+    })),
+    mockRestoreHomework: vi.fn(async () => undefined),
     mockTrackAction: vi.fn(),
-    mockToggle: vi.fn(),
-    useBulkSelectionMock: vi.fn(),
+    mockUpdateStudentOverride: vi.fn(async () => undefined),
+    mockUseClassRoster: vi.fn(() => ({
+        students: [
+            { uid: 'stu-1', name: 'Nguyen Minh Anh', email: 'anh@example.com' },
+            { uid: 'stu-2', name: 'Tran Gia Huy', email: 'huy@example.com' },
+            { uid: 'stu-3', name: 'Le Thao Vy', email: 'vy@example.com' },
+        ],
+        roster: [],
+        rosterMap: {},
+        loading: false,
+        error: null,
+        refetch: vi.fn(async () => undefined),
+    })),
     useHomeworkListMock: vi.fn(),
-    useTargetGridMock: vi.fn(),
-    useHomeworkTagsMock: vi.fn(),
+    useHomeworkTagsMock: vi.fn(() => ({
+        tags: [
+            { id: 'ielts', label: 'IELTS', color: '#3f6a58' },
+            { id: 'reading', label: 'Reading', color: '#64748b' },
+        ],
+        loading: false,
+    })),
+    mockToast: {
+        success: vi.fn(),
+        error: vi.fn(),
+        info: vi.fn(),
+        warning: vi.fn(),
+    },
+}));
+
+vi.mock('firebase/database', () => ({
+    ref: vi.fn((_db: unknown, path: string) => ({ path })),
+    get: vi.fn(async () => ({
+        exists: () => true,
+        val: () => ({
+            'stu-1': { uid: 'stu-1', name: 'Nguyen Minh Anh' },
+            'stu-2': { uid: 'stu-2', name: 'Tran Gia Huy' },
+            'stu-3': { uid: 'stu-3', name: 'Le Thao Vy' },
+        }),
+    })),
+}));
+
+vi.mock('../services/firebase', () => ({
+    database: {},
 }));
 
 vi.mock('../hooks/useAuth', () => ({
     useAuth: () => ({
-        user: {
-            uid: 'teacher-123',
-            displayName: 'Teacher Example',
-            email: 'teacher@example.com',
-        },
-        profile: {
-            role: 'teacher',
-            displayName: 'Teacher Example',
-            email: 'teacher@example.com',
-        },
+        user: { uid: 'teacher-123', displayName: 'Teacher Example', email: 'teacher@example.com' },
+        profile: { role: 'teacher', displayName: 'Teacher Example', email: 'teacher@example.com' },
         logout: mockLogout,
     }),
 }));
 
 vi.mock('../hooks/useNavigation', () => ({
-    useNavigation: () => ({
-        navigateTo: mockNavigateTo,
-    }),
+    useNavigation: () => ({ navigateTo: mockNavigateTo }),
 }));
 
 vi.mock('../hooks/useFeatureTracking', () => ({
     useFeatureTracking: () => ({ trackAction: mockTrackAction }),
 }));
 
+vi.mock('../core/platform', () => ({
+    useScreenSize: () => ({ isMobile: false, isTablet: false, isDesktop: true, width: 1440, height: 900 }),
+}));
+
 vi.mock('../hooks/useHomeworkList', () => ({
     useHomeworkList: (options: unknown) => useHomeworkListMock(options),
-}));
-
-vi.mock('../hooks/useTargetGrid', () => ({
-    useTargetGrid: (...args: unknown[]) => useTargetGridMock(...args),
-}));
-
-vi.mock('../hooks/useBulkSelection', () => ({
-    useBulkSelection: () => useBulkSelectionMock(),
 }));
 
 vi.mock('../hooks/useHomeworkTags', () => ({
     useHomeworkTags: () => useHomeworkTagsMock(),
 }));
 
-vi.mock('../services/homeworkManager', () => ({
-    archiveHomework: vi.fn(),
-    deleteHomework: vi.fn(),
-    duplicateHomework: vi.fn(),
-    extendDeadline: vi.fn(),
-    permanentlyDeleteHomework: vi.fn(),
-    restoreHomework: vi.fn(),
+vi.mock('../hooks/useClassRoster', () => ({
+    useClassRoster: (classId?: string) => mockUseClassRoster(classId),
 }));
+
+vi.mock('../services/homeworkManager', async () => {
+    const actual = await vi.importActual<typeof import('../services/homeworkManager')>('../services/homeworkManager');
+    return {
+        ...actual,
+        archiveHomework: mockArchiveHomework,
+        clearSubsumedOverrides: mockClearSubsumedOverrides,
+        duplicateHomework: mockDuplicateHomework,
+        extendDeadline: mockExtendDeadline,
+        permanentlyDeleteHomework: mockPermanentlyDeleteHomework,
+        recordManualHomeworkReminder: mockRecordManualHomeworkReminder,
+        restoreHomework: mockRestoreHomework,
+        updateStudentOverride: mockUpdateStudentOverride,
+    };
+});
 
 vi.mock('../services/homeworkBulkOperations', () => ({
     bulkCloseHomework: mockBulkCloseHomework,
     bulkExtendDeadlines: mockBulkExtendDeadlines,
-    closeAllPastDueHomework: vi.fn(async () => ({ success: 1, failed: 0 })),
-    selectHomeworkForBulkOperation: mockSelectHomeworkForBulkOperation,
+    closeAllPastDueHomework: mockCloseAllPastDueHomework,
 }));
 
-vi.mock('../components/navigation', () => ({
-    TeacherHeader: ({ pageTitle }: { pageTitle: string }) => <div>{pageTitle}</div>,
+vi.mock('../services/homeworkSubmissionService', () => ({
+    getHomeworkSubmissions: mockGetHomeworkSubmissions,
+    getStudentSubmissions: mockGetStudentSubmissions,
+    getTeacherBookHomeworkProgress: mockGetTeacherBookHomeworkProgress,
+    resetStudentHomework: mockResetStudentHomework,
+}));
+
+vi.mock('../services/notificationProducerClient', () => ({
+    notifyCommittedEvent: vi.fn(async () => ({ status: 'written' })),
+}));
+
+vi.mock('../components/modern/ToastNotification', () => ({
+    toast: mockToast,
+}));
+
+vi.mock('../components/teacher-ui/TeacherWorkspaceShell', () => ({
+    TeacherWorkspaceShell: ({ children }: { children: React.ReactNode }) => (
+        <div className="teacher-workspace-viewport">{children}</div>
+    ),
 }));
 
 vi.mock('../components/homework', () => ({
-    HomeworkCard: ({ homework }: { homework: HomeworkAssignment }) => (
-        <div data-testid={`homework-card-${homework.id}`}>{homework.title || homework.materialTitle}</div>
-    ),
-    HomeworkAssignmentFlow: ({ intent }: { intent: unknown }) => (intent ? <div>Create homework modal</div> : null),
-    HomeworkEditModal: ({
-        homework,
-        isOpen,
-    }: {
-        homework: HomeworkAssignment | null;
-        isOpen: boolean;
-    }) => (isOpen ? <div>{`Edit homework modal ${homework?.id}`}</div> : null),
-    BulkExtendModal: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div>Bulk extend modal</div> : null),
-    BulkDeleteConfirmModal: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div>Bulk delete modal</div> : null),
-    HomeworkBulkActionBar: ({
-        selectedCount,
-        onExtend,
-        onClose,
-        onDelete,
-        onDuplicate,
-        onDeselectAll,
-        onCloseAllPastDue,
-    }: {
-        selectedCount: number;
-        onExtend: () => void;
-        onClose: () => void;
-        onDelete: () => void;
-        onDuplicate: () => void;
-        onDeselectAll: () => void;
-        onCloseAllPastDue: () => void;
-    }) => (
-        <div>
-            <span>{`${selectedCount} selected`}</span>
-            <button onClick={onExtend}>Extend</button>
-            <button onClick={onClose}>Close</button>
-            <button onClick={onDelete}>Delete</button>
-            <button onClick={onDuplicate}>Duplicate</button>
-            <button onClick={onDeselectAll}>Deselect All</button>
-            <button onClick={onCloseAllPastDue}>Close All Past Due</button>
-        </div>
-    ),
-    CompactStatsBar: ({
-        totalCount,
-        visibleCount,
-        activeScheduledCount,
-        pastDueCount,
-        avgCompletionRate,
-        needsAttentionCount,
-        onClosePastDue,
-        onCreateHomework,
-    }: {
-        totalCount: number;
-        visibleCount: number;
-        activeScheduledCount: number;
-        pastDueCount: number;
-        avgCompletionRate: number;
-        needsAttentionCount: number;
-        onClosePastDue: () => void;
-        onCreateHomework: () => void;
-    }) => (
-        <div data-testid="compact-stats-bar">
-            <div>{`Total: ${totalCount}`}</div>
-            <div>{`Visible: ${visibleCount}`}</div>
-            <div>{`Active: ${activeScheduledCount}`}</div>
-            <div>{`Past Due: ${pastDueCount}`}</div>
-            <div>{`Avg: ${Math.round(avgCompletionRate)}%`}</div>
-            <div>{`Attention: ${needsAttentionCount}`}</div>
-            <button onClick={onClosePastDue}>Close All Past Due</button>
-            <button onClick={onCreateHomework}>Create Homework</button>
-        </div>
-    ),
-    TargetGrid: ({
-        targetCards,
-        onTargetClick,
-    }: {
-        targetCards: Array<{ targetId: string; targetName: string }>;
-        onTargetClick: (target: any) => void;
-    }) => (
-        <div data-testid="target-grid">
-            {targetCards.map((target) => (
-                <button key={target.targetId} onClick={() => onTargetClick(target)}>
-                    {target.targetName}
-                </button>
-            ))}
-        </div>
-    ),
-    StudentGrid: ({
-        className,
-        onBack,
-        onStudentClick,
-    }: {
-        className: string;
-        onBack: () => void;
-        onStudentClick: (studentId: string, studentName: string, classId?: string, className?: string) => void;
-    }) => (
-        <div data-testid="student-grid">
-            <div>{`Students for ${className}`}</div>
-            <button onClick={() => onStudentClick('student-1', 'Alex', 'class-a', className)}>Open Alex</button>
-            <button onClick={onBack}>Back</button>
-        </div>
-    ),
-    HomeworkListModal: ({
-        isOpen,
-        studentName,
-    }: {
-        isOpen: boolean;
-        studentName: string;
-    }) => (isOpen ? <div>{`Homework list modal ${studentName}`}</div> : null),
+    HomeworkAssignmentFlow: ({ intent }: { intent: unknown }) =>
+        intent ? <div data-testid="hw-create-flow">Create homework modal</div> : null,
+    HomeworkEditModal: ({ homework, isOpen }: { homework: HomeworkAssignment | null; isOpen: boolean }) =>
+        isOpen ? <div data-testid="hw-edit-modal">Edit {homework?.id}</div> : null,
+    BulkExtendModal: ({ isOpen, selectedCount }: { isOpen: boolean; selectedCount: number }) =>
+        isOpen ? <div data-testid="hw-bulk-extend-modal">Bulk extend {selectedCount}</div> : null,
 }));
 
-const NOW = new Date('2026-03-13T08:00:00.000Z').getTime();
+vi.mock('../components/results/ResultDetailModal', () => ({
+    ResultDetailModal: ({
+        opened,
+        resultId,
+        studentName,
+        homeworkTitle,
+        onClose,
+    }: {
+        opened: boolean;
+        resultId: string;
+        studentName?: string;
+        homeworkTitle?: string;
+        onClose: () => void;
+    }) =>
+        opened ? (
+            <div data-testid="mock-result-detail-modal">
+                <span>{resultId}</span>
+                <span>{studentName}</span>
+                <span>{homeworkTitle}</span>
+                <button type="button" onClick={onClose}>Close Review</button>
+            </div>
+        ) : null,
+}));
 
-function createHomework(overrides: Partial<HomeworkAssignment>): HomeworkAssignment {
+function makeHomework(overrides: Partial<HomeworkAssignment> = {}): HomeworkAssignment {
+    const now = Date.now();
+    const dueToday = new Date(`${toVietnamDayKey(now)}T23:59:00+07:00`).getTime();
     return {
-        id: overrides.id ?? 'homework-default',
+        id: 'hw-1',
         createdBy: 'teacher-123',
-        createdAt: NOW - 7 * 24 * 60 * 60 * 1000,
-        updatedAt: NOW,
-        materialId: 'material-default',
-        materialTitle: 'Untitled Homework',
-        materialType: 'quiz',
+        createdAt: now - 3 * 24 * 60 * 60 * 1000,
+        updatedAt: now - 60 * 60 * 1000,
+        materialId: 'mat-1',
+        materialTitle: 'IELTS Reading Passage 2',
+        materialType: 'reading-passage',
         materialSkill: 'reading',
-        target: {
-            type: 'class',
-            classId: 'class-default',
-            className: 'Class Default',
-        },
+        title: 'IELTS Reading Passage 2 — Microclimates',
+        target: { type: 'class', classId: 'class-70', className: 'IELTS 7.0 Evening' },
         scheduling: {
-            availableFrom: NOW - 24 * 60 * 60 * 1000,
-            dueDate: NOW + 24 * 60 * 60 * 1000,
+            availableFrom: now - 2 * 24 * 60 * 60 * 1000,
+            dueDate: dueToday,
         },
         config: {
-            timerMinutes: 30,
+            timerMinutes: 20,
             maxAttempts: 2,
-            feedbackTiming: 'after_completion',
+            feedbackTiming: 'never',
+            lateSubmissionAllowed: true,
+        },
+        visibility: {
+            showTimer: true,
+            showAttempts: true,
+            showDueDate: true,
+            showQuestionCount: true,
+            showDuration: true,
+        },
+        status: 'active',
+        archived: false,
+        tags: ['reading'],
+        studentOverrides: {},
+        stats: {
+            totalAssigned: 1,
+            started: 7,
+            submitted: 7,
+            lateSubmissions: 0,
+            completionRate: 700,
+        },
+        ...overrides,
+    };
+}
+
+function makeBookHomework(id = 'book-hw-1'): HomeworkAssignment {
+    const now = Date.now();
+    return {
+        schemaVersion: 1,
+        assignmentKind: 'book_homework_compatibility',
+        id,
+        createdBy: 'teacher-123',
+        createdAt: now - 3 * 24 * 60 * 60 * 1000,
+        updatedAt: now - 60 * 60 * 1000,
+        materialId: 'book-19',
+        materialTitle: 'Cambridge 19 Unit 4 Book',
+        materialType: 'book',
+        materialSkill: 'mixed',
+        title: 'Cambridge 19 Unit 4 Book',
+        target: { type: 'students', studentIds: ['stu-1', 'stu-2'] },
+        scheduling: { dueDate: now + 2 * 24 * 60 * 60 * 1000 },
+        config: {
+            timerMinutes: null,
+            maxAttempts: null,
+            feedbackTiming: 'never',
             lateSubmissionAllowed: false,
         },
         visibility: {
-            showAttempts: true,
+            showTimer: false,
+            showAttempts: false,
             showDueDate: true,
-            showDuration: true,
-            showQuestionCount: true,
-            showTimer: true,
+            showQuestionCount: false,
+            showDuration: false,
         },
-        status: 'active',
-        stats: {
-            totalAssigned: 20,
-            started: 10,
-            submitted: 8,
-            lateSubmissions: 0,
-            completionRate: 40,
-            averageScore: 82,
+        archived: false,
+        tags: [],
+        bookHomeworkCompatibility: {
+            schemaVersion: 1,
+            assignmentId: id,
+            sourceSagaRevision: 1,
+            sourceFingerprint: 'fp-1',
         },
-        ...overrides,
-    };
+    } as unknown as HomeworkAssignment;
 }
 
-const allHomework: HomeworkAssignment[] = [
-    createHomework({
-        id: 'hw-active',
-        title: 'English Grammar Test',
-        materialTitle: 'English Grammar Test',
-        target: {
-            type: 'class',
-            classId: 'class-a',
-            className: 'Class A',
-        },
-        scheduling: {
-            availableFrom: NOW - 2 * 24 * 60 * 60 * 1000,
-            dueDate: NOW + 8 * 60 * 60 * 1000,
-        },
-        status: 'active',
-        stats: {
-            totalAssigned: 24,
-            started: 18,
-            submitted: 15,
-            lateSubmissions: 0,
-            completionRate: 63,
-            averageScore: 84,
-        },
-        tags: ['grammar'],
-    }),
-    createHomework({
-        id: 'hw-past-due',
-        title: 'Math Quiz',
-        materialTitle: 'Math Quiz',
-        target: {
-            type: 'students',
-            studentIds: ['student-1', 'student-2'],
-            studentNames: ['Alex', 'Jamie'],
-        },
-        scheduling: {
-            availableFrom: NOW - 4 * 24 * 60 * 60 * 1000,
-            dueDate: NOW - 2 * 24 * 60 * 60 * 1000,
-        },
-        status: 'past_due',
-        stats: {
-            totalAssigned: 2,
-            started: 2,
-            submitted: 1,
-            lateSubmissions: 1,
-            completionRate: 50,
-            averageScore: 70,
-        },
-        tags: ['math'],
-    }),
-    createHomework({
-        id: 'hw-scheduled',
-        title: 'Science Assignment',
-        materialTitle: 'Science Assignment',
-        target: {
-            type: 'class',
-            classId: 'class-b',
-            className: 'Class B',
-        },
-        scheduling: {
-            availableFrom: NOW + 6 * 60 * 60 * 1000,
-            dueDate: NOW + 3 * 24 * 60 * 60 * 1000,
-        },
-        status: 'scheduled',
-        stats: {
-            totalAssigned: 18,
-            started: 0,
-            submitted: 0,
-            lateSubmissions: 0,
-            completionRate: 0,
-            averageScore: 0,
-        },
-        tags: ['science'],
-    }),
-    createHomework({
-        id: 'hw-closed',
-        title: 'History Review',
-        materialTitle: 'History Review',
-        target: {
-            type: 'class',
-            classId: 'class-c',
-            className: 'Class C',
-        },
-        scheduling: {
-            availableFrom: NOW - 10 * 24 * 60 * 60 * 1000,
-            dueDate: NOW - 5 * 24 * 60 * 60 * 1000,
-        },
-        status: 'closed',
-        stats: {
-            totalAssigned: 16,
-            started: 16,
-            submitted: 16,
-            lateSubmissions: 0,
-            completionRate: 100,
-            averageScore: 88,
-        },
-        closedAt: NOW - 3 * 24 * 60 * 60 * 1000,
-    }),
-    createHomework({
-        id: 'hw-archived',
-        title: 'Archived Writing Practice',
-        materialTitle: 'Archived Writing Practice',
-        materialType: 'thcs-test',
-        materialSkill: 'writing',
-        target: {
-            type: 'group',
-            groupId: 'group-1',
-            groupName: 'Archived Group',
-            studentIds: ['student-3'],
-        },
-        scheduling: {
-            availableFrom: NOW - 15 * 24 * 60 * 60 * 1000,
-            dueDate: NOW - 12 * 24 * 60 * 60 * 1000,
-        },
-        status: 'active',
-        archived: true,
-        archivedAt: NOW - 2 * 24 * 60 * 60 * 1000,
-        trashExpiresAt: NOW + 28 * 24 * 60 * 60 * 1000,
-        stats: {
-            totalAssigned: 1,
-            started: 1,
-            submitted: 1,
-            lateSubmissions: 0,
-            completionRate: 100,
-            averageScore: 92,
-        },
-        tags: ['archived'],
-    }),
-];
-
-const bookHomework = {
-    schemaVersion: 1,
-    assignmentKind: 'book_homework_compatibility',
-    id: 'hw-book',
-    createdBy: 'teacher-123',
-    createdAt: NOW - 2 * 24 * 60 * 60 * 1000,
-    updatedAt: NOW,
-    materialId: 'book-material-1',
-    materialTitle: 'Book bridge assignment',
-    materialType: 'book',
-    materialSkill: 'mixed',
-    title: 'Book bridge assignment',
-    target: {
-        type: 'students',
-        studentIds: ['student-1'],
-    },
-    scheduling: {
-        dueDate: NOW + 48 * 60 * 60 * 1000,
-    },
-    config: {
-        timerMinutes: null,
-        maxAttempts: null,
-        feedbackTiming: 'never',
-        lateSubmissionAllowed: false,
-    },
-    visibility: {
-        showTimer: false,
-        showAttempts: false,
-        showDueDate: true,
-        showDuration: false,
-        showQuestionCount: false,
-    },
-    archived: false,
-    tags: [],
-    bookHomeworkCompatibility: {
-        schemaVersion: 1,
-        assignmentId: 'hw-book',
-        sourceSagaRevision: 4,
-        sourceFingerprint: 'fingerprint-book',
-    },
-} as unknown as HomeworkAssignment;
-
-allHomework.push(bookHomework);
-
-const targetCards = [
-    {
-        targetId: 'class-a',
-        targetName: 'Class A',
-        targetType: 'class',
-        homework: [allHomework[0]],
-    },
-    {
-        targetId: 'class-b',
-        targetName: 'Class B',
-        targetType: 'class',
-        homework: [allHomework[2]],
-    },
-    {
-        targetId: 'student-1',
-        targetName: 'Alex',
-        targetType: 'students',
-        homework: [allHomework[1]],
-    },
-];
-
-function normalizeSearchValue(value: string): string {
-    return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-}
-
-function matchesSearch(homework: HomeworkAssignment, query: string): boolean {
-    const normalizedQuery = normalizeSearchValue(query);
-    const targetDisplay =
-        homework.target.type === 'class'
-            ? homework.target.className ?? homework.target.classId
-            : homework.target.type === 'course'
-                ? homework.target.courseName ?? homework.target.courseId
-                : homework.target.type === 'group'
-                    ? homework.target.groupName
-                    : homework.target.studentNames?.join(', ') ?? homework.target.studentIds.join(', ');
-
-    return [
-        homework.title ?? '',
-        homework.materialTitle ?? '',
-        homework.description ?? '',
-        targetDisplay ?? '',
-        ...(homework.tags ?? []),
-    ].some((value) => normalizeSearchValue(value).includes(normalizedQuery));
-}
-
-function buildStatusCounts(items: HomeworkAssignment[]): Record<string, number> {
-    return items.filter((homework) => !isBookHomeworkCompatibilityProjection(homework)).reduce<Record<string, number>>((counts, homework) => {
-        counts[homework.status] = (counts[homework.status] ?? 0) + 1;
-        return counts;
-    }, {});
-}
-
-function buildHookResult(
-    options: {
-        excludeArchived?: boolean;
-        excludeClosed?: boolean;
-        searchQuery?: string;
-    } = {},
-    overrides: Partial<UseHomeworkListReturn> = {}
-): UseHomeworkListReturn {
-    let filteredHomework = [...allHomework];
-
-    if (options.excludeArchived) {
-        filteredHomework = filteredHomework.filter((homework) => homework.archived !== true);
-    }
-
-    if (options.excludeClosed) {
-        filteredHomework = filteredHomework.filter((homework) => homework.status !== 'closed');
-    }
-
-    if (options.searchQuery?.trim()) {
-        filteredHomework = filteredHomework.filter((homework) => matchesSearch(homework, options.searchQuery ?? ''));
-    }
-
-    return {
-        homework: allHomework,
+function mockListHook(items: HomeworkAssignment[], overrides: Partial<UseHomeworkListReturn> = {}) {
+    useHomeworkListMock.mockReturnValue({
+        homework: items,
+        filteredHomework: items,
         loading: false,
         error: null,
         refetch: mockRefetch,
-        filterByStatus: mockFilterByStatus,
-        filteredHomework,
-        loadMore: mockLoadMore,
+        filterByStatus: vi.fn(),
+        loadMore: vi.fn(async () => undefined),
         hasMore: false,
-        sort: 'dueDate_desc',
-        setSort: mockSetSort,
+        sort: 'dueDate_asc',
+        setSort: vi.fn(),
         tagFilter: null,
-        setTagFilter: mockSetTagFilter,
-        totalLoaded: filteredHomework.length,
-        statusCounts: buildStatusCounts(allHomework),
+        setTagFilter: vi.fn(),
+        totalLoaded: items.length,
+        statusCounts: { draft: 0, scheduled: 0, active: items.length, past_due: 0, closed: 0 },
         ...overrides,
-    };
+    });
 }
 
-const renderPage = () => render(<TeacherHomeworkListPage />);
-
-describe('TeacherHomeworkListPage', () => {
+describe('TeacherHomeworkListPage — UX-First Reimagination', () => {
     beforeEach(() => {
-        vi.useFakeTimers();
-
-        mockFilterByStatus.mockReset();
-        mockBulkCloseHomework.mockReset();
-        mockBulkExtendDeadlines.mockReset();
-        mockDeselectAll.mockReset();
-        mockIsSelected.mockReset();
-        mockLoadMore.mockReset();
-        mockLogout.mockReset();
-        mockNavigateTo.mockReset();
-        mockRefetch.mockReset();
-        mockSelectAll.mockReset();
-        mockSelectHomeworkForBulkOperation.mockReset();
-        mockSetSort.mockReset();
-        mockSetTagFilter.mockReset();
-        mockToggle.mockReset();
-        useHomeworkListMock.mockReset();
-        useBulkSelectionMock.mockReset();
-        useTargetGridMock.mockReset();
-        useHomeworkTagsMock.mockReset();
-
-        useHomeworkListMock.mockImplementation((options) =>
-            buildHookResult(options as {
-                excludeArchived?: boolean;
-                excludeClosed?: boolean;
-                searchQuery?: string;
-            })
-        );
-        useTargetGridMock.mockImplementation(() => ({ targetCards }));
-        useBulkSelectionMock.mockReturnValue({
-            selected: new Set<string>(),
-            selectedCount: 0,
-            toggle: mockToggle,
-            selectAll: mockSelectAll,
-            deselectAll: mockDeselectAll,
-            isSelected: mockIsSelected,
-        });
-        useHomeworkTagsMock.mockReturnValue({
-            tags: [
-                { id: 'practice', label: 'Practice', color: '#3b82f6' },
-                { id: 'revision', label: 'Revision', color: '#10b981' },
-            ],
-            loading: false,
-        });
+        vi.clearAllMocks();
     });
 
     afterEach(() => {
         vi.useRealTimers();
     });
 
-    it('renders the current targets-first management view', () => {
-        renderPage();
-
-        expect(screen.getByText(/Homework Management/)).toBeInTheDocument();
-        expect(screen.getByText('Total: 5')).toBeInTheDocument();
-        expect(screen.getByText('Visible: 3')).toBeInTheDocument();
-        expect(screen.getByText('Targets')).toBeInTheDocument();
-        expect(screen.getByText('Timeline')).toBeInTheDocument();
-        expect(screen.getByText('By Status')).toBeInTheDocument();
-        expect(screen.getByPlaceholderText('Search classes, students, or homework...')).toBeInTheDocument();
-        expect(screen.getByTestId('target-grid')).toBeInTheDocument();
-        expect(screen.getByText('Class A')).toBeInTheDocument();
-        expect(screen.getByText('Class B')).toBeInTheDocument();
-        expect(screen.getByText('Alex')).toBeInTheDocument();
-        expect(screen.queryByTestId('homework-card-hw-active')).not.toBeInTheDocument();
-        const bookCard = screen.getByTestId('book-homework-card-hw-book');
-        expect(bookCard).toBeInTheDocument();
-        expect(screen.getByText('Book Homework')).toBeInTheDocument();
-        expect(bookCard).not.toHaveTextContent(/active|past due|completion|average|attempts|stats/i);
-        expect(screen.getByText('Total: 5')).toBeInTheDocument();
-        expect(useTargetGridMock).toHaveBeenLastCalledWith(allHomework.slice(0, 5), '');
-    });
-
-    it('routes the marker-aware Book row to teacher detail without legacy card actions', () => {
-        renderPage();
-
-        fireEvent.click(screen.getByRole('button', { name: 'View details' }));
-
-        expect(mockNavigateTo).toHaveBeenCalledWith(
-            'TEACHER_HOMEWORK_DETAIL',
-            { homeworkId: 'hw-book' },
-            { reason: 'teacher_open_homework_detail' },
-        );
-        expect(mockTrackAction).toHaveBeenCalledWith(
-            'bookHomeworkTeacherDetailOpened',
+    it('renders Today & This Week by default, hydrates bounded scores, and eliminates impossible 7 / 1 ratios', async () => {
+        const hw = makeHomework();
+        mockListHook([hw]);
+        mockGetHomeworkSubmissions.mockResolvedValue([
+            // Multi-attempt student should count as 1 unique submitted student, never 2!
             {
-                homeworkId: 'hw-book',
-                source: 'teacher_homework_list',
+                id: 'sub-1a',
+                homeworkId: 'hw-1',
+                studentId: 'stu-1',
+                studentName: 'Nguyen Minh Anh',
+                attemptNumber: 1,
+                startedAt: Date.now() - 5000,
+                submittedAt: Date.now() - 4000,
+                isLate: false,
+                status: 'submitted',
+                percentage: 70,
+                resultId: 'res-1a',
             },
+            {
+                id: 'sub-1b',
+                homeworkId: 'hw-1',
+                studentId: 'stu-1',
+                studentName: 'Nguyen Minh Anh',
+                attemptNumber: 2,
+                startedAt: Date.now() - 3000,
+                submittedAt: Date.now() - 2000,
+                isLate: false,
+                status: 'submitted',
+                percentage: 95,
+                resultId: 'res-1b',
+            },
+            {
+                id: 'sub-2',
+                homeworkId: 'hw-1',
+                studentId: 'stu-2',
+                studentName: 'Tran Gia Huy',
+                attemptNumber: 1,
+                startedAt: Date.now() - 2500,
+                submittedAt: Date.now() - 1500,
+                isLate: false,
+                status: 'submitted',
+                percentage: 55,
+                resultId: 'res-2',
+            },
+            {
+                id: 'sub-3',
+                homeworkId: 'hw-1',
+                studentId: 'stu-3',
+                studentName: 'Le Thao Vy',
+                attemptNumber: 1,
+                startedAt: Date.now() - 1000,
+                isLate: false,
+                status: 'in_progress',
+            },
+        ]);
+
+        render(
+            <MemoryRouter>
+                <TeacherHomeworkListPage />
+            </MemoryRouter>,
         );
-        expect(screen.queryByTestId('homework-card-hw-book')).not.toBeInTheDocument();
+
+        expect(screen.getByTestId('hw-today-workspace')).toBeInTheDocument();
+        expect(screen.getByText('IELTS Reading Passage 2 — Microclimates')).toBeInTheDocument();
+        expect(screen.getByText('IELTS 7.0 Evening')).toBeInTheDocument();
+
+        // Hydrated ratio is truthful 2 / 3 (unique submitted / live roster), NEVER 7 / 1!
+        await waitFor(() => {
+            expect(screen.getByTestId('hw-ratio-hw-1')).toHaveTextContent('2 / 3');
+        });
+        expect(screen.queryByText('7 / 1')).not.toBeInTheDocument();
+        // Avg (95 + 55)/2 = 75%, range 55–95%
+        expect(screen.getByTestId('hw-score-hw-1')).toHaveTextContent('Avg 75%');
+        expect(screen.getByTestId('hw-score-hw-1')).toHaveTextContent('55–95%');
+        expect(screen.getByText(/1 in progress/)).toBeInTheDocument();
     });
 
-    it('excludes a selected Book shell from bulk mutations', async () => {
-        useBulkSelectionMock.mockReturnValue({
-            selected: new Set(['hw-book']),
-            selectedCount: 1,
-            toggle: mockToggle,
-            selectAll: mockSelectAll,
-            deselectAll: mockDeselectAll,
-            isSelected: mockIsSelected,
+    it('renders All Homework with Assigned To recipient column, Book isolation, and bulk dock selection', async () => {
+        const hw = makeHomework();
+        const bookHw = makeBookHomework();
+        mockListHook([hw, bookHw]);
+
+        render(
+            <MemoryRouter>
+                <TeacherHomeworkListPage />
+            </MemoryRouter>,
+        );
+
+        fireEvent.click(screen.getByRole('tab', { name: /All Homework/i }));
+
+        expect(screen.getByTestId('hw-all-catalog')).toBeInTheDocument();
+        expect(screen.getByRole('columnheader', { name: 'Assigned To' })).toBeInTheDocument();
+        expect(screen.getByTestId('book-homework-card-book-hw-1')).toBeInTheDocument();
+
+        // Selecting legacy homework opens TeacherBulkDock; Book homework has no selection button
+        const selectBtn = screen.getByRole('button', { name: /Select IELTS Reading Passage 2/i });
+        fireEvent.click(selectBtn);
+
+        expect(screen.getByRole('region', { name: /Selected homework bulk actions/i })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Select Cambridge 19 Unit 4 Book/i })).not.toBeInTheDocument();
+
+        // Open anchored FilterMenu popover and close with Escape
+        const filterBtn = screen.getByRole('button', { name: /Filters/i });
+        fireEvent.click(filterBtn);
+        expect(screen.getByRole('dialog', { name: /Filter homework/i })).toBeInTheDocument();
+        fireEvent.keyDown(document, { key: 'Escape' });
+        await waitFor(() => {
+            expect(screen.queryByRole('dialog', { name: /Filter homework/i })).not.toBeInTheDocument();
         });
-
-        renderPage();
-        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-
-        expect(mockBulkCloseHomework).not.toHaveBeenCalled();
     });
 
-    it('debounces the search input and filters timeline results', async () => {
-        renderPage();
-
-        fireEvent.change(screen.getByPlaceholderText('Search classes, students, or homework...'), {
-            target: { value: 'english' },
+    it('opens By Class / Student roster, loads student-truthful inspector (zero raw past_due, hides FAB), and launches ResultDetailModal', async () => {
+        const pastDueHw = makeHomework({
+            id: 'hw-overdue',
+            title: 'Midterm Grammar Check',
+            status: 'past_due',
+            scheduling: { dueDate: Date.now() - 2 * 24 * 60 * 60 * 1000 },
         });
+        const submittedHw = makeHomework({
+            id: 'hw-done',
+            title: 'Reading Passage 2',
+        });
+        mockListHook([submittedHw, pastDueHw]);
+
+        mockGetHomeworkSubmissions.mockResolvedValue([]);
+        mockGetStudentSubmissions.mockResolvedValue([
+            {
+                id: 'sub-done-1',
+                homeworkId: 'hw-done',
+                studentId: 'stu-1',
+                studentName: 'Nguyen Minh Anh',
+                attemptNumber: 1,
+                startedAt: Date.now() - 5000,
+                submittedAt: Date.now() - 3000,
+                isLate: false,
+                status: 'submitted',
+                percentage: 88,
+                resultId: 'res-stu-1',
+            },
+        ]);
+
+        render(
+            <MemoryRouter>
+                <TeacherHomeworkListPage />
+            </MemoryRouter>,
+        );
+
+        // FAB is visible before inspector opens
+        expect(screen.getByRole('button', { name: /Assign Homework/i })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('tab', { name: /By Class \/ Student/i }));
+        fireEvent.click(screen.getByTestId('hw-class-card-class-70'));
+
+        // Multi-student full-width roster renders
+        await waitFor(() => {
+            expect(screen.getByTestId('hw-class-roster-table')).toBeInTheDocument();
+        });
+        expect(screen.getByTestId('hw-roster-student-stu-1')).toBeInTheDocument();
+        expect(screen.getByTestId('hw-roster-student-stu-2')).toBeInTheDocument();
+        expect(screen.getByTestId('hw-roster-student-stu-3')).toBeInTheDocument();
+
+        // Click student -> opens student-centric inspector & hides FAB
+        fireEvent.click(screen.getByTestId('hw-roster-student-stu-1'));
+
+        await waitFor(() => {
+            expect(screen.getByTestId('hw-student-inspector-body')).toBeInTheDocument();
+        });
+        expect(screen.queryByRole('button', { name: /Assign Homework/i })).not.toBeInTheDocument();
+
+        const inspector = screen.getByTestId('hw-student-inspector-body');
+        expect(within(inspector).getByText('Submitted')).toBeInTheDocument();
+        expect(within(inspector).getByText('Not Started · Late')).toBeInTheDocument();
+        expect(inspector.textContent).not.toContain('past_due');
+        // Zero class-wide Edit/Archive buttons inside Student Inspector
+        expect(within(inspector).queryByRole('button', { name: /Archive/i })).not.toBeInTheDocument();
+        expect(within(inspector).queryByRole('button', { name: /Edit settings/i })).not.toBeInTheDocument();
+
+        // Clicking Open submission review launches rebuilt ResultDetailModal
+        fireEvent.click(within(inspector).getByRole('button', { name: /Open submission review/i }));
+        expect(screen.getByTestId('mock-result-detail-modal')).toHaveTextContent('res-stu-1');
+    });
+
+    it('computes pure timezone & truthful ratio invariants cleanly', () => {
+        // 2026-12-14 23:30 UTC+7 = 2026-12-14 16:30 UTC -> still 2026-12-14 in Asia/Ho_Chi_Minh
+        const vnLateNight = Date.UTC(2026, 11, 14, 16, 30, 0);
+        expect(toVietnamDayKey(vnLateNight)).toBe('2026-12-14');
+        // 2026-12-15 00:30 UTC+7 = 2026-12-14 17:30 UTC -> rolls to 2026-12-15 in Asia/Ho_Chi_Minh
+        const vnAfterMidnight = Date.UTC(2026, 11, 14, 17, 30, 0);
+        expect(toVietnamDayKey(vnAfterMidnight)).toBe('2026-12-15');
+
+        const hw = makeHomework({
+            status: 'past_due',
+            scheduling: { dueDate: Date.now() - 10_000 },
+            studentOverrides: { 'stu-exempt': { exempted: true } },
+            stats: { totalAssigned: 1, started: 9, submitted: 7, lateSubmissions: 0, completionRate: 700 },
+        });
+        const metrics = computeTruthfulAssignmentMetrics(
+            hw,
+            [
+                { id: '1', homeworkId: hw.id, studentId: 's1', attemptNumber: 1, startedAt: 1, submittedAt: 2, isLate: false, status: 'submitted', percentage: 60 },
+                { id: '2', homeworkId: hw.id, studentId: 's1', attemptNumber: 2, startedAt: 3, submittedAt: 4, isLate: false, status: 'submitted', percentage: 90 },
+                { id: '3', homeworkId: hw.id, studentId: 'stu-exempt', attemptNumber: 1, startedAt: 1, submittedAt: 2, isLate: false, status: 'submitted', percentage: 0 },
+            ],
+            ['s1', 's2', 'stu-exempt'],
+        );
+        expect(metrics.uniqueSubmitted).toBe(1);
+        expect(metrics.totalAssigned).toBe(2);
+        expect(metrics.notStarted).toBe(1);
+        expect(metrics.exempted).toBe(1);
+        // Exempted student's 0% score must NOT contaminate average/low
+        expect(metrics.averageScore).toBe(90);
+        expect(metrics.highestScore).toBe(90);
+        expect(metrics.lowestScore).toBe(90);
+
+        const humanStatus = getHumanStudentAssignmentStatus(hw, null, 's2', Date.now());
+        expect(humanStatus.label).toBe('Not Started · Late');
+        expect(humanStatus.label).not.toContain('past_due');
+    });
+
+    it('supports keyboard hover-card preview on assignment titles', async () => {
+        vi.useFakeTimers();
+        const hw = makeHomework();
+        mockListHook([hw]);
+
+        render(
+            <MemoryRouter>
+                <TeacherHomeworkListPage />
+            </MemoryRouter>,
+        );
+
+        const titleBtn = screen.getByRole('button', { name: 'IELTS Reading Passage 2 — Microclimates' });
+        fireEvent.focus(titleBtn);
 
         await act(async () => {
-            vi.advanceTimersByTime(300);
-            await Promise.resolve();
+            vi.advanceTimersByTime(200);
         });
 
-        expect(useHomeworkListMock).toHaveBeenLastCalledWith(
-            expect.objectContaining({
-                searchQuery: 'english',
-            })
-        );
-        expect(useTargetGridMock).toHaveBeenLastCalledWith(allHomework.slice(0, 5), 'english');
-
-        fireEvent.click(screen.getByText('Timeline'));
-        expect(screen.getByTestId('homework-card-hw-active')).toBeInTheDocument();
-        expect(screen.queryByTestId('homework-card-hw-past-due')).not.toBeInTheDocument();
-        expect(screen.queryByTestId('homework-card-hw-scheduled')).not.toBeInTheDocument();
-    });
-
-    it('opens the create modal from the stats bar', () => {
-        renderPage();
-
-        fireEvent.click(screen.getByText('Create Homework'));
-        expect(screen.getByText('Create homework modal')).toBeInTheDocument();
-    });
-
-    it('drills into a class target from the targets view', () => {
-        renderPage();
-
-        fireEvent.click(screen.getByText('Class A'));
-
-        expect(screen.getByText('Students for Class A')).toBeInTheDocument();
-
-        fireEvent.click(screen.getByText('Open Alex'));
-        expect(screen.getByText('Homework list modal Alex')).toBeInTheDocument();
-    });
-
-    it('renders homework cards in timeline view', () => {
-        renderPage();
-
-        fireEvent.click(screen.getByText('Timeline'));
-
-        expect(screen.getByTestId('homework-card-hw-active')).toBeInTheDocument();
-        expect(screen.getByTestId('homework-card-hw-past-due')).toBeInTheDocument();
-        expect(screen.getByTestId('homework-card-hw-scheduled')).toBeInTheDocument();
-        expect(screen.queryByTestId('homework-card-hw-closed')).not.toBeInTheDocument();
-        expect(screen.queryByTestId('homework-card-hw-archived')).not.toBeInTheDocument();
-    });
-
-    it('groups homework by status in the status view', () => {
-        renderPage();
-
-        fireEvent.click(screen.getByText('By Status'));
-
-        expect(screen.getByText('Active (1)')).toBeInTheDocument();
-        expect(screen.getByText('Scheduled (1)')).toBeInTheDocument();
-        expect(screen.getByText('Past Due (1)')).toBeInTheDocument();
-    });
-
-    it('shows the loader state when the hook is loading', () => {
-        useHomeworkListMock.mockImplementation(() =>
-            buildHookResult({}, {
-                homework: [],
-                filteredHomework: [],
-                loading: true,
-                statusCounts: {},
-                totalLoaded: 0,
-            })
-        );
-
-        renderPage();
-
-        expect(screen.getByText('Loading homework...')).toBeInTheDocument();
-    });
-
-    it('shows the retry state and calls refetch when retry is clicked', () => {
-        useHomeworkListMock.mockImplementation(() =>
-            buildHookResult({}, {
-                homework: [],
-                filteredHomework: [],
-                error: 'Failed to load homework',
-                refetch: mockRefetch,
-                statusCounts: {},
-                totalLoaded: 0,
-            })
-        );
-
-        renderPage();
-
-        expect(screen.getByText('Failed to load homework')).toBeInTheDocument();
-
-        fireEvent.click(screen.getByText('Retry'));
-        expect(mockRefetch).toHaveBeenCalled();
-    });
-
-    it('renders the load more control when more results are available', () => {
-        useHomeworkListMock.mockImplementation((options) =>
-            buildHookResult(
-                options as {
-                    excludeArchived?: boolean;
-                    excludeClosed?: boolean;
-                    searchQuery?: string;
-                },
-                {
-                    filteredHomework: buildHookResult(
-                        options as {
-                            excludeArchived?: boolean;
-                            excludeClosed?: boolean;
-                            searchQuery?: string;
-                        }
-                    ).filteredHomework.slice(0, 2),
-                    hasMore: true,
-                    totalLoaded: 2,
-                }
-            )
-        );
-
-        renderPage();
-
-        fireEvent.click(screen.getByText('Load More'));
-        expect(mockLoadMore).toHaveBeenCalled();
+        const tooltip = screen.getByRole('tooltip');
+        expect(tooltip).toHaveTextContent('IELTS 7.0 Evening');
+        expect(tooltip).toHaveTextContent('Student view: answers hidden');
     });
 });

@@ -10,27 +10,27 @@ interface HomeworkStatusBadgeProps {
 const STATUS_CONFIG: Record<HomeworkStatus, { label: string; icon: string; className: string }> = {
     draft: {
         label: 'Draft',
-        icon: '📝',
+        icon: '',
         className: 'status-draft',
     },
     scheduled: {
         label: 'Scheduled',
-        icon: '⏰',
+        icon: '',
         className: 'status-scheduled',
     },
     active: {
         label: 'Active',
-        icon: '✅',
+        icon: '',
         className: 'status-active',
     },
     past_due: {
         label: 'Past Due',
-        icon: '⚠️',
+        icon: '',
         className: 'status-past-due',
     },
     closed: {
         label: 'Closed',
-        icon: '🔒',
+        icon: '',
         className: 'status-closed',
     },
 };

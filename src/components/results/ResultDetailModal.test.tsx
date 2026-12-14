@@ -86,7 +86,7 @@ vi.mock('./StudyRecommendations', () => ({
   StudyRecommendations: () => <div data-testid="study-recommendations" />,
 }));
 
-// ── Mock hooks used by FeedbackTab via SharedSavedResultCore ────────────────
+// â”€â”€ Mock hooks used by FeedbackTab via SharedSavedResultCore â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 vi.mock('../../hooks/useHistoricalScores', () => ({
   useHistoricalScores: () => ({ scores: [], loading: false }),
@@ -96,13 +96,13 @@ vi.mock('../../hooks/useClassPosition', () => ({
   useClassPosition: () => ({ average: null, totalStudents: 0, position: null, loading: false }),
 }));
 
-// ── Mock useScreenSize used by OverviewTab ──────────────────────────────────
+// â”€â”€ Mock useScreenSize used by OverviewTab â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 vi.mock('@/core/platform', () => ({
   useScreenSize: () => ({ isMobile: false, isTablet: false, isDesktop: true, width: 1200, height: 800 }),
 }));
 
-// ── Mock formativeFeedback.service for ReviewTab/FeedbackTab ────────────────
+// â”€â”€ Mock formativeFeedback.service for ReviewTab/FeedbackTab â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 vi.mock('../../services/formativeFeedback.service', () => ({
   needsAiFeedbackUpgrade: (feedback: unknown, questionResults: unknown) => mockNeedsAiFeedbackUpgrade(feedback, questionResults),
@@ -182,6 +182,24 @@ describe('ResultDetailModal', () => {
       aiApplied: true,
       mode: 'ai',
     });
+  });
+
+  it('uses a native dialog with teacher-owned copy and the warm visibility indicator', async () => {
+    render(<ResultDetailModal opened onClose={vi.fn()} resultId="res-1" studentName="Nguyen Van An" homeworkTitle="Homework review" />);
+    simulateOnValueSuccess({
+      ...IELTS_RESULT,
+      studentName: 'Nguyen Van An',
+      context: { type: 'homework', configApplied: { feedbackTiming: 'never' } },
+    });
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(screen.getByText('Homework review')).toBeInTheDocument();
+    expect(screen.getByText('Student view: answers hidden')).toBeInTheDocument();
+    expect(screen.getByTestId('rdm-context-pill')).toHaveTextContent('Homework');
+    expect(dialog.textContent).not.toMatch(/thg|\u{1F4CB}|\u{1F389}|\u{1F3C6}/u);
+    expect(screen.queryByText('Loading student submission...')).not.toBeInTheDocument();
+    expect(screen.queryByText('Loading your performance metrics...')).not.toBeInTheDocument();
   });
 
   it('restarts the realtime subscription after trusted homework authority recovery and still handles revocation', async () => {
@@ -390,6 +408,8 @@ describe('ResultDetailModal', () => {
     });
 
     expect(await screen.findByText('AI Performance Analysis')).toBeInTheDocument();
+    expect(screen.getByText('Developing Performance')).toBeInTheDocument();
+    expect(screen.queryByText('Good Job!')).not.toBeInTheDocument();
     // OverviewTab and FeedbackTab both render the AI summary text, so use getAllByText
     expect(screen.getAllByText(/matching questions/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByTestId('study-recommendations')).toBeInTheDocument();

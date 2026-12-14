@@ -253,3 +253,7 @@ Documentation-only update (`docs/student-view-documentation-system`) records `Ac
 ## 2026-12-14 Non-Impact Record — Teacher Student History Tier 2 Overhaul
 
 `feat/teacher-student-history-overhaul` migrates `TeacherStudentHistoryPage.tsx` and its 4 exclusive widgets (`ResultFilters.tsx`, `BandScoreProgress.tsx`, `ProgressLineChart.tsx`, `SkillRadarChart.tsx`) onto `RecordDetailLayout` + persistent `TeacherShellRoute` with regression anchors in `TeacherStudentHistoryPage.test.tsx`, `ResultFilters.test.tsx`, `ChartComponents.test.tsx`, and `TeacherFoundation.test.tsx`. No PRD-0040/PRD-0041 FR closure status changed.
+
+## 2026-12-14 Teacher Homework UX-First Reimagination — ResultDetailModal In-Place Rebuild
+
+FR closure statuses remain unchanged. Coverage for the rebuilt native dialog, access recovery, teacher visibility override, and preserved writing paths is tracked in `src/components/results/ResultDetailModal.test.tsx`.

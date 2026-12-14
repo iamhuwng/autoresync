@@ -19,7 +19,7 @@ const mockGetDocs = vi.hoisted(() => vi.fn());
 const mockUpdateHomework = vi.hoisted(() => vi.fn());
 const mockGetEffectiveHomeworkDueDate = vi.hoisted(() => vi.fn());
 const mockGetStudentOverride = vi.hoisted(() => vi.fn(() => ({})));
-const mockIsStudentExemptedFromHomework = vi.hoisted(() => vi.fn(() => false));
+const mockIsStudentExemptedFromHomework = vi.hoisted(() => vi.fn((..._args: unknown[]) => false));
 const mockDeleteTestResult = vi.hoisted(() => vi.fn());
 const mockCreateTrustedNotification = vi.hoisted(() => vi.fn());
 const mockDispatchHomeworkResetNotification = vi.hoisted(() => vi.fn());
@@ -275,6 +275,23 @@ describe('homeworkSubmissionService', () => {
         mockUpdateHomework.mockResolvedValue(undefined);
     });
 
+    it('counts each eligible student once across retakes and repairs a stale denominator', async () => {
+        for (let attempt = 1; attempt <= 7; attempt++) {
+            seedSubmission(buildSubmission({ id: 'attempt-' + attempt, attemptNumber: attempt, status: 'graded', isLate: true }));
+        }
+        seedSubmission(buildSubmission({ id: 'next', studentId: 'other' }));
+        seedSubmission(buildSubmission({ id: 'excluded', studentId: 'exempt', status: 'submitted', isLate: true }));
+        mockIsStudentExemptedFromHomework.mockImplementation((_homework, id) => id === 'exempt');
+        try {
+            await submitHomework('next', 'result-next');
+            expect(mockUpdateHomework).toHaveBeenCalledWith(mockHomeworkId, {
+                stats: expect.objectContaining({ started: 2, submitted: 2, lateSubmissions: 1, totalAssigned: 2, completionRate: 100 }),
+            });
+        } finally {
+            mockIsStudentExemptedFromHomework.mockReturnValue(false);
+        }
+    });
+
     it('preserves the legacy student-list query and projection semantics', async () => {
         const homework = buildHomework();
         mockGetHomeworkForStudent.mockResolvedValue([homework]);
@@ -357,7 +374,7 @@ describe('homeworkSubmissionService', () => {
         expect(mockUpdateHomework).toHaveBeenCalledWith(mockHomeworkId, {
             stats: {
                 totalAssigned: 1,
-                started: 0,
+                started: 1,
                 submitted: 1,
                 lateSubmissions: 0,
                 completionRate: 100,
@@ -461,7 +478,7 @@ describe('homeworkSubmissionService', () => {
             status: 'submitted',
             resultId: 'imported-submission',
         });
-        expect(mockUpdateHomework).toHaveBeenCalledTimes(2);
+        expect(mockUpdateHomework).toHaveBeenCalledTimes(1);
     });
 
     it('reuses an in-progress homework attempt for an external import', async () => {
@@ -555,6 +572,7 @@ describe('homeworkSubmissionService', () => {
             percentage: 90,
         }));
 
+        seedSubmission(buildSubmission({ id: 'remaining', studentId: 'other' }));
         const summary = await resetStudentHomework(mockHomeworkId, mockStudentId);
 
         expect(summary).toEqual({
