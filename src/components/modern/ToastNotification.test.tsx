@@ -55,6 +55,29 @@ describe('ToastNotification shared announcement system', () => {
     expect(screen.getByTestId('dialog-announcements')).not.toContainElement(screen.getByRole('status'));
   });
 
+  it('restores the parent dialog toast host when a nested dialog host closes', () => {
+    function NestedSurface({ childOpen }: { childOpen: boolean }) {
+      const parentTarget = React.useRef<HTMLDivElement>(null);
+      const childTarget = React.useRef<HTMLDivElement>(null);
+      useDialogToastTarget(parentTarget, true);
+      useDialogToastTarget(childTarget, childOpen);
+      return (
+        <>
+          <div data-testid="parent-dialog-host" ref={parentTarget} />
+          <div data-testid="child-dialog-host" ref={childTarget} />
+          <ToastContainer />
+        </>
+      );
+    }
+
+    const { rerender } = render(<NestedSurface childOpen />);
+    act(() => { toast.info('Nested alert.'); });
+    expect(screen.getByTestId('child-dialog-host')).toContainElement(screen.getByRole('status'));
+
+    rerender(<NestedSurface childOpen={false} />);
+    expect(screen.getByTestId('parent-dialog-host')).toContainElement(screen.getByRole('status'));
+  });
+
   it('keeps the toast visible through the readable duration before fading out', () => {
     render(<ToastContainer />);
 

@@ -1181,5 +1181,62 @@ describe('TestCreationModal', () => {
         });
     });
 
+    describe('Option A Branching Tree & Native Dialog', () => {
+        it('renders inside a native dialog element with warm-matte classes and supports cancel event', () => {
+            const onClose = vi.fn();
+            renderModal({ onClose });
+
+            const dialog = document.querySelector('dialog.tm-modal.tm-modal--lg') as HTMLDialogElement | null;
+            expect(dialog).toBeInTheDocument();
+
+            const cancelEvent = new Event('cancel', { cancelable: true });
+            dialog?.dispatchEvent(cancelEvent);
+            expect(cancelEvent.defaultPrevented).toBe(true);
+            expect(onClose).toHaveBeenCalledTimes(1);
+        });
+
+        it('supports 1-click Branching Tree leaf shortcuts from the initial step', async () => {
+            const user = userEvent.setup();
+            renderModal();
+
+            // 1-click Reading V2 Auto V4 shortcut
+            await user.click(screen.getByRole('button', { name: 'Auto V4' }));
+            expect(screen.getByText('Auto Reading V2 source')).toBeInTheDocument();
+        });
+
+        it('supports 1-click Writing Task 1 shortcut directly to Writing content', async () => {
+            const user = userEvent.setup();
+            renderModal();
+
+            await user.click(screen.getByRole('button', { name: 'Task 1' }));
+            expect(screen.getByText(/Task 1 — Describe Visual Data/i)).toBeInTheDocument();
+            expect(screen.queryByText(/Task 2 — Essay Writing/i)).not.toBeInTheDocument();
+        });
+
+        it('protects unsaved Writing metadata edits behind TeacherConfirmDialog on cancel', async () => {
+            const onClose = vi.fn();
+            const user = userEvent.setup();
+            renderModal({ onClose });
+
+            await user.click(screen.getByRole('button', { name: /Writing/i }));
+            const titleInput = await screen.findByLabelText(/Test Title/i);
+            await user.clear(titleInput);
+            await user.type(titleInput, 'Unsaved Writing Draft');
+
+            const dialog = document.querySelector('dialog.tm-modal.tm-modal--lg') as HTMLDialogElement | null;
+            expect(dialog).toHaveAttribute('closedby', 'closerequest');
+
+            const cancelEvent = new Event('cancel', { cancelable: true });
+            fireEvent(dialog!, cancelEvent);
+            expect(cancelEvent.defaultPrevented).toBe(true);
+            expect(await screen.findByText('Discard Changes?')).toBeInTheDocument();
+            expect(onClose).not.toHaveBeenCalled();
+
+            await user.click(screen.getByRole('button', { name: 'Keep Working' }));
+            expect(screen.queryByText('Discard Changes?')).not.toBeInTheDocument();
+            expect(screen.getByLabelText(/Test Title/i)).toHaveValue('Unsaved Writing Draft');
+        });
+    });
+
 
 });

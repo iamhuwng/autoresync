@@ -1,11 +1,13 @@
 import type { CSSProperties } from 'react';
 
 export const testCreationModalFooterStyle: CSSProperties = {
-    padding: '1.25rem 2rem',
-    borderTop: '1px solid rgba(139, 92, 246, 0.1)',
+    padding: '12px 20px',
+    borderTop: '1px solid var(--teacher-border-soft, #efece3)',
     display: 'flex',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: '10px',
     flexShrink: 0,
-    background: 'rgba(255, 255, 255, 0.95)',
+    flexWrap: 'wrap',
+    background: 'var(--teacher-surface, #fffefa)',
 };

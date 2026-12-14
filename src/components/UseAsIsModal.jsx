@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { NativeDialog } from './assignment/NativeDialog';
-import { Button } from './modern/Button';
+import { IconAlertTriangle, IconBook2, IconClipboard, IconPlayerPlay } from '@tabler/icons-react';
 import { doc, collection, setDoc } from 'firebase/firestore';
+import { NativeDialog } from './assignment/NativeDialog';
 import { firestore as db } from '../services/firebase';
+import { TeacherDialogToastHost } from './teacher-ui/TeacherDialogToastHost';
+import './teacher-ui/TeacherMaterialsModals.css';
 
-// CRITICAL DEDUP: Shared Firestore save logic for both button handlers
+// Shared Firestore save logic for both launch actions
 async function saveLinkedTestReference(userId, test) {
   try {
     const linkedRef = doc(collection(db, `users/${userId}/thcs_linked_tests`));
@@ -49,50 +51,52 @@ const UseAsIsModal = ({ test, opened, onClose, onStartLiveSession, onAssignHomew
       onClose={onClose}
       title="Use Test As-Is"
       busy={saving}
+      className="tm-modal tm-modal--sm"
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        <div style={{
-          padding: '0.75rem 1rem',
-          background: 'rgba(139, 92, 246, 0.06)',
-          borderRadius: '0.75rem',
-          border: '1px solid rgba(139, 92, 246, 0.15)',
-        }}>
-          <div style={{ fontWeight: 700, fontSize: '1rem', color: '#1e293b', marginBottom: '0.25rem' }}>
-            {test.metadata?.title || 'Untitled THCS Test'}
+      <TeacherDialogToastHost active={opened} />
+      <div className="tm-decision-inbox">
+        <div className="tm-decision-inbox__head">
+          <div>
+            <h2 className="tm-branch-node__title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <IconBook2 size={18} aria-hidden="true" />
+              <span>{test.metadata?.title || 'Untitled THCS Test'}</span>
+            </h2>
+            <p className="tm-muted" style={{ marginTop: 4 }}>
+              Grade {test.metadata?.gradeLevel} &middot; {test.metadata?.examType || 'Exam'} &middot;{' '}
+              {test.metadata?.duration || 45} min &middot; {test.questionCount || 0} questions
+            </p>
           </div>
-          <div style={{ fontSize: '0.8125rem', color: '#64748b' }}>
-            Grade {test.metadata?.gradeLevel} | {test.metadata?.examType || 'Exam'} | {test.metadata?.duration || 45} min | {test.questionCount || 0} questions
-          </div>
+          <span className="tm-pill tm-pill--warm">Read-only</span>
         </div>
 
-        <div style={{
-          padding: '0.625rem 0.875rem',
-          background: 'rgba(245, 158, 11, 0.08)',
-          borderRadius: '0.5rem',
-          fontSize: '0.8125rem',
-          color: '#92400e',
-          lineHeight: 1.5,
-        }}>
-          ⚠️ This test will be used as-is. You cannot modify it. The original teacher retains ownership.
-        </div>
+        <div className="tm-decision-inbox__body">
+          <div className="tm-callout tm-callout--warm">
+            <IconAlertTriangle size={17} aria-hidden="true" style={{ flex: '0 0 auto', marginTop: 2 }} />
+            <span>
+              This test will be used as-is. You cannot modify it. The original teacher retains ownership.
+            </span>
+          </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.25rem' }}>
-          <Button
-            variant="primary"
-            disabled={saving}
-            onClick={() => saveAndContinue(onStartLiveSession)}
-            style={{ width: '100%', justifyContent: 'center' }}
-          >
-            🎯 Start Live Session
-          </Button>
-          <Button
-            variant="glass"
-            disabled={saving}
-            onClick={() => saveAndContinue(onAssignHomework)}
-            style={{ width: '100%', justifyContent: 'center', color: '#7c3aed' }}
-          >
-            📋 Assign as Homework
-          </Button>
+          <div className="tm-decision-inbox__actions">
+            <button
+              type="button"
+              className="tm-btn tm-btn--primary"
+              disabled={saving}
+              onClick={() => saveAndContinue(onStartLiveSession)}
+            >
+              <IconPlayerPlay size={16} aria-hidden="true" />
+              <span>Start Live Session</span>
+            </button>
+            <button
+              type="button"
+              className="tm-btn"
+              disabled={saving}
+              onClick={() => saveAndContinue(onAssignHomework)}
+            >
+              <IconClipboard size={16} aria-hidden="true" />
+              <span>Assign as Homework</span>
+            </button>
+          </div>
         </div>
       </div>
     </NativeDialog>
