@@ -220,7 +220,15 @@ export const TeacherHeader: React.FC<TeacherHeaderProps> = ({
                 {/* Mobile: Hamburger Menu */}
                 {!hideNavigation && useMobileDrawerNavigation && (
                     <div ref={mobileControlsRef} style={{ display: 'flex', alignItems: 'center' }}>
-                        {userId && <NotificationBell ref={notificationBellRef} userId={userId} role={userRole === 'super_admin' ? 'admin' : 'teacher'} hideTrigger />}
+                        {userId && (
+                            <NotificationBell
+                                ref={notificationBellRef}
+                                userId={userId}
+                                role={userRole === 'super_admin' ? 'admin' : 'teacher'}
+                                hideTrigger
+                                onNavigateToSettings={() => handleNavigate(`${ROUTES.PROFILE}#alert-preferences`, 'teacher_notification_settings')}
+                            />
+                        )}
                         <HamburgerButton
                             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
                             isOpen={mobileMenuOpen}

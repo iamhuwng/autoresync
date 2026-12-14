@@ -252,3 +252,7 @@ review, release, or handoff work.
 ## 2026-12-14 Teacher Homework UX-First Reimagination — ResultDetailModal In-Place Rebuild
 
 `ResultDetailModal` was rebuilt in place as a native `<dialog>` and is hosted by both `TeacherHomeworkDetailPage` and the Teacher Homework List Student Inspector. This preserves the three-shell result architecture and creates no fourth saved-result shell. `SharedSavedResultCore` remains the shared body authority and `test_results/{resultId}` remains unchanged.
+
+## 2026-12-14 Teacher Notification System Overhaul
+
+`feat/teacher-notifications-overhaul` overhauls Teacher `NotificationBell`, `NotificationPanel`, `NotificationSettingsModal`, Teacher External Zalo/Email panels, and `ToastNotification.css` onto the warm-matte LisV2 palette, routes Teacher/Admin Bell Settings directly to `/profile#alert-preferences`, and registers `filterInbox` and `openNotificationSettings` in `src/config/featureRegistry.ts`. No saved-result shell, result route, `RESULT_DETAIL` percent-encoding resolution, or `test_results/{resultId}` storage path changed.

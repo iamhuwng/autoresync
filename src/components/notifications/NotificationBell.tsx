@@ -12,12 +12,13 @@ import { FEATURE_IDS } from '../../config/featureRegistry';
 import { sessionService } from '../../services/sessionService';
 import { auth } from '../../services/firebase';
 import { Notification } from '../../types/notification.types';
-import NotificationPanel from './NotificationPanel';
+import NotificationPanel, { type NotificationInboxFilter } from './NotificationPanel';
 import { NotificationSettingsModal } from './NotificationSettingsModal';
 import { useNavigation } from '../../hooks/useNavigation';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { resolveNotificationDestination } from '../../services/notificationDestinationResolver';
 import type { NotificationResolverRole } from '../../services/notificationDestinationResolver';
+import './NotificationBell.css';
 
 export interface NotificationBellHandle {
     openInbox: (returnFocus?: HTMLElement) => void;
@@ -61,6 +62,8 @@ export function NotificationBell({
     const [historyHasMore, setHistoryHasMore] = useState(false);
     const [loadingHistory, setLoadingHistory] = useState(false);
     const [inboxError, setInboxError] = useState(false);
+    const [retryNonce, setRetryNonce] = useState(0);
+    const [filterMode, setFilterMode] = useState<NotificationInboxFilter>('all');
     const historyRequest = useRef(0);
     const unreadCount = notifications.slice(0, 10).filter(notification => !notification.read).length;
     const panelRef = useRef<HTMLDivElement>(null);
@@ -74,6 +77,9 @@ export function NotificationBell({
         setCursor(undefined);
         setHistoryHasMore(false);
         setLoadingHistory(false);
+        setInboxError(false);
+        setSettingsOpened(false);
+        setFilterMode('all');
         setLimit(10);
         setNotifications([]);
         setOpened(false);
@@ -87,12 +93,13 @@ export function NotificationBell({
             setHasMore(records.length > limit);
             setInboxError(false);
         }, limit, () => setInboxError(true));
-    }, [userId, limit]);
+    }, [userId, limit, retryNonce]);
 
     const loadHistory = async (append = false) => {
         if (loadingHistory) return;
         const request = ++historyRequest.current;
         if (append) panelRef.current?.focus();
+        if (!append) setFilterMode('all');
         trackAction(append ? 'loadMoreHistory' : 'openHistory', { role });
         setLoadingHistory(true);
         try {
@@ -120,10 +127,12 @@ export function NotificationBell({
         openInbox: returnFocus => {
             returnFocusRef.current = returnFocus;
             setHistory(null);
+            setFilterMode('all');
             setOpened(true);
         },
         openHistory: returnFocus => {
             returnFocusRef.current = returnFocus;
+            setFilterMode('all');
             setOpened(true);
             void loadHistory();
         },
@@ -135,6 +144,7 @@ export function NotificationBell({
             panelRef.current?.focus();
         }
     }, [opened, isHistoryOpen]);
+
     const closeNotifications = useCallback(() => {
         trackAction('closeBell');
         setOpened(false);
@@ -186,6 +196,11 @@ export function NotificationBell({
         toast.success('Displayed notifications marked as read.');
     };
 
+    const handleFilterChange = (nextFilter: NotificationInboxFilter) => {
+        setFilterMode(nextFilter);
+        trackAction('filterInbox', { filter: nextFilter, role });
+    };
+
     const handleOpenNotification = async (notification: Notification) => {
         const resolution = await resolveNotificationDestination(notification, {
             userId,
@@ -216,65 +231,76 @@ export function NotificationBell({
         return resolution;
     };
 
+    const detachedDialogStyle: CSSProperties | undefined = hideTrigger
+        ? { position: 'fixed', top: 64, right: 12 }
+        : undefined;
+
     return (
-        <div ref={containerRef} style={{ display: 'inline-block', position: 'var(--notification-bell-container-position, relative)' as CSSProperties['position'] }} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); closeNotifications(); } }}>
-            {!hideTrigger && <div style={{ position: 'relative', display: 'inline-block' }}>
-                <button
-                    ref={triggerButtonRef}
-                    className={`notification-bell-trigger ${opened ? 'notification-bell-trigger--open' : ''}`}
-                    onClick={() => {
-                        trackAction('toggleBell', { opened: !opened });
-                        if (!opened) {
-                            returnFocusRef.current = triggerButtonRef.current ?? undefined;
-                        }
-                        setOpened(o => !o);
-                    }}
-                    style={{
-                        background: opened ? (compact ? 'var(--teacher-accent-soft)' : 'rgba(59,130,246,0.1)') : 'transparent',
-                        color: compact ? 'var(--teacher-ink)' : opened ? '#3b82f6' : '#64748b',
-                        border: 'none',
-                        borderRadius: '0.375rem',
-                        padding: '0.375rem',
-                        cursor: 'pointer',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        minWidth: compact ? 'var(--teacher-control-size)' : '44px', minHeight: compact ? 'var(--teacher-control-size)' : '44px',
-                        transition: 'background 0.2s, color 0.2s'
-                    }}
-                    aria-label="Notifications"
-                    aria-expanded={opened}
-                >
-                    {unreadCount > 0 && !compact ? <IconBellFilled size={22} /> : <IconBell size={compact ? 16 : 22} stroke={compact ? 1.8 : 2} />}
-                </button>
-                {unreadCount > 0 && (
-                    <div className="notification-bell-badge" title="Unread among the latest 10 notifications" style={{
-                        position: 'absolute', top: compact ? 3 : -2, right: compact ? 3 : -2,
-                        background: compact ? 'var(--teacher-warm-ink)' : '#ef4444', color: 'white',
-                        fontSize: compact ? '9.5px' : '0.65rem', fontWeight: 700,
-                        border: compact ? 'none' : '2px solid white', borderRadius: '1rem',
-                        padding: compact ? '0 4px' : '0 0.25rem', minWidth: compact ? 15 : '1rem', height: compact ? 15 : '1rem',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center'
-                    }}>
-                        {unreadCount > 99 ? '99+' : unreadCount}
-                    </div>
-                )}
-            </div>}
+        <div
+            ref={containerRef}
+            className="notification-bell-container"
+            onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); closeNotifications(); } }}
+        >
+            {!hideTrigger && (
+                <div className="notification-bell-trigger-wrap">
+                    <button
+                        type="button"
+                        ref={triggerButtonRef}
+                        className={[
+                            'notification-bell-trigger',
+                            compact ? 'notification-bell-trigger--compact' : '',
+                            opened ? 'notification-bell-trigger--open' : '',
+                        ].filter(Boolean).join(' ')}
+                        onClick={() => {
+                            trackAction('toggleBell', { opened: !opened });
+                            if (!opened) {
+                                returnFocusRef.current = triggerButtonRef.current ?? undefined;
+                            }
+                            setOpened(o => !o);
+                        }}
+                        aria-label="Notifications"
+                        aria-expanded={opened}
+                    >
+                        {unreadCount > 0 && !compact
+                            ? <IconBellFilled size={20} aria-hidden="true" />
+                            : <IconBell size={compact ? 16 : 20} stroke={compact ? 1.85 : 1.9} aria-hidden="true" />}
+                    </button>
+                    {unreadCount > 0 && (
+                        <div
+                            className={[
+                                'notification-bell-badge',
+                                compact ? 'notification-bell-badge--compact' : '',
+                            ].filter(Boolean).join(' ')}
+                            title="Unread among the latest 10 notifications"
+                        >
+                            {unreadCount > 99 ? '99+' : unreadCount}
+                        </div>
+                    )}
+                </div>
+            )}
 
             {opened && (
-                <div ref={panelRef} tabIndex={-1} role="dialog" className="notification-bell-dialog" aria-label={history ? 'Notification history' : 'Notifications'} style={{
-                    position: hideTrigger ? 'fixed' : 'absolute', top: hideTrigger ? 64 : 'var(--notification-bell-panel-top, calc(100% + 0.5rem))', right: hideTrigger ? 12 : 0,
-                    width: 'var(--notification-bell-panel-width, min(340px, calc(100vw - 24px)))', background: 'white',
-                    borderRadius: '0.5rem', boxShadow: '0 10px 25px rgba(0,0,0,0.1)',
-                    border: '1px solid #e2e8f0', zIndex: 1000,
-                    maxHeight: 'var(--notification-bell-panel-max-height, none)',
-                    overflow: 'var(--notification-bell-panel-overflow, hidden)'
-                }}>
+                <div
+                    ref={panelRef}
+                    tabIndex={-1}
+                    role="dialog"
+                    className={[
+                        'notification-bell-dialog',
+                        hideTrigger ? 'notification-bell-dialog--detached' : '',
+                    ].filter(Boolean).join(' ')}
+                    aria-label={history ? 'Notification history' : 'Notifications'}
+                    style={detachedDialogStyle}
+                >
                     <NotificationPanel
                         title={history ? 'Notification history' : 'Notifications'}
                         loading={loadingHistory}
                         error={inboxError && !history ? 'Could not load notifications.' : undefined}
                         notifications={history ?? notifications}
+                        filterMode={filterMode}
+                        onFilterChange={handleFilterChange}
+                        onRetry={inboxError && !history ? () => setRetryNonce(n => n + 1) : undefined}
                         onLoadMore={history ? (historyHasMore ? () => { void loadHistory(true); } : undefined) : (hasMore && limit < 30 ? () => { trackAction('loadMoreBell', { limit }); panelRef.current?.focus(); setLimit(value => Math.min(30, value + 10)); } : undefined)}
-                        onBack={history ? () => { trackAction('closeHistory'); setHistory(null); } : undefined}
+                        onBack={history ? () => { trackAction('closeHistory'); setFilterMode('all'); setHistory(null); } : undefined}
                         onMarkAsRead={handleMarkAsRead}
                         onMarkAllRead={handleMarkAllRead}
                         onOpenNotification={handleOpenNotification}

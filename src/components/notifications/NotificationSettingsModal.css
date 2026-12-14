@@ -1,0 +1,163 @@
+/* Fallback NotificationSettingsModal (non-teacher legacy callers) — Warm Matte NativeDialog */
+
+.notification-settings-dialog {
+  --ns-surface: #fffefa;
+  --ns-accent: #2c675b;
+  --ns-accent-hover: #225349;
+  --ns-ink: #222b26;
+  --ns-muted: #68736c;
+  --ns-border: #e6e2d6;
+  --ns-border-soft: #efece3;
+  --ns-border-strong: #d7d3c6;
+  --ns-subtle: #f3f1ea;
+  color: var(--ns-ink);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, 'Segoe UI', sans-serif;
+}
+
+.notification-settings-body {
+  display: grid;
+  gap: 12px;
+}
+
+.notification-settings-loading {
+  padding: 20px 8px;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--ns-muted);
+}
+
+.notification-settings-list {
+  display: grid;
+}
+
+.notification-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 44px;
+  padding: 12px 0;
+  border-top: 1px solid var(--ns-border-soft);
+  cursor: pointer;
+}
+
+.notification-settings-row:first-of-type {
+  border-top: 0;
+  padding-top: 2px;
+}
+
+.notification-settings-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.notification-settings-label {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ns-ink);
+}
+
+.notification-settings-detail {
+  font-size: 0.78rem;
+  color: var(--ns-muted);
+  line-height: 1.4;
+}
+
+.notification-settings-switch {
+  position: relative;
+  flex-shrink: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 38px;
+  height: 22px;
+  margin: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(28, 36, 33, 0.14);
+  background: var(--ns-border-strong);
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.notification-settings-switch::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ns-surface);
+  box-shadow: 0 1px 2px rgba(28, 36, 33, 0.22);
+  transition: transform 150ms ease;
+}
+
+.notification-settings-switch:checked {
+  background: var(--ns-accent);
+  border: 1px solid var(--ns-accent);
+}
+
+.notification-settings-switch:checked::before {
+  transform: translateX(16px);
+}
+
+.notification-settings-switch:focus-visible,
+.notification-settings-btn:focus-visible {
+  outline: 2px solid var(--ns-accent);
+  outline-offset: 2px;
+}
+
+.notification-settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ns-border-soft);
+}
+
+.notification-settings-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid var(--ns-border-strong);
+  background: var(--ns-surface);
+  color: var(--ns-ink);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.notification-settings-btn:hover:not(:disabled) {
+  background: var(--ns-subtle);
+}
+
+.notification-settings-btn--primary {
+  background: var(--ns-accent);
+  border: 1px solid var(--ns-accent);
+  color: #fffefa;
+}
+
+.notification-settings-btn--primary:hover:not(:disabled) {
+  background: var(--ns-accent-hover);
+  border: 1px solid var(--ns-accent-hover);
+}
+
+.notification-settings-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .notification-settings-btn {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notification-settings-switch,
+  .notification-settings-switch::before {
+    transition: none;
+  }
+}

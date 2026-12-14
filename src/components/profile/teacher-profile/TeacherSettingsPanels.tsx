@@ -8,7 +8,10 @@ import { useMaterialsTestTypes } from '@/pages/teacher-materials/useMaterialsTes
 import { externalNotificationClient } from '@/services/externalNotifications';
 import type { UserProfile } from '@/types/user.types';
 import { toast } from '@/components/modern/ToastNotification';
-import { resolveNotificationPreferences } from './teacherProfileHelpers';
+import {
+  resolveNotificationPreferences,
+  TEACHER_ALERT_PREFERENCES_SECTION_ID,
+} from './teacherProfileHelpers';
 
 type NotificationPreferences = NonNullable<
   NonNullable<UserProfile['preferences']>['notifications']
@@ -136,6 +139,8 @@ export function TeacherSettingsPanels({
 
       <section
         className="teacher-profile-panel"
+        id={TEACHER_ALERT_PREFERENCES_SECTION_ID}
+        tabIndex={-1}
         aria-labelledby="teacher-settings-alerts-heading"
       >
         <div className="teacher-profile-panel-head">

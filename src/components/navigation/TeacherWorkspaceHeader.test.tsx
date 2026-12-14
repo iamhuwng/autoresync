@@ -5,7 +5,11 @@ import { ROUTES } from '../../constants/routes';
 import { TeacherHeader } from './TeacherHeader';
 
 vi.mock('../notifications/NotificationBell', () => ({
-    NotificationBell: () => null,
+    NotificationBell: ({ onNavigateToSettings }: { onNavigateToSettings?: () => void }) => (
+        onNavigateToSettings
+            ? <button type="button" onClick={onNavigateToSettings}>Mock Bell Settings</button>
+            : null
+    ),
 }));
 
 vi.mock('../../hooks/useNavigationContext', () => ({
@@ -17,7 +21,9 @@ vi.mock('../../services/reportingService', () => ({
 }));
 
 function CurrentPath() {
-    return <output>{useLocation().pathname}</output>;
+    const loc = useLocation();
+    const section = (loc.state as { section?: string } | null)?.section ?? '';
+    return <output>{`${loc.pathname}${section ? `#${section}` : ''}`}</output>;
 }
 
 describe('Teacher workspace header routing', () => {
@@ -66,5 +72,30 @@ describe('Teacher workspace header routing', () => {
         } finally {
             vi.unstubAllGlobals();
         }
+    });
+
+    it('wires TeacherWorkspaceHeader NotificationBell settings handoff to /profile alert-preferences and respects beforeNavigate', async () => {
+        const beforeNavigate = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+        render(
+            <MemoryRouter initialEntries={[ROUTES.TEACHER_HOME]}>
+                <TeacherHeader
+                    onLogout={vi.fn()}
+                    pageTitle="Home"
+                    presentation="workspace"
+                    workspaceRoute="TEACHER_HOME"
+                    userId="teacher-1"
+                    beforeNavigate={beforeNavigate}
+                />
+                <CurrentPath />
+            </MemoryRouter>,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Mock Bell Settings' }));
+        expect(beforeNavigate).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole('status')).toHaveTextContent(ROUTES.TEACHER_HOME);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Mock Bell Settings' }));
+        await screen.findByText(`${ROUTES.PROFILE}#alert-preferences`);
+        expect(beforeNavigate).toHaveBeenCalledTimes(2);
     });
 });

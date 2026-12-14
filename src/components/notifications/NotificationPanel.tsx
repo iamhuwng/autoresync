@@ -1,14 +1,31 @@
+import { useState } from 'react';
 import { toast } from '../modern/ToastNotification';
-import { IconInfoCircle, IconCheck, IconAlertTriangle, IconX, IconChecklist, IconSettings, IconMessageCircle } from '@tabler/icons-react';
+import {
+    IconInfoCircle,
+    IconCheck,
+    IconAlertTriangle,
+    IconX,
+    IconChecklist,
+    IconSettings,
+    IconMessageCircle,
+    IconClock,
+    IconChevronRight,
+} from '@tabler/icons-react';
 import type { Notification } from '../../types/notification.types';
 import { parseNotificationMetadata } from '../../services/notificationMetadata';
 import type { NotificationDestinationResolution } from '../../services/notificationDestinationResolver';
+import './NotificationPanel.css';
+
+export type NotificationInboxFilter = 'all' | 'unread';
 
 interface NotificationPanelProps {
     notifications: Notification[];
     title?: string;
     loading?: boolean;
     error?: string;
+    filterMode?: NotificationInboxFilter;
+    onFilterChange?: (filter: NotificationInboxFilter) => void;
+    onRetry?: () => void;
     onLoadMore?: () => void;
     onBack?: () => void;
     onMarkAsRead: (id: string) => void | Promise<void>;
@@ -17,6 +34,41 @@ interface NotificationPanelProps {
     onSeeAll?: () => void;
     onClose?: () => void;
     onOpenSettings?: () => void;
+}
+
+const VIETNAM_TIMEZONE = 'Asia/Ho_Chi_Minh';
+
+export function formatNotificationTimestamp(createdAt: number): { short: string; full: string } {
+    if (!Number.isFinite(createdAt)) {
+        return { short: '—', full: '' };
+    }
+    const date = new Date(createdAt);
+    if (Number.isNaN(date.getTime())) {
+        return { short: '—', full: '' };
+    }
+    try {
+        const short = new Intl.DateTimeFormat('en-GB', {
+            day: 'numeric',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+            timeZone: VIETNAM_TIMEZONE,
+        }).format(date);
+        const full = `${new Intl.DateTimeFormat('en-GB', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+            timeZone: VIETNAM_TIMEZONE,
+        }).format(date)} (GMT+7)`;
+        return { short, full };
+    } catch {
+        const fallback = date.toLocaleString();
+        return { short: fallback, full: fallback };
+    }
 }
 
 const blockedMessage = (reason: Extract<NotificationDestinationResolution, { status: 'blocked' }>['reason']) => {
@@ -43,26 +95,16 @@ const NotificationItem = ({
 }) => {
     const hasDestination = Boolean(notification.link)
         || parseNotificationMetadata(notification.metadata).kind === 'book';
+    const timestamp = formatNotificationTimestamp(notification.createdAt);
 
     const getIcon = () => {
         switch (notification.type) {
-            case 'success': return <IconCheck size={16} />;
-            case 'warning': return <IconAlertTriangle size={16} />;
-            case 'error': return <IconX size={16} />;
-            case 'feedback': return <IconMessageCircle size={16} />;
-            case 'homework_reminder': return <IconMessageCircle size={16} />;
-            case 'info': default: return <IconInfoCircle size={16} />;
-        }
-    };
-
-    const getColor = () => {
-        switch (notification.type) {
-            case 'success': return '#22c55e'; // green
-            case 'warning': return '#eab308'; // yellow
-            case 'error': return '#ef4444'; // red
-            case 'feedback': return '#3b82f6'; // blue
-            case 'homework_reminder': return '#8b5cf6';
-            case 'info': default: return '#3b82f6'; // blue
+            case 'success': return <IconCheck size={15} stroke={2} aria-hidden="true" />;
+            case 'warning': return <IconAlertTriangle size={15} stroke={1.9} aria-hidden="true" />;
+            case 'error': return <IconX size={15} stroke={2} aria-hidden="true" />;
+            case 'feedback': return <IconMessageCircle size={15} stroke={1.9} aria-hidden="true" />;
+            case 'homework_reminder': return <IconClock size={15} stroke={1.9} aria-hidden="true" />;
+            case 'info': default: return <IconInfoCircle size={15} stroke={1.9} aria-hidden="true" />;
         }
     };
 
@@ -83,16 +125,6 @@ const NotificationItem = ({
 
     return (
         <div
-            style={{
-                padding: '0.75rem',
-                backgroundColor: notification.read ? 'transparent' : 'rgba(59,130,246,0.1)',
-                borderBottom: '1px solid #f1f5f9',
-                cursor: hasDestination ? 'pointer' : 'default',
-                transition: 'background-color 0.2s',
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: '0.75rem'
-            }}
             onClick={() => { void handleClick(); }}
             onKeyDown={(event) => {
                 if ((event.key !== 'Enter' && event.key !== ' ')) return;
@@ -102,30 +134,34 @@ const NotificationItem = ({
             role="button"
             tabIndex={0}
             aria-label={`${hasDestination ? 'Open' : 'Read'} notification: ${notification.title}`}
-            className={`notification-item ${notification.read ? '' : 'notification-item--unread'}`.trim()}
+            className={[
+                'notification-item',
+                notification.read ? '' : 'notification-item--unread',
+                hasDestination ? 'notification-item--actionable' : '',
+            ].filter(Boolean).join(' ')}
         >
-            <div className={`notification-item-icon notification-item-icon--${notification.type || 'info'}`} style={{
-                color: getColor(),
-                backgroundColor: `${getColor()}20`,
-                borderRadius: '50%',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                width: 32, height: 32, flexShrink: 0,
-                marginTop: 2
-            }}>
+            <div className={`notification-item-icon notification-item-icon--${notification.type || 'info'}`}>
                 {getIcon()}
             </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
-                    <div className="notification-item-title" style={{ fontSize: '0.875rem', fontWeight: 600, lineHeight: 1.2, color: '#1e293b' }}>
-                        {notification.title}
-                    </div>
-                    {!notification.read && <div className="notification-item-unread-dot" style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#3b82f6', flexShrink: 0, marginTop: 4 }} />}
+            <div className="notification-item-body">
+                <div className="notification-item-top">
+                    <div className="notification-item-title">{notification.title}</div>
+                    {!notification.read && <div className="notification-item-unread-dot" aria-hidden="true" />}
                 </div>
-                <div className="notification-item-message" style={{ fontSize: '0.75rem', color: '#64748b', marginTop: 4, lineHeight: 1.4 }}>
-                    {notification.message}
-                </div>
-                <div className="notification-item-time" style={{ fontSize: '0.65rem', color: '#94a3b8', marginTop: 8 }}>
-                    {new Date(notification.createdAt).toLocaleString()}
+                <div className="notification-item-message">{notification.message}</div>
+                <div className="notification-item-meta">
+                    <time
+                        className="notification-item-time"
+                        dateTime={Number.isFinite(notification.createdAt) ? new Date(notification.createdAt).toISOString() : undefined}
+                        title={timestamp.full || undefined}
+                    >
+                        {timestamp.short}
+                    </time>
+                    {hasDestination && (
+                        <span className="notification-item-chevron" aria-hidden="true">
+                            <IconChevronRight size={13} stroke={2} />
+                        </span>
+                    )}
                 </div>
             </div>
         </div>
@@ -137,6 +173,9 @@ export function NotificationPanel({
     title = 'Notifications',
     loading = false,
     error,
+    filterMode,
+    onFilterChange,
+    onRetry,
     onLoadMore,
     onBack,
     onMarkAsRead,
@@ -146,58 +185,120 @@ export function NotificationPanel({
     onClose,
     onOpenSettings,
 }: NotificationPanelProps) {
+    const [localFilter, setLocalFilter] = useState<NotificationInboxFilter>('all');
+    const activeFilter = filterMode ?? localFilter;
+    const setFilter = (next: NotificationInboxFilter) => {
+        if (onFilterChange) {
+            onFilterChange(next);
+        } else {
+            setLocalFilter(next);
+        }
+    };
+
     const unreadCount = notifications.filter(n => !n.read).length;
-    const displayList = notifications;
+    const displayList = activeFilter === 'unread'
+        ? notifications.filter(n => !n.read)
+        : notifications;
+    const isUnreadEmpty = activeFilter === 'unread' && notifications.length > 0 && displayList.length === 0;
 
     return (
-        <div className="notification-panel-root" style={{ display: 'flex', flexDirection: 'column', width: '100%', maxHeight: 'min(600px, 80dvh)' }}>
-            {/* Header */}
-            <div className="notification-panel-header" style={{ padding: '0.75rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
-                <div className="notification-panel-title" style={{ fontWeight: 700, fontSize: '0.875rem', color: '#0f172a', overflowWrap: 'anywhere' }}>{title}</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    {unreadCount > 0 && (
-                        <button
-                            type="button"
-                            className="notification-panel-mark-all"
-                            onClick={onMarkAllRead}
-                            style={{
-                                display: 'flex', alignItems: 'center', gap: '0.25rem',
-                                border: 'none', background: 'transparent',
-                                color: '#3b82f6', fontSize: '0.75rem', fontWeight: 500,
-                                cursor: 'pointer', padding: '0.25rem 0.5rem', minHeight: 44, borderRadius: '0.25rem'
-                            }}
-                        >
-                            <IconChecklist size={14} /> Mark displayed read
-                        </button>
-                    )}
-                    {onOpenSettings && (
-                        <button
-                            type="button"
-                            onClick={onOpenSettings}
-                            aria-label="Notification settings"
-                            style={{
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                border: 'none', background: 'transparent', color: '#64748b',
-                                cursor: 'pointer', padding: '0.25rem', minWidth: 44, minHeight: 44, borderRadius: '0.25rem'
-                            }}
-                        >
-                            <IconSettings size={16} />
+        <div className="notification-panel-root">
+            <div className="notification-panel-header">
+                <div className="notification-panel-header-top">
+                    <div className="notification-panel-title">{title}</div>
+                    <div className="notification-panel-actions">
+                        {unreadCount > 0 && (
+                            <button
+                                type="button"
+                                className="notification-panel-mark-all"
+                                onClick={onMarkAllRead}
+                            >
+                                <IconChecklist size={14} aria-hidden="true" />
+                                <span>Mark displayed read</span>
+                            </button>
+                        )}
+                        {onOpenSettings && (
+                            <button
+                                type="button"
+                                className="notification-panel-settings-btn"
+                                onClick={onOpenSettings}
+                                aria-label="Notification settings"
+                            >
+                                <IconSettings size={16} stroke={1.85} aria-hidden="true" />
+                            </button>
+                        )}
+                    </div>
+                </div>
+
+                {notifications.length > 0 && (
+                    <div className="notification-panel-triage">
+                        <div className="notification-panel-seg" role="tablist" aria-label="Filter notifications">
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={activeFilter === 'all'}
+                                className={`notification-panel-seg-btn ${activeFilter === 'all' ? 'is-active' : ''}`.trim()}
+                                onClick={() => setFilter('all')}
+                            >
+                                All
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={activeFilter === 'unread'}
+                                className={`notification-panel-seg-btn ${activeFilter === 'unread' ? 'is-active' : ''}`.trim()}
+                                onClick={() => setFilter('unread')}
+                            >
+                                <span>Unread</span>
+                                {unreadCount > 0 && (
+                                    <span className="notification-panel-seg-count" aria-hidden="true">
+                                        {unreadCount}
+                                    </span>
+                                )}
+                            </button>
+                        </div>
+                        <span className="notification-panel-tz" aria-hidden="true">GMT+7</span>
+                    </div>
+                )}
+            </div>
+
+            {error && (
+                <div role="alert" className="notification-panel-banner notification-panel-banner--error">
+                    <span>{error}</span>
+                    {onRetry && (
+                        <button type="button" className="notification-panel-retry-btn" onClick={onRetry}>
+                            Retry
                         </button>
                     )}
                 </div>
-            </div>
+            )}
+            {loading && (
+                <div role="status" className="notification-panel-banner notification-panel-banner--loading">
+                    Loading notification history…
+                </div>
+            )}
 
-
-            {error && <div role="alert" style={{ padding: 12 }}>{error}</div>}
-            {loading && <div role="status" style={{ padding: 12 }}>Loading notification history…</div>}
-            {/* List */}
-            <div style={{ maxHeight: 400, overflowY: 'auto', minHeight: 0, flex: '1 1 auto' }}>
+            <div className="notification-panel-list">
                 {displayList.length === 0 && !loading && !error ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: 150, padding: '1.5rem' }}>
-                        <div style={{ color: '#94a3b8', backgroundColor: '#f1f5f9', borderRadius: '50%', width: 48, height: 48, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '0.75rem' }}>
-                            <IconCheck size={24} />
+                    <div className="notification-panel-empty">
+                        <div className="notification-panel-empty-icon" aria-hidden="true">
+                            <IconCheck size={20} stroke={2} />
                         </div>
-                        <div style={{ fontSize: '0.875rem', color: '#64748b', textAlign: 'center' }}>No notifications yet</div>
+                        {isUnreadEmpty ? (
+                            <>
+                                <div className="notification-panel-empty-title">All caught up</div>
+                                <div className="notification-panel-empty-text">No unread notifications right now.</div>
+                                <button
+                                    type="button"
+                                    className="notification-panel-empty-action"
+                                    onClick={() => setFilter('all')}
+                                >
+                                    Show all notifications
+                                </button>
+                            </>
+                        ) : (
+                            <div className="notification-panel-empty-text">No notifications yet</div>
+                        )}
                     </div>
                 ) : (
                     <div>
@@ -215,11 +316,45 @@ export function NotificationPanel({
                 )}
             </div>
 
-            <div className="notification-panel-footer" style={{ padding: '0.5rem', borderTop: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column' }}>
-                {onLoadMore && <button type="button" disabled={loading} onClick={onLoadMore} style={{ minHeight: 44, cursor: 'pointer' }}>{title === 'Notification history' ? 'Load 20 more' : 'Load 10 more'}</button>}
-                {onSeeAll && <button type="button" disabled={loading} onClick={onSeeAll} style={{ minHeight: 44, cursor: 'pointer' }}>View notification history</button>}
-                {onBack && <button type="button" onClick={onBack} style={{ minHeight: 44, cursor: 'pointer' }}>Back to latest notifications</button>}
-                {onClose && <button type="button" onClick={onClose} style={{ minHeight: 44, cursor: 'pointer' }}>Close notifications</button>}
+            <div className="notification-panel-footer">
+                {onLoadMore && (
+                    <button
+                        type="button"
+                        className="notification-panel-footer-btn"
+                        disabled={loading}
+                        onClick={onLoadMore}
+                    >
+                        {title === 'Notification history' ? 'Load 20 more' : 'Load 10 more'}
+                    </button>
+                )}
+                {onSeeAll && (
+                    <button
+                        type="button"
+                        className="notification-panel-footer-btn notification-panel-footer-btn--primary"
+                        disabled={loading}
+                        onClick={onSeeAll}
+                    >
+                        View notification history
+                    </button>
+                )}
+                {onBack && (
+                    <button
+                        type="button"
+                        className="notification-panel-footer-btn notification-panel-footer-btn--primary"
+                        onClick={onBack}
+                    >
+                        Back to latest notifications
+                    </button>
+                )}
+                {onClose && (
+                    <button
+                        type="button"
+                        className="notification-panel-footer-btn notification-panel-footer-btn--quiet"
+                        onClick={onClose}
+                    >
+                        Close notifications
+                    </button>
+                )}
             </div>
         </div>
     );

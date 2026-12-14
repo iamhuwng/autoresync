@@ -6,7 +6,7 @@
 .teacher-workspace-date { margin: 0; text-align: center; font-size: var(--teacher-meta-size); }
 .teacher-workspace-later-short { display: none; }
 .teacher-workspace-search small { font: inherit; padding-inline-start: 8px; border-inline-start: 1px solid var(--teacher-border); }
-.teacher-workspace-floating { position: fixed; inset-block-start: var(--teacher-top-clearance); inset-inline-end: max(var(--teacher-page-inline), calc((100cqi - 1300px) / 2 + var(--teacher-page-inline))); z-index: 40; display: flex; flex-direction: column; gap: 2px; max-inline-size: min(330px, calc(100% - 32px)); background: rgba(255,254,250,.88); backdrop-filter: blur(16px) saturate(135%); border-width: 1px; border-style: solid; border-color: var(--teacher-border); border-radius: 16px; box-shadow: 0 6px 24px rgba(56,74,59,.07), 0 1px 2px rgba(56,74,59,.035), inset 0 1px 0 rgba(255,255,255,.95); padding: 5px 6px; }
+.teacher-workspace-floating { position: fixed; inset-block-start: var(--teacher-top-clearance); inset-inline-end: max(var(--teacher-page-inline), calc((100cqi - 1300px) / 2 + var(--teacher-page-inline))); z-index: 40; display: flex; flex-direction: column; gap: 2px; max-inline-size: min(330px, calc(100% - 32px)); background: rgba(255,254,250,.88); backdrop-filter: blur(16px) saturate(135%); border-width: 1px; border-style: solid; border-color: var(--teacher-border); border-radius: 16px; box-shadow: 0 6px 24px rgba(56,74,59,.07), 0 1px 2px rgba(56,74,59,.035), inset 0 1px 0 rgba(255,255,255,.95); padding: 5px 6px; --notification-bell-container-position: static; --notification-bell-panel-top: calc(100% + 8px); }
 .teacher-workspace-controls { display: flex; gap: 2px; align-items: center; justify-content: flex-end; }
 .teacher-workspace-icon, .teacher-workspace-disclosure summary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-block-size: var(--teacher-control-size); min-inline-size: var(--teacher-control-size); padding: 0 8px; background: transparent; border: 0; border-radius: 10px; color: var(--teacher-ink); font: 400 var(--teacher-body-size)/1.45 var(--teacher-sans); cursor: pointer; list-style: none; }
 .teacher-workspace-disclosure summary::-webkit-details-marker { display: none; }
@@ -38,6 +38,7 @@
 .teacher-workspace-disclosure { position: relative; }
 .teacher-workspace-disclosure .teacher-workspace-panel { position: absolute; inset-inline-end: 0; inset-block-start: 100%; z-index: 100; }
 .teacher-workspace-header :focus-visible, .teacher-workspace-panel :focus-visible { outline: 2px solid var(--teacher-accent); outline-offset: 3px; }
+.teacher-workspace-header .notification-bell-dialog:focus-visible { outline: none; }
 /* Unified Tablet Landscape (861px–999px): keep 3-zone top band, compact avatar text < 900px */
 @container teacher-workspace (max-width: 999px) {
     .teacher-workspace-header { grid-template-columns: minmax(0, 1fr) 166px minmax(200px, 1fr); gap: 12px; }
@@ -62,9 +63,9 @@
     .teacher-workspace-floating {
         max-inline-size: min(210px, calc(100% - 28px));
         --notification-bell-container-position: static;
-        --notification-bell-panel-top: calc(5px + var(--teacher-control-size) + .5rem);
+        --notification-bell-panel-top: calc(100% + 8px);
         --notification-bell-panel-width: min(340px, calc(100cqi - 2 * var(--teacher-page-inline)));
-        --notification-bell-panel-max-height: calc(100dvh - var(--teacher-top-clearance) - var(--notification-bell-panel-top) - var(--teacher-page-inline));
+        --notification-bell-panel-max-height: calc(100dvh - var(--teacher-top-clearance) - 96px);
         --notification-bell-panel-overflow: auto;
     }
     .teacher-workspace-breadcrumb { flex-wrap: wrap; gap: 0 6px; padding-block: 0; }

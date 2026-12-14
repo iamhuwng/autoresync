@@ -256,4 +256,97 @@ describe('NotificationBell', () => {
             );
         });
     });
+
+    it('supports Unread vs All triage, empty unread reset, and explicit Asia/Ho_Chi_Minh timestamps', async () => {
+        // 2026-12-14T13:45:00Z === 2026-12-14 20:45 in Asia/Ho_Chi_Minh (GMT+7)
+        const utcMs = Date.UTC(2026, 11, 14, 13, 45, 0);
+        vi.mocked(notificationService.subscribeToNotifications).mockImplementation((_userId, cb) => {
+            cb([
+                {
+                    id: 'u1',
+                    type: 'homework_reminder',
+                    title: 'Unread Reminder',
+                    message: 'Due soon',
+                    read: false,
+                    createdAt: utcMs,
+                },
+                {
+                    id: 'r1',
+                    type: 'info',
+                    title: 'Already Read Notice',
+                    message: 'Old update',
+                    read: true,
+                    createdAt: utcMs - 3600_000,
+                },
+            ] as any);
+            return () => {};
+        });
+
+        render(<MemoryRouter><NotificationBell userId="teacher-1" role="teacher" /></MemoryRouter>);
+        fireEvent.click(screen.getByLabelText('Notifications'));
+
+        expect(screen.getByText('Unread Reminder')).toBeInTheDocument();
+        expect(screen.getByText('Already Read Notice')).toBeInTheDocument();
+        expect(screen.getByText(/20:45/)).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('tab', { name: /Unread/i }));
+        expect(screen.getByText('Unread Reminder')).toBeInTheDocument();
+        expect(screen.queryByText('Already Read Notice')).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Read notification: Unread Reminder' }));
+        await waitFor(() => expect(screen.getByText('All caught up')).toBeInTheDocument());
+
+        fireEvent.click(screen.getByRole('button', { name: 'Show all notifications' }));
+        expect(screen.getByText('Already Read Notice')).toBeInTheDocument();
+    });
+
+    it('routes Settings click to onNavigateToSettings and closes the popover instead of opening legacy modal', () => {
+        const onNavigateToSettings = vi.fn();
+        render(
+            <MemoryRouter>
+                <NotificationBell
+                    userId="teacher-1"
+                    role="teacher"
+                    onNavigateToSettings={onNavigateToSettings}
+                />
+            </MemoryRouter>,
+        );
+
+        fireEvent.click(screen.getByLabelText('Notifications'));
+        fireEvent.click(screen.getByRole('button', { name: 'Notification settings' }));
+
+        expect(onNavigateToSettings).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole('dialog', { name: 'Notifications' })).not.toBeInTheDocument();
+    });
+
+    it('offers recoverable Retry on subscription error and resets state on userId switch', () => {
+        let attempts = 0;
+        vi.mocked(notificationService.subscribeToNotifications).mockImplementation((_userId, cb, _limit, onError) => {
+            attempts += 1;
+            if (attempts === 1) {
+                onError?.(new Error('PERMISSION_DENIED'));
+            } else {
+                cb([{ id: 'ok-1', type: 'info', title: 'Recovered Notice', message: 'Back online', read: false, createdAt: 1000 }] as any);
+            }
+            return () => {};
+        });
+
+        const { rerender } = render(
+            <MemoryRouter>
+                <NotificationBell userId="teacher-1" role="teacher" />
+            </MemoryRouter>,
+        );
+
+        fireEvent.click(screen.getByLabelText('Notifications'));
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not load notifications.');
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(screen.getByText('Recovered Notice')).toBeInTheDocument();
+
+        rerender(
+            <MemoryRouter>
+                <NotificationBell userId="teacher-2" role="teacher" />
+            </MemoryRouter>,
+        );
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
 });

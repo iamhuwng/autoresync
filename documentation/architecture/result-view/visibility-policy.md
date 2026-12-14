@@ -257,3 +257,7 @@ routine implementation, review, release, or handoff work.
 ## 2026-12-14 Teacher Homework UX-First Reimagination — ResultDetailModal In-Place Rebuild
 
 The teacher-only `ResultDetailModal` always renders answers and question review for an authorized teacher, including when homework `feedbackTiming === 'never'`. It shows a student-visibility indicator badge so the teacher can distinguish student release timing. The student `ResultSlidePanel`, RTDB rules, and two-step teacher visibility gate remain unchanged.
+
+## 2026-12-14 Teacher Notification System Overhaul
+
+`feat/teacher-notifications-overhaul` updates Teacher notification UI chrome, adds `All | Unread` inbox triage, routes Teacher/Admin Notification Settings to `/profile#alert-preferences`, and registers notification telemetry actions in `src/config/featureRegistry.ts`. Result destination authorization (`resolveNotificationDestination`), student/teacher visibility rules, release gates, and Firebase RTDB/Firestore rules remain unchanged.

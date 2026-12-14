@@ -1,7 +1,10 @@
+/* TeacherHomeworkDeliveryPanel — Warm Matte Editorial Sheet */
+
 .ext-delivery-panel {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--teacher-border, #e6e2d6);
   border-radius: 14px;
-  background: #ffffff;
+  background: var(--teacher-surface, #fffefa);
+  color: var(--teacher-ink, #222b26);
   padding: 1.15rem 1.25rem;
   display: grid;
   gap: 1rem;
@@ -17,15 +20,18 @@
 
 .ext-delivery-panel__title {
   margin: 0;
-  font-size: 1.08rem;
-  font-weight: 800;
-  color: #0f172a;
+  font-family: 'Iowan Old Style', 'New York', Georgia, serif;
+  font-size: 1.15rem;
+  font-weight: 400;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--teacher-heading, #2e4035);
 }
 
 .ext-delivery-panel__subtitle {
   margin: 0.2rem 0 0;
-  font-size: 0.88rem;
-  color: #64748b;
+  font-size: 0.86rem;
+  color: var(--teacher-muted, #68736c);
 }
 
 .ext-delivery-runs {
@@ -34,10 +40,10 @@
 }
 
 .ext-delivery-run {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--teacher-border, #e6e2d6);
   border-radius: 10px;
   padding: 0.9rem 1rem;
-  background: #f8fafc;
+  background: var(--teacher-canvas, #faf8f3);
   display: grid;
   gap: 0.7rem;
 }
@@ -60,49 +66,54 @@
 .ext-delivery-run__kind {
   font-size: 0.9rem;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--teacher-ink, #222b26);
 }
 
 .ext-delivery-run__time {
   font-size: 0.8rem;
-  color: #64748b;
+  color: var(--teacher-muted, #68736c);
+  font-variant-numeric: tabular-nums;
 }
 
 .ext-delivery-run__note {
   margin: 0;
   font-size: 0.84rem;
-  color: #334155;
+  color: #4e5952;
   line-height: 1.45;
 }
 
 .ext-delivery-table-wrap {
   overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(46, 64, 53, 0.18) transparent;
 }
 
 .ext-delivery-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.84rem;
-  background: #ffffff;
+  background: var(--teacher-surface, #fffefa);
+  color: var(--teacher-ink, #222b26);
   border-radius: 8px;
   overflow: hidden;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--teacher-border, #e6e2d6);
 }
 
 .ext-delivery-table th,
 .ext-delivery-table td {
   padding: 0.55rem 0.7rem;
   text-align: left;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--teacher-border-soft, #efece3);
   vertical-align: top;
 }
 
 .ext-delivery-table th {
-  font-size: 0.76rem;
+  font-size: 0.74rem;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #64748b;
-  background: #f8fafc;
+  color: var(--teacher-muted, #68736c);
+  background: var(--teacher-canvas, #faf8f3);
 }
 
 .ext-delivery-table tr:last-child td {
@@ -110,6 +121,6 @@
 }
 
 .ext-delivery-reason {
-  color: #475569;
+  color: #4e5952;
   font-size: 0.81rem;
 }

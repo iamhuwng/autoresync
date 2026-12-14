@@ -64,6 +64,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
       'toggleAccount',
       'openProfile',
       'openNotificationHistory',
+      'openNotificationSettings',
       'signOut',
       'switchHomeView',
       'lockedSessionsNotice',
@@ -74,7 +75,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
     id: FEATURE_IDS.notifications,
     name: 'Notifications',
     routes: [],
-    actions: ['toggleBell', 'closeBell', 'markRead', 'markDisplayedRead', 'openFeedLink', 'loadMoreBell', 'openHistory', 'loadMoreHistory', 'closeHistory', 'openSettings'],
+    actions: ['toggleBell', 'closeBell', 'filterInbox', 'markRead', 'markDisplayedRead', 'openFeedLink', 'loadMoreBell', 'openHistory', 'loadMoreHistory', 'closeHistory', 'openSettings'],
     description: 'Shared bounded notification bell and paginated recipient history',
   },
   {

@@ -50,6 +50,8 @@ export function formatAddress(address?: UserProfile["address"]) {
   );
 }
 
+export const TEACHER_ALERT_PREFERENCES_SECTION_ID = "alert-preferences";
+
 export function isExternalAudioDeepLink(location: {
   state?: unknown;
   hash?: string;
@@ -61,6 +63,35 @@ export function isExternalAudioDeepLink(location: {
     location.hash === "#external-audio" ||
     new URLSearchParams(location.search).get("tab") === "external-audio"
   );
+}
+
+export function isAlertPreferencesDeepLink(location: {
+  state?: unknown;
+  hash?: string;
+  search?: string;
+}) {
+  return (
+    (location.state as { section?: string } | null)?.section ===
+      TEACHER_ALERT_PREFERENCES_SECTION_ID ||
+    location.hash === `#${TEACHER_ALERT_PREFERENCES_SECTION_ID}` ||
+    new URLSearchParams(location.search).get("tab") ===
+      TEACHER_ALERT_PREFERENCES_SECTION_ID
+  );
+}
+
+export function getTeacherSettingsFocusToken(location: {
+  state?: unknown;
+  hash?: string;
+  search?: string;
+  key?: string;
+}) {
+  const focusRequestId = (
+    location.state as { focusRequestId?: number } | null
+  )?.focusRequestId;
+  if (typeof focusRequestId === "number" && Number.isFinite(focusRequestId)) {
+    return `${focusRequestId}`;
+  }
+  return `${location.key ?? ""}:${location.hash ?? ""}:${location.search ?? ""}`;
 }
 
 export function validateTeacherDetailsDraft(draft: {

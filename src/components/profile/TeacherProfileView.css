@@ -455,6 +455,13 @@
   box-shadow: none;
 }
 
+#alert-preferences:focus {
+  outline: none;
+  box-shadow:
+    0 0 0 2px rgba(63, 106, 88, 0.28),
+    0 4px 20px rgba(56, 74, 59, 0.035);
+}
+
 /* Account Deletion Danger Panel */
 .teacher-profile-danger {
   display: flex;

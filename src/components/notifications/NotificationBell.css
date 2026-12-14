@@ -1,0 +1,112 @@
+/* Teacher & Shared NotificationBell — LisV2 + Student View Warm Ambient Mix
+ * Preserves all .notification-bell-* hooks overridden by studentShell.css.
+ */
+
+.notification-bell-container {
+  display: inline-block;
+  position: var(--notification-bell-container-position, relative);
+}
+
+.notification-bell-trigger-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.notification-bell-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--teacher-ink, #222b26);
+  cursor: pointer;
+  transition: background-color 150ms cubic-bezier(0.25, 0.9, 0.3, 1), color 150ms cubic-bezier(0.25, 0.9, 0.3, 1);
+}
+
+.notification-bell-trigger:hover {
+  background: rgba(46, 64, 53, 0.055);
+}
+
+.notification-bell-trigger--compact {
+  min-width: var(--teacher-control-size, 36px);
+  min-height: var(--teacher-control-size, 36px);
+}
+
+.notification-bell-trigger--open {
+  background: var(--teacher-accent-soft, #e6f0eb);
+  color: var(--teacher-accent, #2c675b);
+}
+
+.notification-bell-trigger:focus-visible {
+  outline: 2px solid var(--teacher-accent, #2c675b);
+  outline-offset: 2px;
+}
+
+.notification-bell-badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  border: 2px solid var(--teacher-surface, #fffefa);
+  background: var(--teacher-warm-ink, #9e5634);
+  color: #fffefa;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.notification-bell-badge--compact {
+  top: 2px;
+  right: 2px;
+  min-width: 15px;
+  height: 15px;
+  border: 1.5px solid var(--teacher-surface, #fffefa);
+  font-size: 9.5px;
+}
+
+.notification-bell-dialog {
+  position: absolute;
+  top: var(--notification-bell-panel-top, calc(100% + 8px));
+  right: 0;
+  z-index: 1000;
+  width: var(--notification-bell-panel-width, min(376px, calc(100vw - 24px)));
+  max-height: var(--notification-bell-panel-max-height, min(600px, calc(100dvh - 88px)));
+  overflow: var(--notification-bell-panel-overflow, hidden);
+  border-radius: 15px;
+  border: 1px solid var(--teacher-border, #e6e2d6);
+  background: rgba(255, 254, 250, 0.96);
+  backdrop-filter: blur(18px) saturate(135%);
+  color: var(--teacher-ink, #222b26);
+  box-shadow:
+    0 16px 40px -8px rgba(28, 36, 33, 0.14),
+    0 3px 10px -2px rgba(28, 36, 33, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+
+.notification-bell-dialog:focus {
+  outline: none;
+}
+
+.notification-bell-dialog--detached {
+  position: fixed;
+  top: 64px;
+  right: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notification-bell-trigger {
+    transition: none;
+  }
+}
