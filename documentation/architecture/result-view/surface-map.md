@@ -1,5 +1,9 @@
 ﻿# Result View Surface Map
 
+## 2026-12-14 Teacher Grading Queue Tier 2 Overhaul
+
+`TeacherGradingPage` (`/teacher/grading` and `/teacher/grading/writing`) migrates onto persistent `TeacherShellRoute` and `WorkspaceLedgerLayout` with a read-only Quick-Preview `TeacherContextualInspector`, `NativeDialog` `ImportWritingSubmissionModal`, and warm-matte `GradingTestCard`, and registers its `importSubmission*` and queue observability actions under `FEATURE_IDS.grading` in `src/config/featureRegistry.ts`. THCS Grading remains an unlocked first-class tab (`T-Q36`) opening `TEACHER_TEST_MONITOR`, and IELTS Writing continues handing off to `TEACHER_GRADING_DETAIL` (`WritingGradingPage`) with `TeacherOriginState`. No saved-result shell (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), `ResultDetailPage` dispatch, `AcademicRecordPage`, `TeacherStudentHistoryPage`, or `test_results/{resultId}` storage path changes.
+
 ## 2026-12-09 Result governance documentation migration
 
 Use this checked-in inventory as the authority for result surfaces. Migrated reference material can provide history, but it does not establish that a route or host is reachable. This cleanup changes no route, host, or runtime entry.
