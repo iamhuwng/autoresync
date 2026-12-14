@@ -104,12 +104,28 @@ export async function verifyHomeworkResultAuthority(input: {
   const content = record(assignment.contentRef);
   const homework = homeworkDoc.data;
   if (assignment.id !== homeworkId || assignment.createdBy !== teacherId
-    || target?.type !== 'students' || !Array.isArray(target.studentIds) || !target.studentIds.includes(studentId)
     || assignment.materialSkill !== 'writing' || assignment.materialId !== testId
     || content?.contentKind !== 'ielts_writing' || content.contentId !== testId
     || homework.id !== homeworkSubmissionId || homework.homeworkId !== homeworkId || homework.studentId !== studentId
     || homework.teacherId !== teacherId || homework.resultId !== resultId || !timestamp(homework.submittedAt)
     || !['submitted', 'graded'].includes(String(homework.status)) || homework.administrativeImport) return deny();
+  let classTargetId: string | null = null;
+  if (target?.type === 'students') {
+    if (!Array.isArray(target.studentIds) || !target.studentIds.includes(studentId)) return deny();
+  } else if (target?.type === 'class') {
+    if (typeof target.classId !== 'string' || !ID.test(target.classId)) return deny();
+    classTargetId = target.classId;
+  } else if (target?.type === 'group') {
+    if (typeof target.groupId !== 'string' || !ID.test(target.groupId)
+      || !Array.isArray(target.studentIds) || !target.studentIds.includes(studentId)) return deny();
+    const groupDoc = await input.readSource('student_groups', target.groupId, ['id', 'teacherId', 'studentIds']);
+    const group = groupDoc.data;
+    if (groupDoc.name !== `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/student_groups/${target.groupId}`
+      || group.id !== target.groupId || group.teacherId !== teacherId
+      || !Array.isArray(group.studentIds) || !group.studentIds.includes(studentId)) return deny();
+  } else {
+    return deny();
+  }
   for (const [collection, id, document] of [['writing_submissions', resultId, writingDoc],
     ['homework_assignments', homeworkId, assignmentDoc], ['homework_submissions', homeworkSubmissionId, homeworkDoc]] as const) {
     if (document.name !== `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${collection}/${id}`
@@ -134,6 +150,14 @@ export async function verifyHomeworkResultAuthority(input: {
     writingSubmittedAt: writing.submittedAt, homeworkSubmittedAt: homework.submittedAt, submittedAt: writing.submittedAt,
     sourceRulesetName: ruleset, sourceRulesCutoff: cutoff };
   const database = await input.database();
+  if (classTargetId) {
+    const [classOwner, classStatus, memberStatus] = await Promise.all([
+      database.read(`classes/${classTargetId}/createdBy`),
+      database.read(`classes/${classTargetId}/status`),
+      database.read(`classes/${classTargetId}/students/${studentId}/status`),
+    ]);
+    if (classOwner !== teacherId || classStatus !== 'active' || memberStatus !== 'active') return deny();
+  }
   // Read only identity leaves; never fetch the essay, grade or result payload.
   const identityPaths = ['resultId', 'studentId', 'testId', 'testType', 'testSkill', 'isGuest', 'submittedAt', 'createdAt',
     'writingData/submissionId', 'context/type', 'context/source/type', 'context/source/id', 'context/source/submissionId',

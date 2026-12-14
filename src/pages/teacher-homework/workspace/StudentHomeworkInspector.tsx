@@ -215,13 +215,31 @@ export const StudentHomeworkInspector: React.FC<StudentHomeworkInspectorProps> =
             >
                 <div className="hw-stu-card__head">
                     <div className="hw-stu-card__title-block">
-                        <button
-                            type="button"
-                            className="hw-stu-card__title-btn"
-                            onClick={() => onOpenDetail(hw)}
-                        >
-                            {title}
-                        </button>
+                        {!entry.isBook && sub?.resultId ? (
+                            <button
+                                type="button"
+                                className="hw-stu-card__title-btn"
+                                onClick={() =>
+                                    onReviewResult({
+                                        resultId: sub.resultId!,
+                                        studentName: student.studentName,
+                                        homeworkTitle: title,
+                                    })
+                                }
+                            >
+                                {title}
+                            </button>
+                        ) : entry.isBook ? (
+                            <button
+                                type="button"
+                                className="hw-stu-card__title-btn"
+                                onClick={() => onOpenDetail(hw)}
+                            >
+                                {title}
+                            </button>
+                        ) : (
+                            <h4 className="hw-stu-card__title">{title}</h4>
+                        )}
                         <span className="hw-dim">{formatMaterialLabel(hw)}</span>
                     </div>
                     <span className={`hw-status-ink hw-status-ink--${status.tone}`}>
@@ -248,10 +266,15 @@ export const StudentHomeworkInspector: React.FC<StudentHomeworkInspectorProps> =
                     {sub?.submittedAt ? (
                         <span>Submitted {formatVietnamShortDateTime(sub.submittedAt)}</span>
                     ) : (
-                        <span>
-                            {hasPersonalDeadline ? 'Extended due ' : 'Due '}
-                            {formatVietnamShortDateTime(effectiveDue)}
-                        </span>
+                        <>
+                            {sub?.startedAt ? (
+                                <span>Started {formatVietnamShortDateTime(sub.startedAt)}</span>
+                            ) : null}
+                            <span>
+                                {hasPersonalDeadline ? 'Extended due ' : 'Due '}
+                                {formatVietnamShortDateTime(effectiveDue)}
+                            </span>
+                        </>
                     )}
                 </div>
 
@@ -343,6 +366,16 @@ export const StudentHomeworkInspector: React.FC<StudentHomeworkInspectorProps> =
                                     <span>Reset</span>
                                 </button>
                             ) : null}
+                            <button
+                                type="button"
+                                className="hw-ws-btn hw-ws-btn--ghost hw-ws-btn--xs"
+                                aria-label={`Open class assignment ${title}`}
+                                title="Open whole-class assignment detail"
+                                onClick={() => onOpenDetail(hw)}
+                            >
+                                <IconExternalLink size={12} stroke={1.8} aria-hidden="true" />
+                                <span>Class view</span>
+                            </button>
                         </div>
                     ) : null}
                 </div>

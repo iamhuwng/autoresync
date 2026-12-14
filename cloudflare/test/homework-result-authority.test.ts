@@ -175,4 +175,41 @@ describe('narrow homework result authority', () => {
     expect(await delayedProjection.verify()).toBe('created');
     expect(await delayedProjection.verify()).toBe('replayed');
   });
+
+  it('authorizes verified class-targeted and group-targeted Writing homework while denying unowned/inactive classes', async () => {
+    const classCase = fixture();
+    classCase.documents.homework_assignments.target = { type: 'class', classId: 'class1' };
+    classCase.leaves['classes/class1/createdBy'] = 'teacher1';
+    classCase.leaves['classes/class1/status'] = 'active';
+    classCase.leaves['classes/class1/students/student1/status'] = 'active';
+    expect(await classCase.verify('student1')).toBe('created');
+    expect(await classCase.verify('teacher1')).toBe('replayed');
+
+    for (const [leaf, value] of [
+      ['classes/class1/createdBy', 'other'],
+      ['classes/class1/status', 'archived'],
+      ['classes/class1/students/student1/status', 'removed'],
+    ] as const) {
+      const deniedClass = fixture();
+      deniedClass.documents.homework_assignments.target = { type: 'class', classId: 'class1' };
+      deniedClass.leaves['classes/class1/createdBy'] = 'teacher1';
+      deniedClass.leaves['classes/class1/status'] = 'active';
+      deniedClass.leaves['classes/class1/students/student1/status'] = 'active';
+      deniedClass.leaves[leaf] = value;
+      await expect(deniedClass.verify('student1')).rejects.toThrow('authority_denied');
+      expect(deniedClass.database.create).not.toHaveBeenCalled();
+    }
+
+    const groupCase = fixture();
+    groupCase.documents.homework_assignments.target = { type: 'group', groupId: 'group1', studentIds: ['student1'] };
+    groupCase.documents.student_groups = { id: 'group1', teacherId: 'teacher1', studentIds: ['student1'] };
+    expect(await groupCase.verify('student1')).toBe('created');
+    expect(await groupCase.verify('teacher1')).toBe('replayed');
+
+    const foreignGroup = fixture();
+    foreignGroup.documents.homework_assignments.target = { type: 'group', groupId: 'group1', studentIds: ['student1'] };
+    foreignGroup.documents.student_groups = { id: 'group1', teacherId: 'other', studentIds: ['student1'] };
+    await expect(foreignGroup.verify('student1')).rejects.toThrow('authority_denied');
+    expect(foreignGroup.database.create).not.toHaveBeenCalled();
+  });
 });

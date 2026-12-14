@@ -501,8 +501,14 @@ describe('TeacherHomeworkListPage — UX-First Reimagination', () => {
         expect(within(inspector).queryByRole('button', { name: /Archive/i })).not.toBeInTheDocument();
         expect(within(inspector).queryByRole('button', { name: /Edit settings/i })).not.toBeInTheDocument();
 
-        // Clicking Open submission review launches rebuilt ResultDetailModal
-        fireEvent.click(within(inspector).getByRole('button', { name: /Open submission review/i }));
+        // Unsubmitted homework renders a non-navigating heading + explicit Class view button (no surprise detour)
+        const overdueCard = within(inspector).getByTestId('hw-inspector-item-hw-overdue');
+        expect(within(overdueCard).queryByRole('button', { name: 'Midterm Grammar Check' })).not.toBeInTheDocument();
+        expect(within(overdueCard).getByRole('heading', { name: 'Midterm Grammar Check' })).toBeInTheDocument();
+        expect(within(overdueCard).getByRole('button', { name: /Open class assignment Midterm Grammar Check/i })).toBeInTheDocument();
+
+        // Clicking the submitted homework title directly launches ResultDetailModal (1 click, zero detail-page hop)
+        fireEvent.click(within(inspector).getByRole('button', { name: 'Reading Passage 2' }));
         expect(screen.getByTestId('mock-result-detail-modal')).toHaveTextContent('res-stu-1');
     });
 

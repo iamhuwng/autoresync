@@ -781,4 +781,25 @@ describe('TeacherHomeworkDetailPage', () => {
     expect(screen.queryByRole('button', { name: 'Review / regrade' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('book-activity-grading-panel')).not.toBeInTheDocument();
   });
+
+  it('opens ResultDetailModal directly in 1 click from the Review button on a submitted student row', async () => {
+    useHomeworkDetailMock.mockReturnValue({
+      homework: homeworkAssignment,
+      submissions: [{ ...homeworkSubmission, resultId: 'result-direct-1' }],
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    renderPage();
+
+    const reviewBtn = await screen.findByRole('button', { name: /Review Student One's submission/i });
+    expect(reviewBtn).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Inspect Student One/i })).toHaveTextContent('Manage');
+
+    fireEvent.click(reviewBtn);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toBeInTheDocument();
+  });
 });

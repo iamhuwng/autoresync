@@ -260,3 +260,7 @@ review, release, or handoff work.
 ## 2026-12-14 Teacher Courses, Course Profile & Option 2 Material Inspection Overhaul
 
 `feat/teacher-courses-overhaul` migrates `/teacher/courses` onto `WorkspaceLedgerLayout`, `/teacher/courses/:courseId` and `/material/:materialId` onto `RecordDetailLayout`, adds the inline Option 2 Course Material Inspector across Course Profile and Class Detail `ModuleList`, retires `@mantine/*` from all course/session modals and sub-surfaces, and registers course/material actions in `src/config/featureRegistry.ts`. No saved-result shell, result route, or `test_results/{resultId}` storage path changed.
+
+## 2026-12-14 Homework Result Authority Coverage & 1-Click Teacher Review
+
+`fix/teacher-homework-access-and-ux-hops` adds direct 1-click `ResultDetailModal` triggers from submitted homework titles in `StudentHomeworkInspector` and submitted rows in `HomeworkDetailSubmissions`, extends `cloudflare/homework-result-authority.ts` to class/group targets, and adds `schemaVersion: 5` server-issued authority receipts in `cloudflare/homework-notification.ts` + `database.rules.json` for `studentPrivateHomework` non-Writing/non-Listening results. The three-shell saved-result architecture, `SharedSavedResultCore`, and `test_results/{resultId}` storage path remain unchanged.

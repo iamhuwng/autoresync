@@ -41,6 +41,7 @@ Result visibility is determined by teaching-context ownership and permitted solo
 - Access-loss handling clears sensitive data immediately.
 - Homework results resolve through `context.assignment.homeworkId` / `homework_assignments/{homeworkId}.createdBy`, not through generic source submission ids.
 - `ensureResultVisibility()` and `rebuildTeacherResultIndexes()` keep a repair path for historical unresolved rows.
+- Every `studentPrivateHomework` writer (`THCSPracticeView`, `useSoloSubmission`, `WritingPracticeView`) has a matching server-verified authority receipt path (`schemaVersion: 2`, `3`, `4`, or `5`) across all supported homework target types (`students`, `class`, `group`).
 
 ## Required Artifacts In The Same Change Set
 
