@@ -1,369 +1,304 @@
-
-import React, { useEffect, useState } from 'react';
-import { Modal, TextInput, NumberInput, Select, Button, Group, Stack, Radio, Textarea, LoadingOverlay } from '@mantine/core';
-import { useForm } from '@mantine/form';
-import { notifications } from '@mantine/notifications';
-import { IconCheck, IconX, IconRefresh } from '@tabler/icons-react';
-import { createCourse, updateCourse, generateCourseCode, validateCourseCode, requestCourseType, getCourseTypes } from '../../services/courseManager';
+import { CourseDialogFeedback } from './CourseDialogFeedback';
+import { useFeatureTracking } from '../../hooks/useFeatureTracking';
+import { FEATURE_IDS } from '../../config/featureRegistry';
+import React, { useEffect, useState, useRef } from 'react';
+import { IconBook2 } from '@tabler/icons-react';
+import { NativeDialog } from '../assignment/NativeDialog';
+import { toast } from '../modern/ToastNotification';
+import {
+  createCourse,
+  updateCourse,
+  generateCourseCode,
+  validateCourseCode,
+  requestCourseType,
+  getCourseTypes,
+} from '../../services/courseManager';
 import type { Course, CourseVisibility } from '../../types/course.types';
 import { useAuth } from '../../hooks/useAuth';
-
+import './CourseSubsurfaces.css';
 interface CourseCreateModalProps {
-    opened: boolean;
-    onClose: () => void;
-    onSuccess: () => void;
-    courseToEdit?: Course | null;
+  opened: boolean;
+  onClose: () => void;
+  onSuccess: () => void;
+  courseToEdit?: Course | null;
 }
-
-export const CourseCreateModal: React.FC<CourseCreateModalProps> = ({ opened, onClose, onSuccess, courseToEdit }) => {
-    const { user } = useAuth();
-    const [loading, setLoading] = useState(false);
-    const [codeValid, setCodeValid] = useState<boolean | null>(null);
-    const [isRequestingType, setIsRequestingType] = useState(false);
-    const [newTypeRequest, setNewTypeRequest] = useState('');
-    const [availableTypes, setAvailableTypes] = useState<{ value: string, label: string }[]>([
-        { value: 'IELTS', label: 'IELTS' },
-        { value: 'TOEIC', label: 'TOEIC' },
-        { value: 'THCS', label: 'THCS' },
-        { value: 'THPT', label: 'THPT' },
-        { value: 'Communicative', label: 'Communicative' }
-    ]);
-
-    useEffect(() => {
-        loadCourseTypes();
-    }, [opened]);
-
-    const loadCourseTypes = async () => {
-        const types = await getCourseTypes();
-        const customTypes = types.map(t => ({ value: t.name, label: t.name }));
-
-        // Merge with defaults, avoiding duplicates
-        const defaults = [
-            { value: 'IELTS', label: 'IELTS' },
-            { value: 'TOEIC', label: 'TOEIC' },
-            { value: 'THCS', label: 'THCS' },
-            { value: 'THPT', label: 'THPT' },
-            { value: 'Communicative', label: 'Communicative' }
-        ];
-
-        // Combine defaults + custom. If a custom type has same name as default, it's fine.
-        // We filter out custom types that overlap with defaults to keep list clean if needed, 
-        // but simple concat is usually safe if names are distinct enough or we just dedup by value.
-        const allTypes = [...defaults];
-        customTypes.forEach(ct => {
-            if (!allTypes.some(at => at.value === ct.value)) {
-                allTypes.push(ct);
-            }
-        });
-
-        setAvailableTypes(allTypes);
-    };
-
-    const form = useForm({
-        initialValues: {
-            name: '',
-            code: '',
-            type: 'IELTS',
-            description: '',
-            durationValue: 3,
-            durationUnit: 'months',
-            visibility: 'private',
-            entranceRequirements: '',
-            graduateTarget: '',
-            note: '',
-            newType: '',
-        },
-        validate: {
-            name: (value) => !isRequestingType && (value.trim().length < 3 ? 'Name must be at least 3 characters' : null),
-            code: (value) => !isRequestingType && (value.trim().length < 5 ? 'Code must be valid' : null),
-            durationValue: (value) => !isRequestingType && (value <= 0 ? 'Duration must be positive' : null),
-            newType: (value) => isRequestingType && (value.trim().length < 2 ? 'Type name too short' : null),
-        },
-    });
-
-    // Populate form on edit
-    useEffect(() => {
-        if (courseToEdit) {
-            form.setValues({
-                name: courseToEdit.name,
-                code: courseToEdit.code,
-                type: courseToEdit.type,
-                description: courseToEdit.description || '',
-                durationValue: courseToEdit.duration.value,
-                durationUnit: courseToEdit.duration.unit,
-                visibility: courseToEdit.visibility,
-                entranceRequirements: courseToEdit.entranceRequirements || '',
-                graduateTarget: courseToEdit.graduateTarget || '',
-                note: courseToEdit.note || '',
-                newType: ''
-            });
-            setCodeValid(true); // Existing code is valid
-            setIsRequestingType(false);
-        } else {
-            form.reset();
-            handleGenerateCode('IELTS'); // Default type
-            setIsRequestingType(false);
-        }
-    }, [courseToEdit, opened]);
-
-    // Generate code when type changes (if creating new)
-    const handleGenerateCode = (type: string) => {
-        if (!courseToEdit && type !== 'request_new') {
-            const code = generateCourseCode(type);
-            form.setFieldValue('code', code);
-            validateCode(code);
-        }
-    };
-
-    const validateCode = async (code: string) => {
-        if (!code || isRequestingType) return;
-        setLoading(true);
-        // If editing and code hasn't changed, it's valid
-        if (courseToEdit && code === courseToEdit.code) {
-            setCodeValid(true);
-            setLoading(false);
-            return;
-        }
-
-        const isValid = await validateCourseCode(code);
-        setCodeValid(isValid);
-        setLoading(false);
-        if (!isValid) {
-            form.setFieldError('code', 'Course code already exists');
-        } else {
-            form.clearFieldError('code');
-        }
-    };
-
-    const handleSubmit = async (values: typeof form.values) => {
-        if (!user?.uid) return;
-
-        setLoading(true);
-        try {
-            if (isRequestingType) {
-                // Handle Type Request
-                const result = await requestCourseType(user.uid, values.newType);
-                if (result.success) {
-                    notifications.show({ title: 'Success', message: 'Course type requested. Please wait for approval.', color: 'green' });
-                    // Optional: Switch back to normal mode or close
-                    setIsRequestingType(false);
-                    form.setFieldValue('type', 'IELTS'); // Reset to default
-                } else {
-                    notifications.show({ title: 'Error', message: result.error || 'Failed to request type', color: 'red' });
-                }
-            } else {
-                // Handle Course Creation/Update
-                if (codeValid === false) return;
-
-                const courseData: Partial<Course> = {
-                    name: values.name,
-                    code: values.code,
-                    type: values.type,
-                    description: values.description,
-                    duration: {
-                        value: values.durationValue,
-                        unit: values.durationUnit as 'days' | 'months' | 'years',
-                    },
-                    visibility: values.visibility as CourseVisibility,
-                    entranceRequirements: values.entranceRequirements,
-                    graduateTarget: values.graduateTarget,
-                    note: values.note,
-                };
-
-                if (courseToEdit) {
-                    await updateCourse(courseToEdit.id, courseData);
-                    notifications.show({ title: 'Success', message: 'Course updated successfully', color: 'green' });
-                } else {
-                    await createCourse(courseData as any, user.uid);
-                    notifications.show({ title: 'Success', message: 'Course created successfully', color: 'green' });
-                }
-                onSuccess();
-                onClose();
-            }
-        } catch (error) {
-            console.error(error);
-            notifications.show({ title: 'Error', message: 'Operation failed', color: 'red' });
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    return (
-        <Modal
-            opened={opened}
-            onClose={onClose}
-            title={
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                    <span style={{ fontSize: '1.5rem' }}>📚</span>
-                    <span style={{ fontWeight: 800, fontSize: '1.25rem' }}>
-                        {courseToEdit ? "Edit Course" : "Create New Course"}
-                    </span>
-                </div>
-            }
-            size="lg"
-            padding="xl"
-            radius="lg"
-            styles={{
-                header: {
-                    paddingBottom: '1.5rem',
-                    borderBottom: '1px solid #f1f5f9'
-                },
-                body: {
-                    paddingTop: '1.5rem'
-                }
-            }}
-        >
-            <LoadingOverlay visible={loading} />
-            <form onSubmit={form.onSubmit(handleSubmit)}>
-                <Stack gap="lg">
-                    <TextInput
-                        label={<span style={{ fontWeight: 700, fontSize: '0.9rem' }}>Course Name</span>}
-                        placeholder="e.g. IELTS Intensive"
-                        required
-                        styles={{ input: { borderRadius: '0.75rem', padding: '0.75rem' } }}
-                        {...form.getInputProps('name')}
-                    />
-
-                    <Group grow>
-                        <Select
-                            label={<span style={{ fontWeight: 700, fontSize: '0.9rem' }}>Course Type</span>}
-                            data={[
-                                ...availableTypes,
-                                { value: 'request_new', label: '+ Request new type...' }
-                            ]}
-                            required
-                            styles={{ input: { borderRadius: '0.75rem' } }}
-                            {...form.getInputProps('type')}
-                            onChange={(value) => {
-                                if (value === 'request_new') {
-                                    setIsRequestingType(true);
-                                    form.setFieldValue('type', 'request_new');
-                                } else {
-                                    setIsRequestingType(false);
-                                    form.setFieldValue('type', value || 'IELTS');
-                                    handleGenerateCode(value || 'IELTS');
-                                }
-                            }}
-                        />
-                        <TextInput
-                            label={<span style={{ fontWeight: 700, fontSize: '0.9rem' }}>Course Code</span>}
-                            description="Unique identifier"
-                            required
-                            styles={{ input: { borderRadius: '0.75rem' } }}
-                            rightSection={
-                                loading ? <IconRefresh className="mantine-rotate" size={16} /> :
-                                    codeValid ? <IconCheck color="green" size={16} /> :
-                                        codeValid === false ? <IconX color="red" size={16} /> : null
-                            }
-                            {...form.getInputProps('code')}
-                            onBlur={(e) => validateCode(e.target.value)}
-                        />
-                    </Group>
-
-                    {isRequestingType && (
-                        <TextInput
-                            label={<span style={{ fontWeight: 700, fontSize: '0.9rem' }}>New Course Type Name</span>}
-                            placeholder="e.g. SAT"
-                            required
-                            value={newTypeRequest}
-                            onChange={(e) => {
-                                setNewTypeRequest(e.currentTarget.value);
-                                form.setFieldValue('newType', e.currentTarget.value);
-                            }}
-                            styles={{ input: { borderRadius: '0.75rem' } }}
-                            mb="sm"
-                        />
-                    )}
-
-                    <Group grow>
-                        <NumberInput
-                            label={<span style={{ fontWeight: 700, fontSize: '0.9rem' }}>Duration Value</span>}
-                            min={1}
-                            styles={{ input: { borderRadius: '0.75rem' } }}
-                            {...form.getInputProps('durationValue')}
-                        />
-                        <Select
-                            label={<span style={{ fontWeight: 700, fontSize: '0.9rem' }}>Duration Unit</span>}
-                            data={[
-                                { value: 'days', label: 'Days' },
-                                { value: 'months', label: 'Months' },
-                                { value: 'years', label: 'Years' },
-                            ]}
-                            styles={{ input: { borderRadius: '0.75rem' } }}
-                            {...form.getInputProps('durationUnit')}
-                        />
-                    </Group>
-
-                    <Radio.Group
-                        label={<span style={{ fontWeight: 700, fontSize: '0.9rem' }}>Visibility</span>}
-                        description="Who can see this course?"
-                        {...form.getInputProps('visibility')}
-                    >
-                        <Group mt="xs">
-                            <Radio value="private" label="Private (You only)" />
-                            <Radio value="public" label="Public (Catalog)" />
-                            <Radio value="protected" label="Protected (Code required)" />
-                        </Group>
-                    </Radio.Group>
-
-                    <Textarea
-                        label={<span style={{ fontWeight: 700, fontSize: '0.9rem' }}>Description</span>}
-                        placeholder="Course overview..."
-                        minRows={3}
-                        styles={{ input: { borderRadius: '0.75rem', padding: '0.75rem' } }}
-                        {...form.getInputProps('description')}
-                    />
-
-                    <Group grow>
-                        <TextInput
-                            label={<span style={{ fontWeight: 700, fontSize: '0.9rem' }}>Entrance Req.</span>}
-                            placeholder="e.g. 4.0+"
-                            styles={{ input: { borderRadius: '0.75rem' } }}
-                            {...form.getInputProps('entranceRequirements')}
-                        />
-                        <TextInput
-                            label={<span style={{ fontWeight: 700, fontSize: '0.9rem' }}>Target</span>}
-                            placeholder="e.g. 6.5+"
-                            styles={{ input: { borderRadius: '0.75rem' } }}
-                            {...form.getInputProps('graduateTarget')}
-                        />
-                    </Group>
-
-                    <Textarea
-                        label={<span style={{ fontWeight: 700, fontSize: '0.9rem' }}>Private Notes</span>}
-                        placeholder="Internal notes..."
-                        styles={{ input: { borderRadius: '0.75rem', padding: '0.75rem' } }}
-                        {...form.getInputProps('note')}
-                    />
-
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>
-                        <Button
-                            variant="default"
-                            onClick={onClose}
-                            styles={{
-                                root: {
-                                    borderRadius: '0.75rem',
-                                    fontWeight: 600
-                                }
-                            }}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            type="submit"
-                            loading={loading}
-                            styles={{
-                                root: {
-                                    borderRadius: '0.75rem',
-                                    fontWeight: 600
-                                }
-                            }}
-                        >
-                            {isRequestingType ? 'Request Type' : 'Save Course'}
-                        </Button>
-                    </div>
-                </Stack>
-            </form>
-        </Modal>
-    );
+const defaults = ['IELTS', 'TOEIC', 'THCS', 'THPT', 'Communicative'];
+export const CourseCreateModal: React.FC<CourseCreateModalProps> = (props) => {
+  const { user } = useAuth();
+  return props.opened && user?.uid ? (
+    <CourseForm key={user.uid + ':' + (props.courseToEdit?.id || '')} {...props} uid={user.uid} />
+  ) : null;
 };
+function CourseForm({
+  opened,
+  onClose,
+  onSuccess,
+  courseToEdit,
+  uid,
+}: CourseCreateModalProps & { uid: string }) {
+  const { trackAction } = useFeatureTracking(FEATURE_IDS.courses, { trackPageView: false });
+  const revision = useRef(0);
+  const active = useRef(true);
+  const [validationError, setValidationError] = useState('');
+  const [name, setName] = useState(courseToEdit?.name ?? '');
+  const [code, setCode] = useState(() => courseToEdit?.code ?? generateCourseCode('IELTS'));
+  const [type, setType] = useState(courseToEdit?.type ?? 'IELTS');
+  const [durationValue, setDurationValue] = useState(courseToEdit?.duration.value ?? 3);
+  const [durationUnit, setDurationUnit] = useState<'days' | 'months' | 'years'>(
+    courseToEdit?.duration.unit ?? 'months',
+  );
+  const [visibility, setVisibility] = useState<CourseVisibility>(courseToEdit?.visibility ?? 'private');
+  const [description, setDescription] = useState(courseToEdit?.description ?? '');
+  const [entranceRequirements, setEntranceRequirements] = useState(
+    courseToEdit?.entranceRequirements ?? '',
+  );
+  const [graduateTarget, setGraduateTarget] = useState(courseToEdit?.graduateTarget ?? '');
+  const [note, setNote] = useState(courseToEdit?.note ?? '');
+  const [types, setTypes] = useState(defaults);
+  const [requesting, setRequesting] = useState(false);
+  const [newType, setNewType] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [codeValid, setCodeValid] = useState<boolean | null>(null);
+  useEffect(() => {
+    active.current = true;
+    getCourseTypes()
+      .then(
+        (rows) =>
+          active.current && setTypes(Array.from(new Set([...defaults, ...rows.map((row) => row.name)]))),
+      )
+      .catch(() => {
+        if (active.current) setTypes(defaults);
+      });
+    return () => {
+      active.current = false;
+      revision.current++;
+    };
+  }, []);
+  async function checkCode() {
+    const id = ++revision.current;
+    const value = code.trim();
+    setValidationError('');
+    try {
+      const valid =
+        value.length >= 5 && (courseToEdit?.code === value || (await validateCourseCode(value)));
+      if (revision.current !== id) return false;
+      setCodeValid(valid);
+      return valid;
+    } catch {
+      if (revision.current === id) setValidationError('Cannot verify the code. Please retry.');
+      return false;
+    }
+  }
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setValidationError('');
+    setBusy(true);
+    try {
+      if (requesting) {
+        if (newType.trim().length < 2) return setValidationError('Type name too short');
+        trackAction('requestCourseType');
+        const result = await requestCourseType(uid, newType.trim());
+        if (!active.current) return;
+        if (!result.success) throw new Error(result.error || 'Could not request course type.');
+        toast.success('Course type requested. Please wait for approval.');
+        setRequesting(false);
+        setNewType('');
+        return;
+      }
+      if (name.trim().length < 3) return setValidationError('Name must be at least 3 characters');
+      if (!Number.isInteger(durationValue) || durationValue < 1)
+        return setValidationError('Duration must be positive');
+      if (!(await checkCode()) || !active.current) return;
+      const data = {
+        name: name.trim(),
+        code: code.trim(),
+        type,
+        duration: { value: durationValue, unit: durationUnit },
+        visibility,
+        description,
+        entranceRequirements,
+        graduateTarget,
+        note,
+      };
+      trackAction(courseToEdit ? 'editCourse' : 'createCourse');
+      const result = courseToEdit
+        ? await updateCourse(courseToEdit.id, data)
+        : await createCourse({ ...data, ownerId: uid }, uid);
+      if (!active.current) return;
+      if (!result.success) throw new Error(result.error || 'Could not save course.');
+      toast.success(courseToEdit ? 'Course updated successfully.' : 'Course created successfully.');
+      onSuccess();
+      onClose();
+    } catch (error) {
+      if (active.current) toast.error(error instanceof Error ? error.message : 'Operation failed.');
+    } finally {
+      if (active.current) setBusy(false);
+    }
+  }
+  return (
+    <NativeDialog
+      opened={opened}
+      onClose={onClose}
+      title={courseToEdit ? 'Edit Course' : 'Create New Course'}
+      icon={<IconBook2 size={20} aria-hidden="true" />}
+      busy={busy}
+      className="teacher-modal-dialog"
+    >
+      <CourseDialogFeedback />
+      <form noValidate onSubmit={submit} className="course-subsurface">
+        <fieldset className="course-fields" disabled={busy}>
+          <label>
+            Course Name
+            <input
+              className="course-subsurface__input"
+              placeholder="e.g. IELTS Intensive"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          <label>
+            Course Type
+            <select
+              className="course-subsurface__select"
+              value={requesting ? 'request_new' : type}
+              onChange={(e) => {
+                revision.current++;
+                const value = e.target.value;
+                setValidationError('');
+                setCodeValid(null);
+                setRequesting(value === 'request_new');
+                if (value === 'request_new') return;
+                setType(value);
+                if (!courseToEdit) setCode(generateCourseCode(value));
+              }}
+            >
+              {Array.from(new Set([...types, type])).map((item) => (
+                <option key={item}>{item}</option>
+              ))}
+              <option value="request_new">+ Request new type...</option>
+            </select>
+          </label>
+          {requesting ? (
+            <label>
+              Requested Type
+              <input
+                className="course-subsurface__input"
+                value={newType}
+                onChange={(e) => setNewType(e.target.value)}
+              />
+            </label>
+          ) : (
+            <>
+              <label>
+                Course Code
+                <input
+                  className="course-subsurface__input"
+                  required
+                  value={code}
+                  onChange={(e) => {
+                    revision.current++;
+                    setCode(e.target.value);
+                    setCodeValid(null);
+                  }}
+                  onBlur={checkCode}
+                />
+              </label>
+              {codeValid === false && (
+                <div role="alert">
+                  {code.trim().length < 5 ? 'Code must be valid' : 'Course code already exists'}
+                </div>
+              )}
+              <div className="course-pair">
+                <label>
+                  Duration
+                  <input
+                    className="course-subsurface__input"
+                    type="number"
+                    min="1"
+                    value={durationValue}
+                    onChange={(e) => setDurationValue(Number(e.target.value))}
+                  />
+                </label>
+                <label>
+                  Unit
+                  <select
+                    className="course-subsurface__select"
+                    value={durationUnit}
+                    onChange={(e) => setDurationUnit(e.target.value as typeof durationUnit)}
+                  >
+                    <option value="days">Days</option>
+                    <option value="months">Months</option>
+                    <option value="years">Years</option>
+                  </select>
+                </label>
+              </div>
+              <fieldset className="course-visibility">
+                <legend>Visibility</legend>
+                {(['private', 'protected', 'public'] as CourseVisibility[]).map((item) => (
+                  <label key={item}>
+                    <input
+                      type="radio"
+                      name="visibility"
+                      checked={visibility === item}
+                      onChange={() => setVisibility(item)}
+                    />{' '}
+                    {item[0]?.toUpperCase()}
+                    {item.slice(1)}
+                  </label>
+                ))}
+              </fieldset>
+              <label>
+                Description
+                <textarea
+                  className="course-subsurface__textarea"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                />
+              </label>
+              <label>
+                Entrance Requirements
+                <input
+                  className="course-subsurface__input"
+                  value={entranceRequirements}
+                  onChange={(e) => setEntranceRequirements(e.target.value)}
+                />
+              </label>
+              <label>
+                Target
+                <input
+                  className="course-subsurface__input"
+                  value={graduateTarget}
+                  onChange={(e) => setGraduateTarget(e.target.value)}
+                />
+              </label>
+              <label>
+                Private Notes
+                <textarea
+                  className="course-subsurface__textarea"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              </label>
+            </>
+          )}
+        </fieldset>
+        {validationError && <div role="alert">{validationError}</div>}
+        <div className="teacher-confirm-dialog__actions">
+          <button
+            type="button"
+            disabled={busy}
+            className="teacher-confirm-dialog__btn"
+            onClick={onClose}
+          >
+            Cancel
+          </button>
+          <button className="teacher-confirm-dialog__btn is-primary" disabled={busy}>
+            {requesting ? 'Request Type' : 'Save Course'}
+          </button>
+        </div>
+      </form>
+    </NativeDialog>
+  );
+}

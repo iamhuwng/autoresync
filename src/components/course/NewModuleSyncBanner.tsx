@@ -1,169 +1,110 @@
-/**
- * NewModuleSyncBanner
- * 
- * Top-of-list banner shown when the original course has entirely new modules
- * that don't exist in the class copy. Teachers can select which new modules
- * to add or dismiss the notification.
- */
-
+import { useFeatureTracking } from '../../hooks/useFeatureTracking';
+import { FEATURE_IDS } from '../../config/featureRegistry';
 import { useState } from 'react';
-import { Alert, Button, Checkbox, Group, Stack, Text, Loader, Badge } from '@mantine/core';
-import { IconPackage, IconX, IconArrowDown } from '@tabler/icons-react';
-import { notifications } from '@mantine/notifications';
+import { toast } from '../modern/ToastNotification';
 import type { NewModuleInfo } from '../../services/courseSyncService';
 import { applySyncNewModule, dismissNewModulesSync } from '../../services/courseSyncService';
-
+import './CourseSubsurfaces.css';
 interface NewModuleSyncBannerProps {
-    copyCourseId: string;
-    newModules: NewModuleInfo[];
-    onSyncComplete: () => void;
+  copyCourseId: string;
+  newModules: NewModuleInfo[];
+  onSyncComplete: () => void;
 }
-
-export const NewModuleSyncBanner = ({ copyCourseId, newModules, onSyncComplete }: NewModuleSyncBannerProps) => {
-    const [selectedModules, setSelectedModules] = useState<Set<string>>(
-        new Set(newModules.map(m => m.originalModuleId))
-    );
-    const [isApplying, setIsApplying] = useState(false);
-    const [isDismissing, setIsDismissing] = useState(false);
-
-    const toggleModule = (originalModuleId: string) => {
-        setSelectedModules(prev => {
-            const next = new Set(prev);
-            if (next.has(originalModuleId)) {
-                next.delete(originalModuleId);
-            } else {
-                next.add(originalModuleId);
+export const NewModuleSyncBanner = (props: NewModuleSyncBannerProps) => (
+  <SyncForm
+    key={JSON.stringify([props.copyCourseId, props.newModules.map((row) => row.originalModuleId)])}
+    {...props}
+  />
+);
+const SyncForm = ({ copyCourseId, newModules, onSyncComplete }: NewModuleSyncBannerProps) => {
+  const { trackAction } = useFeatureTracking(FEATURE_IDS.courses, { trackPageView: false });
+  const [selected, setSelected] = useState(() => new Set(newModules.map((m) => m.originalModuleId)));
+  const [busy, setBusy] = useState(false);
+  const all = selected.size === newModules.length;
+  if (!newModules.length) return null;
+  const apply = async () => {
+    if (!selected.size) return toast.error('Select at least one module to add.');
+    trackAction('syncMaterial');
+    setBusy(true);
+    try {
+      let added = 0;
+      for (const id of selected) {
+        const result = await applySyncNewModule(copyCourseId, id);
+        if (result.success) added++;
+      }
+      if (added && added < selected.size)
+        toast.warning(String(selected.size - added) + ' modules failed to sync.');
+      if (!added) throw new Error('Failed to add new modules.');
+      toast.success(`${added} module${added === 1 ? '' : 's'} added successfully.`);
+      onSyncComplete();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to add new modules.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const dismiss = async () => {
+    trackAction('dismissCourseSync');
+    setBusy(true);
+    try {
+      const result = await dismissNewModulesSync(copyCourseId);
+      if (!result.success) throw new Error(result.error || 'Failed to dismiss.');
+      toast.info('Sync dismissed.');
+      onSyncComplete();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to dismiss.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="course-subsurface course-panel">
+      <strong>
+        {newModules.length} new module{newModules.length === 1 ? '' : 's'} available
+      </strong>
+      <label>
+        <input
+          disabled={busy}
+          type="checkbox"
+          checked={all}
+          ref={(node) => {
+            if (node) node.indeterminate = !all && selected.size > 0;
+          }}
+          onChange={() =>
+            setSelected(all ? new Set() : new Set(newModules.map((m) => m.originalModuleId)))
+          }
+        />
+        Select all
+      </label>
+      {newModules.map((mod) => (
+        <label key={mod.originalModuleId}>
+          <input
+            disabled={busy}
+            type="checkbox"
+            checked={selected.has(mod.originalModuleId)}
+            onChange={() =>
+              setSelected((prev) => {
+                const next = new Set(prev);
+                if (next.has(mod.originalModuleId)) next.delete(mod.originalModuleId);
+                else next.add(mod.originalModuleId);
+                return next;
+              })
             }
-            return next;
-        });
-    };
-
-    const handleApply = async () => {
-        if (selectedModules.size === 0) {
-            notifications.show({ color: 'orange', message: 'Select at least one module to add' });
-            return;
-        }
-
-        setIsApplying(true);
-        let successCount = 0;
-        let errorCount = 0;
-
-        try {
-            for (const moduleId of selectedModules) {
-                const result = await applySyncNewModule(copyCourseId, moduleId);
-                if (result.success) {
-                    successCount++;
-                } else {
-                    errorCount++;
-                    console.error(`Failed to sync module ${moduleId}:`, result.error);
-                }
-            }
-
-            if (successCount > 0) {
-                notifications.show({
-                    color: 'green',
-                    message: `${successCount} new module${successCount !== 1 ? 's' : ''} added successfully${errorCount > 0 ? ` (${errorCount} failed)` : ''}`,
-                });
-            }
-
-            if (errorCount > 0 && successCount === 0) {
-                notifications.show({ color: 'red', message: 'Failed to add new modules' });
-            }
-
-            onSyncComplete();
-        } catch (error) {
-            console.error('New module sync error:', error);
-            notifications.show({ color: 'red', message: 'An error occurred while syncing modules' });
-        } finally {
-            setIsApplying(false);
-        }
-    };
-
-    const handleDismiss = async () => {
-        setIsDismissing(true);
-        try {
-            const result = await dismissNewModulesSync(copyCourseId);
-            if (result.success) {
-                onSyncComplete();
-            } else {
-                notifications.show({ color: 'red', message: result.error || 'Failed to dismiss' });
-            }
-        } catch (error) {
-            console.error('Dismiss error:', error);
-        } finally {
-            setIsDismissing(false);
-        }
-    };
-
-    if (newModules.length === 0) return null;
-
-    return (
-        <Alert
-            variant="light"
-            color="teal"
-            radius="md"
-            title={
-                <Group gap={6} wrap="nowrap">
-                    <IconPackage size={14} />
-                    <Text size="xs" fw={600}>
-                        {newModules.length} new module{newModules.length !== 1 ? 's' : ''} available from original course
-                    </Text>
-                </Group>
-            }
-            withCloseButton={false}
-            styles={{
-                root: {
-                    padding: '10px 14px',
-                },
-                title: {
-                    marginBottom: 6,
-                },
-            }}
-        >
-            <Stack gap={6}>
-                {newModules.map(mod => (
-                    <Checkbox
-                        key={mod.originalModuleId}
-                        size="xs"
-                        checked={selectedModules.has(mod.originalModuleId)}
-                        onChange={() => toggleModule(mod.originalModuleId)}
-                        label={
-                            <Group gap={6} wrap="nowrap">
-                                <Text size="xs" fw={500} lineClamp={1}>
-                                    {mod.name}
-                                </Text>
-                                <Badge size="xs" color="gray" variant="light">
-                                    {mod.materialCount} material{mod.materialCount !== 1 ? 's' : ''}
-                                </Badge>
-                            </Group>
-                        }
-                    />
-                ))}
-
-                {/* Actions */}
-                <Group gap={6} mt={4}>
-                    <Button
-                        size="compact-xs"
-                        variant="filled"
-                        color="teal"
-                        leftSection={isApplying ? <Loader size={10} color="white" /> : <IconArrowDown size={12} />}
-                        onClick={handleApply}
-                        disabled={isApplying || isDismissing || selectedModules.size === 0}
-                    >
-                        {isApplying ? 'Adding...' : `Add ${selectedModules.size} module${selectedModules.size !== 1 ? 's' : ''}`}
-                    </Button>
-                    <Button
-                        size="compact-xs"
-                        variant="subtle"
-                        color="gray"
-                        leftSection={isDismissing ? <Loader size={10} /> : <IconX size={12} />}
-                        onClick={handleDismiss}
-                        disabled={isApplying || isDismissing}
-                    >
-                        Dismiss
-                    </Button>
-                </Group>
-            </Stack>
-        </Alert>
-    );
+          />{' '}
+          {mod.name} ({mod.materialCount} materials)
+        </label>
+      ))}
+      <button
+        type="button"
+        className="course-subsurface__button is-primary"
+        disabled={busy || !selected.size}
+        onClick={apply}
+      >
+        Add selected
+      </button>
+      <button type="button" className="course-subsurface__button" disabled={busy} onClick={dismiss}>
+        Dismiss
+      </button>
+    </div>
+  );
 };

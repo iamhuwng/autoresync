@@ -1,98 +1,320 @@
-
-
-import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { TeacherHeader } from '../components/navigation';
-import { VanillaLoader } from '../components/modern/VanillaLoader';
-import { RichContent } from '../core/components/RichContent';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useParams } from 'react-router-dom';
 import {
-    IconArrowLeft,
-    IconUsers,
-    IconSettings,
+    IconArchive,
+    IconArchiveOff,
+    IconArrowUpRight,
+    IconClock,
+    IconCopy,
+    IconExternalLink,
     IconList,
-    IconInbox,
+    IconPencil,
+    IconPlus,
+    IconSettings,
     IconShieldCheck,
     IconSpeakerphone,
-    IconPlus,
-    IconExternalLink,
-    IconClock
+    IconTrash,
+    IconUsers,
 } from '@tabler/icons-react';
-import { getCourse, updateCourse } from '../services/courseManager';
+import { RichContent } from '../core/components/RichContent';
+import { useAuth } from '../hooks/useAuth';
+import { useNavigation } from '../hooks/useNavigation';
+import { useFeatureTracking } from '../hooks/useFeatureTracking';
+import { useClipboard } from '../core/platform/hooks/useClipboard';
+import {
+    getCourse,
+    getModulesByCourse,
+    updateCourse,
+    archiveCourse,
+    restoreCourse,
+    hardDeleteCourse,
+} from '../services/courseManager';
 import { getClasses } from '../services/classManager';
-import { createCourseAnnouncement, getCourseAnnouncements, CourseAnnouncement } from '../services/courseAnnouncementService';
-import type { Course, Module } from '../types/course.types';
+import { getLinkedCourses, getEnrollmentsByCourse } from '../services/enrollmentManager';
+import { getRequestsByCourse } from '../services/courseRequestManager';
+import {
+    createCourseAnnouncement,
+    getCourseAnnouncements,
+    type CourseAnnouncement,
+} from '../services/courseAnnouncementService';
+import type {
+    ClassCourseLink,
+    Course,
+    CourseEnrollment,
+    CourseRequest,
+    Module,
+} from '../types/course.types';
 import { ModuleList } from '../components/course/ModuleList';
+import type { ExtendedMaterial } from '../components/course/ModuleItem';
 import { RequestReviewList } from '../components/course/RequestReviewList';
 import CourseAnnouncementEditor from '../components/course/CourseAnnouncementEditor';
+import { CourseCreateModal } from '../components/course/CourseCreateModal';
 import { ModuleSessionModal } from '../components/session/ModuleSessionModal';
 import { PracticeSettingsModal } from '../components/PracticeSettingsModal';
-import { useAuth } from '../hooks/useAuth';
-import { toast } from '../components/modern/ToastNotification';
-import { useFeatureTracking } from '../hooks/useFeatureTracking';
+import {
+    RecordDetailLayout,
+    TeacherUnderlineTabs,
+    TeacherStateBlock,
+    TeacherConfirmDialog,
+    buildOriginBackLabel,
+    createTeacherOriginState,
+    readTeacherOriginState,
+    toast,
+    type TeacherBreadcrumbItem,
+    type TeacherUnderlineTabItem,
+} from '../components/teacher-ui';
 import { FEATURE_IDS } from '../config/featureRegistry';
-import './TeacherCourseProfilePage.css';
+import {
+    CourseMaterialInspector,
+    type CourseMaterialInspectorTarget,
+} from './teacher-courses/CourseMaterialInspector';
+import {
+    courseVisibilityLabel,
+    courseVisibilityTone,
+    formatCourseDuration,
+    formatCourseVietnamDate,
+} from './teacher-courses/coursePresentation';
+import './teacher-courses/TeacherCourses.css';
 
-// Modern Components
-import { Card, CardBody, Button } from '../components/modern';
+type CourseDetailTab = 'modules' | 'classes_requests' | 'announcements' | 'settings';
+type LifecycleConfirmKind = 'archive' | 'restore' | 'delete';
 
-const TeacherCourseProfilePage = () => {
+const VALID_TABS: readonly CourseDetailTab[] = [
+    'modules',
+    'classes_requests',
+    'announcements',
+    'settings',
+];
+
+function parseInitialTab(tab?: string): CourseDetailTab {
+    return VALID_TABS.includes(tab as CourseDetailTab) ? (tab as CourseDetailTab) : 'modules';
+}
+
+function formatAnnouncementBodyHtml(raw: string): string {
+    if (!raw) return '';
+    // Preserve existing legacy HTML announcements as-is
+    if (/<\/?(?:p|div|br|strong|em|b|i|ul|ol|li|h[1-6]|a|span)\b/i.test(raw)) {
+        return raw;
+    }
+    const escaped = raw
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    const lines = escaped.split(/\r?\n/);
+    const out: string[] = [];
+    let inList = false;
+    for (const line of lines) {
+        const inline = (value: string) =>
+            value
+                .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+                .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+        if (/^###\s+/.test(line)) {
+            if (inList) {
+                out.push('</ul>');
+                inList = false;
+            }
+            out.push(`<h4>${inline(line.replace(/^###\s+/, ''))}</h4>`);
+        } else if (/^-\s+/.test(line)) {
+            if (!inList) {
+                out.push('<ul>');
+                inList = true;
+            }
+            out.push(`<li>${inline(line.replace(/^-\s+/, ''))}</li>`);
+        } else {
+            if (inList) {
+                out.push('</ul>');
+                inList = false;
+            }
+            out.push(line.trim() ? `<p>${inline(line)}</p>` : '');
+        }
+    }
+    if (inList) out.push('</ul>');
+    return out.filter(Boolean).join('');
+}
+
+const TeacherCourseProfilePage: React.FC = () => {
     const { courseId } = useParams<{ courseId: string }>();
-    const navigate = useNavigate();
+    const location = useLocation();
+    const originState = useMemo(() => readTeacherOriginState(location.state), [location.state]);
 
-    const { user, profile } = useAuth();
+    const { user, profile, loading: authLoading } = useAuth();
+    const { navigateTo } = useNavigation('teacher');
     const { trackAction } = useFeatureTracking(FEATURE_IDS.courses);
+    const { writeText } = useClipboard();
+
+    const reqIdRef = useRef(0);
+
     const [course, setCourse] = useState<Course | null>(null);
     const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
-    const [activeTab, setActiveTab] = useState<string | null>('modules');
+    const [loadError, setLoadError] = useState<string | null>(null);
+    const [notFound, setNotFound] = useState(false);
 
-    // Announcement State
+    const [activeTab, setActiveTab] = useState<CourseDetailTab>(() =>
+        parseInitialTab(originState?.tab),
+    );
+    const [moduleCount, setModuleCount] = useState(0);
     const [announcements, setAnnouncements] = useState<CourseAnnouncement[]>([]);
     const [classes, setClasses] = useState<{ id: string; name: string }[]>([]);
+    const [linkedClasses, setLinkedClasses] = useState<ClassCourseLink[]>([]);
+    const [enrollments, setEnrollments] = useState<CourseEnrollment[]>([]);
+    const [pendingRequestsCount, setPendingRequestsCount] = useState(0);
+
     const [isCreatingAnnouncement, setIsCreatingAnnouncement] = useState(false);
     const [isSubmittingAnnouncement, setIsSubmittingAnnouncement] = useState(false);
-
-    // Session Modal State
+    const [isEditModalOpen, setIsEditModalOpen] = useState(false);
     const [isSessionModalOpen, setIsSessionModalOpen] = useState(false);
     const [selectedModule, setSelectedModule] = useState<Module | null>(null);
+    const [inspectedMaterial, setInspectedMaterial] =
+        useState<CourseMaterialInspectorTarget | null>(null);
+    const [lifecycleConfirm, setLifecycleConfirm] = useState<LifecycleConfirmKind | null>(null);
+    const [lifecycleBusy, setLifecycleBusy] = useState(false);
 
-    useEffect(() => {
-        const loadCourseData = async () => {
-            if (!courseId || !user?.uid) return;
-            try {
-                // Super admins see ALL classes, teachers see only their own
-                const filterTeacherId = profile?.role === 'super_admin' ? undefined : user.uid;
+    const loadCourseData = useCallback(async () => {
+        if (authLoading) return;
+        if (!courseId) {
+            setCourse(null);
+            setNotFound(true);
+            setLoading(false);
+            return;
+        }
+        if (!user?.uid) {
+            setCourse(null);
+            setLoadError('Sign in to view this course.');
+            setLoading(false);
+            return;
+        }
 
-                const [fetchedCourse, fetchedAnnouncements, fetchedClasses] = await Promise.all([
-                    getCourse(courseId),
-                    getCourseAnnouncements(courseId),
-                    getClasses(filterTeacherId)
-                ]);
+        const reqId = ++reqIdRef.current;
+        setLoading(true);
+        setLoadError(null);
+        setNotFound(false);
 
-                if (!fetchedCourse) {
-                    setError('Course not found');
-                } else {
-                    setCourse(fetchedCourse as Course);
-                }
+        try {
+            const filterTeacherId = profile?.role === 'super_admin' ? undefined : user.uid;
+            const [
+                fetchedCourse,
+                fetchedAnnouncements,
+                fetchedClasses,
+                fetchedEnrollments,
+                fetchedRequests,
+                fetchedModules,
+            ] = await Promise.all([
+                getCourse(courseId),
+                getCourseAnnouncements(courseId).catch(() => [] as CourseAnnouncement[]),
+                getClasses(filterTeacherId).catch(() => []),
+                getEnrollmentsByCourse(courseId).catch(() => [] as CourseEnrollment[]),
+                getRequestsByCourse(courseId).catch(() => [] as CourseRequest[]),
+                getModulesByCourse(courseId).catch(() => [] as Module[]),
+            ]);
 
-                setAnnouncements(fetchedAnnouncements);
-                // Null safety for class names
-                setClasses(fetchedClasses.map((c: any) => ({
+            if (reqId !== reqIdRef.current) return;
+
+            if (!fetchedCourse) {
+                setCourse(null);
+                setNotFound(true);
+                return;
+            }
+
+            const linkedByClass = await Promise.all(
+                fetchedClasses.map((cls) => getLinkedCourses(cls.id).catch(() => [] as ClassCourseLink[])),
+            );
+            if (reqId !== reqIdRef.current) return;
+            const fetchedLinks = linkedByClass
+                .flat()
+                .filter((link) => link.originalCourseId === courseId || link.courseId === courseId);
+
+            setCourse(fetchedCourse);
+            setAnnouncements(fetchedAnnouncements);
+            setClasses(
+                fetchedClasses.map((c) => ({
                     id: c.id,
-                    name: c.name || 'Unnamed Class'
-                })));
-
-            } catch (err) {
-                console.error(err);
-                setError('Failed to load course data');
-            } finally {
+                    name: c.name || 'Unnamed Class',
+                })),
+            );
+            setLinkedClasses(fetchedLinks);
+            setEnrollments(fetchedEnrollments);
+            setPendingRequestsCount(
+                fetchedRequests.filter((req) => req.status === 'pending').length,
+            );
+            setModuleCount(fetchedModules.length);
+        } catch (err) {
+            console.error('Error loading course profile:', err);
+            if (reqId !== reqIdRef.current) return;
+            setCourse(null);
+            setLoadError('Could not load course details. Please try again.');
+        } finally {
+            if (reqId === reqIdRef.current) {
                 setLoading(false);
             }
-        };
-        loadCourseData();
-    }, [courseId, user?.uid, profile]);
+        }
+    }, [authLoading, courseId, profile?.role, user?.uid]);
 
-    const handleCreateAnnouncement = async (data: { title: string; content: string; attachments: any[]; targetClassIds: string[] }) => {
+    useEffect(() => {
+        setInspectedMaterial(null);
+        setIsCreatingAnnouncement(false);
+        setLifecycleConfirm(null);
+        setActiveTab(parseInitialTab(originState?.tab));
+    }, [courseId, originState?.tab]);
+
+    useEffect(() => {
+        void loadCourseData();
+        return () => {
+            reqIdRef.current += 1;
+        };
+    }, [loadCourseData]);
+
+    const handleTabChange = useCallback(
+        (nextTab: CourseDetailTab) => {
+            setActiveTab(nextTab);
+            if (nextTab !== 'modules') {
+                setInspectedMaterial(null);
+            }
+            if (courseId) {
+                trackAction('viewCourseTab', { courseId, tab: nextTab });
+            }
+        },
+        [courseId, trackAction],
+    );
+
+    const handleBack = useCallback(() => {
+        if (originState) {
+            navigateTo(originState.originRoute, originState.originParams, {
+                reason: 'teacher_course_detail_return',
+                state: createTeacherOriginState(originState),
+            });
+            return;
+        }
+        navigateTo('TEACHER_COURSES', {}, { reason: 'back_to_courses' });
+    }, [navigateTo, originState]);
+
+    const buildCourseOriginState = useCallback(
+        () =>
+            createTeacherOriginState({
+                originRoute: 'TEACHER_COURSE_DETAIL',
+                originLabel: course?.name || 'Course',
+                originParams: courseId ? { courseId } : undefined,
+                tab: activeTab,
+            }),
+        [activeTab, course?.name, courseId],
+    );
+
+    const handleCopyCode = useCallback(async () => {
+        if (!course?.code) return;
+        const copied = await writeText(course.code);
+        if (copied) {
+            trackAction('copyCourseCode', { courseId: course.id });
+            toast.success(`Copied course code ${course.code}.`);
+        } else {
+            toast.error('Could not copy course code.');
+        }
+    }, [course, trackAction, writeText]);
+
+    const handleCreateAnnouncement = async (data: {
+        title: string;
+        content: string;
+        attachments: { name: string; url: string; type: string; size?: number }[];
+        targetClassIds: string[];
+    }) => {
         if (!course || !user?.uid) return;
 
         trackAction('addAnnouncement', { courseId: course.id });
@@ -102,428 +324,810 @@ const TeacherCourseProfilePage = () => {
                 courseId: course.id,
                 courseName: course.name,
                 teacherId: user.uid,
-                teacherName: user.displayName || 'Teacher',
+                teacherName: profile?.displayName || user.displayName || 'Teacher',
                 title: data.title,
                 content: data.content,
                 attachments: data.attachments,
-                targetClassIds: data.targetClassIds
+                targetClassIds: data.targetClassIds,
             });
 
             if (result.success) {
                 toast.success('Announcement posted.');
-                void result.deliveryPromise?.then((delivery) => {
-                    if (delivery.delivered > 0 && delivery.failed + delivery.unknown + delivery.unattempted === 0) {
-                        toast.info(`${delivery.delivered} student notifications sent.`);
-                    } else if (delivery.delivered > 0) {
-                        toast.warning(`${delivery.delivered} notifications sent; ${delivery.failed + delivery.unknown + delivery.unattempted} others were not confirmed.`);
-                    } else if (delivery.status === 'skipped' && delivery.unattempted === 0) {
-                        toast.info('No eligible enrolled students to notify.');
-                    } else {
-                        toast.warning('Notification delivery could not be confirmed.');
-                    }
-                }).catch(() => toast.warning('Notification delivery could not be confirmed.'));
+                void result.deliveryPromise
+                    ?.then((delivery) => {
+                        if (
+                            delivery.delivered > 0 &&
+                            delivery.failed + delivery.unknown + delivery.unattempted === 0
+                        ) {
+                            toast.info(`${delivery.delivered} student notifications sent.`);
+                        } else if (delivery.delivered > 0) {
+                            toast.warning(
+                                `${delivery.delivered} notifications sent; ${delivery.failed + delivery.unknown + delivery.unattempted} others were not confirmed.`,
+                            );
+                        } else if (delivery.status === 'skipped' && delivery.unattempted === 0) {
+                            toast.info('No eligible enrolled students to notify.');
+                        } else {
+                            toast.warning('Notification delivery could not be confirmed.');
+                        }
+                    })
+                    .catch(() => toast.warning('Notification delivery could not be confirmed.'));
                 setIsCreatingAnnouncement(false);
-                // Refresh list
                 const updated = await getCourseAnnouncements(course.id);
                 setAnnouncements(updated);
             } else {
                 throw new Error(result.error);
             }
-        } catch (err: any) {
-            toast.error(err.message || 'Could not post announcement.');
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'Could not post announcement.');
         } finally {
             setIsSubmittingAnnouncement(false);
         }
     };
 
-    const handleBack = () => {
-        navigate('/teacher/courses');
+    const handleToggleAutoApprove = async (nextVal: boolean) => {
+        if (!course) return;
+        const previousVal = Boolean(course.autoApproveWithCode);
+        setCourse({ ...course, autoApproveWithCode: nextVal });
+        trackAction('editCourse', { courseId: course.id, setting: 'autoApproveWithCode' });
+        try {
+            const result = await updateCourse(course.id, { autoApproveWithCode: nextVal });
+            if (!result.success) {
+                throw new Error(result.error || 'Could not update enrollment flow.');
+            }
+            toast.success('Enrollment flow updated.');
+        } catch (err) {
+            setCourse((current) =>
+                current ? { ...current, autoApproveWithCode: previousVal } : current,
+            );
+            toast.error(err instanceof Error ? err.message : 'Could not update enrollment flow.');
+        }
     };
 
-    const handleStartSession = (module: Module) => {
-        setSelectedModule(module);
-        setIsSessionModalOpen(true);
+    const handleCommitLifecycle = async () => {
+        if (!course || !lifecycleConfirm) return;
+        setLifecycleBusy(true);
+        try {
+            if (lifecycleConfirm === 'archive') {
+                const res = await archiveCourse(course.id);
+                if (!res.success) {
+                    toast.error(res.error || 'Could not archive course.');
+                    return;
+                }
+                trackAction('archiveCourse', { courseId: course.id });
+                toast.success(`Archived course "${course.name}".`);
+                setLifecycleConfirm(null);
+                await loadCourseData();
+                return;
+            }
+
+            if (lifecycleConfirm === 'restore') {
+                const res = await restoreCourse(course.id);
+                if (!res.success) {
+                    toast.error(res.error || 'Could not restore course.');
+                    return;
+                }
+                trackAction('restoreCourse', { courseId: course.id });
+                toast.success(`Restored course "${course.name}".`);
+                setLifecycleConfirm(null);
+                await loadCourseData();
+                return;
+            }
+
+            const res = await hardDeleteCourse(course.id);
+            if (!res.success) {
+                toast.error(res.error || 'Could not delete course.');
+                return;
+            }
+            trackAction('deleteCourse', { courseId: course.id });
+            toast.success(`Permanently deleted course "${course.name}".`);
+            setLifecycleConfirm(null);
+            navigateTo('TEACHER_COURSES', {}, { reason: 'course_deleted' });
+        } catch (err) {
+            console.error('Error updating course lifecycle:', err);
+            toast.error('An unexpected error occurred.');
+        } finally {
+            setLifecycleBusy(false);
+        }
     };
 
-    const handleSessionModalClose = () => {
-        setIsSessionModalOpen(false);
-        setSelectedModule(null);
-    };
+    const handleStartModuleSession = useCallback(
+        (module: Module) => {
+            trackAction('startModuleSession', { courseId: course?.id, moduleId: module.id });
+            setSelectedModule(module);
+            setIsSessionModalOpen(true);
+        },
+        [course?.id, trackAction],
+    );
 
-    const handleLogout = async () => {
-        navigate('/login', { replace: true });
-    };
+    const handleInspectMaterial = useCallback(
+        (material: ExtendedMaterial) => {
+            setInspectedMaterial({
+                materialId: material.materialId,
+                title: material.title,
+                courseId: courseId || material.courseId,
+                courseName: course?.name,
+                moduleId: material.moduleId,
+                materialKind: material.materialKind,
+                titleSnapshot: material.titleSnapshot || material.title,
+                snapshotVersionId: material.snapshotVersionId,
+            });
+        },
+        [course?.name, courseId],
+    );
 
-    if (loading) {
+    const classNameMap = useMemo(() => {
+        const map = new Map<string, string>();
+        for (const cls of classes) {
+            map.set(cls.id, cls.name);
+        }
+        return map;
+    }, [classes]);
+
+    const activeDirectEnrollmentCount = useMemo(
+        () =>
+            enrollments.filter(
+                (item) => item.status === 'active' && item.enrollmentType !== 'class-based',
+            ).length,
+        [enrollments],
+    );
+
+    const breadcrumbs = useMemo<readonly TeacherBreadcrumbItem[]>(
+        () => [
+            { label: 'Home', route: 'TEACHER_HOME' },
+            { label: 'Courses', route: 'TEACHER_COURSES' },
+            { label: course?.name || 'Course Detail' },
+        ],
+        [course?.name],
+    );
+
+    const backLabel = buildOriginBackLabel(originState, 'Courses');
+
+    const lifecycleConfirmCopy = useMemo(() => {
+        if (!course || !lifecycleConfirm) return null;
+        if (lifecycleConfirm === 'archive') {
+            return {
+                title: `Archive "${course.name}"?`,
+                message:
+                    'Archiving hides this course from the catalog and pauses student access. You can restore it later.',
+                confirmLabel: lifecycleBusy ? 'Archiving...' : 'Archive Course',
+                tone: 'default' as const,
+            };
+        }
+        if (lifecycleConfirm === 'restore') {
+            return {
+                title: `Restore "${course.name}"?`,
+                message: 'Restoring moves this course back to Active status.',
+                confirmLabel: lifecycleBusy ? 'Restoring...' : 'Restore Course',
+                tone: 'default' as const,
+            };
+        }
+        return {
+            title: `Delete "${course.name}" permanently?`,
+            message:
+                'This action cannot be undone and removes all modules and material links. Student test records remain preserved.',
+            confirmLabel: lifecycleBusy ? 'Deleting...' : 'Delete Permanently',
+            tone: 'danger' as const,
+        };
+    }, [course, lifecycleBusy, lifecycleConfirm]);
+
+    if (authLoading || loading) {
         return (
-            <div style={{
-                minHeight: '100vh',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: 'linear-gradient(135deg, #faf5ff 0%, #f0f9ff 100%)'
-            }}>
-                <span role="status" aria-label="Loading course"><VanillaLoader size="xl" /></span>
-            </div>
+            <RecordDetailLayout
+                route="TEACHER_COURSE_DETAIL"
+                pageTitle="Course Detail"
+                documentTitle="Course Detail — LuyenTap"
+                breadcrumbs={breadcrumbs}
+                backLabel={backLabel}
+                onBack={handleBack}
+                mainClassName="teacher-course-detail-page"
+            >
+                <TeacherStateBlock variant="loading" title="Loading course details..." />
+            </RecordDetailLayout>
         );
     }
 
-    if (error || !course) {
+    if (loadError) {
         return (
-            <div style={{ padding: '4rem', textAlign: 'center' }}>
-                <div role="alert" style={{ maxWidth: '500px', margin: '0 auto' }}>
-                    {error || 'Course not found'}
-                </div>
-                <Button variant="glass" mt="xl" onClick={handleBack}>
-                    <IconArrowLeft size={16} /> Back to Courses
-                </Button>
-            </div>
+            <RecordDetailLayout
+                route="TEACHER_COURSE_DETAIL"
+                pageTitle="Course Detail"
+                documentTitle="Course Detail — LuyenTap"
+                breadcrumbs={breadcrumbs}
+                backLabel={backLabel}
+                onBack={handleBack}
+                mainClassName="teacher-course-detail-page"
+            >
+                <TeacherStateBlock
+                    variant="error"
+                    title={loadError}
+                    actionLabel="Retry"
+                    onAction={() => void loadCourseData()}
+                    secondaryActionLabel={backLabel}
+                    onSecondaryAction={handleBack}
+                />
+            </RecordDetailLayout>
         );
     }
+
+    if (notFound || !course) {
+        return (
+            <RecordDetailLayout
+                route="TEACHER_COURSE_DETAIL"
+                pageTitle="Course Detail"
+                documentTitle="Course Not Found — LuyenTap"
+                breadcrumbs={breadcrumbs}
+                backLabel={backLabel}
+                onBack={handleBack}
+                mainClassName="teacher-course-detail-page"
+            >
+                <TeacherStateBlock
+                    variant="empty"
+                    title="Course not found"
+                    detail="This course may have been deleted or the link is no longer valid."
+                    actionLabel={backLabel}
+                    onAction={handleBack}
+                />
+            </RecordDetailLayout>
+        );
+    }
+
+    const isArchived = Boolean(course.archivedAt);
+    const durationLabel = formatCourseDuration(course.duration);
+    const hasRequirements = Boolean(course.entranceRequirements || course.graduateTarget);
+
+    const tabItems: TeacherUnderlineTabItem<CourseDetailTab>[] = [
+        {
+            id: 'modules',
+            label: 'Modules',
+            icon: <IconList size={15} stroke={1.8} aria-hidden="true" />,
+            count: moduleCount,
+        },
+        {
+            id: 'classes_requests',
+            label: 'Classes & Requests',
+            icon: <IconUsers size={15} stroke={1.8} aria-hidden="true" />,
+            count: pendingRequestsCount > 0 ? pendingRequestsCount : linkedClasses.length,
+        },
+        {
+            id: 'announcements',
+            label: 'Announcements',
+            icon: <IconSpeakerphone size={15} stroke={1.8} aria-hidden="true" />,
+            count: announcements.length,
+        },
+        {
+            id: 'settings',
+            label: 'Settings',
+            icon: <IconSettings size={15} stroke={1.8} aria-hidden="true" />,
+        },
+    ];
 
     return (
         <>
-            <TeacherHeader
+            <RecordDetailLayout
+                route="TEACHER_COURSE_DETAIL"
                 pageTitle={course.name}
-                userId={user?.uid || ''}
-                userRole={profile?.role || 'teacher'}
-                userDisplayName={profile?.displayName || user?.displayName || user?.email}
-                userEmail={profile?.email || user?.email}
-                userAvatarUrl={profile?.avatarUrl || profile?.photoURL || user?.photoURL}
-                onLogout={handleLogout}
-                hideBackButton={false}
-                hideNavigation={false}
-                hideBreadcrumbs={false}
+                documentTitle={`${course.name} — Courses — LuyenTap`}
+                breadcrumbs={breadcrumbs}
+                backLabel={backLabel}
+                onBack={handleBack}
+                mainClassName="teacher-course-detail-page"
+                inspectorOpen={Boolean(inspectedMaterial)}
+                inspector={
+                    <CourseMaterialInspector
+                        target={inspectedMaterial}
+                        mode="split"
+                        originState={buildCourseOriginState()}
+                        onClose={() => setInspectedMaterial(null)}
+                    />
+                }
+                masthead={
+                    <div className="tco-detail-masthead">
+                        <div className="tco-detail-masthead__badges">
+                            <span className={`tco-pill ${isArchived ? 'is-archived' : 'is-active'}`}>
+                                {isArchived ? 'Archived' : 'Active'}
+                            </span>
+                            {course.type && (
+                                <span className="tco-pill is-neutral">{course.type}</span>
+                            )}
+                            <span className={`tco-pill ${courseVisibilityTone(course.visibility)}`}>
+                                {courseVisibilityLabel(course.visibility)}
+                            </span>
+                            <button
+                                type="button"
+                                className="tco-code-btn"
+                                aria-label={`Copy course code ${course.code}`}
+                                title="Copy course code"
+                                onClick={() => void handleCopyCode()}
+                            >
+                                <code>{course.code}</code>
+                                <IconCopy size={12} stroke={1.8} aria-hidden="true" />
+                            </button>
+                            {durationLabel !== '—' && (
+                                <span className="tco-pill is-neutral">{durationLabel}</span>
+                            )}
+                            {hasRequirements && (
+                                <span className="tco-pill is-neutral">
+                                    {course.entranceRequirements || 'Open'} &rarr;{' '}
+                                    {course.graduateTarget || 'Flexible'}
+                                </span>
+                            )}
+                        </div>
+                        {course.description && (
+                            <p className="tco-detail-masthead__desc">{course.description}</p>
+                        )}
+                    </div>
+                }
+                actions={
+                    <div className="tco-btn-group">
+                        <button
+                            type="button"
+                            className="tco-btn"
+                            onClick={() => {
+                                trackAction('editCourse', { courseId: course.id });
+                                setIsEditModalOpen(true);
+                            }}
+                        >
+                            <IconPencil size={14} stroke={1.8} aria-hidden="true" />
+                            <span>Edit Course</span>
+                        </button>
+                        <button
+                            type="button"
+                            className="tco-btn is-primary"
+                            onClick={() => {
+                                handleTabChange('announcements');
+                                setIsCreatingAnnouncement(true);
+                            }}
+                        >
+                            <IconSpeakerphone size={14} stroke={1.8} aria-hidden="true" />
+                            <span>Post Announcement</span>
+                        </button>
+                        {isArchived ? (
+                            <button
+                                type="button"
+                                className="tco-btn"
+                                onClick={() => setLifecycleConfirm('restore')}
+                            >
+                                <IconArchiveOff size={14} stroke={1.8} aria-hidden="true" />
+                                <span>Restore</span>
+                            </button>
+                        ) : (
+                            <button
+                                type="button"
+                                className="tco-btn"
+                                onClick={() => setLifecycleConfirm('archive')}
+                            >
+                                <IconArchive size={14} stroke={1.8} aria-hidden="true" />
+                                <span>Archive</span>
+                            </button>
+                        )}
+                    </div>
+                }
+                tabs={
+                    <TeacherUnderlineTabs
+                        items={tabItems}
+                        activeId={activeTab}
+                        onChange={handleTabChange}
+                        ariaLabel="Course sections"
+                    />
+                }
+            >
+                {activeTab === 'modules' && courseId && (
+                    <section role="tabpanel" aria-label="Modules">
+                        <ModuleList
+                            courseId={courseId}
+                            onStartSession={handleStartModuleSession}
+                            onInspectMaterial={handleInspectMaterial}
+                            selectedMaterialId={inspectedMaterial?.materialId ?? null}
+                            onModulesCountChange={setModuleCount}
+                        />
+
+                        {selectedModule && (
+                            <ModuleSessionModal
+                                opened={isSessionModalOpen}
+                                onClose={() => {
+                                    setIsSessionModalOpen(false);
+                                    setSelectedModule(null);
+                                }}
+                                courseId={courseId}
+                                courseName={course.name}
+                                moduleId={selectedModule.id}
+                                moduleName={selectedModule.name}
+                            />
+                        )}
+                    </section>
+                )}
+
+                {activeTab === 'classes_requests' && courseId && (
+                    <section role="tabpanel" aria-label="Classes & Requests" className="tco-tab-stack">
+                        <div className="tco-section">
+                            <div className="tco-section-bar">
+                                <div className="tco-section-bar__title">
+                                    <h2 className="tco-section-heading">
+                                        Pending Enrollment Requests
+                                    </h2>
+                                    {pendingRequestsCount > 0 && (
+                                        <span className="tco-pill is-warm">
+                                            {pendingRequestsCount}
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+                            <RequestReviewList courseId={courseId} courseName={course.name} />
+                        </div>
+
+                        <div className="tco-section">
+                            <div className="tco-section-bar">
+                                <div className="tco-section-bar__title">
+                                    <h2 className="tco-section-heading">
+                                        Linked Classes &amp; Enrollments
+                                    </h2>
+                                    <span className="tco-pill is-neutral">
+                                        {linkedClasses.length}{' '}
+                                        {linkedClasses.length === 1 ? 'class' : 'classes'}
+                                    </span>
+                                    <span className="tco-pill is-active">
+                                        {activeDirectEnrollmentCount} direct{' '}
+                                        {activeDirectEnrollmentCount === 1
+                                            ? 'enrollment'
+                                            : 'enrollments'}
+                                    </span>
+                                </div>
+                            </div>
+
+                            {linkedClasses.length === 0 ? (
+                                <TeacherStateBlock
+                                    variant="empty"
+                                    title="No classes linked to this course yet"
+                                    detail="Open any class in Classes to link this course for automatic student delivery."
+                                    compact
+                                />
+                            ) : (
+                                <div className="tco-linked-grid">
+                                    {linkedClasses.map((link) => {
+                                        const resolvedName =
+                                            classNameMap.get(link.classId) || 'Class';
+                                        const isExpired =
+                                            typeof link.expiresAt === 'number' &&
+                                            link.expiresAt < Date.now();
+                                        return (
+                                            <article key={link.id} className="tco-linked-card">
+                                                <div className="tco-linked-card__info">
+                                                    <span className="tco-linked-card__name">
+                                                        {resolvedName}
+                                                    </span>
+                                                    <div className="tco-row-meta">
+                                                        {link.expiresAt ? (
+                                                            <span
+                                                                className={
+                                                                    isExpired
+                                                                        ? 'tco-pill is-warm'
+                                                                        : undefined
+                                                                }
+                                                            >
+                                                                {isExpired ? 'Expired' : 'Expires'}{' '}
+                                                                {formatCourseVietnamDate(
+                                                                    link.expiresAt,
+                                                                )}
+                                                            </span>
+                                                        ) : (
+                                                            <span>No expiry</span>
+                                                        )}
+                                                        {link.isAutoEnroll && (
+                                                            <span className="tco-pill is-active">
+                                                                Auto-enroll
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    className="tco-btn is-compact"
+                                                    onClick={() => {
+                                                        trackAction('openLinkedClass', {
+                                                            courseId: course.id,
+                                                            classId: link.classId,
+                                                        });
+                                                        navigateTo(
+                                                            'TEACHER_CLASS_DETAIL',
+                                                            { classId: link.classId },
+                                                            {
+                                                                reason: 'open_linked_class_from_course',
+                                                                state: buildCourseOriginState(),
+                                                            },
+                                                        );
+                                                    }}
+                                                >
+                                                    <span>Open Class</span>
+                                                    <IconArrowUpRight
+                                                        size={13}
+                                                        stroke={1.8}
+                                                        aria-hidden="true"
+                                                    />
+                                                </button>
+                                            </article>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                    </section>
+                )}
+
+                {activeTab === 'announcements' && (
+                    <section role="tabpanel" aria-label="Announcements" className="tco-tab-stack">
+                        <div className="tco-section-bar">
+                            <div className="tco-section-bar__title">
+                                <h2 className="tco-section-heading">Course Announcements</h2>
+                                <span className="tco-pill is-neutral">{announcements.length}</span>
+                            </div>
+                            {!isCreatingAnnouncement && (
+                                <button
+                                    type="button"
+                                    className="tco-btn is-primary"
+                                    onClick={() => setIsCreatingAnnouncement(true)}
+                                >
+                                    <IconPlus size={15} stroke={2} aria-hidden="true" />
+                                    <span>Post Announcement</span>
+                                </button>
+                            )}
+                        </div>
+
+                        {isCreatingAnnouncement ? (
+                            <div className="tco-composer-card">
+                                <CourseAnnouncementEditor
+                                    courseName={course.name}
+                                    classes={classes}
+                                    onSubmit={handleCreateAnnouncement}
+                                    onCancel={() => setIsCreatingAnnouncement(false)}
+                                    isSubmitting={isSubmittingAnnouncement}
+                                />
+                            </div>
+                        ) : announcements.length === 0 ? (
+                            <TeacherStateBlock
+                                variant="empty"
+                                title="No announcements yet"
+                                detail="Keep enrolled students updated by posting your first course announcement."
+                                actionLabel="Post Announcement"
+                                onAction={() => setIsCreatingAnnouncement(true)}
+                                compact
+                            />
+                        ) : (
+                            <div className="tco-announcement-list">
+                                {announcements.map((announcement) => (
+                                    <article
+                                        key={announcement.id}
+                                        className="tco-announcement-card"
+                                    >
+                                        <div className="tco-announcement-card__head">
+                                            <div>
+                                                <h3 className="tco-announcement-card__title">
+                                                    {announcement.title}
+                                                </h3>
+                                                <div className="tco-row-meta">
+                                                    <IconClock
+                                                        size={12}
+                                                        stroke={1.8}
+                                                        aria-hidden="true"
+                                                    />
+                                                    <span>
+                                                        {formatCourseVietnamDate(
+                                                            announcement.createdAt,
+                                                        )}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            <span className="tco-pill is-neutral">
+                                                {(Array.isArray(announcement.targetClassIds)
+                                                    ? announcement.targetClassIds.length > 0
+                                                    : Boolean(
+                                                          announcement.targetClassIds &&
+                                                              Object.keys(announcement.targetClassIds)
+                                                                  .length > 0,
+                                                      ))
+                                                    ? 'Selected classes'
+                                                    : 'All enrolled students'}
+                                            </span>
+                                        </div>
+
+                                        <RichContent
+                                            className="tco-announcement-card__body"
+                                            content={formatAnnouncementBodyHtml(announcement.content)}
+                                            format="html"
+                                        />
+
+                                        {announcement.attachments &&
+                                            announcement.attachments.length > 0 && (
+                                                <div className="tco-announcement-card__attachments">
+                                                    {announcement.attachments.map((att, idx) => (
+                                                        <a
+                                                            key={`${att.url}-${idx}`}
+                                                            href={att.url}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="tco-attachment-link"
+                                                        >
+                                                            <IconExternalLink
+                                                                size={12}
+                                                                stroke={1.8}
+                                                                aria-hidden="true"
+                                                            />
+                                                            <span>{att.name}</span>
+                                                        </a>
+                                                    ))}
+                                                </div>
+                                            )}
+
+                                        <div className="tco-announcement-card__foot">
+                                            <span>{announcement.teacherName || 'Teacher'}</span>
+                                        </div>
+                                    </article>
+                                ))}
+                            </div>
+                        )}
+                    </section>
+                )}
+
+                {activeTab === 'settings' && courseId && (
+                    <section role="tabpanel" aria-label="Settings" className="tco-tab-stack">
+                        <div className="tco-settings-panel">
+                            <h2 className="tco-section-heading">Practice Settings</h2>
+                            <PracticeSettingsModal
+                                inline
+                                opened={true}
+                                onClose={() => {}}
+                                courseId={courseId}
+                            />
+                        </div>
+
+                        <div className="tco-settings-panel">
+                            <h2 className="tco-section-heading">Enrollment Flow</h2>
+                            <div className="tco-settings-row">
+                                <div className="tco-settings-row__copy">
+                                    <span className="tco-settings-row__title">
+                                        <IconShieldCheck
+                                            size={15}
+                                            stroke={1.8}
+                                            aria-hidden="true"
+                                            style={{ verticalAlign: 'text-bottom', marginRight: 6 }}
+                                        />
+                                        Auto-approve with code
+                                    </span>
+                                    <p className="tco-settings-row__desc">
+                                        When enabled, students who enter the correct course code for
+                                        a protected course are enrolled automatically without manual
+                                        review.
+                                    </p>
+                                </div>
+                                <label className="tco-switch-label">
+                                    <input
+                                        type="checkbox"
+                                        role="switch"
+                                        aria-label="Auto-approve with code"
+                                        className="tco-switch-input"
+                                        checked={Boolean(course.autoApproveWithCode)}
+                                        onChange={(event) =>
+                                            void handleToggleAutoApprove(
+                                                event.currentTarget.checked,
+                                            )
+                                        }
+                                    />
+                                </label>
+                            </div>
+                        </div>
+
+                        {course.note && (
+                            <div className="tco-settings-panel">
+                                <div className="tco-section-bar">
+                                    <h2 className="tco-section-heading">Private Notes</h2>
+                                    <button
+                                        type="button"
+                                        className="tco-btn is-compact"
+                                        onClick={() => setIsEditModalOpen(true)}
+                                    >
+                                        <IconPencil size={13} stroke={1.8} aria-hidden="true" />
+                                        <span>Edit Course</span>
+                                    </button>
+                                </div>
+                                <p className="tco-private-note">{course.note}</p>
+                            </div>
+                        )}
+
+                        <div className="tco-settings-panel is-danger">
+                            <h2 className="tco-section-heading">Lifecycle &amp; Danger Zone</h2>
+                            {!isArchived ? (
+                                <div className="tco-settings-row">
+                                    <div className="tco-settings-row__copy">
+                                        <span className="tco-settings-row__title">
+                                            Archive Course
+                                        </span>
+                                        <p className="tco-settings-row__desc">
+                                            Hide this course from the catalog and pause student
+                                            access. You can restore it later.
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        className="tco-btn is-danger-outline"
+                                        onClick={() => setLifecycleConfirm('archive')}
+                                    >
+                                        <IconArchive size={14} stroke={1.8} aria-hidden="true" />
+                                        <span>Archive Course</span>
+                                    </button>
+                                </div>
+                            ) : (
+                                <>
+                                    <div className="tco-settings-row">
+                                        <div className="tco-settings-row__copy">
+                                            <span className="tco-settings-row__title">
+                                                Restore Course
+                                            </span>
+                                            <p className="tco-settings-row__desc">
+                                                Return this course to Active status so it can be
+                                                delivered again.
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            className="tco-btn"
+                                            onClick={() => setLifecycleConfirm('restore')}
+                                        >
+                                            <IconArchiveOff
+                                                size={14}
+                                                stroke={1.8}
+                                                aria-hidden="true"
+                                            />
+                                            <span>Restore Course</span>
+                                        </button>
+                                    </div>
+                                    <div className="tco-settings-row">
+                                        <div className="tco-settings-row__copy">
+                                            <span className="tco-settings-row__title">
+                                                Delete Permanently
+                                            </span>
+                                            <p className="tco-settings-row__desc">
+                                                Permanently remove this course, its modules, and
+                                                material links. Historical student test records are
+                                                preserved.
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            className="tco-btn is-danger-outline"
+                                            onClick={() => setLifecycleConfirm('delete')}
+                                        >
+                                            <IconTrash size={14} stroke={1.8} aria-hidden="true" />
+                                            <span>Delete Permanently</span>
+                                        </button>
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    </section>
+                )}
+            </RecordDetailLayout>
+
+            <CourseCreateModal
+                opened={isEditModalOpen}
+                onClose={() => setIsEditModalOpen(false)}
+                onSuccess={() => {
+                    setIsEditModalOpen(false);
+                    void loadCourseData();
+                }}
+                courseToEdit={course}
             />
 
-            <div
-                style={{
-                    minHeight: 'calc(100vh - 180px)',
-                    background: 'linear-gradient(135deg, #faf5ff 0%, #f0f9ff 25%, #f0fdfa 50%, #fff7ed 75%, #faf5ff 100%)',
-                    backgroundAttachment: 'fixed',
-                    padding: '2rem 1rem',
+            <TeacherConfirmDialog
+                open={Boolean(lifecycleConfirm && lifecycleConfirmCopy)}
+                title={lifecycleConfirmCopy?.title ?? 'Confirm action'}
+                message={lifecycleConfirmCopy?.message ?? ''}
+                confirmLabel={lifecycleConfirmCopy?.confirmLabel}
+                tone={lifecycleConfirmCopy?.tone}
+                busy={lifecycleBusy}
+                onCancel={() => {
+                    if (!lifecycleBusy) setLifecycleConfirm(null);
                 }}
-            >
-                <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
-                    {/* Course Code Badge */}
-                    <div style={{ marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                        <span className="course-badge">
-                            {course.visibility.toUpperCase()}
-                        </span>
-                        <span style={{ fontSize: '0.875rem', fontWeight: 600, color: '#64748b' }}>CODE:</span>
-                        <span style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: '1rem', color: '#4f46e5', background: 'rgba(99, 102, 241, 0.1)', padding: '0.25rem 0.75rem', borderRadius: '0.5rem' }}>
-                            {course.code}
-                        </span>
-                        <span style={{ margin: '0 0.25rem', opacity: 0.3 }}>|</span>
-                        <span style={{ fontSize: '0.875rem', fontWeight: 600, color: '#64748b' }}>TYPE:</span>
-                        <span className="course-badge">
-                            {course.type.toUpperCase()}
-                        </span>
-                    </div>
-
-                    {/* Course Overview Card (Glass) */}
-                    <Card
-                        variant="glass"
-                        style={{
-                            marginBottom: '2rem',
-                            animation: 'slideDown 0.5s ease-out'
-                        }}
-                    >
-                        <CardBody style={{ display: 'flex', alignItems: 'flex-start', gap: '2rem', flexWrap: 'wrap' }}>
-                            <div style={{
-                                width: '80px',
-                                height: '80px',
-                                borderRadius: '20px',
-                                background: 'linear-gradient(135deg, #8b5cf6 0%, #ec4899 100%)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                color: '#fff',
-                                fontSize: '2.5rem',
-                                fontWeight: 900,
-                                boxShadow: '0 10px 25px -5px rgba(139, 92, 246, 0.3)'
-                            }}>
-                                {course.name.charAt(0)}
-                            </div>
-                            <div style={{ flex: 1, minWidth: '300px' }}>
-                                <h3 style={{ fontSize: '1.5rem', fontWeight: 800, color: '#1e293b', marginBottom: '0.5rem' }}>Course Overview</h3>
-                                <p style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                                    {course.description || "No description provided for this course. Access the settings tab to update course information."}
-                                </p>
-                            </div>
-                            <div style={{ display: 'flex', gap: '1rem' }}>
-                                <Card variant="lavender" style={{ minWidth: '120px' }}>
-                                    <CardBody style={{ textAlign: 'center', padding: '1rem' }}>
-                                        <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#6d28d9' }}>{announcements.length}</div>
-                                        <div style={{ fontSize: '0.65rem', fontWeight: 800, color: '#8b5cf6', textTransform: 'uppercase' }}>Announcements</div>
-                                    </CardBody>
-                                </Card>
-                                <Card variant="sky" style={{ minWidth: '120px' }}>
-                                    <CardBody style={{ textAlign: 'center', padding: '1rem' }}>
-                                        <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#0369a1' }}>0</div>
-                                        <div style={{ fontSize: '0.65rem', fontWeight: 800, color: '#0ea5e9', textTransform: 'uppercase' }}>Active Students</div>
-                                    </CardBody>
-                                </Card>
-                            </div>
-                        </CardBody>
-                    </Card>
-
-                    <Card
-                        variant="glass"
-                        style={{
-                            animation: 'slideUp 0.5s ease-out 0.1s backwards',
-                            minHeight: '500px'
-                        }}
-                    >
-                        <CardBody>
-                            <div className="course-tabs">
-                                <div role="tablist" aria-label="Course sections" className="course-tabs-list" onKeyDown={(event) => {
-                                    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-                                    const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-                                    const index = tabs.indexOf(event.target as HTMLButtonElement);
-                                    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
-                                        : (index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length;
-                                    event.preventDefault();
-                                    tabs[next]?.focus();
-                                    tabs[next]?.click();
-                                }}>
-                                    <button type="button" role="tab" id="course-tab-modules" aria-controls="course-panel-modules" aria-selected={activeTab === 'modules'} onClick={() => { setActiveTab('modules'); trackAction('viewCourseTab', { courseId: course.id, tab: 'modules' }); }}><IconList size={16} />Modules</button>
-                                    <button type="button" role="tab" id="course-tab-announcements" aria-controls="course-panel-announcements" aria-selected={activeTab === 'announcements'} onClick={() => { setActiveTab('announcements'); trackAction('viewCourseTab', { courseId: course.id, tab: 'announcements' }); }}><IconSpeakerphone size={16} />Announcements</button>
-                                    <button type="button" role="tab" id="course-tab-students" aria-controls="course-panel-students" aria-selected={activeTab === 'students'} onClick={() => { setActiveTab('students'); trackAction('viewCourseTab', { courseId: course.id, tab: 'students' }); }}><IconUsers size={16} />Students</button>
-                                    <button type="button" role="tab" id="course-tab-requests" aria-controls="course-panel-requests" aria-selected={activeTab === 'requests'} onClick={() => { setActiveTab('requests'); trackAction('viewCourseTab', { courseId: course.id, tab: 'requests' }); }}><IconInbox size={16} />Requests</button>
-                                    <button type="button" role="tab" id="course-tab-practice_settings" aria-controls="course-panel-practice_settings" aria-selected={activeTab === 'practice_settings'} onClick={() => { setActiveTab('practice_settings'); trackAction('viewCourseTab', { courseId: course.id, tab: 'practice_settings' }); }}><IconSettings size={16} />Practice Settings</button>
-                                    <button type="button" role="tab" id="course-tab-settings" aria-controls="course-panel-settings" aria-selected={activeTab === 'settings'} onClick={() => { setActiveTab('settings'); trackAction('viewCourseTab', { courseId: course.id, tab: 'settings' }); }}><IconSettings size={16} />Settings</button>
-                                </div>
-
-                                {activeTab === 'modules' && <section role="tabpanel" id="course-panel-modules" aria-labelledby="course-tab-modules">
-                                    {courseId && course && (
-                                        <>
-                                            <ModuleList
-                                                courseId={courseId}
-                                                onStartSession={handleStartSession}
-                                            />
-
-                                            {selectedModule && (
-                                                <ModuleSessionModal
-                                                    opened={isSessionModalOpen}
-                                                    onClose={handleSessionModalClose}
-                                                    courseId={courseId}
-                                                    courseName={course.name}
-                                                    moduleId={selectedModule.id}
-                                                    moduleName={selectedModule.name}
-                                                />
-                                            )}
-                                        </>
-                                    )}
-                                </section>}
-
-                                {activeTab === 'announcements' && <section role="tabpanel" id="course-panel-announcements" aria-labelledby="course-tab-announcements">
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-                                        <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#1e293b', margin: 0 }}>Course Board</h3>
-                                        {!isCreatingAnnouncement && (
-                                            <Button variant="primary" size="sm" onClick={() => setIsCreatingAnnouncement(true)}>
-                                                <IconPlus size={18} style={{ marginRight: '0.4rem' }} />
-                                                Post Announcement
-                                            </Button>
-                                        )}
-                                    </div>
-
-                                    <div className="course-stack">
-                                        {isCreatingAnnouncement ? (
-                                            <div style={{
-                                                background: 'rgba(255, 255, 255, 0.5)',
-                                                padding: '2rem',
-                                                borderRadius: '1.5rem',
-                                                border: '1px solid #e2e8f0'
-                                            }}>
-                                                <h4 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#1e293b', marginBottom: '1.5rem' }}>Create Board Posting</h4>
-                                                <CourseAnnouncementEditor
-                                                    courseName={course.name}
-                                                    classes={classes}
-                                                    onSubmit={handleCreateAnnouncement}
-                                                    onCancel={() => setIsCreatingAnnouncement(false)}
-                                                    isSubmitting={isSubmittingAnnouncement}
-                                                />
-                                            </div>
-                                        ) : (
-                                            <>
-                                                {announcements.length === 0 ? (
-                                                    <div style={{ textAlign: 'center', padding: '4rem 2rem', color: '#94a3b8', background: 'rgba(255,255,255,0.3)', borderRadius: '1rem', border: '1px dashed #e2e8f0' }}>
-                                                        <IconSpeakerphone size={48} style={{ marginBottom: '1rem', opacity: 0.5 }} />
-                                                        <h4 style={{ color: '#444', fontWeight: 800 }}>No Announcements</h4>
-                                                        <p style={{ maxWidth: '300px', margin: '0 auto', fontSize: '0.9rem' }}>Keep your students updated by posting your first announcement here.</p>
-                                                    </div>
-                                                ) : (
-                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                                                        {announcements.map((announcement) => (
-                                                            <div
-                                                                key={announcement.id}
-                                                                style={{
-                                                                    padding: '1.5rem',
-                                                                    background: '#fff',
-                                                                    borderRadius: '1.25rem',
-                                                                    border: '1px solid #e2e8f0',
-                                                                    boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03)'
-                                                                }}
-                                                            >
-                                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem' }}>
-                                                                    <div>
-                                                                        <h4 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#1e293b', margin: 0 }}>{announcement.title}</h4>
-                                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.25rem' }}>
-                                                                            <IconClock size={12} color="#94a3b8" />
-                                                                            <span style={{ fontSize: '0.75rem', color: '#94a3b8', fontWeight: 600 }}>
-                                                                                {new Date(announcement.createdAt).toLocaleString()}
-                                                                            </span>
-                                                                        </div>
-                                                                    </div>
-                                                                    <span className="course-badge">
-                                                                        BOARD POST
-                                                                    </span>
-                                                                </div>
-
-                                                                <RichContent style={{ fontSize: '0.95rem', color: '#334155', lineHeight: 1.6, marginBottom: '1.5rem' }}
-                                                                    content={announcement.content} format="html"
-                                                                />
-
-                                                                {announcement.attachments && announcement.attachments.length > 0 && (
-                                                                    <div style={{ marginBottom: '1.5rem' }}>
-                                                                        <p style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>Attached Resources</p>
-                                                                        <div className="course-attachments">
-                                                                            {announcement.attachments.map((att, idx) => (
-                                                                                <span key={idx} className="course-badge">
-                                                                                    <IconExternalLink size={12} />
-                                                                                    {att.name}
-                                                                                </span>
-                                                                            ))}
-                                                                        </div>
-                                                                    </div>
-                                                                )}
-
-                                                                <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                                                        <div style={{ width: '24px', height: '24px', borderRadius: '50%', background: '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.7rem', fontWeight: 800 }}>
-                                                                            {announcement.teacherName?.charAt(0) || 'T'}
-                                                                        </div>
-                                                                        <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#868e96' }}>{announcement.teacherName}</span>
-                                                                    </div>
-                                                                    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#2563eb' }}>
-                                                                        {announcement.targetClassIds ? 'Selected classes' : 'All enrolled students'}
-                                                                    </span>
-                                                                </div>
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                )}
-                                            </>
-                                        )}
-                                    </div>
-                                </section>}
-
-                                {activeTab === 'students' && <section role="tabpanel" id="course-panel-students" aria-labelledby="course-tab-students">
-                                    <div style={{ padding: '4rem 2rem', textAlign: 'center', color: '#94a3b8' }}>
-                                        <IconUsers size={48} style={{ marginBottom: '1rem', opacity: 0.5 }} />
-                                        <h4 style={{ color: '#444', fontWeight: 800 }}>Student Roster</h4>
-                                        <p style={{ maxWidth: '300px', margin: '0 auto', fontSize: '0.9rem' }}>Comprehensive student enrollment list and participation tracking coming soon.</p>
-                                    </div>
-                                </section>}
-
-                                {activeTab === 'requests' && <section role="tabpanel" id="course-panel-requests" aria-labelledby="course-tab-requests">
-                                    {courseId && <RequestReviewList courseId={courseId} />}
-                                </section>}
-
-                                {activeTab === 'settings' && <section role="tabpanel" id="course-panel-settings" aria-labelledby="course-tab-settings">
-                                    <div className="course-stack" style={{ marginTop: '1rem' }}>
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                                            <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#1e293b' }}>Enrollment Flow</h4>
-                                            <div style={{
-                                                padding: '1.25rem',
-                                                background: 'rgba(255, 255, 255, 0.5)',
-                                                borderRadius: '1.25rem',
-                                                border: '1px solid #e2e8f0',
-                                                display: 'flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'space-between',
-                                                gap: '1.5rem'
-                                            }}>
-                                                <div style={{ flex: 1 }}>
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                                                        <IconShieldCheck size={20} color="#4f46e5" />
-                                                        <span style={{ fontWeight: 800, fontSize: '0.875rem' }}>Auto-approve with code</span>
-                                                    </div>
-                                                    <p style={{ fontSize: '0.75rem', color: '#868e96', lineHeight: 1.5, margin: 0 }}>
-                                                        When enabled, students who enter the correct course code for this protected course
-                                                        will be enrolled automatically, bypassing the manual request phase.
-                                                    </p>
-                                                </div>
-                                                <label style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 44, minHeight: 44, cursor: 'pointer' }}>
-                                                    <input
-                                                        type="checkbox"
-                                                        role="switch"
-                                                        aria-label="Auto-approve with code"
-                                                        className="course-auto-approve-switch"
-                                                        checked={course.autoApproveWithCode || false}
-                                                        onChange={async (event) => {
-                                                            const newVal = event.currentTarget.checked;
-                                                            setCourse({ ...course, autoApproveWithCode: newVal });
-                                                            trackAction('editCourse', { courseId: course.id, setting: 'autoApproveWithCode' });
-                                                            try {
-                                                                const result = await updateCourse(course.id, { autoApproveWithCode: newVal });
-                                                                if (!result.success) throw new Error(result.error || 'Could not update enrollment flow.');
-                                                                toast.success('Enrollment flow updated successfully.');
-                                                            } catch (error) {
-                                                                setCourse({ ...course, autoApproveWithCode: !newVal });
-                                                                toast.error(error instanceof Error ? error.message : 'Could not update enrollment flow.');
-                                                            }
-                                                        }}
-                                                    />
-                                                </label>
-                                            </div>
-                                        </div>
-
-                                        <div style={{ paddingTop: '2rem', borderTop: '1px solid #f1f5f9' }}>
-                                            <h4 style={{ color: '#ef4444' }}>Risk & Maintenance</h4>
-
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-                                                <div>
-                                                    <p>Archive Course</p>
-                                                    <p>Temporarily remove access for all students. Course will be hidden from catalog.</p>
-                                                </div>
-                                                <Button variant="danger" size="sm" disabled>Archive Course</Button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </section>}
-
-                                {activeTab === 'practice_settings' && <section role="tabpanel" id="course-panel-practice_settings" aria-labelledby="course-tab-practice_settings">
-                                    <div className="course-stack" style={{ marginTop: '1rem' }}>
-                                        <div style={{ padding: '2rem', background: '#fff', borderRadius: '1.25rem', border: '1px solid #e2e8f0' }}>
-                                            {courseId && (
-                                                <PracticeSettingsModal
-                                                    inline
-                                                    opened={true}
-                                                    onClose={() => { }}
-                                                    courseId={courseId}
-                                                />
-                                            )}
-                                        </div>
-                                    </div>
-                                </section>}
-                            </div>
-                        </CardBody>
-                    </Card>
-                </div>
-            </div>
-
-            <style>{`
-                    @keyframes slideUp {
-                        from { opacity: 0; transform: translateY(20px); }
-                        to { opacity: 1; transform: translateY(0); }
-                    }
-                    @keyframes slideDown {
-                        from { opacity: 0; transform: translateY(-20px); }
-                        to { opacity: 1; transform: translateY(0); }
-                    }
-                `}</style>
+                onConfirm={handleCommitLifecycle}
+            />
         </>
     );
 };

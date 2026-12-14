@@ -58,6 +58,15 @@ export const MIGRATED_TEACHER_TARGETS = [
     'src/components/notifications',
     'src/components/modern/ToastNotification.tsx',
     'src/components/modern/ToastNotification.css',
+    'src/pages/TeacherCoursesPage.tsx',
+    'src/pages/TeacherCourseProfilePage.tsx',
+    'src/pages/MaterialProfilePage.tsx',
+    'src/pages/teacher-courses',
+    'src/components/course',
+    'src/components/PracticeSettingsModal.tsx',
+    'src/components/session/ModuleSessionModal.tsx',
+    'src/components/session/CreateSessionModal.tsx',
+    'src/components/listening-v2/materials/ListeningPartCoursePicker.tsx',
 ];
 
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.css']);

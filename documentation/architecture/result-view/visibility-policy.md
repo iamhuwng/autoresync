@@ -261,3 +261,7 @@ The teacher-only `ResultDetailModal` always renders answers and question review 
 ## 2026-12-14 Teacher Notification System Overhaul
 
 `feat/teacher-notifications-overhaul` updates Teacher notification UI chrome, adds `All | Unread` inbox triage, routes Teacher/Admin Notification Settings to `/profile#alert-preferences`, and registers notification telemetry actions in `src/config/featureRegistry.ts`. Result destination authorization (`resolveNotificationDestination`), student/teacher visibility rules, release gates, and Firebase RTDB/Firestore rules remain unchanged.
+
+## 2026-12-14 Teacher Courses, Course Profile & Option 2 Material Inspection Overhaul
+
+`feat/teacher-courses-overhaul` overhauls Teacher Courses, Course Profile, course/session sub-surfaces, and `/material/:materialId` onto the shared Teacher Workspace shell and registers course/material telemetry actions in `src/config/featureRegistry.ts`. Result visibility, ownership, release gates, and Firebase RTDB/Firestore rules remain unchanged.

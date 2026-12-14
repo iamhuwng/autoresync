@@ -1,195 +1,186 @@
-import { useState, useEffect, useMemo } from 'react';
-import { Modal, Tabs, TextInput, Group, Button, Stack, Loader, Text, Badge, Card, ScrollArea } from '@mantine/core';
-import { IconSearch, IconLink, IconCopy, IconBook, IconWorld } from '@tabler/icons-react';
+import { CourseDialogFeedback } from './CourseDialogFeedback';
+import { useFeatureTracking } from '../../hooks/useFeatureTracking';
+import { FEATURE_IDS } from '../../config/featureRegistry';
+import { toast } from '../modern/ToastNotification';
+import { useEffect, useState } from 'react';
+import { NativeDialog } from '../assignment/NativeDialog';
 import { useAuth } from '../../hooks/useAuth';
-// @ts-ignore - JS service
 import queryOptimizer from '../../services/firebaseQueryOptimizer';
 import { hasGoogleDriveAudio } from '../../services/retirement/retiredMaterialClassifier';
+import './CourseSubsurfaces.css';
 
 interface MaterialSelectorModalProps {
-    opened: boolean;
-    onClose: () => void;
-    onSelect: (materialId: string, type: 'link' | 'copy') => Promise<void>;
+  opened: boolean;
+  onClose: () => void;
+  onSelect: (materialId: string, type: 'link' | 'copy') => Promise<void>;
 }
-
 export const MaterialSelectorModal = ({ opened, onClose, onSelect }: MaterialSelectorModalProps) => {
-    const { user } = useAuth();
-    const [activeTab, setActiveTab] = useState<string | null>('tests');
-    const [searchTerm, setSearchTerm] = useState('');
-    const [tests, setTests] = useState<any[]>([]);
-    const [publicMaterials, setPublicMaterials] = useState<any[]>([]);
-    const [loading, setLoading] = useState(false);
-    const [submitting, setSubmitting] = useState<string | null>(null);
-
-    const loadMaterials = async () => {
-        setLoading(true);
-        try {
-            const testList = await queryOptimizer.getAllTests();
-            const assignableTests = testList.filter((item: any) => !hasGoogleDriveAudio(item));
-
-            // Filter by ownership
-            const myTests = assignableTests.filter((item: any) => item.ownerId === user?.uid || item.createdBy === user?.uid);
-
-            // Filter public materials (excluding own)
-            const publicTests = assignableTests.filter((item: any) =>
-                item.isPublic && item.ownerId !== user?.uid && item.createdBy !== user?.uid
-            );
-
-            setTests(myTests);
-            setPublicMaterials(publicTests);
-        } catch (error) {
-            console.error('Error loading materials:', error);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    useEffect(() => {
-        if (opened) {
-            loadMaterials();
-        }
-    }, [opened, user]);
-
-    const filteredMaterials = useMemo(() => {
-        let list: any[] = [];
-        if (activeTab === 'tests') list = tests;
-        else if (activeTab === 'public') list = publicMaterials;
-
-        // Phase 3 Task 5.1: Support THCS titles in metadata.title
-        return list.filter(item => {
-            const title = item.testType === 'THCS-THPT' ? (item.metadata?.title || item.title) : item.title;
-            return (title || '').toLowerCase().includes(searchTerm.toLowerCase());
-        });
-    }, [activeTab, tests, publicMaterials, searchTerm]);
-
-    const handleSelect = async (materialId: string, type: 'link' | 'copy') => {
-        setSubmitting(materialId + type);
-        try {
-            await onSelect(materialId, type);
-            onClose();
-        } catch (error) {
-            console.error(error);
-        } finally {
-            setSubmitting(null);
-        }
-    };
-
-    return (
-        <Modal
-            opened={opened}
-            onClose={onClose}
-            title="Select Material to Add"
-            size="lg"
-            scrollAreaComponent={ScrollArea.Autosize}
-        >
-            <Stack>
-                <TextInput
-                    placeholder="Search materials..."
-                    leftSection={<IconSearch size={16} />}
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.currentTarget.value)}
-                />
-
-                <Tabs value={activeTab} onChange={setActiveTab}>
-                    <Tabs.List>
-                        <Tabs.Tab value="tests" leftSection={<IconBook size={14} />}>My Tests</Tabs.Tab>
-                        <Tabs.Tab value="public" leftSection={<IconWorld size={14} />}>Public Library</Tabs.Tab>
-                    </Tabs.List>
-
-                    <Tabs.Panel value="tests" pt="xs">
-                        {loading ? <Loader size="sm" mx="auto" display="block" my="xl" /> : (
-                            <Stack gap="xs">
-                                {filteredMaterials.length === 0 && <Text c="dimmed" ta="center" py="xl">No tests found</Text>}
-                                {filteredMaterials.map(item => (
-                                    <MaterialItem
-                                        key={item.id}
-                                        item={item}
-                                        onSelect={handleSelect}
-                                        submitting={submitting}
-                                    />
-                                ))}
-                            </Stack>
-                        )}
-                    </Tabs.Panel>
-
-                    <Tabs.Panel value="public" pt="xs">
-                        {loading ? <Loader size="sm" mx="auto" display="block" my="xl" /> : (
-                            <Stack gap="xs">
-                                {filteredMaterials.length === 0 && <Text c="dimmed" ta="center" py="xl">No public materials found</Text>}
-                                {filteredMaterials.map(item => (
-                                    <MaterialItem
-                                        key={item.id}
-                                        item={item}
-                                        onSelect={handleSelect}
-                                        submitting={submitting}
-                                        isPublicTab={true}
-                                    />
-                                ))}
-                            </Stack>
-                        )}
-                    </Tabs.Panel>
-                </Tabs>
-            </Stack>
-        </Modal>
-    );
+  const { user } = useAuth();
+  return opened && user?.uid ? (
+    <Selector key={user.uid} uid={user.uid} opened={opened} onClose={onClose} onSelect={onSelect} />
+  ) : null;
 };
-
-const MaterialItem = ({
-    item,
-    onSelect,
-    submitting,
-    isPublicTab = false
-}: {
-    item: any,
-    onSelect: (id: string, type: 'link' | 'copy') => void,
-    submitting: string | null,
-    isPublicTab?: boolean
-}) => (
-    <Card withBorder padding="sm" radius="md">
-        <Group justify="space-between" wrap="nowrap">
-            <Stack gap={2} style={{ flex: 1 }}>
-                <Text fw={500} size="sm" truncate>
-                    {item.testType === 'THCS-THPT' ? (item.metadata?.title || item.title || 'Untitled') : (item.title || 'Untitled')}
-                </Text>
-                <Group gap="xs">
-                    {item.testType === 'THCS-THPT' ? (
-                        <>
-                            <Badge size="xs" color="violet">THCS-THPT</Badge>
-                            <Badge size="xs" color="grape">Grade {item.metadata?.gradeLevel || '?'}</Badge>
-                        </>
-                    ) : (
-                        <>
-                            <Badge size="xs" color="blue">{item.type || 'Test'}</Badge>
-                            <Badge size="xs" color="gray">{item.skill || 'General'}</Badge>
-                        </>
+interface Item {
+  id: string;
+  title?: string;
+  testType?: string;
+  type?: string;
+  skill?: string;
+  metadata?: { title?: string; subject?: string; gradeLevel?: number | string };
+  ownerId?: string;
+  createdBy?: string;
+  isPublic?: boolean;
+  isComplete?: boolean;
+}
+function Selector({ opened, onClose, onSelect, uid }: MaterialSelectorModalProps & { uid: string }) {
+  const { trackAction } = useFeatureTracking(FEATURE_IDS.courses, { trackPageView: false });
+  const [items, setItems] = useState<Item[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState('My Tests');
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setFailed(false);
+    queryOptimizer
+      .getAllTests()
+      .then((rows: Item[]) => {
+        if (active) setItems(rows.filter((item) => !hasGoogleDriveAudio(item)));
+      })
+      .catch(() => {
+        if (active) {
+          setItems([]);
+          setFailed(true);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [retry]);
+  const owned = tab === 'My Tests';
+  const list = items.filter((item) => {
+    const mine = item.ownerId === uid || item.createdBy === uid;
+    return (
+      (owned ? mine : !mine && item.isPublic === true) &&
+      (item.metadata?.title || item.title || '').toLowerCase().includes(query.trim().toLowerCase())
+    );
+  });
+  async function select(id: string, type: 'link' | 'copy') {
+    if (busy || (!owned && type === 'copy')) return;
+    setBusy(true);
+    try {
+      trackAction('addMaterial');
+      await onSelect(id, type);
+      onClose();
+    } catch {
+      toast.error('Failed to add material.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <NativeDialog
+      opened={opened}
+      onClose={onClose}
+      busy={busy}
+      title="Select Material to Add"
+      className="teacher-modal-dialog"
+    >
+      <CourseDialogFeedback />
+      <div className="course-subsurface">
+        <div className="course-row">
+          <input
+            type="search"
+            aria-label="Search materials"
+            placeholder="Search materials..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {query && (
+            <button type="button" onClick={() => setQuery('')}>
+              Clear
+            </button>
+          )}
+        </div>
+        <div role="tablist" aria-label="Material source">
+          {['My Tests', 'Public Library'].map((name) => (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === name}
+              tabIndex={tab === name ? 0 : -1}
+              key={name}
+              onClick={() => {
+                trackAction('selectMaterialSource', { name });
+                setTab(name);
+              }}
+              onKeyDown={(event) => {
+                if (['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+                  event.preventDefault();
+                  const next =
+                    event.currentTarget.nextElementSibling || event.currentTarget.previousElementSibling;
+                  if (next instanceof HTMLButtonElement) {
+                    next.focus();
+                    next.click();
+                  }
+                }
+              }}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+        <div role="tabpanel" aria-label={tab} className="course-subsurface">
+          {loading ? (
+            <p role="status">Loading materials...</p>
+          ) : failed ? (
+            <div role="alert">
+              Cannot load materials. <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
+            </div>
+          ) : !list.length ? (
+            <p>{owned ? 'No tests found' : 'No public materials found'}</p>
+          ) : (
+            list.map((item) => (
+              <article className="course-panel course-picker-item" key={item.id}>
+                <div className="course-picker-item__info">
+                  <strong>{item.metadata?.title || item.title || 'Untitled'}</strong>
+                  <div className="course-row">
+                    <span className="course-pill">{item.testType || item.type || 'Test'}</span>
+                    {item.metadata?.gradeLevel && (
+                      <span className="course-pill">Grade {item.metadata.gradeLevel}</span>
                     )}
-                    {item.isComplete === false && <Badge size="xs" color="orange">Incomplete</Badge>}
-                </Group>
-            </Stack>
-
-            <Group gap="xs" wrap="nowrap">
-                <Button
-                    variant="light"
-                    size="compact-xs"
-                    leftSection={<IconLink size={14} />}
-                    onClick={() => onSelect(item.id, 'link')}
-                    loading={submitting === item.id + 'link'}
-                >
+                    <span className="course-pill">
+                      {item.metadata?.subject || item.skill || 'General'}
+                    </span>
+                    {item.isComplete === false && <span>Incomplete</span>}
+                  </div>
+                </div>
+                <div className="course-row course-picker-item__actions">
+                  <button
+                    type="button"
+                    className="is-primary"
+                    disabled={busy}
+                    onClick={() => select(item.id, 'link')}
+                  >
                     Link
-                </Button>
-                {!isPublicTab && (
-                    <Button
-                        variant="light"
-                        color="green"
-                        size="compact-xs"
-                        leftSection={<IconCopy size={14} />}
-                        onClick={() => onSelect(item.id, 'copy')}
-                        loading={submitting === item.id + 'copy'}
-                    >
-                        Copy
-                    </Button>
-                )}
-            </Group>
-        </Group>
-    </Card>
-);
+                  </button>
+                  {owned && (
+                    <button type="button" disabled={busy} onClick={() => select(item.id, 'copy')}>
+                      Copy
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))
+          )}
+        </div>
+      </div>
+    </NativeDialog>
+  );
+}

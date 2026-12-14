@@ -8,25 +8,6 @@ vi.mock('../modern', () => ({ toast }));
 vi.mock('../books/useBookEditorModeResolution', () => ({
   createFirebaseMaterialBooksRepository: vi.fn(),
 }));
-vi.mock('@mantine/core', () => ({
-  Modal: ({ opened, title, children }: any) => opened ? <div role="dialog" aria-label={title}>{children}</div> : null,
-  Stack: ({ children }: any) => <div>{children}</div>,
-  Text: ({ children }: any) => <span>{children}</span>,
-  Alert: ({ title, children }: any) => <div><strong>{title}</strong>{children}</div>,
-  Button: ({ children, loading: _loading, ...props }: any) => <button {...props}>{children}</button>,
-  Checkbox: ({ label, ...props }: any) => <label><input type="checkbox" {...props} />{label}</label>,
-  Select: ({ label, data, value, onChange, description: _description, searchable: _searchable, ...props }: any) => (
-    <label>{label}<select aria-label={label} value={value ?? ''} onChange={(event) => onChange(event.currentTarget.value || null)} {...props}>
-      <option value="" />
-      {data.map((item: any) => <option key={item.value} value={item.value}>{item.label}</option>)}
-    </select></label>
-  ),
-  SegmentedControl: ({ data, value, onChange }: any) => <div>{data.map((item: any) => (
-    <button key={item.value} aria-pressed={value === item.value} onClick={() => onChange(item.value)}>{item.label}</button>
-  ))}</div>,
-  MultiSelect: () => <div />,
-}));
-
 import { CourseBookPlacementModal } from './CourseBookPlacementModal';
 
 describe('CourseBookPlacementModal', () => {
