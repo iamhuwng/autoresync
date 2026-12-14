@@ -801,6 +801,7 @@ export function THCSHomeworkAssignDialog({
       }}
     >
       <summary>
+        <span className="hw-sd-opt__dot" aria-hidden="true" />
         <span className="hw-sd-opt__title">Optional settings</span>
         <span className="hw-sd-opt__preview">{optionalSummary}</span>
       </summary>

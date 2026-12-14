@@ -1,9 +1,9 @@
 /**
  * Release Student Modal Component
  *
- * Native <dialog> modal for releasing a student from teacher oversight.
- * Releasing removes only the teacher-student assignment; course enrollments are
- * managed separately through the authorized course enrollment workflow.
+ * Warm-matte LisV2 native <dialog> modal for releasing a student from teacher oversight.
+ * Uses a TavrixUI ChangeSummary impact card so teachers immediately see that course
+ * enrollments remain untouched while oversight is removed.
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
@@ -24,6 +24,15 @@ export interface ReleaseStudentModalProps {
     onConfirm: (assignmentIds: string[]) => Promise<void>;
 }
 
+function getInitials(name: string, email: string): string {
+    const source = (name || email || 'S').trim();
+    const parts = source.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+        return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    }
+    return source.slice(0, 2).toUpperCase();
+}
+
 export const ReleaseStudentModal: React.FC<ReleaseStudentModalProps> = ({
     opened,
     onClose,
@@ -42,6 +51,16 @@ export const ReleaseStudentModal: React.FC<ReleaseStudentModalProps> = ({
                 : assignments.filter((a) => a.status === 'active'),
         [assignments, currentTeacherId]
     );
+
+    const courseCount = useMemo(() => {
+        const courseIds = new Set<string>();
+        for (const item of relevantAssignments) {
+            for (const courseId of item.coursesEnrolled ?? []) {
+                courseIds.add(courseId);
+            }
+        }
+        return courseIds.size;
+    }, [relevantAssignments]);
 
     useEffect(() => {
         setError(null);
@@ -71,16 +90,76 @@ export const ReleaseStudentModal: React.FC<ReleaseStudentModalProps> = ({
             opened={opened}
             onClose={onClose}
             title="Release Student"
-            icon={<IconUserMinus size={20} color="#ea580c" aria-hidden="true" />}
+            icon={
+                <span className="assignment-dialog__icon-badge assignment-dialog__icon-badge--warm" aria-hidden="true">
+                    <IconUserMinus size={17} stroke={1.9} />
+                </span>
+            }
+            size="sm"
             busy={loading}
+            closeOnBackdropClick={false}
+            footerEndAligned
+            footer={
+                <>
+                    <button
+                        type="button"
+                        className="assignment-dialog__btn assignment-dialog__btn--secondary"
+                        onClick={onClose}
+                        disabled={loading}
+                        ref={setNativeDialogAutofocus}
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        className="assignment-dialog__btn assignment-dialog__btn--warning"
+                        onClick={handleConfirm}
+                        disabled={relevantAssignments.length === 0 || loading}
+                    >
+                        {loading ? 'Releasing...' : 'Confirm Release'}
+                    </button>
+                </>
+            }
         >
             {student && (
                 <>
-                    <p className="assignment-dialog__text">
-                        Are you sure you want to release{' '}
-                        <strong>{student.displayName || student.email}</strong> from{' '}
-                        {currentTeacherId ? 'your oversight' : 'all assigned teachers'}?
-                    </p>
+                    <div className="td-person-strip">
+                        <span className="td-avatar td-avatar--warm" aria-hidden="true">
+                            {getInitials(student.displayName, student.email)}
+                        </span>
+                        <div className="td-person-strip__meta">
+                            <span className="td-person-strip__name">
+                                {student.displayName || student.email}
+                            </span>
+                            {student.displayName && student.email ? (
+                                <span className="td-person-strip__sub">{student.email}</span>
+                            ) : null}
+                        </div>
+                    </div>
+
+                    <div className="td-change-summary" aria-label="Impact summary">
+                        <div className="td-change-summary__head">
+                            <span>What changes</span>
+                            <span>Oversight only</span>
+                        </div>
+                        <div className="td-change-summary__row">
+                            <span className="td-change-summary__label">
+                                {currentTeacherId ? 'Your oversight' : 'Teacher assignments'}
+                            </span>
+                            <span className="td-change-summary__val is-warn">
+                                {relevantAssignments.length > 1 && !currentTeacherId
+                                    ? `${relevantAssignments.length} active → Removed`
+                                    : 'Active → Removed'}
+                            </span>
+                        </div>
+                        <div className="td-change-summary__row">
+                            <span className="td-change-summary__label">Course enrollments</span>
+                            <span className="td-change-summary__val is-neutral">
+                                {courseCount > 0 ? `${courseCount} active · Unchanged` : 'Unchanged'}
+                            </span>
+                        </div>
+                    </div>
+
                     <p className="assignment-dialog__checkbox-hint">
                         This removes teacher oversight only and does not automatically unenroll the student from courses.
                     </p>
@@ -103,26 +182,6 @@ export const ReleaseStudentModal: React.FC<ReleaseStudentModalProps> = ({
                     <span>{error}</span>
                 </div>
             )}
-
-            <div className="assignment-dialog__footer">
-                <button
-                    type="button"
-                    className="assignment-dialog__btn assignment-dialog__btn--secondary"
-                    onClick={onClose}
-                    disabled={loading}
-                    ref={setNativeDialogAutofocus}
-                >
-                    Cancel
-                </button>
-                <button
-                    type="button"
-                    className="assignment-dialog__btn assignment-dialog__btn--warning"
-                    onClick={handleConfirm}
-                    disabled={relevantAssignments.length === 0 || loading}
-                >
-                    {loading ? 'Releasing...' : 'Confirm Release'}
-                </button>
-            </div>
         </NativeDialog>
     );
 };

@@ -1,16 +1,14 @@
 /**
- * ExtendStudentDeadlineModal — Modal for extending a single student's deadline.
- * PRD-0034 Task 11.2
- *
- * Shows student name, current deadline, date-time picker, and confirm/cancel buttons.
- * Validates that the new deadline is in the future.
+ * ExtendStudentDeadlineModal — Warm-matte LisV2 native <dialog> modal for extending
+ * a single student's deadline, pairing TavrixUI SmartRecommendation quick shifts
+ * with a live ChangeSummary impact preview in explicit Asia/Ho_Chi_Minh (UTC+7) time.
  */
 
-import { useCallback, useMemo, useState } from 'react';
-import { Button } from '../modern';
-import './HomeworkMobilePolish.css';
+import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { IconAlertCircle, IconCalendarPlus } from '@tabler/icons-react';
+import { NativeDialog, setNativeDialogAutofocus } from '../assignment/NativeDialog';
 
-interface ExtendStudentDeadlineModalProps {
+export interface ExtendStudentDeadlineModalProps {
     isOpen: boolean;
     studentName: string;
     currentDeadline: number;
@@ -18,11 +16,62 @@ interface ExtendStudentDeadlineModalProps {
     onConfirm: (newDeadline: number) => void;
 }
 
-function toInputValue(timestamp: number): string {
-    const date = new Date(timestamp);
-    const offset = date.getTimezoneOffset() * 60000;
-    return new Date(timestamp - offset).toISOString().slice(0, 16);
+const VIETNAM_TIMEZONE = 'Asia/Ho_Chi_Minh';
+const HOUR_MS = 60 * 60 * 1000;
+
+function toVietnamInputValue(timestamp: number): string {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: VIETNAM_TIMEZONE,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+    }).formatToParts(new Date(timestamp));
+    const getPart = (type: Intl.DateTimeFormatPartTypes) =>
+        parts.find((part) => part.type === type)?.value ?? '00';
+    const rawHour = getPart('hour');
+    const hour = rawHour === '24' ? '00' : rawHour;
+    return `${getPart('year')}-${getPart('month')}-${getPart('day')}T${hour}:${getPart('minute')}`;
 }
+
+function parseVietnamInputValue(value: string): number {
+    const trimmed = value.trim();
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(trimmed)) {
+        return Number.NaN;
+    }
+    const normalized = trimmed.length === 16 ? `${trimmed}:00+07:00` : `${trimmed}+07:00`;
+    return new Date(normalized).getTime();
+}
+
+function formatVietnamDateTime(timestamp: number): string {
+    return new Date(timestamp).toLocaleString('en-US', {
+        timeZone: VIETNAM_TIMEZONE,
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+}
+
+function formatVietnamCompact(timestamp: number): string {
+    return new Date(timestamp).toLocaleString('en-US', {
+        timeZone: VIETNAM_TIMEZONE,
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+}
+
+const SHIFT_PRESETS = [
+    { label: '+24 hours', hours: 24 },
+    { label: '+3 days', hours: 72 },
+    { label: '+1 week', hours: 168 },
+] as const;
 
 export default function ExtendStudentDeadlineModal({
     isOpen,
@@ -31,146 +80,164 @@ export default function ExtendStudentDeadlineModal({
     onClose,
     onConfirm,
 }: ExtendStudentDeadlineModalProps) {
-    const defaultValue = useMemo(() => {
-        // Default to current deadline + 1 day for convenience
-        return toInputValue(currentDeadline + 24 * 60 * 60 * 1000);
-    }, [currentDeadline]);
+    const formId = useId();
+    const inputId = useId();
 
-    const [value, setValue] = useState(defaultValue);
+    const computeSuggestedTimestamp = useCallback(
+        (hours: number) => Math.max(currentDeadline, Date.now()) + hours * HOUR_MS,
+        [currentDeadline]
+    );
+
+    const [activePresetHours, setActivePresetHours] = useState<number | null>(24);
+    const [value, setValue] = useState(() => toVietnamInputValue(computeSuggestedTimestamp(24)));
     const [error, setError] = useState<string | null>(null);
 
-    const handleConfirm = useCallback(() => {
-        const parsed = new Date(value).getTime();
-
-        if (isNaN(parsed)) {
-            setError('Please select a valid date and time.');
-            return;
-        }
-
-        if (parsed <= Date.now()) {
-            setError('New deadline must be in the future.');
-            return;
-        }
-
+    useEffect(() => {
+        if (!isOpen) return;
+        setActivePresetHours(24);
+        setValue(toVietnamInputValue(computeSuggestedTimestamp(24)));
         setError(null);
-        onConfirm(parsed);
-    }, [onConfirm, value]);
+    }, [computeSuggestedTimestamp, currentDeadline, isOpen, studentName]);
 
-    if (!isOpen) {
-        return null;
-    }
+    const parsedValue = useMemo(() => parseVietnamInputValue(value), [value]);
+
+    const applyPreset = (hours: number) => {
+        setActivePresetHours(hours);
+        setValue(toVietnamInputValue(computeSuggestedTimestamp(hours)));
+        setError(null);
+    };
+
+    const handleConfirm = useCallback(
+        (event: FormEvent) => {
+            event.preventDefault();
+            const parsed = parseVietnamInputValue(value);
+
+            if (Number.isNaN(parsed)) {
+                setError('Please select a valid date and time.');
+                return;
+            }
+
+            if (parsed <= Date.now()) {
+                setError('New deadline must be in the future.');
+                return;
+            }
+
+            setError(null);
+            onConfirm(parsed);
+        },
+        [onConfirm, value]
+    );
 
     return (
-        <div
-            style={{
-                position: 'fixed',
-                inset: 0,
-                background: 'rgba(15,23,42,0.5)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: '1rem',
-                zIndex: 50,
-                animation: 'fadeIn 0.2s ease-out',
-            }}
-            onClick={onClose}
-        >
-            <div
-                className="modal-fullscreen-mobile"
-                style={{
-                    width: '100%',
-                    maxWidth: '440px',
-                    borderRadius: '1.25rem',
-                    background: '#ffffff',
-                    boxShadow: '0 24px 48px rgba(15,23,42,0.18)',
-                    padding: '1.5rem',
-                    display: 'grid',
-                    gap: '1.1rem',
-                    animation: 'scaleIn 0.2s ease-out',
-                }}
-                onClick={(e) => e.stopPropagation()}
-            >
-                <div style={{ display: 'grid', gap: '0.3rem' }}>
-                    <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a' }}>
-                        📌 Extend Deadline
-                    </div>
-                    <div style={{ color: '#64748b', fontSize: '0.92rem' }}>
-                        Set a new deadline for <strong style={{ color: '#334155' }}>{studentName}</strong>
-                    </div>
-                </div>
-
-                <div
-                    style={{
-                        padding: '0.9rem',
-                        borderRadius: '0.75rem',
-                        background: 'rgba(241,245,249,0.8)',
-                        display: 'grid',
-                        gap: '0.4rem',
-                    }}
-                >
-                    <div style={{ fontSize: '0.78rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase' }}>
-                        Current deadline
-                    </div>
-                    <div style={{ fontWeight: 600, color: '#0f172a', fontSize: '0.95rem' }}>
-                        {new Date(currentDeadline).toLocaleString('en-US', {
-                            weekday: 'short',
-                            month: 'short',
-                            day: 'numeric',
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                        })}
-                    </div>
-                </div>
-
-                <div style={{ display: 'grid', gap: '0.4rem' }}>
-                    <label
-                        htmlFor="extend-deadline-input"
-                        style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155' }}
+        <NativeDialog
+            opened={isOpen}
+            onClose={onClose}
+            title="Extend Deadline"
+            subtitle={studentName}
+            icon={
+                <span className="assignment-dialog__icon-badge assignment-dialog__icon-badge--sage" aria-hidden="true">
+                    <IconCalendarPlus size={17} stroke={1.9} />
+                </span>
+            }
+            size="sm"
+            className="teacher-modal-dialog"
+            footerEndAligned
+            footer={
+                <>
+                    <button
+                        type="button"
+                        className="assignment-dialog__btn assignment-dialog__btn--secondary"
+                        onClick={onClose}
                     >
-                        New deadline
+                        Cancel
+                    </button>
+                    <button
+                        type="submit"
+                        form={formId}
+                        className="assignment-dialog__btn assignment-dialog__btn--primary"
+                    >
+                        Extend Deadline
+                    </button>
+                </>
+            }
+        >
+            <form id={formId} onSubmit={handleConfirm} noValidate className="assignment-dialog__field" style={{ gap: '0.85rem' }}>
+                {/* TavrixUI Smart Recommendation Quick Shift */}
+                <div className="td-smart-rec">
+                    <div className="td-smart-rec__top">
+                        <span className="td-smart-rec__kicker">
+                            <span className="td-signal-bars" aria-hidden="true">
+                                <span style={{ height: '4px' }} />
+                                <span style={{ height: '7px' }} />
+                                <span style={{ height: '10px' }} />
+                            </span>
+                            Recommended shift
+                        </span>
+                        <span className="td-card-row__badge">UTC+7</span>
+                    </div>
+                    <p className="td-smart-rec__headline">
+                        {Number.isNaN(parsedValue)
+                            ? 'Choose a new deadline'
+                            : formatVietnamDateTime(parsedValue)}
+                    </p>
+                    <div className="td-pill-row" role="group" aria-label="Deadline extension presets">
+                        {SHIFT_PRESETS.map((preset) => (
+                            <button
+                                key={preset.hours}
+                                type="button"
+                                className={`td-pill${activePresetHours === preset.hours ? ' is-active' : ''}`}
+                                onClick={() => applyPreset(preset.hours)}
+                            >
+                                {preset.label}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+
+                {/* TavrixUI Change Summary Impact Preview */}
+                <div className="td-change-summary" aria-label="Deadline change preview">
+                    <div className="td-change-summary__head">
+                        <span>Impact preview</span>
+                        <span>Individual override</span>
+                    </div>
+                    <div className="td-change-summary__row">
+                        <span className="td-change-summary__label">Current deadline</span>
+                        <span className="td-change-summary__val is-neutral">
+                            {formatVietnamCompact(currentDeadline)}
+                        </span>
+                    </div>
+                    <div className="td-change-summary__row">
+                        <span className="td-change-summary__label">New deadline</span>
+                        <span className="td-change-summary__val is-good">
+                            {Number.isNaN(parsedValue) ? '—' : formatVietnamCompact(parsedValue)}
+                        </span>
+                    </div>
+                </div>
+
+                <div className="assignment-dialog__field">
+                    <label htmlFor={inputId} className="assignment-dialog__label">
+                        New deadline (Vietnam time, UTC+7)
                     </label>
                     <input
-                        id="extend-deadline-input"
+                        id={inputId}
                         type="datetime-local"
+                        className="assignment-dialog__input"
+                        ref={setNativeDialogAutofocus}
                         value={value}
-                        onChange={(e) => {
-                            setValue(e.target.value);
+                        onChange={(event) => {
+                            setValue(event.target.value);
+                            setActivePresetHours(null);
                             setError(null);
-                        }}
-                        style={{
-                            width: '100%',
-                            padding: '0.65rem 0.75rem',
-                            borderRadius: '0.6rem',
-                            border: `1.5px solid ${error ? '#ef4444' : 'rgba(148,163,184,0.3)'}`,
-                            fontSize: '0.95rem',
-                            color: '#0f172a',
-                            outline: 'none',
-                            transition: 'border-color 0.15s',
-                        }}
-                        onFocus={(e) => {
-                            e.currentTarget.style.borderColor = '#8b5cf6';
-                        }}
-                        onBlur={(e) => {
-                            e.currentTarget.style.borderColor = error ? '#ef4444' : 'rgba(148,163,184,0.3)';
                         }}
                     />
                     {error ? (
-                        <div style={{ color: '#ef4444', fontSize: '0.82rem', fontWeight: 600 }}>
-                            {error}
+                        <div className="assignment-dialog__alert assignment-dialog__alert--error" role="alert">
+                            <IconAlertCircle size={16} className="assignment-dialog__alert-icon" aria-hidden="true" />
+                            <span>{error}</span>
                         </div>
                     ) : null}
                 </div>
-
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.3rem' }}>
-                    <Button variant="outline" onClick={onClose}>
-                        Cancel
-                    </Button>
-                    <Button variant="primary" onClick={handleConfirm}>
-                        Extend Deadline
-                    </Button>
-                </div>
-            </div>
-        </div>
+            </form>
+        </NativeDialog>
     );
 }

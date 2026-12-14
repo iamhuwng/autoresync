@@ -151,7 +151,7 @@
 .ac-switch {
   width: 18px;
   height: 18px;
-  accent-color: var(--hw-accent, #4d44e3);
+  accent-color: var(--hw-accent, #3f6a58);
   cursor: pointer;
 }
 

@@ -1,8 +1,9 @@
 /**
  * AddToClassModal Component
  *
- * Native <dialog> modal for enrolling a student into one of the teacher's classes.
- * Marks already-enrolled classes so teachers can see current membership at a glance.
+ * Warm-matte LisV2 native <dialog> modal for enrolling a student into one of
+ * the teacher's classes. Pairs TavrixUI interactive selectable class cards and
+ * student avatar identity with a synchronized accessible <select> control.
  */
 
 import React, { useEffect, useId, useMemo, useState } from 'react';
@@ -23,6 +24,15 @@ export interface AddToClassModalProps {
     onConfirm: (classId: string) => Promise<void>;
 }
 
+function getInitials(name: string, email: string): string {
+    const source = (name || email || 'S').trim();
+    const parts = source.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+        return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    }
+    return source.slice(0, 2).toUpperCase();
+}
+
 export const AddToClassModal: React.FC<AddToClassModalProps> = ({
     opened,
     onClose,
@@ -32,6 +42,7 @@ export const AddToClassModal: React.FC<AddToClassModalProps> = ({
     onConfirm,
 }) => {
     const selectId = useId();
+    const formId = useId();
     const [selectedClass, setSelectedClass] = useState<string>('');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -67,20 +78,57 @@ export const AddToClassModal: React.FC<AddToClassModalProps> = ({
         }
     };
 
+    const showCards = classes.length > 0 && classes.length <= 8;
+
     return (
         <NativeDialog
             opened={opened}
             onClose={onClose}
             title="Add Student to Class"
-            icon={<IconSchool size={20} color="#0d9488" aria-hidden="true" />}
+            icon={
+                <span className="assignment-dialog__icon-badge assignment-dialog__icon-badge--sage" aria-hidden="true">
+                    <IconSchool size={17} stroke={1.9} />
+                </span>
+            }
             size="sm"
             busy={loading}
+            footerEndAligned
+            footer={
+                <>
+                    <button
+                        type="button"
+                        className="assignment-dialog__btn assignment-dialog__btn--secondary"
+                        onClick={onClose}
+                        disabled={loading}
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="submit"
+                        form={formId}
+                        className="assignment-dialog__btn assignment-dialog__btn--primary"
+                        disabled={!selectedClass || loading}
+                    >
+                        {loading ? 'Adding...' : 'Add to Class'}
+                    </button>
+                </>
+            }
         >
-            <form onSubmit={handleSubmit} className="assignment-dialog__field" style={{ gap: '1rem' }}>
+            <form id={formId} onSubmit={handleSubmit} className="assignment-dialog__field" style={{ gap: '0.85rem' }}>
                 {student && (
-                    <p className="assignment-dialog__text">
-                        Add <strong>{student.displayName || student.email}</strong> to a class.
-                    </p>
+                    <div className="td-person-strip">
+                        <span className="td-avatar" aria-hidden="true">
+                            {getInitials(student.displayName, student.email)}
+                        </span>
+                        <div className="td-person-strip__meta">
+                            <span className="td-person-strip__name">
+                                {student.displayName || student.email}
+                            </span>
+                            {student.displayName && student.email ? (
+                                <span className="td-person-strip__sub">{student.email}</span>
+                            ) : null}
+                        </div>
+                    </div>
                 )}
 
                 {error && (
@@ -96,19 +144,62 @@ export const AddToClassModal: React.FC<AddToClassModalProps> = ({
                     </p>
                 ) : (
                     <div className="assignment-dialog__field">
-                        <label htmlFor={selectId} className="assignment-dialog__label">
+                        <label
+                            htmlFor={selectId}
+                            className="assignment-dialog__label"
+                        >
                             Select Class
                         </label>
+
+                        {showCards ? (
+                            <div className="td-card-list" role="group" aria-label="Available classes">
+                                {classes.map((cls, index) => {
+                                    const alreadyEnrolled = enrolledSet.has(cls.value);
+                                    const isSelected = selectedClass === cls.value;
+                                    const isFirstSelectable =
+                                        !alreadyEnrolled &&
+                                        classes.findIndex((item) => !enrolledSet.has(item.value)) === index;
+
+                                    return (
+                                        <button
+                                            key={cls.value}
+                                            type="button"
+                                            className={`td-card-row${isSelected ? ' is-selected' : ''}`}
+                                            disabled={loading || alreadyEnrolled}
+                                            aria-pressed={isSelected}
+                                            ref={isFirstSelectable ? setNativeDialogAutofocus : undefined}
+                                            onClick={() => {
+                                                setSelectedClass(cls.value);
+                                                if (error) setError(null);
+                                            }}
+                                        >
+                                            <span className="td-card-row__title">{cls.label}</span>
+                                            <span
+                                                className={`td-card-row__badge${isSelected ? ' td-card-row__badge--sage' : ''}`}
+                                            >
+                                                {alreadyEnrolled
+                                                    ? 'Already enrolled'
+                                                    : isSelected
+                                                        ? 'Selected'
+                                                        : 'Available'}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        ) : null}
+
                         <select
                             id={selectId}
-                            className="assignment-dialog__select"
+                            className={showCards ? 'assignment-dialog__sr-only' : 'assignment-dialog__select'}
+                            tabIndex={showCards ? -1 : undefined}
                             value={selectedClass}
                             onChange={(e) => {
                                 setSelectedClass(e.target.value);
                                 if (error) setError(null);
                             }}
                             disabled={loading || availableCount === 0}
-                            ref={setNativeDialogAutofocus}
+                            ref={!showCards ? setNativeDialogAutofocus : undefined}
                             required
                         >
                             <option value="">
@@ -131,24 +222,6 @@ export const AddToClassModal: React.FC<AddToClassModalProps> = ({
                         </select>
                     </div>
                 )}
-
-                <div className="assignment-dialog__footer">
-                    <button
-                        type="button"
-                        className="assignment-dialog__btn assignment-dialog__btn--secondary"
-                        onClick={onClose}
-                        disabled={loading}
-                    >
-                        Cancel
-                    </button>
-                    <button
-                        type="submit"
-                        className="assignment-dialog__btn assignment-dialog__btn--primary"
-                        disabled={!selectedClass || loading}
-                    >
-                        {loading ? 'Adding...' : 'Add to Class'}
-                    </button>
-                </div>
             </form>
         </NativeDialog>
     );
