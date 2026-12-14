@@ -248,6 +248,10 @@ Documentation-only update (`docs/student-view-documentation-system`) lists exist
 
 `feat/teacher-student-history-overhaul` migrates `TeacherStudentHistoryPage.tsx` and its exclusive history widgets onto `RecordDetailLayout` + persistent `TeacherShellRoute`, preserves `useStudentDataAccessCheck`, `getTeacherStudentResults`, `classifyTeacherResultVisibility`, solo-practice analytics exclusion, and immediate mid-view revocation clearing (plus full state reset on `studentId` route switch). No result visibility, ownership, release-gate, or Firebase rule policy changed.
 
+## 2026-12-14 Teacher Student History Progressive Depth & Full Report (`/result/:resultId`) Overhaul
+
+`feat/teacher-student-history-depth-and-report` updates `TeacherStudentHistoryPage.tsx`, `ResultDetailPage.tsx`, and `LegacyResultDetailView.tsx` presentation and analytics only while preserving the two-step teacher visibility gate, `classifyTeacherResultVisibility`, mid-view access revocation clearing, `studentId` switch reset, and student `/result/:resultId` redirect. Solo-practice rows (including selected-teacher shared solo Writing) are explicitly excluded from teacher-assigned progression analytics and Certificate/Print actions while preserving the established selected-teacher Writing grading workflow (`shouldAllowTeacherActions`). No result visibility, ownership, release-gate, or Firebase rule policy changed. All and Assigned work exclude solo attempts from teacher analytics. Solo practice summarizes only already-visible solo attempts in a separate view. It grants no additional result access or grading rights.
+
 ## Documentation maintenance boundary
 
 This policy is the living source for current result visibility and ownership rules.

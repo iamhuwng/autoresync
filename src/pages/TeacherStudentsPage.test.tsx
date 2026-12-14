@@ -279,6 +279,36 @@ describe('TeacherStudentsPage', () => {
         expect(screen.getByTestId('students-class-groups')).toBeInTheDocument();
     });
 
+    it.each(['list', 'cards'])('opens history from the %s menu with roster state', async (layout) => {
+        renderPage();
+        await screen.findByText('Alice Nguyen');
+        if (layout === 'cards') fireEvent.click(screen.getByRole('button', { name: 'Card view' }));
+        fireEvent.change(screen.getByLabelText('Search students'), { target: { value: 'Alice' } });
+        const aliceArticle = screen.getByRole('article', { name: 'Student Alice Nguyen' });
+        const actions = screen.getByRole('button', { name: 'Actions for Alice Nguyen' });
+        expect(aliceArticle).not.toHaveClass('is-menu-open');
+        fireEvent.click(actions);
+        expect(aliceArticle).toHaveClass('is-menu-open');
+        fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+        expect(actions).toHaveFocus();
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(aliceArticle).not.toHaveClass('is-menu-open');
+        fireEvent.click(actions);
+        expect(aliceArticle).toHaveClass('is-menu-open');
+        const menu = within(screen.getByRole('menu'));
+        expect(menu.queryByText('View student details')).not.toBeInTheDocument();
+        fireEvent.click(menu.getByRole('menuitem', { name: 'Open full history' }));
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(mocks.getTeacherStudentResults).not.toHaveBeenCalled();
+        expect(mocks.navigateTo).toHaveBeenCalledWith('TEACHER_STUDENT_HISTORY', { studentId: alice.uid }, {
+            reason: 'view_student_history',
+            state: { teacherOrigin: expect.objectContaining({
+                originRoute: 'TEACHER_STUDENTS', originLabel: 'Students', search: 'Alice', layout,
+                grouping: 'all', tab: 'students', filters: { classFilter: 'all', statusFilter: 'active' },
+            }) },
+        });
+    });
+
     it('opens contextual inspector with bounded results, hides FAB, and passes origin state to Full History', async () => {
         renderPage();
         await screen.findByText('Alice Nguyen');

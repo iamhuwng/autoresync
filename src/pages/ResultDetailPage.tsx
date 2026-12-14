@@ -16,12 +16,19 @@
 import React from 'react';
 import { useParams, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { TeacherHeader } from '../components/navigation';
 import { BookResultAdapter } from '../components/results/BookResultAdapter';
 import { LegacyResultDetailView } from '../components/results/LegacyResultDetailView';
+import { RecordDetailLayout } from '../components/teacher-ui/TeacherPageArchetypes';
+import { TeacherStateBlock } from '../components/teacher-ui/TeacherStateBlock';
+import type { TeacherBreadcrumbItem } from '../context/TeacherShellContext';
 import { parseBookResultRouteHandle } from '../services/bookResult.browser';
 import { buildRoute, type RouteName, type RouteParams } from '../constants/routes';
 import { useNavigation } from '../hooks/useNavigation';
+import {
+    buildOriginBackLabel,
+    createTeacherOriginState,
+    readTeacherOriginState,
+} from '../utils/teacherOriginState';
 
 interface ResultReturnContext {
     route?: RouteName;
@@ -86,6 +93,7 @@ export const ResultDetailPage: React.FC = () => {
     const bookResultAddress = parseBookResultRouteHandle(resultId);
     const returnContext = (location.state as { returnContext?: ResultReturnContext } | null)?.returnContext;
     const validatedStudentReturnTarget = resolveValidatedStudentReturnTarget(returnContext);
+    const originState = React.useMemo(() => readTeacherOriginState(location.state), [location.state]);
 
     const handleLogout = React.useCallback(async () => {
         try {
@@ -96,14 +104,54 @@ export const ResultDetailPage: React.FC = () => {
         }
     }, [logout, navigate]);
 
+    const handleReturn = React.useCallback(() => {
+        if (originState) {
+            const nextState: Record<string, unknown> = {
+                ...(originState.parentOrigin ? createTeacherOriginState(originState.parentOrigin) : {}),
+            };
+            if (originState.tab !== undefined || originState.filters !== undefined) {
+                nextState.restoredHistoryContext = {
+                    tab: originState.tab,
+                    filters: originState.filters,
+                };
+            }
+            navigate(
+                buildRoute(originState.originRoute, originState.originParams),
+                Object.keys(nextState).length > 0 ? { state: nextState } : undefined,
+            );
+            return;
+        }
+        navigate(-1);
+    }, [navigate, originState]);
+
+    const pageTitle = bookResultAddress ? 'Activity Result' : 'Result Detail';
+
+    const breadcrumbs = React.useMemo<readonly TeacherBreadcrumbItem[]>(() => {
+        if (originState?.originRoute === 'TEACHER_STUDENT_HISTORY') {
+            return [
+                { label: 'Home', route: 'TEACHER_HOME' },
+                { label: 'Students', route: 'TEACHER_STUDENTS' },
+                {
+                    label: originState.originLabel,
+                    route: 'TEACHER_STUDENT_HISTORY',
+                    params: originState.originParams,
+                },
+                { label: pageTitle },
+            ];
+        }
+        return [
+            { label: 'Home', route: 'TEACHER_HOME' },
+            { label: pageTitle },
+        ];
+    }, [originState, pageTitle]);
+
     /**
      * Wait for auth to resolve before deciding route behavior
      */
     if (authLoading) {
         return (
-            <div style={centeredContainerStyle}>
-                <div style={spinnerStyle} />
-                <style>{`@keyframes resultDetailSpin { to { transform: rotate(360deg); } }`}</style>
+            <div className="teacher-workspace-viewport" style={centeredContainerStyle}>
+                <TeacherStateBlock variant="loading" title="Loading result..." />
             </div>
         );
     }
@@ -113,18 +161,13 @@ export const ResultDetailPage: React.FC = () => {
      */
     if (!resultId) {
         return (
-            <div style={{ ...centeredContainerStyle, flexDirection: 'column', gap: '1rem' }}>
-                <div style={{ fontSize: '3rem' }}>⚠️</div>
-                <div style={{ fontSize: '1.5rem', fontWeight: 600, color: '#1e293b' }}>
-                    No result ID provided
-                </div>
-                <button
-                    type="button"
-                    onClick={() => navigate('/student')}
-                    style={primaryNavButtonStyle}
-                >
-                    Return to Dashboard
-                </button>
+            <div className="teacher-workspace-viewport" style={centeredContainerStyle}>
+                <TeacherStateBlock
+                    variant="error"
+                    title="No result ID provided"
+                    actionLabel="Return to Dashboard"
+                    onAction={() => navigate(profile?.role === 'student' ? '/student' : buildRoute('TEACHER_HOME'))}
+                />
             </div>
         );
     }
@@ -169,105 +212,50 @@ export const ResultDetailPage: React.FC = () => {
     }
 
     /**
-     * Teachers / Admins: Full-page view using self-contained LegacyResultDetailView
-     * It handles data-fetching, ownership, loading, error, and rendering internally.
+     * Teachers / Admins: Full-page view inside RecordDetailLayout + LegacyResultDetailView
+     * LegacyResultDetailView handles data-fetching, ownership, loading, error, and rendering internally.
      */
     return (
-        <div
-            data-testid="result-detail-teacher-shell"
-            style={teacherShellStyle}
+        <RecordDetailLayout
+            route="RESULT_DETAIL"
+            pageTitle={pageTitle}
+            documentTitle={`${pageTitle} — LuyenTap`}
+            breadcrumbs={breadcrumbs}
+            backLabel={!bookResultAddress ? (originState ? buildOriginBackLabel(originState, 'History') : 'Back') : undefined}
+            onBack={!bookResultAddress ? handleReturn : undefined}
+            layoutAttrs={{ 'data-testid': 'result-detail-teacher-shell' }}
+            onLogout={handleLogout}
         >
-            <TeacherHeader
-                pageTitle={bookResultAddress ? 'Activity Result' : 'Result Detail'}
-                userId={user?.uid}
-                userRole={profile?.role === 'super_admin' ? 'super_admin' : 'teacher'}
-                userDisplayName={profile?.displayName || user?.displayName || user?.email}
-                userEmail={profile?.email || user?.email}
-                userAvatarUrl={profile?.avatarUrl || profile?.photoURL || user?.photoURL}
-                onLogout={handleLogout}
-            />
-            <div style={teacherShellContentStyle}>
-                <div style={teacherShellPanelStyle}>
-                    {bookResultAddress && profile?.role === 'teacher' ? (
-                        <BookResultAdapter
-                            routeHandle={resultId}
-                            viewerRole="teacher"
-                            viewerId={user?.uid}
-                            onBackToHomework={() => navigate(bookResultAddress.homeworkId
-                                ? buildRoute('TEACHER_HOMEWORK_DETAIL', { homeworkId: bookResultAddress.homeworkId })
-                                : buildRoute('TEACHER_HOMEWORK'))}
-                        />
-                    ) : bookResultAddress ? (
-                        <div role="alert" style={bookAccessDeniedStyle}>
-                            This Activity result is available only to its student or current Homework teacher.
-                        </div>
-                    ) : (
-                        <LegacyResultDetailView
-                            resultId={resultId}
-                            onReturn={() => navigate(-1)}
-                        />
-                    )}
-                </div>
-            </div>
-        </div>
+            {bookResultAddress && profile?.role === 'teacher' ? (
+                <BookResultAdapter
+                    routeHandle={resultId}
+                    viewerRole="teacher"
+                    viewerId={user?.uid}
+                    onBackToHomework={() => navigate(bookResultAddress.homeworkId
+                        ? buildRoute('TEACHER_HOMEWORK_DETAIL', { homeworkId: bookResultAddress.homeworkId })
+                        : buildRoute('TEACHER_HOMEWORK'))}
+                />
+            ) : bookResultAddress ? (
+                <TeacherStateBlock
+                    variant="error"
+                    title="This Activity result is available only to its student or current Homework teacher."
+                />
+            ) : (
+                <LegacyResultDetailView
+                    resultId={resultId}
+                    onReturn={handleReturn}
+                />
+            )}
+        </RecordDetailLayout>
     );
 };
-
-// ─── Native styles (replacing Mantine Center/Loader per Rule 15) ─────────────
 
 const centeredContainerStyle: React.CSSProperties = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    height: '100vh',
-};
-
-const spinnerStyle: React.CSSProperties = {
-    width: 48,
-    height: 48,
-    border: '4px solid #e2e8f0',
-    borderTopColor: '#8b5cf6',
-    borderRadius: '50%',
-    animation: 'resultDetailSpin 0.8s linear infinite',
-};
-
-const primaryNavButtonStyle: React.CSSProperties = {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '0.5rem',
-    minHeight: 44,
-    minWidth: 44,
-    padding: '0.75rem 1.5rem',
-    fontSize: '0.9375rem',
-    fontWeight: 600,
-    color: '#ffffff',
-    background: '#4d44e3',
-    border: 'none',
-    borderRadius: '0.75rem',
-    cursor: 'pointer',
-};
-
-const teacherShellStyle: React.CSSProperties = {
-    minHeight: '100vh',
-    background: '#f8f9fa',
-};
-
-const teacherShellContentStyle: React.CSSProperties = {
-    minHeight: 'calc(100vh - 110px)',
-    padding: '2rem 1rem 3rem',
-};
-
-const teacherShellPanelStyle: React.CSSProperties = {
-    maxWidth: '1200px',
-    margin: '0 auto',
-};
-
-const bookAccessDeniedStyle: React.CSSProperties = {
+    minHeight: '100dvh',
     padding: '1rem',
-    border: '1px solid #efcaca',
-    borderRadius: '0.75rem',
-    background: '#fff5f5',
-    color: '#8a3131',
 };
 
 export default ResultDetailPage;

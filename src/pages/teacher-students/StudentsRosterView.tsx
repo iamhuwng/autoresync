@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
     IconArrowUpRight,
     IconDots,
@@ -27,6 +27,7 @@ export interface StudentsRosterViewProps {
     readonly selectedIds: Set<string>;
     readonly inspectedStudentId: string | null;
     readonly onInspectStudent: (student: UserProfile) => void;
+    readonly onOpenFullHistory: (student: UserProfile) => void;
     readonly onToggleSelectStudent: (studentId: string) => void;
     readonly onAddToClass: (student: UserProfile) => void;
     readonly onToggleDone: (student: UserProfile, markAsDone: boolean) => void;
@@ -39,7 +40,7 @@ interface RowActionsMenuProps {
     readonly isOpen: boolean;
     readonly onToggleOpen: () => void;
     readonly onClose: () => void;
-    readonly onInspect: () => void;
+    readonly onOpenFullHistory: () => void;
     readonly onAddToClass: () => void;
     readonly onToggleDone: () => void;
     readonly onRelease: () => void;
@@ -51,13 +52,41 @@ const RowActionsMenu: React.FC<RowActionsMenuProps> = ({
     isOpen,
     onToggleOpen,
     onClose,
-    onInspect,
+    onOpenFullHistory,
     onAddToClass,
     onToggleDone,
     onRelease,
 }) => {
     const label = getStudentDisplayName(student);
     const wrapRef = useRef<HTMLDivElement | null>(null);
+
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    const menuRef = useRef<HTMLDivElement>(null);
+
+    useLayoutEffect(() => {
+        const trigger = triggerRef.current;
+        const menu = menuRef.current;
+        if (!isOpen || !trigger || !menu) return;
+        const placeMenu = () => {
+            const anchor = trigger.getBoundingClientRect();
+            const action = document.querySelector('.teacher-floating-action')?.getBoundingClientRect();
+            const bottom = action && action.left < anchor.right ? action.top : document.documentElement.clientHeight;
+            const below = bottom - anchor.bottom - 12;
+            const above = anchor.top - 12;
+            const flip = below < menu.scrollHeight + 2 && above > below;
+            menu.style.insetBlockStart = flip ? 'auto' : 'calc(100% + 4px)';
+            const clearance = Math.max(0, anchor.top - bottom);
+            menu.style.insetBlockEnd = flip ? `calc(100% + ${4 + clearance}px)` : 'auto';
+            menu.style.maxHeight = `min(calc(100dvh - 16px), ${Math.max(0, flip ? above - clearance : below)}px)`;
+        };
+        placeMenu();
+        window.addEventListener('resize', placeMenu);
+        document.addEventListener('scroll', placeMenu, true);
+        return () => {
+            window.removeEventListener('resize', placeMenu);
+            document.removeEventListener('scroll', placeMenu, true);
+        };
+    }, [isOpen]);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -69,6 +98,7 @@ const RowActionsMenu: React.FC<RowActionsMenuProps> = ({
         const handleKey = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
                 event.stopPropagation();
+                triggerRef.current?.focus();
                 onClose();
             }
         };
@@ -88,6 +118,7 @@ const RowActionsMenu: React.FC<RowActionsMenuProps> = ({
         >
             <button
                 type="button"
+                ref={triggerRef}
                 className="ts-dots-btn"
                 aria-label={`Actions for ${label}`}
                 aria-expanded={isOpen}
@@ -97,16 +128,16 @@ const RowActionsMenu: React.FC<RowActionsMenuProps> = ({
                 <IconDots size={16} stroke={1.8} aria-hidden="true" />
             </button>
             {isOpen && (
-                <div className="ts-row-menu__list" role="menu">
+                <div ref={menuRef} className="ts-row-menu__list" role="menu">
                     <button
                         type="button"
                         role="menuitem"
                         onClick={() => {
                             onClose();
-                            onInspect();
+                            onOpenFullHistory();
                         }}
                     >
-                        View student details
+                        Open full history
                     </button>
                     <button
                         type="button"
@@ -156,6 +187,7 @@ export const StudentsRosterView: React.FC<StudentsRosterViewProps> = ({
     selectedIds,
     inspectedStudentId,
     onInspectStudent,
+    onOpenFullHistory,
     onToggleSelectStudent,
     onAddToClass,
     onToggleDone,
@@ -216,7 +248,7 @@ export const StudentsRosterView: React.FC<StudentsRosterViewProps> = ({
         return (
             <article
                 key={rowKey}
-                className={`ts-student-row${isInspected ? ' is-inspected' : ''}${isSelected ? ' is-selected' : ''}`}
+                className={`ts-student-row${isInspected ? ' is-inspected' : ''}${isSelected ? ' is-selected' : ''}${openMenuId === rowKey ? ' is-menu-open' : ''}`}
                 tabIndex={0}
                 aria-label={`Student ${displayName}`}
                 onClick={handleRowActivate}
@@ -270,7 +302,7 @@ export const StudentsRosterView: React.FC<StudentsRosterViewProps> = ({
                         isOpen={openMenuId === rowKey}
                         onToggleOpen={() => setOpenMenuId((prev) => (prev === rowKey ? null : rowKey))}
                         onClose={() => setOpenMenuId(null)}
-                        onInspect={() => onInspectStudent(student)}
+                        onOpenFullHistory={() => onOpenFullHistory(student)}
                         onAddToClass={() => onAddToClass(student)}
                         onToggleDone={() => onToggleDone(student, !isDone)}
                         onRelease={() => onReleaseStudent(student)}
@@ -316,7 +348,7 @@ export const StudentsRosterView: React.FC<StudentsRosterViewProps> = ({
                     return (
                         <article
                             key={student.uid}
-                            className={`ts-student-card${isInspected ? ' is-inspected' : ''}${isSelected ? ' is-selected' : ''}`}
+                            className={`ts-student-card${isInspected ? ' is-inspected' : ''}${isSelected ? ' is-selected' : ''}${openMenuId === student.uid ? ' is-menu-open' : ''}`}
                             tabIndex={0}
                             aria-label={`Student ${displayName}`}
                             onClick={() => {
@@ -383,6 +415,19 @@ export const StudentsRosterView: React.FC<StudentsRosterViewProps> = ({
                                 <span className="ts-student-card__cta">
                                     Details <IconArrowUpRight size={13} stroke={1.8} aria-hidden="true" />
                                 </span>
+                                {!selectionMode && (
+                                    <RowActionsMenu
+                                        student={student}
+                                        isDone={isDone}
+                                        isOpen={openMenuId === student.uid}
+                                        onToggleOpen={() => setOpenMenuId((prev) => (prev === student.uid ? null : student.uid))}
+                                        onClose={() => setOpenMenuId(null)}
+                                        onOpenFullHistory={() => onOpenFullHistory(student)}
+                                        onAddToClass={() => onAddToClass(student)}
+                                        onToggleDone={() => onToggleDone(student, !isDone)}
+                                        onRelease={() => onReleaseStudent(student)}
+                                    />
+                                )}
                             </div>
                         </article>
                     );

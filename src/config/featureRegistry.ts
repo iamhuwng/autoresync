@@ -1302,6 +1302,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
     ],
     actions: [
       'viewResults',
+      'filterStudentHistory',
       'toggleSavedSectionAudio',
       'retrySavedSectionAudio',
       'viewIntegrityDetails',

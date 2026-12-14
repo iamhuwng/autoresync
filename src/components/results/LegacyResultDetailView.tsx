@@ -15,6 +15,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { ref, onValue } from 'firebase/database';
+import {
+    IconAlertCircle,
+    IconBook2,
+    IconChevronRight,
+    IconFileCertificate,
+    IconFolder,
+    IconPrinter,
+    IconSchool,
+} from '@tabler/icons-react';
 import { database } from '../../services/firebase';
 import { TestResultRecord } from '../../services/testResults.service';
 import { useAuth } from '../../hooks/useAuth';
@@ -28,6 +37,7 @@ import type {
     ResolvedResultVisibilityVerdict,
     ResultVisibilitySourceType,
 } from '../../types/results.types';
+import { TeacherStateBlock } from '../teacher-ui/TeacherStateBlock';
 import { ResultContextBadge } from './ResultContextBadge';
 import { SharedSavedResultCore } from './SharedSavedResultCore';
 import { useNavigation } from '../../hooks/useNavigation';
@@ -37,6 +47,7 @@ import {
     buildWritingResultSurfaceData,
     buildWritingSubmissionFallbackFromResult,
 } from '../writing-results/writingResultSurface';
+import './LegacyResultDetailView.css';
 
 interface LegacyResultDetailViewProps {
     resultId: string;
@@ -110,15 +121,18 @@ export const LegacyResultDetailView: React.FC<LegacyResultDetailViewProps> = ({
         || deletedSourceMetadata,
     );
     const hasNewerSourceVersion = Boolean(currentSourceName && sourceDisplayName && currentSourceName !== sourceDisplayName);
-    const soloPracticeViewOnly = Boolean(visibilityVerdict?.soloPractice.isSoloPractice);
+    const isSoloPractice = Boolean(visibilityVerdict?.soloPractice.isSoloPractice);
+    // Admin detail reads use the owner's verdict, but grading belongs to the selected teacher.
+    const allowTeacherOwnedSections = Boolean(visibilityVerdict?.shouldAllowTeacherActions)
+        && (!isSoloPractice || visibilitySnapshot?.visibilityOwnerTeacherId === user?.uid);
+    const soloPracticeViewOnly = isSoloPractice && !allowTeacherOwnedSections;
     const sourceVisibilityLabel = formatVisibilityClassificationLabel({
-        isSoloPractice: soloPracticeViewOnly,
+        isSoloPractice,
         visibilityOwnerTeacherId: visibilitySnapshot?.visibilityOwnerTeacherId ?? null,
     });
     const assignmentAttemptNumber = typeof result?.context?.assignment?.attemptNumber === 'number'
         ? result.context.assignment.attemptNumber
         : null;
-    const allowTeacherOwnedSections = Boolean(visibilityVerdict?.shouldAllowTeacherActions);
     const isWritingResult = Boolean(
         result && (
             result.testSkill === 'writing'
@@ -265,12 +279,7 @@ export const LegacyResultDetailView: React.FC<LegacyResultDetailViewProps> = ({
      * Loading state
      */
     if (loading || ownershipLoading) {
-        return (
-            <div style={centeredContainerStyle}>
-                <div style={spinnerStyle} />
-                <style>{`@keyframes legacyViewSpin { to { transform: rotate(360deg); } }`}</style>
-            </div>
-        );
+        return <TeacherStateBlock variant="loading" title="Loading result report..." />;
     }
 
     /**
@@ -278,24 +287,13 @@ export const LegacyResultDetailView: React.FC<LegacyResultDetailViewProps> = ({
      */
     if (shouldShowAccessLost) {
         return (
-            <div style={{ ...centeredContainerStyle, flexDirection: 'column', gap: '1rem' }}>
-                <div style={{ fontSize: '3rem' }}>🔒</div>
-                <div style={{ fontSize: '1.25rem', fontWeight: 600, color: '#64748b' }}>
-                    Access Revoked
-                </div>
-                <div style={{ fontSize: '0.875rem', color: '#94a3b8', textAlign: 'center', maxWidth: '24rem' }}>
-                    Your access to this result has been revoked. The content has been cleared for security.
-                </div>
-                {onReturn && (
-                    <button
-                        type="button"
-                        onClick={onReturn}
-                        style={primaryButtonStyle}
-                    >
-                        Return to Dashboard
-                    </button>
-                )}
-            </div>
+            <TeacherStateBlock
+                variant="error"
+                title="Access Revoked"
+                detail="Your access to this result has been revoked. The content has been cleared for security."
+                actionLabel={onReturn ? 'Return to Dashboard' : undefined}
+                onAction={onReturn}
+            />
         );
     }
 
@@ -304,21 +302,12 @@ export const LegacyResultDetailView: React.FC<LegacyResultDetailViewProps> = ({
      */
     if (error || !result) {
         return (
-            <div style={{ ...centeredContainerStyle, flexDirection: 'column', gap: '1rem' }}>
-                <div style={{ fontSize: '3rem' }}>⚠️</div>
-                <div style={{ fontSize: '1.5rem', fontWeight: 600, color: '#1e293b' }}>
-                    {error || 'Failed to load result'}
-                </div>
-                {onReturn && (
-                    <button
-                        type="button"
-                        onClick={onReturn}
-                        style={primaryButtonStyle}
-                    >
-                        Return to Dashboard
-                    </button>
-                )}
-            </div>
+            <TeacherStateBlock
+                variant="error"
+                title={error || 'Failed to load result'}
+                actionLabel={onReturn ? 'Return to Dashboard' : undefined}
+                onAction={onReturn}
+            />
         );
     }
 
@@ -341,287 +330,328 @@ export const LegacyResultDetailView: React.FC<LegacyResultDetailViewProps> = ({
         );
     }
 
+    const formattedSubmittedAt = formatVietnamDateTime(result.submittedAt);
+    const formattedAssessmentMeta = formatAssessmentMeta(result.testType, result.testSkill);
+    const hasDeletedOrArchivedStatus = Boolean(
+        deletedSourceMetadata && (deletedSourceMetadata.isDeleted || deletedSourceMetadata.isArchived),
+    );
+    const hasChips = Boolean(
+        result.context
+        || isSoloPractice
+        || result.courseName
+        || result.className
+        || result.moduleName
+        || result.courseId === null,
+    );
+
     return (
-        <div>
-            {/* Header */}
-            <div style={{ marginBottom: '2rem', textAlign: 'center' }}>
-                <h1
-                    style={{
-                        margin: 0,
-                        fontSize: '2.5rem',
-                        fontWeight: 800,
-                        background: 'linear-gradient(135deg, #8b5cf6 0%, #06b6d4 100%)',
-                        WebkitBackgroundClip: 'text',
-                        WebkitTextFillColor: 'transparent',
-                        backgroundClip: 'text',
-                        marginBottom: '0.5rem',
-                    }}
+        <div className="trd-root">
+            {/* Report Masthead */}
+            <header className="trd-masthead">
+                <div className="trd-masthead__main">
+                    <h2 className="trd-masthead__title">{result.testTitle}</h2>
+
+                    {(result.studentName || formattedSubmittedAt || formattedAssessmentMeta) && (
+                        <div className="trd-masthead__meta">
+                            {result.studentName && (
+                                <span className="trd-masthead__meta-item trd-masthead__meta-student">
+                                    {result.studentName}
+                                </span>
+                            )}
+                            {result.studentName && (formattedSubmittedAt || formattedAssessmentMeta) && (
+                                <span className="trd-masthead__meta-sep" aria-hidden="true">·</span>
+                            )}
+                            {formattedSubmittedAt && (
+                                <span className="trd-masthead__meta-item">
+                                    {formattedSubmittedAt}
+                                </span>
+                            )}
+                            {formattedSubmittedAt && formattedAssessmentMeta && (
+                                <span className="trd-masthead__meta-sep" aria-hidden="true">·</span>
+                            )}
+                            {formattedAssessmentMeta && (
+                                <span className="trd-masthead__meta-item">
+                                    {formattedAssessmentMeta}
+                                </span>
+                            )}
+                        </div>
+                    )}
+
+                    {hasChips && (
+                        <div className="trd-masthead__chips">
+                            {result.context && (
+                                <ResultContextBadge
+                                    contextType={result.context.type}
+                                    size="md"
+                                    showLabel={true}
+                                />
+                            )}
+
+                            {isSoloPractice && (
+                                <span
+                                    data-testid={soloPracticeViewOnly ? 'solo-practice-view-only-badge' : 'solo-practice-shared-badge'}
+                                    className="trd-solo-pill"
+                                >
+                                    <span>Solo Practice</span>
+                                    <span className="trd-solo-pill__owner">Student-owned</span>
+                                    <span className="trd-solo-pill__mode">{soloPracticeViewOnly ? 'View only' : 'Shared for grading'}</span>
+                                </span>
+                            )}
+
+                            {result.courseName && (
+                                <span className="trd-chip trd-chip--course">
+                                    <IconBook2 size={14} stroke={1.8} aria-hidden="true" />
+                                    <span>{result.courseName}</span>
+                                </span>
+                            )}
+
+                            {result.className && (
+                                <span className="trd-chip trd-chip--class">
+                                    <IconSchool size={14} stroke={1.8} aria-hidden="true" />
+                                    <span>{result.className}</span>
+                                </span>
+                            )}
+
+                            {result.moduleName && (
+                                <span className="trd-chip trd-chip--module">
+                                    <IconFolder size={14} stroke={1.8} aria-hidden="true" />
+                                    <span>{result.moduleName}</span>
+                                </span>
+                            )}
+
+                            {result.courseId === null && (
+                                <span className="trd-chip trd-chip--muted">
+                                    <IconAlertCircle size={14} stroke={1.8} aria-hidden="true" />
+                                    <span>Unassigned Course</span>
+                                </span>
+                            )}
+                        </div>
+                    )}
+                </div>
+
+                {allowTeacherOwnedSections && !isSoloPractice && (
+                    <div className="trd-masthead__actions">
+                        {pdfAvailable && (
+                            <button
+                                type="button"
+                                onClick={async () => { await generateCertificatePDF(result); }}
+                                className="trd-btn trd-btn--primary"
+                            >
+                                <IconFileCertificate size={16} stroke={1.8} aria-hidden="true" />
+                                <span>Download Certificate</span>
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => window.print()}
+                            className="trd-btn trd-btn--secondary"
+                        >
+                            <IconPrinter size={16} stroke={1.8} aria-hidden="true" />
+                            <span>Print Results</span>
+                        </button>
+                    </div>
+                )}
+            </header>
+
+            {/* Collapsible Technical Source & Ownership Provenance */}
+            {shouldShowSourceMetadata && (
+                <details
+                    className="trd-provenance"
+                    data-testid="result-source-metadata"
                 >
-                    Test Results
-                </h1>
-                <div style={{ fontSize: '1.125rem', color: '#64748b', fontWeight: 500 }}>
-                    {result.testTitle}
-                </div>
-                <div style={{ fontSize: '0.875rem', color: '#94a3b8', marginTop: '0.25rem' }}>
-                    {result.testType} - {result.testSkill}
-                </div>
-
-                {/* PRD-0016: Result Context Badge */}
-                {result.context && (
-                    <div style={{ marginTop: '0.75rem' }}>
-                        <ResultContextBadge
-                            contextType={result.context.type}
-                            size="md"
-                            showLabel={true}
-                        />
-                    </div>
-                )}
-
-                {soloPracticeViewOnly && (
-                    <div
-                        data-testid="solo-practice-view-only"
-                        style={{
-                            marginTop: '0.75rem',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: '0.5rem',
-                            padding: '0.5rem 0.9rem',
-                            borderRadius: '999px',
-                            background: 'rgba(14, 165, 233, 0.12)',
-                            border: '1px solid rgba(14, 165, 233, 0.24)',
-                            color: '#0f766e',
-                            fontSize: '0.875rem',
-                            fontWeight: 700,
-                        }}
-                    >
-                        Solo Practice
-                        <span style={{ color: '#0f172a', fontWeight: 600 }}>Student-owned</span>
-                        <span style={{ color: '#475569', fontWeight: 600 }}>View only</span>
-                    </div>
-                )}
-
-                {shouldShowSourceMetadata && (
-                    <div
-                        data-testid="result-source-metadata"
-                        style={sourceMetadataPanelStyle}
-                    >
-                        <div style={sourceMetadataHeaderStyle}>
-                            <span style={{ fontWeight: 700, color: '#0f172a' }}>Source Metadata</span>
-                            <span style={{ color: '#64748b', fontSize: '0.8125rem' }}>
+                    <summary className="trd-provenance__summary">
+                        <span className="trd-provenance__summary-lead">
+                            <IconChevronRight
+                                size={15}
+                                stroke={2}
+                                className="trd-provenance__chevron"
+                                aria-hidden="true"
+                            />
+                            <span className="trd-provenance__title">Source &amp; ownership details</span>
+                            <span className="trd-provenance__type">
                                 {formatSourceTypeLabel(deletedSourceMetadata?.sourceType ?? visibilitySnapshot?.sourceType ?? null)}
+                            </span>
+                        </span>
+
+                        {hasDeletedOrArchivedStatus && deletedSourceMetadata && (
+                            <span data-testid="result-source-status" className="trd-provenance__status">
+                                {deletedSourceMetadata.isDeleted && (
+                                    <span className="trd-status-badge trd-status-badge--deleted">
+                                        Deleted source
+                                    </span>
+                                )}
+                                {deletedSourceMetadata.isArchived && (
+                                    <span className="trd-status-badge trd-status-badge--archived">
+                                        Archived source
+                                    </span>
+                                )}
+                            </span>
+                        )}
+                    </summary>
+
+                    <div className="trd-provenance__body">
+                        <div data-testid="result-source-primary-label" className="trd-provenance__item">
+                            <span className="trd-provenance__label">Submission snapshot</span>
+                            <span className="trd-provenance__value trd-provenance__value--strong">
+                                {sourceDisplayName ?? 'Snapshot unavailable'}
                             </span>
                         </div>
 
-                        <div data-testid="result-source-primary-label" style={sourceMetadataRowStyle}>
-                            <span style={sourceMetadataLabelStyle}>Submission snapshot</span>
-                            <span style={sourceMetadataValueStyle}>{sourceDisplayName ?? 'Snapshot unavailable'}</span>
-                        </div>
-
                         {currentSourceName && currentSourceName !== sourceDisplayName && (
-                            <div data-testid="result-source-current-label" style={sourceMetadataRowStyle}>
-                                <span style={sourceMetadataLabelStyle}>Current source name</span>
-                                <span style={sourceMetadataSecondaryValueStyle}>{currentSourceName}</span>
+                            <div data-testid="result-source-current-label" className="trd-provenance__item">
+                                <span className="trd-provenance__label">Current source name</span>
+                                <span className="trd-provenance__value">{currentSourceName}</span>
                             </div>
                         )}
 
                         {hasNewerSourceVersion && (
-                            <div data-testid="result-source-newer-version-note" style={sourceMetadataRowStyle}>
-                                <span style={sourceMetadataLabelStyle}>Version note</span>
-                                <span style={sourceMetadataSecondaryValueStyle}>
+                            <div
+                                data-testid="result-source-newer-version-note"
+                                className="trd-provenance__item trd-provenance__item--wide"
+                            >
+                                <span className="trd-provenance__label">Version note</span>
+                                <span className="trd-provenance__value">
                                     Newer source version available; this review remains bound to the assigned snapshot.
                                 </span>
                             </div>
                         )}
 
                         {sourceContextLabel && (
-                            <div data-testid="result-source-context" style={sourceMetadataRowStyle}>
-                                <span style={sourceMetadataLabelStyle}>Visibility context</span>
-                                <span style={sourceMetadataSecondaryValueStyle}>{sourceContextLabel}</span>
+                            <div data-testid="result-source-context" className="trd-provenance__item">
+                                <span className="trd-provenance__label">Visibility context</span>
+                                <span className="trd-provenance__value">{sourceContextLabel}</span>
                             </div>
                         )}
 
-                        <div data-testid="result-source-id" style={sourceMetadataRowStyle}>
-                            <span style={sourceMetadataLabelStyle}>Source ID</span>
-                            <span style={sourceMetadataSecondaryValueStyle}>{visibilitySnapshot?.sourceId ?? 'Unavailable'}</span>
+                        <div data-testid="result-source-id" className="trd-provenance__item">
+                            <span className="trd-provenance__label">Source ID</span>
+                            <span className="trd-provenance__value trd-provenance__value--mono">
+                                {visibilitySnapshot?.sourceId ?? 'Unavailable'}
+                            </span>
                         </div>
 
                         {assignmentAttemptNumber !== null && (
-                            <div data-testid="result-source-attempt" style={sourceMetadataRowStyle}>
-                                <span style={sourceMetadataLabelStyle}>Attempt</span>
-                                <span style={sourceMetadataSecondaryValueStyle}>Attempt {assignmentAttemptNumber}</span>
+                            <div data-testid="result-source-attempt" className="trd-provenance__item">
+                                <span className="trd-provenance__label">Attempt</span>
+                                <span className="trd-provenance__value">Attempt {assignmentAttemptNumber}</span>
                             </div>
                         )}
 
                         {sourceResolutionLabel && (
-                            <div data-testid="result-source-resolution" style={sourceMetadataRowStyle}>
-                                <span style={sourceMetadataLabelStyle}>Ownership resolved by</span>
-                                <span style={sourceMetadataSecondaryValueStyle}>{sourceResolutionLabel}</span>
+                            <div data-testid="result-source-resolution" className="trd-provenance__item">
+                                <span className="trd-provenance__label">Ownership resolved by</span>
+                                <span className="trd-provenance__value">{sourceResolutionLabel}</span>
                             </div>
                         )}
 
                         {sourceVisibilityLabel && (
-                            <div data-testid="result-source-visibility" style={sourceMetadataRowStyle}>
-                                <span style={sourceMetadataLabelStyle}>Visibility classification</span>
-                                <span style={sourceMetadataSecondaryValueStyle}>{sourceVisibilityLabel}</span>
-                            </div>
-                        )}
-
-                        {deletedSourceMetadata && (
-                            <div data-testid="result-source-status" style={sourceStatusRowStyle}>
-                                {deletedSourceMetadata.isDeleted && (
-                                    <span style={{ ...sourceStatusBadgeStyle, background: 'rgba(239, 68, 68, 0.12)', color: '#b91c1c' }}>
-                                        Deleted source
-                                    </span>
-                                )}
-                                {deletedSourceMetadata.isArchived && (
-                                    <span style={{ ...sourceStatusBadgeStyle, background: 'rgba(245, 158, 11, 0.14)', color: '#b45309' }}>
-                                        Archived source
-                                    </span>
-                                )}
+                            <div data-testid="result-source-visibility" className="trd-provenance__item">
+                                <span className="trd-provenance__label">Visibility classification</span>
+                                <span className="trd-provenance__value">{sourceVisibilityLabel}</span>
                             </div>
                         )}
                     </div>
-                )}
-
-                {/* Context Metadata (Course/Class/Module) */}
-                {(result.courseName || result.className || result.moduleName) && (
-                    <div style={{
-                        fontSize: '0.875rem',
-                        color: '#64748b',
-                        marginTop: '0.75rem',
-                        display: 'flex',
-                        gap: '0.5rem',
-                        justifyContent: 'center',
-                        flexWrap: 'wrap'
-                    }}>
-                        {result.courseName && (
-                            <span style={{
-                                padding: '0.25rem 0.75rem',
-                                background: 'rgba(139, 92, 246, 0.1)',
-                                borderRadius: '999px',
-                                border: '1px solid rgba(139, 92, 246, 0.3)'
-                            }}>
-                                📚 {result.courseName}
-                            </span>
-                        )}
-                        {result.className && (
-                            <span style={{
-                                padding: '0.25rem 0.75rem',
-                                background: 'rgba(6, 182, 212, 0.1)',
-                                borderRadius: '999px',
-                                border: '1px solid rgba(6, 182, 212, 0.3)'
-                            }}>
-                                🏫 {result.className}
-                            </span>
-                        )}
-                        {result.moduleName && (
-                            <span style={{
-                                padding: '0.25rem 0.75rem',
-                                background: 'rgba(16, 185, 129, 0.1)',
-                                borderRadius: '999px',
-                                border: '1px solid rgba(16, 185, 129, 0.3)'
-                            }}>
-                                📖 {result.moduleName}
-                            </span>
-                        )}
-                    </div>
-                )}
-
-                {/* Orphaned Result Indicator */}
-                {result.courseId === null && (
-                    <div style={{
-                        fontSize: '0.875rem',
-                        color: '#94a3b8',
-                        fontStyle: 'italic',
-                        marginTop: '0.5rem'
-                    }}>
-                        ⚠️ Unassigned Course
-                    </div>
-                )}
-            </div>
-
-            {/* ── Shared Result Content Body (PRD-0040 Task 2.3) ── */}
-            {isWritingResult ? (
-                writingSubmissionLoading ? (
-                    <div style={{ minHeight: 320, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b', fontWeight: 600 }}>
-                        Loading writing result...
-                    </div>
-                ) : writingSubmission ? (
-                    <WritingTeacherResultSurface
-                        data={buildWritingResultSurfaceData(writingSubmission, {
-                            viewerMode: allowTeacherOwnedSections ? 'teacher-actionable' : 'teacher-read-only',
-                            canRevealPublishedData: true,
-                        })}
-                        submission={writingSubmission}
-                        onOpenGrading={allowTeacherOwnedSections
-                            ? () => navigateTo('TEACHER_GRADING_DETAIL', { submissionId: writingSubmission.id }, { reason: 'teacher_result_detail_writing_grade' })
-                            : undefined}
-                        onReopen={allowTeacherOwnedSections
-                            ? () => navigateTo('TEACHER_GRADING_DETAIL', { submissionId: writingSubmission.id }, { reason: 'teacher_result_detail_writing_reopen' })
-                            : undefined}
-                    />
-                ) : (
-                    <div style={{ minHeight: 320, display: 'grid', placeItems: 'center', color: '#64748b' }}>
-                        Canonical Writing submission unavailable.
-                    </div>
-                )
-            ) : (
-                <SharedSavedResultCore
-                    result={result}
-                    variant="full-page"
-                    sections={{
-                        teacherFeedback: allowTeacherOwnedSections,
-                        writingPlaceholder: allowTeacherOwnedSections,
-                    }}
-                    feedbackState={{
-                        formativeFeedback: result.formativeFeedback as FormativeFeedback | null | undefined,
-                        feedbackLoading: formativeFeedbackLoading && !result.formativeFeedback,
-                        feedbackError,
-                        needsUpgrade: storedFeedbackNeedsUpgrade,
-                        isEligibleForAIFeedback: isEligibleForSavedResultFeedback(result),
-                        onRetryFeedback: () => handleGenerateFormativeFeedback(storedFeedbackNeedsUpgrade),
-                    }}
-                    feedbackTiming={feedbackTiming as 'after_completion' | 'after_deadline' | 'never'}
-                />
+                </details>
             )}
 
-            {/* Action Buttons */}
-            <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', marginTop: '2rem', flexWrap: 'wrap' }}>
-                {onReturn && (
-                    <button
-                        type="button"
-                        onClick={onReturn}
-                        style={primaryButtonStyle}
-                    >
-                        🏠 Return to Dashboard
-                    </button>
-                )}
-
-                {allowTeacherOwnedSections && pdfAvailable && (
-                    <button
-                        type="button"
-                        onClick={async () => { await generateCertificatePDF(result); }}
-                        style={primaryButtonStyle}
-                    >
-                        📄 Download Certificate
-                    </button>
-                )}
-
-                {allowTeacherOwnedSections && (
-                    <button
-                        type="button"
-                        onClick={() => window.print()}
-                        style={glassButtonStyle}
-                    >
-                        🖨️ Print Results
-                    </button>
+            {/* ── Shared Result Content Body (PRD-0040 Task 2.3) ── */}
+            <div className="trd-body">
+                {isWritingResult ? (
+                    writingSubmissionLoading ? (
+                        <TeacherStateBlock variant="loading" title="Loading writing result..." compact />
+                    ) : writingSubmission ? (
+                        <WritingTeacherResultSurface
+                            data={buildWritingResultSurfaceData(writingSubmission, {
+                                viewerMode: allowTeacherOwnedSections ? 'teacher-actionable' : 'teacher-read-only',
+                                canRevealPublishedData: true,
+                            })}
+                            submission={writingSubmission}
+                            onOpenGrading={allowTeacherOwnedSections
+                                ? () => navigateTo('TEACHER_GRADING_DETAIL', { submissionId: writingSubmission.id }, { reason: 'teacher_result_detail_writing_grade' })
+                                : undefined}
+                            onReopen={allowTeacherOwnedSections
+                                ? () => navigateTo('TEACHER_GRADING_DETAIL', { submissionId: writingSubmission.id }, { reason: 'teacher_result_detail_writing_reopen' })
+                                : undefined}
+                        />
+                    ) : (
+                        <TeacherStateBlock variant="empty" title="Canonical Writing submission unavailable." compact />
+                    )
+                ) : (
+                    <SharedSavedResultCore
+                        result={result}
+                        variant="full-page"
+                        sections={{
+                            teacherFeedback: allowTeacherOwnedSections,
+                            writingPlaceholder: allowTeacherOwnedSections,
+                        }}
+                        feedbackState={{
+                            formativeFeedback: result.formativeFeedback as FormativeFeedback | null | undefined,
+                            feedbackLoading: formativeFeedbackLoading && !result.formativeFeedback,
+                            feedbackError,
+                            needsUpgrade: storedFeedbackNeedsUpgrade,
+                            isEligibleForAIFeedback: isEligibleForSavedResultFeedback(result),
+                            onRetryFeedback: () => handleGenerateFormativeFeedback(storedFeedbackNeedsUpgrade),
+                        }}
+                        feedbackTiming={feedbackTiming as 'after_completion' | 'after_deadline' | 'never'}
+                    />
                 )}
             </div>
-
         </div>
     );
 };
+
+function formatVietnamDateTime(timestamp: number | null | undefined): string | null {
+    if (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp <= 0) {
+        return null;
+    }
+
+    try {
+        return new Intl.DateTimeFormat('en-GB', {
+            timeZone: 'Asia/Ho_Chi_Minh',
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+        }).format(new Date(timestamp));
+    } catch {
+        return null;
+    }
+}
+
+function formatAssessmentToken(value: string | null | undefined): string | null {
+    if (!value || typeof value !== 'string') {
+        return null;
+    }
+
+    const trimmed = value.trim();
+    if (!trimmed) {
+        return null;
+    }
+
+    return trimmed
+        .replace(/[_-]+/g, ' ')
+        .replace(/\b(ielts|thcs|thpt|pdf|ai)\b/gi, (match) => match.toUpperCase())
+        .replace(/\b[a-z]/g, (char) => char.toUpperCase());
+}
+
+function formatAssessmentMeta(
+    testType: string | null | undefined,
+    testSkill: string | null | undefined,
+): string | null {
+    const formattedType = formatAssessmentToken(testType);
+    const formattedSkill = formatAssessmentToken(testSkill);
+
+    if (formattedType && formattedSkill) {
+        if (formattedType.toLowerCase().includes(formattedSkill.toLowerCase())) {
+            return formattedType;
+        }
+        return `${formattedType} · ${formattedSkill}`;
+    }
+
+    return formattedType ?? formattedSkill ?? null;
+}
 
 function formatSourceTypeLabel(sourceType: ResultVisibilitySourceType | null | undefined): string {
     if (!sourceType) {
@@ -668,122 +698,5 @@ function formatVisibilityClassificationLabel(input: {
 
     return null;
 }
-
-// ─── Shared inline styles (replaces Mantine Card/Button/Loader per Rule 15) ──
-
-const centeredContainerStyle: React.CSSProperties = {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: '60vh',
-};
-
-const spinnerStyle: React.CSSProperties = {
-    width: 48,
-    height: 48,
-    border: '4px solid #e2e8f0',
-    borderTopColor: '#8b5cf6',
-    borderRadius: '50%',
-    animation: 'legacyViewSpin 0.8s linear infinite',
-};
-
-
-const primaryButtonStyle: React.CSSProperties = {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '0.5rem',
-    padding: '0.75rem 1.5rem',
-    fontSize: '0.9375rem',
-    fontWeight: 600,
-    color: '#ffffff',
-    background: 'linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%)',
-    border: 'none',
-    borderRadius: '0.75rem',
-    cursor: 'pointer',
-    transition: 'transform 0.15s, box-shadow 0.15s',
-    boxShadow: '0 4px 14px rgba(139, 92, 246, 0.3)',
-};
-
-const glassButtonStyle: React.CSSProperties = {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '0.5rem',
-    padding: '0.75rem 1.5rem',
-    fontSize: '0.9375rem',
-    fontWeight: 600,
-    color: '#4b5563',
-    background: 'rgba(255, 255, 255, 0.7)',
-    backdropFilter: 'blur(8px)',
-    border: '1px solid rgba(255, 255, 255, 0.3)',
-    borderRadius: '0.75rem',
-    cursor: 'pointer',
-    transition: 'transform 0.15s, box-shadow 0.15s',
-    boxShadow: '0 2px 8px rgba(0, 0, 0, 0.06)',
-};
-
-const sourceMetadataPanelStyle: React.CSSProperties = {
-    marginTop: '1rem',
-    padding: '1rem 1.25rem',
-    borderRadius: '1rem',
-    border: '1px solid rgba(148, 163, 184, 0.2)',
-    background: 'rgba(255, 255, 255, 0.8)',
-    boxShadow: '0 10px 30px rgba(15, 23, 42, 0.06)',
-    display: 'grid',
-    gap: '0.75rem',
-    maxWidth: '40rem',
-    marginInline: 'auto',
-};
-
-const sourceMetadataHeaderStyle: React.CSSProperties = {
-    display: 'flex',
-    justifyContent: 'space-between',
-    gap: '0.75rem',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-};
-
-const sourceMetadataRowStyle: React.CSSProperties = {
-    display: 'flex',
-    justifyContent: 'space-between',
-    gap: '1rem',
-    alignItems: 'baseline',
-    flexWrap: 'wrap',
-};
-
-const sourceMetadataLabelStyle: React.CSSProperties = {
-    color: '#64748b',
-    fontSize: '0.8125rem',
-    fontWeight: 700,
-    textTransform: 'uppercase',
-    letterSpacing: '0.04em',
-};
-
-const sourceMetadataValueStyle: React.CSSProperties = {
-    color: '#0f172a',
-    fontSize: '1rem',
-    fontWeight: 700,
-};
-
-const sourceMetadataSecondaryValueStyle: React.CSSProperties = {
-    color: '#334155',
-    fontSize: '0.95rem',
-    fontWeight: 600,
-};
-
-const sourceStatusRowStyle: React.CSSProperties = {
-    display: 'flex',
-    justifyContent: 'center',
-    gap: '0.5rem',
-    flexWrap: 'wrap',
-};
-
-const sourceStatusBadgeStyle: React.CSSProperties = {
-    display: 'inline-flex',
-    alignItems: 'center',
-    padding: '0.35rem 0.75rem',
-    borderRadius: '999px',
-    fontSize: '0.8rem',
-    fontWeight: 700,
-};
 
 export default LegacyResultDetailView;

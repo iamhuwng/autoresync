@@ -1,28 +1,46 @@
-﻿import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { IconChartBar, IconFlame, IconMedal, IconRefresh, IconTrophy } from '@tabler/icons-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { IconRefresh } from '@tabler/icons-react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { FEATURE_IDS } from '../config/featureRegistry';
 import { buildRoute } from '../constants/routes';
-import { ErrorBoundary } from '../components/ErrorBoundary';
-import { BandScoreProgress } from '../components/results/BandScoreProgress';
 import { ResultFilters } from '../components/results/ResultFilters';
 import { RecordDetailLayout } from '../components/teacher-ui/TeacherPageArchetypes';
-import { TeacherMetricStrip } from '../components/teacher-ui/TeacherMetricStrip';
 import { TeacherStateBlock } from '../components/teacher-ui/TeacherStateBlock';
+import { TeacherUnderlineTabs } from '../components/teacher-ui/TeacherUnderlineTabs';
 import { useAuth } from '../hooks/useAuth';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useStudentDataAccessCheck } from '../hooks/useOwnershipCheck';
 import { getTeacherStudentResults, TestResultRecord } from '../services/testResults.service';
 import { classifyTeacherResultVisibility } from '../services/resultVisibility.service';
 import { ResultFilters as FilterType } from '../types/results.types';
-import { calculateAverageScore, calculateBandProgression, calculateSkillBreakdown, calculateStudyStreak, findBestScore } from '../utils/progressCalculations';
-import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { buildOriginBackLabel, createTeacherOriginState, readTeacherOriginState } from '../utils/teacherOriginState';
+import {
+    DEFAULT_HISTORY_FILTERS,
+    type HistoryTab,
+    needsGrading,
+    matchesHistoryFilters,
+    parseRestoredHistoryContext,
+    serializeHistoryFilters,
+} from './teacher-student-history/historyContextState';
 import { StudentHistoryRow } from './teacher-student-history/StudentHistoryRow';
+import { StudentProgressionTab } from './teacher-student-history/StudentProgressionTab';
+import { StudentSnapshotStrip } from './teacher-student-history/StudentSnapshotStrip';
+import {
+    classifyAssessmentFormat,
+    classifyProgram,
+    formatProgramLabel,
+    getAvailablePrograms,
+    matchesWorkSource,
+    type AcademicProgramKey,
+    type AssessmentFormat,
+    type WorkSourceFilter,
+    computeRowProgressionMap,
+    computeTeacherSnapshot,
+    skillOf,
+} from './teacher-student-history/studentHistoryAnalytics';
 import './TeacherStudentHistoryPage.css';
 
 const ITEMS_PER_PAGE = 20;
-const LazyProgressLineChart = lazyWithRetry(() => import('../components/results/ProgressLineChart').then((module) => ({ default: module.ProgressLineChart })));
-const LazySkillRadarChart = lazyWithRetry(() => import('../components/results/SkillRadarChart').then((module) => ({ default: module.SkillRadarChart })));
 
 export const TeacherStudentHistoryPage: React.FC = () => {
     const { user, loading: authLoading, logout } = useAuth();
@@ -30,35 +48,52 @@ export const TeacherStudentHistoryPage: React.FC = () => {
     const location = useLocation();
     const navigate = useNavigate();
     const originState = useMemo(() => readTeacherOriginState(location.state), [location.state]);
-    const { trackAction } = useFeatureTracking('results');
+    const initialContext = useMemo(() => parseRestoredHistoryContext(location.state), [location.state]);
+    const { trackAction } = useFeatureTracking(FEATURE_IDS.results);
     const { allowed: canViewStudent, loading: ownershipLoading } = useStudentDataAccessCheck(studentId);
+
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [rawResults, setRawResults] = useState<TestResultRecord[]>([]);
     const [studentName, setStudentName] = useState('Student');
-    const [filters, setFilters] = useState<FilterType>({ scoreMin: 0, scoreMax: 100 });
+    const [activeTab, setActiveTab] = useState<HistoryTab>(initialContext.tab);
+    const [filters, setFilters] = useState<FilterType>(initialContext.filters);
+    const [needsGradingOnly, setNeedsGradingOnly] = useState<boolean>(initialContext.needsGradingOnly);
+    const [program, setProgram] = useState<AcademicProgramKey | undefined>(initialContext.program);
+    const [workSource, setWorkSource] = useState<WorkSourceFilter>(initialContext.workSource ?? 'all');
+    const [progressionSkill, setProgressionSkill] = useState<string>('all');
+    const [progressionFormat, setProgressionFormat] = useState<AssessmentFormat | null>(null);
     const [currentPage, setCurrentPage] = useState(1);
     const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
     const [reloadNonce, setReloadNonce] = useState(0);
     const hadHistoryAccessRef = useRef(false);
-    const historyAccessStudentIdRef = useRef<string | undefined>();
+    const historyAccessStudentIdRef = useRef<string | undefined>(undefined);
+    const prevStudentIdRef = useRef<string | undefined>(studentId);
 
     useEffect(() => {
+        if (prevStudentIdRef.current === studentId) {
+            if (!studentId) setLoading(false);
+            return;
+        }
+        prevStudentIdRef.current = studentId;
         hadHistoryAccessRef.current = false;
         historyAccessStudentIdRef.current = undefined;
         setRawResults([]);
         setStudentName('Student');
-        setFilters({ scoreMin: 0, scoreMax: 100 });
+        setActiveTab('overview');
+        setFilters(DEFAULT_HISTORY_FILTERS);
+        setNeedsGradingOnly(false);
+        setProgram(undefined);
+        setWorkSource('all');
+        setProgressionSkill('all');
+        setProgressionFormat(null);
         setCurrentPage(1);
         setExpandedIds(new Set());
         setError(null);
-        setLoading(true);
-        if (!studentId) setLoading(false);
+        setLoading(Boolean(studentId));
     }, [studentId]);
 
-    useEffect(() => {
-        setCurrentPage(1);
-    }, [filters, rawResults]);
+    useEffect(() => { setCurrentPage(1); }, [filters, needsGradingOnly, rawResults, program, workSource]);
 
     useEffect(() => {
         let active = true;
@@ -86,9 +121,7 @@ export const TeacherStudentHistoryPage: React.FC = () => {
             setLoading(true);
             setError(null);
             try {
-                const results = await getTeacherStudentResults(user.uid, studentId, undefined, {
-                    hasAssignmentAccess: canViewStudent,
-                });
+                const results = await getTeacherStudentResults(user.uid, studentId, undefined, { hasAssignmentAccess: canViewStudent });
                 if (!active) return;
                 const visibleResults = results
                     .filter((result) => classifyTeacherResultVisibility({
@@ -114,30 +147,58 @@ export const TeacherStudentHistoryPage: React.FC = () => {
         return () => { active = false; };
     }, [authLoading, canViewStudent, ownershipLoading, reloadNonce, studentId, user?.uid]);
 
-    const filteredResults = useMemo(() => rawResults.filter((result) => {
-        if (filters.testType && result.testType !== filters.testType) return false;
-        if (filters.skill && result.testSkill !== filters.skill) return false;
-        if (filters.dateFrom && result.submittedAt < filters.dateFrom) return false;
-        if (filters.dateTo && result.submittedAt > filters.dateTo) return false;
-        if (filters.scoreMin !== undefined && result.percentage < filters.scoreMin) return false;
-        if (filters.scoreMax !== undefined && result.percentage > filters.scoreMax) return false;
-        return true;
-    }), [filters, rawResults]);
+    const programs = useMemo(() => getAvailablePrograms(rawResults), [rawResults]);
+    const selectedProgram = programs.find(item => item.key === program)?.key ?? programs[0]?.key;
+    const programResults = useMemo(() => rawResults.filter(row => classifyProgram(row) === selectedProgram), [rawResults, selectedProgram]);
+    const sourceResults = useMemo(() => programResults.filter(row => matchesWorkSource(row, workSource)), [programResults, workSource]);
+    const rowSignalMap = useMemo(() => computeRowProgressionMap(sourceResults), [sourceResults]);
+    const baseFilteredResults = useMemo(() => sourceResults.filter(row => matchesHistoryFilters(row, filters)), [filters, sourceResults]);
+    const gradingResults = useMemo(() => baseFilteredResults.filter((r) => needsGrading(rowSignalMap[r.resultId])), [baseFilteredResults, rowSignalMap]);
+    const needsGradingCount = gradingResults.length;
+    const filteredResults = needsGradingOnly ? gradingResults : baseFilteredResults;
 
     const analyticsResults = useMemo(() => user?.uid
-        ? filteredResults.filter((result) => {
+        ? baseFilteredResults.filter((result) => {
             const verdict = classifyTeacherResultVisibility({ result, teacherId: user.uid, hasAssignmentAccess: canViewStudent });
-            return verdict.shouldDisplayInTeacherHistory && !verdict.excludeFromAnalytics;
+            if (!verdict.shouldDisplayInTeacherHistory) return false;
+            if (workSource === 'solo') return matchesWorkSource(result, 'solo');
+            return !verdict.excludeFromAnalytics
+                && !verdict.soloPractice.isSoloPractice && result.visibility?.contextType !== 'solo_practice';
         })
-        : [], [canViewStudent, filteredResults, user?.uid]);
-    const best = useMemo(() => findBestScore(analyticsResults), [analyticsResults]);
-    const average = useMemo(() => calculateAverageScore(analyticsResults), [analyticsResults]);
-    const stats = { totalTests: analyticsResults.length, avgScore: average.percentage, avgBand: average.bandScore, streak: calculateStudyStreak(analyticsResults) };
-    const chartData = useMemo(() => ({ progress: calculateBandProgression(analyticsResults), skills: calculateSkillBreakdown(analyticsResults) }), [analyticsResults]);
+        : [], [canViewStudent, baseFilteredResults, user?.uid, workSource]);
+    const snapshot = useMemo(() => computeTeacherSnapshot({ program: selectedProgram, visibleResults: baseFilteredResults, analyticsResults }), [analyticsResults, baseFilteredResults, selectedProgram]);
+
     const totalPages = Math.max(1, Math.ceil(filteredResults.length / ITEMS_PER_PAGE));
     const page = Math.min(currentPage, totalPages);
     const pageResults = filteredResults.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE);
-    const hasFilters = Boolean(filters.testType || filters.skill || filters.dateFrom || filters.dateTo || filters.scoreMin !== 0 || filters.scoreMax !== 100);
+    const programLabel = selectedProgram ? formatProgramLabel(selectedProgram) : 'Student';
+    const submissionsHeading = workSource === 'solo'
+        ? `${programLabel} Solo Practice (${filteredResults.length})`
+        : workSource === 'assigned'
+            ? `Assigned ${programLabel} Submissions (${filteredResults.length})`
+            : `${programLabel} Submissions (${filteredResults.length})`;
+    const filteredFormatCounts = useMemo(() => {
+        let standard = 0;
+        let mixed = 0;
+        for (const row of filteredResults) {
+            const fmt = rowSignalMap[row.resultId]?.assessmentFormat ?? classifyAssessmentFormat(row);
+            if (fmt === 'standard-test') standard += 1;
+            else mixed += 1;
+        }
+        return { standard, mixed };
+    }, [filteredResults, rowSignalMap]);
+    const submissionsMeta = [
+        filteredFormatCounts.standard > 0
+            ? `${filteredFormatCounts.standard} ${filteredFormatCounts.standard === 1 ? 'standard test' : 'standard tests'}`
+            : null,
+        filteredFormatCounts.mixed > 0
+            ? `${filteredFormatCounts.mixed} ${filteredFormatCounts.mixed === 1 ? 'mixed material' : 'mixed materials'}`
+            : null,
+    ].filter(Boolean).join(' · ');
+    const hasFilters = Boolean(
+        filters.testType || filters.skill || filters.dateFrom || filters.dateTo
+        || filters.scoreMin !== 0 || filters.scoreMax !== 100 || needsGradingOnly,
+    );
     const isReady = !authLoading && !ownershipLoading && !loading && Boolean(user?.uid) && canViewStudent && !error;
 
     const goBack = () => {
@@ -147,17 +208,56 @@ export const TeacherStudentHistoryPage: React.FC = () => {
         }
         navigate(buildRoute('TEACHER_STUDENTS'));
     };
+
     const openResult = (result: TestResultRecord) => {
-        trackAction('viewResults', { source: 'teacher_student_history', resultId: result.resultId, studentId: result.studentId, sessionCode: result.sessionCode });
-        navigate(buildRoute('RESULT_DETAIL', { resultId: result.resultId }));
+        trackAction('viewResults', {
+            source: 'teacher_student_history',
+            resultId: result.resultId,
+            studentId: result.studentId,
+            sessionCode: result.sessionCode,
+        });
+        navigate(buildRoute('RESULT_DETAIL', { resultId: encodeURIComponent(result.resultId) }), {
+            state: createTeacherOriginState({
+                originRoute: 'TEACHER_STUDENT_HISTORY',
+                originLabel: studentName !== 'Student' ? `${studentName}'s History` : 'Student History',
+                originParams: studentId ? { studentId } : undefined,
+                tab: activeTab,
+                filters: serializeHistoryFilters(filters, needsGradingOnly, selectedProgram, workSource),
+                parentOrigin: originState ?? undefined,
+            }),
+        });
     };
-    const resetFilters = () => setFilters({ scoreMin: 0, scoreMax: 100 });
+
+    const resetFilters = () => { setFilters(DEFAULT_HISTORY_FILTERS); setNeedsGradingOnly(false); };
+    const changeScope = (nextProgram: AcademicProgramKey | undefined, source: WorkSourceFilter) => {
+        trackAction('filterStudentHistory', { program: nextProgram, workSource: source });
+        setProgram(nextProgram);
+        setWorkSource(source);
+        resetFilters();
+        setProgressionSkill('all');
+        setProgressionFormat(null);
+        setExpandedIds(new Set());
+    };
     const toggleExpanded = (resultId: string) => setExpandedIds((current) => {
         const next = new Set(current);
         if (next.has(resultId)) next.delete(resultId);
         else next.add(resultId);
         return next;
     });
+    const handleOpenProgression = (preferredFormat?: AssessmentFormat) => {
+        setProgressionFormat(preferredFormat ?? null);
+        setActiveTab('progression');
+    };
+    const handleOpenSkillFocus = (skill: string) => {
+        setProgressionSkill(skill);
+        setProgressionFormat(null);
+        setActiveTab('progression');
+    };
+    const handleFilterHistoryBySkill = (skill: string) => {
+        const matchingRawSkill = sourceResults.find((item) => skillOf(item) === skill)?.testSkill;
+        setFilters((prev) => ({ ...prev, skill: matchingRawSkill?.trim() || skill }));
+        setActiveTab('overview');
+    };
 
     let body: React.ReactNode;
     if (authLoading || ownershipLoading || loading) {
@@ -168,39 +268,74 @@ export const TeacherStudentHistoryPage: React.FC = () => {
         body = <TeacherStateBlock variant="error" title={hadHistoryAccessRef.current && historyAccessStudentIdRef.current === studentId ? 'Access revoked' : 'Access denied'} actionLabel="Back to Students" onAction={goBack} />;
     } else if (error) {
         body = <TeacherStateBlock variant="error" title={error} actionLabel="Retry" onAction={() => setReloadNonce((value) => value + 1)} secondaryActionLabel="Back to Students" onSecondaryAction={goBack} />;
+    } else if (activeTab === 'progression') {
+        body = (
+            <StudentProgressionTab
+                key={`${selectedProgram}-${workSource}-${progressionFormat ?? 'auto'}`}
+                initialFormat={progressionFormat ?? undefined}
+                onChangeFormat={(assessmentFormat) => {
+                    setProgressionFormat(assessmentFormat);
+                    trackAction('filterStudentHistory', { assessmentFormat });
+                }}
+                analyticsResults={analyticsResults}
+                visibleResults={baseFilteredResults}
+                snapshot={snapshot}
+                selectedSkill={progressionSkill}
+                onSelectSkill={setProgressionSkill}
+                onFilterHistoryBySkill={handleFilterHistoryBySkill}
+                onShowNeedsGrading={() => { setNeedsGradingOnly(true); setActiveTab('overview'); }}
+            />
+        );
     } else {
         body = (
             <>
-                <TeacherMetricStrip className="teacher-history-metrics" ariaLabel="Student history metrics" items={[
-                    { id: 'total', label: 'Total Tests', value: stats.totalTests, icon: <IconChartBar size={18} />, testId: 'teacher-history-total-tests' },
-                    { id: 'average', label: 'Avg Band Score', value: stats.avgBand, note: `${stats.avgScore}% avg accuracy`, icon: <IconMedal size={18} />, testId: 'teacher-history-average-band' },
-                    { id: 'best', label: 'Best Result', value: best ? `${best.percentage}% (${best.bandScore})` : 'N/A', icon: <IconTrophy size={18} />, testId: 'teacher-history-best-result' },
-                    { id: 'streak', label: 'Latest Streak', value: `${stats.streak} Days`, icon: <IconFlame size={18} />, testId: 'teacher-history-streak' },
-                ]} />
-                {analyticsResults.length > 0 && (
-                    <div className="teacher-history-charts">
-                        <ErrorBoundary fallback={<TeacherStateBlock variant="error" title="Band Score History unavailable" compact />}>
-                            <Suspense fallback={<TeacherStateBlock variant="loading" title="Loading charts..." compact />}>
-                                <LazyProgressLineChart data={chartData.progress} title="Band Score History" />
-                            </Suspense>
-                        </ErrorBoundary>
-                        <div className="teacher-history-chart-stack">
-                            <BandScoreProgress currentBand={stats.avgBand} targetBand={7} />
-                            <ErrorBoundary fallback={<TeacherStateBlock variant="error" title="Skill Breakdown unavailable" compact />}>
-                                <Suspense fallback={<TeacherStateBlock variant="loading" title="Loading skill breakdown..." compact />}>
-                                    <LazySkillRadarChart data={chartData.skills} />
-                                </Suspense>
-                            </ErrorBoundary>
-                        </div>
-                    </div>
-                )}
-                <ResultFilters filters={filters} results={rawResults} onChange={setFilters} onClear={resetFilters} />
+                <StudentSnapshotStrip
+                    snapshot={snapshot}
+                    needsGradingOnly={needsGradingOnly}
+                    needsGradingCount={needsGradingCount}
+                    onOpenProgression={handleOpenProgression}
+                    onOpenSkillFocus={handleOpenSkillFocus}
+                    onToggleNeedsGrading={() => setNeedsGradingOnly((value) => !value)}
+                />
+                <ResultFilters filters={filters} results={sourceResults} onChange={setFilters} onClear={resetFilters} />
                 <div className="teacher-history-list">
-                    <div className="teacher-history-list__heading"><h2>History ({filteredResults.length})</h2></div>
+                    <div className="teacher-history-list__heading">
+                        <div className="teacher-history-list__heading-copy">
+                            <h2>{submissionsHeading}</h2>
+                            {submissionsMeta && (
+                                <span className="teacher-history-list__meta" data-testid="teacher-history-submissions-meta">
+                                    {submissionsMeta}
+                                </span>
+                            )}
+                        </div>
+                        {(needsGradingOnly || needsGradingCount > 0) && (
+                            <button
+                                type="button"
+                                className={`teacher-history-triage-pill${needsGradingOnly ? ' is-active' : ''}`}
+                                aria-pressed={needsGradingOnly}
+                                onClick={() => setNeedsGradingOnly((value) => !value)}
+                                data-testid="teacher-history-needs-grading-filter"
+                            >
+                                Needs grading ({needsGradingCount})
+                            </button>
+                        )}
+                    </div>
                     {pageResults.length === 0 ? (
-                        <TeacherStateBlock variant="empty" title={rawResults.length === 0 ? 'No visible test results for this student yet.' : 'No results found matching your filters.'} actionLabel={hasFilters ? 'Clear Filters' : undefined} onAction={hasFilters ? resetFilters : undefined} />
+                        <TeacherStateBlock
+                            variant="empty"
+                            title={rawResults.length === 0 ? 'No visible test results for this student yet.' : 'No results found matching your filters.'}
+                            actionLabel={hasFilters ? 'Clear Filters' : undefined}
+                            onAction={hasFilters ? resetFilters : undefined}
+                        />
                     ) : pageResults.map((result) => (
-                        <StudentHistoryRow key={result.resultId} result={result} isExpanded={expandedIds.has(result.resultId)} onToggle={() => toggleExpanded(result.resultId)} onViewDetails={() => openResult(result)} />
+                        <StudentHistoryRow
+                            key={result.resultId}
+                            result={result}
+                            signal={rowSignalMap[result.resultId]}
+                            isExpanded={expandedIds.has(result.resultId)}
+                            onToggle={() => toggleExpanded(result.resultId)}
+                            onViewDetails={() => openResult(result)}
+                        />
                     ))}
                 </div>
                 {totalPages > 1 && (
@@ -227,10 +362,67 @@ export const TeacherStudentHistoryPage: React.FC = () => {
             backLabel={(isReady || loading) && user?.uid ? buildOriginBackLabel(originState, 'Students') : undefined}
             onBack={goBack}
             onLogout={async () => { await logout(); navigate(buildRoute('LOGIN'), { replace: true }); }}
-            masthead={isReady ? <><h2 className="teacher-history-masthead-title">{studentName}'s History</h2><div className="teacher-history-meta"><span>{filteredResults.length} visible results</span><span>{analyticsResults.length} assigned results</span></div></> : undefined}
+            masthead={isReady ? (
+                <>
+                    <h2 className="teacher-history-masthead-title">{studentName}'s History</h2>
+                    <div className="teacher-history-meta">
+                        <span>{filteredResults.length} visible results</span>
+                        <span data-testid="teacher-history-total-tests">{analyticsResults.length} {workSource === 'solo' ? 'solo' : 'assigned'} results</span>
+                    </div>
+                </>
+            ) : undefined}
+            tabs={isReady ? (
+                <TeacherUnderlineTabs<HistoryTab>
+                    ariaLabel="Student history sections"
+                    activeId={activeTab}
+                    onChange={setActiveTab}
+                    items={[
+                        { id: 'overview', label: 'Overview & History', count: filteredResults.length },
+                        { id: 'progression', label: 'Progression & Skills' },
+                    ]}
+                />
+            ) : undefined}
             actions={isReady ? <button type="button" className="teacher-history-refresh" onClick={() => setReloadNonce((value) => value + 1)}><IconRefresh size={15} /> Refresh</button> : undefined}
         >
-            <div className="teacher-history-content">{body}</div>
+            <div className="teacher-history-content">
+                {isReady && programs.length > 0 && (
+                    <div className="teacher-history-scope-bar" data-testid="teacher-history-scope-bar">
+                        <div className="teacher-history-scope-bar__group">
+                            <span className="teacher-history-scope-bar__label">Program</span>
+                            <div className="teacher-history-skill-pills" role="group" aria-label="Program">
+                                {programs.map(({ key, label, count }) => (
+                                    <button
+                                        key={key}
+                                        type="button"
+                                        aria-pressed={selectedProgram === key}
+                                        className={`teacher-history-pill${selectedProgram === key ? ' is-active' : ''}`}
+                                        onClick={() => changeScope(key, workSource)}
+                                    >
+                                        {label} ({count})
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                        <div className="teacher-history-scope-bar__group">
+                            <span className="teacher-history-scope-bar__label">Source</span>
+                            <div className="teacher-history-segmented" role="group" aria-label="Work source">
+                                {(['all', 'assigned', 'solo'] as const).map(source => (
+                                    <button
+                                        key={source}
+                                        type="button"
+                                        aria-pressed={workSource === source}
+                                        className={workSource === source ? 'is-active' : undefined}
+                                        onClick={() => changeScope(selectedProgram, source)}
+                                    >
+                                        {source === 'all' ? 'All' : source === 'assigned' ? 'Assigned work' : 'Solo practice'}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                )}
+                {body}
+            </div>
         </RecordDetailLayout>
     );
 };
