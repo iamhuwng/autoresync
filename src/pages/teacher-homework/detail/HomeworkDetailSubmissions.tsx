@@ -67,6 +67,7 @@ export interface HomeworkDetailSubmissionsProps {
     rows: HomeworkSubmissionTableRow[];
     inspectedStudentId: string | null;
     onInspectStudent: (row: HomeworkSubmissionTableRow) => void;
+    onViewResult?: (row: HomeworkSubmissionTableRow) => void;
     onIntegrityClick: (report: HomeworkIntegrity, studentName: string) => void;
 }
 
@@ -74,6 +75,7 @@ export function HomeworkDetailSubmissions({
     rows,
     inspectedStudentId,
     onInspectStudent,
+    onViewResult,
     onIntegrityClick,
 }: HomeworkDetailSubmissionsProps) {
     const [searchQuery, setSearchQuery] = useState('');
@@ -196,17 +198,32 @@ export function HomeworkDetailSubmissions({
                 </td>
 
                 <td className="hw-ledger__cell hw-ledger__cell--action" data-label="Action">
-                    <button
-                        type="button"
-                        className="hw-detail-btn hw-detail-btn--sm"
-                        aria-label={`Inspect ${row.studentName}`}
-                        onClick={(event) => {
-                            event.stopPropagation();
-                            onInspectStudent(row);
-                        }}
-                    >
-                        Inspect
-                    </button>
+                    <div className="hw-ledger__row-actions">
+                        {row.resultId && onViewResult ? (
+                            <button
+                                type="button"
+                                className="hw-detail-btn hw-detail-btn--primary hw-detail-btn--sm"
+                                aria-label={`Review ${row.studentName}'s submission`}
+                                onClick={(event) => {
+                                    event.stopPropagation();
+                                    onViewResult(row);
+                                }}
+                            >
+                                Review
+                            </button>
+                        ) : null}
+                        <button
+                            type="button"
+                            className="hw-detail-btn hw-detail-btn--sm"
+                            aria-label={`Inspect ${row.studentName}`}
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                onInspectStudent(row);
+                            }}
+                        >
+                            {row.resultId && onViewResult ? 'Manage' : 'Inspect'}
+                        </button>
+                    </div>
                 </td>
             </tr>
         );
@@ -263,7 +280,7 @@ export function HomeworkDetailSubmissions({
                                     <th scope="col">Status</th>
                                     <th scope="col">Score / Integrity</th>
                                     <th scope="col">Submitted</th>
-                                    <th scope="col" className="hw-ledger__th-action">Inspect</th>
+                                    <th scope="col" className="hw-ledger__th-action">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>

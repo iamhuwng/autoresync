@@ -280,4 +280,58 @@ describe('homework committed notice authority', () => {
     const lost = fixture(); lost.database.create.mockRejectedValueOnce(Error('transport_unknown'));
     await expect(lost.deliver()).rejects.toThrow('transport_unknown'); expect(lost.database.create).toHaveBeenCalledTimes(1);
   });
+
+  it('issues schemaVersion 5 read receipts for private non-THCS solo homework while skipping writing, listening, and resolved rows', async () => {
+    const cutoff = '2026-10-02T02:22:09.862Z';
+    const soloFixture = () => {
+      const f = fixture();
+      f.docs.homework_assignments.materialType = 'quiz';
+      Object.assign(f.values, {
+        'test_results/result/visibility/ownershipResolved': false,
+        'test_results/result/testSkill': 'Reading',
+        'test_results/result/isGuest': false,
+        'test_results/result/createdAt': f.occurredAt - 500,
+        'test_results/result/submittedAt': f.occurredAt - 700,
+        'test_results/result/context/source/type': 'homework',
+        'test_results/result/context/source/submissionId': 'event',
+        'test_results/result/context/assignment/homeworkId': 'homework',
+      });
+      const deliver = () => deliverHomeworkNotice({
+        kind: 'homework-submitted', eventId: 'event', actorUid: 'student',
+        readSource: f.readSource, database: async () => f.database, sourceRulesCutoff: cutoff,
+      });
+      return { ...f, deliver };
+    };
+
+    const ok = soloFixture();
+    expect(await ok.deliver()).toBe('created');
+    expect(ok.values['result_notification_authority/result']).toEqual({
+      schemaVersion: 5, materialType: 'quiz', contextType: 'homework',
+      resultId: 'result', studentId: 'student', ownerTeacherId: 'teacher',
+      homeworkId: 'homework', homeworkSubmissionId: 'event', testId: 'test',
+      submittedAt: ok.occurredAt - 700, createdAt: ok.occurredAt - 500,
+      homeworkSubmittedAt: ok.occurredAt, sourceRulesCutoff: cutoff,
+    });
+    expect(await ok.deliver()).toBe('replayed');
+
+    const writingSkip = soloFixture();
+    writingSkip.values['test_results/result/testSkill'] = 'writing';
+    expect(await writingSkip.deliver()).toBe('created');
+    expect(writingSkip.values['result_notification_authority/result']).toBeUndefined();
+
+    const listeningSkip = soloFixture();
+    listeningSkip.values['test_results/result/deliveryEngine'] = 'listening';
+    expect(await listeningSkip.deliver()).toBe('created');
+    expect(listeningSkip.values['result_notification_authority/result']).toBeUndefined();
+
+    const resolvedSkip = soloFixture();
+    resolvedSkip.values['test_results/result/visibility/ownershipResolved'] = true;
+    expect(await resolvedSkip.deliver()).toBe('created');
+    expect(resolvedSkip.values['result_notification_authority/result']).toBeUndefined();
+
+    const tampered = soloFixture();
+    tampered.values['test_results/result/context/source/submissionId'] = 'foreign';
+    await expect(tampered.deliver()).rejects.toThrow('homework_denied');
+    expect(tampered.database.create).not.toHaveBeenCalled();
+  });
 });

@@ -181,3 +181,9 @@ If any required field, lookup path, helper API, migration behavior, or test plac
 ## Canonical integration status — 2026-10-03
 
 The notification amendments above are integrated documentation from the completed owner release. Canonical integration and its local commit remain pending; local activation/verification limits are recorded in the [canonical integration checkpoint](../tasks/notification-system-upgrade-plan.md#canonical-integration-checkpoint--2026-10-03). No current remote-state or new release claim is made here.
+
+## 2026-12-14 Homework Result Authority Coverage Across Material & Target Types
+
+- `cloudflare/homework-result-authority.ts` (`schemaVersion: 2`) now verifies `target.type === 'class'` (active RTDB class ownership and active student membership) and `target.type === 'group'` (Firestore `student_groups` ownership and membership) in addition to `target.type === 'students'`.
+- `cloudflare/homework-notification.ts` (`homework-submitted`) and `database.rules.json` (`test_results/$resultId/.read`) add `schemaVersion: 5` server-issued receipts for `studentPrivateHomework` non-Writing, non-Listening homework results (IELTS Reading, Quiz, generic Test) with full canonical field pinning.
+- `scripts/repair-homework-result-access.mjs` provides a dry-run-first, restore-guard-aware, audited backfill for historical Writing v2 receipts and non-Writing `teacher_result_keys` / canonical homework visibility metadata. Production (`temp-a1437`) writes remain explicitly gated (`--confirm-prod-repair`) and unexecuted here.

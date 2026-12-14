@@ -448,6 +448,12 @@ function TeacherHomeworkDetailPage() {
                     rows={rows}
                     inspectedStudentId={inspectedStudentId}
                     onInspectStudent={(row) => setInspectedStudentId(row.studentId)}
+                    onViewResult={(row) => {
+                        setInspectedStudentId(row.studentId);
+                        if (row.resultId) {
+                            setSelectedResultId(row.resultId);
+                        }
+                    }}
                     onIntegrityClick={handleIntegrityClick}
                 />
 

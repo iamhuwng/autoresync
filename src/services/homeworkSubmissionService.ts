@@ -557,7 +557,7 @@ export async function submitHomework(
         && isTrustedNotificationIdentifier(authorityHomeworkId)
         && isTrustedNotificationIdentifier(teacherRecipientId)
     ) {
-        void (async () => { try {
+        try {
             const notificationResult = await notifyCommittedEvent({
                 eventKind: 'homework-submitted', submissionId,
             });
@@ -569,7 +569,7 @@ export async function submitHomework(
             }
         } catch (error) {
             console.warn('[HomeworkSubmission] Teacher submission notification failed:', error);
-        } })();
+        }
     }
 }
 

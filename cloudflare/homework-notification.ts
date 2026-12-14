@@ -146,6 +146,45 @@ export async function deliverHomeworkNotice(input: {
         if (!prior || Object.keys(prior).length !== Object.keys(receipt).length
           || Object.entries(receipt).some(([key, value]) => prior[key] !== value)) throw Error('homework_conflict');
       }
+    } else if (typeof input.sourceRulesCutoff === 'string' && input.sourceRulesCutoff.length > 0) {
+      const [ownershipResolved, testSkill, deliveryEngine] = await Promise.all([
+        db.read(`${path}/visibility/ownershipResolved`),
+        db.read(`${path}/testSkill`),
+        db.read(`${path}/deliveryEngine`),
+      ]);
+      if (ownershipResolved !== true && testSkill !== 'writing' && deliveryEngine !== 'listening') {
+        const cutoff = input.sourceRulesCutoff;
+        const cutoffMs = Date.parse(cutoff);
+        const attemptCreatedMs = typeof sourceCreatedAt === 'string' ? Date.parse(sourceCreatedAt) : NaN;
+        if (!Number.isFinite(cutoffMs) || !Number.isFinite(attemptCreatedMs)) throw Error('homework_unknown');
+        const leaves = ['isGuest', 'createdAt', 'context/source/type',
+          'context/source/submissionId', 'context/assignment/homeworkId', 'teacherId', 'classId', 'courseId', 'moduleId',
+          'writingData', 'writingSubmission', 'context/selectedTeacherId', 'context/sessionCode',
+          'context/classId', 'context/courseId', 'context/source/classId', 'context/source/courseId'];
+        const identity: unknown[] = [];
+        for (let index = 0; index < leaves.length; index += 3) {
+          identity.push(...await Promise.all(leaves.slice(index, index + 3).map(leaf => db.read(`${path}/${leaf}`, leaf === 'writingData' || leaf === 'writingSubmission'))));
+        }
+        const [isGuest, createdAt, sourceType, attemptId, assignmentId, ...otherContexts] = identity;
+        const materialTypeValue = typeof assignment.materialType === 'string' && assignment.materialType.length > 0
+          ? assignment.materialType
+          : 'test';
+        if (typeof material !== 'string' || !ID.test(material)
+          || isGuest !== false || !time(createdAt)
+          || createdAt < submittedAt || createdAt > Number(occurredAt) || submittedAt <= cutoffMs
+          || attemptCreatedMs <= cutoffMs || Number(occurredAt) < attemptCreatedMs - 300_000
+          || sourceType !== 'homework' || attemptId !== eventId || assignmentId !== homeworkId
+          || otherContexts.some(value => value !== null && value !== undefined)) return deny();
+        const receipt = { schemaVersion: 5, materialType: materialTypeValue, contextType: 'homework',
+          resultId, studentId, ownerTeacherId: owner, homeworkId, homeworkSubmissionId: eventId,
+          testId: material, submittedAt, createdAt, homeworkSubmittedAt: occurredAt, sourceRulesCutoff: cutoff };
+        const authorityPath = `result_notification_authority/${resultId}`;
+        if (!(await db.create(authorityPath, receipt))) {
+          const prior = row(await db.read(authorityPath));
+          if (!prior || Object.keys(prior).length !== Object.keys(receipt).length
+            || Object.entries(receipt).some(([key, value]) => prior[key] !== value)) throw Error('homework_conflict');
+        }
+      }
     }
   }
   const recipient = kind === 'homework-submitted' ? owner : studentId;

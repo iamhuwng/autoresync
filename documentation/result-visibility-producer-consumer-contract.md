@@ -113,3 +113,9 @@ Minimum fields:
 ## Canonical integration status — 2026-10-03
 
 The notification amendments above are integrated documentation from the completed owner release. Canonical integration and its local commit remain pending; local activation/verification limits are recorded in the [canonical integration checkpoint](tasks/notification-system-upgrade-plan.md#canonical-integration-checkpoint--2026-10-03). No current remote-state or new release claim is made here.
+
+## 2026-12-14 Private Solo Homework Receipt & Class/Group Writing Authority
+
+- `submitHomework()` now awaits `notifyCommittedEvent({ eventKind: 'homework-submitted', submissionId })` inside a non-throwing `try/catch` so student navigation does not cancel server-side receipt creation (`schemaVersion: 3` for THCS, `schemaVersion: 5` for other `studentPrivateHomework` non-Writing/non-Listening materials).
+- `cloudflare/homework-result-authority.ts` verifies `class`, `group`, and `students` homework targets identically to `cloudflare/homework-notification.ts`.
+- `scripts/repair-homework-result-access.mjs` reconciles historical homework submissions into `result_notification_authority` (v2) and `teacher_result_keys` without mutating scores, answers, or essays.

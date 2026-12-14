@@ -265,3 +265,9 @@ The teacher-only `ResultDetailModal` always renders answers and question review 
 ## 2026-12-14 Teacher Courses, Course Profile & Option 2 Material Inspection Overhaul
 
 `feat/teacher-courses-overhaul` overhauls Teacher Courses, Course Profile, course/session sub-surfaces, and `/material/:materialId` onto the shared Teacher Workspace shell and registers course/material telemetry actions in `src/config/featureRegistry.ts`. Result visibility, ownership, release gates, and Firebase RTDB/Firestore rules remain unchanged.
+
+## 2026-12-14 Homework Result Authority Coverage & 1-Click Teacher Review
+
+- Extends `cloudflare/homework-result-authority.ts` (`schemaVersion: 2`) to verify `class` and `group` targets in addition to `students` targets for Writing homework.
+- Adds `schemaVersion: 5` server-issued `result_notification_authority` receipts in `cloudflare/homework-notification.ts` and `database.rules.json` for `studentPrivateHomework` non-Writing, non-Listening homework results (IELTS Reading, Quiz, generic Test), and awaits `notifyCommittedEvent({ eventKind: 'homework-submitted' })` inside `submitHomework` so student navigation does not abort receipt issuance.
+- Adds 1-click teacher submission review from `StudentHomeworkInspector` and `HomeworkDetailSubmissions` without altering `ResultDetailModal` ownership or access-loss gates.
