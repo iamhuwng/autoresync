@@ -1,0 +1,7 @@
+interface:
+  display_name: "Ima Manager"
+  short_description: "Manage slices, reviews, triage, and verification"
+  default_prompt: "Use $imamanager to manage this work as the project manager. If the user says 'invoke imamanager', activate the same workflow."
+
+policy:
+  allow_implicit_invocation: false
