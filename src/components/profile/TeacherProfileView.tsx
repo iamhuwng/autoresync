@@ -1,304 +1,414 @@
-import { ProfileCompletionForm } from './ProfileCompletionForm';
-import { TeacherHeader } from '@/components/navigation/TeacherHeader';
-import { ExternalAudioStorage } from '@/components/external-audio/ExternalAudioStorage';
-import { ExternalConnectionManagePanel } from '@/components/notifications/external';
-import TestTypePreferenceModal from '@/components/modern/TestTypePreferenceModal';
-import { isTeacherMaterialsTestTypeBlocksEnabled } from '@/config/readingV2FeatureFlags';
-import { useMaterialsTestTypes } from '@/pages/teacher-materials/useMaterialsTestTypes';
-import { COUNTRY_CODES } from '@/types/profile.types';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { UserProfile } from '@/types/user.types';
+import { RecordDetailLayout } from '@/components/teacher-ui/TeacherPageArchetypes';
+import { TeacherUnderlineTabs } from '@/components/teacher-ui/TeacherUnderlineTabs';
+import { TeacherStateBlock } from '@/components/teacher-ui/TeacherStateBlock';
+import { TeacherConfirmDialog } from '@/components/teacher-ui/TeacherConfirmDialog';
+import {
+  buildOriginBackLabel,
+  type TeacherOriginState,
+} from '@/utils/teacherOriginState';
+import {
+  formatAddress,
+  getTeacherFullName,
+  getTeacherInitials,
+} from './teacher-profile/teacherProfileHelpers';
+import { TeacherEditDetailsDialog } from './teacher-profile/TeacherEditDetailsDialog';
+import { TeacherAvatarDialog } from './teacher-profile/TeacherAvatarDialog';
+import { TeacherSettingsPanels } from './teacher-profile/TeacherSettingsPanels';
 import './TeacherProfileView.css';
 
-interface TeacherProfileViewProps {
-    userId?: string;
-    userRole: 'teacher' | 'super_admin';
-    userDisplayName?: string;
-    userEmail?: string;
-    userAvatarUrl?: string;
-    profile: UserProfile | null;
-    loading: boolean;
-    editMode: boolean;
-    saving: boolean;
-    hasPendingDeletion: boolean;
-    daysRemaining: number | null;
-    deletionProcessing: boolean;
-    audioOrigin: string | null;
-    activeSection: 'profile' | 'external-audio';
-    onSelectSection: (section: 'profile' | 'external-audio') => void;
-    onEditStart: () => void;
-    onEditCancel: () => void;
-    onSave: (data: Partial<UserProfile>) => Promise<void>;
-    onOpenDeletionModal: () => void;
-    onCancelDeletion: () => void;
-    onLogout: () => Promise<void>;
-    getAudioIdToken: () => Promise<string>;
-    trackAction: (action: string, metadata?: Record<string, unknown>) => void;
-}
+type NotificationPreferences = NonNullable<
+  NonNullable<UserProfile['preferences']>['notifications']
+>;
 
-function ProfileTestTypePreferences({ userId, userRole, trackAction }: Pick<
-    TeacherProfileViewProps, 'userId' | 'userRole' | 'trackAction'
->) {
-    const preferences = useMaterialsTestTypes({
-        teacherId: userId,
-        role: userRole,
-        liveConfigEnabled: isTeacherMaterialsTestTypeBlocksEnabled(),
-        trackAction,
-    });
-
-    return (
-        <section className="teacher-profile-card" aria-label="Materials preferences">
-            <div className="teacher-profile-card-row">
-                <h3>Pinned Test Types</h3>
-                <button type="button" className="teacher-profile-btn-outline" onClick={(event) => {
-                    event.currentTarget.focus({ preventScroll: true });
-                    preferences.openPreferences();
-                }}>
-                    Edit pinned Test Types
-                </button>
-            </div>
-            <TestTypePreferenceModal
-                opened={preferences.preferencesOpen}
-                testTypes={preferences.testTypeConfigs}
-                pinnedTestTypeIds={preferences.pinnedTestTypeIds}
-                waitingForPins={!preferences.pinsReady}
-                pinReadFailed={preferences.pinReadFailed}
-                onCancel={preferences.cancelPreferences}
-                onSave={preferences.savePreferences}
-            />
-        </section>
-    );
-}
-
-function getInitials(firstName?: string, familyName?: string, fallback?: string): string {
-    const letters = `${firstName?.charAt(0) ?? ''}${familyName?.charAt(0) ?? ''}`.toUpperCase();
-    return letters || fallback?.charAt(0)?.toUpperCase() || 'T';
-}
-
-function getCountryName(code?: string): string {
-    if (!code) return '--';
-    return COUNTRY_CODES.find((item) => item.code === code)?.name || code;
+export interface TeacherProfileViewProps {
+  userId?: string;
+  userRole: 'teacher' | 'super_admin';
+  userDisplayName?: string;
+  userEmail?: string;
+  userAvatarUrl?: string;
+  profile: UserProfile | null;
+  loading: boolean;
+  loadError?: string | null;
+  saving: boolean;
+  hasPendingDeletion: boolean;
+  daysRemaining: number | null;
+  deletionProcessing: boolean;
+  audioOrigin: string | null;
+  initialTab?: 'profile' | 'settings';
+  focusExternalAudio?: boolean;
+  originState?: TeacherOriginState | null;
+  onBackToOrigin?: () => void;
+  onRetryLoad: () => void;
+  onSave: (
+    data: Partial<UserProfile>,
+    successMessage?: string,
+  ) => Promise<boolean>;
+  onSaveAlertPreferences: (preferences: NotificationPreferences) => Promise<void>;
+  onRequestDeletion: () => Promise<boolean>;
+  onCancelDeletion: () => Promise<void>;
+  onLogout: () => Promise<void>;
+  getAudioIdToken: () => Promise<string>;
+  trackAction: (action: string, metadata?: Record<string, unknown>) => void;
 }
 
 export function TeacherProfileView({
-    userId,
-    userRole,
-    userDisplayName,
-    userEmail,
-    userAvatarUrl,
-    profile,
-    loading,
-    editMode,
-    saving,
-    hasPendingDeletion,
-    daysRemaining,
-    deletionProcessing,
-    audioOrigin,
-    activeSection,
-    onSelectSection,
-    onEditStart,
-    onEditCancel,
-    onSave,
-    onOpenDeletionModal,
-    onCancelDeletion,
-    onLogout,
-    getAudioIdToken,
-    trackAction,
+  userId,
+  userRole,
+  userDisplayName,
+  userEmail,
+  userAvatarUrl,
+  profile,
+  loading,
+  loadError,
+  saving,
+  hasPendingDeletion,
+  daysRemaining,
+  deletionProcessing,
+  audioOrigin,
+  initialTab = 'profile',
+  focusExternalAudio = false,
+  originState,
+  onBackToOrigin,
+  onRetryLoad,
+  onSave,
+  onSaveAlertPreferences,
+  onRequestDeletion,
+  onCancelDeletion,
+  onLogout,
+  getAudioIdToken,
+  trackAction,
 }: TeacherProfileViewProps) {
-    const hasStorageTab = Boolean(userId && audioOrigin);
-    const showingStorage = hasStorageTab && activeSection === 'external-audio';
-    const fullName = profile
-        ? `${profile.firstName || ''} ${profile.familyName || ''}`.trim() || userDisplayName || 'Teacher'
-        : userDisplayName || 'Teacher';
-    const email = profile?.email || userEmail || '';
-    const avatarUrl = profile?.avatarUrl || profile?.photoURL || userAvatarUrl;
-    const roleLabel = userRole === 'super_admin' ? 'Super Admin' : 'Teacher';
-    const initials = getInitials(profile?.firstName, profile?.familyName, fullName);
+  const [activeTab, setActiveTab] = useState<'profile' | 'settings'>(initialTab);
+  const [pendingScrollToAudio, setPendingScrollToAudio] = useState(focusExternalAudio);
+  const [editOpen, setEditOpen] = useState(false);
+  const [avatarOpen, setAvatarOpen] = useState(false);
+  const [editDirty, setEditDirty] = useState(false);
+  const [avatarDirty, setAvatarDirty] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
 
-    const addressParts = [
-        profile?.address?.street,
-        profile?.address?.city,
-        profile?.address?.province,
-        profile?.address?.country ? getCountryName(profile.address.country) : undefined,
-    ].filter(Boolean);
+  const guardResolveRef = useRef<((allow: boolean) => void) | null>(null);
+  const hasAudio = Boolean(userId && audioOrigin);
+  const hasUnsavedChanges = (editOpen && editDirty) || (avatarOpen && avatarDirty);
 
-    return (
-        <div className="teacher-profile-shell" data-testid="profile-teacher-shell">
-            <TeacherHeader
-                pageTitle="Profile"
-                userId={userId}
-                userRole={userRole}
-                userDisplayName={fullName}
-                userEmail={email || undefined}
-                userAvatarUrl={avatarUrl || undefined}
-                onLogout={onLogout}
-            />
-            <main className="teacher-profile-main">
-                <header className="teacher-profile-identity">
-                    <div className="teacher-profile-identity-left">
-                        {avatarUrl ? (
-                            <img src={avatarUrl} alt={fullName} className="teacher-profile-avatar" />
-                        ) : (
-                            <div className="teacher-profile-avatar teacher-profile-avatar-fallback" aria-hidden="true">
-                                {initials}
-                            </div>
-                        )}
-                        <div className="teacher-profile-identity-text">
-                            <div className="teacher-profile-name-row">
-                                <h2>{fullName}</h2>
-                                <span className="teacher-profile-role-badge">{roleLabel}</span>
-                            </div>
-                            {email && <p className="teacher-profile-email">{email}</p>}
-                        </div>
-                    </div>
-                    {!showingStorage && !editMode && profile && (
-                        <button type="button" className="teacher-profile-btn-primary" onClick={onEditStart}>
-                            Edit profile
-                        </button>
-                    )}
-                </header>
+  useEffect(() => {
+    if (!focusExternalAudio) return;
+    setActiveTab('settings');
+    setPendingScrollToAudio(true);
+  }, [focusExternalAudio]);
 
-                {hasStorageTab && (
-                    <div role="tablist" aria-label="Profile sections" className="external-audio-profile-tabs">
-                        <button
-                            type="button"
-                            role="tab"
-                            id="profile-tab-general"
-                            aria-selected={!showingStorage}
-                            className="external-audio-profile-tab"
-                            onClick={() => onSelectSection('profile')}
-                        >
-                            Account
-                        </button>
-                        <button
-                            type="button"
-                            role="tab"
-                            id="profile-tab-external-audio"
-                            aria-selected={showingStorage}
-                            className="external-audio-profile-tab"
-                            onClick={() => onSelectSection('external-audio')}
-                        >
-                            External audio storage
-                        </button>
-                    </div>
-                )}
+  useEffect(() => {
+    if (!pendingScrollToAudio || activeTab !== 'settings' || !hasAudio || loading || !profile) {
+      return;
+    }
+    const target = document.getElementById('external-audio');
+    if (target) {
+      target.scrollIntoView?.({ block: 'start' });
+      setPendingScrollToAudio(false);
+    }
+  }, [activeTab, hasAudio, loading, pendingScrollToAudio, profile]);
 
-                {showingStorage && userId && audioOrigin ? (
-                    <div role="tabpanel" aria-labelledby="profile-tab-external-audio">
-                        <ExternalAudioStorage
-                            key={userId}
-                            origin={audioOrigin}
-                            getIdToken={getAudioIdToken}
-                            track={trackAction}
-                            collapsible={false}
-                            defaultOpen
-                        />
-                    </div>
-                ) : loading ? (
-                    <div className="teacher-profile-card">
-                        <p className="teacher-profile-muted" role="status">Loading profile…</p>
-                    </div>
-                ) : !profile ? (
-                    <div className="teacher-profile-card">
-                        <p className="teacher-profile-muted">Could not load profile.</p>
-                        <button type="button" className="teacher-profile-btn-outline" onClick={() => window.location.reload()}>
-                            Refresh
-                        </button>
-                    </div>
-                ) : editMode ? (
-                    <section className="teacher-profile-card">
-                        <div className="teacher-profile-card-row">
-                            <h3>Edit profile</h3>
-                            <button type="button" className="teacher-profile-btn-outline" onClick={onEditCancel} disabled={saving}>
-                                Cancel
-                            </button>
-                        </div>
-                        <ProfileCompletionForm onSubmit={onSave} initialData={profile} userRole={profile.role} />
-                    </section>
-                ) : (
-                    <div className="teacher-profile-stack">
-                        <section className="teacher-profile-card" aria-label="Account information">
-                            <dl className="teacher-profile-grid">
-                                <div>
-                                    <dt>Name</dt>
-                                    <dd>{fullName}</dd>
-                                </div>
-                                <div>
-                                    <dt>Email</dt>
-                                    <dd>{email || '--'}</dd>
-                                </div>
-                                <div>
-                                    <dt>Phone</dt>
-                                    <dd>{profile.phone?.number ? `${profile.phone.countryCode} ${profile.phone.number}` : '--'}</dd>
-                                </div>
-                                <div>
-                                    <dt>Role</dt>
-                                    <dd>{roleLabel}</dd>
-                                </div>
-                                {profile.school && (
-                                    <div>
-                                        <dt>School</dt>
-                                        <dd>{profile.school}</dd>
-                                    </div>
-                                )}
-                                {profile.job && (
-                                    <div>
-                                        <dt>Title</dt>
-                                        <dd>{profile.job}</dd>
-                                    </div>
-                                )}
-                                {addressParts.length > 0 && (
-                                    <div>
-                                        <dt>Address</dt>
-                                        <dd>{addressParts.join(', ')}</dd>
-                                    </div>
-                                )}
-                            </dl>
-                        </section>
+  useEffect(
+    () => () => {
+      guardResolveRef.current?.(false);
+      guardResolveRef.current = null;
+    },
+    [],
+  );
 
-                        {userId && (
-                            <ProfileTestTypePreferences key={userId} userId={userId} userRole={userRole} trackAction={trackAction} />
-                        )}
+  const handleOpenEditDetails = useCallback(() => {
+    trackAction('openIdentityEditor', { source: 'teacher_profile' });
+    setEditOpen(true);
+  }, [trackAction]);
 
-                        <ExternalConnectionManagePanel mode={userRole} />
+  const handleOpenAvatarDialog = useCallback(() => {
+    trackAction('openAvatarEditor', { source: 'teacher_profile' });
+    setAvatarOpen(true);
+  }, [trackAction]);
 
-                        <section className="teacher-profile-card teacher-profile-danger-row" aria-label="Account deletion">
-                            {hasPendingDeletion ? (
-                                <>
-                                    <div>
-                                        <strong>Account deletion scheduled</strong>
-                                        <p className="teacher-profile-muted">
-                                            {daysRemaining !== null ? `${daysRemaining} days remaining` : 'Pending removal'}
-                                        </p>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        className="teacher-profile-btn-outline"
-                                        onClick={onCancelDeletion}
-                                        disabled={deletionProcessing}
-                                    >
-                                        Cancel deletion
-                                    </button>
-                                </>
-                            ) : (
-                                <>
-                                    <div>
-                                        <strong>Delete account</strong>
-                                        <p className="teacher-profile-muted">30-day grace period before permanent removal.</p>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        className="teacher-profile-btn-danger"
-                                        onClick={onOpenDeletionModal}
-                                        disabled={deletionProcessing}
-                                    >
-                                        Delete account
-                                    </button>
-                                </>
-                            )}
-                        </section>
-                    </div>
-                )}
-            </main>
+  const handleTabChange = useCallback(
+    (nextTab: 'profile' | 'settings') => {
+      if (nextTab === activeTab) return;
+      if (nextTab === 'settings' && hasAudio) {
+        trackAction('externalAudioOpen');
+      } else if (nextTab === 'profile' && activeTab === 'settings' && hasAudio) {
+        trackAction('externalAudioClose');
+      }
+      setActiveTab(nextTab);
+    },
+    [activeTab, hasAudio, trackAction],
+  );
+
+  const requestNavigationConfirmation = useCallback(
+    () =>
+      new Promise<boolean>((resolve) => {
+        guardResolveRef.current = resolve;
+        setDiscardOpen(true);
+      }),
+    [],
+  );
+
+  const handleCancelDiscard = useCallback(() => {
+    setDiscardOpen(false);
+    const resolve = guardResolveRef.current;
+    guardResolveRef.current = null;
+    resolve?.(false);
+  }, []);
+
+  const handleConfirmDiscard = useCallback(() => {
+    setDiscardOpen(false);
+    setEditDirty(false);
+    setAvatarDirty(false);
+    setEditOpen(false);
+    setAvatarOpen(false);
+    const resolve = guardResolveRef.current;
+    guardResolveRef.current = null;
+    resolve?.(true);
+  }, []);
+
+  const fullName = profile
+    ? getTeacherFullName(profile, userDisplayName)
+    : userDisplayName || 'Teacher';
+  const email = profile?.email || userEmail || '';
+  const avatarUrl = profile?.avatarUrl || profile?.photoURL || userAvatarUrl;
+  const roleLabel = userRole === 'super_admin' ? 'Super Admin' : 'Teacher';
+  const initials = getTeacherInitials(
+    profile?.firstName,
+    profile?.familyName,
+    fullName,
+  );
+  const subtitleParts = [email, profile?.job || profile?.school].filter(Boolean);
+
+  const body = loading ? (
+    <TeacherStateBlock variant="loading" title="Loading profile..." />
+  ) : loadError || !profile ? (
+    <TeacherStateBlock
+      variant="error"
+      title="Could not load profile"
+      detail={loadError ?? undefined}
+      actionLabel="Retry"
+      onAction={onRetryLoad}
+    />
+  ) : activeTab === 'settings' ? (
+    <TeacherSettingsPanels
+      profile={profile}
+      userId={userId}
+      userRole={userRole}
+      audioOrigin={audioOrigin}
+      getAudioIdToken={getAudioIdToken}
+      trackAction={trackAction}
+      onSaveAlertPreferences={onSaveAlertPreferences}
+      hasPendingDeletion={hasPendingDeletion}
+      daysRemaining={daysRemaining}
+      deletionProcessing={deletionProcessing}
+      onRequestDeletion={onRequestDeletion}
+      onCancelDeletion={onCancelDeletion}
+    />
+  ) : (
+    <section
+      className="teacher-profile-panel"
+      aria-labelledby="teacher-profile-details-heading"
+    >
+      <div className="teacher-profile-panel-head">
+        <h2 id="teacher-profile-details-heading">Identity &amp; contact details</h2>
+      </div>
+      <dl className="teacher-profile-kv-list">
+        <div className="teacher-profile-kv-row">
+          <dt className="teacher-profile-kv-label">Full name</dt>
+          <dd className="teacher-profile-kv-value">{fullName}</dd>
+          <div className="teacher-profile-kv-action">
+            <button
+              type="button"
+              className="teacher-profile-btn teacher-profile-btn--compact"
+              onClick={handleOpenEditDetails}
+            >
+              Edit
+            </button>
+          </div>
         </div>
-    );
+        <div className="teacher-profile-kv-row">
+          <dt className="teacher-profile-kv-label">School / Organization</dt>
+          <dd className="teacher-profile-kv-value">
+            {profile.school || 'Not specified'}
+          </dd>
+          <div className="teacher-profile-kv-action" />
+        </div>
+        <div className="teacher-profile-kv-row">
+          <dt className="teacher-profile-kv-label">Role / Title</dt>
+          <dd className="teacher-profile-kv-value">
+            {profile.job || 'Not specified'}
+          </dd>
+          <div className="teacher-profile-kv-action" />
+        </div>
+        <div className="teacher-profile-kv-row">
+          <dt className="teacher-profile-kv-label">Email</dt>
+          <dd className="teacher-profile-kv-value">{email || 'Not specified'}</dd>
+          <div className="teacher-profile-kv-action">
+            {email && (
+              <span className="teacher-profile-pill teacher-profile-pill--muted">
+                Sign-in
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="teacher-profile-kv-row">
+          <dt className="teacher-profile-kv-label">Phone</dt>
+          <dd className="teacher-profile-kv-value teacher-profile-tnum">
+            {profile.phone?.number
+              ? `${profile.phone.countryCode} ${profile.phone.number}`
+              : 'Not specified'}
+          </dd>
+          <div className="teacher-profile-kv-action" />
+        </div>
+        <div className="teacher-profile-kv-row">
+          <dt className="teacher-profile-kv-label">Date of birth</dt>
+          <dd className="teacher-profile-kv-value teacher-profile-tnum">
+            {profile.dateOfBirth || 'Not specified'}
+          </dd>
+          <div className="teacher-profile-kv-action" />
+        </div>
+        <div className="teacher-profile-kv-row">
+          <dt className="teacher-profile-kv-label">Address</dt>
+          <dd className="teacher-profile-kv-value">
+            {formatAddress(profile.address) === '--'
+              ? 'Not specified'
+              : formatAddress(profile.address)}
+          </dd>
+          <div className="teacher-profile-kv-action" />
+        </div>
+      </dl>
+    </section>
+  );
+
+  return (
+    <>
+      <RecordDetailLayout
+        route="PROFILE"
+        pageTitle="Profile & Settings"
+        documentTitle="Profile & Settings"
+        mainClassName="teacher-profile-main"
+        breadcrumbs={[
+          { label: 'Home', route: 'TEACHER_HOME' },
+          { label: activeTab === 'settings' ? 'Settings' : 'Profile' },
+        ]}
+        layoutAttrs={{ 'data-testid': 'profile-teacher-shell' }}
+        backLabel={
+          originState ? buildOriginBackLabel(originState, 'Home') : undefined
+        }
+        onBack={originState ? onBackToOrigin : undefined}
+        navigationGuard={
+          hasUnsavedChanges ? requestNavigationConfirmation : null
+        }
+        onLogout={onLogout}
+        masthead={
+          profile ? (
+            <div className="teacher-profile-masthead">
+              <button
+                type="button"
+                className="teacher-profile-avatar"
+                onClick={handleOpenAvatarDialog}
+                aria-label="Change profile photo"
+              >
+                {avatarUrl ? (
+                  <img src={avatarUrl} alt={fullName} />
+                ) : (
+                  <span aria-hidden="true">{initials}</span>
+                )}
+              </button>
+              <div className="teacher-profile-identity-meta">
+                <div className="teacher-profile-name-row">
+                  <h2>{fullName}</h2>
+                  <span className="teacher-profile-pill teacher-profile-pill--sage">
+                    {roleLabel}
+                  </span>
+                </div>
+                {subtitleParts.length > 0 && (
+                  <p className="teacher-profile-subline">
+                    {subtitleParts.join(' \u00b7 ')}
+                  </p>
+                )}
+              </div>
+            </div>
+          ) : undefined
+        }
+        actions={
+          profile ? (
+            <>
+              <button
+                type="button"
+                className="teacher-profile-btn"
+                onClick={handleOpenAvatarDialog}
+              >
+                Change photo
+              </button>
+              <button
+                type="button"
+                className="teacher-profile-btn teacher-profile-btn--primary"
+                onClick={handleOpenEditDetails}
+              >
+                Edit details
+              </button>
+            </>
+          ) : undefined
+        }
+        tabs={
+          <TeacherUnderlineTabs
+            ariaLabel="Account sections"
+            activeId={activeTab}
+            onChange={handleTabChange}
+            items={[
+              { id: 'profile', label: 'Profile' },
+              { id: 'settings', label: 'Settings' },
+            ]}
+          />
+        }
+      >
+        {body}
+      </RecordDetailLayout>
+
+      {profile && (
+        <TeacherEditDetailsDialog
+          opened={editOpen}
+          profile={profile}
+          saving={saving}
+          onClose={() => {
+            setEditOpen(false);
+            setEditDirty(false);
+          }}
+          onSave={onSave}
+          onDirtyChange={setEditDirty}
+          trackAction={trackAction}
+        />
+      )}
+
+      {profile && (
+        <TeacherAvatarDialog
+          opened={avatarOpen}
+          userId={userId}
+          currentAvatarUrl={avatarUrl}
+          initials={initials}
+          saving={saving}
+          onClose={() => {
+            setAvatarOpen(false);
+            setAvatarDirty(false);
+          }}
+          onSave={onSave}
+          onDirtyChange={setAvatarDirty}
+          trackAction={trackAction}
+        />
+      )}
+
+      <TeacherConfirmDialog
+        open={discardOpen}
+        title="Discard unsaved changes?"
+        message="You have unsaved profile changes. Leaving now will discard them."
+        confirmLabel="Discard changes"
+        cancelLabel="Keep editing"
+        tone="danger"
+        onCancel={handleCancelDiscard}
+        onConfirm={handleConfirmDiscard}
+      />
+    </>
+  );
 }

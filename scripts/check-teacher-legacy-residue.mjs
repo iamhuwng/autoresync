@@ -31,6 +31,10 @@ export const MIGRATED_TEACHER_TARGETS = [
     'src/components/results/ProgressLineChart.tsx',
     'src/components/results/SkillRadarChart.tsx',
     'src/components/results/TeacherHistoryWidgets.css',
+    'src/components/profile/ProfilePage.tsx',
+    'src/components/profile/TeacherProfileView.tsx',
+    'src/components/profile/TeacherProfileView.css',
+    'src/components/profile/teacher-profile',
 ];
 
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.css']);
