@@ -1,5 +1,9 @@
 ﻿# Result View Surface Map
 
+## 2026-12-14 Teacher Classes & Class Detail Tier 2 Overhaul
+
+`TeacherClassesPage` (`/teacher/classes`) and `TeacherClassDetailPage` (`/teacher/classes/:classId`) migrate onto persistent `TeacherShellRoute`, `WorkspaceLedgerLayout`, and `RecordDetailLayout` with warm native `CreateClassDialog`, `LinkCourseModal`, and `ExtendCourseModal`, and register new `FEATURE_IDS.classes` observability actions in `src/config/featureRegistry.ts`. Active roster rows wire `History` to `TEACHER_STUDENT_HISTORY` with `TeacherOriginState`, and Class Tests preserves `TEACHER_TEST_RESULTS` (`sessionCode: classData.id`). No saved-result shell (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), `ResultDetailPage` dispatch, `TeacherStudentHistoryPage`, or `test_results/{resultId}` storage path changes.
+
 ## 2026-12-14 Teacher Grading Queue Tier 2 Overhaul
 
 `TeacherGradingPage` (`/teacher/grading` and `/teacher/grading/writing`) migrates onto persistent `TeacherShellRoute` and `WorkspaceLedgerLayout` with a read-only Quick-Preview `TeacherContextualInspector`, `NativeDialog` `ImportWritingSubmissionModal`, and warm-matte `GradingTestCard`, and registers its `importSubmission*` and queue observability actions under `FEATURE_IDS.grading` in `src/config/featureRegistry.ts`. THCS Grading remains an unlocked first-class tab (`T-Q36`) opening `TEACHER_TEST_MONITOR`, and IELTS Writing continues handing off to `TEACHER_GRADING_DETAIL` (`WritingGradingPage`) with `TeacherOriginState`. No saved-result shell (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), `ResultDetailPage` dispatch, `AcademicRecordPage`, `TeacherStudentHistoryPage`, or `test_results/{resultId}` storage path changes.

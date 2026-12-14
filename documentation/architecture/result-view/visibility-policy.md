@@ -1,5 +1,9 @@
 ﻿# Result View Visibility Policy
 
+## 2026-12-14 Teacher Classes & Class Detail Tier 2 Overhaul
+
+The Teacher Classes & Class Detail overhaul (`TeacherClassesPage.tsx`, `TeacherClassDetailPage.tsx`, `src/pages/teacher-classes/*`, `LinkCourseModal.tsx`, `ExtendCourseModal.tsx`, and `FEATURE_IDS.classes` telemetry entries in `src/config/featureRegistry.ts`) enforces owner/super-admin access checks on both initial class loads and live `subscribeToClass` updates, enforces read-only archived class controls, and disables owner-only join approvals for non-owner super-admins. Saved-result reads/writes, `test_results/{resultId}` RTDB rules, the two-step teacher visibility gate, homework feedback release gating, and student/teacher result ownership rules remain unchanged.
+
 ## 2026-12-14 Teacher Grading Queue Tier 2 Overhaul
 
 The Teacher Grading Queue overhaul (`TeacherGradingPage.tsx`, `src/pages/teacher-grading/*`, and `FEATURE_IDS.grading` telemetry entries in `src/config/featureRegistry.ts`) preserves existing Firestore `writing_submissions`, `game_sessions`, and RTDB `tests` / `game_sessions/{sessionCode}/results` read boundaries and clears cached Writing and THCS queue rows immediately on `PERMISSION_DENIED` responses while retaining retryable cache only for transient errors. Saved-result reads/writes, `test_results/{resultId}` RTDB rules, the two-step teacher visibility gate, homework feedback release gating, and student/teacher result ownership rules remain unchanged.

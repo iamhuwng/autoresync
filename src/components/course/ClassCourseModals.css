@@ -1,0 +1,258 @@
+/* Warm editorial styling for Classes-exclusive course modals (LinkCourseModal & ExtendCourseModal) */
+
+.class-course-modal {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    color: var(--teacher-ink, #2f3831);
+}
+
+.class-course-modal__form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.class-course-modal__search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.class-course-modal__search-icon {
+    position: absolute;
+    inset-inline-start: 11px;
+    color: var(--teacher-muted, #63685e);
+    pointer-events: none;
+}
+
+.class-course-modal__input,
+.class-course-modal__select {
+    width: 100%;
+    min-block-size: 40px;
+    box-sizing: border-box;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border-strong, #d7d3c6);
+    border-radius: 9px;
+    background: #ffffff;
+    color: var(--teacher-ink, #2f3831);
+    padding: 8px 11px;
+    font: 400 var(--teacher-body-size, 0.875rem)/1.4 var(--teacher-sans, system-ui, sans-serif);
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.class-course-modal__search {
+    padding-inline-start: 34px;
+    padding-inline-end: 36px;
+}
+
+.class-course-modal__input:focus,
+.class-course-modal__select:focus {
+    outline: none;
+    border-color: var(--teacher-accent, #3f6a58);
+    box-shadow: 0 0 0 3px rgba(63, 106, 88, 0.16);
+}
+
+.class-course-modal__clear {
+    position: absolute;
+    inset-inline-end: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 32px;
+    min-block-size: 32px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--teacher-muted, #63685e);
+    cursor: pointer;
+}
+
+.class-course-modal__clear:hover:not(:disabled) {
+    background: var(--teacher-subtle, #f3f1ea);
+    color: var(--teacher-ink, #2f3831);
+}
+
+.class-course-modal__section-label,
+.class-course-modal__field label {
+    font-weight: 700;
+    font-size: var(--teacher-meta-size, 0.78rem);
+    color: var(--teacher-ink, #2f3831);
+}
+
+.class-course-modal__course-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-block-size: 224px;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    padding: 6px;
+    border: 1px solid var(--teacher-border, #e7e3d8);
+    border-radius: 10px;
+    background: var(--teacher-canvas, #faf8f3);
+}
+
+.class-course-modal__course {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-block-size: 50px;
+    padding: 9px 12px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border, #e7e3d8);
+    border-radius: 8px;
+    background: var(--teacher-surface, #fffefa);
+    color: var(--teacher-ink, #2f3831);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.class-course-modal__course:hover:not(:disabled) {
+    border-color: var(--teacher-accent, #3f6a58);
+    background: #fcfaf4;
+}
+
+.class-course-modal__course.is-selected {
+    border-color: var(--teacher-accent, #3f6a58);
+    background: var(--teacher-accent-soft, #e7f0e4);
+    box-shadow: 0 1px 4px rgba(63, 106, 88, 0.1);
+}
+
+.class-course-modal__course:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 1px;
+}
+
+.class-course-modal__course-copy {
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.class-course-modal__course-copy strong {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--teacher-ink, #2f3831);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.class-course-modal__course-copy code {
+    font: 500 0.75rem/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--teacher-muted, #63685e);
+}
+
+.class-course-modal__course-state {
+    flex: 0 0 auto;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--teacher-muted, #63685e);
+    background: var(--teacher-subtle, #f3f1ea);
+}
+
+.class-course-modal__course.is-selected .class-course-modal__course-state {
+    background: var(--teacher-surface, #fffefa);
+    color: var(--teacher-accent, #3f6a58);
+}
+
+.class-course-modal__message {
+    margin: 0;
+    padding: 16px 12px;
+    text-align: center;
+    font-size: 0.84rem;
+    color: var(--teacher-muted, #63685e);
+}
+
+.class-course-modal__message p {
+    margin: 0 0 10px;
+}
+
+.class-course-modal__fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+}
+
+.class-course-modal__field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.class-course-modal__checkbox {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 10px 12px;
+    border: 1px solid var(--teacher-border, #e7e3d8);
+    border-radius: 10px;
+    background: var(--teacher-canvas, #faf8f3);
+    cursor: pointer;
+    font-size: 0.84rem;
+}
+
+.class-course-modal__checkbox input {
+    inline-size: 18px;
+    block-size: 18px;
+    margin-block-start: 2px;
+    flex: 0 0 auto;
+    accent-color: var(--teacher-accent, #3f6a58);
+}
+
+.class-course-modal__checkbox span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.class-course-modal__checkbox small {
+    color: var(--teacher-muted, #63685e);
+    line-height: 1.4;
+}
+
+.class-course-modal__error {
+    padding: 9px 11px;
+    border-radius: 9px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgba(154, 61, 52, 0.25);
+    background: var(--teacher-red, #f5e2df);
+    color: var(--teacher-red-ink, #9a3d34);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.45;
+}
+
+@media (max-width: 520px) {
+    .class-course-modal__fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .class-course-modal .teacher-confirm-dialog__actions {
+        flex-wrap: wrap;
+    }
+}
+
+@media (pointer: coarse), (max-width: 520px) {
+    .class-course-modal__input,
+    .class-course-modal__select,
+    .class-course-modal__course,
+    .class-course-modal__clear,
+    .class-course-modal .teacher-confirm-dialog__btn {
+        min-block-size: 44px;
+    }
+
+    .class-course-modal__clear {
+        min-inline-size: 44px;
+    }
+}
