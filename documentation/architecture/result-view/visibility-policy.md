@@ -1,5 +1,9 @@
 ﻿# Result View Visibility Policy
 
+## 2026-12-14 Teacher Grading Queue Tier 2 Overhaul
+
+The Teacher Grading Queue overhaul (`TeacherGradingPage.tsx`, `src/pages/teacher-grading/*`, and `FEATURE_IDS.grading` telemetry entries in `src/config/featureRegistry.ts`) preserves existing Firestore `writing_submissions`, `game_sessions`, and RTDB `tests` / `game_sessions/{sessionCode}/results` read boundaries and clears cached Writing and THCS queue rows immediately on `PERMISSION_DENIED` responses while retaining retryable cache only for transient errors. Saved-result reads/writes, `test_results/{resultId}` RTDB rules, the two-step teacher visibility gate, homework feedback release gating, and student/teacher result ownership rules remain unchanged.
+
 ## 2026-12-09 Result governance documentation migration
 
 The checked-in visibility policy remains authoritative. Moving historical documentation does not alter ownership checks, release gates, or datastore access rules.

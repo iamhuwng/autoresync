@@ -1,10 +1,11 @@
 /**
- * GradingTestCard — Single test card in the grading tab (Task 7.7)
- * Shows: test title, grading progress bar, student count, pending count, badges
+ * GradingTestCard — Matte editorial THCS test row in the Teacher Grading Queue.
+ * Shows test title, submission & pending counts, Asia/Ho_Chi_Minh deadline,
+ * progress bar, and unlocked Open grading / View results CTA (per T-Q36).
  */
 
 import React from 'react';
-import { Card, CardBody, Button } from '../modern';
+import { IconAlertTriangle, IconClock, IconUsers } from '@tabler/icons-react';
 
 export interface GradingTestCardData {
     testId: string;
@@ -15,7 +16,7 @@ export interface GradingTestCardData {
     totalWritingQuestions: number;
     gradedWritingQuestions: number;
     pendingWritingQuestions: number;
-    deadline?: number; // timestamp
+    deadline?: number;
 }
 
 interface GradingTestCardProps {
@@ -23,120 +24,96 @@ interface GradingTestCardProps {
     onOpenGrading: (sessionCode: string) => void;
 }
 
+const vnDeadlineFormatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+});
+
+function formatDeadline(timestamp?: number): string | null {
+    if (!timestamp || !Number.isFinite(timestamp)) {
+        return null;
+    }
+    return `${vnDeadlineFormatter.format(new Date(timestamp))} ICT`;
+}
+
 export const GradingTestCard: React.FC<GradingTestCardProps> = ({ data, onOpenGrading }) => {
     const progress = data.totalWritingQuestions > 0
         ? Math.round((data.gradedWritingQuestions / data.totalWritingQuestions) * 100)
         : 100;
 
-    const isComplete = progress === 100;
-    const deadlineStr = data.deadline
-        ? new Date(data.deadline).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-        : null;
-
-    const isOverdue = data.deadline ? data.deadline < Date.now() : false;
+    const isComplete = data.pendingWritingQuestions === 0 || progress === 100;
+    const deadlineStr = formatDeadline(data.deadline);
+    const isOverdue = Boolean(data.deadline && data.deadline < Date.now() && !isComplete);
 
     return (
-        <Card
-            variant="default"
-            style={{
-                transition: 'transform 0.2s ease, box-shadow 0.2s ease',
-                cursor: 'default',
-            }}
+        <article
+            className="tg-thcs-row"
+            data-complete={isComplete ? 'true' : 'false'}
+            data-overdue={isOverdue ? 'true' : 'false'}
         >
-            <CardBody>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap' }}>
-                    {/* Left: Test info */}
-                    <div style={{ flex: '1 1 300px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem' }}>
-                            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '700', color: '#1e293b' }}>
-                                {data.testTitle}
-                            </h3>
-                            {isComplete && (
-                                <span style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    padding: '0.15rem 0.5rem',
-                                    borderRadius: '9999px',
-                                    background: 'linear-gradient(135deg, #10b981, #059669)',
-                                    color: 'white',
-                                    fontSize: '0.7rem',
-                                    fontWeight: '700',
-                                    letterSpacing: '0.05em',
-                                }}>
-                                    ✅ COMPLETE
-                                </span>
-                            )}
-                        </div>
-
-                        <div style={{ display: 'flex', gap: '1rem', fontSize: '0.85rem', color: '#64748b', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
-                            <span>👥 {data.submittedStudents}/{data.totalStudents} submitted</span>
-                            <span>📝 {data.pendingWritingQuestions} pending</span>
-                            {deadlineStr && (
-                                <span style={{ color: isOverdue ? '#ef4444' : '#64748b' }}>
-                                    {isOverdue ? '⚠️' : '🕐'} {deadlineStr}
-                                </span>
-                            )}
-                        </div>
-
-                        {/* Progress bar */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                            <div style={{
-                                flex: 1,
-                                height: '8px',
-                                borderRadius: '4px',
-                                background: '#e2e8f0',
-                                overflow: 'hidden',
-                            }}>
-                                <div style={{
-                                    width: `${progress}%`,
-                                    height: '100%',
-                                    borderRadius: '4px',
-                                    background: isComplete
-                                        ? 'linear-gradient(90deg, #10b981, #059669)'
-                                        : progress > 50
-                                            ? 'linear-gradient(90deg, #f59e0b, #d97706)'
-                                            : 'linear-gradient(90deg, #6366f1, #8b5cf6)',
-                                    transition: 'width 0.5s ease',
-                                }} />
-                            </div>
-                            <span style={{
-                                fontSize: '0.8rem',
-                                fontWeight: '700',
-                                color: isComplete ? '#059669' : '#6366f1',
-                                minWidth: '3rem',
-                                textAlign: 'right',
-                            }}>
-                                {progress}%
-                            </span>
-                        </div>
-                    </div>
-
-                    {/* Right: Action button */}
-                    <div style={{ flexShrink: 0 }}>
-                        {!isComplete ? (
-                            <Button
-                                variant="primary"
-                                onClick={() => onOpenGrading(data.sessionCode)}
-                                style={{
-                                    background: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
-                                    whiteSpace: 'nowrap',
-                                }}
-                            >
-                                Open Grading →
-                            </Button>
-                        ) : (
-                            <Button
-                                variant="glass"
-                                onClick={() => onOpenGrading(data.sessionCode)}
-                                style={{ whiteSpace: 'nowrap' }}
-                            >
-                                View Results
-                            </Button>
-                        )}
-                    </div>
+            <div className="tg-thcs-info">
+                <div className="tg-thcs-head">
+                    <h3 className="tg-thcs-title">{data.testTitle}</h3>
+                    <span className="tg-badge" data-tone={isComplete ? 'success' : 'warning'}>
+                        <span className="tg-badge__dot" aria-hidden="true" />
+                        <span>
+                            {isComplete
+                                ? 'Complete'
+                                : `${data.pendingWritingQuestions} pending`}
+                        </span>
+                    </span>
                 </div>
-            </CardBody>
-        </Card>
+
+                <div className="tg-thcs-meta">
+                    <span className="tg-thcs-meta-item">
+                        <IconUsers size={13} stroke={1.85} aria-hidden="true" />
+                        <span>
+                            {data.submittedStudents}/{data.totalStudents} submitted
+                        </span>
+                    </span>
+                    <span className="tg-thcs-meta-item">
+                        <span>
+                            {data.gradedWritingQuestions}/{data.totalWritingQuestions} writing graded
+                        </span>
+                    </span>
+                    {deadlineStr && (
+                        <span className={`tg-thcs-meta-item${isOverdue ? ' is-overdue' : ''}`}>
+                            {isOverdue ? (
+                                <IconAlertTriangle size={13} stroke={1.9} aria-hidden="true" />
+                            ) : (
+                                <IconClock size={13} stroke={1.85} aria-hidden="true" />
+                            )}
+                            <span>{isOverdue ? `Overdue · ${deadlineStr}` : `Due ${deadlineStr}`}</span>
+                        </span>
+                    )}
+                </div>
+
+                <div className="tg-progress-wrap" aria-label={`Grading progress ${progress}%`}>
+                    <div className="tg-progress-track">
+                        <div
+                            className={`tg-progress-fill${isComplete ? '' : ' is-mid'}`}
+                            style={{ width: `${progress}%` }}
+                        />
+                    </div>
+                    <span className="tg-progress-pct">{progress}%</span>
+                </div>
+            </div>
+
+            <div className="tg-thcs-actions">
+                <button
+                    type="button"
+                    className={`tg-cta-btn${isComplete ? ' is-secondary' : ' is-primary'}`}
+                    onClick={() => onOpenGrading(data.sessionCode)}
+                >
+                    {isComplete ? 'View results' : 'Open grading'}
+                </button>
+            </div>
+        </article>
     );
 };
 

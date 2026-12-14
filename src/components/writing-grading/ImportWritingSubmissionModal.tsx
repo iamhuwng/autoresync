@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { IconFileImport } from '@tabler/icons-react';
 import {
     getWritingImportContext,
     importExternalWritingSubmission,
@@ -10,6 +11,7 @@ import type {
     WritingImportHomeworkOption,
 } from '../../services/writingExternalSubmissionImport.service';
 import type { WritingTestFormat } from '../../types/ielts-writing.types';
+import { NativeDialog, setNativeDialogAutofocus } from '../assignment/NativeDialog';
 import './ImportWritingSubmissionModal.css';
 
 interface ImportWritingSubmissionModalProps {
@@ -30,6 +32,21 @@ const formatLabels: Record<WritingTestFormat, string> = {
     'task2-only': 'Task 2 only',
     'full-test': 'Task 1 + Task 2',
 };
+
+const vnDueDateFormatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+});
+
+function formatVietnamDueDate(timestamp: number): string {
+    if (!Number.isFinite(timestamp)) return '—';
+    return `${vnDueDateFormatter.format(new Date(timestamp))} ICT`;
+}
 
 function toDateTimeInputValue(timestamp: number): string {
     const date = new Date(timestamp);
@@ -292,22 +309,17 @@ export function ImportWritingSubmissionModal({
         }
     };
 
-    if (!isOpen) {
-        return null;
-    }
-
     return (
-        <div className="iwsm-overlay" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-            <section className="iwsm-panel" role="dialog" aria-modal="true" aria-labelledby="iwsm-title">
-                <header className="iwsm-header">
-                    <div>
-                        <h2 id="iwsm-title">Import submission</h2>
-                        <p>IELTS Writing homework</p>
-                    </div>
-                    <button className="iwsm-icon-button" type="button" onClick={onClose} aria-label="Close import modal">
-                        x
-                    </button>
-                </header>
+        <NativeDialog
+            opened={isOpen}
+            onClose={onClose}
+            title="Import submission"
+            icon={<IconFileImport size={18} stroke={1.85} aria-hidden="true" />}
+            busy={submitting}
+            className="teacher-modal-dialog iwsm-dialog"
+        >
+            <div className="iwsm-form-shell">
+                <p className="iwsm-subtitle">IELTS Writing homework</p>
 
                 <div className="iwsm-body">
                     {error && (
@@ -320,6 +332,7 @@ export function ImportWritingSubmissionModal({
                         <label className="iwsm-field">
                             <span>Homework</span>
                             <select
+                                ref={setNativeDialogAutofocus}
                                 value={selectedHomeworkId}
                                 disabled={sourceLoading || submitting}
                                 onChange={(event) => {
@@ -338,9 +351,9 @@ export function ImportWritingSubmissionModal({
                                 ))}
                             </select>
                             {!sourceLoading && homeworkOptions.length === 0 && !fieldErrors.homeworkId && (
-                                <small>No teacher-owned IELTS Writing homework found.</small>
+                                <small className="iwsm-hint">No teacher-owned IELTS Writing homework found.</small>
                             )}
-                            {fieldErrors.homeworkId && <small>{fieldErrors.homeworkId}</small>}
+                            {fieldErrors.homeworkId && <small className="iwsm-field-error">{fieldErrors.homeworkId}</small>}
                         </label>
 
                         <label className="iwsm-field">
@@ -369,22 +382,24 @@ export function ImportWritingSubmissionModal({
                                 ))}
                             </select>
                             {importContext && importContext.students.length === 0 && (
-                                <small>No assigned students found for this homework.</small>
+                                <small className="iwsm-hint">No assigned students found for this homework.</small>
                             )}
                             {!selectedHomeworkId && !contextLoading && (
-                                <small>Choose homework first.</small>
+                                <small className="iwsm-hint">Choose homework first.</small>
                             )}
-                            {fieldErrors.studentId && <small>{fieldErrors.studentId}</small>}
+                            {fieldErrors.studentId && <small className="iwsm-field-error">{fieldErrors.studentId}</small>}
                         </label>
                     </div>
 
                     {importContext && (
                         <div className="iwsm-material">
-                            <div>
+                            <div className="iwsm-material__meta">
                                 <strong>{importContext.material.metadata.title}</strong>
                                 <span>{format ? formatLabels[format] : 'Writing test'}</span>
                             </div>
-                            <span>Due {new Date(importContext.homework.scheduling.dueDate).toLocaleString()}</span>
+                            <span className="iwsm-material__due">
+                                Due {formatVietnamDueDate(importContext.homework.scheduling.dueDate)}
+                            </span>
                         </div>
                     )}
 
@@ -396,34 +411,34 @@ export function ImportWritingSubmissionModal({
                             disabled={submitting}
                             onChange={(event) => setSubmittedAt(event.target.value)}
                         />
-                        {fieldErrors.submittedAt && <small>{fieldErrors.submittedAt}</small>}
+                        {fieldErrors.submittedAt && <small className="iwsm-field-error">{fieldErrors.submittedAt}</small>}
                     </label>
 
                     {showTask1 && (
                         <label className="iwsm-field iwsm-task-field">
                             <span>Task 1 response</span>
-                            {task1Prompt?.promptText && <em>{task1Prompt.promptText}</em>}
+                            {task1Prompt?.promptText && <em className="iwsm-prompt">{task1Prompt.promptText}</em>}
                             <textarea
                                 value={task1Text}
                                 disabled={submitting}
                                 onChange={(event) => setTask1Text(event.target.value)}
-                                rows={7}
+                                rows={6}
                             />
-                            {fieldErrors.task1 && <small>{fieldErrors.task1}</small>}
+                            {fieldErrors.task1 && <small className="iwsm-field-error">{fieldErrors.task1}</small>}
                         </label>
                     )}
 
                     {showTask2 && (
                         <label className="iwsm-field iwsm-task-field">
                             <span>Task 2 response</span>
-                            {task2Prompt?.promptText && <em>{task2Prompt.promptText}</em>}
+                            {task2Prompt?.promptText && <em className="iwsm-prompt">{task2Prompt.promptText}</em>}
                             <textarea
                                 value={task2Text}
                                 disabled={submitting}
                                 onChange={(event) => setTask2Text(event.target.value)}
-                                rows={8}
+                                rows={7}
                             />
-                            {fieldErrors.task2 && <small>{fieldErrors.task2}</small>}
+                            {fieldErrors.task2 && <small className="iwsm-field-error">{fieldErrors.task2}</small>}
                         </label>
                     )}
 
@@ -434,6 +449,7 @@ export function ImportWritingSubmissionModal({
                             disabled={submitting}
                             onChange={(event) => setSourceNote(event.target.value)}
                             rows={3}
+                            placeholder="Optional note (e.g., transcribed from paper script)"
                         />
                     </label>
 
@@ -445,7 +461,7 @@ export function ImportWritingSubmissionModal({
                                 disabled={submitting}
                                 onChange={(event) => setConfirmInProgressOverwrite(event.target.checked)}
                             />
-                            <span>Replace the student's in-progress attempt with this imported submission.</span>
+                            <span>Replace the student&apos;s in-progress attempt with this imported submission.</span>
                         </label>
                     )}
                 </div>
@@ -454,15 +470,25 @@ export function ImportWritingSubmissionModal({
                     <button type="button" className="iwsm-secondary" onClick={onClose} disabled={submitting}>
                         Cancel
                     </button>
-                    <button type="button" className="iwsm-secondary" onClick={() => void handleSubmit(false)} disabled={submitting}>
+                    <button
+                        type="button"
+                        className="iwsm-secondary"
+                        onClick={() => void handleSubmit(false)}
+                        disabled={submitting}
+                    >
                         {submitting ? 'Importing...' : 'Import'}
                     </button>
-                    <button type="button" className="iwsm-primary" onClick={() => void handleSubmit(true)} disabled={submitting}>
+                    <button
+                        type="button"
+                        className="iwsm-primary"
+                        onClick={() => void handleSubmit(true)}
+                        disabled={submitting}
+                    >
                         {submitting ? 'Importing...' : 'Import and grade now'}
                     </button>
                 </footer>
-            </section>
-        </div>
+            </div>
+        </NativeDialog>
     );
 }
 

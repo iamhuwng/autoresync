@@ -313,4 +313,19 @@ describe('ImportWritingSubmissionModal', () => {
             { gradeNow: false }
         );
     });
+
+    it('renders as an accessible NativeDialog (<dialog>) with Asia/Ho_Chi_Minh due date formatting', async () => {
+        const user = userEvent.setup();
+        const { props } = renderModal();
+
+        const dialog = screen.getByRole('dialog', { name: 'Import submission' });
+        expect(dialog.tagName).toBe('DIALOG');
+        expect(dialog.className).toContain('teacher-modal-dialog');
+
+        await chooseHomeworkAndStudent(user);
+        expect(screen.getByText(/Due .*ICT/)).toBeTruthy();
+
+        await user.click(screen.getByRole('button', { name: 'Close Import submission' }));
+        expect(props.onClose).toHaveBeenCalledTimes(1);
+    });
 });
