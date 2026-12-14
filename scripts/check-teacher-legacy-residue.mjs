@@ -87,6 +87,21 @@ export const MIGRATED_TEACHER_TARGETS = [
     'src/components/homework/ExemptStudentModal.tsx',
     'src/components/homework/ExtendStudentDeadlineModal.tsx',
     'src/components/thcs-editor/THCSHomeworkAssignDialog.tsx',
+    'src/components/test-creation/TestCreationModal.tsx',
+    'src/components/test-creation/MetadataStep.tsx',
+    'src/components/test-creation/WritingStepsContent.tsx',
+    'src/components/test-creation/testCreationModalChrome.ts',
+    'src/components/TestTypeSelectionModal.tsx',
+    'src/components/ClassSelectionModal.jsx',
+    'src/components/test/AudioModeSelector.tsx',
+    'src/components/UseAsIsModal.jsx',
+    'src/components/modern/TestTypePreferenceModal.jsx',
+    'src/components/modern/TestTypePreferenceModal.css',
+    'src/components/books/CreateBookModal.tsx',
+    'src/components/books/CreateBookModal.css',
+    'src/components/books/CreateBookSuccessorModal.tsx',
+    'src/components/writing/WritingTestEditModal.tsx',
+    'src/components/listening-v2/materials/ListeningV2MasterArchiveModal.tsx',
 ];
 
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.css']);

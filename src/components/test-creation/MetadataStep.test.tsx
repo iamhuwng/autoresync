@@ -12,7 +12,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
-import { MantineProvider } from '@mantine/core';
 import MetadataStep from './MetadataStep';
 import type { DraftMetadata, TestFormat, TestType, SkillType } from '../../types/draft.types';
 
@@ -40,11 +39,7 @@ const renderMetadataStep = (props: RenderMetadataStepProps = {}) => {
     const mergedProps = { ...defaultProps, ...props };
 
     return {
-        ...render(
-            <MantineProvider>
-                <MetadataStep {...mergedProps} />
-            </MantineProvider>
-        ),
+        ...render(<MetadataStep {...mergedProps} />),
         onUpdate: mergedProps.onUpdate,
     };
 };
@@ -174,8 +169,9 @@ describe('MetadataStep', () => {
                 format: 'academic',
             });
 
-            const academicOption = screen.getByText('Academic');
-            expect(academicOption).toHaveStyle({ color: '#8b5cf6' });
+            const academicButton = screen.getByRole('button', { name: /Academic/i });
+            expect(academicButton).toHaveAttribute('aria-pressed', 'true');
+            expect(academicButton).toHaveClass('is-active');
         });
 
         it('calls onUpdate when format is changed', async () => {
@@ -203,10 +199,8 @@ describe('MetadataStep', () => {
                 onUpdate,
             });
 
-            const generalOption = screen.getByText('General Training').closest('[role="button"]');
-            if (generalOption) {
-                fireEvent.keyDown(generalOption, { key: 'Enter' });
-            }
+            const generalOption = screen.getByRole('button', { name: /General Training/i });
+            fireEvent.keyDown(generalOption, { key: 'Enter' });
 
             expect(onUpdate).toHaveBeenCalledWith(
                 expect.any(Object),
@@ -315,9 +309,9 @@ describe('MetadataStep', () => {
                 metadata: { difficulty: 'Intermediate' },
             });
 
-            const intermediateOption = screen.getByText('Intermediate');
-            // Should have amber color when selected
-            expect(intermediateOption).toHaveStyle({ color: '#f59e0b' });
+            const intermediateButton = screen.getByRole('button', { name: 'Intermediate' });
+            expect(intermediateButton).toHaveAttribute('aria-pressed', 'true');
+            expect(intermediateButton).toHaveClass('is-active');
         });
 
         it('calls onUpdate when difficulty is clicked', async () => {
@@ -343,10 +337,8 @@ describe('MetadataStep', () => {
                 onUpdate,
             });
 
-            const advancedOption = screen.getByText('Advanced').closest('[role="button"]');
-            if (advancedOption) {
-                fireEvent.keyDown(advancedOption, { key: ' ' });
-            }
+            const advancedOption = screen.getByRole('button', { name: 'Advanced' });
+            fireEvent.keyDown(advancedOption, { key: ' ' });
 
             expect(onUpdate).toHaveBeenCalledWith(
                 expect.objectContaining({ difficulty: 'Advanced' }),
@@ -406,18 +398,18 @@ describe('MetadataStep', () => {
             expect(selects.length).toBeGreaterThan(0);
         });
 
-        it('difficulty options have tabIndex', () => {
+        it('difficulty options are focusable native buttons', () => {
             renderMetadataStep();
 
-            const beginnerOption = screen.getByText('Beginner').closest('[role="button"]');
-            expect(beginnerOption).toHaveAttribute('tabindex', '0');
+            const beginnerOption = screen.getByRole('button', { name: 'Beginner' });
+            expect(beginnerOption.tagName).toBe('BUTTON');
         });
 
-        it('format options have tabIndex', () => {
+        it('format options are focusable native buttons', () => {
             renderMetadataStep({ testType: 'IELTS' });
 
-            const academicOption = screen.getByText('Academic').closest('[role="button"]');
-            expect(academicOption).toHaveAttribute('tabindex', '0');
+            const academicOption = screen.getByRole('button', { name: /Academic/i });
+            expect(academicOption.tagName).toBe('BUTTON');
         });
     });
 

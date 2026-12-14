@@ -1,0 +1,1265 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+ * TeacherMaterialsModals.css — Track 2 Warm-Matte LisV2 Modal Primitives
+ * Scoped strictly to Track 2 dialogs; does not edit NativeDialog.tsx or
+ * AssignmentModals.css (owned concurrently by Modal Track 1).
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Shared Native <dialog> Shell & Sizing ────────────────────────────────── */
+
+dialog.tm-modal {
+    box-sizing: border-box;
+    padding: 0;
+    margin: auto;
+    max-width: calc(100vw - 1.5rem);
+    max-height: calc(100dvh - 1.5rem);
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border, #e7e3d8);
+    border-radius: 16px;
+    background: var(--teacher-surface, #fffefa);
+    color: var(--teacher-ink, #2f3831);
+    box-shadow: 0 24px 72px rgba(32, 39, 33, 0.2);
+    font-family: var(--teacher-sans, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, 'Segoe UI', sans-serif);
+    overflow: hidden;
+}
+
+dialog.tm-modal[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+dialog.tm-modal:modal {
+    overscroll-behavior: contain;
+}
+
+dialog.tm-modal::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: rgba(35, 42, 36, 0.34);
+    backdrop-filter: blur(3px);
+}
+
+dialog.tm-modal.tm-modal--sm {
+    width: min(440px, calc(100vw - 1.5rem));
+}
+
+dialog.tm-modal.tm-modal--md {
+    width: min(580px, calc(100vw - 1.5rem));
+}
+
+dialog.tm-modal.tm-modal--lg {
+    width: min(740px, calc(100vw - 1.5rem));
+}
+
+dialog.tm-modal.tm-modal--xl {
+    width: min(960px, calc(100vw - 1.5rem));
+}
+
+dialog.tm-modal.tm-modal--wide {
+    width: min(95vw, 1280px);
+    height: min(90dvh, 880px);
+}
+
+dialog.tm-modal.tm-modal--editor {
+    width: min(1140px, calc(100vw - 1.5rem));
+    height: min(86dvh, 780px);
+}
+
+/* NativeDialog body scroll ownership when paired with .tm-modal */
+dialog.assignment-dialog.tm-modal .assignment-dialog__header {
+    flex: 0 0 auto;
+    padding: 18px 22px 14px;
+    border-bottom-width: 1px; border-bottom-style: solid; border-bottom-color: var(--teacher-border-soft, #efece3);
+    background: var(--teacher-surface, #fffefa);
+}
+
+dialog.assignment-dialog.tm-modal .assignment-dialog__title {
+    margin: 0;
+    font: 400 1.375rem / 1.2 Georgia, 'Iowan Old Style', serif;
+    color: var(--teacher-heading, #384a3b);
+}
+
+dialog.assignment-dialog.tm-modal .assignment-dialog__close {
+    min-width: 36px;
+    min-height: 36px;
+    border-radius: 8px;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border, #e7e3d8);
+    background: transparent;
+    color: var(--teacher-muted, #63685e);
+}
+
+dialog.assignment-dialog.tm-modal .assignment-dialog__close:hover:not(:disabled) {
+    background: var(--teacher-subtle, #f3f1ea);
+    color: var(--teacher-ink, #2f3831);
+}
+
+dialog.assignment-dialog.tm-modal .assignment-dialog__close:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 2px;
+}
+
+dialog.assignment-dialog.tm-modal .assignment-dialog__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 18px 22px 20px;
+}
+
+/* Standalone native <dialog> header / body / footer chrome */
+.tm-header {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 20px 13px;
+    border-bottom-width: 1px; border-bottom-style: solid; border-bottom-color: var(--teacher-border-soft, #efece3);
+    background: var(--teacher-surface, #fffefa);
+}
+
+.tm-header__lead {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.tm-header__titles {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.tm-title {
+    margin: 0;
+    font: 400 1.375rem / 1.2 Georgia, 'Iowan Old Style', serif;
+    color: var(--teacher-heading, #384a3b);
+    overflow-wrap: anywhere;
+}
+
+.tm-subtitle {
+    margin: 3px 0 0;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    color: var(--teacher-muted, #63685e);
+}
+
+.tm-header__right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.tm-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border, #e7e3d8);
+    background: transparent;
+    color: var(--teacher-muted, #63685e);
+    cursor: pointer;
+    flex: 0 0 auto;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.tm-close-btn.tm-header__close-mobile {
+    display: none;
+}
+
+.tm-close-btn:hover:not(:disabled) {
+    background: var(--teacher-subtle, #f3f1ea);
+    color: var(--teacher-ink, #2f3831);
+}
+
+.tm-close-btn:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 2px;
+}
+
+.tm-close-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.tm-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.tm-body--flush {
+    padding: 0;
+    overflow: hidden;
+    gap: 0;
+}
+
+.tm-footer {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 20px;
+    border-top-width: 1px; border-top-style: solid; border-top-color: var(--teacher-border-soft, #efece3);
+    background: var(--teacher-surface, #fffefa);
+    flex-wrap: wrap;
+}
+
+.tm-footer--inline {
+    padding: 12px 0 0;
+    margin-top: 4px;
+}
+
+.tm-footer__actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    flex-wrap: wrap;
+}
+
+.tm-dialog-toast-host:empty {
+    display: none;
+}
+
+.tm-dialog-toast-host:has(.toast-card) {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    padding: 8px 14px 0;
+}
+
+/* ── Shared Typography, Surfaces, Badges & Callouts ───────────────────────── */
+
+.tm-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+}
+
+.tm-stack--tight {
+    gap: 8px;
+}
+
+.tm-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.tm-muted {
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    color: var(--teacher-muted, #63685e);
+}
+
+.tm-inset {
+    padding: 12px 14px;
+    border-radius: 10px;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border, #e7e3d8);
+    background: var(--teacher-canvas, #faf8f3);
+    min-width: 0;
+}
+
+.tm-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.4;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border, #e7e3d8);
+    background: var(--teacher-subtle, #f3f1ea);
+    color: var(--teacher-muted, #63685e);
+    white-space: nowrap;
+}
+
+.tm-pill--sage {
+    background: var(--teacher-accent-soft, #e7f0e4);
+    border-color: rgba(63, 106, 88, 0.28);
+    color: var(--teacher-accent, #3f6a58);
+}
+
+.tm-pill--warm {
+    background: var(--teacher-warm, #f4e4d8);
+    border-color: rgba(140, 74, 47, 0.24);
+    color: var(--teacher-warm-ink, #8c4a2f);
+}
+
+.tm-pill--red {
+    background: var(--teacher-red, #f5e2df);
+    border-color: rgba(154, 61, 52, 0.28);
+    color: var(--teacher-red-ink, #9a3d34);
+}
+
+.tm-callout {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 0.8125rem;
+    line-height: 1.45;
+}
+
+.tm-callout--warm {
+    background: var(--teacher-warm, #f4e4d8);
+    border: 1px solid rgba(140, 74, 47, 0.22);
+    color: var(--teacher-warm-ink, #8c4a2f);
+}
+
+.tm-callout--error {
+    background: var(--teacher-red, #f5e2df);
+    border: 1px solid rgba(154, 61, 52, 0.28);
+    color: var(--teacher-red-ink, #9a3d34);
+    font-weight: 500;
+}
+
+.tm-callout--sage {
+    background: var(--teacher-accent-soft, #e7f0e4);
+    border: 1px solid rgba(63, 106, 88, 0.25);
+    color: var(--teacher-heading, #384a3b);
+}
+
+/* ── Warm-Matte Controls & Buttons ────────────────────────────────────────── */
+
+.tm-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.tm-field--wide {
+    grid-column: 1 / -1;
+}
+
+.tm-label {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--teacher-heading, #384a3b);
+}
+
+.tm-required {
+    color: var(--teacher-red-ink, #9a3d34);
+    margin-left: 3px;
+}
+
+.tm-input,
+.tm-select,
+.tm-textarea {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    min-height: 38px;
+    padding: 7px 11px;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border-strong, #d7d3c6);
+    border-radius: 8px;
+    background: #ffffff;
+    color: var(--teacher-ink, #2f3831);
+    font: 400 0.875rem / 1.4 var(--teacher-sans, system-ui, sans-serif);
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.tm-textarea {
+    min-height: 88px;
+    resize: vertical;
+}
+
+.tm-textarea--mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.8125rem;
+    line-height: 1.55;
+}
+
+.tm-input:focus,
+.tm-select:focus,
+.tm-textarea:focus {
+    outline: none;
+    border-color: var(--teacher-accent, #3f6a58);
+    box-shadow: 0 0 0 2px rgba(63, 106, 88, 0.16);
+}
+
+.tm-input:disabled,
+.tm-select:disabled,
+.tm-textarea:disabled {
+    background: var(--teacher-subtle, #f3f1ea);
+    color: var(--teacher-muted, #63685e);
+    cursor: not-allowed;
+}
+
+.tm-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 14px;
+    border-radius: 8px;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border-strong, #d7d3c6);
+    background: var(--teacher-surface, #fffefa);
+    color: var(--teacher-ink, #2f3831);
+    font: 500 0.8125rem / 1 var(--teacher-sans, system-ui, sans-serif);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.tm-btn:hover:not(:disabled) {
+    background: var(--teacher-subtle, #f3f1ea);
+    border-color: var(--teacher-accent, #3f6a58);
+}
+
+.tm-btn:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 2px;
+}
+
+.tm-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.tm-btn--primary {
+    border-color: var(--teacher-accent, #3f6a58);
+    background: var(--teacher-accent, #3f6a58);
+    color: #fffefa;
+}
+
+.tm-btn--primary:hover:not(:disabled) {
+    background: #345849;
+    border-color: #345849;
+}
+
+.tm-btn--danger {
+    border-color: var(--teacher-red-ink, #9a3d34);
+    background: var(--teacher-red-ink, #9a3d34);
+    color: #fffefa;
+}
+
+.tm-btn--danger:hover:not(:disabled) {
+    background: #812f27;
+    border-color: #812f27;
+}
+
+.tm-btn--sm {
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: 0.78rem;
+}
+
+.tm-btn--xs {
+    min-height: 28px;
+    padding: 0 9px;
+    font-size: 0.75rem;
+    border-radius: 7px;
+}
+
+.tm-btn--ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--teacher-muted, #63685e);
+}
+
+.tm-btn--ghost:hover:not(:disabled) {
+    background: var(--teacher-subtle, #f3f1ea);
+    border-color: transparent;
+    color: var(--teacher-ink, #2f3831);
+}
+
+.tm-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0 8px;
+    border-radius: 8px;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border-strong, #d7d3c6);
+    background: var(--teacher-surface, #fffefa);
+    color: var(--teacher-ink, #2f3831);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    gap: 4px;
+    transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.tm-icon-btn:hover:not(:disabled) {
+    background: var(--teacher-subtle, #f3f1ea);
+    border-color: var(--teacher-accent, #3f6a58);
+}
+
+.tm-icon-btn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+}
+
+/* ── TavrixUI Segmented Control & Filter Chips ────────────────────────────── */
+
+.tm-seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 9px;
+    background: var(--teacher-subtle, #f3f1ea);
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border, #e7e3d8);
+    max-width: 100%;
+    flex-wrap: wrap;
+}
+
+.tm-seg__item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 30px;
+    padding: 4px 11px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--teacher-muted, #63685e);
+    font: 500 0.8125rem / 1.2 var(--teacher-sans, system-ui, sans-serif);
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.tm-seg__item:hover:not(:disabled) {
+    color: var(--teacher-ink, #2f3831);
+}
+
+.tm-seg__item[aria-pressed='true'],
+.tm-seg__item[aria-selected='true'],
+.tm-seg__item.is-active {
+    background: var(--teacher-surface, #fffefa);
+    color: var(--teacher-heading, #384a3b);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(32, 39, 33, 0.08);
+}
+
+.tm-seg__item:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.tm-chip-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.tm-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border-strong, #d7d3c6);
+    background: var(--teacher-surface, #fffefa);
+    color: var(--teacher-ink, #2f3831);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.tm-chip:has(input:checked),
+.tm-chip.is-active {
+    border-color: var(--teacher-accent, #3f6a58);
+    background: var(--teacher-accent-soft, #e7f0e4);
+    color: var(--teacher-accent, #3f6a58);
+    font-weight: 600;
+}
+
+.tm-chip input {
+    accent-color: var(--teacher-accent, #3f6a58);
+    margin: 0;
+}
+
+/* ── TavrixUI Option A: Branching Launch Tree & Progress Rail ─────────────── */
+
+.tm-progress-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.tm-progress-track {
+    height: 3px;
+    border-radius: 999px;
+    background: var(--teacher-border, #e7e3d8);
+    overflow: hidden;
+}
+
+.tm-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--teacher-accent, #3f6a58);
+    transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tm-progress-dots {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.tm-progress-dot {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.75rem;
+    color: var(--teacher-dim, #77786d);
+}
+
+.tm-progress-dot.is-active {
+    color: var(--teacher-heading, #384a3b);
+    font-weight: 600;
+}
+
+.tm-progress-dot.is-done {
+    color: var(--teacher-accent, #3f6a58);
+}
+
+.tm-branch-root {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+}
+
+.tm-branch-svg {
+    width: 100%;
+    height: 28px;
+    display: block;
+    color: var(--teacher-border-strong, #d7d3c6);
+}
+
+.tm-branch-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    width: 100%;
+}
+
+.tm-branch-grid--2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.tm-branch-node {
+    border-radius: 11px;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border-strong, #d7d3c6);
+    background: var(--teacher-canvas, #faf8f3);
+    padding: 13px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    text-align: left;
+    transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.tm-branch-node:hover:not(.is-disabled),
+.tm-branch-node.is-selected {
+    border-color: var(--teacher-accent, #3f6a58);
+    background: var(--teacher-surface, #fffefa);
+}
+
+.tm-branch-node.is-selected {
+    background: var(--teacher-accent-soft, #e7f0e4);
+}
+
+.tm-branch-node.is-disabled {
+    opacity: 0.52;
+    cursor: not-allowed;
+}
+
+.tm-branch-node__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.tm-branch-node__title {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--teacher-heading, #384a3b);
+}
+
+.tm-branch-node__trigger {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    color: inherit;
+    font: inherit;
+    width: 100%;
+}
+
+.tm-branch-node__trigger:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 2px;
+    border-radius: 6px;
+}
+
+.tm-branch-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+.tm-upcoming-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    margin-top: 10px;
+    padding: 9px 12px;
+    border-radius: 9px;
+    background: var(--teacher-subtle, #f3f1ea);
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border, #e7e3d8);
+    font-size: 0.78rem;
+    color: var(--teacher-muted, #63685e);
+    flex-wrap: wrap;
+}
+
+.tm-upcoming-list {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+/* TavrixUI Thinking Loader Pill (Auto V4 processing state) */
+.tm-thinking-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: var(--teacher-accent-soft, #e7f0e4);
+    border: 1px solid rgba(63, 106, 88, 0.25);
+    color: var(--teacher-accent, #3f6a58);
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.tm-spin-ring {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    border: 2px solid rgba(63, 106, 88, 0.24);
+    border-top-color: var(--teacher-accent, #3f6a58);
+    animation: tm-spin 900ms linear infinite;
+}
+
+@keyframes tm-spin {
+    to { transform: rotate(360deg); }
+}
+
+/* ── TavrixUI Smart Recommendation & Switch (Session Launch) ──────────────── */
+
+.tm-smart-rec {
+    border-radius: 11px;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border-strong, #d7d3c6);
+    background: var(--teacher-canvas, #faf8f3);
+    overflow: hidden;
+}
+
+.tm-smart-rec__main {
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.tm-smart-rec__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.tm-smart-rec__bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 14px;
+    border-top-width: 1px; border-top-style: solid; border-top-color: var(--teacher-border, #e7e3d8);
+    background: var(--teacher-surface, #fffefa);
+    flex-wrap: wrap;
+}
+
+.tm-signal-bars {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 11px;
+}
+
+.tm-signal-bars span {
+    width: 3px;
+    border-radius: 1px;
+    background: var(--teacher-accent, #3f6a58);
+}
+
+.tm-switch-card {
+    border-radius: 10px;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border, #e7e3d8);
+    background: var(--teacher-surface, #fffefa);
+    overflow: hidden;
+    transition: border-color 140ms ease;
+}
+
+.tm-switch-card.is-on {
+    border-color: rgba(140, 74, 47, 0.36);
+}
+
+.tm-switch-card__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 13px;
+    cursor: pointer;
+}
+
+.tm-switch-card__input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--teacher-warm-ink, #8c4a2f);
+    cursor: pointer;
+    flex: 0 0 auto;
+}
+
+.tm-switch-card__impact {
+    padding: 8px 13px;
+    border-top: 1px solid rgba(140, 74, 47, 0.18);
+    background: var(--teacher-warm, #f4e4d8);
+    color: var(--teacher-warm-ink, #8c4a2f);
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+
+/* ── TavrixUI Decision Inbox (UseAsIsModal) ───────────────────────────────── */
+
+.tm-decision-inbox {
+    border-radius: 11px;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border, #e7e3d8);
+    background: var(--teacher-surface, #fffefa);
+    overflow: hidden;
+}
+
+.tm-decision-inbox__head {
+    padding: 13px 15px;
+    background: var(--teacher-canvas, #faf8f3);
+    border-bottom-width: 1px; border-bottom-style: solid; border-bottom-color: var(--teacher-border-soft, #efece3);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.tm-decision-inbox__body {
+    padding: 13px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.tm-decision-inbox__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+/* ── TavrixUI Attached Folder Tabs & Change Summary (Books) ───────────────── */
+
+.tm-folder-tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: -1px;
+    position: relative;
+    z-index: 1;
+    flex-wrap: wrap;
+}
+
+.tm-folder-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 8px 14px;
+    border-radius: 10px 10px 0 0;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border, #e7e3d8);
+    background: var(--teacher-subtle, #f3f1ea);
+    color: var(--teacher-muted, #63685e);
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.tm-folder-tab:has(input:checked) {
+    background: var(--teacher-canvas, #faf8f3);
+    color: var(--teacher-heading, #384a3b);
+    border-color: var(--teacher-border-strong, #d7d3c6);
+    border-bottom-color: var(--teacher-canvas, #faf8f3);
+}
+
+.tm-folder-tab:has(input:disabled) {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.tm-folder-tab input {
+    accent-color: var(--teacher-accent, #3f6a58);
+    margin: 0;
+}
+
+.tm-folder-sheet {
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border-strong, #d7d3c6);
+    border-radius: 0 11px 11px 11px;
+    background: var(--teacher-canvas, #faf8f3);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.tm-change-summary {
+    border-radius: 10px;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border, #e7e3d8);
+    background: var(--teacher-surface, #fffefa);
+    overflow: hidden;
+    font-size: 0.82rem;
+}
+
+.tm-change-summary__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 13px;
+    border-bottom-width: 1px; border-bottom-style: solid; border-bottom-color: var(--teacher-border-soft, #efece3);
+    flex-wrap: wrap;
+}
+
+.tm-change-summary__row:last-child {
+    border-bottom: 0;
+}
+
+/* ── TavrixUI Resizable Split Editor (WritingTestEditModal) ───────────────── */
+
+.tm-editor-split {
+    display: grid;
+    grid-template-columns: var(--tm-rail-width, 280px) 6px minmax(0, 1fr);
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+}
+
+.tm-editor-rail {
+    background: var(--teacher-canvas, #faf8f3);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+    min-width: 0;
+}
+
+.tm-resize-bar {
+    background: var(--teacher-border-soft, #efece3);
+    cursor: col-resize;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    user-select: none;
+    touch-action: none;
+}
+
+.tm-resize-bar::after {
+    content: '';
+    width: 2px;
+    height: 30px;
+    border-radius: 2px;
+    background: var(--teacher-border-strong, #d7d3c6);
+}
+
+.tm-resize-bar:hover,
+.tm-resize-bar:focus-visible {
+    background: var(--teacher-accent-soft, #e7f0e4);
+    outline: none;
+}
+
+.tm-editor-pane {
+    padding: 16px 20px;
+    overflow-y: auto;
+    min-width: 0;
+    min-height: 0;
+    background: var(--teacher-surface, #fffefa);
+}
+
+.tm-task-btn {
+    width: 100%;
+    text-align: left;
+    padding: 11px 12px;
+    border-radius: 10px;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border, #e7e3d8);
+    background: var(--teacher-surface, #fffefa);
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.tm-task-btn:hover:not(:disabled) {
+    border-color: var(--teacher-border-strong, #d7d3c6);
+}
+
+.tm-task-btn.is-selected {
+    border-color: var(--teacher-accent, #3f6a58);
+    background: var(--teacher-accent-soft, #e7f0e4);
+}
+
+.tm-task-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.tm-tool-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 9px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border, #e7e3d8);
+    background: var(--teacher-canvas, #faf8f3);
+    color: var(--teacher-muted, #63685e);
+}
+
+.tm-tool-status--warn {
+    border-color: rgba(140, 74, 47, 0.25);
+    background: var(--teacher-warm, #f4e4d8);
+    color: var(--teacher-warm-ink, #8c4a2f);
+}
+
+.tm-tool-status--error {
+    border-color: rgba(154, 61, 52, 0.28);
+    background: var(--teacher-red, #f5e2df);
+    color: var(--teacher-red-ink, #9a3d34);
+}
+
+/* ── TavrixUI Tree View (ListeningV2MasterArchiveModal) ───────────────────── */
+
+.tm-tree {
+    border-radius: 11px;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border, #e7e3d8);
+    background: var(--teacher-canvas, #faf8f3);
+    padding: 13px 14px;
+    font-size: 0.84rem;
+}
+
+.tm-tree__root {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-weight: 600;
+    color: var(--teacher-heading, #384a3b);
+    flex-wrap: wrap;
+}
+
+.tm-tree__children {
+    margin-left: 10px;
+    padding-left: 13px;
+    border-left-width: 1.5px; border-left-style: solid; border-left-color: var(--teacher-border-strong, #d7d3c6);
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.tm-tree__mode-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 11px;
+    border-radius: 8px;
+    border-width: 1px; border-style: solid; border-color: var(--teacher-border, #e7e3d8);
+    background: var(--teacher-surface, #fffefa);
+    cursor: pointer;
+    font-size: 0.82rem;
+    font-weight: 500;
+    color: var(--teacher-ink, #2f3831);
+}
+
+.tm-tree__mode-option:has(input:checked) {
+    border-color: var(--teacher-accent, #3f6a58);
+    background: var(--teacher-accent-soft, #e7f0e4);
+}
+
+.tm-tree__mode-option--danger:has(input:checked) {
+    border-color: rgba(154, 61, 52, 0.36);
+    background: var(--teacher-red, #f5e2df);
+    color: var(--teacher-red-ink, #9a3d34);
+}
+
+.tm-tree__mode-option input {
+    accent-color: var(--teacher-accent, #3f6a58);
+    margin: 0 6px 0 0;
+}
+
+.tm-tree__leaf {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 10px;
+    margin-left: 12px;
+    border-left-width: 1px; border-left-style: solid; border-left-color: var(--teacher-border, #e7e3d8);
+    font-size: 0.8125rem;
+    color: var(--teacher-ink, #2f3831);
+    flex-wrap: wrap;
+}
+
+/* ── Responsive & Accessibility (Mobile 390px + Reduced Motion) ───────────── */
+
+@media (max-width: 680px) {
+    .tm-grid-2,
+    .tm-branch-grid,
+    .tm-branch-grid--2,
+    .tm-decision-inbox__actions {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .tm-branch-svg {
+        display: none;
+    }
+
+    .tm-editor-split {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+    }
+
+    .tm-resize-bar {
+        display: none;
+    }
+
+    .tm-editor-rail {
+        border-bottom-width: 1px; border-bottom-style: solid; border-bottom-color: var(--teacher-border, #e7e3d8);
+        max-height: 185px;
+    }
+
+    .tm-header {
+        padding: 14px 16px 11px;
+        flex-wrap: wrap;
+    }
+
+    .tm-close-btn.tm-header__close-mobile {
+        display: inline-flex;
+        margin-left: auto;
+    }
+
+    .tm-close-btn.tm-header__close-desktop {
+        display: none;
+    }
+
+    .tm-header__right--editor {
+        width: 100%;
+        flex: 1 1 100%;
+    }
+
+    .tm-seg--editor {
+        width: 100%;
+    }
+
+    .tm-seg--editor .tm-seg__item {
+        flex: 1 1 auto;
+        padding: 4px 8px;
+        font-size: 0.75rem;
+    }
+
+    .tm-body {
+        padding: 14px 16px;
+    }
+
+    .tm-footer {
+        padding: 11px 16px;
+    }
+
+    dialog.assignment-dialog.tm-modal .assignment-dialog__header {
+        padding: 14px 16px 11px;
+    }
+
+    dialog.assignment-dialog.tm-modal .assignment-dialog__body {
+        padding: 14px 16px 16px;
+    }
+
+    dialog.tm-modal.tm-modal--editor {
+        height: calc(100dvh - 1.5rem);
+    }
+}
+
+@media (pointer: coarse), (max-width: 680px) {
+    .tm-btn,
+    .tm-close-btn,
+    .tm-icon-btn,
+    .tm-input,
+    .tm-select,
+    .tm-seg__item,
+    .tm-chip,
+    .tm-folder-tab,
+    .tm-branch-node__trigger,
+    dialog.assignment-dialog.tm-modal .assignment-dialog__close {
+        min-height: 44px;
+    }
+
+    .tm-close-btn,
+    .tm-icon-btn,
+    dialog.assignment-dialog.tm-modal .assignment-dialog__close {
+        min-width: 44px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tm-spin-ring {
+        animation: none;
+    }
+
+    .tm-progress-fill,
+    .tm-btn,
+    .tm-close-btn,
+    .tm-branch-node,
+    .tm-task-btn {
+        transition: none;
+    }
+}

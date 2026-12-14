@@ -42,17 +42,22 @@ const listeners = new Set<() => void>();
 const exitTimers = new Map<string, number>();
 const dismissTimers = new Map<string, number>();
 let toastQueue: ToastRecord[] = [];
-let toastTarget: HTMLElement | null = null;
+const toastTargetStack: HTMLElement[] = [];
 
 export function useDialogToastTarget(target: React.RefObject<HTMLElement | null>, open: boolean) {
   useEffect(() => {
     const element = target.current;
     if (!open || !element) return;
-    toastTarget = element;
+    const existingIndex = toastTargetStack.indexOf(element);
+    if (existingIndex !== -1) {
+      toastTargetStack.splice(existingIndex, 1);
+    }
+    toastTargetStack.push(element);
     emitChange();
     return () => {
-      if (toastTarget === element) {
-        toastTarget = null;
+      const index = toastTargetStack.lastIndexOf(element);
+      if (index !== -1) {
+        toastTargetStack.splice(index, 1);
         emitChange();
       }
     };
@@ -60,7 +65,13 @@ export function useDialogToastTarget(target: React.RefObject<HTMLElement | null>
 }
 
 function getToastTarget() {
-  return toastTarget;
+  for (let index = toastTargetStack.length - 1; index >= 0; index -= 1) {
+    const candidate = toastTargetStack[index];
+    if (candidate?.isConnected) {
+      return candidate;
+    }
+  }
+  return null;
 }
 const getServerToastTarget = () => null;
 const DEFAULT_DURATION_MS = 5000;

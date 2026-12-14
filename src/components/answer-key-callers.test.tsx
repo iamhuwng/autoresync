@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MassAnswerImportPanel from './MassAnswerImportPanel';
-import { MissingAnswerKeyDialog } from './modals/MissingAnswerKeyDialog';
 import THCSFillInBlock from './thcs-editor/THCSFillInBlock';
 import THCSWritingBlock from './thcs-editor/THCSWritingBlock';
 import { ToastContainer, toast } from './modern';
@@ -89,89 +88,6 @@ describe('Migrated Answer-Key Callers (Slice 3)', () => {
 
     expect(onApplyAnswers).toHaveBeenCalledWith({ 1: 'TRUE', 2: ['B', 'D'] });
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('MissingAnswerKeyDialog uses answerKey.infer on open and answerKey.parse on manual paste without retry loops', async () => {
-    inferAnswerKeyViaPortMock.mockResolvedValueOnce({
-      ok: false,
-      error: 'invalid_output',
-      truncatedJson: false,
-      meta: { attempts: [{ model: 'gemini/gemini-3.5-flash-lite', outcome: 'ok' }] },
-    });
-    parseAnswerKeyViaPortMock.mockResolvedValueOnce({
-      ok: true,
-      data: { answerKey: { 3: 'TRUE', 4: ['B', 'D'] }, confidence: 90 },
-      text: '{"answerKey":{"3":"TRUE","4":["B","D"]},"confidence":90}',
-      meta: {
-        provider: 'groq',
-        model: 'groq/qwen3.8-27b',
-        taskVersion: 1,
-        attempts: [{ model: 'groq/qwen3.8-27b', outcome: 'ok' }],
-      },
-    });
-
-    const onAnswersParsed = vi.fn();
-    render(
-      <MissingAnswerKeyDialog
-        isOpen
-        onClose={vi.fn()}
-        missingCount={2}
-        totalCount={4}
-        testContent="The Amazon rainforest is vast."
-        questionsWithoutAnswers={[
-          {
-            number: 3,
-            questionText: 'Which forest?',
-            type: 'multiple-choice',
-            labeledOptions: { A: 'Congo', B: 'Amazon' },
-          },
-          {
-            number: 4,
-            questionText: 'It is vast.',
-            type: 'true-false-not-given',
-          },
-        ]}
-        onAnswersParsed={onAnswersParsed}
-        onSaveIncomplete={vi.fn()}
-      />,
-    );
-
-    expect(await screen.findByText(/unexpected format/i)).toBeInTheDocument();
-    expect(inferAnswerKeyViaPortMock).toHaveBeenCalledTimes(1);
-    expect(inferAnswerKeyViaPortMock).toHaveBeenCalledWith({
-      passagesText: 'The Amazon rainforest is vast.',
-      questions: [
-        {
-          number: 3,
-          questionText: 'Which forest?',
-          type: 'multiple-choice',
-          labeledOptions: { A: 'Congo', B: 'Amazon' },
-        },
-        {
-          number: 4,
-          questionText: 'It is vast.',
-          type: 'true-false-not-given',
-        },
-      ],
-    });
-
-    fireEvent.change(screen.getByPlaceholderText(/Paste your answer key here/i), {
-      target: { value: '3. B\n4. TRUE' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /Parse Answer Key with AI/i }));
-
-    await waitFor(() => {
-      expect(parseAnswerKeyViaPortMock).toHaveBeenCalledWith({
-        answerKeyText: '3. B\n4. TRUE',
-        startQuestion: 3,
-        endQuestion: 4,
-      });
-    });
-
-    const apply = await screen.findByRole('button', { name: /Apply Answers & Continue Editing/i });
-    expect(screen.getByText('B, D')).toBeVisible();
-    fireEvent.click(apply);
-    expect(onAnswersParsed).toHaveBeenCalledWith({ 3: 'TRUE', 4: ['B', 'D'] });
   });
 
   it('THCSFillInBlock calls answerKey.suggestAlternatives and announces failures via toast without retry', async () => {

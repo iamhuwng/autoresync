@@ -2,19 +2,44 @@
  * TestCreationModal
  *
  * Main modal shell component for the Test Creation Wizard.
- * Implements the active Reading V2, Listening, Writing, and THCS creation flows.
+ * Implements the active Reading V2, Listening, Writing, and THCS creation flows
+ * on a native <dialog> shell with LisV2 warm-matte .tm-* primitives and
+ * Option A (Branching Tree) entry.
  *
  * @module TestCreationModal
- * @version 1.0.0
- * @date 2026-02-07
- *
- * PRD Reference: PRD-0022 Test Creation Modal with Draft Management
- * Design System: Modern Pastel (glassmorphism, lavender accents)
  */
 
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useLayoutEffect, useId, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button } from '../modern';
+import {
+    IconArrowsShuffle,
+    IconBook2,
+    IconCheck,
+    IconChevronLeft,
+    IconChevronRight,
+    IconClipboardList,
+    IconDeviceFloppy,
+    IconFileDescription,
+    IconFileImport,
+    IconFilePlus,
+    IconHeadphones,
+    IconHeadset,
+    IconKey,
+    IconLayoutGrid,
+    IconLibrary,
+    IconMicrophone,
+    IconPencil,
+    IconPhoto,
+    IconSchool,
+    IconSend,
+    IconSparkles,
+    IconTarget,
+    IconX,
+} from '@tabler/icons-react';
+import '../teacher-ui/TeacherMaterialsModals.css';
+import { TeacherDialogToastHost } from '../teacher-ui/TeacherDialogToastHost';
+import { TeacherConfirmDialog } from '../teacher-ui/TeacherConfirmDialog';
+import { toast } from '../modern/ToastNotification';
 import { prefetchReadingV2Studio } from '../../utils/prefetchReadingV2Studio';
 import MetadataStep from './MetadataStep';
 import {
@@ -53,7 +78,12 @@ import {
     type ReadingV2AutoPipelineLane,
 } from '../../services/reading-v2/readingV2AutoImport.service';
 import { resolveMaterialTestTypeIdsFromLegacyTestType } from '../../services/materialCatalog/materialTestTypeMapping.service';
-import type { WritingTask, WritingTestMetadata } from '../../types/ielts-writing.types';
+import type {
+    WritingTask,
+    WritingTask1Type,
+    WritingTask2Type,
+    WritingTestMetadata,
+} from '../../types/ielts-writing.types';
 import { THCSTestEditorSurface } from '../../pages/THCSTestEditorPage';
 import ListeningTestBuilder, {
     type ListeningBuilderHeaderState,
@@ -61,7 +91,6 @@ import ListeningTestBuilder, {
 } from '../../skills/listening/builders/ListeningTestBuilder';
 import type { WizardStep } from '../thcs-editor/THCSWizardStepper';
 import { isReadingV2TeacherRouteExposureAllowed } from '../../config/readingV2FeatureFlags';
-import { testCreationModalFooterStyle } from './testCreationModalChrome';
 
 type ListeningCreationMode = 'image';
 type ListeningBuilderDifficulty = 'Beginner' | 'Intermediate' | 'Advanced';
@@ -75,6 +104,12 @@ type ListeningBuilderMetadataInput = {
     tags: string[];
     targetBand: string;
 };
+
+type ReadingV2StartMode =
+    | 'create-blank'
+    | 'create-from-import'
+    | 'create-from-auto'
+    | 'create-from-existing-passages';
 
 const LISTENING_DEFAULT_DURATION_MINUTES = 30;
 
@@ -94,154 +129,13 @@ const getDefaultMetadataDuration = (skillType: SkillType | null): number => (
         : DEFAULT_DRAFT_METADATA.duration
 );
 
-type LocalTextProps = React.HTMLAttributes<HTMLParagraphElement> & {
-    size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
-    fw?: React.CSSProperties['fontWeight'];
-    c?: 'dimmed' | string;
-    mt?: number | string;
-};
-
-const TEXT_SIZE_PX: Record<NonNullable<LocalTextProps['size']>, string> = {
-    xs: '0.75rem',
-    sm: '0.875rem',
-    md: '1rem',
-    lg: '1.125rem',
-    xl: '1.25rem',
-};
-
-const Text: React.FC<LocalTextProps> = ({
-    children,
-    c,
-    fw,
-    mt,
-    size = 'md',
-    style,
-    ...props
-}) => (
-    <p
-        {...props}
-        style={{
-            margin: 0,
-            color: c === 'dimmed' ? '#64748b' : c,
-            fontSize: TEXT_SIZE_PX[size],
-            fontWeight: fw,
-            marginTop: mt,
-            ...style,
-        }}
-    >
-        {children}
-    </p>
-);
-
-interface LocalModalProps {
-    opened: boolean;
-    onClose: () => void;
-    title?: React.ReactNode;
-    withCloseButton?: boolean;
-    closeOnClickOutside?: boolean;
-    closeOnEscape?: boolean;
-    padding?: number | string;
-    size?: number | string;
-    styles?: {
-        body?: React.CSSProperties;
-        content?: React.CSSProperties;
-    };
-    children: React.ReactNode;
-}
-
-const Modal: React.FC<LocalModalProps> = ({
-    opened,
-    onClose,
-    title,
-    withCloseButton = true,
-    closeOnClickOutside = true,
-    closeOnEscape = true,
-    padding = 0,
-    size = 'lg',
-    styles,
-    children,
-}) => {
-    useEffect(() => {
-        if (!opened || !closeOnEscape) {
-            return undefined;
-        }
-
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape' && !document.querySelector('dialog:modal')) {
-                onClose();
-            }
-        };
-
-        document.addEventListener('keydown', handleKeyDown);
-        return () => document.removeEventListener('keydown', handleKeyDown);
-    }, [closeOnEscape, onClose, opened]);
-
-    if (!opened) {
-        return null;
-    }
-
-    const width = typeof size === 'number'
-        ? `${size}px`
-        : size === 'lg'
-            ? '640px'
-            : size;
-
+const isPointerOutsideDialog = (event: PointerEvent, dialog: HTMLDialogElement): boolean => {
+    const rect = dialog.getBoundingClientRect();
     return (
-        <div
-            aria-label={typeof title === 'string' ? title : 'Test creation'}
-            aria-modal="true"
-            role="dialog"
-            style={{
-                position: 'fixed',
-                inset: 0,
-                zIndex: 1100,
-                display: 'grid',
-                placeItems: 'center',
-                padding: '1rem',
-            }}
-        >
-            <button
-                aria-label="Close overlay"
-                type="button"
-                onClick={() => {
-                    if (closeOnClickOutside) {
-                        onClose();
-                    }
-                }}
-                style={{
-                    position: 'absolute',
-                    inset: 0,
-                    border: 0,
-                    padding: 0,
-                    background: 'rgba(15, 23, 42, 0.48)',
-                    cursor: closeOnClickOutside ? 'pointer' : 'default',
-                }}
-            />
-            <section
-                style={{
-                    position: 'relative',
-                    zIndex: 1,
-                    width: '100%',
-                    maxWidth: width,
-                    maxHeight: 'calc(100vh - 2rem)',
-                    overflow: 'hidden',
-                    padding,
-                    ...styles?.content,
-                }}
-            >
-                {(title || withCloseButton) && (
-                    <header>
-                        {title}
-                        {withCloseButton && (
-                            <button type="button" onClick={onClose} aria-label="Close">
-                                Close
-                            </button>
-                        )}
-                    </header>
-                )}
-                <div style={styles?.body}>{children}</div>
-            </section>
-        </div>
+        event.clientX < rect.left ||
+        event.clientX > rect.right ||
+        event.clientY < rect.top ||
+        event.clientY > rect.bottom
     );
 };
 
@@ -254,7 +148,6 @@ export interface TestCreationModalProps {
     opened: boolean;
     /** Callback when modal is closed */
     onClose: () => void;
-    /** Callback when wizard completes with draft ID */
     /** Optional initial step (for resuming) */
     initialStep?: ModalStep;
     /** Optional initial data (for resuming) */
@@ -278,7 +171,6 @@ export interface ReadingV2ExistingPassagesInitialMetadata {
     readonly testTypeIds: readonly string[];
 }
 
-const TABLE_PRESENTATION_DIAG_PREFIX = '[Diag][TablePresentationAudit]';
 const READING_V2_AUTO_IMPORT_DIAG_PREFIX = '[Diag][ReadingV2AutoImport]';
 const READING_V2_AUTO_ACTIVE_PIPELINE_LANE: ReadingV2AutoPipelineLane = 'v4-full-doc';
 const READING_V2_AUTO_SECRET_PATTERN = /\b(?:AIza[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{12,})\b/g;
@@ -334,14 +226,6 @@ const readingV2AutoDiagnosticLogDetails = (
         verifierResult: diagnostic.verifierResult,
     }));
 
-const logTablePresentationDiag = (event: string, payload: Record<string, unknown>): void => {
-    if (!import.meta.env.DEV) {
-        return;
-    }
-
-    console.log(`${TABLE_PRESENTATION_DIAG_PREFIX} ${event}`, payload);
-};
-
 const logReadingV2AutoImportDiag = (event: string, payload: Record<string, unknown>): void => {
     if (!import.meta.env.DEV || import.meta.env.MODE === 'test') {
         return;
@@ -360,7 +244,7 @@ interface StepConfig {
     id: ModalStep;
     label: string;
     description: string;
-    icon: string;
+    icon: React.ReactNode;
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -372,19 +256,19 @@ const STEP_CONFIGS: StepConfig[] = [
         id: 'type',
         label: 'Test Type',
         description: 'Choose the exam format',
-        icon: '📋',
+        icon: <IconClipboardList size={18} aria-hidden="true" />,
     },
     {
         id: 'skill',
         label: 'Skill',
         description: 'Select the skill to test',
-        icon: '🎯',
+        icon: <IconTarget size={18} aria-hidden="true" />,
     },
     {
         id: 'metadata',
         label: 'Details',
         description: 'Add test information',
-        icon: '📝',
+        icon: <IconFileDescription size={18} aria-hidden="true" />,
     },
 ];
 
@@ -394,31 +278,31 @@ const WRITING_STEP_CONFIGS: StepConfig[] = [
         id: 'type',
         label: 'Test Type',
         description: 'Choose the exam format',
-        icon: '📋',
+        icon: <IconClipboardList size={18} aria-hidden="true" />,
     },
     {
         id: 'skill',
         label: 'Skill',
         description: 'Select the skill to test',
-        icon: '🎯',
+        icon: <IconTarget size={18} aria-hidden="true" />,
     },
     {
         id: 'writing-metadata',
         label: 'Details',
         description: 'Add test information',
-        icon: '📝',
+        icon: <IconFileDescription size={18} aria-hidden="true" />,
     },
     {
         id: 'writing-format',
         label: 'Format',
         description: 'Choose test format',
-        icon: '📐',
+        icon: <IconLayoutGrid size={18} aria-hidden="true" />,
     },
     {
         id: 'writing-content',
         label: 'Content',
         description: 'Add prompts & tasks',
-        icon: '✍️',
+        icon: <IconPencil size={18} aria-hidden="true" />,
     },
 ];
 
@@ -428,37 +312,37 @@ const READING_V2_STEP_CONFIGS: StepConfig[] = [
         id: 'type',
         label: 'Test Type',
         description: 'Choose the exam format',
-        icon: 'ðŸ“‹',
+        icon: <IconClipboardList size={18} aria-hidden="true" />,
     },
     {
         id: 'skill',
         label: 'Skill',
         description: 'Select the skill to test',
-        icon: 'ðŸŽ¯',
+        icon: <IconTarget size={18} aria-hidden="true" />,
     },
     {
         id: 'metadata',
         label: 'Details',
         description: 'Add Reading V2 information',
-        icon: 'ðŸ“',
+        icon: <IconFileDescription size={18} aria-hidden="true" />,
     },
     {
         id: 'reading-v2-start',
         label: 'Start',
         description: 'Choose how to build the test',
-        icon: 'R2',
+        icon: <IconBook2 size={18} aria-hidden="true" />,
     },
     {
         id: 'reading-v2-import',
         label: 'Paste Import',
         description: 'Prepare source text and answer key',
-        icon: 'TXT',
+        icon: <IconFileImport size={18} aria-hidden="true" />,
     },
     {
         id: 'reading-v2-auto',
         label: 'Auto',
         description: 'Generate a source-verified Auto V4 draft',
-        icon: 'AI',
+        icon: <IconSparkles size={18} aria-hidden="true" />,
     },
 ];
 
@@ -468,39 +352,46 @@ const LISTENING_STEP_CONFIGS: StepConfig[] = [
         id: 'type',
         label: 'Test Type',
         description: 'Choose the exam format',
-        icon: 'T',
+        icon: <IconClipboardList size={18} aria-hidden="true" />,
     },
     {
         id: 'skill',
         label: 'Skill',
         description: 'Select the skill to test',
-        icon: 'S',
+        icon: <IconTarget size={18} aria-hidden="true" />,
     },
     {
         id: 'metadata',
         label: 'Details',
         description: 'Add Listening information',
-        icon: 'D',
+        icon: <IconFileDescription size={18} aria-hidden="true" />,
     },
     {
         id: 'listening-mode',
         label: 'Mode',
         description: 'Choose how to build the test',
-        icon: 'L',
+        icon: <IconHeadphones size={18} aria-hidden="true" />,
     },
     {
         id: 'listening-builder',
         label: 'Build',
         description: 'Upload audio, add questions, and publish',
-        icon: 'B',
+        icon: <IconHeadset size={18} aria-hidden="true" />,
     },
 ];
 
 const DEFAULT_THCS_STEP_CONFIGS: WizardStep[] = [
-    { label: 'Test Setup', icon: '📋' },
-    { label: 'Build Test', icon: '✏️' },
-    { label: 'Answer Key', icon: '🔑' },
-    { label: 'Review & Publish', icon: '✅' },
+    { label: 'Test Setup', icon: '1' },
+    { label: 'Build Test', icon: '2' },
+    { label: 'Answer Key', icon: '3' },
+    { label: 'Review & Publish', icon: '4' },
+];
+
+const THCS_HEADER_ICONS: React.ReactNode[] = [
+    <IconClipboardList key="setup" size={18} aria-hidden="true" />,
+    <IconPencil key="build" size={18} aria-hidden="true" />,
+    <IconKey key="key" size={18} aria-hidden="true" />,
+    <IconCheck key="review" size={18} aria-hidden="true" />,
 ];
 
 /** Default writing task fields */
@@ -520,63 +411,10 @@ const DEFAULT_WRITING_TASK2: WritingTaskFields = {
     showModelAnswerToStudent: false,
 };
 
-// ═══════════════════════════════════════════════════════════════
-// STYLES
-// ═══════════════════════════════════════════════════════════════
-
-const modalStyles = {
-    content: {
-        background: 'linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(245, 243, 255, 0.98) 100%)',
-        backdropFilter: 'blur(20px)',
-        border: '1px solid rgba(139, 92, 246, 0.2)',
-        boxShadow: '0 25px 50px -12px rgba(139, 92, 246, 0.25)',
-        borderRadius: '1.25rem',
-        overflow: 'hidden',
-        maxHeight: '90vh',
-        display: 'flex',
-        flexDirection: 'column' as const,
-    },
-    // Flex wrapper ensures header/footer stay pinned while body scrolls
-    innerWrapper: {
-        display: 'flex',
-        flexDirection: 'column' as const,
-        flex: 1,
-        minHeight: 0, // Critical: allows flex children to shrink below content size
-    },
-    header: {
-        padding: '1.5rem 2rem',
-        borderBottom: '1px solid rgba(139, 92, 246, 0.1)',
-        background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.08) 0%, rgba(99, 102, 241, 0.08) 100%)',
-        flexShrink: 0,
-    },
-    body: {
-        padding: '2rem',
-        flex: 1,
-        overflowY: 'auto' as const,
-        minHeight: 0, // Critical: allows this flex child to scroll rather than expand
-    },
-    footer: testCreationModalFooterStyle,
-};
-
-const stepIndicatorStyles = {
-    container: {
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: '0.5rem',
-        marginTop: '1rem',
-    },
-    step: (isActive: boolean, isCompleted: boolean) => ({
-        width: isActive ? '2rem' : '0.5rem',
-        height: '0.5rem',
-        borderRadius: '9999px',
-        background: isCompleted
-            ? 'linear-gradient(135deg, #8b5cf6 0%, #a78bfa 100%)'
-            : isActive
-                ? 'linear-gradient(135deg, #8b5cf6 0%, #a78bfa 100%)'
-                : 'rgba(139, 92, 246, 0.2)',
-        transition: 'all 0.3s ease',
-    }),
+const createDefaultWritingTitle = (): string => {
+    const now = new Date();
+    const month = now.toLocaleString('en-US', { month: 'long' });
+    return `IELTS Writing Test - ${month} ${now.getFullYear()}`;
 };
 
 // ═══════════════════════════════════════════════════════════════
@@ -592,8 +430,10 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
     onCreateReadingV2FromExistingPassages,
 }) => {
     const navigate = useNavigate();
-    // ─── Auth ────────────────────────────────────────────────────
     const { user } = useAuth();
+    const dialogRef = useRef<HTMLDialogElement | null>(null);
+    const titleId = useId();
+    const closingInternallyRef = useRef(false);
 
     // ─── State ───────────────────────────────────────────────────
     const [currentStep, setCurrentStep] = useState<ModalStep>(initialStep);
@@ -603,7 +443,6 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
     });
     const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
     const [showCloseConfirmation, setShowCloseConfirmation] = useState(false);
-    const [isAnimating, setIsAnimating] = useState(false);
     const contentRef = useRef<HTMLDivElement>(null);
 
     const [isThcsFlow, setIsThcsFlow] = useState(false);
@@ -648,6 +487,11 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
     const [writingSaving, setWritingSaving] = useState(false);
     const [writingDraftId, setWritingDraftId] = useState<string | undefined>(undefined);
 
+    // ─── Step transition helper ──────────────────────────────────
+    const scheduleStepTransition = useCallback((nextStep: ModalStep) => {
+        setCurrentStep(nextStep);
+    }, []);
+
     // ─── Derived State ───────────────────────────────────────────
     const isWritingFlow = stepData.skillType === 'writing';
     const isReadingV2Flow = stepData.skillType === 'reading-v2';
@@ -668,7 +512,7 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
                 : STEP_CONFIGS;
     const currentStepIndex = activeStepOrder.indexOf(currentStep);
     const totalSteps = activeStepOrder.length;
-    const currentStepConfig = activeStepConfigs.find(s => s.id === currentStep);
+    const currentStepConfig = activeStepConfigs.find((s) => s.id === currentStep);
     const isListeningBuilderStep = currentStep === 'listening-builder';
 
     // ─── Validation Logic ────────────────────────────────────────
@@ -680,13 +524,11 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
                 return stepData.skillType !== null;
             case 'metadata':
                 return (stepData.metadata?.title?.trim().length ?? 0) > 0;
-            // Writing-specific steps
             case 'writing-metadata':
                 return writingMeta.title.trim().length > 0 && writingMeta.duration > 0;
             case 'writing-format':
                 return writingFormat !== undefined;
             case 'writing-content': {
-                // At least one active task must have prompt text
                 if (writingFormat === 'task1-only') return writingTask1.promptText.trim().length > 0;
                 if (writingFormat === 'task2-only') return writingTask2.promptText.trim().length > 0;
                 return writingTask1.promptText.trim().length > 0 && writingTask2.promptText.trim().length > 0;
@@ -699,40 +541,28 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
     // ─── Navigation Handlers ─────────────────────────────────────
     const handleBack = useCallback(() => {
         if (currentStep === 'reading-v2-auto') {
-            setIsAnimating(true);
-            setTimeout(() => {
-                setCurrentStep('reading-v2-start');
-                setIsAnimating(false);
-            }, 150);
+            scheduleStepTransition('reading-v2-start');
             return;
         }
 
         const prevIndex = currentStepIndex - 1;
         const prevStep = activeStepOrder[prevIndex];
         if (prevIndex >= 0 && prevStep) {
-            setIsAnimating(true);
-            setTimeout(() => {
-                setCurrentStep(prevStep);
-                setIsAnimating(false);
-            }, 150);
+            scheduleStepTransition(prevStep);
         }
-    }, [currentStep, currentStepIndex, activeStepOrder]);
+    }, [currentStep, currentStepIndex, activeStepOrder, scheduleStepTransition]);
 
     const handleNext = useCallback(() => {
         const nextIndex = currentStepIndex + 1;
         const nextStep = activeStepOrder[nextIndex];
         if (canProceed() && nextIndex < totalSteps && nextStep) {
-            setIsAnimating(true);
-            setTimeout(() => {
-                setCurrentStep(nextStep);
-                setIsAnimating(false);
-            }, 150);
+            scheduleStepTransition(nextStep);
         }
-    }, [canProceed, currentStepIndex, totalSteps, activeStepOrder]);
+    }, [canProceed, currentStepIndex, totalSteps, activeStepOrder, scheduleStepTransition]);
 
     // ─── Step Data Handlers ──────────────────────────────────────
     const updateStepData = useCallback((updates: Partial<ModalStepData>, options?: { markDirty?: boolean }) => {
-        setStepData(prev => ({ ...prev, ...updates }));
+        setStepData((prev) => ({ ...prev, ...updates }));
         if (options?.markDirty !== false) {
             setHasUnsavedChanges(true);
         }
@@ -768,7 +598,7 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
             'tags',
         ];
 
-        return optionalFields.every(field => !hasMeaningfulMetadataValue(metadata[field]));
+        return optionalFields.every((field) => !hasMeaningfulMetadataValue(metadata[field]));
     }, [
         stepData.format,
         stepData.metadata,
@@ -784,98 +614,60 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
             return;
         }
         updateStepData({ testType }, { markDirty: false });
-        // Auto-advance to skill step after selection
-        setTimeout(() => {
-            setIsAnimating(true);
-            setTimeout(() => {
-                setCurrentStep('skill');
-                setIsAnimating(false);
-            }, 150);
-        }, 100);
-    }, [updateStepData]);
+        scheduleStepTransition('skill');
+    }, [scheduleStepTransition, updateStepData]);
 
-    const handleSkillSelect = useCallback((skillType: SkillType) => {
+    const handleSkillSelect = useCallback((skillType: SkillType, explicitTestType?: TestType) => {
+        const resolvedTestType = explicitTestType ?? stepData.testType ?? 'IELTS';
+
         if (skillType === 'reading-v2') {
-            const nextMetadata = stepData.testType
-                ? {
-                    ...stepData.metadata,
-                    title: stepData.metadata?.title || generateDefaultTitle(stepData.testType, skillType),
-                }
-                : stepData.metadata;
-            updateStepData({ skillType, metadata: nextMetadata }, { markDirty: false });
-            onAction?.('selectReadingV2Skill', { testType: stepData.testType });
-            setTimeout(() => {
-                setIsAnimating(true);
-                setTimeout(() => {
-                    setCurrentStep('metadata');
-                    setIsAnimating(false);
-                }, 150);
-            }, 100);
+            const nextMetadata = {
+                ...stepData.metadata,
+                title: stepData.metadata?.title || generateDefaultTitle(resolvedTestType, skillType),
+            };
+            updateStepData({ testType: resolvedTestType, skillType, metadata: nextMetadata }, { markDirty: false });
+            onAction?.('selectReadingV2Skill', { testType: resolvedTestType });
+            scheduleStepTransition('metadata');
             return;
         }
 
         if (skillType === 'listening') {
-            const nextMetadata = stepData.testType
-                ? {
-                    ...stepData.metadata,
-                    title: stepData.metadata?.title || generateDefaultTitle(stepData.testType, skillType),
-                }
-                : stepData.metadata;
-            updateStepData({ skillType, metadata: nextMetadata }, { markDirty: false });
-            onAction?.('selectListeningSkill', { testType: stepData.testType });
-            setTimeout(() => {
-                setIsAnimating(true);
-                setTimeout(() => {
-                    setCurrentStep('metadata');
-                    setIsAnimating(false);
-                }, 150);
-            }, 100);
+            const nextMetadata = {
+                ...stepData.metadata,
+                title: stepData.metadata?.title || generateDefaultTitle(resolvedTestType, skillType),
+            };
+            updateStepData({ testType: resolvedTestType, skillType, metadata: nextMetadata }, { markDirty: false });
+            onAction?.('selectListeningSkill', { testType: resolvedTestType });
+            scheduleStepTransition('metadata');
             return;
         }
 
-        updateStepData({ skillType }, { markDirty: false });
+        updateStepData({ testType: resolvedTestType, skillType }, { markDirty: false });
 
-        // Writing stays in the modal and advances into the writing-specific steps.
         if (skillType === 'writing') {
-            const now = new Date();
-            const month = now.toLocaleString('en-US', { month: 'long' });
-            setWritingMeta(prev => ({
+            setWritingMeta((prev) => ({
                 ...prev,
-                title: prev.title || `IELTS Writing Test - ${month} ${now.getFullYear()}`,
+                title: prev.title || createDefaultWritingTitle(),
             }));
-            setTimeout(() => {
-                setIsAnimating(true);
-                setTimeout(() => {
-                    setCurrentStep('writing-metadata');
-                    setIsAnimating(false);
-                }, 150);
-            }, 100);
+            scheduleStepTransition('writing-metadata');
             return;
         }
 
-        // Auto-advance to metadata step after selection for other skills.
-        // Pre-populate the default title so canProceed() is true immediately,
-        // avoiding a race with MetadataStep's internal useEffect.
-        if (stepData.testType) {
-            const defaultTitle = generateDefaultTitle(stepData.testType, skillType);
-            updateStepData({ metadata: { title: defaultTitle } }, { markDirty: false });
-        }
+        const defaultTitle = generateDefaultTitle(resolvedTestType, skillType);
+        updateStepData({ testType: resolvedTestType, metadata: { title: defaultTitle } }, { markDirty: false });
+        scheduleStepTransition('metadata');
+    }, [updateStepData, onAction, scheduleStepTransition, stepData.metadata, stepData.testType]);
 
-        setTimeout(() => {
-            setIsAnimating(true);
-            setTimeout(() => {
-                setCurrentStep('metadata');
-                setIsAnimating(false);
-            }, 150);
-        }, 100);
-    }, [updateStepData, onAction, onClose, navigate, stepData.metadata, stepData.testType]);
-
-    const createReadingV2InitialMetadata = useCallback(() => {
-        const metadata = stepData.metadata || {};
-        const testTypeIds = resolveMaterialTestTypeIdsFromLegacyTestType(stepData.testType);
+    const createReadingV2InitialMetadata = useCallback((overrides?: {
+        testType?: TestType | null;
+        metadata?: Partial<DraftMetadata>;
+    }) => {
+        const resolvedTestType = overrides?.testType ?? stepData.testType ?? 'IELTS';
+        const metadata = overrides?.metadata ?? stepData.metadata ?? {};
+        const testTypeIds = resolveMaterialTestTypeIdsFromLegacyTestType(resolvedTestType);
 
         return {
-            title: metadata.title || '',
+            title: metadata.title || generateDefaultTitle(resolvedTestType, 'reading-v2'),
             durationMinutes: metadata.duration || DEFAULT_DRAFT_METADATA.duration,
             difficulty: metadata.difficulty?.toLowerCase(),
             targetBand: metadata.targetBand ? `Band ${metadata.targetBand}` : undefined,
@@ -888,8 +680,12 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
         };
     }, [stepData.metadata, stepData.testType, user?.uid]);
 
-    const createListeningInitialMetadata = useCallback((): ListeningBuilderMetadataInput => {
-        const metadata = stepData.metadata || {};
+    const createListeningInitialMetadata = useCallback((overrides?: {
+        testType?: TestType | null;
+        metadata?: Partial<DraftMetadata>;
+    }): ListeningBuilderMetadataInput => {
+        const resolvedTestType = overrides?.testType ?? stepData.testType ?? 'IELTS';
+        const metadata = overrides?.metadata ?? stepData.metadata ?? {};
         const difficulty: ListeningBuilderDifficulty = metadata.difficulty === 'Beginner'
             || metadata.difficulty === 'Intermediate'
             || metadata.difficulty === 'Advanced'
@@ -897,8 +693,8 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
             : 'Intermediate';
 
         return {
-            title: metadata.title || '',
-            type: stepData.testType === 'IELTS' ? 'IELTS' : 'Custom',
+            title: metadata.title || generateDefaultTitle(resolvedTestType, 'listening'),
+            type: resolvedTestType === 'IELTS' ? 'IELTS' : 'Custom',
             skill: 'Listening',
             duration: metadata.duration || LISTENING_DEFAULT_DURATION_MINUTES,
             difficulty,
@@ -908,12 +704,28 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
         };
     }, [stepData.metadata, stepData.testType]);
 
-    const handleListeningStart = useCallback((displayMode: ListeningCreationMode) => {
-        const initialMetadata = createListeningInitialMetadata();
+    const handleListeningStart = useCallback((displayMode: ListeningCreationMode, explicitTestType?: TestType) => {
+        const resolvedTestType = explicitTestType ?? stepData.testType ?? 'IELTS';
+        const nextMetadata = explicitTestType
+            ? {
+                ...stepData.metadata,
+                title: stepData.metadata?.title || generateDefaultTitle(resolvedTestType, 'listening'),
+                duration: stepData.metadata?.duration || LISTENING_DEFAULT_DURATION_MINUTES,
+            }
+            : stepData.metadata;
+
+        if (explicitTestType) {
+            updateStepData({ testType: resolvedTestType, skillType: 'listening', metadata: nextMetadata }, { markDirty: false });
+        }
+
+        const initialMetadata = createListeningInitialMetadata({
+            testType: resolvedTestType,
+            metadata: nextMetadata,
+        });
 
         onAction?.('startListeningCreationMode', {
             source: 'test_creation_modal',
-            testType: stepData.testType,
+            testType: resolvedTestType,
             displayMode,
             titleLength: initialMetadata.title.length,
             durationMinutes: initialMetadata.duration,
@@ -927,18 +739,15 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
         });
         setListeningBuilderHeaderActions(null);
         setListeningHasUnsavedChanges(false);
-        setIsAnimating(true);
-        setTimeout(() => {
-            setCurrentStep('listening-builder');
-            setIsAnimating(false);
-        }, 150);
-    }, [createListeningInitialMetadata, onAction, stepData.testType]);
+        scheduleStepTransition('listening-builder');
+    }, [createListeningInitialMetadata, onAction, scheduleStepTransition, stepData.metadata, stepData.testType, updateStepData]);
 
-    const handleStartListeningV2Studio = useCallback(() => {
-        const initialMetadata = createListeningInitialMetadata();
+    const handleStartListeningV2Studio = useCallback((explicitTestType?: TestType) => {
+        const resolvedTestType = explicitTestType ?? stepData.testType ?? 'IELTS';
+        const initialMetadata = createListeningInitialMetadata({ testType: resolvedTestType });
         onAction?.('startListeningCreationMode', {
             source: 'test_creation_modal',
-            testType: stepData.testType,
+            testType: resolvedTestType,
             displayMode: 'listening-v2-studio',
             titleLength: initialMetadata.title.length,
             durationMinutes: initialMetadata.duration,
@@ -950,7 +759,7 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
     }, [createListeningInitialMetadata, navigate, onAction, onClose, stepData.testType]);
 
     const appendReadingV2AutoDiagnosticLog = useCallback((event: string, payload: Record<string, unknown>) => {
-        setReadingV2AutoDiagnosticLogs(prev => [
+        setReadingV2AutoDiagnosticLogs((prev) => [
             ...prev,
             {
                 timestamp: new Date().toISOString(),
@@ -997,7 +806,7 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
 
         if (copied) {
             setReadingV2AutoLogsCopied(true);
-            setTimeout(() => setReadingV2AutoLogsCopied(false), 2000);
+            window.setTimeout(() => setReadingV2AutoLogsCopied(false), 2000);
         }
     }, [
         appendReadingV2AutoDiagnosticLog,
@@ -1013,13 +822,28 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
         writeClipboardText,
     ]);
 
-    const handleReadingV2Start = useCallback((mode: 'create-blank' | 'create-from-import' | 'create-from-auto' | 'create-from-existing-passages') => {
-        const initialMetadata = createReadingV2InitialMetadata();
+    const handleReadingV2Start = useCallback((mode: ReadingV2StartMode, explicitTestType?: TestType) => {
+        const resolvedTestType = explicitTestType ?? stepData.testType ?? 'IELTS';
+        const nextMetadata = explicitTestType
+            ? {
+                ...stepData.metadata,
+                title: stepData.metadata?.title || generateDefaultTitle(resolvedTestType, 'reading-v2'),
+            }
+            : stepData.metadata;
+
+        if (explicitTestType) {
+            updateStepData({ testType: resolvedTestType, skillType: 'reading-v2', metadata: nextMetadata }, { markDirty: false });
+        }
+
+        const initialMetadata = createReadingV2InitialMetadata({
+            testType: resolvedTestType,
+            metadata: nextMetadata,
+        });
 
         if (mode === 'create-from-existing-passages') {
             onAction?.('startReadingV2ExistingPassages', {
                 source: 'test_creation_modal',
-                testType: stepData.testType,
+                testType: resolvedTestType,
                 titleLength: initialMetadata.title.length,
                 durationMinutes: initialMetadata.durationMinutes,
             });
@@ -1031,24 +855,20 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
         if (mode === 'create-from-import') {
             onAction?.('startReadingV2Import', {
                 source: 'test_creation_modal',
-                testType: stepData.testType,
+                testType: resolvedTestType,
                 titleLength: initialMetadata.title.length,
                 durationMinutes: initialMetadata.durationMinutes,
             });
             setReadingV2ImportError(null);
             setReadingV2PromptFallbackVisible(false);
-            setIsAnimating(true);
-            setTimeout(() => {
-                setCurrentStep('reading-v2-import');
-                setIsAnimating(false);
-            }, 150);
+            scheduleStepTransition('reading-v2-import');
             return;
         }
 
         if (mode === 'create-from-auto') {
             onAction?.('startReadingV2AutoImport', {
                 source: 'test_creation_modal',
-                testType: stepData.testType,
+                testType: resolvedTestType,
                 titleLength: initialMetadata.title.length,
                 durationMinutes: initialMetadata.durationMinutes,
             });
@@ -1057,17 +877,13 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
             setReadingV2AutoDiagnosticLogs([]);
             setReadingV2AutoLogsCopied(false);
             setReadingV2AutoProcessing(false);
-            setIsAnimating(true);
-            setTimeout(() => {
-                setCurrentStep('reading-v2-auto');
-                setIsAnimating(false);
-            }, 150);
+            scheduleStepTransition('reading-v2-auto');
             return;
         }
 
         onAction?.('startReadingV2Blank', {
             source: 'test_creation_modal',
-            testType: stepData.testType,
+            testType: resolvedTestType,
             titleLength: initialMetadata.title.length,
             durationMinutes: initialMetadata.durationMinutes,
         });
@@ -1075,13 +891,33 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
         navigate(buildRoute('TEACHER_READING_V2_CREATE'), {
             state: {
                 entryPoint: 'test-creation-modal',
-                testType: stepData.testType,
+                testType: resolvedTestType,
                 skill: 'Reading V2',
                 startMode: mode,
                 initialMetadata,
             },
         });
-    }, [createReadingV2InitialMetadata, navigate, onAction, onClose, onCreateReadingV2FromExistingPassages, stepData.testType]);
+    }, [
+        createReadingV2InitialMetadata,
+        navigate,
+        onAction,
+        onClose,
+        onCreateReadingV2FromExistingPassages,
+        scheduleStepTransition,
+        stepData.metadata,
+        stepData.testType,
+        updateStepData,
+    ]);
+
+    const handleDirectWritingFormat = useCallback((format: WritingFormat) => {
+        updateStepData({ testType: 'IELTS', skillType: 'writing' }, { markDirty: false });
+        setWritingMeta((prev) => ({
+            ...prev,
+            title: prev.title || createDefaultWritingTitle(),
+        }));
+        setWritingFormat(format);
+        scheduleStepTransition('writing-content');
+    }, [scheduleStepTransition, updateStepData]);
 
     const handleCopyReadingV2ImportPrompt = useCallback(async () => {
         const copied = await writeClipboardText(READING_V2_EXTERNAL_AI_PROMPT);
@@ -1095,7 +931,7 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
                 testType: stepData.testType,
                 outcome: 'success',
             });
-            setTimeout(() => setReadingV2PromptCopied(false), 2000);
+            window.setTimeout(() => setReadingV2PromptCopied(false), 2000);
             return;
         }
 
@@ -1404,122 +1240,151 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
     ]);
 
     // ─── Close Handlers ──────────────────────────────────────────
+    const isSetupSelectionOnlyStep = currentStep === 'type' || currentStep === 'skill';
+    const isGeneratedMetadataOnlyStep = currentStep === 'metadata' && metadataIsEffectivelyPristine();
+    const shouldConfirmClose = isThcsFlow
+        ? thcsHasUnsavedChanges
+        : (
+            readingV2AutoProcessing
+            || (isListeningBuilderStep && listeningHasUnsavedChanges)
+            || (
+                hasUnsavedChanges
+                && currentStepIndex > 0
+                && !isSetupSelectionOnlyStep
+                && !isGeneratedMetadataOnlyStep
+            )
+        );
+    const shouldConfirmCloseRef = useRef(shouldConfirmClose);
+    shouldConfirmCloseRef.current = shouldConfirmClose;
+
     const handleCloseRequest = useCallback(() => {
-        if (isThcsFlow) {
-            if (thcsHasUnsavedChanges) {
-                setShowCloseConfirmation(true);
-            } else {
-                onClose();
-            }
+        if (shouldConfirmClose) {
+            setShowCloseConfirmation(true);
             return;
         }
+        onClose();
+    }, [onClose, shouldConfirmClose]);
 
-        const isSetupSelectionOnlyStep = currentStep === 'type' || currentStep === 'skill';
-        const isGeneratedMetadataOnlyStep = currentStep === 'metadata' && metadataIsEffectivelyPristine();
-
-        if (readingV2AutoProcessing) {
-            setShowCloseConfirmation(true);
-        } else if (isListeningBuilderStep && listeningHasUnsavedChanges) {
-            setShowCloseConfirmation(true);
-        } else if (hasUnsavedChanges
-            && currentStepIndex > 0
-            && !isSetupSelectionOnlyStep
-            && !isGeneratedMetadataOnlyStep) {
-            setShowCloseConfirmation(true);
-        } else {
-            onClose();
-        }
-    }, [
-        currentStep,
-        currentStepIndex,
-        hasUnsavedChanges,
-        isListeningBuilderStep,
-        isThcsFlow,
-        listeningHasUnsavedChanges,
-        metadataIsEffectivelyPristine,
-        onClose,
-        readingV2AutoProcessing,
-        thcsHasUnsavedChanges,
-    ]);
+    const resetModalState = useCallback(() => {
+        setCurrentStep('type');
+        setStepData({ ...INITIAL_MODAL_DATA });
+        setHasUnsavedChanges(false);
+        setIsThcsFlow(false);
+        setThcsHasUnsavedChanges(false);
+        setThcsStep(0);
+        setThcsWideLayout(false);
+        setThcsExpandedLayout(false);
+        setThcsStepConfigs(DEFAULT_THCS_STEP_CONFIGS);
+        setReadingV2ImportSource('');
+        setReadingV2ImportError(null);
+        setReadingV2PromptCopied(false);
+        setReadingV2PromptFallbackVisible(false);
+        setReadingV2AutoSource('');
+        setReadingV2AutoError(null);
+        setReadingV2AutoDiagnostics([]);
+        setReadingV2AutoProcessing(false);
+        setListeningCreationMode('image');
+        setListeningBuilderHeader({
+            title: 'Audio',
+            subtitle: 'Upload one file per section',
+            step: 'audio',
+            displayMode: 'image',
+        });
+        setListeningBuilderHeaderActions(null);
+        setListeningHasUnsavedChanges(false);
+        readingV2AutoRequestIdRef.current += 1;
+    }, []);
 
     const handleConfirmClose = useCallback(() => {
         setShowCloseConfirmation(false);
-        // Reset state
-        setCurrentStep('type');
-        setStepData({ ...INITIAL_MODAL_DATA });
-        setHasUnsavedChanges(false);
-        setIsThcsFlow(false);
-        setThcsHasUnsavedChanges(false);
-        setThcsStep(0);
-        setThcsWideLayout(false);
-        setThcsExpandedLayout(false);
-        setThcsStepConfigs(DEFAULT_THCS_STEP_CONFIGS);
-        setReadingV2ImportSource('');
-        setReadingV2ImportError(null);
-        setReadingV2PromptCopied(false);
-        setReadingV2PromptFallbackVisible(false);
-        setReadingV2AutoSource('');
-        setReadingV2AutoError(null);
-        setReadingV2AutoDiagnostics([]);
-        setReadingV2AutoProcessing(false);
-        setListeningCreationMode('image');
-        setListeningBuilderHeader({
-            title: 'Audio',
-            subtitle: 'Upload one file per section',
-            step: 'audio',
-            displayMode: 'image',
-        });
-        setListeningBuilderHeaderActions(null);
-        setListeningHasUnsavedChanges(false);
-        readingV2AutoRequestIdRef.current += 1;
+        resetModalState();
         onClose();
-    }, [onClose]);
+    }, [onClose, resetModalState]);
 
     const handleThcsFlowPublished = useCallback(() => {
-        setCurrentStep('type');
-        setStepData({ ...INITIAL_MODAL_DATA });
-        setHasUnsavedChanges(false);
-        setIsThcsFlow(false);
-        setThcsHasUnsavedChanges(false);
-        setThcsStep(0);
-        setThcsWideLayout(false);
-        setThcsExpandedLayout(false);
-        setThcsStepConfigs(DEFAULT_THCS_STEP_CONFIGS);
-        setReadingV2ImportSource('');
-        setReadingV2ImportError(null);
-        setReadingV2PromptCopied(false);
-        setReadingV2PromptFallbackVisible(false);
-        setReadingV2AutoSource('');
-        setReadingV2AutoError(null);
-        setReadingV2AutoDiagnostics([]);
-        setReadingV2AutoProcessing(false);
-        setListeningCreationMode('image');
-        setListeningBuilderHeader({
-            title: 'Audio',
-            subtitle: 'Upload one file per section',
-            step: 'audio',
-            displayMode: 'image',
-        });
-        setListeningBuilderHeaderActions(null);
-        setListeningHasUnsavedChanges(false);
-        readingV2AutoRequestIdRef.current += 1;
+        resetModalState();
         onClose();
-    }, [onClose]);
+    }, [onClose, resetModalState]);
 
-    // ─── Keyboard Handlers ───────────────────────────────────────
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (!opened || document.querySelector('dialog:modal')) return;
+    // ─── Native <dialog> Lifecycle ───────────────────────────────
+    useLayoutEffect(() => {
+        if (!opened) return;
+        const dialog = dialogRef.current;
+        if (!dialog) return;
 
-            if (e.key === 'Escape') {
-                e.preventDefault();
-                handleCloseRequest();
+        closingInternallyRef.current = false;
+        if (typeof dialog.showModal === 'function') {
+            if (!dialog.open) {
+                dialog.showModal();
+            }
+        } else {
+            dialog.setAttribute('open', '');
+        }
+
+        return () => {
+            closingInternallyRef.current = true;
+            if (!dialog.open) return;
+            if (typeof dialog.close === 'function') {
+                dialog.close();
+            } else {
+                dialog.removeAttribute('open');
             }
         };
+    }, [opened]);
 
-        document.addEventListener('keydown', handleKeyDown);
-        return () => document.removeEventListener('keydown', handleKeyDown);
-    }, [opened, handleCloseRequest]);
+    useEffect(() => {
+        if (!opened) return;
+        const dialog = dialogRef.current;
+        if (!dialog) return;
+
+        const handleCancel = (event: Event) => {
+            event.preventDefault();
+            handleCloseRequest();
+        };
+
+        const handleNativeClose = () => {
+            if (closingInternallyRef.current || !dialog.isConnected || dialog.open) return;
+            dialog.returnValue = '';
+            onClose();
+        };
+
+        dialog.addEventListener('cancel', handleCancel);
+        dialog.addEventListener('close', handleNativeClose);
+
+        const supportsClosedBy =
+            typeof HTMLDialogElement !== 'undefined' &&
+            'closedBy' in HTMLDialogElement.prototype;
+
+        let pressedOutside = false;
+        const handlePointerDown = (event: PointerEvent) => {
+            pressedOutside = isPointerOutsideDialog(event, dialog);
+        };
+        const handlePointerUp = (event: PointerEvent) => {
+            if (pressedOutside && !shouldConfirmCloseRef.current && isPointerOutsideDialog(event, dialog)) {
+                if (typeof dialog.close === 'function') {
+                    dialog.close();
+                } else {
+                    dialog.removeAttribute('open');
+                    onClose();
+                }
+            }
+            pressedOutside = false;
+        };
+
+        if (!supportsClosedBy) {
+            dialog.addEventListener('pointerdown', handlePointerDown);
+            dialog.addEventListener('pointerup', handlePointerUp);
+        }
+
+        return () => {
+            dialog.removeEventListener('cancel', handleCancel);
+            dialog.removeEventListener('close', handleNativeClose);
+            if (!supportsClosedBy) {
+                dialog.removeEventListener('pointerdown', handlePointerDown);
+                dialog.removeEventListener('pointerup', handlePointerUp);
+            }
+        };
+    }, [opened, handleCloseRequest, onClose]);
 
     // ─── Reset on modal open ─────────────────────────────────────
     useEffect(() => {
@@ -1549,7 +1414,6 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
             });
             setListeningBuilderHeaderActions(null);
             setListeningHasUnsavedChanges(false);
-            // Reset writing state
             setWritingMeta({
                 title: initialWritingMetadata?.title || '',
                 description: initialWritingMetadata?.description,
@@ -1572,58 +1436,55 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
         }
     }, [opened, initialStep, initialData]);
 
-    // RENDER FUNCTIONS
-    // ═══════════════════════════════════════════════════════════════
+    // ─── Progress Rail ───────────────────────────────────────────
+    const renderProgressRail = (labels: string[], activeIndex: number) => {
+        const clampedIndex = Math.max(0, activeIndex);
+        const percent = labels.length > 0
+            ? Math.round(((clampedIndex + 1) / labels.length) * 100)
+            : 0;
 
-    const renderStepIndicator = () => (
-        <div style={stepIndicatorStyles.container}>
-            {activeStepConfigs.map((step, index) => (
-                <div
-                    key={step.id}
-                    style={stepIndicatorStyles.step(
-                        index === currentStepIndex,
-                        index < currentStepIndex
-                    )}
-                    title={`Step ${index + 1}: ${step.label}`}
-                />
-            ))}
-        </div>
-    );
+        return (
+            <div className="tm-progress-rail">
+                <div className="tm-progress-track">
+                    <div className="tm-progress-fill" style={{ width: `${percent}%` }} />
+                </div>
+                <div className="tm-progress-dots">
+                    {labels.map((label, index) => (
+                        <span
+                            key={`${label}-${index}`}
+                            className={`tm-progress-dot ${
+                                index === clampedIndex
+                                    ? 'is-active'
+                                    : index < clampedIndex
+                                        ? 'is-done'
+                                        : ''
+                            }`.trim()}
+                            title={`Step ${index + 1}: ${label}`}
+                        >
+                            {index + 1}. {label}
+                        </span>
+                    ))}
+                </div>
+            </div>
+        );
+    };
 
     const THCS_STEP_LABELS = thcsStepConfigs.map((step) => step.label);
-    const THCS_STEP_ICONS = ['📋', '✏️', '🔑', '✅'];
 
     const renderListeningBuilderNav = () => {
         const navSteps: Array<{ key: string; label: string; matches: ListeningBuilderStep[] }> = [
             { key: 'audio', label: 'Audio', matches: ['audio'] },
-            {
-                key: 'questions-images',
-                label: 'Images',
-                matches: ['questions-images'],
-            },
-            {
-                key: 'questions',
-                label: 'Answer key',
-                matches: ['questions'],
-            },
+            { key: 'questions-images', label: 'Images', matches: ['questions-images'] },
+            { key: 'questions', label: 'Answer key', matches: ['questions'] },
             { key: 'review', label: 'Review', matches: ['review'] },
         ];
-        const activeIndex = Math.max(0, navSteps.findIndex(step => step.matches.includes(listeningBuilderHeader.step)));
+        const activeIndex = Math.max(0, navSteps.findIndex((step) => step.matches.includes(listeningBuilderHeader.step)));
 
         return (
             <div
                 aria-label="Listening builder steps"
-                style={{
-                    display: 'inline-flex',
-                    gap: '0.1875rem',
-                    background: '#f8fafc',
-                    border: '1px solid #e5e7eb',
-                    borderRadius: '999px',
-                    padding: '0.1875rem',
-                    maxWidth: '100%',
-                    overflowX: 'auto',
-                    flexShrink: 0,
-                }}
+                className="tm-seg"
+                style={{ overflowX: 'auto', flexShrink: 0 }}
             >
                 {navSteps.map((step, index) => {
                     const isActive = step.matches.includes(listeningBuilderHeader.step);
@@ -1632,17 +1493,10 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
                         <div
                             key={step.key}
                             aria-current={isActive ? 'step' : undefined}
+                            className={`tm-seg__item ${isActive ? 'is-active' : ''}`.trim()}
                             style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                padding: '0.375rem 0.6875rem',
-                                borderRadius: '999px',
-                                color: isDone ? '#059669' : isActive ? '#4f46e5' : '#6b7280',
-                                background: isActive ? '#ffffff' : 'transparent',
-                                boxShadow: isActive ? '0 1px 2px rgba(16, 24, 40, 0.06)' : 'none',
-                                fontSize: '0.75rem',
-                                fontWeight: 700,
-                                whiteSpace: 'nowrap',
+                                cursor: 'default',
+                                color: isDone ? 'var(--teacher-accent, #3f6a58)' : undefined,
                             }}
                         >
                             {step.label}
@@ -1678,85 +1532,82 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
         return { current: modalStepNumbers[currentStep] ?? currentStepIndex + 1, total: 8 };
     };
 
-    const renderHeader = () => (
-        <div style={modalStyles.header as React.CSSProperties}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem' }}>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                        <span style={{ fontSize: '1.5rem' }}>
-                            {isListeningBuilderStep
-                                ? listeningBuilderHeader.title.charAt(0)
-                                : isThcsFlow ? (THCS_STEP_ICONS[thcsStep] ?? '📋') : currentStepConfig?.icon}
+    const renderHeader = () => {
+        const listeningStep = getListeningVisibleStep();
+        let subtitleText: string;
+        if (isListeningBuilderStep) {
+            subtitleText = `${listeningBuilderHeader.subtitle} - Step ${listeningStep?.current ?? currentStepIndex + 1} of ${listeningStep?.total ?? totalSteps}`;
+        } else if (isListeningFlow && listeningStep) {
+            subtitleText = `${currentStepConfig?.description} - Step ${listeningStep.current} of ${listeningStep.total}`;
+        } else if (isThcsFlow) {
+            subtitleText = `${THCS_STEP_LABELS[thcsStep] ?? 'Test Setup'} · Step ${thcsStep + 1} of 4`;
+        } else {
+            subtitleText = `${currentStepConfig?.description} - Step ${currentStepIndex + 1} of ${totalSteps}`;
+        }
+
+        const headerIcon = isListeningBuilderStep
+            ? <IconHeadset size={18} aria-hidden="true" />
+            : isThcsFlow
+                ? (THCS_HEADER_ICONS[thcsStep] ?? <IconClipboardList size={18} aria-hidden="true" />)
+                : currentStepConfig?.icon;
+
+        return (
+            <div className="tm-header" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                    <div className="tm-header__lead">
+                        <span
+                            aria-hidden="true"
+                            style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                width: 34,
+                                height: 34,
+                                borderRadius: 9,
+                                background: 'var(--teacher-accent-soft, #e7f0e4)',
+                                color: 'var(--teacher-accent, #3f6a58)',
+                                flexShrink: 0,
+                            }}
+                        >
+                            {headerIcon}
                         </span>
-                        <div>
-                            <Text size="xl" fw={700} style={{ color: '#1e293b' }}>
+                        <div className="tm-header__titles">
+                            <h2 id={titleId} className="tm-title">
                                 {isListeningBuilderStep
                                     ? listeningBuilderHeader.title
                                     : isThcsFlow ? 'THCS-THPT Test' : currentStepConfig?.label}
-                            </Text>
-                            <Text size="sm" c="dimmed">
-                                {(() => {
-                                    const listeningStep = getListeningVisibleStep();
-                                    if (isListeningBuilderStep) {
-                                        return `${listeningBuilderHeader.subtitle} - Step ${listeningStep?.current ?? currentStepIndex + 1} of ${listeningStep?.total ?? totalSteps}`;
-                                    }
-                                    if (isListeningFlow && listeningStep) {
-                                        return `${currentStepConfig?.description} - Step ${listeningStep.current} of ${listeningStep.total}`;
-                                    }
-                                    if (isThcsFlow) {
-                                        return `${THCS_STEP_LABELS[thcsStep] ?? 'Test Setup'} · Step ${thcsStep + 1} of 4`;
-                                    }
-                                    return `${currentStepConfig?.description} - Step ${currentStepIndex + 1} of ${totalSteps}`;
-                                })()}
-                            </Text>
+                            </h2>
+                            <p className="tm-subtitle">{subtitleText}</p>
                         </div>
                     </div>
-                    {isListeningBuilderStep ? null : isThcsFlow ? (
-                        <div style={stepIndicatorStyles.container}>
-                            {THCS_STEP_LABELS.map((label, idx) => (
-                                <div
-                                    key={idx}
-                                    style={stepIndicatorStyles.step(idx === thcsStep, idx < thcsStep)}
-                                    title={`Step ${idx + 1}: ${label}`}
-                                />
-                            ))}
-                        </div>
-                    ) : renderStepIndicator()}
+
+                    <div className="tm-header__right">
+                        {isListeningBuilderStep ? (
+                            <>
+                                {renderListeningBuilderNav()}
+                                {listeningBuilderHeaderActions}
+                            </>
+                        ) : null}
+
+                        <button
+                            type="button"
+                            className="tm-close-btn"
+                            onClick={handleCloseRequest}
+                            aria-label="Close modal"
+                        >
+                            <IconX size={18} aria-hidden="true" />
+                        </button>
+                    </div>
                 </div>
 
-                {isListeningBuilderStep ? (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
-                        {renderListeningBuilderNav()}
-                        {listeningBuilderHeaderActions}
-                    </div>
-                ) : null}
-
-                {/* Close Button */}
-                <button
-                    onClick={handleCloseRequest}
-                    aria-label="Close modal"
-                    style={{
-                        background: 'transparent',
-                        border: 'none',
-                        cursor: 'pointer',
-                        padding: '0.5rem',
-                        borderRadius: '0.5rem',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        transition: 'background 0.2s',
-                    }}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(139, 92, 246, 0.1)')}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                >
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2">
-                        <line x1="18" y1="6" x2="6" y2="18" />
-                        <line x1="6" y1="6" x2="18" y2="18" />
-                    </svg>
-                </button>
+                {isListeningBuilderStep
+                    ? null
+                    : isThcsFlow
+                        ? renderProgressRail(THCS_STEP_LABELS, thcsStep)
+                        : renderProgressRail(activeStepConfigs.map((step) => step.label), currentStepIndex)}
             </div>
-        </div>
-    );
+        );
+    };
 
     const renderStepContent = () => {
         if (isThcsFlow) {
@@ -1774,27 +1625,26 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
             );
         }
 
-        // Animation wrapper styles
-        const contentStyle: React.CSSProperties = {
-            opacity: isAnimating ? 0 : 1,
-            transform: isAnimating ? 'translateX(20px)' : 'translateX(0)',
-            transition: 'opacity 0.15s ease, transform 0.15s ease',
-            ...(isListeningBuilderStep ? {
-                display: 'flex',
-                flex: 1,
-                flexDirection: 'column',
-                minHeight: 0,
-                overflow: 'hidden',
-            } : {}),
-        };
+        const contentStyle: React.CSSProperties = isListeningBuilderStep ? {
+            display: 'flex',
+            flex: 1,
+            flexDirection: 'column',
+            minHeight: 0,
+            overflow: 'hidden',
+        } : {};
 
         switch (currentStep) {
             case 'type':
                 return (
                     <div style={contentStyle}>
-                        <TypeSelectionStep
+                        <TypeSelectionBranchStep
                             selectedType={stepData.testType}
-                            onSelect={handleTypeSelect}
+                            onSelectType={handleTypeSelect}
+                            onSelectSkill={(skill) => handleSkillSelect(skill, 'IELTS')}
+                            onReadingV2DirectStart={(mode) => handleReadingV2Start(mode, 'IELTS')}
+                            onListeningDirectV2Studio={() => handleStartListeningV2Studio('IELTS')}
+                            onListeningDirectImage={() => handleListeningStart('image', 'IELTS')}
+                            onWritingDirectFormat={handleDirectWritingFormat}
                         />
                     </div>
                 );
@@ -1804,7 +1654,7 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
                         <SkillSelectionStep
                             testType={stepData.testType!}
                             selectedSkill={stepData.skillType}
-                            onSelect={handleSkillSelect}
+                            onSelect={(skill) => handleSkillSelect(skill)}
                         />
                     </div>
                 );
@@ -1879,7 +1729,7 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
                         <ListeningModeStep
                             metadata={stepData.metadata}
                             onStartImage={() => handleListeningStart('image')}
-                            onStartListeningV2Studio={handleStartListeningV2Studio}
+                            onStartListeningV2Studio={() => handleStartListeningV2Studio()}
                         />
                     </div>
                 );
@@ -1906,13 +1756,15 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
                         />
                     </div>
                 );
-            // ─── Writing-specific steps ────────────────────────────
             case 'writing-metadata':
                 return (
                     <div style={contentStyle}>
                         <WritingMetadataStep
                             metadata={writingMeta}
-                            onChange={setWritingMeta}
+                            onChange={(nextMeta) => {
+                                setWritingMeta(nextMeta);
+                                setHasUnsavedChanges(true);
+                            }}
                         />
                     </div>
                 );
@@ -1921,7 +1773,10 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
                     <div style={contentStyle}>
                         <WritingFormatStep
                             selectedFormat={writingFormat}
-                            onSelect={setWritingFormat}
+                            onSelect={(nextFormat) => {
+                                setWritingFormat(nextFormat);
+                                setHasUnsavedChanges(true);
+                            }}
                         />
                     </div>
                 );
@@ -1932,8 +1787,14 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
                             format={writingFormat || 'full-test'}
                             task1={writingTask1}
                             task2={writingTask2}
-                            onTask1Change={setWritingTask1}
-                            onTask2Change={setWritingTask2}
+                            onTask1Change={(nextTask1) => {
+                                setWritingTask1(nextTask1);
+                                setHasUnsavedChanges(true);
+                            }}
+                            onTask2Change={(nextTask2) => {
+                                setWritingTask2(nextTask2);
+                                setHasUnsavedChanges(true);
+                            }}
                         />
                     </div>
                 );
@@ -1943,20 +1804,35 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
     };
 
     // ─── Writing Save / Publish ─────────────────────────────────
+    const buildActiveWritingTasks = useCallback((): WritingTask[] => {
+        const activeTasks: WritingTask[] = [];
+        if (writingFormat !== 'task2-only') {
+            const { _imageKey: _unusedKey1, ...t1 } = writingTask1;
+            void _unusedKey1;
+            activeTasks.push({
+                ...t1,
+                taskNumber: 1,
+                taskType: t1.taskType as WritingTask1Type,
+            });
+        }
+        if (writingFormat !== 'task1-only') {
+            const { _imageKey: _unusedKey2, ...t2 } = writingTask2;
+            void _unusedKey2;
+            activeTasks.push({
+                ...t2,
+                taskNumber: 2,
+                taskType: t2.taskType as WritingTask2Type,
+            });
+        }
+        return activeTasks;
+    }, [writingFormat, writingTask1, writingTask2]);
+
     const handleWritingSave = useCallback(async () => {
         const userId = user?.uid;
         if (!userId) return;
         setWritingSaving(true);
         try {
-            const activeTasks: WritingTask[] = [];
-            if (writingFormat !== 'task2-only') {
-                const { _imageKey, ...t1 } = writingTask1;
-                activeTasks.push({ ...t1, taskNumber: 1, taskType: t1.taskType as any } as WritingTask);
-            }
-            if (writingFormat !== 'task1-only') {
-                const { _imageKey, ...t2 } = writingTask2;
-                activeTasks.push({ ...t2, taskNumber: 2, taskType: t2.taskType as any } as WritingTask);
-            }
+            const activeTasks = buildActiveWritingTasks();
             const meta: WritingTestMetadata = {
                 title: writingMeta.title,
                 description: writingMeta.description,
@@ -1971,30 +1847,29 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
                 metadata: meta,
                 tasks: activeTasks,
             });
-            if (result.success && result.draftId) {
-                setWritingDraftId(result.draftId);
+            if (result.success) {
+                if (result.draftId) {
+                    setWritingDraftId(result.draftId);
+                }
+                const titleLabel = writingMeta.title.trim() || 'Untitled Writing Test';
+                toast.success(`Saved draft "${titleLabel}".`);
+            } else {
+                toast.error(result.error || 'Could not save writing draft.');
             }
         } catch (err) {
             console.error('Writing save error:', err);
+            toast.error('Could not save writing draft. Please try again.');
         } finally {
             setWritingSaving(false);
         }
-    }, [user, writingMeta, writingFormat, writingTask1, writingTask2, writingDraftId]);
+    }, [user, writingMeta, writingFormat, writingDraftId, buildActiveWritingTasks]);
 
     const handleWritingPublish = useCallback(async () => {
         const userId = user?.uid;
         if (!userId) return;
         setWritingPublishing(true);
         try {
-            const activeTasks: WritingTask[] = [];
-            if (writingFormat !== 'task2-only') {
-                const { _imageKey, ...t1 } = writingTask1;
-                activeTasks.push({ ...t1, taskNumber: 1, taskType: t1.taskType as any } as WritingTask);
-            }
-            if (writingFormat !== 'task1-only') {
-                const { _imageKey, ...t2 } = writingTask2;
-                activeTasks.push({ ...t2, taskNumber: 2, taskType: t2.taskType as any } as WritingTask);
-            }
+            const activeTasks = buildActiveWritingTasks();
             const meta: WritingTestMetadata = {
                 title: writingMeta.title,
                 description: writingMeta.description,
@@ -2019,8 +1894,9 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
                 if (result.draftId) {
                     setWritingDraftId(result.draftId);
                 }
+                const titleLabel = writingMeta.title.trim() || 'Untitled Writing Test';
+                toast.success(`Published "${titleLabel}". It is now visible in My Content.`);
                 onClose();
-                // Reset all state
                 setCurrentStep('type');
                 setStepData({ ...INITIAL_MODAL_DATA });
                 setWritingMeta({ title: '', duration: 60 });
@@ -2030,55 +1906,41 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
                 setWritingDraftId(undefined);
                 navigate(buildRoute('LOBBY'));
             } else {
-                alert('Failed to publish: ' + (result.error || 'Unknown error'));
+                toast.error(`Failed to publish: ${result.error || 'Unknown error'}`);
             }
         } catch (err) {
             console.error('Writing publish error:', err);
-            alert('An error occurred while publishing.');
+            toast.error('An error occurred while publishing.');
         } finally {
             setWritingPublishing(false);
         }
-    }, [user, writingMeta, writingFormat, writingTask1, writingTask2, writingDraftId, onClose, navigate]);
+    }, [user, writingMeta, writingFormat, writingDraftId, onClose, navigate, buildActiveWritingTasks]);
 
     const renderFooter = () => {
-        if (isThcsFlow) {
+        if (isThcsFlow || isListeningBuilderStep) {
             return null;
         }
 
-        if (isListeningBuilderStep) {
-            return null;
-        }
-
-        // Writing content step — special footer with Save Draft + Publish
         if (currentStep === 'reading-v2-import') {
             return (
-                <div style={modalStyles.footer as React.CSSProperties}>
-                    <div>
-                        <Button
-                            variant="glass"
-                            onClick={handleBack}
-                            style={{ marginRight: '0.5rem' }}
-                        >
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: '0.5rem' }}>
-                                <polyline points="15 18 9 12 15 6" />
-                            </svg>
-                            Back
-                        </Button>
-                    </div>
-                    <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-                        <Button variant="glass" onClick={handleCloseRequest}>
+                <div className="tm-footer">
+                    <button type="button" className="tm-btn" onClick={handleBack}>
+                        <IconChevronLeft size={16} aria-hidden="true" />
+                        Back
+                    </button>
+                    <div className="tm-footer__actions">
+                        <button type="button" className="tm-btn" onClick={handleCloseRequest}>
                             Cancel
-                        </Button>
-                        <Button
-                            variant="primary"
+                        </button>
+                        <button
+                            type="button"
+                            className="tm-btn tm-btn--primary"
                             onClick={handleReadingV2ImportParse}
                             disabled={readingV2ImportSource.trim().length === 0}
                         >
                             Parse & Review in Studio
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginLeft: '0.5rem' }}>
-                                <polyline points="9 18 15 12 9 6" />
-                            </svg>
-                        </Button>
+                            <IconChevronRight size={16} aria-hidden="true" />
+                        </button>
                     </div>
                 </div>
             );
@@ -2086,57 +1948,44 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
 
         if (currentStep === 'reading-v2-auto') {
             return (
-                <div style={modalStyles.footer as React.CSSProperties}>
-                    <div>
-                        <Button
-                            variant="glass"
-                            onClick={handleBack}
-                            disabled={readingV2AutoProcessing}
-                            style={{ marginRight: '0.5rem' }}
-                        >
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: '0.5rem' }}>
-                                <polyline points="15 18 9 12 15 6" />
-                            </svg>
-                            Back
-                        </Button>
-                    </div>
+                <div className="tm-footer">
+                    <button
+                        type="button"
+                        className="tm-btn"
+                        onClick={handleBack}
+                        disabled={readingV2AutoProcessing}
+                    >
+                        <IconChevronLeft size={16} aria-hidden="true" />
+                        Back
+                    </button>
                     {readingV2AutoError ? (
                         <div
                             aria-label="Reading V2 Auto footer status"
                             aria-live="polite"
-                            style={{
-                                flex: '1 1 14rem',
-                                minWidth: 0,
-                                maxWidth: '28rem',
-                                padding: '0.625rem 0.75rem',
-                                borderRadius: '0.5rem',
-                                border: '1px solid #fca5a5',
-                                background: '#fef2f2',
-                                color: '#991b1b',
-                                fontSize: '0.75rem',
-                                fontWeight: 700,
-                                lineHeight: 1.35,
-                            }}
+                            className="tm-callout tm-callout--error"
+                            style={{ flex: '1 1 14rem', minWidth: 0, maxWidth: '28rem', padding: '7px 10px', fontSize: '0.76rem' }}
                         >
                             {readingV2AutoError}
                         </div>
                     ) : null}
-                    <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-                        <Button variant="glass" onClick={handleCloseRequest} disabled={readingV2AutoProcessing}>
+                    <div className="tm-footer__actions">
+                        <button
+                            type="button"
+                            className="tm-btn"
+                            onClick={handleCloseRequest}
+                            disabled={readingV2AutoProcessing}
+                        >
                             Cancel
-                        </Button>
-                        <Button
-                            variant="primary"
+                        </button>
+                        <button
+                            type="button"
+                            className="tm-btn tm-btn--primary"
                             onClick={handleReadingV2AutoImportParse}
                             disabled={readingV2AutoProcessing || readingV2AutoSource.trim().length === 0}
                         >
                             {readingV2AutoProcessing ? 'Processing...' : 'Process with Auto V4'}
-                            {!readingV2AutoProcessing ? (
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginLeft: '0.5rem' }}>
-                                    <polyline points="9 18 15 12 9 6" />
-                                </svg>
-                            ) : null}
-                        </Button>
+                            {!readingV2AutoProcessing ? <IconChevronRight size={16} aria-hidden="true" /> : null}
+                        </button>
                     </div>
                 </div>
             );
@@ -2144,132 +1993,67 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
 
         if (currentStep === 'writing-content') {
             return (
-                <div style={modalStyles.footer as React.CSSProperties}>
-                    <div>
-                        <Button
-                            variant="glass"
-                            onClick={handleBack}
-                            style={{ marginRight: '0.5rem' }}
-                        >
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: '0.5rem' }}>
-                                <polyline points="15 18 9 12 15 6" />
-                            </svg>
-                            Back
-                        </Button>
-                    </div>
-                    <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+                <div className="tm-footer">
+                    <button type="button" className="tm-btn" onClick={handleBack}>
+                        <IconChevronLeft size={16} aria-hidden="true" />
+                        Back
+                    </button>
+                    <div className="tm-footer__actions">
                         {writingSaving && (
-                            <Text size="xs" c="dimmed" style={{ fontStyle: 'italic' }}>Saving...</Text>
+                            <span className="tm-muted" style={{ fontStyle: 'italic' }}>Saving...</span>
                         )}
-                        <Button variant="glass" onClick={handleWritingSave} disabled={writingSaving}>
-                            💾 Save Draft
-                        </Button>
-                        <Button
-                            variant="primary"
+                        <button
+                            type="button"
+                            className="tm-btn"
+                            onClick={handleWritingSave}
+                            disabled={writingSaving}
+                        >
+                            <IconDeviceFloppy size={15} aria-hidden="true" />
+                            Save Draft
+                        </button>
+                        <button
+                            type="button"
+                            className="tm-btn tm-btn--primary"
                             onClick={handleWritingPublish}
                             disabled={writingPublishing || !canProceed()}
                         >
-                            {writingPublishing ? 'Publishing...' : '🚀 Publish Test'}
-                        </Button>
+                            <IconSend size={15} aria-hidden="true" />
+                            {writingPublishing ? 'Publishing...' : 'Publish Test'}
+                        </button>
                     </div>
                 </div>
             );
         }
 
         return (
-            <div style={modalStyles.footer as React.CSSProperties}>
+            <div className="tm-footer">
                 <div>
                     {currentStepIndex > 0 && (
-                        <Button
-                            variant="glass"
-                            onClick={handleBack}
-                            style={{ marginRight: '0.5rem' }}
-                        >
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: '0.5rem' }}>
-                                <polyline points="15 18 9 12 15 6" />
-                            </svg>
+                        <button type="button" className="tm-btn" onClick={handleBack}>
+                            <IconChevronLeft size={16} aria-hidden="true" />
                             Back
-                        </Button>
+                        </button>
                     )}
                 </div>
 
-                <div style={{ display: 'flex', gap: '0.75rem' }}>
-                    <Button variant="glass" onClick={handleCloseRequest}>
+                <div className="tm-footer__actions">
+                    <button type="button" className="tm-btn" onClick={handleCloseRequest}>
                         Cancel
-                    </Button>
+                    </button>
 
-                    {/* Show Continue for metadata and writing steps */}
                     {(currentStep === 'metadata'
-                        || currentStep === 'writing-metadata' || currentStep === 'writing-format') && (
-                            <Button
-                                variant="primary"
-                                onClick={handleNext}
-                                disabled={!canProceed()}
-                            >
-                                Continue
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginLeft: '0.5rem' }}>
-                                    <polyline points="9 18 15 12 9 6" />
-                                </svg>
-                            </Button>
-                        )}
-                </div>
-            </div>
-        );
-    };
-
-    // ─── Close Confirmation Dialog ───────────────────────────────
-    const renderCloseConfirmation = () => {
-        if (!showCloseConfirmation) return null;
-
-        return (
-            <div
-                style={{
-                    position: 'fixed',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    background: 'rgba(0, 0, 0, 0.5)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    zIndex: 1200,
-                }}
-                onClick={() => setShowCloseConfirmation(false)}
-            >
-                <div
-                    onClick={e => e.stopPropagation()}
-                    style={{
-                        background: 'white',
-                        borderRadius: '1rem',
-                        padding: '1.5rem',
-                        maxWidth: '400px',
-                        boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-                    }}
-                >
-                    <Text size="lg" fw={600} style={{ marginBottom: '0.75rem' }}>
-                        Discard Changes?
-                    </Text>
-                    <Text size="sm" c="dimmed" style={{ marginBottom: '1.5rem' }}>
-                        You have unsaved changes. Are you sure you want to close.
-                    </Text>
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
-                        <Button
-                            variant="glass"
-                            onClick={() => setShowCloseConfirmation(false)}
+                        || currentStep === 'writing-metadata'
+                        || currentStep === 'writing-format') && (
+                        <button
+                            type="button"
+                            className="tm-btn tm-btn--primary"
+                            onClick={handleNext}
+                            disabled={!canProceed()}
                         >
-                            Keep Working
-                        </Button>
-                        <Button
-                            variant="primary"
-                            onClick={handleConfirmClose}
-                            style={{
-                                background: 'linear-gradient(135deg, #f43f5e 0%, #fb7185 100%)',
-                            }}
-                        >
-                            Discard
-                        </Button>
-                    </div>
+                            Continue
+                            <IconChevronRight size={16} aria-hidden="true" />
+                        </button>
+                    )}
                 </div>
             </div>
         );
@@ -2279,248 +2063,392 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
     // MAIN RENDER
     // ═══════════════════════════════════════════════════════════════
 
+    if (!opened) {
+        return null;
+    }
+
+    const modalSizeClass = isListeningBuilderStep
+        ? 'tm-modal--xl'
+        : isThcsFlow
+            ? (thcsWideLayout ? 'tm-modal--wide' : thcsExpandedLayout ? 'tm-modal--xl' : 'tm-modal--lg')
+            : 'tm-modal--lg';
+
+    const dialogAttrs = {
+        closedby: readingV2AutoProcessing || writingPublishing || writingSaving || showCloseConfirmation
+            ? 'none'
+            : shouldConfirmClose
+                ? 'closerequest'
+                : 'any',
+    } as Record<string, unknown>;
+
     return (
         <>
-            {opened && <style>{'.mantine-Select-dropdown { z-index: 1150 !important; }'}</style>}
-            <Modal
-                opened={opened}
-                onClose={handleCloseRequest}
-                size={isListeningBuilderStep ? '94vw' : isThcsFlow ? '95vw' : 'lg'}
-                title={null}
-                withCloseButton={false}
-                padding={0}
-                closeOnClickOutside
-                closeOnEscape={false}
-                styles={{
-                    body: { padding: 0, display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 },
-                    content: {
-                        ...(modalStyles.content as React.CSSProperties),
-                        ...(isThcsFlow || isListeningBuilderStep ? {
-                            maxWidth: isListeningBuilderStep ? 'min(960px, 94vw)' : thcsWideLayout ? '95vw' : thcsExpandedLayout ? 'min(940px, 95vw)' : '620px',
-                            height: isListeningBuilderStep ? 'min(680px, 82vh)' : isThcsFlow ? '90vh' : undefined,
-                            transitionProperty: 'max-width',
-                            transitionDuration: '220ms',
-                            transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
-                            willChange: 'max-width',
-                        } : {}),
-                    },
-                }}
+            <dialog
+                ref={dialogRef}
+                className={`tm-modal ${modalSizeClass}`}
+                aria-labelledby={titleId}
+                {...dialogAttrs}
             >
-                <div style={modalStyles.innerWrapper}>
-                    {renderHeader()}
-                    <div
-                        ref={contentRef}
-                        style={{
-                            ...(modalStyles.body as React.CSSProperties),
-                            padding: isThcsFlow || isListeningBuilderStep ? 0 : (modalStyles.body as React.CSSProperties).padding,
-                            overflowY: isThcsFlow || isListeningBuilderStep ? 'hidden' : 'auto',
-                            display: isThcsFlow || isListeningBuilderStep ? 'flex' : (modalStyles.body as React.CSSProperties).display,
-                            flexDirection: isThcsFlow || isListeningBuilderStep ? 'column' : (modalStyles.body as React.CSSProperties).flexDirection,
-                        }}
-                    >
-                        {renderStepContent()}
-                    </div>
-                    {renderFooter()}
+                <TeacherDialogToastHost active={opened && !showCloseConfirmation} />
+                {renderHeader()}
+                <div
+                    ref={contentRef}
+                    className={`tm-body ${isThcsFlow || isListeningBuilderStep ? 'tm-body--flush' : ''}`.trim()}
+                >
+                    {renderStepContent()}
                 </div>
-            </Modal>
+                {renderFooter()}
+            </dialog>
 
-            {renderCloseConfirmation()}
+            <TeacherConfirmDialog
+                open={showCloseConfirmation}
+                title="Discard Changes?"
+                message="You have unsaved changes. Are you sure you want to close?"
+                confirmLabel="Discard"
+                cancelLabel="Keep Working"
+                tone="danger"
+                onConfirm={handleConfirmClose}
+                onCancel={() => setShowCloseConfirmation(false)}
+            />
         </>
     );
 };
 
 // ═══════════════════════════════════════════════════════════════
-// STEP COMPONENTS (Placeholders - to be replaced with actual implementations)
+// OPTION A — BRANCHING TREE (TavrixUI agent-team adaptation)
 // ═══════════════════════════════════════════════════════════════
 
-// Type Selection Step (extracted from TestTypeSelectionModal)
-interface TypeSelectionStepProps {
+interface TypeSelectionBranchStepProps {
     selectedType: TestType | null;
-    onSelect: (type: TestType) => void;
+    onSelectType: (type: TestType) => void;
+    onSelectSkill: (skill: SkillType) => void;
+    onReadingV2DirectStart: (mode: ReadingV2StartMode) => void;
+    onListeningDirectV2Studio: () => void;
+    onListeningDirectImage: () => void;
+    onWritingDirectFormat: (format: WritingFormat) => void;
 }
 
-const TYPE_OPTIONS: { id: TestType; label: string; description: string; icon: string; available: boolean }[] = [
-    { id: 'IELTS', label: 'IELTS', description: 'International English Language Testing System', icon: '🌍', available: true },
-    { id: 'TOEIC', label: 'TOEIC', description: 'Test of English for International Communication', icon: '💼', available: false },
-    { id: 'SAT', label: 'SAT', description: 'Scholastic Assessment Test', icon: '📚', available: false },
-    { id: 'THCS-THPT', label: 'THCS-THPT', description: 'Vietnamese National High School Exam', icon: '🇻🇳', available: true },
-    { id: 'Custom', label: 'Custom Test', description: 'Create a custom test with any question types', icon: '🎨', available: false },
+const UPCOMING_TYPES: { id: TestType; label: string; description: string }[] = [
+    { id: 'TOEIC', label: 'TOEIC', description: 'Test of English for International Communication' },
+    { id: 'SAT', label: 'SAT', description: 'Scholastic Assessment Test' },
+    { id: 'Custom', label: 'Custom Test', description: 'Create a custom test with any question types' },
 ];
 
-const TypeSelectionStep: React.FC<TypeSelectionStepProps> = ({ selectedType, onSelect }) => {
+const TypeSelectionBranchStep: React.FC<TypeSelectionBranchStepProps> = ({
+    selectedType,
+    onSelectType,
+    onSelectSkill,
+    onReadingV2DirectStart,
+    onListeningDirectV2Studio,
+    onListeningDirectImage,
+    onWritingDirectFormat,
+}) => {
+    const readingV2Available = isReadingV2TeacherRouteExposureAllowed();
+
     return (
-        <div style={{ display: 'grid', gap: '1rem' }}>
-            {TYPE_OPTIONS.map((type) => (
-                <div
-                    key={type.id}
-                    onClick={() => type.available && onSelect(type.id)}
-                    style={{
-                        padding: '1rem 1.25rem',
-                        borderRadius: '0.75rem',
-                        cursor: type.available ? 'pointer' : 'not-allowed',
-                        opacity: type.available ? 1 : 0.5,
-                        transition: 'all 0.2s ease',
-                        border: type.id === selectedType
-                            ? '2px solid #8b5cf6'
-                            : type.available
-                                ? '1px solid rgba(139, 92, 246, 0.2)'
-                                : '1px solid rgba(148, 163, 184, 0.2)',
-                        background: type.id === selectedType
-                            ? 'rgba(139, 92, 246, 0.08)'
-                            : 'rgba(255, 255, 255, 0.8)',
-                        backdropFilter: 'blur(8px)',
-                    }}
-                    onMouseEnter={(e) => {
-                        if (type.available && type.id !== selectedType) {
-                            e.currentTarget.style.background = 'rgba(139, 92, 246, 0.05)';
-                            e.currentTarget.style.transform = 'translateY(-2px)';
-                            e.currentTarget.style.boxShadow = '0 4px 12px rgba(139, 92, 246, 0.15)';
-                        }
-                    }}
-                    onMouseLeave={(e) => {
-                        if (type.id !== selectedType) {
-                            e.currentTarget.style.background = 'rgba(255, 255, 255, 0.8)';
-                            e.currentTarget.style.transform = 'translateY(0)';
-                            e.currentTarget.style.boxShadow = 'none';
-                        }
-                    }}
+        <div className="tm-branch-root">
+            {/* Root Exam Selector */}
+            <div className="tm-seg" role="group" aria-label="Exam format">
+                <button
+                    type="button"
+                    className={`tm-seg__item ${selectedType !== 'THCS-THPT' ? 'is-active' : ''}`.trim()}
+                    aria-pressed={selectedType !== 'THCS-THPT'}
+                    onClick={() => onSelectType('IELTS')}
                 >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                        <div
-                            style={{
-                                fontSize: '2rem',
-                                width: '48px',
-                                height: '48px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                background: type.available
-                                    ? 'linear-gradient(135deg, rgba(139, 92, 246, 0.1) 0%, rgba(99, 102, 241, 0.1) 100%)'
-                                    : 'rgba(148, 163, 184, 0.1)',
-                                borderRadius: '0.75rem',
-                            }}
+                    <span>IELTS</span>
+                </button>
+                <button
+                    type="button"
+                    className={`tm-seg__item ${selectedType === 'THCS-THPT' ? 'is-active' : ''}`.trim()}
+                    aria-pressed={selectedType === 'THCS-THPT'}
+                    onClick={() => onSelectType('THCS-THPT')}
+                >
+                    <IconSchool size={15} aria-hidden="true" />
+                    <span>THCS-THPT</span>
+                </button>
+            </div>
+
+            <p className="tm-muted" style={{ marginTop: 6, textAlign: 'center' }}>
+                International English Language Testing System
+            </p>
+
+            {/* Hairline SVG Branch Connector */}
+            <svg
+                className="tm-branch-svg"
+                viewBox="0 0 600 28"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+            >
+                <path
+                    d="M300 0 V14 M100 14 H500 M100 14 V28 M300 14 V28 M500 14 V28"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.25"
+                />
+            </svg>
+
+            {/* 3 Active IELTS Skill Nodes */}
+            <div className="tm-branch-grid">
+                {/* Reading V2 Node */}
+                <div className={`tm-branch-node ${!readingV2Available ? 'is-disabled' : ''}`.trim()}>
+                    <button
+                        type="button"
+                        className="tm-branch-node__trigger"
+                        disabled={!readingV2Available}
+                        onClick={() => readingV2Available && onSelectSkill('reading-v2')}
+                        onFocus={() => readingV2Available && prefetchReadingV2Studio()}
+                        onMouseEnter={() => readingV2Available && prefetchReadingV2Studio()}
+                    >
+                        <div className="tm-branch-node__head">
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                                <IconBook2 size={17} aria-hidden="true" style={{ color: 'var(--teacher-accent, #3f6a58)' }} />
+                                <span className="tm-branch-node__title">Reading V2</span>
+                            </span>
+                            {readingV2Available ? (
+                                <IconChevronRight size={15} aria-hidden="true" style={{ color: 'var(--teacher-muted, #63685e)' }} />
+                            ) : (
+                                <span className="tm-pill">Unavailable</span>
+                            )}
+                        </div>
+                        <p className="tm-muted" style={{ marginTop: 4, fontSize: '0.76rem' }}>
+                            Passages, question groups & Studio review
+                        </p>
+                    </button>
+
+                    {readingV2Available && (
+                        <div className="tm-branch-actions">
+                            <button
+                                type="button"
+                                className="tm-btn tm-btn--xs"
+                                onClick={() => onReadingV2DirectStart('create-from-auto')}
+                                onFocus={prefetchReadingV2Studio}
+                                onMouseEnter={prefetchReadingV2Studio}
+                            >
+                                Auto V4
+                            </button>
+                            <button
+                                type="button"
+                                className="tm-btn tm-btn--xs"
+                                onClick={() => onReadingV2DirectStart('create-from-import')}
+                                onFocus={prefetchReadingV2Studio}
+                                onMouseEnter={prefetchReadingV2Studio}
+                            >
+                                Paste Text
+                            </button>
+                            <button
+                                type="button"
+                                className="tm-btn tm-btn--xs"
+                                onClick={() => onReadingV2DirectStart('create-blank')}
+                                onFocus={prefetchReadingV2Studio}
+                                onMouseEnter={prefetchReadingV2Studio}
+                            >
+                                Blank
+                            </button>
+                            <button
+                                type="button"
+                                className="tm-btn tm-btn--xs"
+                                onClick={() => onReadingV2DirectStart('create-from-existing-passages')}
+                            >
+                                Passages
+                            </button>
+                        </div>
+                    )}
+                </div>
+
+                {/* Listening Node */}
+                <div className="tm-branch-node">
+                    <button
+                        type="button"
+                        className="tm-branch-node__trigger"
+                        onClick={() => onSelectSkill('listening')}
+                    >
+                        <div className="tm-branch-node__head">
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                                <IconHeadphones size={17} aria-hidden="true" style={{ color: 'var(--teacher-accent, #3f6a58)' }} />
+                                <span className="tm-branch-node__title">Listening</span>
+                            </span>
+                            <IconChevronRight size={15} aria-hidden="true" style={{ color: 'var(--teacher-muted, #63685e)' }} />
+                        </div>
+                        <p className="tm-muted" style={{ marginTop: 4, fontSize: '0.76rem' }}>
+                            Audio tracks, sections & answer keys
+                        </p>
+                    </button>
+
+                    <div className="tm-branch-actions">
+                        <button
+                            type="button"
+                            className="tm-btn tm-btn--xs"
+                            onClick={onListeningDirectV2Studio}
                         >
-                            {type.icon}
-                        </div>
-                        <div style={{ flex: 1 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <Text fw={600} size="lg" style={{ color: type.available ? '#1e293b' : '#94a3b8' }}>
-                                    {type.label}
-                                </Text>
-                                {!type.available && (
-                                    <span
-                                        style={{
-                                            fontSize: '0.625rem',
-                                            fontWeight: 700,
-                                            padding: '0.125rem 0.5rem',
-                                            background: 'rgba(148, 163, 184, 0.2)',
-                                            borderRadius: '9999px',
-                                            color: '#94a3b8',
-                                        }}
-                                    >
-                                        COMING SOON
-                                    </span>
-                                )}
-                            </div>
-                            <Text size="sm" c="dimmed">{type.description}</Text>
-                        </div>
-                        {type.available && (
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="2">
-                                <polyline points="9 18 15 12 9 6" />
-                            </svg>
-                        )}
+                            V2 Studio
+                        </button>
+                        <button
+                            type="button"
+                            className="tm-btn tm-btn--xs"
+                            onClick={onListeningDirectImage}
+                        >
+                            Image Builder
+                        </button>
                     </div>
                 </div>
-            ))}
+
+                {/* Writing Node */}
+                <div className="tm-branch-node">
+                    <button
+                        type="button"
+                        className="tm-branch-node__trigger"
+                        onClick={() => onSelectSkill('writing')}
+                    >
+                        <div className="tm-branch-node__head">
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                                <IconPencil size={17} aria-hidden="true" style={{ color: 'var(--teacher-accent, #3f6a58)' }} />
+                                <span className="tm-branch-node__title">Writing</span>
+                            </span>
+                            <IconChevronRight size={15} aria-hidden="true" style={{ color: 'var(--teacher-muted, #63685e)' }} />
+                        </div>
+                        <p className="tm-muted" style={{ marginTop: 4, fontSize: '0.76rem' }}>
+                            Task 1 visuals, Task 2 essays & rubrics
+                        </p>
+                    </button>
+
+                    <div className="tm-branch-actions">
+                        <button
+                            type="button"
+                            className="tm-btn tm-btn--xs"
+                            onClick={() => onWritingDirectFormat('full-test')}
+                        >
+                            Full Test
+                        </button>
+                        <button
+                            type="button"
+                            className="tm-btn tm-btn--xs"
+                            onClick={() => onWritingDirectFormat('task1-only')}
+                        >
+                            Task 1
+                        </button>
+                        <button
+                            type="button"
+                            className="tm-btn tm-btn--xs"
+                            onClick={() => onWritingDirectFormat('task2-only')}
+                        >
+                            Task 2
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            {/* Quiet Upcoming Formats Strip */}
+            <div className="tm-upcoming-strip" aria-label="Upcoming exam formats">
+                <span>Other exam formats</span>
+                <div className="tm-upcoming-list">
+                    {UPCOMING_TYPES.map((type) => (
+                        <span
+                            key={type.id}
+                            title={type.description}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                        >
+                            <span style={{ fontWeight: 600, color: 'var(--teacher-muted, #63685e)' }}>
+                                {type.label}
+                            </span>
+                            <span className="tm-pill">COMING SOON</span>
+                        </span>
+                    ))}
+                </div>
+            </div>
         </div>
     );
 };
 
-// Skill Selection Step
+// ═══════════════════════════════════════════════════════════════
+// SKILL SELECTION STEP
+// ═══════════════════════════════════════════════════════════════
+
 interface SkillSelectionStepProps {
     testType: TestType;
     selectedSkill: SkillType | null;
     onSelect: (skill: SkillType) => void;
 }
 
-const SKILL_OPTIONS: Record<TestType, { skill: SkillType; label: string; icon: string; available: boolean; color: { bg: string; text: string; border: string } }[]> = {
-    'IELTS': [
-        { skill: 'reading-v2', label: 'Reading V2', icon: 'R2', available: isReadingV2TeacherRouteExposureAllowed(), color: { bg: 'rgba(20, 184, 166, 0.1)', text: '#0f766e', border: 'rgba(20, 184, 166, 0.3)' } },
-        { skill: 'listening', label: 'Listening', icon: '🎧', available: true, color: { bg: 'rgba(59, 130, 246, 0.1)', text: '#2563eb', border: 'rgba(59, 130, 246, 0.3)' } },
-        { skill: 'writing', label: 'Writing', icon: '✍️', available: true, color: { bg: 'rgba(249, 115, 22, 0.1)', text: '#ea580c', border: 'rgba(249, 115, 22, 0.3)' } },
-        { skill: 'speaking', label: 'Speaking', icon: '🎙️', available: false, color: { bg: 'rgba(168, 85, 247, 0.1)', text: '#9333ea', border: 'rgba(168, 85, 247, 0.3)' } },
-        { skill: 'mixed', label: 'Mixed Test', icon: '🔀', available: false, color: { bg: 'rgba(107, 114, 128, 0.1)', text: '#4b5563', border: 'rgba(107, 114, 128, 0.3)' } },
-    ],
-    'TOEIC': [],
-    'SAT': [],
-    'THCS-THPT': [],
-    'Custom': [],
+const getSkillOptions = (testType: TestType): {
+    skill: SkillType;
+    label: string;
+    icon: React.ReactNode;
+    available: boolean;
+}[] => {
+    if (testType !== 'IELTS') {
+        return [];
+    }
+    return [
+        { skill: 'reading-v2', label: 'Reading V2', icon: <IconBook2 size={22} aria-hidden="true" />, available: isReadingV2TeacherRouteExposureAllowed() },
+        { skill: 'listening', label: 'Listening', icon: <IconHeadphones size={22} aria-hidden="true" />, available: true },
+        { skill: 'writing', label: 'Writing', icon: <IconPencil size={22} aria-hidden="true" />, available: true },
+        { skill: 'speaking', label: 'Speaking', icon: <IconMicrophone size={22} aria-hidden="true" />, available: false },
+        { skill: 'mixed', label: 'Mixed Test', icon: <IconArrowsShuffle size={22} aria-hidden="true" />, available: false },
+    ];
 };
 
 const SkillSelectionStep: React.FC<SkillSelectionStepProps> = ({ testType, selectedSkill, onSelect }) => {
-    const skills = SKILL_OPTIONS[testType] || [];
+    const skills = getSkillOptions(testType);
 
     return (
-        <div>
-            <Text size="sm" c="dimmed" style={{ marginBottom: '1rem' }}>
+        <div className="tm-stack">
+            <p className="tm-muted">
                 Select the skill section for your {testType} test
-            </Text>
+            </p>
             <div
                 style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
-                    gap: '1rem',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
+                    gap: 10,
                 }}
             >
-                {skills.map(({ skill, label, icon, available, color }) => (
-                    <div
-                        key={skill}
-                        onClick={() => available && onSelect(skill)}
-                        style={{
-                            padding: '1.25rem 1rem',
-                            borderRadius: '0.75rem',
-                            textAlign: 'center',
-                            cursor: available ? 'pointer' : 'not-allowed',
-                            opacity: available ? 1 : 0.5,
-                            border: skill === selectedSkill
-                                ? `2px solid ${color.text}`
-                                : `1px solid ${available ? color.border : 'rgba(148, 163, 184, 0.2)'}`,
-                            background: skill === selectedSkill
-                                ? color.bg
-                                : available
-                                    ? 'rgba(255, 255, 255, 0.8)'
-                                    : 'rgba(148, 163, 184, 0.05)',
-                            backdropFilter: 'blur(8px)',
-                            transition: 'all 0.2s ease',
-                        }}
-                        onMouseEnter={(e) => {
-                            if (available && skill !== selectedSkill) {
-                                e.currentTarget.style.background = color.bg;
-                                e.currentTarget.style.transform = 'translateY(-2px)';
-                                e.currentTarget.style.boxShadow = `0 4px 12px ${color.border}`;
-                            }
-                        }}
-                        onMouseLeave={(e) => {
-                            if (skill !== selectedSkill) {
-                                e.currentTarget.style.background = available ? 'rgba(255, 255, 255, 0.8)' : 'rgba(148, 163, 184, 0.05)';
-                                e.currentTarget.style.transform = 'translateY(0)';
-                                e.currentTarget.style.boxShadow = 'none';
-                            }
-                        }}
-                    >
-                        <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>{icon}</div>
-                        <Text fw={600} size="md" style={{ color: available ? color.text : '#94a3b8' }}>
-                            {label}
-                        </Text>
-                        {!available && (
-                            <Text size="xs" c="dimmed" mt={4}>Coming Soon</Text>
-                        )}
-                    </div>
-                ))}
+                {skills.map(({ skill, label, icon, available }) => {
+                    const isSelected = skill === selectedSkill;
+                    return (
+                        <button
+                            key={skill}
+                            type="button"
+                            disabled={!available}
+                            onClick={() => available && onSelect(skill)}
+                            className={`tm-branch-node ${isSelected ? 'is-selected' : ''} ${!available ? 'is-disabled' : ''}`.trim()}
+                            style={{
+                                alignItems: 'center',
+                                textAlign: 'center',
+                                cursor: available ? 'pointer' : 'not-allowed',
+                                padding: '16px 12px',
+                            }}
+                        >
+                            <span
+                                style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    width: 40,
+                                    height: 40,
+                                    borderRadius: 10,
+                                    background: available
+                                        ? 'var(--teacher-accent-soft, #e7f0e4)'
+                                        : 'var(--teacher-subtle, #f3f1ea)',
+                                    color: available
+                                        ? 'var(--teacher-accent, #3f6a58)'
+                                        : 'var(--teacher-muted, #63685e)',
+                                }}
+                            >
+                                {icon}
+                            </span>
+                            <span className="tm-branch-node__title">{label}</span>
+                            {!available && <span className="tm-pill">Coming Soon</span>}
+                        </button>
+                    );
+                })}
             </div>
         </div>
     );
 };
+
+// ═══════════════════════════════════════════════════════════════
+// LISTENING MODE STEP
+// ═══════════════════════════════════════════════════════════════
 
 interface ListeningModeStepProps {
     metadata: Partial<DraftMetadata>;
@@ -2534,14 +2462,14 @@ const LISTENING_MODE_OPTIONS = [
         title: 'Listening V2 Studio',
         description: 'Author Inspera-grade IELTS Listening tests across all 13 question types with live preview.',
         actionLabel: 'Open Studio',
-        icon: 'V2',
+        icon: <IconHeadset size={20} aria-hidden="true" />,
     },
     {
         id: 'image',
         title: 'Create using Image',
         description: 'Upload audio first, then set question images and answer keys by range.',
         actionLabel: 'Use Image',
-        icon: 'IMG',
+        icon: <IconPhoto size={20} aria-hidden="true" />,
     },
 ] as const;
 
@@ -2557,92 +2485,53 @@ const ListeningModeStep: React.FC<ListeningModeStepProps> = ({
     ].filter(Boolean);
 
     return (
-        <div style={{ display: 'grid', gap: '1rem' }}>
-            <div
-                style={{
-                    padding: '1rem',
-                    borderRadius: '0.75rem',
-                    border: '1px solid rgba(37, 99, 235, 0.24)',
-                    background: 'rgba(37, 99, 235, 0.08)',
-                }}
-            >
-                <strong style={{ color: '#1d4ed8', fontSize: '1rem' }}>
+        <div className="tm-stack">
+            <div className="tm-callout tm-callout--sage" style={{ flexDirection: 'column', gap: 2 }}>
+                <strong style={{ fontSize: '0.9rem', color: 'var(--teacher-heading, #384a3b)' }}>
                     Listening setup ready
                 </strong>
-                <p style={{ color: '#64748b', fontSize: '0.875rem', margin: '0.25rem 0 0' }}>
-                    {summaryItems.join(' - ')}
-                </p>
+                <p className="tm-muted">{summaryItems.join(' - ')}</p>
             </div>
 
-            <div
-                style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                    gap: '1rem',
-                }}
-            >
+            <div className="tm-branch-grid tm-branch-grid--2">
                 {LISTENING_MODE_OPTIONS.map((option) => {
-                    const start =
-                        option.id === 'listening-v2-studio'
-                            ? onStartListeningV2Studio
-                            : onStartImage;
+                    const start = option.id === 'listening-v2-studio'
+                        ? onStartListeningV2Studio
+                        : onStartImage;
 
                     return (
                         <button
                             key={option.id}
                             type="button"
                             onClick={start}
-                            style={{
-                                width: '100%',
-                                minHeight: '170px',
-                                padding: '1.25rem',
-                                borderRadius: '0.75rem',
-                                border: '1px solid rgba(37, 99, 235, 0.28)',
-                                background: 'rgba(255, 255, 255, 0.88)',
-                                cursor: 'pointer',
-                                textAlign: 'left',
-                                display: 'grid',
-                                alignContent: 'space-between',
-                                gap: '1rem',
-                                transition: 'all 0.2s ease',
-                            }}
-                            onMouseEnter={(event) => {
-                                event.currentTarget.style.background = 'rgba(37, 99, 235, 0.08)';
-                                event.currentTarget.style.transform = 'translateY(-2px)';
-                                event.currentTarget.style.boxShadow = '0 8px 20px rgba(37, 99, 235, 0.14)';
-                            }}
-                            onMouseLeave={(event) => {
-                                event.currentTarget.style.background = 'rgba(255, 255, 255, 0.88)';
-                                event.currentTarget.style.transform = 'translateY(0)';
-                                event.currentTarget.style.boxShadow = 'none';
-                            }}
+                            className="tm-branch-node"
+                            style={{ cursor: 'pointer', minHeight: 156 }}
                         >
                             <span
                                 style={{
-                                    width: '48px',
-                                    height: '48px',
-                                    borderRadius: '0.75rem',
-                                    background: 'rgba(37, 99, 235, 0.12)',
-                                    color: '#1d4ed8',
-                                    display: 'flex',
+                                    width: 38,
+                                    height: 38,
+                                    borderRadius: 9,
+                                    background: 'var(--teacher-accent-soft, #e7f0e4)',
+                                    color: 'var(--teacher-accent, #3f6a58)',
+                                    display: 'inline-flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
-                                    fontWeight: 800,
-                                    fontSize: '0.75rem',
                                 }}
                             >
                                 {option.icon}
                             </span>
-                            <span>
-                                <strong style={{ color: '#1e3a8a', display: 'block', fontSize: '1.125rem' }}>
+                            <div>
+                                <div className="tm-branch-node__title" style={{ fontSize: '0.96rem' }}>
                                     {option.title}
-                                </strong>
-                                <span style={{ color: '#64748b', display: 'block', fontSize: '0.875rem' }}>
+                                </div>
+                                <p className="tm-muted" style={{ marginTop: 4 }}>
                                     {option.description}
-                                </span>
-                            </span>
-                            <span style={{ color: '#1d4ed8', fontWeight: 700 }}>
-                                {option.actionLabel} {'->'}
+                                </p>
+                            </div>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--teacher-accent, #3f6a58)', fontWeight: 600, fontSize: '0.82rem' }}>
+                                {option.actionLabel}
+                                <IconChevronRight size={15} aria-hidden="true" />
                             </span>
                         </button>
                     );
@@ -2651,6 +2540,10 @@ const ListeningModeStep: React.FC<ListeningModeStepProps> = ({
         </div>
     );
 };
+
+// ═══════════════════════════════════════════════════════════════
+// READING V2 START STEP
+// ═══════════════════════════════════════════════════════════════
 
 interface ReadingV2StartStepProps {
     metadata: Partial<DraftMetadata>;
@@ -2666,28 +2559,28 @@ const READING_V2_START_OPTIONS = [
         title: 'Paste Text',
         description: 'Import a reading test or passage, then review the detected structure in Studio.',
         actionLabel: 'Paste Text',
-        icon: 'TXT',
+        icon: <IconFileImport size={20} aria-hidden="true" />,
     },
     {
         id: 'auto',
         title: 'Auto',
         description: 'Paste one raw test text block and let Auto V4 prepare a source-verified Studio draft.',
         actionLabel: 'Auto',
-        icon: 'AI',
+        icon: <IconSparkles size={20} aria-hidden="true" />,
     },
     {
         id: 'blank',
         title: 'Create New Test',
         description: 'Start with an empty Reading V2 test and build passages, groups, and answers manually.',
         actionLabel: 'Create New Test',
-        icon: 'NEW',
+        icon: <IconFilePlus size={20} aria-hidden="true" />,
     },
     {
         id: 'existing-passages',
         title: 'Existing Reading Passages',
         description: 'Create an unpublished draft master from selected published Reading Passages.',
         actionLabel: 'Use existing Reading Passages',
-        icon: 'REF',
+        icon: <IconLibrary size={20} aria-hidden="true" />,
     },
 ] as const;
 
@@ -2705,30 +2598,15 @@ const ReadingV2StartStep: React.FC<ReadingV2StartStepProps> = ({
     ].filter(Boolean);
 
     return (
-        <div style={{ display: 'grid', gap: '1rem' }}>
-            <div
-                style={{
-                    padding: '1rem',
-                    borderRadius: '0.75rem',
-                    border: '1px solid rgba(20, 184, 166, 0.24)',
-                    background: 'rgba(20, 184, 166, 0.08)',
-                }}
-            >
-                <strong style={{ color: '#0f766e', fontSize: '1rem' }}>
+        <div className="tm-stack">
+            <div className="tm-callout tm-callout--sage" style={{ flexDirection: 'column', gap: 2 }}>
+                <strong style={{ fontSize: '0.9rem', color: 'var(--teacher-heading, #384a3b)' }}>
                     Reading V2 setup ready
                 </strong>
-                <p style={{ color: '#64748b', fontSize: '0.875rem', margin: '0.25rem 0 0' }}>
-                    {summaryItems.join(' - ')}
-                </p>
+                <p className="tm-muted">{summaryItems.join(' - ')}</p>
             </div>
 
-            <div
-                style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                    gap: '1rem',
-                }}
-            >
+            <div className="tm-branch-grid tm-branch-grid--2">
                 {READING_V2_START_OPTIONS.map((option) => {
                     const start = option.id === 'paste'
                         ? onStartImport
@@ -2743,61 +2621,36 @@ const ReadingV2StartStep: React.FC<ReadingV2StartStepProps> = ({
                             key={option.id}
                             type="button"
                             onClick={start}
-                            style={{
-                                width: '100%',
-                                minHeight: '170px',
-                                padding: '1.25rem',
-                                borderRadius: '0.75rem',
-                                border: '1px solid rgba(20, 184, 166, 0.28)',
-                                background: 'rgba(255, 255, 255, 0.88)',
-                                cursor: 'pointer',
-                                textAlign: 'left',
-                                display: 'grid',
-                                alignContent: 'space-between',
-                                gap: '1rem',
-                                transition: 'all 0.2s ease',
-                            }}
-                            onFocus={() => {
-                                prefetchReadingV2Studio();
-                            }}
-                            onMouseEnter={(event) => {
-                                prefetchReadingV2Studio();
-                                event.currentTarget.style.background = 'rgba(20, 184, 166, 0.08)';
-                                event.currentTarget.style.transform = 'translateY(-2px)';
-                                event.currentTarget.style.boxShadow = '0 8px 20px rgba(15, 118, 110, 0.14)';
-                            }}
-                            onMouseLeave={(event) => {
-                                event.currentTarget.style.background = 'rgba(255, 255, 255, 0.88)';
-                                event.currentTarget.style.transform = 'translateY(0)';
-                                event.currentTarget.style.boxShadow = 'none';
-                            }}
+                            onFocus={prefetchReadingV2Studio}
+                            onMouseEnter={prefetchReadingV2Studio}
+                            className="tm-branch-node"
+                            style={{ cursor: 'pointer', minHeight: 152 }}
                         >
                             <span
                                 style={{
-                                    width: '48px',
-                                    height: '48px',
-                                    borderRadius: '0.75rem',
-                                    background: 'rgba(20, 184, 166, 0.12)',
-                                    color: '#0f766e',
-                                    display: 'flex',
+                                    width: 38,
+                                    height: 38,
+                                    borderRadius: 9,
+                                    background: 'var(--teacher-accent-soft, #e7f0e4)',
+                                    color: 'var(--teacher-accent, #3f6a58)',
+                                    display: 'inline-flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
-                                    fontWeight: 800,
-                                    fontSize: '0.75rem',
                                 }}
                             >
                                 {option.icon}
                             </span>
-                            <span>
-                                <strong style={{ color: '#134e4a', display: 'block', fontSize: '1.125rem' }}>
+                            <div>
+                                <div className="tm-branch-node__title" style={{ fontSize: '0.96rem' }}>
                                     {option.title}
-                                </strong>
-                                <span style={{ color: '#64748b', display: 'block', fontSize: '0.875rem' }}>
+                                </div>
+                                <p className="tm-muted" style={{ marginTop: 4 }}>
                                     {option.description}
-                                </span>
-                            </span>
-                            <span style={{ color: '#0f766e', fontWeight: 700 }}>
-                                {option.actionLabel} {'->'}
+                                </p>
+                            </div>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--teacher-accent, #3f6a58)', fontWeight: 600, fontSize: '0.82rem' }}>
+                                {option.actionLabel}
+                                <IconChevronRight size={15} aria-hidden="true" />
                             </span>
                         </button>
                     );
@@ -2806,6 +2659,10 @@ const ReadingV2StartStep: React.FC<ReadingV2StartStepProps> = ({
         </div>
     );
 };
+
+// ═══════════════════════════════════════════════════════════════
+// READING V2 PASTE IMPORT STEP
+// ═══════════════════════════════════════════════════════════════
 
 interface ReadingV2ImportSetupStepProps {
     sourceText: string;
@@ -2831,149 +2688,98 @@ const ReadingV2ImportSetupStep: React.FC<ReadingV2ImportSetupStepProps> = ({
     const sourceLineCount = sourceText.split('\n').filter((line) => line.trim()).length;
 
     return (
-        <div style={{ display: 'grid', gap: '1rem' }}>
+        <div className="tm-stack">
             <div>
-                <Text fw={700} size="lg" style={{ color: '#1e293b', marginBottom: '0.25rem' }}>
+                <div className="tm-label" style={{ fontSize: '0.96rem' }}>
                     Paste Reading V2 source
-                </Text>
-                <Text size="sm" c="dimmed">
+                </div>
+                <p className="tm-muted" style={{ marginTop: 3 }}>
                     Prepare the processed source here first. Studio opens after parse so you can review passages, questions, and answer keys in the editor.
-                </Text>
+                </p>
             </div>
 
-            <div
-                style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.75rem',
-                    padding: '0.875rem 1rem',
-                    background: 'rgba(20, 184, 166, 0.08)',
-                    borderRadius: '0.75rem',
-                    border: '1px solid rgba(20, 184, 166, 0.24)',
-                }}
-            >
+            <div className="tm-callout tm-callout--sage" style={{ alignItems: 'center' }}>
                 <span
                     aria-hidden="true"
                     style={{
-                        width: '2rem',
-                        height: '2rem',
-                        borderRadius: '0.5rem',
+                        width: 32,
+                        height: 32,
+                        borderRadius: 8,
                         display: 'inline-flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        background: 'rgba(20, 184, 166, 0.14)',
-                        color: '#0f766e',
-                        fontWeight: 800,
-                        fontSize: '0.75rem',
+                        background: 'var(--teacher-surface, #fffefa)',
+                        color: 'var(--teacher-accent, #3f6a58)',
+                        flexShrink: 0,
                     }}
                 >
-                    AI
+                    <IconSparkles size={16} />
                 </span>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                    <Text size="sm" fw={700} style={{ color: '#134e4a' }}>
+                    <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--teacher-heading, #384a3b)' }}>
                         Copy the prompt for external AI, include the teacher answer key with that AI request, then paste the processed source below.
-                    </Text>
-                    <Text size="xs" c="dimmed">
+                    </div>
+                    <p className="tm-muted" style={{ fontSize: '0.76rem', marginTop: 2 }}>
                         The processed output must already contain the answer key bindings.
-                    </Text>
+                    </p>
                 </div>
-                <Button variant="primary" onClick={onCopyPrompt}>
+                <button type="button" className="tm-btn tm-btn--primary tm-btn--sm" onClick={onCopyPrompt}>
                     {promptCopied ? 'Copied' : 'Copy Prompt'}
-                </Button>
+                </button>
             </div>
 
             {promptFallbackVisible ? (
-                <label style={{ display: 'grid', gap: '0.5rem', minWidth: 0 }}>
-                    <Text fw={700} size="sm" style={{ color: '#1e293b' }}>External AI prompt</Text>
+                <label className="tm-field">
+                    <span className="tm-label">External AI prompt</span>
                     <textarea
                         aria-label="Reading V2 external AI prompt"
+                        className="tm-textarea tm-textarea--mono"
                         readOnly
                         value={promptText}
                         onFocus={(event) => event.currentTarget.select()}
-                        style={{
-                            width: '100%',
-                            minHeight: '180px',
-                            padding: '1rem',
-                            border: '1.5px solid #cbd5e1',
-                            borderRadius: '0.75rem',
-                            fontSize: '0.8125rem',
-                            fontFamily: 'monospace',
-                            color: '#1e293b',
-                            resize: 'vertical',
-                            outline: 'none',
-                            boxSizing: 'border-box',
-                            lineHeight: 1.5,
-                            background: '#fff',
-                        }}
+                        style={{ minHeight: 160 }}
                     />
                 </label>
             ) : null}
 
-            <div
-                style={{
-                    display: 'block',
-                }}
-            >
-                <label style={{ display: 'grid', gap: '0.5rem', minWidth: 0 }}>
-                    <Text fw={700} size="sm" style={{ color: '#1e293b' }}>Processed source</Text>
-                    <textarea
-                        aria-label="Reading V2 passages and questions"
-                        value={sourceText}
-                        onChange={(event) => onSourceTextChange(event.currentTarget.value)}
-                        placeholder={'Paste the AI-processed Reading V2 source here.\n\nIt should include passages, task instructions, question numbers, options, tables, flowcharts, diagrams, and answer-key bindings where present.'}
-                        style={{
-                            width: '100%',
-                            minHeight: '420px',
-                            padding: '1rem',
-                            border: '1.5px solid #cbd5e1',
-                            borderRadius: '0.75rem',
-                            fontSize: '0.875rem',
-                            fontFamily: 'monospace',
-                            color: '#1e293b',
-                            resize: 'vertical',
-                            outline: 'none',
-                            boxSizing: 'border-box',
-                            lineHeight: 1.55,
-                            background: '#fff',
-                        }}
-                    />
-                </label>
-            </div>
+            <label className="tm-field">
+                <span className="tm-label">Processed source</span>
+                <textarea
+                    aria-label="Reading V2 passages and questions"
+                    className="tm-textarea tm-textarea--mono"
+                    value={sourceText}
+                    onChange={(event) => onSourceTextChange(event.currentTarget.value)}
+                    placeholder={'Paste the AI-processed Reading V2 source here.\n\nIt should include passages, task instructions, question numbers, options, tables, flowcharts, diagrams, and answer-key bindings where present.'}
+                    style={{ minHeight: 340 }}
+                />
+            </label>
 
             {error ? (
-                <div
-                    role="alert"
-                    style={{
-                        padding: '0.875rem 1rem',
-                        borderRadius: '0.75rem',
-                        border: '1px solid #fca5a5',
-                        background: '#fef2f2',
-                        color: '#991b1b',
-                        fontSize: '0.875rem',
-                        fontWeight: 600,
-                    }}
-                >
+                <div role="alert" className="tm-callout tm-callout--error">
                     {error}
                 </div>
             ) : null}
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
-                <Text size="xs" c="dimmed">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                <p className="tm-muted">
                     {sourceLineCount > 0 ? `${sourceLineCount} source lines ready` : 'Paste passages and questions to continue'}
-                </Text>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                    <Button
-                        variant="secondary"
-                        onClick={onClear}
-                        disabled={sourceText.trim().length === 0}
-                    >
-                        Clear
-                    </Button>
-                </div>
+                </p>
+                <button
+                    type="button"
+                    className="tm-btn tm-btn--sm"
+                    onClick={onClear}
+                    disabled={sourceText.trim().length === 0}
+                >
+                    Clear
+                </button>
             </div>
         </div>
     );
 };
+
+// ═══════════════════════════════════════════════════════════════
+// READING V2 AUTO IMPORT STEP
+// ═══════════════════════════════════════════════════════════════
 
 interface ReadingV2AutoImportStepProps {
     sourceText: string;
@@ -3003,93 +2809,64 @@ const ReadingV2AutoImportStep: React.FC<ReadingV2AutoImportStepProps> = ({
     const warningDiagnostics = diagnostics.filter((diagnostic) => diagnostic.severity === 'warning').length;
 
     return (
-        <div style={{ display: 'grid', gap: '1rem' }}>
+        <div className="tm-stack">
             <div>
-                <Text fw={700} size="lg" style={{ color: '#1e293b', marginBottom: '0.25rem' }}>
+                <div className="tm-label" style={{ fontSize: '0.96rem' }}>
                     Auto Reading V2 source
-                </Text>
-                <Text size="sm" c="dimmed">
+                </div>
+                <p className="tm-muted" style={{ marginTop: 3 }}>
                     Paste the raw test text once. Auto V4 prepares a Studio draft, then Studio stays the review and repair surface.
-                </Text>
+                </p>
             </div>
 
-            <div
-                style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.75rem',
-                    padding: '0.875rem 1rem',
-                    background: 'rgba(20, 184, 166, 0.08)',
-                    borderRadius: '0.75rem',
-                    border: '1px solid rgba(20, 184, 166, 0.24)',
-                }}
-            >
+            <div className="tm-callout tm-callout--sage" style={{ alignItems: 'center' }}>
                 <span
                     aria-hidden="true"
                     style={{
-                        width: '2rem',
-                        height: '2rem',
-                        borderRadius: '0.5rem',
+                        width: 32,
+                        height: 32,
+                        borderRadius: 8,
                         display: 'inline-flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        background: 'rgba(20, 184, 166, 0.14)',
-                        color: '#0f766e',
-                        fontWeight: 800,
-                        fontSize: '0.75rem',
+                        background: 'var(--teacher-surface, #fffefa)',
+                        color: 'var(--teacher-accent, #3f6a58)',
+                        flexShrink: 0,
                     }}
                 >
-                    AI
+                    <IconSparkles size={16} />
                 </span>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                    <Text size="sm" fw={700} style={{ color: '#134e4a' }}>
+                    <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--teacher-heading, #384a3b)' }}>
                         Auto V4 import
-                    </Text>
-                    <Text size="xs" c="dimmed">
+                    </div>
+                    <p className="tm-muted" style={{ fontSize: '0.76rem', marginTop: 2 }}>
                         Answers are accepted only when an answer-key section is present in the pasted source.
-                    </Text>
+                    </p>
                 </div>
+                {processing ? (
+                    <span className="tm-thinking-pill" role="status" aria-live="polite">
+                        <span className="tm-spin-ring" aria-hidden="true" />
+                        Processing
+                    </span>
+                ) : null}
             </div>
 
-            <label style={{ display: 'grid', gap: '0.5rem', minWidth: 0 }}>
-                <Text fw={700} size="sm" style={{ color: '#1e293b' }}>Raw test text</Text>
+            <label className="tm-field">
+                <span className="tm-label">Raw test text</span>
                 <textarea
                     aria-label="Reading V2 Auto raw test text"
+                    className="tm-textarea tm-textarea--mono"
                     value={sourceText}
                     disabled={processing}
                     onChange={(event) => onSourceTextChange(event.currentTarget.value)}
                     placeholder={'Paste the complete raw IELTS Reading test here, including passages, questions, option banks, tables, diagrams, and the answer key when present.'}
-                    style={{
-                        width: '100%',
-                        minHeight: '420px',
-                        padding: '1rem',
-                        border: '1.5px solid #cbd5e1',
-                        borderRadius: '0.75rem',
-                        fontSize: '0.875rem',
-                        fontFamily: 'monospace',
-                        color: '#1e293b',
-                        resize: 'vertical',
-                        outline: 'none',
-                        boxSizing: 'border-box',
-                        lineHeight: 1.55,
-                        background: processing ? '#f8fafc' : '#fff',
-                    }}
+                    style={{ minHeight: 340 }}
                 />
             </label>
 
             {error ? (
-                <div
-                    role="alert"
-                    style={{
-                        padding: '0.875rem 1rem',
-                        borderRadius: '0.75rem',
-                        border: '1px solid #fca5a5',
-                        background: '#fef2f2',
-                        color: '#991b1b',
-                        fontSize: '0.875rem',
-                        fontWeight: 600,
-                    }}
-                >
+                <div role="alert" className="tm-callout tm-callout--error">
                     {error}
                 </div>
             ) : null}
@@ -3097,51 +2874,52 @@ const ReadingV2AutoImportStep: React.FC<ReadingV2AutoImportStepProps> = ({
             {diagnostics.length > 0 ? (
                 <div
                     aria-label="Reading V2 Auto diagnostics"
-                    style={{
-                        display: 'grid',
-                        gap: '0.5rem',
-                        padding: '0.875rem 1rem',
-                        borderRadius: '0.75rem',
-                        border: blockingDiagnostics > 0 ? '1px solid #fca5a5' : '1px solid #fde68a',
-                        background: blockingDiagnostics > 0 ? '#fef2f2' : '#fffbeb',
-                    }}
+                    className={`tm-callout ${blockingDiagnostics > 0 ? 'tm-callout--error' : 'tm-callout--warm'}`}
+                    style={{ flexDirection: 'column', gap: 6 }}
                 >
-                    <Text fw={700} size="sm" style={{ color: blockingDiagnostics > 0 ? '#991b1b' : '#92400e' }}>
+                    <strong style={{ fontSize: '0.82rem' }}>
                         {blockingDiagnostics > 0
                             ? `${blockingDiagnostics} blocking Auto issue${blockingDiagnostics === 1 ? '' : 's'}`
                             : `${warningDiagnostics} Studio review item${warningDiagnostics === 1 ? '' : 's'}`}
-                    </Text>
+                    </strong>
                     {diagnostics.slice(0, 5).map((diagnostic, index) => (
-                        <Text key={`${diagnostic.code}-${index}`} size="xs" c="dimmed">
+                        <p key={`${diagnostic.code}-${index}`} className="tm-muted" style={{ color: 'inherit', fontSize: '0.78rem' }}>
                             {diagnostic.message}
-                        </Text>
+                        </p>
                     ))}
                 </div>
             ) : null}
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
-                <Text size="xs" c="dimmed">
-                    {processing
-                        ? 'Auto V4 is preparing the Studio draft...'
-                        : sourceLineCount > 0
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                {processing ? (
+                    <span className="tm-thinking-pill">
+                        <span className="tm-spin-ring" aria-hidden="true" />
+                        Auto V4 is preparing the Studio draft...
+                    </span>
+                ) : (
+                    <p className="tm-muted">
+                        {sourceLineCount > 0
                             ? `${sourceLineCount} raw source lines ready`
                             : 'Paste raw test text to continue'}
-                </Text>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                    <Button
-                        variant="secondary"
+                    </p>
+                )}
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                        type="button"
+                        className="tm-btn tm-btn--sm"
                         onClick={onCopyDiagnostics}
                         disabled={processing && diagnosticLogCount === 0}
                     >
                         {diagnosticLogsCopied ? 'Copied logs' : 'Diagnostic logs'}
-                    </Button>
-                    <Button
-                        variant="secondary"
+                    </button>
+                    <button
+                        type="button"
+                        className="tm-btn tm-btn--sm"
                         onClick={onClear}
                         disabled={processing || sourceText.trim().length === 0}
                     >
                         Clear
-                    </Button>
+                    </button>
                 </div>
             </div>
         </div>

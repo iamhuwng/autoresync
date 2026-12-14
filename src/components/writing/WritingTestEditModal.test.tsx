@@ -301,4 +301,76 @@ describe('WritingTestEditModal', () => {
             })
         );
     });
+
+    it('uses native TeacherConfirmDialog instead of window.confirm when closing with unsaved changes', async () => {
+        const user = userEvent.setup();
+        const { onClose } = renderModal({
+            draft: {
+                ...baseDraft,
+                status: 'editing',
+                publishedTestId: undefined,
+            },
+        });
+
+        await user.click(screen.getByRole('button', { name: /settings/i }));
+        await user.click(screen.getByRole('checkbox'));
+        await user.click(screen.getByRole('button', { name: /cancel/i }));
+
+        expect(vi.mocked(globalThis.confirm)).not.toHaveBeenCalled();
+        expect(screen.getByText('Discard unsaved changes?')).toBeInTheDocument();
+        expect(onClose).not.toHaveBeenCalled();
+
+        await user.click(screen.getByRole('button', { name: /^discard$/i }));
+        expect(onClose).toHaveBeenCalledOnce();
+    });
+
+    it('uses native TeacherConfirmDialog for publish warnings on unpublished drafts', async () => {
+        const user = userEvent.setup();
+        const draftWithWarning: WritingTestDraft = {
+            ...baseDraft,
+            status: 'editing',
+            publishedTestId: undefined,
+            tasks: [
+                baseDraft.tasks[0],
+                { ...baseDraft.tasks[1], modelAnswer: undefined },
+            ],
+        };
+        const { onClose, onPublished } = renderModal({ draft: draftWithWarning });
+        publishWritingTestMock.mockResolvedValue({
+            success: true,
+            testId: 'test-warn-1',
+            draftId: 'writing-draft-1',
+        });
+
+        await user.click(screen.getByRole('button', { name: /publish test/i }));
+
+        expect(vi.mocked(globalThis.confirm)).not.toHaveBeenCalled();
+        expect(screen.getByText('Publish with warnings?')).toBeInTheDocument();
+        expect(publishWritingTestMock).not.toHaveBeenCalled();
+
+        await user.click(screen.getByRole('button', { name: /publish anyway/i }));
+        await waitFor(() => {
+            expect(publishWritingTestMock).toHaveBeenCalledOnce();
+        });
+        expect(onPublished).toHaveBeenCalledWith('test-warn-1', 'writing-draft-1');
+        expect(onClose).toHaveBeenCalledOnce();
+    });
+
+    it('cancels inline title editing on Escape without closing the modal', async () => {
+        const user = userEvent.setup();
+        const { onClose } = renderModal();
+
+        await user.click(screen.getByRole('button', { name: /writing mock 1/i }));
+        const titleInput = screen.getByLabelText('Test title');
+        await user.clear(titleInput);
+        await user.type(titleInput, 'Renamed Title');
+
+        const escapeEvent = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+        titleInput.dispatchEvent(escapeEvent);
+
+        expect(escapeEvent.defaultPrevented).toBe(true);
+        expect(onClose).not.toHaveBeenCalled();
+        expect(screen.queryByText('Discard unsaved changes?')).not.toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: /writing mock 1/i })).toBeInTheDocument();
+    });
 });

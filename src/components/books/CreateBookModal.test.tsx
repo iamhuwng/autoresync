@@ -10,6 +10,7 @@ vi.mock('../modern/ToastNotification', () => ({
   toast: {
     error: vi.fn(),
   },
+  useDialogToastTarget: vi.fn(),
 }));
 
 describe('CreateBookModal', () => {
@@ -225,5 +226,38 @@ describe('CreateBookModal', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByLabelText('Title')).toHaveValue('Retry Book');
     expect(screen.getByLabelText('IELTS')).toBeChecked();
+  });
+
+  it('guards unsaved Book input behind TeacherConfirmDialog and preserves state on Keep editing', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+
+    render(
+      <CreateBookModal
+        opened={true}
+        testTypes={DEFAULT_MATERIAL_TEST_TYPES}
+        onClose={onClose}
+        onSave={vi.fn()}
+      />,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Create Book' });
+    expect(dialog).toHaveAttribute('closedby', 'any');
+
+    await user.click(screen.getByLabelText('Materials'));
+    await user.type(screen.getByLabelText('Title'), 'Unsaved Book');
+    expect(dialog).toHaveAttribute('closedby', 'closerequest');
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('Discard unsaved Book?')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByText('Discard unsaved Book?')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Title')).toHaveValue('Unsaved Book');
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });

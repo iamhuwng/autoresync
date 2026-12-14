@@ -1,12 +1,13 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { IconChevronDown, IconChevronUp, IconX } from '@tabler/icons-react';
 import {
   DEFAULT_MATERIAL_TEST_TYPES,
   sortMaterialTestTypesByDisplayOrder,
 } from '../../services/materialCatalog/testTypeConfig.service';
 
-import { Button } from './Button';
 import { useDialogToastTarget } from './ToastNotification';
 import './TestTypePreferenceModal.css';
+import '../teacher-ui/TeacherMaterialsModals.css';
 
 const EXPECTED_PINNED_LIMIT = 4;
 
@@ -94,13 +95,26 @@ const TestTypePreferenceModal = ({
 
   const canEditPins = !waitingForPins && !pinReadFailed;
 
+  const initialSelection = useMemo(
+    () => (canEditPins ? resolveInitialSelection(pinnedTestTypeIds, activeTestTypes, expectedCount) : []),
+    [activeTestTypes, canEditPins, expectedCount, pinnedTestTypeIds],
+  );
+
   useEffect(() => {
     if (!opened || !canEditPins) {
       return;
     }
 
-    setSelectedIds(resolveInitialSelection(pinnedTestTypeIds, activeTestTypes, expectedCount));
-  }, [activeTestTypes, canEditPins, expectedCount, opened, pinnedTestTypeIds]);
+    setSelectedIds(initialSelection);
+  }, [canEditPins, initialSelection, opened]);
+
+  const hasUnsavedChanges = useMemo(
+    () =>
+      canEditPins &&
+      (selectedIds.length !== initialSelection.length ||
+        selectedIds.some((id, index) => id !== initialSelection[index])),
+    [canEditPins, initialSelection, selectedIds],
+  );
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -110,6 +124,21 @@ const TestTypePreferenceModal = ({
     else if (!opened && dialog.close) dialog.close();
     else dialog.open = opened;
   }, [opened]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || !opened || saving || hasUnsavedChanges || ('closedBy' in HTMLDialogElement.prototype)) return undefined;
+    let pressedOutside = false;
+    const outside = (event) => {
+      const rect = dialog.getBoundingClientRect();
+      return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
+    };
+    const down = (event) => { pressedOutside = outside(event); };
+    const up = (event) => { if (pressedOutside && outside(event)) onCancel?.(); pressedOutside = false; };
+    dialog.addEventListener('pointerdown', down);
+    dialog.addEventListener('pointerup', up);
+    return () => { dialog.removeEventListener('pointerdown', down); dialog.removeEventListener('pointerup', up); };
+  }, [hasUnsavedChanges, opened, onCancel, saving]);
 
   const unavailableSelections = selectedIds
     .map((id) => allById.get(id))
@@ -166,31 +195,44 @@ const TestTypePreferenceModal = ({
   return (
     <dialog
       ref={dialogRef}
-      className="test-type-preference-modal"
+      className="tm-modal tm-modal--md test-type-preference-modal"
       aria-labelledby="test-type-preference-title"
       onKeyDown={handleTab}
       onCancel={(event) => {
         event.preventDefault();
-        onCancel?.();
+        if (!saving) {
+          onCancel?.();
+        }
       }}
+      {...{ closedby: saving ? 'none' : hasUnsavedChanges ? 'closerequest' : 'any' }}
     >
-        <header className="test-type-preference-modal__header">
+        <header className="tm-header test-type-preference-modal__header">
           <div>
-            <h2 id="test-type-preference-title">Test Type preferences</h2>
-            <p>Choose which Test Types appear first in Materials.</p>
+            <h1 id="test-type-preference-title" className="tm-title">Test Type preferences</h1>
           </div>
           <button
             type="button"
-            className="test-type-preference-modal__close"
+            className="tm-close-btn test-type-preference-modal__close"
             aria-label="Close Test Type preferences"
-            onClick={onCancel}
+            disabled={saving}
+            onClick={() => {
+              if (!saving) onCancel?.();
+            }}
           >
-            x
+            <IconX size={18} aria-hidden="true" />
           </button>
         </header>
 
-        {waitingForPins && !pinReadFailed && <p role="status">Loading Test Type preferences.</p>}
-        {pinReadFailed && <p role="status">Could not load your pinned Test Types. Reopen Pins to retry.</p>}
+        {waitingForPins && !pinReadFailed && (
+          <p className="test-type-preference-modal__microcopy" role="status">
+            Loading Test Type preferences.
+          </p>
+        )}
+        {pinReadFailed && (
+          <p className="test-type-preference-modal__microcopy" role="status">
+            Could not load your pinned Test Types. Reopen Pins to retry.
+          </p>
+        )}
 
         {canEditPins && activeTestTypes.length < EXPECTED_PINNED_LIMIT && (
           <p className="test-type-preference-modal__microcopy">
@@ -236,7 +278,7 @@ const TestTypePreferenceModal = ({
                     disabled={index === 0}
                     aria-label={`Move ${selectedLabel} up`}
                   >
-                    Up
+                    <IconChevronUp size={16} aria-hidden="true" /> <span>Up</span>
                   </button>
                   <button
                     type="button"
@@ -244,7 +286,7 @@ const TestTypePreferenceModal = ({
                     disabled={index === selectedIds.length - 1}
                     aria-label={`Move ${selectedLabel} down`}
                   >
-                    Down
+                    <IconChevronDown size={16} aria-hidden="true" /> <span>Down</span>
                   </button>
                 </div>
               </div>
@@ -258,13 +300,35 @@ const TestTypePreferenceModal = ({
           </p>
         )}
 
-        <footer className="test-type-preference-modal__footer">
-          <Button variant="glass" onClick={onCancel}>
+        <footer className="tm-footer test-type-preference-modal__footer">
+          <div className="test-type-preference-modal__breadcrumb" aria-label="Materials shelf order">
+            {selectedIds.map((id, index) => (
+              <React.Fragment key={`${id}-${index}`}>
+                <span>{allById.get(id)?.shortLabel || allById.get(id)?.label || id}</span>
+                {index < selectedIds.length - 1 && <span aria-hidden="true">&rsaquo;</span>}
+              </React.Fragment>
+            ))}
+          </div>
+          <div className="tm-footer__actions">
+          <button
+            type="button"
+            className="tm-btn"
+            disabled={saving}
+            onClick={() => {
+              if (!saving) onCancel?.();
+            }}
+          >
             Cancel
-          </Button>
-          <Button variant="primary" onClick={handleSave} disabled={!canSave} loading={saving}>
-            Save preferences
-          </Button>
+          </button>
+          <button
+            type="button"
+            className="tm-btn tm-btn--primary"
+            onClick={handleSave}
+            disabled={!canSave}
+          >
+            {saving ? 'Saving...' : 'Save preferences'}
+          </button>
+          </div>
         </footer>
     </dialog>
   );
