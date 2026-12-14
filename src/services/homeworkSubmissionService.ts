@@ -17,7 +17,6 @@ import {
     getDocs,
     updateDoc,
     runTransaction,
-    deleteDoc,
     query,
     where,
     orderBy
@@ -427,7 +426,7 @@ export async function createSubmission(
 
     if (created) {
         // Update homework stats only when a new attempt was actually created
-        await updateHomeworkStats(homeworkId, 'started');
+        await updateHomeworkStats(homeworkId);
     }
 
     return record;
@@ -545,7 +544,7 @@ export async function submitHomework(
     });
 
     // Update homework stats
-    await updateHomeworkStats(submission.homeworkId, 'submitted', isLate);
+    await updateHomeworkStats(submission.homeworkId);
 
     // Notify the canonical homework owner that a student submitted work.
     // This belongs at the homework submission seam so every runtime (Writing,
@@ -651,10 +650,9 @@ export async function submitImportedHomeworkSubmission(
         });
     } else {
         await setDoc(submissionRef, submission);
-        await updateHomeworkStats(input.homeworkId, 'started');
     }
 
-    await updateHomeworkStats(input.homeworkId, 'submitted', isLate);
+    await updateHomeworkStats(input.homeworkId);
 
     return submission;
 }
@@ -954,37 +952,33 @@ export async function getStudentHomeworkList(
 // HELPER FUNCTIONS
 // ============================================================================
 
-/**
- * Update homework statistics after submission events
- * 
- * @param homeworkId - Homework ID
- * @param event - Event type (started or submitted)
- * @param isLate - Whether this is a late submission
- */
-async function updateHomeworkStats(
-    homeworkId: string,
-    event: 'started' | 'submitted',
-    isLate: boolean = false
-): Promise<void> {
+// Reconcile students from committed attempts, including after a reset.
+async function updateHomeworkStats(homeworkId: string): Promise<void> {
     try {
         const homework = await getHomeworkById(homeworkId);
         if (!homework) return;
 
-        const stats = { ...homework.stats };
-
-        if (event === 'started') {
-            stats.started = (stats.started || 0) + 1;
-        } else if (event === 'submitted') {
-            stats.submitted = (stats.submitted || 0) + 1;
-            if (isLate) {
-                stats.lateSubmissions = (stats.lateSubmissions || 0) + 1;
-            }
-
-            // Calculate completion rate
-            if (stats.totalAssigned > 0) {
-                stats.completionRate = Math.round((stats.submitted / stats.totalAssigned) * 100);
-            }
-        }
+        const submissions = await getHomeworkSubmissions(homeworkId);
+        const eligible = submissions.filter(submission => !isStudentExempted(homework, submission.studentId));
+        const startedStudents = new Set(
+            eligible.filter(submission => submission.status !== 'not_started').map(submission => submission.studentId),
+        );
+        const submittedStudents = new Set(
+            eligible.filter(submission => submission.status === 'submitted' || submission.status === 'graded').map(submission => submission.studentId),
+        );
+        const lateStudents = new Set(
+            eligible.filter(submission => submission.isLate && (submission.status === 'submitted' || submission.status === 'graded')).map(submission => submission.studentId),
+        );
+        const stats = {
+            ...homework.stats,
+            started: startedStudents.size,
+            submitted: submittedStudents.size,
+            lateSubmissions: lateStudents.size,
+            totalAssigned: Math.max(homework.stats.totalAssigned || 0, submittedStudents.size),
+        };
+        stats.completionRate = stats.totalAssigned > 0
+            ? Math.max(0, Math.min(100, Math.round((stats.submitted / stats.totalAssigned) * 100)))
+            : 0;
 
         await updateHomework(homeworkId, { stats });
     } catch (error) {
@@ -1082,15 +1076,6 @@ export async function resetStudentHomework(
         .map(s => s.resultId)
         .filter((id): id is string => !!id);
 
-    // 3. Count stats adjustments before deleting
-    const startedCount = submissions.filter(s => s.status !== 'not_started').length;
-    const submittedCount = submissions.filter(
-        s => s.status === 'submitted' || s.status === 'graded'
-    ).length;
-    const lateCount = submissions.filter(
-        s => s.isLate && (s.status === 'submitted' || s.status === 'graded')
-    ).length;
-
     // Read the current assignment; legacy source ownership is never stamped.
     const homework = await getHomeworkById(homeworkId);
 
@@ -1146,27 +1131,7 @@ export async function resetStudentHomework(
         }
     }
 
-    // 7. Recalculate homework stats (reuse homework fetched in step 4)
-    try {
-        if (homework) {
-            const stats = { ...homework.stats };
-            stats.started = Math.max(0, (stats.started || 0) - startedCount);
-            stats.submitted = Math.max(0, (stats.submitted || 0) - submittedCount);
-            stats.lateSubmissions = Math.max(0, (stats.lateSubmissions || 0) - lateCount);
-
-            // Recalculate completion rate
-            if (stats.totalAssigned > 0) {
-                stats.completionRate = Math.round((stats.submitted / stats.totalAssigned) * 100);
-            } else {
-                stats.completionRate = 0;
-            }
-
-            await updateHomework(homeworkId, { stats });
-        }
-    } catch (err) {
-        console.error('Failed to update homework stats after reset:', err);
-        // Non-critical — submissions are already deleted
-    }
+    await updateHomeworkStats(homeworkId);
 
     // 8. Dispatch the saved reset event. Worker content and recipient come
     // from the Firestore event and assignment, never from this client call.

@@ -76,7 +76,12 @@ vi.mock('../components/modern/ToastNotification', () => ({
 }));
 
 vi.mock('../components/navigation', () => ({
-  TeacherHeader: () => <div>Teacher Header</div>,
+  TeacherHeader: ({ pageTitle }: { pageTitle?: string }) => (
+    <header>
+      <div>Teacher Header</div>
+      {pageTitle ? <h1>{pageTitle}</h1> : null}
+    </header>
+  ),
 }));
 
 vi.mock('../components/homework/HomeworkBreadcrumb', () => ({

@@ -26,6 +26,7 @@ export interface ReviewTabProps {
   result: TestResultRecord;
   highlightedQuestionNumber?: number | null;
   onHighlightComplete?: () => void;
+  viewerRole?: 'student' | 'teacher';
 }
 
 /* ─── Helpers ────────────────────────────────────────────────────────────── */
@@ -93,6 +94,7 @@ export const ReviewTab: React.FC<ReviewTabProps> = ({
   result,
   highlightedQuestionNumber = null,
   onHighlightComplete,
+  viewerRole = 'student',
 }) => {
   const questions = useMemo(() => result.questionResults || [], [result]);
   const sourceMaterialRemoved = isSourceMaterialRemovedResult(result);
@@ -141,6 +143,19 @@ export const ReviewTab: React.FC<ReviewTabProps> = ({
 
   // ── Perfect Score (Task 7.9) ────────────────────────────────────────────
   if (isPerfectScore) {
+    if (viewerRole === 'teacher') {
+      return (
+        <div className="rv-root">
+          <div className="rv-perfect-card rv-perfect-card--teacher" data-testid="rv-perfect-score">
+            <span className="rv-perfect-dot" aria-hidden="true" />
+            <span className="rv-perfect-title">
+              All questions answered correctly — full marks across this submission.
+            </span>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="rv-root">
         <div className="rv-perfect-card" data-testid="rv-perfect-score">

@@ -248,3 +248,7 @@ Documentation-only update (`docs/student-view-documentation-system`) adds `docum
 This map is the living source for current result surfaces. Archived change records
 provide historical context and do not require updates during routine implementation,
 review, release, or handoff work.
+
+## 2026-12-14 Teacher Homework UX-First Reimagination — ResultDetailModal In-Place Rebuild
+
+`ResultDetailModal` was rebuilt in place as a native `<dialog>` and is hosted by both `TeacherHomeworkDetailPage` and the Teacher Homework List Student Inspector. This preserves the three-shell result architecture and creates no fourth saved-result shell. `SharedSavedResultCore` remains the shared body authority and `test_results/{resultId}` remains unchanged.

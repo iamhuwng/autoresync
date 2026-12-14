@@ -428,6 +428,7 @@ export const SharedSavedResultCore: React.FC<SharedSavedResultCoreProps> = ({
           onRetryFeedback={onRetryFeedback}
           showSectionBreakdown={sections.sectionBreakdown}
           reviewNavigationEnabled={canNavigateToReview}
+          viewerRole={reviewVariant === 'teacher' ? 'teacher' : 'student'}
         />
       )}
 
@@ -515,6 +516,7 @@ export const SharedSavedResultCore: React.FC<SharedSavedResultCoreProps> = ({
                 result={result}
                 highlightedQuestionNumber={effectiveHighlightedQuestion}
                 onHighlightComplete={handleHighlightComplete}
+                viewerRole={reviewVariant === 'teacher' ? 'teacher' : 'student'}
               />
             );
           }
@@ -545,6 +547,7 @@ export const SharedSavedResultCore: React.FC<SharedSavedResultCoreProps> = ({
                         result={{ ...result, questionResults: sectionQuestions }}
                         highlightedQuestionNumber={effectiveHighlightedQuestion}
                         onHighlightComplete={handleHighlightComplete}
+                        viewerRole={reviewVariant === 'teacher' ? 'teacher' : 'student'}
                       />
                     )}
                   </section>

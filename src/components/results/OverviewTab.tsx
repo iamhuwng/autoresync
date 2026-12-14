@@ -19,6 +19,7 @@ export interface OverviewTabProps {
   onRetryFeedback?: () => void;
   showSectionBreakdown?: boolean;
   reviewNavigationEnabled?: boolean;
+  viewerRole?: 'student' | 'teacher';
 }
 
 function getTestCategory(result: TestResultRecord): 'thcs' | 'ielts-reading' | 'ielts-listening' | 'generic' {
@@ -38,7 +39,12 @@ function formatTime(seconds: number | undefined | null): string {
   return `${hours}h ${minutes}m`;
 }
 
-function getIntentColor(percentage: number): string {
+function getIntentColor(percentage: number, viewerRole: 'student' | 'teacher' = 'student'): string {
+  if (viewerRole === 'teacher') {
+    if (percentage >= 70) return '#3f6a58';
+    if (percentage >= 50) return '#c68347';
+    return '#9a3d34';
+  }
   if (percentage >= 70) return '#059669';
   if (percentage >= 50) return '#d97706';
   return '#dc2626';
@@ -50,11 +56,26 @@ function getPillStatus(question: { isCorrect: boolean; score: number; maxScore: 
   return 'incorrect';
 }
 
-function getPerformanceLevel(percentage: number): {
+function getPerformanceLevel(
+  percentage: number,
+  viewerRole: 'student' | 'teacher' = 'student',
+): {
   label: string;
-  icon: string;
+  icon: string | null;
   bgClass: string;
 } {
+  if (viewerRole === 'teacher') {
+    if (percentage >= 100) {
+      return { label: 'Full marks', icon: null, bgClass: 'ov-perf--excellent' };
+    }
+    if (percentage >= 80) {
+      return { label: 'Strong Performance', icon: null, bgClass: 'ov-perf--excellent' };
+    }
+    if (percentage >= 60) {
+      return { label: 'Developing Performance', icon: null, bgClass: 'ov-perf--good' };
+    }
+    return { label: 'Needs Review', icon: null, bgClass: 'ov-perf--needs-work' };
+  }
   if (percentage >= 80) {
     return { label: 'Excellent Performance!', icon: '\u{1F389}', bgClass: 'ov-perf--excellent' };
   }
@@ -134,6 +155,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   onRetryFeedback,
   showSectionBreakdown = true,
   reviewNavigationEnabled = true,
+  viewerRole = 'student',
 }) => {
   const category = useMemo(() => getTestCategory(result), [result]);
   const timeSpent = formatTime(result.timeElapsed);
@@ -177,10 +199,12 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     ? `${formatPoints(result.totalScore)}/${formatPoints(result.maxScore)}`
     : `${result.correct}/${result.totalQuestions}`;
 
+  const teacherRingColor = getIntentColor(result.percentage, 'teacher');
+
   if (category === 'thcs' && result.thcsData) {
     const scaledScore = result.thcsData.scaledScore;
     ringValue = result.percentage / 100;
-    ringColor = '#4f46e5';
+    ringColor = viewerRole === 'teacher' ? teacherRingColor : '#4f46e5';
     ringCenter = ringPercentage;
     ringSub = ringScore;
     statCards = [
@@ -190,7 +214,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     ];
   } else if (category === 'ielts-reading' || category === 'ielts-listening') {
     ringValue = result.percentage / 100;
-    ringColor = '#4f46e5';
+    ringColor = viewerRole === 'teacher' ? teacherRingColor : '#4f46e5';
     ringCenter = ringPercentage;
     ringSub = ringScore;
     statCards = [
@@ -200,7 +224,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     ];
   } else {
     ringValue = result.percentage / 100;
-    ringColor = '#4f46e5';
+    ringColor = viewerRole === 'teacher' ? teacherRingColor : '#4f46e5';
     ringCenter = ringPercentage;
     ringSub = ringScore;
     statCards = [
@@ -210,7 +234,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     ];
   }
 
-  const perfLevel = getPerformanceLevel(result.percentage);
+  const perfLevel = getPerformanceLevel(result.percentage, viewerRole);
   const aiSummary = formativeFeedback?.aiFeedback?.summary?.trim();
   const sectionResults = category === 'thcs' ? result.thcsData?.sectionResults || [] : [];
   const visibleSectionResults = showAllSections ? sectionResults : sectionResults.slice(0, 3);
@@ -312,7 +336,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                     className="ov-section-bar-fill"
                     style={{
                       width: `${section.totalCount > 0 ? (section.correctCount / section.totalCount) * 100 : 0}%`,
-                      background: getIntentColor(section.totalCount > 0 ? (section.correctCount / section.totalCount) * 100 : 0),
+                      background: getIntentColor(section.totalCount > 0 ? (section.correctCount / section.totalCount) * 100 : 0, viewerRole),
                     }}
                   />
                 </div>
@@ -345,7 +369,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                     className="ov-section-bar-fill"
                     style={{
                       width: `${passage.total > 0 ? (passage.correct / passage.total) * 100 : 0}%`,
-                      background: getIntentColor(passage.total > 0 ? (passage.correct / passage.total) * 100 : 0),
+                      background: getIntentColor(passage.total > 0 ? (passage.correct / passage.total) * 100 : 0, viewerRole),
                     }}
                   />
                 </div>
@@ -358,7 +382,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
       {aiSummary ? (
         <div className={`ov-perf-card fade-in-d4 ${perfLevel.bgClass}`} data-testid="ov-perf-card">
-          <span className="ov-perf-icon">{perfLevel.icon}</span>
+          {perfLevel.icon ? <span className="ov-perf-icon">{perfLevel.icon}</span> : null}
           <div className="ov-perf-copy">
             <span className="ov-perf-label">{perfLevel.label}</span>
             <p className="ov-perf-summary">{aiSummary}</p>
@@ -371,8 +395,12 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           <div className="ov-shimmer-header">
             <div className="ov-shimmer-spinner" />
             <div>
-              <div className="ov-shimmer-title">Generating personalized feedback...</div>
-              <div className="ov-shimmer-sub">AI is analyzing your performance</div>
+              <div className="ov-shimmer-title">
+                {viewerRole === 'teacher' ? 'Generating submission analysis...' : 'Generating personalized feedback...'}
+              </div>
+              <div className="ov-shimmer-sub">
+                {viewerRole === 'teacher' ? 'AI is analyzing student performance' : 'AI is analyzing your performance'}
+              </div>
             </div>
           </div>
           {[85, 70, 55, 40].map((width, index) => (

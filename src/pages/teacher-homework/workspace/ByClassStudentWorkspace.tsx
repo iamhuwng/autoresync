@@ -1,0 +1,733 @@
+import React, { useMemo, useState } from 'react';
+import {
+    IconArrowLeft,
+    IconArrowRight,
+    IconChevronRight,
+    IconRefresh,
+    IconSearch,
+    IconUser,
+    IconX,
+} from '@tabler/icons-react';
+import { TeacherStateBlock } from '../../../components/teacher-ui';
+import { isBookHomeworkCompatibilityProjection } from '../../../services/book-homework/bookHomeworkCompatibilityProjection.service';
+import type { HomeworkAssignment } from '../../../types/homework.types';
+import {
+    formatMaterialLabel,
+    formatVietnamShortDateTime,
+    getFallbackAssignmentMetrics,
+    getHumanHomeworkStatus,
+    getInitials,
+    isRawUidLike,
+    normalizeVietnamese,
+    pickAvatarTone,
+    resolveStudentDisplayIdentity,
+    type AssignmentMetrics,
+} from './homeworkCalendarUtils';
+import { useClassRosterHealth, type ClassRosterHealthRow } from './useHomeworkHydration';
+import { HomeworkHoverCard } from './HomeworkHoverCard';
+
+export interface SelectedClassContext {
+    readonly classId: string;
+    readonly className: string;
+}
+
+export interface InspectedStudentTarget {
+    readonly studentId: string;
+    readonly studentName: string;
+    readonly classId?: string;
+    readonly className?: string;
+}
+
+export interface ByClassStudentWorkspaceProps {
+    readonly assignments: readonly HomeworkAssignment[];
+    readonly selectedClass: SelectedClassContext | null;
+    readonly inspectedStudentId: string | null;
+    readonly metricsByHomeworkId: ReadonlyMap<string, AssignmentMetrics>;
+    readonly onSelectClass: (next: SelectedClassContext | null) => void;
+    readonly onSelectStudent: (student: InspectedStudentTarget) => void;
+    readonly onOpenDetail: (homework: HomeworkAssignment) => void;
+    readonly onCreateHomework: () => void;
+}
+
+interface ClassTargetSummary {
+    readonly classId: string;
+    readonly className: string;
+    readonly activeCount: number;
+    readonly overdueCount: number;
+    readonly totalCount: number;
+    readonly studentCount: number;
+    readonly avgCompletionRate: number;
+    readonly assignments: HomeworkAssignment[];
+}
+
+interface DirectStudentSummary {
+    readonly studentId: string;
+    readonly studentName: string;
+    readonly shortId?: string;
+    readonly isFallbackName: boolean;
+    readonly activeCount: number;
+    readonly overdueCount: number;
+    readonly totalCount: number;
+    readonly assignments: HomeworkAssignment[];
+}
+
+export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = ({
+    assignments,
+    selectedClass,
+    inspectedStudentId,
+    metricsByHomeworkId,
+    onSelectClass,
+    onSelectStudent,
+    onOpenDetail,
+    onCreateHomework,
+}) => {
+    const [search, setSearch] = useState('');
+    const [classSubView, setClassSubView] = useState<'roster' | 'ledger'>('roster');
+    const [now] = useState(() => Date.now());
+
+    const activeAssignments = useMemo(
+        () => assignments.filter((hw) => !hw.archived),
+        [assignments],
+    );
+
+    const { classTargets, directStudents } = useMemo(() => {
+        const classMap = new Map<string, { name: string; items: HomeworkAssignment[] }>();
+        const studentMap = new Map<string, { name: string; items: HomeworkAssignment[] }>();
+        const harvestedNames = new Map<string, string>();
+
+        // First pass: harvest any readable student name from any assignment targeting this student.
+        for (const hw of activeAssignments) {
+            if (hw.target.type === 'students' && hw.target.studentNames) {
+                hw.target.studentIds.forEach((studentId, index) => {
+                    const candidate = hw.target.type === 'students' ? hw.target.studentNames?.[index]?.trim() : undefined;
+                    if (candidate && !isRawUidLike(candidate) && !harvestedNames.has(studentId)) {
+                        harvestedNames.set(studentId, candidate);
+                    }
+                });
+            }
+        }
+
+        for (const hw of activeAssignments) {
+            if (hw.target.type === 'class') {
+                const entry = classMap.get(hw.target.classId) ?? {
+                    name: hw.target.className || hw.target.classId,
+                    items: [],
+                };
+                entry.items.push(hw);
+                classMap.set(hw.target.classId, entry);
+            } else if (hw.target.type === 'students') {
+                hw.target.studentIds.forEach((studentId, index) => {
+                    const candidate = hw.target.type === 'students'
+                        ? (hw.target.studentNames?.[index] || '')
+                        : '';
+                    const bestName = harvestedNames.get(studentId) || candidate;
+                    const entry = studentMap.get(studentId) ?? { name: bestName, items: [] };
+                    if (!entry.name && bestName) {
+                        entry.name = bestName;
+                    }
+                    entry.items.push(hw);
+                    studentMap.set(studentId, entry);
+                });
+            }
+        }
+
+        const classes: ClassTargetSummary[] = Array.from(classMap.entries()).map(([classId, data]) => {
+            const nonClosed = data.items.filter((hw) => hw.status !== 'closed');
+            const activeCount = nonClosed.filter((hw) => hw.status === 'active' || hw.status === 'scheduled').length;
+            const overdueCount = nonClosed.filter(
+                (hw) => hw.status === 'past_due' || (hw.status !== 'scheduled' && hw.scheduling.dueDate < now),
+            ).length;
+            const latest = [...data.items].sort((a, b) => b.createdAt - a.createdAt)[0];
+            const studentCount = latest?.stats?.totalAssigned ?? 0;
+
+            const legacyItems = data.items.filter((hw) => !isBookHomeworkCompatibilityProjection(hw));
+            const completionSum = legacyItems.reduce((sum, hw) => {
+                const m = metricsByHomeworkId.get(hw.id) ?? getFallbackAssignmentMetrics(hw);
+                return sum + m.completionRate;
+            }, 0);
+            const avgCompletionRate = legacyItems.length > 0
+                ? Math.round(completionSum / legacyItems.length)
+                : 0;
+
+            return {
+                classId,
+                className: data.name,
+                activeCount,
+                overdueCount,
+                totalCount: data.items.length,
+                studentCount,
+                avgCompletionRate,
+                assignments: data.items,
+            };
+        }).sort((a, b) => {
+            if (b.overdueCount !== a.overdueCount) return b.overdueCount - a.overdueCount;
+            if (b.activeCount !== a.activeCount) return b.activeCount - a.activeCount;
+            return a.className.localeCompare(b.className, 'vi', { sensitivity: 'base' });
+        });
+
+        const students: DirectStudentSummary[] = Array.from(studentMap.entries()).map(([studentId, data]) => {
+            const nonClosed = data.items.filter((hw) => hw.status !== 'closed');
+            const activeCount = nonClosed.filter((hw) => hw.status === 'active' || hw.status === 'scheduled').length;
+            const overdueCount = nonClosed.filter(
+                (hw) => hw.status === 'past_due' || (hw.status !== 'scheduled' && hw.scheduling.dueDate < now),
+            ).length;
+            const identity = resolveStudentDisplayIdentity(studentId, data.name);
+            return {
+                studentId,
+                studentName: identity.displayName,
+                shortId: identity.shortId,
+                isFallbackName: identity.isFallback,
+                activeCount,
+                overdueCount,
+                totalCount: data.items.length,
+                assignments: data.items,
+            };
+        }).sort((a, b) => {
+            if (b.overdueCount !== a.overdueCount) return b.overdueCount - a.overdueCount;
+            return a.studentName.localeCompare(b.studentName, 'vi', { sensitivity: 'base' });
+        });
+
+        return { classTargets: classes, directStudents: students };
+    }, [activeAssignments, metricsByHomeworkId, now]);
+
+    const activeClassSummary = useMemo(
+        () => (selectedClass
+            ? classTargets.find((item) => item.classId === selectedClass.classId) ?? null
+            : null),
+        [classTargets, selectedClass],
+    );
+
+    const activeClassHomework = useMemo(
+        () => activeClassSummary?.assignments ?? [],
+        [activeClassSummary],
+    );
+
+    const rosterHealth = useClassRosterHealth(
+        selectedClass?.classId ?? null,
+        activeClassHomework,
+    );
+
+    const normalizedSearch = normalizeVietnamese(search);
+
+    const filteredClasses = useMemo(() => {
+        if (!normalizedSearch) return classTargets;
+        return classTargets.filter((cls) =>
+            normalizeVietnamese(cls.className).includes(normalizedSearch)
+            || cls.assignments.some((hw) =>
+                normalizeVietnamese(hw.title || hw.materialTitle).includes(normalizedSearch),
+            ),
+        );
+    }, [classTargets, normalizedSearch]);
+
+    const filteredDirectStudents = useMemo(() => {
+        if (!normalizedSearch) return directStudents;
+        return directStudents.filter((stu) =>
+            normalizeVietnamese(stu.studentName).includes(normalizedSearch)
+            || stu.assignments.some((hw) =>
+                normalizeVietnamese(hw.title || hw.materialTitle).includes(normalizedSearch),
+            ),
+        );
+    }, [directStudents, normalizedSearch]);
+
+    const filteredRosterRows = useMemo(() => {
+        if (!normalizedSearch) return rosterHealth.rows;
+        return rosterHealth.rows.filter((row) =>
+            normalizeVietnamese(row.studentName).includes(normalizedSearch)
+            || (row.studentEmail && normalizeVietnamese(row.studentEmail).includes(normalizedSearch)),
+        );
+    }, [normalizedSearch, rosterHealth.rows]);
+
+    // ── Level B: Full-Width Selected Class Workspace ───────────────────────
+    if (selectedClass) {
+        const classTitle = activeClassSummary?.className ?? selectedClass.className;
+        const totalStudents = rosterHealth.rows.length || activeClassSummary?.studentCount || 0;
+        const overdueCount = activeClassSummary?.overdueCount ?? 0;
+
+        return (
+            <div className="hw-class-workspace" data-testid="hw-class-workspace">
+                <div className="hw-class-workspace__head">
+                    <div className="hw-class-workspace__identity">
+                        <button
+                            type="button"
+                            className="hw-ws-btn"
+                            onClick={() => {
+                                setSearch('');
+                                onSelectClass(null);
+                            }}
+                        >
+                            <IconArrowLeft size={14} stroke={1.9} aria-hidden="true" />
+                            <span>All Classes &amp; Students</span>
+                        </button>
+                        <div className="hw-class-workspace__title-group">
+                            <span
+                                className={`hw-monogram hw-monogram--lg hw-monogram--${pickAvatarTone(selectedClass.classId)}`}
+                                aria-hidden="true"
+                            >
+                                {getInitials(classTitle)}
+                            </span>
+                            <div>
+                                <h2 className="hw-class-workspace__title">{classTitle}</h2>
+                                <p className="hw-dim">
+                                    {totalStudents} student{totalStudents === 1 ? '' : 's'}
+                                    {' · '}
+                                    {activeClassHomework.length} assignment{activeClassHomework.length === 1 ? '' : 's'}
+                                    {overdueCount > 0 ? ` · ${overdueCount} overdue` : ''}
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="hw-class-workspace__controls">
+                        <div className="hw-ws-segmented" role="group" aria-label="Class view mode">
+                            <button
+                                type="button"
+                                className="hw-ws-segmented__btn"
+                                aria-pressed={classSubView === 'roster'}
+                                onClick={() => setClassSubView('roster')}
+                            >
+                                Student Roster ({totalStudents})
+                            </button>
+                            <button
+                                type="button"
+                                className="hw-ws-segmented__btn"
+                                aria-pressed={classSubView === 'ledger'}
+                                onClick={() => setClassSubView('ledger')}
+                            >
+                                Class Assignments ({activeClassHomework.length})
+                            </button>
+                        </div>
+                        <button
+                            type="button"
+                            className="hw-icon-btn"
+                            aria-label="Refresh class roster"
+                            onClick={() => void rosterHealth.refetch()}
+                        >
+                            <IconRefresh size={15} stroke={1.8} aria-hidden="true" />
+                        </button>
+                    </div>
+                </div>
+
+                {classSubView === 'roster' ? (
+                    <>
+                        <div className="hw-class-workspace__search">
+                            <div className="hw-search-field">
+                                <IconSearch size={15} stroke={1.8} className="hw-search-field__icon" aria-hidden="true" />
+                                <input
+                                    type="search"
+                                    className="hw-search-field__input"
+                                    placeholder="Find a student in this class..."
+                                    aria-label="Search students in class"
+                                    value={search}
+                                    onChange={(event) => setSearch(event.target.value)}
+                                />
+                                {search ? (
+                                    <button
+                                        type="button"
+                                        className="hw-search-field__clear"
+                                        aria-label="Clear student search"
+                                        onClick={() => setSearch('')}
+                                    >
+                                        <IconX size={14} stroke={2} aria-hidden="true" />
+                                    </button>
+                                ) : null}
+                            </div>
+                            {rosterHealth.totalAssignmentCount > rosterHealth.hydratedAssignmentCount ? (
+                                <span className="hw-dim">
+                                    Health reflects the {rosterHealth.hydratedAssignmentCount} most recent assignments.
+                                </span>
+                            ) : null}
+                        </div>
+
+                        {rosterHealth.loading ? (
+                            <TeacherStateBlock
+                                variant="loading"
+                                title="Loading student homework health..."
+                                compact
+                            />
+                        ) : rosterHealth.error ? (
+                            <TeacherStateBlock
+                                variant="error"
+                                title="Unable to load class roster"
+                                detail={rosterHealth.error}
+                                actionLabel="Retry"
+                                onAction={() => void rosterHealth.refetch()}
+                                compact
+                            />
+                        ) : filteredRosterRows.length === 0 ? (
+                            <div className="hw-empty-state">
+                                <h3 className="hw-empty-state__title">No students found</h3>
+                                <p className="hw-empty-state__detail">
+                                    {search
+                                        ? 'No student names match your search in this class.'
+                                        : 'Enroll students in this class to track their homework progress.'}
+                                </p>
+                            </div>
+                        ) : (
+                            <div className="hw-table-wrap">
+                                <table className="hw-ledger-table hw-roster-table" data-testid="hw-class-roster-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Student</th>
+                                            <th>Completed</th>
+                                            <th>Overdue</th>
+                                            <th>Avg Score</th>
+                                            <th className="hw-ledger-table__act-col" aria-label="Inspect" />
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {filteredRosterRows.map((row: ClassRosterHealthRow) => {
+                                            const isInspected = inspectedStudentId === row.studentId;
+                                            const pct = row.assignedCount > 0
+                                                ? Math.min(100, (row.completedCount / row.assignedCount) * 100)
+                                                : 0;
+                                            const subNote = row.inProgressCount > 0
+                                                ? `${row.inProgressCount} in progress`
+                                                : row.assignedCount > 0 && row.completedCount >= row.assignedCount
+                                                    ? 'All caught up'
+                                                    : row.assignedCount - row.completedCount > 0
+                                                        ? `${row.assignedCount - row.completedCount} remaining`
+                                                        : 'No active homework';
+
+                                            return (
+                                                <tr
+                                                    key={row.studentId}
+                                                    className={`hw-ledger-row hw-roster-row${isInspected ? ' is-selected' : ''}`}
+                                                    data-testid={`hw-roster-student-${row.studentId}`}
+                                                    onClick={() =>
+                                                        onSelectStudent({
+                                                            studentId: row.studentId,
+                                                            studentName: row.studentName,
+                                                            classId: selectedClass.classId,
+                                                            className: classTitle,
+                                                        })
+                                                    }
+                                                >
+                                                    <td className="hw-roster-col-student">
+                                                        <div className="hw-student-cell">
+                                                            <span
+                                                                className={`hw-avatar hw-avatar--${pickAvatarTone(row.studentId)}`}
+                                                                aria-hidden="true"
+                                                            >
+                                                                {getInitials(row.studentName)}
+                                                            </span>
+                                                            <div className="hw-student-cell__copy">
+                                                                <strong className="hw-student-cell__name">{row.studentName}</strong>
+                                                                <span className="hw-dim">{subNote}</span>
+                                                            </div>
+                                                        </div>
+                                                    </td>
+                                                    <td className="hw-roster-col-completed">
+                                                        <div className="hw-progress-inline">
+                                                            <span className="hw-bar-track hw-bar-track--compact" aria-hidden="true">
+                                                                <span className="hw-bar-done" style={{ width: `${pct}%` }} />
+                                                            </span>
+                                                            <span className="hw-tnum">
+                                                                {row.completedCount} / {row.assignedCount}
+                                                            </span>
+                                                        </div>
+                                                    </td>
+                                                    <td className="hw-roster-col-overdue">
+                                                        {row.overdueCount > 0 ? (
+                                                            <span className="hw-status-ink hw-status-ink--red">
+                                                                <span className="hw-dot hw-dot--red" aria-hidden="true" />
+                                                                <span>{row.overdueCount} overdue</span>
+                                                            </span>
+                                                        ) : (
+                                                            <span className="hw-dim">0</span>
+                                                        )}
+                                                    </td>
+                                                    <td className="hw-tnum hw-roster-col-score">
+                                                        {row.averageScore !== null ? (
+                                                            <span
+                                                                className={`hw-score-ink hw-score-ink--${
+                                                                    row.averageScore >= 80
+                                                                        ? 'sage'
+                                                                        : row.averageScore >= 60
+                                                                            ? 'warm'
+                                                                            : 'red'
+                                                                }`}
+                                                            >
+                                                                {row.averageScore}%
+                                                            </span>
+                                                        ) : (
+                                                            <span className="hw-dim">—</span>
+                                                        )}
+                                                    </td>
+                                                    <td className="hw-ledger-table__act-col">
+                                                        <button
+                                                            type="button"
+                                                            className={`hw-ws-btn hw-ws-btn--sm${isInspected ? ' hw-ws-btn--sage-soft' : ' hw-ws-btn--ghost hw-ws-btn--accent-text'}`}
+                                                            onClick={(event) => {
+                                                                event.stopPropagation();
+                                                                onSelectStudent({
+                                                                    studentId: row.studentId,
+                                                                    studentName: row.studentName,
+                                                                    classId: selectedClass.classId,
+                                                                    className: classTitle,
+                                                                });
+                                                            }}
+                                                        >
+                                                            <span>{isInspected ? 'Inspecting' : 'Inspect'}</span>
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </>
+                ) : (
+                    <div className="hw-table-wrap">
+                        <table className="hw-ledger-table hw-class-assignments-table" data-testid="hw-class-assignments-table">
+                            <thead>
+                                <tr>
+                                    <th>Assignment</th>
+                                    <th>Due Date</th>
+                                    <th>Status</th>
+                                    <th>Progress</th>
+                                    <th className="hw-ledger-table__act-col" aria-label="Open" />
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {activeClassHomework.map((hw) => {
+                                    const isBook = isBookHomeworkCompatibilityProjection(hw);
+                                    const metrics = metricsByHomeworkId.get(hw.id) ?? getFallbackAssignmentMetrics(hw);
+                                    const status = getHumanHomeworkStatus(hw, now, metrics);
+                                    return (
+                                        <tr key={hw.id} className="hw-ledger-row">
+                                            <td className="hw-class-col-title">
+                                                <div className="hw-ledger-title-block">
+                                                    <HomeworkHoverCard
+                                                        homework={hw}
+                                                        metrics={metrics}
+                                                        onOpenDetail={onOpenDetail}
+                                                    />
+                                                    <span className="hw-dim">{formatMaterialLabel(hw)}</span>
+                                                </div>
+                                            </td>
+                                            <td className="hw-tnum hw-class-col-due">
+                                                {formatVietnamShortDateTime(hw.scheduling.dueDate)}
+                                            </td>
+                                            <td className="hw-class-col-status">
+                                                <span className={`hw-status-ink hw-status-ink--${status.tone}`}>
+                                                    <span className={`hw-dot hw-dot--${status.tone}`} aria-hidden="true" />
+                                                    <span>{status.label}</span>
+                                                </span>
+                                            </td>
+                                            <td className="hw-tnum hw-class-col-progress">
+                                                {isBook ? (
+                                                    <span className="hw-dim">Book projection</span>
+                                                ) : (
+                                                    `${metrics.uniqueSubmitted} / ${metrics.totalAssigned}`
+                                                )}
+                                            </td>
+                                            <td className="hw-ledger-table__act-col">
+                                                <button
+                                                    type="button"
+                                                    className="hw-ws-btn hw-ws-btn--ghost hw-ws-btn--sm hw-ws-btn--accent-text"
+                                                    onClick={() => onOpenDetail(hw)}
+                                                >
+                                                    <span>Open Detail</span>
+                                                    <IconArrowRight size={13} stroke={1.9} aria-hidden="true" />
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </div>
+        );
+    }
+
+    // ── Level A: Full-Width Class & Individual Student Directory ───────────
+    return (
+        <div className="hw-targets-dir" data-testid="hw-targets-directory">
+            <div className="hw-catalog-toolbar">
+                <div className="hw-search-field">
+                    <IconSearch size={15} stroke={1.8} className="hw-search-field__icon" aria-hidden="true" />
+                    <input
+                        type="search"
+                        className="hw-search-field__input"
+                        placeholder="Find a class or student to check their homework..."
+                        aria-label="Search classes or students"
+                        value={search}
+                        onChange={(event) => setSearch(event.target.value)}
+                    />
+                    {search ? (
+                        <button
+                            type="button"
+                            className="hw-search-field__clear"
+                            aria-label="Clear search"
+                            onClick={() => setSearch('')}
+                        >
+                            <IconX size={14} stroke={2} aria-hidden="true" />
+                        </button>
+                    ) : null}
+                </div>
+            </div>
+
+            {filteredClasses.length === 0 && filteredDirectStudents.length === 0 ? (
+                <div className="hw-empty-state">
+                    <h3 className="hw-empty-state__title">No classes or students yet</h3>
+                    <p className="hw-empty-state__detail">
+                        {search
+                            ? 'No classes or students match your search.'
+                            : 'Assign homework to a class or individual student to view progress by recipient.'}
+                    </p>
+                    {!search ? (
+                        <button
+                            type="button"
+                            className="hw-ws-btn hw-ws-btn--primary"
+                            onClick={onCreateHomework}
+                        >
+                            Assign homework
+                        </button>
+                    ) : null}
+                </div>
+            ) : (
+                <div className="hw-dir-sections">
+                    {filteredClasses.length > 0 ? (
+                        <section className="hw-dir-section" aria-label="Classes">
+                            <h3 className="hw-dir-section__heading">
+                                <span>Classes</span>
+                                <span className="hw-count-pill">{filteredClasses.length}</span>
+                            </h3>
+                            <div className="hw-class-card-grid" role="list">
+                                {filteredClasses.map((cls) => (
+                                    <button
+                                        key={cls.classId}
+                                        type="button"
+                                        role="listitem"
+                                        className="hw-class-card"
+                                        data-testid={`hw-class-card-${cls.classId}`}
+                                        onClick={() => {
+                                            setSearch('');
+                                            setClassSubView('roster');
+                                            onSelectClass({ classId: cls.classId, className: cls.className });
+                                        }}
+                                    >
+                                        <div className="hw-class-card__top">
+                                            <div className="hw-class-card__identity">
+                                                <span
+                                                    className={`hw-monogram hw-monogram--lg hw-monogram--${pickAvatarTone(cls.classId)}`}
+                                                    aria-hidden="true"
+                                                >
+                                                    {getInitials(cls.className)}
+                                                </span>
+                                                <div className="hw-class-card__copy">
+                                                    <strong className="hw-dir-row__title">{cls.className}</strong>
+                                                    <span className="hw-dim">
+                                                        {cls.studentCount} student{cls.studentCount === 1 ? '' : 's'}
+                                                        {' · '}
+                                                        {cls.totalCount} assignment{cls.totalCount === 1 ? '' : 's'}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            <IconChevronRight size={17} stroke={1.8} className="hw-dir-row__chev" aria-hidden="true" />
+                                        </div>
+
+                                        <div className="hw-class-card__progress">
+                                            <span className="hw-bar-track hw-bar-track--full" aria-hidden="true">
+                                                <span className="hw-bar-done" style={{ width: `${cls.avgCompletionRate}%` }} />
+                                            </span>
+                                            <span className="hw-class-card__pct hw-tnum">
+                                                {cls.avgCompletionRate}% avg completion
+                                            </span>
+                                        </div>
+
+                                        <div className="hw-class-card__footer">
+                                            {cls.overdueCount > 0 ? (
+                                                <span className="hw-status-ink hw-status-ink--red">
+                                                    <span className="hw-dot hw-dot--red" aria-hidden="true" />
+                                                    <span>{cls.overdueCount} overdue</span>
+                                                </span>
+                                            ) : null}
+                                            {cls.overdueCount > 0 && cls.activeCount > 0 ? (
+                                                <span className="hw-meta-sep" aria-hidden="true">·</span>
+                                            ) : null}
+                                            {cls.activeCount > 0 ? (
+                                                <span className="hw-status-ink hw-status-ink--sage">
+                                                    <span>{cls.activeCount} active</span>
+                                                </span>
+                                            ) : null}
+                                            {cls.overdueCount === 0 && cls.activeCount === 0 ? (
+                                                <span className="hw-dim">All caught up</span>
+                                            ) : null}
+                                        </div>
+                                    </button>
+                                ))}
+                            </div>
+                        </section>
+                    ) : null}
+
+                    {filteredDirectStudents.length > 0 ? (
+                        <section className="hw-dir-section" aria-label="Individual students">
+                            <h3 className="hw-dir-section__heading">
+                                <span>Direct Student Assignments</span>
+                                <span className="hw-count-pill">{filteredDirectStudents.length}</span>
+                            </h3>
+                            <div className="hw-dir-list" role="list">
+                                {filteredDirectStudents.map((stu) => {
+                                    const isInspected = inspectedStudentId === stu.studentId;
+                                    return (
+                                        <button
+                                            key={stu.studentId}
+                                            type="button"
+                                            role="listitem"
+                                            className={`hw-dir-row${isInspected ? ' is-selected' : ''}`}
+                                            data-testid={`hw-direct-student-${stu.studentId}`}
+                                            onClick={() =>
+                                                onSelectStudent({
+                                                    studentId: stu.studentId,
+                                                    studentName: stu.studentName,
+                                                })
+                                            }
+                                        >
+                                            <div className="hw-dir-row__left">
+                                                <span
+                                                    className="hw-avatar hw-avatar--sand"
+                                                    aria-hidden="true"
+                                                >
+                                                    {stu.isFallbackName ? <IconUser size={15} stroke={1.8} /> : getInitials(stu.studentName)}
+                                                </span>
+                                                <div className="hw-dir-row__copy">
+                                                    <span className="hw-dir-row__title-wrap">
+                                                        <strong className="hw-dir-row__title">{stu.studentName}</strong>
+                                                        {stu.shortId ? (
+                                                            <span className="hw-uid-chip">{stu.shortId}</span>
+                                                        ) : null}
+                                                    </span>
+                                                    <span className="hw-dim">
+                                                        {stu.totalCount} direct assignment{stu.totalCount === 1 ? '' : 's'}
+                                                    </span>
+                                                </div>
+                                            </div>
+
+                                            <div className="hw-dir-row__right">
+                                                {stu.overdueCount > 0 ? (
+                                                    <span className="hw-status-ink hw-status-ink--red">
+                                                        <span className="hw-dot hw-dot--red" aria-hidden="true" />
+                                                        <span>{stu.overdueCount} overdue</span>
+                                                    </span>
+                                                ) : null}
+                                                <span className="hw-dir-inspect-link">
+                                                    <span>Inspect</span>
+                                                    <IconArrowRight size={13} stroke={1.9} aria-hidden="true" />
+                                                </span>
+                                            </div>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </section>
+                    ) : null}
+                </div>
+            )}
+        </div>
+    );
+};

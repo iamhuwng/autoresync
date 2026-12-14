@@ -16,24 +16,28 @@ interface HomeworkAlertBannerProps {
 
 const toneStyles: Record<HomeworkAlertItem['tone'], CSSProperties> = {
     info: {
-        background: 'linear-gradient(135deg, rgba(59,130,246,0.12), rgba(191,219,254,0.45))',
-        border: '1px solid rgba(59,130,246,0.2)',
-        color: '#1d4ed8',
+        background: 'rgba(63, 106, 88, 0.065)',
+        border: '1px solid rgba(63, 106, 88, 0.14)',
+        borderInlineStart: '2px solid #3f6a58',
+        color: '#263d31',
     },
     warning: {
-        background: 'linear-gradient(135deg, rgba(245,158,11,0.14), rgba(254,243,199,0.6))',
-        border: '1px solid rgba(245,158,11,0.24)',
-        color: '#b45309',
+        background: 'rgba(180, 120, 12, 0.075)',
+        border: '1px solid rgba(140, 74, 47, 0.16)',
+        borderInlineStart: '2px solid #8c4a2f',
+        color: '#8c4a2f',
     },
     danger: {
-        background: 'linear-gradient(135deg, rgba(239,68,68,0.12), rgba(254,226,226,0.6))',
-        border: '1px solid rgba(239,68,68,0.22)',
-        color: '#b91c1c',
+        background: 'rgba(184, 50, 39, 0.07)',
+        border: '1px solid rgba(154, 61, 52, 0.16)',
+        borderInlineStart: '2px solid #9a3d34',
+        color: '#9a3d34',
     },
     success: {
-        background: 'linear-gradient(135deg, rgba(16,185,129,0.12), rgba(209,250,229,0.6))',
-        border: '1px solid rgba(16,185,129,0.2)',
-        color: '#047857',
+        background: 'rgba(63, 106, 88, 0.065)',
+        border: '1px solid rgba(63, 106, 88, 0.14)',
+        borderInlineStart: '2px solid #3f6a58',
+        color: '#263d31',
     },
 };
 
@@ -46,8 +50,8 @@ function HomeworkAlertBanner({ alerts }: HomeworkAlertBannerProps) {
         <div
             style={{
                 display: 'grid',
-                gap: '0.75rem',
-                marginBottom: '1rem',
+                gap: '0.625rem',
+                marginBottom: '0.25rem',
             }}
         >
             {alerts.map((alert) => (
@@ -55,18 +59,18 @@ function HomeworkAlertBanner({ alerts }: HomeworkAlertBannerProps) {
                     key={alert.id}
                     style={{
                         ...toneStyles[alert.tone],
-                        borderRadius: '1rem',
-                        padding: '0.875rem 1rem',
+                        borderRadius: '10px',
+                        padding: '0.75rem 1rem',
                         display: 'flex',
-                        gap: '1rem',
+                        gap: '0.875rem',
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         flexWrap: 'wrap',
                     }}
                 >
                     <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 700, marginBottom: '0.2rem' }}>{alert.title}</div>
-                        <div style={{ fontSize: '0.95rem', lineHeight: 1.5 }}>{alert.message}</div>
+                        <div style={{ fontWeight: 650, fontSize: '0.875rem', marginBottom: '0.15rem' }}>{alert.title}</div>
+                        <div style={{ fontSize: '0.825rem', lineHeight: 1.45, opacity: 0.92 }}>{alert.message}</div>
                     </div>
                     {alert.actionLabel && alert.onAction ? (
                         <Button
