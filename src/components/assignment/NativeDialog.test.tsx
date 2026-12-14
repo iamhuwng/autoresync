@@ -138,4 +138,49 @@ describe('NativeDialog', () => {
         fireEvent.pointerUp(dialog, { clientX: 10, clientY: 10 });
         expect(onClose).not.toHaveBeenCalled();
     });
+
+    it('supports lg/xl sizes, headerSlot/footer pins, and closeOnBackdropClick=false (closedby="closerequest")', () => {
+        const onClose = vi.fn();
+        const { container } = render(
+            <NativeDialog
+                opened={true}
+                onClose={onClose}
+                title="Assign Homework"
+                size="lg"
+                closeOnBackdropClick={false}
+                headerSlot={<div data-testid="readiness-bar">3/3 ready</div>}
+                footer={<button type="button">Save</button>}
+            >
+                <p>Body</p>
+            </NativeDialog>
+        );
+
+        const dialog = container.querySelector('dialog')!;
+        expect(dialog).toHaveClass('assignment-dialog', 'assignment-dialog--lg');
+        expect(dialog).toHaveAttribute('closedby', 'closerequest');
+        expect(screen.getByTestId('readiness-bar')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+
+        vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue({
+            left: 100,
+            right: 400,
+            top: 100,
+            bottom: 300,
+            width: 300,
+            height: 200,
+            x: 100,
+            y: 100,
+            toJSON: () => ({}),
+        });
+
+        // Outside click must NOT dismiss when closeOnBackdropClick=false
+        fireEvent.pointerDown(dialog, { clientX: 10, clientY: 10 });
+        fireEvent.pointerUp(dialog, { clientX: 10, clientY: 10 });
+        expect(onClose).not.toHaveBeenCalled();
+
+        // Native Escape cancel still closes when not busy
+        const cancelEvent = new Event('cancel', { cancelable: true });
+        dialog.dispatchEvent(cancelEvent);
+        expect(cancelEvent.defaultPrevented).toBe(false);
+    });
 });

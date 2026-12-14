@@ -49,9 +49,9 @@
 }
 
 .hw-default-pill--btn:hover {
-  background: var(--hw-bg-accent-soft, #eef2ff);
-  color: var(--hw-accent-hover, #3f34d6);
-  border-color: var(--hw-accent, #4d44e3);
+  background: var(--hw-bg-accent-soft, #e7f0e4);
+  color: var(--hw-accent-hover, #345849);
+  border-color: var(--hw-accent, #3f6a58);
 }
 
 @media (max-width: 768px), (pointer: coarse) {

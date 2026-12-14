@@ -1669,37 +1669,35 @@ describe('HomeworkCreateModal', () => {
         expect(css).toMatch(/\.hw-step-content\[hidden\]\s*\{[^}]*display:\s*none;/);
     });
 
-    it('closes only the topmost nested HomeworkModalShell when pressing Escape', () => {
+    it('renders stacked HomeworkModalShell instances as native <dialog> elements and closes each via native cancel/close', () => {
         const onParentClose = vi.fn();
         const onChildClose = vi.fn();
 
-        const { rerender } = render(
+        const { container } = render(
             <>
-                <HomeworkModalShell isOpen={true} onClose={onParentClose} title="Parent Modal">
+                <HomeworkModalShell isOpen={true} onClose={onParentClose} title="Parent Modal" overlayClassName="parent-shell">
                     <button type="button">Parent Action</button>
                 </HomeworkModalShell>
-                <HomeworkModalShell isOpen={true} onClose={onChildClose} title="Child Modal">
+                <HomeworkModalShell isOpen={true} onClose={onChildClose} title="Child Modal" overlayClassName="child-shell">
                     <button type="button">Child Action</button>
                 </HomeworkModalShell>
             </>,
         );
 
-        fireEvent.keyDown(window, { key: 'Escape' });
+        const parentDialog = container.querySelector('dialog.parent-shell') as HTMLDialogElement;
+        const childDialog = container.querySelector('dialog.child-shell') as HTMLDialogElement;
+        expect(parentDialog).toBeInTheDocument();
+        expect(childDialog).toBeInTheDocument();
+
+        // Native close on child invokes only onChildClose
+        childDialog.removeAttribute('open');
+        childDialog.dispatchEvent(new Event('close'));
         expect(onChildClose).toHaveBeenCalledTimes(1);
         expect(onParentClose).not.toHaveBeenCalled();
 
-        rerender(
-            <>
-                <HomeworkModalShell isOpen={true} onClose={onParentClose} title="Parent Modal">
-                    <button type="button">Parent Action</button>
-                </HomeworkModalShell>
-                <HomeworkModalShell isOpen={false} onClose={onChildClose} title="Child Modal">
-                    <button type="button">Child Action</button>
-                </HomeworkModalShell>
-            </>,
-        );
-
-        fireEvent.keyDown(window, { key: 'Escape' });
+        // Native close on parent invokes onParentClose
+        parentDialog.removeAttribute('open');
+        parentDialog.dispatchEvent(new Event('close'));
         expect(onParentClose).toHaveBeenCalledTimes(1);
     });
 
@@ -1931,54 +1929,42 @@ describe('HomeworkCreateModal', () => {
         await waitFor(() => expect(screen.getByRole('button', { name: 'Assign Homework' })).toBeEnabled());
     });
 
-    it('includes position: fixed focusable controls inside HomeworkModalShell Tab trap', () => {
-        render(
-            <HomeworkModalShell isOpen onClose={vi.fn()} title="Fixed Trap Dialog">
+    it('renders HomeworkModalShell on native <dialog> with readiness progress steps and closedby semantics', () => {
+        const { container } = render(
+            <HomeworkModalShell
+                isOpen
+                onClose={vi.fn()}
+                title="Native Shell Dialog"
+                closeOnBackdropClick={false}
+                readinessSteps={[
+                    { id: 'material', label: 'Material', done: true },
+                    { id: 'audience', label: 'Audience', done: true },
+                    { id: 'due', label: 'Due date', done: false },
+                ]}
+            >
                 <button type="button">First Button</button>
-                <button type="button" style={{ position: 'fixed', top: 20, left: 20 }}>
-                    Fixed Control
-                </button>
             </HomeworkModalShell>,
         );
 
-        const closeBtn = screen.getByRole('button', { name: 'Close dialog' });
-        const fixedBtn = screen.getByRole('button', { name: 'Fixed Control' });
-        closeBtn.focus();
-
-        // Shift+Tab from first focusable wraps to the last focusable (the fixed-position button)
-        fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
-        expect(document.activeElement).toBe(fixedBtn);
+        const dialog = container.querySelector('dialog') as HTMLDialogElement;
+        expect(dialog).toBeInTheDocument();
+        expect(dialog).toHaveAttribute('closedby', 'closerequest');
+        expect(screen.getByRole('button', { name: 'Close dialog' })).toBeInTheDocument();
+        expect(screen.getByLabelText('Assignment readiness')).toHaveTextContent('Material');
     });
 
-    it('isolates lower stacked HomeworkModalShell overlays via aria-hidden and restores them on close', () => {
-        const { rerender } = render(
-            <>
-                <HomeworkModalShell isOpen onClose={vi.fn()} title="Parent Dialog" overlayClassName="parent-shell">
-                    <p>Parent body</p>
-                </HomeworkModalShell>
-                <HomeworkModalShell isOpen onClose={vi.fn()} title="Child Dialog" overlayClassName="child-shell">
-                    <p>Child body</p>
-                </HomeworkModalShell>
-            </>,
+    it('blocks native cancel when disabledClose is true on HomeworkModalShell', () => {
+        const { container } = render(
+            <HomeworkModalShell isOpen disabledClose onClose={vi.fn()} title="Busy Dialog">
+                <p>Saving...</p>
+            </HomeworkModalShell>,
         );
 
-        const parentOverlay = document.querySelector('.parent-shell') as HTMLElement;
-        const childOverlay = document.querySelector('.child-shell') as HTMLElement;
-        expect(parentOverlay).toHaveAttribute('aria-hidden', 'true');
-        expect(childOverlay).not.toHaveAttribute('aria-hidden');
-
-        rerender(
-            <>
-                <HomeworkModalShell isOpen onClose={vi.fn()} title="Parent Dialog" overlayClassName="parent-shell">
-                    <p>Parent body</p>
-                </HomeworkModalShell>
-                <HomeworkModalShell isOpen={false} onClose={vi.fn()} title="Child Dialog" overlayClassName="child-shell">
-                    <p>Child body</p>
-                </HomeworkModalShell>
-            </>,
-        );
-
-        expect(parentOverlay).not.toHaveAttribute('aria-hidden');
+        const dialog = container.querySelector('dialog') as HTMLDialogElement;
+        expect(dialog).toHaveAttribute('closedby', 'none');
+        const cancelEvent = new Event('cancel', { cancelable: true });
+        dialog.dispatchEvent(cancelEvent);
+        expect(cancelEvent.defaultPrevented).toBe(true);
     });
 
     it('preserves standard anti-cheat preset when carried into an embedded THCS bulk material', async () => {

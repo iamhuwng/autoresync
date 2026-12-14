@@ -41,8 +41,8 @@
 }
 
 .hw-split-desk__left {
-  background: var(--hw-bg-canvas, #ffffff);
-  border-right: 1px solid var(--hw-border, rgba(29, 36, 51, 0.08));
+  background: var(--hw-bg-canvas, #fffefa);
+  border-right: 1px solid var(--hw-border, #e7e3d8);
   padding: 0.95rem 1.35rem 0.95rem 1.5rem;
   display: flex;
   flex-direction: column;
@@ -51,7 +51,7 @@
 }
 
 .hw-split-desk__right {
-  background: var(--hw-bg-schedule, #f6f7fc);
+  background: var(--hw-bg-schedule, #f6f4ec);
   padding: 0.95rem 1.5rem 0.95rem 1.35rem;
   display: flex;
   flex-direction: column;
@@ -60,7 +60,7 @@
 }
 
 .hw-split-desk-locked {
-  background: var(--hw-bg-schedule, #f6f7fc);
+  background: var(--hw-bg-schedule, #f6f4ec);
   padding: 1rem 1.5rem;
   display: flex;
   flex-direction: column;
@@ -70,9 +70,9 @@
 .hw-split-desk-locked__target {
   margin: 0;
   font-size: 0.8125rem;
-  color: var(--hw-text-secondary, #4e596e);
+  color: var(--hw-text-secondary, #485249);
   padding-bottom: 0.65rem;
-  border-bottom: 1px solid var(--hw-border, rgba(29, 36, 51, 0.08));
+  border-bottom: 1px solid var(--hw-border, #e7e3d8);
 }
 
 /* ── Audience Roster Controls (Left White Plane · Editorial Underline Tabs) ── */
@@ -112,13 +112,13 @@
 }
 
 .hw-sd-radio.is-on {
-  color: var(--hw-text-primary, #1d2433);
+  color: var(--hw-text-primary, #2f3831);
   font-weight: 600;
-  border-bottom-color: var(--hw-accent, #4d44e3);
+  border-bottom-color: var(--hw-accent, #3f6a58);
 }
 
 .hw-sd-radio:has(input:focus-visible) {
-  outline: 2px solid var(--hw-accent, #4d44e3);
+  outline: 2px solid var(--hw-accent, #3f6a58);
   outline-offset: 2px;
   border-radius: 3px;
 }
@@ -138,7 +138,7 @@
 .hw-sd-tab-count {
   font-size: 0.72rem;
   font-weight: 600;
-  color: var(--hw-accent-ink, #393b78);
+  color: var(--hw-accent-ink, #263d31);
   font-variant-numeric: tabular-nums;
 }
 
@@ -207,7 +207,7 @@
 }
 
 .hw-filter-link.is-active {
-  color: var(--hw-accent, #4d44e3);
+  color: var(--hw-accent, #3f6a58);
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 5px;
@@ -220,7 +220,7 @@
   max-height: min(260px, 38dvh);
   overflow-y: auto;
   margin: 0 -8px;
-  border-top: 1px solid var(--hw-border, #d8dfe6);
+  border-top: 1px solid var(--hw-border, #e7e3d8);
   padding-top: 0.35rem;
 }
 
@@ -234,9 +234,9 @@
   min-height: 42px;
   padding: 0.5rem 8px;
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   background: transparent;
-  color: var(--hw-text-primary, #202b38);
+  color: var(--hw-text-primary, #2f3831);
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -244,11 +244,11 @@
 }
 
 .hw-selectable-row:hover {
-  background: var(--hw-row-hover, #f2f5f8);
+  background: var(--hw-row-hover, rgba(47, 56, 49, 0.04));
 }
 
 .hw-selectable-row.is-selected {
-  background: var(--hw-row-checked, #eef0ff);
+  background: var(--hw-row-checked, rgba(63, 106, 88, 0.085));
 }
 
 .hw-selectable-info {
@@ -264,7 +264,7 @@
   margin: 0;
   font-size: 0.875rem;
   font-weight: 600;
-  color: var(--hw-text-primary, #202b38);
+  color: var(--hw-text-primary, #2f3831);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -272,7 +272,7 @@
 }
 
 .hw-selectable-row.is-selected .hw-selectable-title {
-  color: var(--hw-accent-hover, #3f34d6);
+  color: var(--hw-accent-hover, #345849);
 }
 
 .hw-selectable-meta {
@@ -281,13 +281,13 @@
   align-items: center;
   gap: 0.35rem;
   font-size: 0.75rem;
-  color: var(--hw-text-muted, #586472);
+  color: var(--hw-text-muted, #63685e);
   white-space: nowrap;
 }
 
 .hw-selected-check {
   flex: 0 0 auto;
-  color: var(--hw-accent, #4d44e3);
+  color: var(--hw-accent, #3f6a58);
   font-size: 0.875rem;
   font-weight: 700;
 }
@@ -313,7 +313,7 @@
 }
 
 .hw-sd-tag-item:hover {
-  background: var(--hw-row-hover, #f2f5f8);
+  background: var(--hw-row-hover, rgba(47, 56, 49, 0.04));
 }
 
 .hw-sd-tag-dot {

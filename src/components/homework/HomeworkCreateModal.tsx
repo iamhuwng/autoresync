@@ -984,7 +984,7 @@ export function HomeworkCreateModal({
           availableUnitKeys: unitKeys,
         });
         if (preselectedTarget?.type === 'class' && preselectedTarget.classId) {
-          const lockedEntry: ClassOption = {
+          const lockedEntry: ClassItem = {
             id: preselectedTarget.classId,
             name: preselectedTarget.className || 'Selected class',
           };
@@ -1196,7 +1196,7 @@ export function HomeworkCreateModal({
 
   const handleBookClassChange = async (
     classId: string,
-    fallbackClass?: ClassOption,
+    fallbackClass?: ClassItem,
   ): Promise<void> => {
     invalidateBookHomeworkPreview();
     const requestId = ++bookStudentsRequestId.current;
@@ -2132,6 +2132,25 @@ export function HomeworkCreateModal({
     </div>
   );
 
+  const assignReadinessSteps =
+    !isBookHomeworkFlow && !isBatchMode
+      ? [
+          {
+            id: 'material',
+            label: 'Material',
+            done: Boolean(selectedMaterial),
+            clickable: currentStep === 'assign' && !hasPreselectedMaterial,
+            onClick: () => handleStepClick('material'),
+          },
+          { id: 'audience', label: 'Audience', done: skipTargetSelection || isTargetValid() },
+          {
+            id: 'due',
+            label: 'Due date',
+            done: Boolean(isEmbeddedThcsFlow ? thcsScheduleSummary.dueDate : dueDate),
+          },
+        ]
+      : undefined;
+
   return (
     <>
       <HomeworkModalShell
@@ -2146,8 +2165,9 @@ export function HomeworkCreateModal({
         flushBody={!isBookHomeworkFlow && currentStep === 'assign'}
         overlayClassName="homework-create-modal-overlay"
         modalClassName="homework-create-modal"
-        steps={adaptiveSteps}
+        steps={assignReadinessSteps ? undefined : adaptiveSteps}
         onStepClick={handleStepClick}
+        readinessSteps={assignReadinessSteps}
         banner={banner}
         footer={footer}
       >
@@ -2624,6 +2644,7 @@ export function HomeworkCreateModal({
                   }}
                 >
                   <summary>
+                    <span className="hw-sd-opt__dot" aria-hidden="true" />
                     <span className="hw-sd-opt__title">Optional settings</span>
                     <span className="hw-sd-opt__preview">{optionalSettingsSummary}</span>
                   </summary>
@@ -2807,7 +2828,7 @@ export function HomeworkCreateModal({
                                   />
                                   <span
                                     className="hw-sd-tag-dot"
-                                    style={{ background: tag.color || '#4d44e3' }}
+                                    style={{ background: tag.color || '#3f6a58' }}
                                     aria-hidden="true"
                                   />
                                   <span>{tag.label}</span>
@@ -2856,10 +2877,10 @@ export function HomeworkCreateModal({
                           ? null
                           : item.config.feedbackTiming === 'immediate'
                             ? 'Immediate feedback'
-                            : item.config.feedbackTiming === 'after_due_date'
-                              ? 'Feedback after due date'
-                              : item.config.feedbackTiming === 'manual'
-                                ? 'Manual feedback release'
+                            : item.config.feedbackTiming === 'after_deadline'
+                              ? 'Feedback after deadline'
+                              : item.config.feedbackTiming === 'never'
+                                ? 'Score only'
                                 : 'Feedback after completion';
                       const itemTagLabels = (item.tags || [])
                         .map((tagId) => availableTags.find((t) => t.id === tagId)?.label || tagId)

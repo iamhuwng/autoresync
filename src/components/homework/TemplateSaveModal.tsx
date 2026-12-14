@@ -1,7 +1,8 @@
-import { useEffect, useId, useState, type ChangeEvent } from 'react';
-import { HomeworkModalShell } from './HomeworkModalShell';
+import { useEffect, useId, useState, type ChangeEvent, type FormEvent } from 'react';
+import { IconAlertCircle, IconBookmark } from '@tabler/icons-react';
+import { NativeDialog, setNativeDialogAutofocus } from '../assignment/NativeDialog';
 
-interface TemplateSaveModalProps {
+export interface TemplateSaveModalProps {
   isOpen: boolean;
   submitting?: boolean;
   error?: string | null;
@@ -22,6 +23,7 @@ export function TemplateSaveModal({
   const [description, setDescription] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
+  const formId = useId();
   const nameId = useId();
   const descId = useId();
   const errorId = useId();
@@ -35,7 +37,8 @@ export function TemplateSaveModal({
 
   const activeError = localError || error;
 
-  const handleSubmit = () => {
+  const handleSubmit = (event?: FormEvent) => {
+    event?.preventDefault();
     const trimmedName = name.trim();
     const trimmedDescription = description.trim();
 
@@ -61,38 +64,34 @@ export function TemplateSaveModal({
   };
 
   return (
-    <HomeworkModalShell
-      isOpen={isOpen}
+    <NativeDialog
+      opened={isOpen}
       onClose={onClose}
-      disabledClose={submitting}
+      busy={submitting}
       title="Save Homework Template"
-      subtitle="Save the current homework configuration for reuse."
       ariaLabel="Save homework template"
-      size="md"
-      zIndex={2250}
-      usePortal
-      footerEndAligned
-      banner={
-        activeError ? (
-          <div id={errorId} role="alert" className="hw-banner hw-banner--error hw-banner--flush">
-            {activeError}
-          </div>
-        ) : null
+      icon={
+        <span className="assignment-dialog__icon-badge assignment-dialog__icon-badge--sage" aria-hidden="true">
+          <IconBookmark size={16} stroke={1.9} />
+        </span>
       }
+      size="sm"
+      className="teacher-modal-dialog"
+      footerEndAligned
       footer={
         <>
           <button
             type="button"
-            className="hw-btn hw-btn--secondary"
+            className="assignment-dialog__btn assignment-dialog__btn--secondary"
             onClick={onClose}
             disabled={submitting}
           >
             Cancel
           </button>
           <button
-            type="button"
-            className="hw-btn hw-btn--primary"
-            onClick={handleSubmit}
+            type="submit"
+            form={formId}
+            className="assignment-dialog__btn assignment-dialog__btn--primary"
             disabled={submitting}
           >
             {submitting ? 'Saving...' : 'Save Template'}
@@ -100,40 +99,52 @@ export function TemplateSaveModal({
         </>
       }
     >
-      <div className="hw-field">
-        <label htmlFor={nameId} className="hw-label">
-          Template Name <span className="hw-required" aria-hidden="true">*</span>
-        </label>
-        <input
-          id={nameId}
-          type="text"
-          className="hw-input"
-          value={name}
-          aria-invalid={Boolean(localError)}
-          aria-describedby={localError ? errorId : undefined}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => {
-            setName(event.target.value);
-            if (localError) setLocalError(null);
-          }}
-          placeholder="For example: Midterm practice template"
-          required
-        />
-      </div>
+      <form id={formId} onSubmit={handleSubmit} noValidate className="assignment-dialog__field" style={{ gap: '0.85rem' }}>
+        {activeError ? (
+          <div id={errorId} role="alert" className="assignment-dialog__alert assignment-dialog__alert--error">
+            <IconAlertCircle size={16} className="assignment-dialog__alert-icon" aria-hidden="true" />
+            <span>{activeError}</span>
+          </div>
+        ) : null}
 
-      <div className="hw-field">
-        <label htmlFor={descId} className="hw-label">
-          Description (optional)
-        </label>
-        <textarea
-          id={descId}
-          className="hw-textarea"
-          value={description}
-          onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setDescription(event.target.value)}
-          placeholder="Add notes about when to reuse this template..."
-          rows={4}
-        />
-      </div>
-    </HomeworkModalShell>
+        <div className="assignment-dialog__field">
+          <label htmlFor={nameId} className="assignment-dialog__label">
+            Template Name <span className="hw-required" aria-hidden="true">*</span>
+          </label>
+          <input
+            id={nameId}
+            type="text"
+            className="assignment-dialog__input"
+            value={name}
+            ref={setNativeDialogAutofocus}
+            aria-invalid={Boolean(localError)}
+            aria-describedby={localError ? errorId : undefined}
+            onChange={(event: ChangeEvent<HTMLInputElement>) => {
+              setName(event.target.value);
+              if (localError) setLocalError(null);
+            }}
+            placeholder="e.g. Midterm Reading · 60 min"
+            disabled={submitting}
+            required
+          />
+        </div>
+
+        <div className="assignment-dialog__field">
+          <label htmlFor={descId} className="assignment-dialog__label">
+            Description (optional)
+          </label>
+          <textarea
+            id={descId}
+            className="assignment-dialog__textarea"
+            value={description}
+            onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setDescription(event.target.value)}
+            placeholder="When to reuse this configuration..."
+            rows={3}
+            disabled={submitting}
+          />
+        </div>
+      </form>
+    </NativeDialog>
   );
 }
 

@@ -70,6 +70,23 @@ export const MIGRATED_TEACHER_TARGETS = [
     'src/components/session/ModuleSessionModal.tsx',
     'src/components/session/CreateSessionModal.tsx',
     'src/components/listening-v2/materials/ListeningPartCoursePicker.tsx',
+    'src/components/assignment/NativeDialog.tsx',
+    'src/components/assignment/AssignmentModals.css',
+    'src/components/assignment/AddToClassModal.tsx',
+    'src/components/assignment/ReleaseStudentModal.tsx',
+    'src/components/modals/ConfirmDialog.tsx',
+    'src/components/homework/HomeworkModalShell.tsx',
+    'src/components/homework/HomeworkModalShell.css',
+    'src/components/homework/HomeworkCreateModal.tsx',
+    'src/components/homework/HomeworkCreateModal.css',
+    'src/components/homework/HomeworkEditModal.tsx',
+    'src/components/homework/HomeworkEditModal.css',
+    'src/components/homework/TemplateSaveModal.tsx',
+    'src/components/homework/BulkExtendModal.tsx',
+    'src/components/homework/BulkDeleteConfirmModal.tsx',
+    'src/components/homework/ExemptStudentModal.tsx',
+    'src/components/homework/ExtendStudentDeadlineModal.tsx',
+    'src/components/thcs-editor/THCSHomeworkAssignDialog.tsx',
 ];
 
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.css']);
@@ -107,7 +124,7 @@ export const LEGACY_RESIDUE_RULES = [
         id: 'no-browser-dialogs',
         label: 'Native window.alert/confirm/prompt (use TeacherConfirmDialog or shared toast instead)',
         appliesTo: (relPath) => !relPath.endsWith('.css'),
-        pattern: /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/,
+        pattern: /(?:\bwindow\.|(?<![.\w]))(?:alert|confirm|prompt)\s*\(/,
     },
     {
         id: 'no-css-zoom',

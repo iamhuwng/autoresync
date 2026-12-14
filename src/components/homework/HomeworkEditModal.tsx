@@ -487,6 +487,85 @@ export function HomeworkEditModal({
           </div>
         </section>
       ) : null}
+
+      {/* TavrixUI ChangeSummary: live diff of edited fields before saving */}
+      {(() => {
+        const changes: Array<{ label: string; value: string }> = [];
+        const origTitle = homework.title || homework.materialTitle || '';
+        if (title !== origTitle) {
+          changes.push({ label: 'Title', value: title.trim() || 'Reset to material title' });
+        }
+        if (description !== (homework.description || '')) {
+          changes.push({ label: 'Instructions', value: description.trim() ? 'Updated' : 'Cleared' });
+        }
+        if ((dueDate?.getTime() ?? null) !== (homework.scheduling.dueDate ?? null) && dueDate) {
+          changes.push({
+            label: 'Due date',
+            value: dueDate.toLocaleDateString('en-US', {
+              timeZone: 'Asia/Ho_Chi_Minh',
+              month: 'short',
+              day: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+          });
+        }
+        if ((availableFrom?.getTime() ?? null) !== (homework.scheduling.availableFrom ?? null)) {
+          changes.push({
+            label: 'Available from',
+            value: availableFrom
+              ? availableFrom.toLocaleDateString('en-US', {
+                  timeZone: 'Asia/Ho_Chi_Minh',
+                  month: 'short',
+                  day: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : 'Immediate',
+          });
+        }
+        if (timerMinutes !== (homework.config.timerMinutes != null ? String(homework.config.timerMinutes) : '')) {
+          changes.push({ label: 'Time limit', value: timerMinutes ? `${timerMinutes} min` : 'No limit' });
+        }
+        if (maxAttempts !== (homework.config.maxAttempts != null ? String(homework.config.maxAttempts) : '')) {
+          changes.push({ label: 'Max attempts', value: maxAttempts || 'Unlimited' });
+        }
+        if (!isWriting && feedbackTiming !== homework.config.feedbackTiming) {
+          changes.push({ label: 'Feedback timing', value: feedbackTiming.replace(/_/g, ' ') });
+        }
+        if (lateSubmissionAllowed !== homework.config.lateSubmissionAllowed) {
+          changes.push({
+            label: 'Late submissions',
+            value: lateSubmissionAllowed ? 'Allowed' : 'Blocked',
+          });
+        }
+        if (antiCheatTouched) {
+          changes.push({ label: 'Integrity', value: 'Updated' });
+        }
+        const origTags = homework.tags ?? [];
+        if (
+          selectedTags.length !== origTags.length ||
+          selectedTags.some((tagId) => !origTags.includes(tagId))
+        ) {
+          changes.push({ label: 'Tags', value: `${selectedTags.length} selected` });
+        }
+        if (changes.length === 0 || isBookBundle) return null;
+
+        return (
+          <div className="td-change-summary" aria-label="Pending changes">
+            <div className="td-change-summary__head">
+              <span>Pending changes</span>
+              <span>{changes.length} {changes.length === 1 ? 'field' : 'fields'}</span>
+            </div>
+            {changes.map((change) => (
+              <div key={change.label} className="td-change-summary__row">
+                <span className="td-change-summary__label">{change.label}</span>
+                <span className="td-change-summary__val is-good">{change.value}</span>
+              </div>
+            ))}
+          </div>
+        );
+      })()}
     </HomeworkModalShell>
   );
 }

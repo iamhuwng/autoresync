@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Button } from '../modern';
+import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { IconAlertTriangle, IconCheck } from '@tabler/icons-react';
+import { NativeDialog, setNativeDialogAutofocus } from '../assignment/NativeDialog';
 
-interface BulkDeleteConfirmModalProps {
+export interface BulkDeleteConfirmModalProps {
     isOpen: boolean;
     selectedCount: number;
     onClose: () => void;
@@ -12,6 +13,9 @@ interface BulkDeleteConfirmModalProps {
     warningText?: string;
     confirmLabel?: string;
 }
+
+const CONFIRM_WORD = 'DELETE';
+const SLOTS = CONFIRM_WORD.split('');
 
 export function BulkDeleteConfirmModal({
     isOpen,
@@ -24,7 +28,9 @@ export function BulkDeleteConfirmModal({
     warningText,
     confirmLabel,
 }: BulkDeleteConfirmModalProps) {
+    const inputId = useId();
     const [confirmationText, setConfirmationText] = useState('');
+    const slotRefs = useRef<Array<HTMLInputElement | null>>([]);
 
     useEffect(() => {
         if (isOpen) {
@@ -32,110 +38,162 @@ export function BulkDeleteConfirmModal({
         }
     }, [isOpen]);
 
-    if (!isOpen) {
-        return null;
-    }
+    const normalized = confirmationText.toUpperCase();
+    const canConfirm = normalized === CONFIRM_WORD;
+    const chars = SLOTS.map((_, index) => normalized[index] ?? '');
 
-    const canConfirm = confirmationText === 'DELETE';
+    const updateSlot = (index: number, rawValue: string) => {
+        const cleaned = rawValue.replace(/[^a-zA-Z]/g, '').toUpperCase();
+        if (cleaned.length > 1) {
+            const nextText = cleaned.slice(0, SLOTS.length);
+            setConfirmationText(nextText);
+            const focusIdx = Math.min(nextText.length, SLOTS.length - 1);
+            slotRefs.current[focusIdx]?.focus();
+            return;
+        }
+
+        const nextChars = [...chars];
+        nextChars[index] = cleaned;
+        const joined = nextChars.join('').trimEnd();
+        setConfirmationText(joined);
+
+        if (cleaned && index < SLOTS.length - 1) {
+            slotRefs.current[index + 1]?.focus();
+        }
+    };
+
+    const handleSlotKeyDown = (index: number, event: KeyboardEvent<HTMLInputElement>) => {
+        if (event.key === 'Backspace' && !chars[index] && index > 0) {
+            event.preventDefault();
+            const nextChars = [...chars];
+            nextChars[index - 1] = '';
+            setConfirmationText(nextChars.join('').trimEnd());
+            slotRefs.current[index - 1]?.focus();
+        } else if (event.key === 'ArrowLeft' && index > 0) {
+            slotRefs.current[index - 1]?.focus();
+        } else if (event.key === 'ArrowRight' && index < SLOTS.length - 1) {
+            slotRefs.current[index + 1]?.focus();
+        }
+    };
+
+    const handleSlotPaste = (event: ClipboardEvent<HTMLInputElement>) => {
+        const pasted = event.clipboardData.getData('text').replace(/[^a-zA-Z]/g, '').toUpperCase();
+        if (!pasted) return;
+        event.preventDefault();
+        const nextText = pasted.slice(0, SLOTS.length);
+        setConfirmationText(nextText);
+    };
+
+    const resolvedTitle = title ?? `Archive ${selectedCount} homework ${selectedCount === 1 ? 'assignment' : 'assignments'}`;
+    const resolvedSubtitle =
+        description ??
+        `Restorable within 30 days (${selectedCount} selected)`;
 
     return (
-        <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={ariaLabel}
-            onClick={(event) => {
-                if (event.target === event.currentTarget) {
-                    onClose();
-                }
-            }}
-            style={{
-                position: 'fixed',
-                inset: 0,
-                zIndex: 1300,
-                background: 'rgba(15, 23, 42, 0.45)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: '1rem',
-            }}
-        >
-            <div
-                className="modal-fullscreen-mobile"
-                style={{
-                    width: 'min(560px, 100%)',
-                    background: '#ffffff',
-                    borderRadius: 24,
-                    border: '1px solid rgba(226, 232, 240, 0.9)',
-                    boxShadow: '0 24px 60px rgba(15, 23, 42, 0.18)',
-                    overflow: 'hidden',
-                }}
-            >
-                <div
-                    style={{
-                        padding: '1.25rem 1.5rem',
-                        borderBottom: '1px solid #e2e8f0',
-                    }}
-                >
-                    <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#7f1d1d' }}>
-                        {title ?? `Archive ${selectedCount} homework assignments`}
-                    </div>
-                    <div style={{ marginTop: '0.35rem', color: '#7c2d12', fontSize: '0.94rem' }}>
-                        {description ?? `This will archive ${selectedCount} homework assignments. They can be restored within 30 days.`}
-                    </div>
-                </div>
-
-                <div style={{ padding: '1.5rem', display: 'grid', gap: '1rem' }}>
-                    <div
-                        style={{
-                            borderRadius: 16,
-                            padding: '1rem',
-                            background: 'rgba(254,226,226,0.92)',
-                            border: '1px solid rgba(239,68,68,0.2)',
-                            color: '#b91c1c',
-                            lineHeight: 1.5,
-                        }}
+        <NativeDialog
+            opened={isOpen}
+            onClose={onClose}
+            title={resolvedTitle}
+            subtitle={resolvedSubtitle}
+            ariaLabel={ariaLabel}
+            icon={
+                <span className="assignment-dialog__icon-badge assignment-dialog__icon-badge--danger" aria-hidden="true">
+                    <IconAlertTriangle size={17} stroke={1.9} />
+                </span>
+            }
+            size="sm"
+            closeOnBackdropClick={false}
+            className="teacher-modal-dialog"
+            footerEndAligned
+            footer={
+                <>
+                    <button
+                        type="button"
+                        className="assignment-dialog__btn assignment-dialog__btn--secondary"
+                        onClick={onClose}
+                        ref={setNativeDialogAutofocus}
                     >
-                        {warningText ?? 'Archived homework is hidden from the default teacher list and will be permanently removed after the trash retention window expires.'}
-                    </div>
-
-                    <div style={{ display: 'grid', gap: '0.5rem' }}>
-                        <label htmlFor="bulk-delete-confirm-input" style={{ fontWeight: 700, color: '#1e293b' }}>
-                            Type DELETE to confirm
-                        </label>
-                        <input
-                            id="bulk-delete-confirm-input"
-                            type="text"
-                            value={confirmationText}
-                            onChange={(event) => setConfirmationText(event.target.value)}
-                            style={{
-                                minHeight: 44,
-                                borderRadius: 14,
-                                border: '1px solid #fca5a5',
-                                padding: '0.75rem 0.9rem',
-                                color: '#7f1d1d',
-                            }}
-                        />
-                    </div>
-                </div>
-
-                <div
-                    style={{
-                        display: 'flex',
-                        justifyContent: 'flex-end',
-                        gap: '0.75rem',
-                        padding: '1rem 1.5rem 1.5rem',
-                        borderTop: '1px solid #e2e8f0',
-                    }}
-                >
-                    <Button variant="outline" onClick={onClose}>
                         Cancel
-                    </Button>
-                    <Button variant="danger" onClick={onConfirm} disabled={!canConfirm}>
+                    </button>
+                    <button
+                        type="button"
+                        className="assignment-dialog__btn assignment-dialog__btn--danger"
+                        onClick={onConfirm}
+                        disabled={!canConfirm}
+                    >
                         {confirmLabel ?? 'Archive selected homework'}
-                    </Button>
-                </div>
+                    </button>
+                </>
+            }
+        >
+            <div className="assignment-dialog__alert assignment-dialog__alert--error" role="status">
+                <span>
+                    {warningText ??
+                        'Archived homework is hidden from the default teacher list and will be permanently removed after the trash retention window expires.'}
+                </span>
             </div>
-        </div>
+
+            <div className="assignment-dialog__field">
+                <label htmlFor={inputId} className="assignment-dialog__label">
+                    Type DELETE to confirm
+                </label>
+
+                {/* Synchronized accessible input for screen readers / paste / full-word entry */}
+                <input
+                    id={inputId}
+                    type="text"
+                    className="assignment-dialog__sr-only"
+                    tabIndex={-1}
+                    value={confirmationText}
+                    onChange={(event) => setConfirmationText(event.target.value.slice(0, SLOTS.length))}
+                    aria-label="Type DELETE to confirm"
+                />
+
+                {/* TavrixUI Alphabetic OTP Slots collapsing into verified crimson chip */}
+                {canConfirm ? (
+                    <div className="td-otp-verified" role="status">
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                            <IconCheck size={16} stroke={2.2} aria-hidden="true" />
+                            DELETE verified
+                        </span>
+                        <button
+                            type="button"
+                            className="assignment-dialog__btn assignment-dialog__btn--secondary"
+                            style={{ minHeight: '28px', padding: '0 0.65rem', fontSize: '0.75rem' }}
+                            onClick={() => {
+                                setConfirmationText('');
+                                requestAnimationFrame(() => slotRefs.current[0]?.focus());
+                            }}
+                        >
+                            Reset
+                        </button>
+                    </div>
+                ) : (
+                    <div className="td-otp-grid" role="group" aria-label="DELETE confirmation letters">
+                        {SLOTS.map((placeholder, index) => (
+                            <input
+                                key={`${placeholder}-${index}`}
+                                ref={(el) => {
+                                    slotRefs.current[index] = el;
+                                }}
+                                type="text"
+                                inputMode="text"
+                                maxLength={SLOTS.length}
+                                autoComplete="off"
+                                spellCheck={false}
+                                aria-label={`Letter ${index + 1} of ${CONFIRM_WORD}`}
+                                placeholder={placeholder}
+                                value={chars[index]}
+                                className={`td-otp-cell${chars[index] ? ' is-filled' : ''}`}
+                                onChange={(event) => updateSlot(index, event.target.value)}
+                                onKeyDown={(event) => handleSlotKeyDown(index, event)}
+                                onPaste={handleSlotPaste}
+                            />
+                        ))}
+                    </div>
+                )}
+            </div>
+        </NativeDialog>
     );
 }
 

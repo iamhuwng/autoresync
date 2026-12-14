@@ -1,24 +1,25 @@
-/* Warm editorial dialog surface shared by TeacherConfirmDialog and Teacher Workspace modals */
+/* Warm editorial dialog surface shared by TeacherConfirmDialog and Teacher Workspace modals.
+ * Base .assignment-dialog tokens in AssignmentModals.css now carry the same LisV2 warm-matte palette. */
 .assignment-dialog.teacher-modal-dialog {
     border: 1px solid var(--teacher-border, #e7e3d8);
     border-radius: 16px;
     background: var(--teacher-surface, #fffefa);
     color: var(--teacher-ink, #2f3831);
-    box-shadow: 0 24px 72px rgba(32, 39, 33, 0.2);
+    box-shadow: 0 24px 68px rgba(32, 39, 33, 0.2), 0 1px 3px rgba(32, 39, 33, 0.06);
 }
 
 .assignment-dialog.teacher-modal-dialog::backdrop {
-    background: rgba(35, 42, 36, 0.34);
+    background: rgba(35, 42, 36, 0.36);
     backdrop-filter: blur(3px);
 }
 
 .assignment-dialog.teacher-modal-dialog .assignment-dialog__header {
-    padding: 20px 22px 14px;
+    padding: 18px 22px 14px;
     border-bottom: 1px solid var(--teacher-border-soft, #efece3);
 }
 
 .assignment-dialog.teacher-modal-dialog .assignment-dialog__title {
-    font: 400 1.375rem/1.2 Georgia, 'Iowan Old Style', serif;
+    font: 400 1.3125rem/1.22 Georgia, 'Iowan Old Style', serif;
     color: var(--teacher-heading, #384a3b);
 }
 
@@ -37,7 +38,7 @@
     outline-offset: 2px;
 }
 
-.assignment-dialog.teacher-modal-dialog .assignment-dialog__body {
+.assignment-dialog.teacher-modal-dialog .assignment-dialog__body:not(.assignment-dialog__body--flush) {
     padding: 16px 22px 22px;
 }
 

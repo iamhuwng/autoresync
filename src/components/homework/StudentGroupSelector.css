@@ -70,8 +70,8 @@
 }
 
 .sgs-inline-group-row.is-active {
-  background: var(--hw-row-checked, rgba(77, 68, 227, 0.065));
-  color: var(--hw-text-primary, #1d2433);
+  background: var(--hw-row-checked, rgba(63, 106, 88, 0.085));
+  color: var(--hw-text-primary, #2f3831);
   font-weight: 600;
 }
 
@@ -197,8 +197,8 @@
 
 .sgs-group-item:hover,
 .sgs-group-item.is-selected {
-  border-color: var(--hw-accent, #4d44e3);
-  background: var(--hw-bg-accent-soft, #eef2ff);
+  border-color: var(--hw-accent, #3f6a58);
+  background: var(--hw-bg-accent-soft, #e7f0e4);
 }
 
 .sgs-group-name {
