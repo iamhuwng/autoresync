@@ -1,12 +1,12 @@
-
-import React, { useEffect, useState } from 'react';
-import { Modal, Button, TextInput, NumberInput, Select, Switch, Group, Stack, Text, Loader, ScrollArea } from '@mantine/core';
-import { useForm } from '@mantine/form';
-import { IconSearch } from '@tabler/icons-react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { IconSearch, IconX } from '@tabler/icons-react';
+import { NativeDialog } from '../assignment/NativeDialog';
+import { toast } from '../modern/ToastNotification';
+import '../teacher-ui/TeacherConfirmDialog.css';
+import './ClassCourseModals.css';
 import { getCoursesByOwner } from '../../services/courseManager';
 import { linkCourseToClass } from '../../services/enrollmentManager';
 import type { Course } from '../../types/course.types';
-import { notifications } from '@mantine/notifications';
 
 interface LinkCourseModalProps {
     opened: boolean;
@@ -16,173 +16,297 @@ interface LinkCourseModalProps {
     onSuccess: () => void;
 }
 
+type DurationUnit = 'days' | 'months' | 'years';
+
 export const LinkCourseModal: React.FC<LinkCourseModalProps> = ({
     opened,
     onClose,
     classId,
     teacherId,
-    onSuccess
+    onSuccess,
 }) => {
+    const searchId = useId();
+    const durationId = useId();
+    const unitId = useId();
+    const reqIdRef = useRef(0);
+
     const [courses, setCourses] = useState<Course[]>([]);
     const [loading, setLoading] = useState(false);
+    const [loadError, setLoadError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
+    const [durationValue, setDurationValue] = useState<number>(1);
+    const [durationUnit, setDurationUnit] = useState<DurationUnit>('months');
+    const [isAutoEnroll, setIsAutoEnroll] = useState(true);
+    const [validationError, setValidationError] = useState<string | null>(null);
 
-    const form = useForm({
-        initialValues: {
-            durationValue: 1,
-            durationUnit: 'months' as 'days' | 'months' | 'years',
-            isAutoEnroll: true
-        },
-        validate: {
-            durationValue: (value) => value > 0 ? null : 'Duration must be positive'
-        }
-    });
+    const reset = useCallback(() => {
+        setCourses([]);
+        setLoadError(null);
+        setSearchTerm('');
+        setSelectedCourseId(null);
+        setDurationValue(1);
+        setDurationUnit('months');
+        setIsAutoEnroll(true);
+        setValidationError(null);
+    }, []);
 
-    useEffect(() => {
-        if (opened && teacherId) {
-            loadCourses();
-        }
-    }, [opened, teacherId]);
-
-    const loadCourses = async () => {
+    const loadCourses = useCallback(async () => {
+        if (!teacherId) return;
+        const reqId = ++reqIdRef.current;
         setLoading(true);
+        setLoadError(null);
         try {
             const data = await getCoursesByOwner(teacherId);
-            // Filter out archived? Maybe.
-            setCourses(data.filter(c => !c.archivedAt));
+            if (reqId !== reqIdRef.current) return;
+            setCourses(data.filter((course) => !course.archivedAt));
         } catch (error) {
             console.error('Error loading courses:', error);
-            notifications.show({ title: 'Error', message: 'Failed to load courses', color: 'red' });
+            if (reqId !== reqIdRef.current) return;
+            setLoadError('Failed to load your courses.');
         } finally {
-            setLoading(false);
+            if (reqId === reqIdRef.current) {
+                setLoading(false);
+            }
         }
-    };
+    }, [teacherId]);
 
-    const handleSubmit = async (values: typeof form.values) => {
-        if (!selectedCourseId) return;
+    useEffect(() => {
+        if (!opened) {
+            reqIdRef.current += 1;
+            reset();
+            return;
+        }
+        void loadCourses();
+        return () => {
+            reqIdRef.current += 1;
+        };
+    }, [opened, loadCourses, reset]);
 
+    const handleClose = useCallback(() => {
+        if (submitting) return;
+        reset();
+        onClose();
+    }, [onClose, reset, submitting]);
+
+    const filteredCourses = useMemo(() => {
+        const query = searchTerm.trim().toLowerCase();
+        if (!query) return courses;
+        return courses.filter(
+            (course) =>
+                (course.name || '').toLowerCase().includes(query) ||
+                (course.code || '').toLowerCase().includes(query),
+        );
+    }, [courses, searchTerm]);
+
+    const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        const isValidDuration =
+            Number.isFinite(durationValue) &&
+            Number.isInteger(durationValue) &&
+            durationValue >= 1;
+
+        if (!selectedCourseId) {
+            setValidationError('Select a course before linking.');
+            return;
+        }
+        if (!isValidDuration) {
+            setValidationError('Access duration must be a positive whole number.');
+            return;
+        }
+
+        setValidationError(null);
         setSubmitting(true);
         try {
             const result = await linkCourseToClass(
                 classId,
                 selectedCourseId,
-                { value: values.durationValue, unit: values.durationUnit },
-                values.isAutoEnroll
+                { value: durationValue, unit: durationUnit },
+                isAutoEnroll,
             );
-
             if (result.success) {
-                notifications.show({ title: 'Success', message: 'Course linked successfully', color: 'green' });
+                toast.success('Course linked to class.');
                 onSuccess();
-                handleClose();
+                reset();
+                onClose();
             } else {
-                notifications.show({ title: 'Error', message: result.error || 'Failed to link course', color: 'red' });
+                toast.error(result.error || 'Failed to link course.');
             }
         } catch (error) {
             console.error('Error linking course:', error);
-            notifications.show({ title: 'Error', message: 'An unexpected error occurred', color: 'red' });
+            toast.error('An unexpected error occurred while linking the course.');
         } finally {
             setSubmitting(false);
         }
     };
 
-    const handleClose = () => {
-        form.reset();
-        setSelectedCourseId(null);
-        onClose();
-    };
-
-    const filteredCourses = courses.filter(c =>
-        c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        c.code.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-
     return (
-        <Modal opened={opened} onClose={handleClose} title="Link Course to Class" size="lg">
-            <Stack>
-                <TextInput
-                    placeholder="Search your courses..."
-                    leftSection={<IconSearch size={16} />}
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.currentTarget.value)}
-                />
-
-                <Text size="sm" fw={500} mt="xs">Select a Course:</Text>
-
-                <ScrollArea h={200} type="always" offsetScrollbars>
-                    {loading ? (
-                        <Group justify="center" p="md"><Loader size="sm" /></Group>
-                    ) : filteredCourses.length === 0 ? (
-                        <Text c="dimmed" ta="center" py="md">No courses found</Text>
-                    ) : (
-                        <Stack gap="xs">
-                            {filteredCourses.map(course => (
-                                <div
-                                    key={course.id}
-                                    style={{
-                                        padding: '0.75rem',
-                                        borderRadius: '8px',
-                                        border: `1px solid ${selectedCourseId === course.id ? '#7c3aed' : '#e2e8f0'}`,
-                                        backgroundColor: selectedCourseId === course.id ? '#f3e8ff' : 'white',
-                                        cursor: 'pointer',
-                                        transition: 'all 0.2s'
-                                    }}
-                                    onClick={() => setSelectedCourseId(course.id)}
-                                >
-                                    <Group justify="space-between">
-                                        <div>
-                                            <Text fw={500} size="sm">{course.name}</Text>
-                                            <Text size="xs" c="dimmed">{course.code}</Text>
-                                        </div>
-                                        <Text size="xs" fw={500} c={selectedCourseId === course.id ? 'violet' : 'dimmed'}>
-                                            {selectedCourseId === course.id ? 'Selected' : 'Select'}
-                                        </Text>
-                                    </Group>
-                                </div>
-                            ))}
-                        </Stack>
-                    )}
-                </ScrollArea>
-
-                <form onSubmit={form.onSubmit(handleSubmit)}>
-                    <Group grow align="flex-start">
-                        <NumberInput
-                            label="Access Duration"
-                            min={1}
-                            {...form.getInputProps('durationValue')}
-                        />
-                        <Select
-                            label="Unit"
-                            data={[
-                                { value: 'days', label: 'Days' },
-                                { value: 'months', label: 'Months' },
-                                { value: 'years', label: 'Years' }
-                            ]}
-                            {...form.getInputProps('durationUnit')}
-                        />
-                    </Group>
-
-                    <Switch
-                        label="Auto-enroll current students"
-                        description="All students currently in the class will be enrolled immediately"
-                        mt="md"
-                        {...form.getInputProps('isAutoEnroll', { type: 'checkbox' })}
+        <NativeDialog
+            opened={opened}
+            onClose={handleClose}
+            title="Link Course to Class"
+            size="md"
+            busy={submitting}
+            className="teacher-modal-dialog"
+        >
+            <div className="class-course-modal">
+                <div className="class-course-modal__search-wrap">
+                    <IconSearch size={16} stroke={1.8} aria-hidden="true" className="class-course-modal__search-icon" />
+                    <input
+                        id={searchId}
+                        type="search"
+                        className="class-course-modal__input class-course-modal__search"
+                        placeholder="Search your courses..."
+                        aria-label="Search your courses"
+                        value={searchTerm}
+                        onChange={(event) => setSearchTerm(event.currentTarget.value)}
+                        disabled={submitting}
                     />
-
-                    <Group justify="flex-end" mt="xl">
-                        <Button variant="default" onClick={handleClose}>Cancel</Button>
-                        <Button
-                            type="submit"
-                            loading={submitting}
-                            disabled={!selectedCourseId}
-                            color="violet"
+                    {searchTerm && (
+                        <button
+                            type="button"
+                            className="class-course-modal__clear"
+                            onClick={() => setSearchTerm('')}
+                            aria-label="Clear course search"
+                            disabled={submitting}
                         >
-                            Link Course
-                        </Button>
-                    </Group>
+                            <IconX size={15} stroke={2} aria-hidden="true" />
+                        </button>
+                    )}
+                </div>
+
+                <div className="class-course-modal__section-label">Select a course</div>
+
+                <div className="class-course-modal__course-list" aria-label="Available courses">
+                    {loading && (
+                        <p className="class-course-modal__message" role="status">
+                            Loading courses...
+                        </p>
+                    )}
+
+                    {!loading && loadError && (
+                        <div className="class-course-modal__message" role="alert">
+                            <p>{loadError}</p>
+                            <button
+                                type="button"
+                                className="teacher-confirm-dialog__btn"
+                                onClick={() => void loadCourses()}
+                            >
+                                Retry
+                            </button>
+                        </div>
+                    )}
+
+                    {!loading && !loadError && courses.length === 0 && (
+                        <p className="class-course-modal__message">No courses are available to link.</p>
+                    )}
+
+                    {!loading && !loadError && courses.length > 0 && filteredCourses.length === 0 && (
+                        <p className="class-course-modal__message">No courses match your search.</p>
+                    )}
+
+                    {!loading &&
+                        !loadError &&
+                        filteredCourses.map((course) => {
+                            const isSelected = selectedCourseId === course.id;
+                            return (
+                                <button
+                                    type="button"
+                                    key={course.id}
+                                    aria-pressed={isSelected}
+                                    className={`class-course-modal__course${isSelected ? ' is-selected' : ''}`}
+                                    disabled={submitting}
+                                    onClick={() => {
+                                        setSelectedCourseId(course.id);
+                                        if (validationError) setValidationError(null);
+                                    }}
+                                >
+                                    <span className="class-course-modal__course-copy">
+                                        <strong>{course.name}</strong>
+                                        <code>{course.code}</code>
+                                    </span>
+                                    <span className="class-course-modal__course-state">
+                                        {isSelected ? 'Selected' : 'Select'}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                </div>
+
+                <form onSubmit={handleSubmit} noValidate className="class-course-modal__form">
+                    <div className="class-course-modal__fields">
+                        <div className="class-course-modal__field">
+                            <label htmlFor={durationId}>Access Duration</label>
+                            <input
+                                id={durationId}
+                                className="class-course-modal__input"
+                                type="number"
+                                min={1}
+                                step={1}
+                                value={Number.isNaN(durationValue) ? '' : durationValue}
+                                disabled={submitting}
+                                onChange={(event) => {
+                                    const raw = event.currentTarget.value;
+                                    setDurationValue(raw === '' ? Number.NaN : Number(raw));
+                                    if (validationError) setValidationError(null);
+                                }}
+                            />
+                        </div>
+                        <div className="class-course-modal__field">
+                            <label htmlFor={unitId}>Unit</label>
+                            <select
+                                id={unitId}
+                                className="class-course-modal__select"
+                                value={durationUnit}
+                                disabled={submitting}
+                                onChange={(event) => setDurationUnit(event.currentTarget.value as DurationUnit)}
+                            >
+                                <option value="days">Days</option>
+                                <option value="months">Months</option>
+                                <option value="years">Years</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <label className="class-course-modal__checkbox">
+                        <input
+                            type="checkbox"
+                            checked={isAutoEnroll}
+                            disabled={submitting}
+                            onChange={(event) => setIsAutoEnroll(event.currentTarget.checked)}
+                        />
+                        <span>
+                            <strong>Auto-enroll current students</strong>
+                            <small>All students currently in the class will be enrolled immediately.</small>
+                        </span>
+                    </label>
+
+                    {validationError && (
+                        <div className="class-course-modal__error" role="alert">
+                            {validationError}
+                        </div>
+                    )}
+
+                    <div className="teacher-confirm-dialog__actions">
+                        <button
+                            type="button"
+                            className="teacher-confirm-dialog__btn"
+                            onClick={handleClose}
+                            disabled={submitting}
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            className="teacher-confirm-dialog__btn is-primary"
+                            disabled={submitting || !selectedCourseId}
+                        >
+                            {submitting ? 'Linking...' : 'Link Course'}
+                        </button>
+                    </div>
                 </form>
-            </Stack>
-        </Modal>
+            </div>
+        </NativeDialog>
     );
 };

@@ -1,9 +1,9 @@
-
-import React, { useState } from 'react';
-import { Modal, Button, NumberInput, Select, Group, Stack } from '@mantine/core';
-import { useForm } from '@mantine/form';
+import React, { useCallback, useEffect, useId, useState } from 'react';
+import { NativeDialog } from '../assignment/NativeDialog';
+import { toast } from '../modern/ToastNotification';
+import '../teacher-ui/TeacherConfirmDialog.css';
+import './ClassCourseModals.css';
 import { extendCourseDuration } from '../../services/enrollmentManager';
-import { notifications } from '@mantine/notifications';
 
 interface ExtendCourseModalProps {
     opened: boolean;
@@ -12,88 +12,141 @@ interface ExtendCourseModalProps {
     onSuccess: () => void;
 }
 
+type DurationUnit = 'days' | 'months' | 'years';
+
 export const ExtendCourseModal: React.FC<ExtendCourseModalProps> = ({
     opened,
     onClose,
     classCourseId,
-    onSuccess
+    onSuccess,
 }) => {
+    const durationId = useId();
+    const unitId = useId();
+
     const [submitting, setSubmitting] = useState(false);
+    const [durationValue, setDurationValue] = useState<number>(30);
+    const [durationUnit, setDurationUnit] = useState<DurationUnit>('days');
+    const [validationError, setValidationError] = useState<string | null>(null);
 
-    const form = useForm({
-        initialValues: {
-            durationValue: 30,
-            durationUnit: 'days' as 'days' | 'months' | 'years'
-        },
-        validate: {
-            durationValue: (value) => value > 0 ? null : 'Duration must be positive'
+    const reset = useCallback(() => {
+        setDurationValue(30);
+        setDurationUnit('days');
+        setValidationError(null);
+    }, []);
+
+    useEffect(() => {
+        if (!opened) {
+            reset();
         }
-    });
+    }, [opened, reset]);
 
-    const handleSubmit = async (values: typeof form.values) => {
+    const handleClose = useCallback(() => {
+        if (submitting) return;
+        reset();
+        onClose();
+    }, [onClose, reset, submitting]);
+
+    const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        if (!Number.isFinite(durationValue) || !Number.isInteger(durationValue) || durationValue <= 0) {
+            setValidationError('Duration must be a positive whole number.');
+            return;
+        }
         if (!classCourseId) return;
 
+        setValidationError(null);
         setSubmitting(true);
         try {
-            const result = await extendCourseDuration(
-                classCourseId,
-                { value: values.durationValue, unit: values.durationUnit }
-            );
-
+            const result = await extendCourseDuration(classCourseId, {
+                value: durationValue,
+                unit: durationUnit,
+            });
             if (result.success) {
-                notifications.show({ title: 'Success', message: 'Course duration extended', color: 'green' });
+                toast.success('Course access extended.');
                 onSuccess();
-                handleClose();
+                reset();
+                onClose();
             } else {
-                notifications.show({ title: 'Error', message: result.error || 'Failed to extend duration', color: 'red' });
+                toast.error(result.error || 'Failed to extend course access.');
             }
         } catch (error) {
             console.error('Error extending duration:', error);
-            notifications.show({ title: 'Error', message: 'An unexpected error occurred', color: 'red' });
+            toast.error('An unexpected error occurred while extending access.');
         } finally {
             setSubmitting(false);
         }
     };
 
-    const handleClose = () => {
-        form.reset();
-        onClose();
-    };
-
     return (
-        <Modal opened={opened} onClose={handleClose} title="Extend Course Access">
-            <form onSubmit={form.onSubmit(handleSubmit)}>
-                <Stack>
-                    <Group grow align="flex-start">
-                        <NumberInput
-                            label="Extend by"
-                            min={1}
-                            {...form.getInputProps('durationValue')}
-                        />
-                        <Select
-                            label="Unit"
-                            data={[
-                                { value: 'days', label: 'Days' },
-                                { value: 'months', label: 'Months' },
-                                { value: 'years', label: 'Years' }
-                            ]}
-                            {...form.getInputProps('durationUnit')}
-                        />
-                    </Group>
+        <NativeDialog
+            opened={opened}
+            onClose={handleClose}
+            title="Extend Course Access"
+            size="sm"
+            busy={submitting}
+            className="teacher-modal-dialog"
+        >
+            <div className="class-course-modal">
+                <form onSubmit={handleSubmit} noValidate className="class-course-modal__form">
+                    <div className="class-course-modal__fields">
+                        <div className="class-course-modal__field">
+                            <label htmlFor={durationId}>Extend by</label>
+                            <input
+                                id={durationId}
+                                className="class-course-modal__input"
+                                type="number"
+                                min={1}
+                                step={1}
+                                value={Number.isNaN(durationValue) ? '' : durationValue}
+                                disabled={submitting}
+                                onChange={(event) => {
+                                    const raw = event.currentTarget.value;
+                                    setDurationValue(raw === '' ? Number.NaN : Number(raw));
+                                    if (validationError) setValidationError(null);
+                                }}
+                            />
+                        </div>
+                        <div className="class-course-modal__field">
+                            <label htmlFor={unitId}>Unit</label>
+                            <select
+                                id={unitId}
+                                className="class-course-modal__select"
+                                value={durationUnit}
+                                disabled={submitting}
+                                onChange={(event) => setDurationUnit(event.currentTarget.value as DurationUnit)}
+                            >
+                                <option value="days">Days</option>
+                                <option value="months">Months</option>
+                                <option value="years">Years</option>
+                            </select>
+                        </div>
+                    </div>
 
-                    <Group justify="flex-end" mt="md">
-                        <Button variant="default" onClick={handleClose}>Cancel</Button>
-                        <Button
-                            type="submit"
-                            loading={submitting}
-                            color="violet"
-                            disabled={!classCourseId}
+                    {validationError && (
+                        <div className="class-course-modal__error" role="alert">
+                            {validationError}
+                        </div>
+                    )}
+
+                    <div className="teacher-confirm-dialog__actions">
+                        <button
+                            type="button"
+                            className="teacher-confirm-dialog__btn"
+                            onClick={handleClose}
+                            disabled={submitting}
                         >
-                            Extend
-                        </Button>
-                    </Group>
-                </Stack>
-            </form>
-        </Modal>
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            className="teacher-confirm-dialog__btn is-primary"
+                            disabled={submitting || !classCourseId}
+                        >
+                            {submitting ? 'Extending...' : 'Extend'}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </NativeDialog>
     );
 };
