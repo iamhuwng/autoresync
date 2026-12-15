@@ -101,10 +101,12 @@ jobs:
           args=()
           for file in "${files[@]}"; do args+=(--changed-file "$file"); done
           node scripts/check-assessment-unification-guardrails.mjs --changed-files '' "${args[@]}"
-          if ((${#files[@]})); then
-            node scripts/pre-commit-enforcement.js --check --files "${files[@]}"
+          git diff --name-only --diff-filter=ACMR -z "$BASE_SHA" HEAD -- > tmp/integration-active-files
+          mapfile -d '' active_files < tmp/integration-active-files
+          if ((${#active_files[@]})); then
+            node scripts/pre-commit-enforcement.js --check --files "${active_files[@]}"
           else
-            echo 'Result governance: explicit event diff is empty.'
+            echo 'Doc hygiene pre-commit enforcement: no added/modified/renamed files.'
           fi
           node scripts/check-prd0062-activity-coverage.mjs
           node scripts/check-teacher-legacy-residue.mjs

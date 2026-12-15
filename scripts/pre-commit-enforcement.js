@@ -52,18 +52,18 @@ function runGit(command) {
 }
 
 function getStagedChangedFiles() {
-  return runGit('git diff --cached --name-only --diff-filter=ACM');
+  return runGit('git diff --cached --name-only --diff-filter=ACMR');
 }
 
 function getCiChangedFiles() {
   const baseRef = process.env.GITHUB_BASE_REF;
   if (baseRef) {
-    const prFiles = runGit(`git diff --name-only --diff-filter=ACM origin/${baseRef}...HEAD`);
+    const prFiles = runGit(`git diff --name-only --diff-filter=ACMR origin/${baseRef}...HEAD`);
     if (prFiles.length > 0) return prFiles;
   }
-  const recentCommitFiles = runGit('git diff --name-only --diff-filter=ACM HEAD~1...HEAD');
+  const recentCommitFiles = runGit('git diff --name-only --diff-filter=ACMR HEAD~1...HEAD');
   if (recentCommitFiles.length > 0) return recentCommitFiles;
-  return runGit('git diff-tree --no-commit-id --name-only -r HEAD');
+  return runGit('git diff-tree --no-commit-id --name-only --diff-filter=ACMR -r HEAD');
 }
 
 function getChangedFiles() {

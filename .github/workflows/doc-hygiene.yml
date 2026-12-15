@@ -28,4 +28,4 @@ jobs:
       - name: Enforce zero banned plan/archive/screenshot folders, broken links, or orphan docs
         run: node scripts/check-doc-hygiene.mjs
       - name: Run ESLint policy plugin and legacy boundaries
-        run: npm run lint
+        run: npx eslint src scripts && npm run check:teacher-legacy
