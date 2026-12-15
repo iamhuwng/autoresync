@@ -1,127 +1,373 @@
-
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-    Table, Badge, Group, Text, ActionIcon, Tooltip, TextInput,
-    Select, Loader, Stack, Menu, Button, Avatar
-} from '@mantine/core';
-import {
-    IconSearch, IconEdit, IconTrash, IconArchive,
-    IconUserPlus, IconExternalLink, IconDotsVertical, IconCheck
+    IconSearch,
+    IconTrash,
+    IconArchive,
+    IconUserPlus,
+    IconExternalLink,
+    IconDotsVertical,
+    IconCheck,
 } from '@tabler/icons-react';
-import { getAllCourses, archiveCourse, hardDeleteCourse, restoreCourse } from '../../services/courseManager';
+import {
+    getAllCourses,
+    archiveCourse,
+    hardDeleteCourse,
+    restoreCourse,
+} from '../../services/courseManager';
 import { getAllUsersSecure } from '../../services/userService';
 import { getEnrollmentsByCourse } from '../../services/enrollmentManager';
 import type { Course } from '../../types/course.types';
 import type { UserProfile } from '../../types/user.types';
-import { notifications } from '@mantine/notifications';
 import { useNavigation } from '../../hooks/useNavigation';
 import { useSecureService } from '../../hooks/useSecureService';
+import { toast } from '../modern/ToastNotification';
+import { TeacherConfirmDialog } from '../teacher-ui/TeacherConfirmDialog';
 import { AdminEnrollmentModal } from './AdminEnrollmentModal';
+import './admin-warm-matte.css';
 
 interface AdminCourseManagementProps {
     currentUserId: string;
 }
 
-export const AdminCourseManagement: React.FC<AdminCourseManagementProps> = ({ }) => {
+type CourseConfirmAction =
+    | { type: 'archive'; course: Course }
+    | { type: 'hardDelete'; course: Course };
+
+interface CourseRowActionMenuProps {
+    course: Course;
+    onEnroll: (course: Course) => void;
+    onArchive: (course: Course) => void;
+    onRestore: (course: Course) => void;
+    onHardDelete: (course: Course) => void;
+}
+
+const CourseRowActionMenu: React.FC<CourseRowActionMenuProps> = ({
+    course,
+    onEnroll,
+    onArchive,
+    onRestore,
+    onHardDelete,
+}) => {
+    const [open, setOpen] = useState(false);
+    const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+    const closeMenu = useCallback((restoreFocus = false) => {
+        setOpen(false);
+        if (restoreFocus) {
+            triggerRef.current?.focus();
+        }
+    }, []);
+
+    const computePosition = useCallback(() => {
+        const trigger = triggerRef.current;
+        if (!trigger) return;
+        const rect = trigger.getBoundingClientRect();
+        const viewportHeight = window.innerHeight || 800;
+        const viewportWidth = window.innerWidth || 1280;
+        const estimatedHeight = 160;
+        const spaceBelow = viewportHeight - rect.bottom;
+        const top =
+            spaceBelow < estimatedHeight && rect.top > estimatedHeight
+                ? Math.max(8, rect.top - estimatedHeight - 4)
+                : Math.min(viewportHeight - 48, rect.bottom + 4);
+        const right = Math.max(8, viewportWidth - rect.right);
+        setMenuPos({ top, right });
+    }, []);
+
+    useEffect(() => {
+        if (!open) return undefined;
+
+        computePosition();
+
+        const handlePointerDown = (event: MouseEvent) => {
+            if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+                closeMenu(false);
+            }
+        };
+
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                closeMenu(true);
+            }
+        };
+
+        const handleViewportChange = () => computePosition();
+
+        document.addEventListener('mousedown', handlePointerDown);
+        document.addEventListener('keydown', handleKeyDown);
+        window.addEventListener('resize', handleViewportChange);
+        window.addEventListener('scroll', handleViewportChange, true);
+
+        return () => {
+            document.removeEventListener('mousedown', handlePointerDown);
+            document.removeEventListener('keydown', handleKeyDown);
+            window.removeEventListener('resize', handleViewportChange);
+            window.removeEventListener('scroll', handleViewportChange, true);
+        };
+    }, [open, closeMenu, computePosition]);
+
+    const handleToggle = () => {
+        if (open) {
+            closeMenu(false);
+        } else {
+            computePosition();
+            setOpen(true);
+        }
+    };
+
+    return (
+        <div className="admin-wm-menu" ref={containerRef}>
+            <button
+                ref={triggerRef}
+                type="button"
+                className="admin-wm-icon-btn"
+                aria-label={`More actions for ${course.name}`}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                title="More actions"
+                onClick={handleToggle}
+            >
+                <IconDotsVertical size={16} aria-hidden="true" />
+            </button>
+
+            {open && (
+                <div
+                    role="menu"
+                    aria-label={`Actions for ${course.name}`}
+                    className="admin-wm-menu-dropdown"
+                    style={
+                        menuPos && (menuPos.top > 0 || menuPos.right > 0)
+                            ? {
+                                  position: 'fixed',
+                                  top: menuPos.top,
+                                  right: menuPos.right,
+                                  maxHeight: 'calc(100dvh - 16px)',
+                                  overflowY: 'auto',
+                              }
+                            : undefined
+                    }
+                >
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="admin-wm-menu-item"
+                        onClick={() => {
+                            closeMenu(false);
+                            onEnroll(course);
+                        }}
+                    >
+                        <IconUserPlus size={15} aria-hidden="true" />
+                        <span>Enroll Students</span>
+                    </button>
+
+                    <div className="admin-wm-menu-divider" role="separator" />
+
+                    {!course.archivedAt ? (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className="admin-wm-menu-item"
+                            style={{ color: 'var(--admin-warm-ink)' }}
+                            onClick={() => {
+                                closeMenu(false);
+                                onArchive(course);
+                            }}
+                        >
+                            <IconArchive size={15} aria-hidden="true" />
+                            <span>Archive Course</span>
+                        </button>
+                    ) : (
+                        <>
+                            <button
+                                type="button"
+                                role="menuitem"
+                                className="admin-wm-menu-item"
+                                style={{ color: 'var(--admin-accent)' }}
+                                onClick={() => {
+                                    closeMenu(false);
+                                    onRestore(course);
+                                }}
+                            >
+                                <IconCheck size={15} aria-hidden="true" />
+                                <span>Restore Course</span>
+                            </button>
+                            <button
+                                type="button"
+                                role="menuitem"
+                                className="admin-wm-menu-item admin-wm-menu-item--danger"
+                                onClick={() => {
+                                    closeMenu(false);
+                                    onHardDelete(course);
+                                }}
+                            >
+                                <IconTrash size={15} aria-hidden="true" />
+                                <span>Delete Permanently</span>
+                            </button>
+                        </>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+};
+
+export const AdminCourseManagement: React.FC<AdminCourseManagementProps> = () => {
     const { navigateTo } = useNavigation('admin');
     const { authContext } = useSecureService();
+    const authContextRef = useRef(authContext);
+    authContextRef.current = authContext;
     const [courses, setCourses] = useState<Course[]>([]);
     const [users, setUsers] = useState<UserProfile[]>([]);
     const [enrollmentCounts, setEnrollmentCounts] = useState<Record<string, number>>({});
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [typeFilter] = useState<string | null>(null);
-    const [teacherFilter, setTeacherFilter] = useState<string | null>(null);
+    const [teacherFilter, setTeacherFilter] = useState<string>('');
     const [statusFilter, setStatusFilter] = useState<string>('active');
 
     // Enrollment Modal state
     const [enrollmentModalOpened, setEnrollmentModalOpened] = useState(false);
     const [selectedCourseForEnrollment, setSelectedCourseForEnrollment] = useState<Course | null>(null);
 
-    useEffect(() => {
-        loadData();
-    }, []);
+    // Confirmation Dialog state
+    const [confirmAction, setConfirmAction] = useState<CourseConfirmAction | null>(null);
+    const [confirmBusy, setConfirmBusy] = useState(false);
 
-    const loadData = async () => {
+    const loadData = useCallback(async () => {
         setLoading(true);
         try {
             // Use secure version with auth context (PRD-0016 Task 3.11)
             const [allCourses, allUsers] = await Promise.all([
                 getAllCourses(),
-                getAllUsersSecure(authContext)
+                getAllUsersSecure(authContextRef.current),
             ]);
 
             setCourses(allCourses);
-            setUsers(allUsers.filter(u => u.role === 'teacher' || u.role === 'super_admin') as any);
+            setUsers(
+                allUsers.filter(
+                    (u) => u.role === 'teacher' || u.role === 'super_admin'
+                ) as UserProfile[]
+            );
 
             // Fetch enrollment counts for each course
             const counts: Record<string, number> = {};
-            await Promise.all(allCourses.map(async (course) => {
-                const enrollments = await getEnrollmentsByCourse(course.id);
-                counts[course.id] = enrollments.filter(e => e.status === 'active').length;
-            }));
+            await Promise.all(
+                allCourses.map(async (course) => {
+                    const enrollments = await getEnrollmentsByCourse(course.id);
+                    counts[course.id] = enrollments.filter((e) => e.status === 'active').length;
+                })
+            );
             setEnrollmentCounts(counts);
-
         } catch (error) {
             console.error('Error loading admin course data:', error);
-            notifications.show({ title: 'Error', message: 'Failed to load courses', color: 'red' });
+            toast.error('Failed to load courses');
         } finally {
             setLoading(false);
         }
+    }, []);
+
+    useEffect(() => {
+        void loadData();
+    }, [loadData]);
+
+    const handleArchive = (course: Course) => {
+        setConfirmAction({ type: 'archive', course });
     };
 
-    const handleArchive = async (course: Course) => {
-        if (!window.confirm(`Archive "${course.name}"?`)) return;
+    const handleHardDelete = (course: Course) => {
+        setConfirmAction({ type: 'hardDelete', course });
+    };
+
+    const handleConfirmAction = async () => {
+        if (!confirmAction) return;
+        const { type, course } = confirmAction;
+        setConfirmBusy(true);
         try {
-            const res = await archiveCourse(course.id);
-            if (res.success) {
-                notifications.show({ title: 'Success', message: 'Course archived', color: 'blue' });
-                loadData();
+            if (type === 'archive') {
+                const res = await archiveCourse(course.id);
+                if (res.success) {
+                    toast.success(`Archived "${course.name}".`);
+                    setConfirmAction(null);
+                    await loadData();
+                } else {
+                    toast.error(res.error || 'Failed to archive course');
+                    setConfirmAction(null);
+                }
             } else {
-                notifications.show({ title: 'Error', message: res.error || 'Failed to archive', color: 'red' });
+                const res = await hardDeleteCourse(course.id);
+                if (res.success) {
+                    toast.success(`Permanently deleted "${course.name}".`);
+                    setConfirmAction(null);
+                    await loadData();
+                } else {
+                    toast.error(res.error || 'Failed to delete course');
+                    setConfirmAction(null);
+                }
             }
         } catch (err) {
-            notifications.show({ title: 'Error', message: 'An unexpected error occurred', color: 'red' });
+            toast.error(
+                type === 'archive'
+                    ? 'An unexpected error occurred while archiving the course'
+                    : 'Failed to delete course'
+            );
+            setConfirmAction(null);
+        } finally {
+            setConfirmBusy(false);
         }
     };
 
-    const handleRestore = async (courseId: string) => {
+    const handleRestore = async (course: Course) => {
         try {
-            const res = await restoreCourse(courseId);
+            const res = await restoreCourse(course.id);
             if (res.success) {
-                notifications.show({ title: 'Success', message: 'Course restored', color: 'green' });
-                loadData();
+                toast.success(`Restored "${course.name}".`);
+                await loadData();
+            } else {
+                toast.error(res.error || 'Failed to restore course');
             }
         } catch (err) {
-            notifications.show({ title: 'Error', message: 'Failed to restore', color: 'red' });
+            toast.error('Failed to restore course');
         }
     };
 
-    const handleHardDelete = async (course: Course) => {
-        if (!window.confirm(`PERMANENTLY delete "${course.name}"? This cannot be undone.`)) return;
-        try {
-            const res = await hardDeleteCourse(course.id);
-            if (res.success) {
-                notifications.show({ title: 'Deleted', message: 'Course permanently removed', color: 'red' });
-                loadData();
-            }
-        } catch (err) {
-            notifications.show({ title: 'Error', message: 'Failed to delete', color: 'red' });
-        }
-    };
+    const filteredCourses = useMemo(
+        () =>
+            courses.filter((course) => {
+                const query = searchTerm.toLowerCase();
+                const matchesSearch =
+                    course.name.toLowerCase().includes(query) ||
+                    course.code.toLowerCase().includes(query);
+                const matchesType = typeFilter ? course.type === typeFilter : true;
+                const matchesTeacher = teacherFilter ? course.ownerId === teacherFilter : true;
 
-    const filteredCourses = courses.filter(course => {
-        const matchesSearch = course.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            course.code.toLowerCase().includes(searchTerm.toLowerCase());
-        const matchesType = typeFilter ? course.type === typeFilter : true;
-        const matchesTeacher = teacherFilter ? course.ownerId === teacherFilter : true;
+                const isArchived = !!course.archivedAt;
+                const matchesStatus =
+                    statusFilter === 'all'
+                        ? true
+                        : statusFilter === 'archived'
+                          ? isArchived
+                          : !isArchived;
 
-        const isArchived = !!course.archivedAt;
-        const matchesStatus = statusFilter === 'all' ? true :
-            statusFilter === 'archived' ? isArchived : !isArchived;
+                return matchesSearch && matchesType && matchesTeacher && matchesStatus;
+            }),
+        [courses, searchTerm, typeFilter, teacherFilter, statusFilter]
+    );
 
-        return matchesSearch && matchesType && matchesTeacher && matchesStatus;
-    });
+    const popularCourses = useMemo(
+        () =>
+            Object.entries(enrollmentCounts)
+                .sort(([, a], [, b]) => b - a)
+                .slice(0, 3)
+                .map(([courseId, count]) => ({
+                    course: courses.find((c) => c.id === courseId),
+                    count,
+                }))
+                .filter((entry): entry is { course: Course; count: number } => Boolean(entry.course && entry.count > 0)),
+        [courses, enrollmentCounts]
+    );
 
     const handleOpenEnrollment = (course: Course) => {
         setSelectedCourseForEnrollment(course);
@@ -129,176 +375,213 @@ export const AdminCourseManagement: React.FC<AdminCourseManagementProps> = ({ })
     };
 
     const getTeacherName = (ownerId: string): string => {
-        const teacher = users.find(u => u.uid === ownerId);
+        const teacher = users.find((u) => u.uid === ownerId);
         if (!teacher) return 'Unknown';
         return (teacher.displayName || teacher.email || 'Unknown') as string;
     };
 
     return (
-        <Stack gap="md">
-            <Group justify="space-between">
-                <Group>
-                    <TextInput
-                        placeholder="Search courses..."
-                        leftSection={<IconSearch size={14} />}
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.currentTarget.value)}
-                        style={{ width: 250 }}
-                    />
-                    <Select
-                        placeholder="Teacher"
-                        data={users.map(u => ({ value: u.uid, label: (u.displayName || u.email) as string }))}
+        <div className="admin-wm-root admin-wm-stack">
+            <div className="admin-wm-group admin-wm-group--between">
+                <div className="admin-wm-group" style={{ flex: '1 1 auto' }}>
+                    <div className="admin-wm-input-wrap" style={{ width: 'min(100%, 260px)' }}>
+                        <span className="admin-wm-input-icon" aria-hidden="true">
+                            <IconSearch size={15} />
+                        </span>
+                        <input
+                            type="search"
+                            className="admin-wm-input admin-wm-input--with-icon"
+                            placeholder="Search courses..."
+                            aria-label="Search courses"
+                            value={searchTerm}
+                            onChange={(e) => setSearchTerm(e.currentTarget.value)}
+                        />
+                    </div>
+
+                    <select
+                        className="admin-wm-select"
+                        aria-label="Filter by teacher"
                         value={teacherFilter}
-                        onChange={setTeacherFilter}
-                        clearable
-                        style={{ width: 200 }}
-                    />
-                    <Select
-                        placeholder="Status"
-                        data={[
-                            { value: 'active', label: 'Active Only' },
-                            { value: 'archived', label: 'Archived Only' },
-                            { value: 'all', label: 'All Courses' }
-                        ]}
+                        onChange={(e) => setTeacherFilter(e.currentTarget.value)}
+                        style={{ width: 'min(100%, 210px)' }}
+                    >
+                        <option value="">All Teachers</option>
+                        {users.map((u) => (
+                            <option key={u.uid} value={u.uid}>
+                                {(u.displayName || u.email) as string}
+                            </option>
+                        ))}
+                    </select>
+
+                    <select
+                        className="admin-wm-select"
+                        aria-label="Filter by status"
                         value={statusFilter}
-                        onChange={(val) => setStatusFilter(val || 'active')}
-                        style={{ width: 150 }}
-                    />
-                </Group>
-                <Button variant="light" onClick={loadData} disabled={loading}>Refresh List</Button>
-            </Group>
+                        onChange={(e) => setStatusFilter(e.currentTarget.value || 'active')}
+                        style={{ width: 'min(100%, 160px)' }}
+                    >
+                        <option value="active">Active Only</option>
+                        <option value="archived">Archived Only</option>
+                        <option value="all">All Courses</option>
+                    </select>
+                </div>
+
+                <button
+                    type="button"
+                    className="admin-wm-btn admin-wm-btn--soft"
+                    onClick={() => void loadData()}
+                    disabled={loading}
+                >
+                    Refresh List
+                </button>
+            </div>
 
             {/* Basic Analytics */}
-            {!loading && courses.length > 0 && (
-                <Stack gap="xs">
-                    <Text fw={700} size="sm">Most Popular Courses</Text>
-                    <Group gap="md">
-                        {Object.entries(enrollmentCounts)
-                            .sort(([, a], [, b]) => b - a)
-                            .slice(0, 3)
-                            .map(([courseId, count]) => {
-                                const course = courses.find(c => c.id === courseId);
-                                if (!course || count === 0) return null;
-                                return (
-                                    <Badge key={courseId} size="lg" variant="dot" color="blue" py="md">
-                                        {course.name}: {count} students
-                                    </Badge>
-                                );
-                            })}
-                    </Group>
-                </Stack>
+            {!loading && popularCourses.length > 0 && (
+                <div className="admin-wm-stack admin-wm-stack--sm">
+                    <span className="admin-wm-label">Most Popular Courses</span>
+                    <div className="admin-wm-group">
+                        {popularCourses.map(({ course, count }) => (
+                            <span
+                                key={course.id}
+                                className="admin-wm-badge admin-wm-badge--blue"
+                            >
+                                {course.name}: {count} students
+                            </span>
+                        ))}
+                    </div>
+                </div>
             )}
 
             {loading ? (
-                <Group justify="center" py="xl"><Loader /></Group>
+                <div className="admin-wm-sheet admin-wm-empty" role="status">
+                    <span className="admin-wm-spinner" aria-hidden="true" />
+                    <div className="admin-wm-muted" style={{ marginTop: '10px' }}>
+                        Loading courses...
+                    </div>
+                </div>
             ) : filteredCourses.length === 0 ? (
-                <Text ta="center" py="xl" c="dimmed">No courses found matching criteria</Text>
+                <div className="admin-wm-sheet admin-wm-empty">
+                    No courses found matching criteria
+                </div>
             ) : (
-                <Table striped highlightOnHover verticalSpacing="sm">
-                    <thead>
-                        <tr>
-                            <th>Course Name / Code</th>
-                            <th>Owner (Teacher)</th>
-                            <th>Type</th>
-                            <th>Students</th>
-                            <th>Status</th>
-                            <th style={{ textAlign: 'right' }}>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {filteredCourses.map(course => (
-                            <tr key={course.id}>
-                                <td>
-                                    <Stack gap={2}>
-                                        <Text fw={500}>{course.name}</Text>
-                                        <Badge size="xs" variant="outline">{course.code}</Badge>
-                                    </Stack>
-                                </td>
-                                <td>
-                                    <Group gap="xs">
-                                        <Avatar size="sm" radius="xl" color="blue">
-                                            {getTeacherName(course.ownerId).charAt(0).toUpperCase() || '?'}
-                                        </Avatar>
-                                        <Text size="sm">{getTeacherName(course.ownerId)}</Text>
-                                    </Group>
-                                </td>
-                                <td><Badge color="blue" variant="light">{course.type}</Badge></td>
-                                <td>
-                                    <Badge color="teal" variant="filled">
-                                        {enrollmentCounts[course.id] || 0} enrolled
-                                    </Badge>
-                                </td>
-                                <td>
-                                    {course.archivedAt ? (
-                                        <Badge color="gray">Archived</Badge>
-                                    ) : (
-                                        <Badge color="green">Active</Badge>
-                                    )}
-                                </td>
-                                <td>
-                                    <Group justify="flex-end" gap="xs">
-                                        <Tooltip label="View Details">
-                                            <ActionIcon onClick={() => navigateTo('TEACHER_COURSE_DETAIL', { courseId: course.id })}>
-                                                <IconExternalLink size={16} />
-                                            </ActionIcon>
-                                        </Tooltip>
-                                        <Menu position="bottom-end" shadow="md">
-                                            <Menu.Target>
-                                                <ActionIcon variant="light">
-                                                    <IconDotsVertical size={16} />
-                                                </ActionIcon>
-                                            </Menu.Target>
-                                            <Menu.Dropdown>
-                                                <Menu.Item leftSection={<IconEdit size={14} />}>Edit Course (Soon)</Menu.Item>
-                                                <Menu.Item
-                                                    leftSection={<IconUserPlus size={14} />}
-                                                    onClick={() => handleOpenEnrollment(course)}
-                                                >
-                                                    Enroll Students
-                                                </Menu.Item>
-                                                <Menu.Divider />
-                                                {!course.archivedAt ? (
-                                                    <Menu.Item
-                                                        color="orange"
-                                                        leftSection={<IconArchive size={14} />}
-                                                        onClick={() => handleArchive(course)}
-                                                    >
-                                                        Archive Course
-                                                    </Menu.Item>
-                                                ) : (
-                                                    <>
-                                                        <Menu.Item
-                                                            color="green"
-                                                            leftSection={<IconCheck size={14} />}
-                                                            onClick={() => handleRestore(course.id)}
-                                                        >
-                                                            Restore Course
-                                                        </Menu.Item>
-                                                        <Menu.Item
-                                                            color="red"
-                                                            leftSection={<IconTrash size={14} />}
-                                                            onClick={() => handleHardDelete(course)}
-                                                        >
-                                                            Delete Permanently
-                                                        </Menu.Item>
-                                                    </>
-                                                )}
-                                            </Menu.Dropdown>
-                                        </Menu>
-                                    </Group>
-                                </td>
+                <div className="admin-wm-table-wrap">
+                    <table className="admin-wm-table">
+                        <thead>
+                            <tr>
+                                <th>Course Name / Code</th>
+                                <th>Owner (Teacher)</th>
+                                <th>Type</th>
+                                <th>Students</th>
+                                <th>Status</th>
+                                <th style={{ textAlign: 'right' }}>Actions</th>
                             </tr>
-                        ))}
-                    </tbody>
-                </Table>
+                        </thead>
+                        <tbody>
+                            {filteredCourses.map((course) => {
+                                const teacherName = getTeacherName(course.ownerId);
+                                return (
+                                    <tr key={course.id}>
+                                        <td>
+                                            <div className="admin-wm-stack" style={{ gap: '4px' }}>
+                                                <span style={{ fontWeight: 600 }}>{course.name}</span>
+                                                <span>
+                                                    <span className="admin-wm-badge">{course.code}</span>
+                                                </span>
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <div className="admin-wm-group admin-wm-group--nowrap" style={{ gap: '8px' }}>
+                                                <span className="admin-wm-avatar" aria-hidden="true">
+                                                    {teacherName.charAt(0).toUpperCase() || '?'}
+                                                </span>
+                                                <span>{teacherName}</span>
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <span className="admin-wm-badge admin-wm-badge--blue">
+                                                {course.type}
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span className="admin-wm-badge admin-wm-badge--sage">
+                                                {enrollmentCounts[course.id] || 0} enrolled
+                                            </span>
+                                        </td>
+                                        <td>
+                                            {course.archivedAt ? (
+                                                <span className="admin-wm-badge">Archived</span>
+                                            ) : (
+                                                <span className="admin-wm-badge admin-wm-badge--sage">
+                                                    Active
+                                                </span>
+                                            )}
+                                        </td>
+                                        <td>
+                                            <div className="admin-wm-group admin-wm-group--end admin-wm-group--nowrap" style={{ gap: '4px' }}>
+                                                <button
+                                                    type="button"
+                                                    className="admin-wm-icon-btn admin-wm-icon-btn--accent"
+                                                    aria-label={`View details for ${course.name}`}
+                                                    title="View Details"
+                                                    onClick={() =>
+                                                        navigateTo('TEACHER_COURSE_DETAIL', {
+                                                            courseId: course.id,
+                                                        })
+                                                    }
+                                                >
+                                                    <IconExternalLink size={16} aria-hidden="true" />
+                                                </button>
+
+                                                <CourseRowActionMenu
+                                                    course={course}
+                                                    onEnroll={handleOpenEnrollment}
+                                                    onArchive={handleArchive}
+                                                    onRestore={(c) => void handleRestore(c)}
+                                                    onHardDelete={handleHardDelete}
+                                                />
+                                            </div>
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
             )}
 
             <AdminEnrollmentModal
                 opened={enrollmentModalOpened}
                 onClose={() => setEnrollmentModalOpened(false)}
                 course={selectedCourseForEnrollment}
-                onSuccess={loadData}
+                onSuccess={() => void loadData()}
             />
-        </Stack>
+
+            <TeacherConfirmDialog
+                open={confirmAction !== null}
+                title={
+                    confirmAction?.type === 'hardDelete'
+                        ? 'Delete Course Permanently'
+                        : 'Archive Course'
+                }
+                message={
+                    confirmAction?.type === 'hardDelete'
+                        ? `Permanently delete "${confirmAction.course.name}"? This cannot be undone.`
+                        : `Archive "${confirmAction?.course.name ?? ''}"?`
+                }
+                confirmLabel={
+                    confirmAction?.type === 'hardDelete'
+                        ? 'Delete Permanently'
+                        : 'Archive Course'
+                }
+                cancelLabel="Cancel"
+                tone={confirmAction?.type === 'hardDelete' ? 'danger' : 'default'}
+                busy={confirmBusy}
+                onConfirm={handleConfirmAction}
+                onCancel={() => {
+                    if (!confirmBusy) setConfirmAction(null);
+                }}
+            />
+        </div>
     );
 };
