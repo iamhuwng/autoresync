@@ -37,6 +37,8 @@
     // Paths
     "baseUrl": ".",
     "paths": {
+      // Shared AI tasks must use the SPA's Zod types even after a Worker install.
+      "zod": ["./node_modules/zod"],
       "@/*": ["src/*"],
       "@types/*": ["src/types/*"],
       "@services/*": ["src/services/*"],
@@ -48,10 +50,7 @@
     
     // Output
     "skipLibCheck": true,
-    "declaration": true,
-    "declarationMap": true,
-    "sourceMap": true,
-    "outDir": "./dist"
+    "noEmit": true
   },
   "include": ["src/**/*", "vite-env.d.ts", "cloudflare/src/ai-gateway/tasks/**/*.ts"],
   "exclude": ["node_modules", "dist", "**/*.test.ts", "**/*.test.tsx"]

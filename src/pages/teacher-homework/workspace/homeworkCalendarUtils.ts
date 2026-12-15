@@ -454,10 +454,9 @@ export function getFallbackAssignmentMetrics(homework: HomeworkAssignment): Assi
 function isPendingManualReview(homework: HomeworkAssignment, submission: HomeworkSubmission): boolean {
     if (submission.status !== 'submitted') return false;
     if (homework.materialSkill === 'writing') return true;
-    if (homework.materialType === 'thcs-test' && submission.thcsData?.gradingStatus === 'pending-review') {
-        return true;
-    }
-    return false;
+    const gradingStatus = submission.thcsData?.gradingStatus;
+    return homework.materialType === 'thcs-test'
+        && (gradingStatus === 'auto-graded' || gradingStatus === 'partially-graded');
 }
 
 /**

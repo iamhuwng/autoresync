@@ -8,7 +8,7 @@ const { toastWarningMock } = vi.hoisted(() => ({
 
 vi.mock('../../components/modern/ToastNotification', () => ({
   toast: {
-    warning: toastWarningMock,
+    show: toastWarningMock,
   },
 }));
 
@@ -110,7 +110,9 @@ describe('useSoloTimer', () => {
 
     expect(result.current.timeRemaining).toBe(300);
     expect(toastWarningMock).toHaveBeenCalledTimes(1);
-    expect(toastWarningMock).toHaveBeenCalledWith('5 minutes remaining!', expect.objectContaining({
+    expect(toastWarningMock).toHaveBeenCalledWith(expect.objectContaining({
+      tone: 'warning',
+      message: '5 minutes remaining!',
       title: 'Time Warning',
       duration: 10000,
     }));

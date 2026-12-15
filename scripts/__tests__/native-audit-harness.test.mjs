@@ -242,6 +242,12 @@ test('dirty fingerprint changes with tracked and untracked content, not only pat
     assert.equal(first.dirty, true);
     assert.equal(second.dirty, true);
     assert.notEqual(first.dirtyFingerprint, second.dirtyFingerprint);
+    const nested = path.join(repository, 'nested');
+    git(repository, ['init', nested]);
+    const withNested = sourceIdentity(repository);
+    assert.notEqual(withNested.dirtyFingerprint, second.dirtyFingerprint);
+    fs.writeFileSync(path.join(repository, 'untracked.txt'), 'gamma\n');
+    assert.notEqual(sourceIdentity(repository).dirtyFingerprint, withNested.dirtyFingerprint);
   } finally {
     fs.rmSync(repository, { recursive: true, force: true });
   }

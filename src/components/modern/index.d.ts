@@ -21,6 +21,7 @@ export const CardFooter: React.FC<{ children?: React.ReactNode; style?: React.CS
 
 // Button Component Types
 export interface ButtonProps {
+  ref?: React.Ref<HTMLButtonElement>;
   variant?: 'primary' | 'secondary' | 'success' | 'danger' | 'warning' | 'info' | 'glass' | 'outline';
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   disabled?: boolean;

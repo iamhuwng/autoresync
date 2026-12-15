@@ -80,7 +80,9 @@ export const useSoloTimer = ({
                 // 5-minute warning
                 if (hasTimer && remaining === 300 && !hasShownWarningRef.current) {
                     hasShownWarningRef.current = true;
-                    toast.warning('5 minutes remaining!', {
+                    toast.show({
+                        tone: 'warning',
+                        message: '5 minutes remaining!',
                         title: 'Time Warning',
                         duration: 10000,
                     });

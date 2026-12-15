@@ -254,7 +254,7 @@ export async function getTeacherBookHomeworkProgress(
 export class HomeworkSubmissionError extends Error {
     constructor(
         message: string,
-        public code: 'MAX_ATTEMPTS_REACHED' | 'HOMEWORK_NOT_FOUND' | 'HOMEWORK_CLOSED' | 'NOT_AVAILABLE_YET' | 'SUBMISSION_NOT_FOUND' | 'ALREADY_SUBMITTED' | 'IN_PROGRESS_REQUIRES_CONFIRMATION' | 'RESET_FORBIDDEN' | 'RESET_STALE' | 'UNKNOWN'
+        public code: 'MAX_ATTEMPTS_REACHED' | 'HOMEWORK_NOT_FOUND' | 'HOMEWORK_CLOSED' | 'NOT_AVAILABLE_YET' | 'SUBMISSION_NOT_FOUND' | 'ALREADY_SUBMITTED' | 'IN_PROGRESS_REQUIRES_CONFIRMATION' | 'ATTEMPT_CONFLICT' | 'RESET_FORBIDDEN' | 'RESET_STALE' | 'UNKNOWN'
     ) {
         super(message);
         this.name = 'HomeworkSubmissionError';
