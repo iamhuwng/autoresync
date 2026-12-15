@@ -10,6 +10,7 @@ export default defineConfig({
     environment: 'node',
     include: [
       'test/student-agenda-object.test.ts',
+      'test/teacher-schedule.test.ts',
       'test/student-agenda-rules.test.ts',
       ...(process.env.FIREBASE_DATABASE_EMULATOR_HOST ? ['test/student-agenda-rules.emulator.test.ts'] : []),
     ],

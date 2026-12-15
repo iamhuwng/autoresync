@@ -5170,6 +5170,14 @@
         ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'super_admin'",
         ".write": false
       }
+    },
+    "teacher_schedules": {
+      ".read": false,
+      ".write": false,
+      "$teacherId": {
+        ".read": "auth != null && ($teacherId === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'super_admin')",
+        ".write": false
+      }
     }
   }
 }

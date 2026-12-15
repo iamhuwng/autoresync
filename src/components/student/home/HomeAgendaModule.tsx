@@ -11,6 +11,7 @@ import {
   getVietnamStartOfDayUtcMs,
   getVietnamTodayDateKey,
   type PersonalAgendaOccurrence,
+  type AssignedAgendaOccurrence,
 } from '../../../services/studentAgenda.service';
 import { getEventTypeMeta } from '../agenda/agendaUiModel';
 import '../agenda/studentAgenda.css';
@@ -43,6 +44,7 @@ export interface HomeAgendaModuleProps {
   error: string | null;
   markers: HomeAgendaDeadlineMarker[];
   personalOccurrences?: readonly PersonalAgendaOccurrence[];
+  assignedOccurrences?: readonly AssignedAgendaOccurrence[];
   agendaAvailable?: boolean;
   remindersEnabled?: boolean;
   onRetry: () => void;
@@ -77,6 +79,19 @@ type HomeAgendaRow =
       title: string;
       meta?: string;
       occurrence: PersonalAgendaOccurrence;
+    }
+  | {
+      kind: 'assigned';
+      id: string;
+      dateKey: string;
+      sortMs: number;
+      timeTop: string;
+      timeBottom: string;
+      segmentStartMinute: number;
+      segmentEndMinute: number;
+      title: string;
+      meta?: string;
+      occurrence: AssignedAgendaOccurrence;
     };
 
 /**
@@ -92,6 +107,7 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
   error,
   markers,
   personalOccurrences = [],
+  assignedOccurrences = [],
   agendaAvailable = false,
   remindersEnabled = false,
   onRetry,
@@ -205,6 +221,11 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
       }
     }
 
+    for (const occ of assignedOccurrences) {
+      const endMinute = Math.min(1440, occ.startMinute + occ.durationMinutes);
+      pushRow({ kind: 'assigned', id: `assigned:${occ.occurrenceId}`, dateKey: occ.localDate, sortMs: occ.startAtMs, timeTop: formatMinuteAs24h(occ.startMinute), timeBottom: formatMinuteAs24h(endMinute), segmentStartMinute: occ.startMinute, segmentEndMinute: endMinute, title: occ.title, meta: `Teacher event · ${occ.teacherName ?? 'Teacher'}${occ.conflictTeacherName ? ` · Overlap with ${occ.conflictTeacherName}` : ''}`, occurrence: occ });
+    }
+
     const comparator = (a: HomeAgendaRow, b: HomeAgendaRow) => {
       if (a.sortMs !== b.sortMs) return a.sortMs - b.sortMs;
       if (a.kind !== b.kind) return a.kind === 'personal' ? -1 : 1;
@@ -217,7 +238,7 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
     allWeekRows.sort(comparator);
 
     return { rowsByDate: map, weekRows: allWeekRows };
-  }, [markers, personalOccurrences, remindersEnabled, sevenDays]);
+  }, [assignedOccurrences, markers, personalOccurrences, remindersEnabled, sevenDays]);
 
   const activeDayKey = mode === 'today' ? todayKey : selectedDayKey;
   const displayedRows = mode === 'week' && activeDayKey === null
@@ -230,7 +251,7 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
     let minHour = HOME_BOARD_DEFAULT_START_HOUR;
     let maxHour = HOME_BOARD_DEFAULT_END_HOUR;
     for (const row of weekRows) {
-      if (row.kind === 'personal') {
+      if (row.kind === 'personal' || row.kind === 'assigned') {
         const startH = Math.floor(row.segmentStartMinute / 60);
         const endH = Math.ceil(row.segmentEndMinute / 60);
         if (startH < minHour) minHour = Math.max(0, startH - (startH % 2));
@@ -257,6 +278,7 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
   const renderRowButton = (row: HomeAgendaRow, showDayPrefix = false) => {
     const rowDay = showDayPrefix ? sevenDays.find((d) => d.dateKey === row.dateKey) : undefined;
     const isPersonal = row.kind === 'personal';
+    const isAssigned = row.kind === 'assigned';
     const toneClass = isPersonal ? getEventTypeMeta(row.occurrence.eventType).toneClass : '';
 
     return (
@@ -267,11 +289,13 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
           onClick={() => {
             if (row.kind === 'deadline') {
               onOpenHomework(row.homeworkId);
-            } else {
+            } else if (row.kind === 'personal') {
               onSelectPersonalOccurrence?.(row.occurrence);
+            } else {
+              onOpenFullAgenda();
             }
           }}
-          data-testid={isPersonal ? `home-agenda-personal-${row.occurrence.occurrenceId}` : `home-agenda-deadline-${row.homeworkId}`}
+          data-testid={isPersonal ? `home-agenda-personal-${row.occurrence.occurrenceId}` : isAssigned ? `home-agenda-assigned-${row.occurrence.occurrenceId}` : `home-agenda-deadline-${row.homeworkId}`}
         >
           <span className="student-home-agenda-row__time-stack">
             <strong>{rowDay ? `${rowDay.dow} ${row.timeTop}` : row.timeTop}</strong>
@@ -293,6 +317,8 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
                   <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" />
                 </svg>
               )
+            ) : isAssigned ? (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5h16v14H4z" /><path d="M8 9h8M8 13h5" /></svg>
             ) : (
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="12" cy="12" r="8" />
@@ -520,7 +546,7 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
             </button>
           ))}
 
-          <div className="student-home-week-board__axis" aria-hidden="true">
+            <div className="student-home-week-board__axis" aria-hidden="true">
             {boardAxisHours.map((hour) => (
               <span
                 key={hour}
@@ -544,6 +570,9 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
             }
             const personalRows = dayRows.filter(
               (row): row is Extract<HomeAgendaRow, { kind: 'personal' }> => row.kind === 'personal',
+            );
+            const assignedRows = dayRows.filter(
+              (row): row is Extract<HomeAgendaRow, { kind: 'assigned' }> => row.kind === 'assigned',
             );
 
             return (
@@ -623,6 +652,13 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
                       <span>{row.title}</span>
                     </button>
                   );
+                })}
+                {assignedRows.map((row) => {
+                  const start = Math.max(boardStartMinute, row.segmentStartMinute);
+                  const end = Math.min(boardEndMinute, Math.max(start + 1, row.segmentEndMinute));
+                  const rawTopPct = ((start - boardStartMinute) / boardRangeMinutes) * 100;
+                  const heightPct = Math.min(100, Math.max(3.2, ((end - start) / boardRangeMinutes) * 100));
+                  return <button key={row.id} type="button" onClick={onOpenFullAgenda} className="student-home-week-board__block student-home-week-board__block--class" style={{ top: `min(${rawTopPct}%, calc(100% - max(${heightPct}%, 12px)))`, height: `max(${heightPct}%, 12px)` }} title={`${row.title} · ${row.timeTop}–${row.timeBottom}`} aria-label={`${day.dow}, ${row.timeTop} to ${row.timeBottom}, ${row.title}`} data-testid={`home-agenda-assigned-${row.occurrence.occurrenceId}`}><span>{row.title}</span></button>;
                 })}
               </div>
             );

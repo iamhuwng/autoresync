@@ -1,0 +1,26 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "luyentap-teacher-schedule-spare",
+  "main": "teacher-schedule-worker.ts",
+  "compatibility_date": "2026-09-19",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "FIREBASE_PROJECT_ID": "luyentap-pdf-qa-20261021",
+    "FIREBASE_DB_URL": "https://luyentap-pdf-qa-20261021-default-rtdb.asia-southeast1.firebasedatabase.app"
+  },
+  "secrets": {
+    "required": [
+      "TEACHER_SCHEDULE_SERVICE_IDENTITY",
+      "TEACHER_SCHEDULE_GOOGLE_SA_KEY"
+    ]
+  },
+  "triggers": {
+    "crons": [
+      "* * * * *"
+    ]
+  }
+}

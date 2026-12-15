@@ -35,7 +35,7 @@ import type { BookMetadataBackupInventory } from '../types';
 // ─── Constants ─────────────────────────────────────────────────────────
 
 const RTDB_EXCLUDE = ['system_flags'];
-const RTDB_REQUIRED_NODES = ['listening_authoring', 'listening_v2', 'book_activity', 'student_agenda', 'teacher_student_done'];
+const RTDB_REQUIRED_NODES = ['listening_authoring', 'listening_v2', 'book_activity', 'student_agenda', 'teacher_student_done', 'teacher_schedules'];
 const FIRESTORE_EXCLUDE = ['parsingCache'];
 
 const SPECIAL_HANDLERS: Record<string, (data: Record<string, unknown>) => Record<string, unknown>> = {

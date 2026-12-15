@@ -155,6 +155,7 @@ export const readProductionEnv = async (cwd = repoRoot) => {
   }
   const values = {
     VITE_STUDENT_AGENDA_WORKER_URL: 'https://luyentap-student-agenda.iamhuwng.workers.dev',
+    VITE_TEACHER_SCHEDULE_WORKER_URL: 'https://luyentap-teacher-schedule.iamhuwng.workers.dev',
     ...productionValues,
     ...qualificationValues,
   };

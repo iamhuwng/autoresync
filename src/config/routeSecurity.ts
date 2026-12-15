@@ -52,6 +52,12 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
         allowedRoles: ['teacher'],
         description: 'Teacher global search workspace',
     },
+    '/teacher/schedule': {
+        path: '/teacher/schedule',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['teacher', 'super_admin'],
+        description: 'Teacher scheduled events and recurring series',
+    },
     // =========================================================================
     // PUBLIC ROUTES - No authentication required
     // =========================================================================

@@ -117,6 +117,7 @@ export type NotificationTemplateInput =
         fallbackTitle?: unknown;
         leadMinutes?: number;
     }
+    | { kind: 'teacher-schedule'; action: 'created' | 'updated' | 'canceled' | 'reminder'; eventTitle?: unknown; startAtMs: number }
     | { kind: 'thcs-homework-assigned'; homeworkTitle?: unknown; materialTitle?: unknown; dueDate?: unknown }
     | { kind: 'writing-submitted-teacher'; studentName?: unknown; fallbackStudentName?: unknown; taskTitle?: unknown; fallbackTaskTitle?: unknown }
     | { kind: 'writing-submitted-student'; taskTitle?: unknown; fallbackTaskTitle?: unknown }
@@ -149,6 +150,13 @@ export function getNotificationTemplateMeta(input: NotificationTemplateInput): {
             return { type: 'homework_reminder', title: 'Homework reminder' };
         case 'study-reminder':
             return { type: 'info', title: 'Study reminder' };
+        case 'teacher-schedule':
+            return { type: 'info', title: {
+                created: 'New scheduled event',
+                updated: 'Scheduled event updated',
+                canceled: 'Scheduled event canceled',
+                reminder: 'Scheduled event reminder',
+            }[input.action] };
         case 'thcs-homework-assigned':
             return { type: 'info', title: 'New THCS homework' };
         case 'writing-submitted-teacher':
@@ -231,6 +239,16 @@ export function renderNotificationMessage(
             return title
                 ? `Homework "${title}" ${timing}.`
                 : `Your homework ${timing}.`;
+        }
+        case 'teacher-schedule': {
+            const title = firstDisplayText([input.eventTitle], labelMax) || 'Scheduled event';
+            const when = new Intl.DateTimeFormat('en-GB', {
+                timeZone: 'Asia/Ho_Chi_Minh', day: 'numeric', month: 'short', year: 'numeric',
+                hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+            }).format(input.startAtMs);
+            return input.action === 'canceled'
+                ? `"${title}" on ${when} (Vietnam time) was canceled.`
+                : `"${title}" starts on ${when} (Vietnam time).`;
         }
         case 'thcs-homework-assigned': {
             const title = firstDisplayText([input.homeworkTitle, input.materialTitle], labelMax) || 'THCS homework';
@@ -350,6 +368,7 @@ export function buildCanonicalNotification(input: {
 const CANONICAL_KEYS = new Set(['id', 'type', 'title', 'message', 'link', 'createdAt', 'read']);
 
 const MESSAGE_PATTERNS: Record<NotificationTemplateKind, RegExp> = {
+    'teacher-schedule': /^"[^"]+" (?:starts on .+ \(Vietnam time\)|on .+ \(Vietnam time\) was canceled)\.$/u,
     'homework-submitted': /^.+ submitted ".+"\.$/u,
     'homework-reset': /^Your teacher removed a homework attempt(?: for ".+")?\. Open Homework to check your current status\.$/u,
     'homework-reminder': /^Your teacher reminded you to complete (?:"[^"]+"|your homework)\.$/u,
