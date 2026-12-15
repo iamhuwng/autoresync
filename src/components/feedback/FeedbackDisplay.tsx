@@ -1,12 +1,12 @@
 import React from 'react';
-import { Paper, Text, Stack, Group, Badge, Divider } from '@mantine/core';
 import { IconMessageCircle, IconClock, IconUser } from '@tabler/icons-react';
+import './FeedbackDisplay.css';
 
 /**
  * FeedbackDisplay Component
  *
  * Read-only display of teacher feedback on student test results.
- * Shows feedback with timestamp and teacher information in a styled callout design.
+ * Shows feedback with timestamp and teacher information in a calm editorial callout.
  * This widget is self-framed. Parent student pages should not wrap it in
  * another bordered section card or duplicate its heading.
  *
@@ -30,6 +30,50 @@ export interface FeedbackDisplayProps {
     variant?: 'default' | 'highlighted' | 'compact';
 }
 
+const formatFeedbackTimestamp = (timestamp: number): { label: string; iso?: string } => {
+    if (!Number.isFinite(timestamp)) {
+        return { label: '' };
+    }
+
+    const date = new Date(timestamp);
+    if (Number.isNaN(date.getTime())) {
+        return { label: '' };
+    }
+
+    const now = Date.now();
+    const diffMs = Math.max(0, now - date.getTime());
+    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+    const iso = date.toISOString();
+
+    // If less than 24 hours ago, show relative time
+    if (diffDays === 0) {
+        const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+        if (diffHours === 0) {
+            const diffMinutes = Math.floor(diffMs / (1000 * 60));
+            if (diffMinutes === 0) {
+                return { label: 'Just now', iso };
+            }
+            return { label: `${diffMinutes} minute${diffMinutes > 1 ? 's' : ''} ago`, iso };
+        }
+        return { label: `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`, iso };
+    }
+
+    // If less than 7 days ago, show days
+    if (diffDays < 7) {
+        return { label: `${diffDays} day${diffDays > 1 ? 's' : ''} ago`, iso };
+    }
+
+    // Otherwise show full date
+    return {
+        label: date.toLocaleDateString('en-US', {
+            year: 'numeric',
+            month: 'short',
+            day: 'numeric',
+        }),
+        iso,
+    };
+};
+
 export const FeedbackDisplay: React.FC<FeedbackDisplayProps> = ({
     feedback,
     teacherName,
@@ -37,125 +81,68 @@ export const FeedbackDisplay: React.FC<FeedbackDisplayProps> = ({
     questionId,
     questionText,
     isOverall = false,
-    variant = 'default'
+    variant = 'default',
 }) => {
-    /**
-     * Format timestamp to readable date
-     */
-    const formatDate = (timestamp: number): string => {
-        const date = new Date(timestamp);
-        const now = new Date();
-        const diffMs = now.getTime() - date.getTime();
-        const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-
-        // If less than 24 hours ago, show relative time
-        if (diffDays === 0) {
-            const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-            if (diffHours === 0) {
-                const diffMinutes = Math.floor(diffMs / (1000 * 60));
-                if (diffMinutes === 0) {
-                    return 'Just now';
-                }
-                return `${diffMinutes} minute${diffMinutes > 1 ? 's' : ''} ago`;
-            }
-            return `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
-        }
-
-        // If less than 7 days ago, show days
-        if (diffDays < 7) {
-            return `${diffDays} day${diffDays > 1 ? 's' : ''} ago`;
-        }
-
-        // Otherwise show full date
-        return date.toLocaleDateString('en-US', {
-            year: 'numeric',
-            month: 'short',
-            day: 'numeric'
-        });
-    };
-
     const isCompact = variant === 'compact';
     const isHighlighted = variant === 'highlighted';
+    const headingText = isOverall ? 'Overall Feedback' : 'Question Feedback';
+    const formattedDate = formatFeedbackTimestamp(updatedAt);
+    const showFooter = Boolean(teacherName) || Boolean(formattedDate.label);
+
+    const rootClasses = [
+        'feedback-display',
+        isOverall ? 'feedback-display--overall' : 'feedback-display--question',
+        isHighlighted ? 'feedback-display--highlighted' : '',
+        isCompact ? 'feedback-display--compact' : '',
+    ]
+        .filter(Boolean)
+        .join(' ');
 
     return (
-        <Paper
-            p={isCompact ? 'sm' : 'md'}
-            radius="md"
-            withBorder
-            style={{
-                borderLeft: isOverall ? '4px solid #228be6' : '4px solid #40c057',
-                backgroundColor: isHighlighted ? 'rgba(34, 139, 230, 0.05)' : 'rgba(255, 255, 255, 0.5)',
-                backdropFilter: 'blur(10px)'
-            }}
-        >
-            <Stack gap={isCompact ? 'xs' : 'sm'}>
-                {/* Header */}
-                <Group justify="space-between" wrap="nowrap">
-                    <Group gap="xs">
-                        <IconMessageCircle size={18} color={isOverall ? '#228be6' : '#40c057'} />
-                        <Text size="sm" fw={600} c={isOverall ? 'blue' : 'green'}>
-                            {isOverall ? 'Overall Feedback' : 'Question Feedback'}
-                        </Text>
-                        {!isOverall && questionId && (
-                            <Badge size="sm" variant="light" color="gray">
-                                Q{questionId}
-                            </Badge>
-                        )}
-                    </Group>
-                </Group>
+        <article className={rootClasses} aria-label={headingText}>
+            <header className="feedback-display__header">
+                <div className="feedback-display__title-group">
+                    <IconMessageCircle size={18} aria-hidden="true" className="feedback-display__icon" />
+                    <h3 className="feedback-display__heading">{headingText}</h3>
+                    {!isOverall && questionId && (
+                        <span className="feedback-display__badge" aria-label={`Question ${questionId}`}>
+                            Q{questionId}
+                        </span>
+                    )}
+                </div>
+            </header>
 
-                {/* Question context (for per-question feedback) */}
-                {!isOverall && questionText && !isCompact && (
-                    <>
-                        <Divider />
-                        <Text size="sm" c="dimmed" style={{ fontStyle: 'italic' }}>
-                            "{questionText}"
-                        </Text>
-                    </>
-                )}
+            {!isOverall && questionText && !isCompact && (
+                <>
+                    <hr className="feedback-display__divider" />
+                    <blockquote className="feedback-display__question-context">
+                        "{questionText}"
+                    </blockquote>
+                </>
+            )}
 
-                {/* Feedback content */}
-                <Paper
-                    p={isCompact ? 'xs' : 'sm'}
-                    radius="sm"
-                    style={{
-                        backgroundColor: 'rgba(255, 255, 255, 0.7)',
-                        border: '1px solid rgba(0, 0, 0, 0.05)'
-                    }}
-                >
-                    <Text
-                        size={isCompact ? 'sm' : 'md'}
-                        style={{
-                            whiteSpace: 'pre-wrap',
-                            lineHeight: 1.6
-                        }}
-                    >
-                        {feedback}
-                    </Text>
-                </Paper>
+            <div className="feedback-display__body">
+                <p className="feedback-display__text">{feedback}</p>
+            </div>
 
-                {/* Footer with metadata */}
-                <Group justify="space-between" gap="xs" wrap="nowrap">
-                    {/* Teacher info */}
+            {showFooter && (
+                <footer className="feedback-display__footer">
                     {teacherName && (
-                        <Group gap={4}>
-                            <IconUser size={14} color="#868e96" />
-                            <Text size="xs" c="dimmed">
-                                {teacherName}
-                            </Text>
-                        </Group>
+                        <span className="feedback-display__meta">
+                            <IconUser size={14} aria-hidden="true" className="feedback-display__meta-icon" />
+                            <span>{teacherName}</span>
+                        </span>
                     )}
 
-                    {/* Timestamp */}
-                    <Group gap={4}>
-                        <IconClock size={14} color="#868e96" />
-                        <Text size="xs" c="dimmed">
-                            {formatDate(updatedAt)}
-                        </Text>
-                    </Group>
-                </Group>
-            </Stack>
-        </Paper>
+                    {formattedDate.label && (
+                        <span className="feedback-display__meta">
+                            <IconClock size={14} aria-hidden="true" className="feedback-display__meta-icon" />
+                            <time dateTime={formattedDate.iso}>{formattedDate.label}</time>
+                        </span>
+                    )}
+                </footer>
+            )}
+        </article>
     );
 };
 
