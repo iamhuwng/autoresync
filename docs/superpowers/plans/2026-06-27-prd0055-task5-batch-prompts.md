@@ -34,7 +34,7 @@ Subagent model rule for all batches: lowest permitted subagent is GPT-5.4-mini w
 2. Read before edits:
    - `AGENTS.md`
    - `C:\Users\The Lord\.codex\RTK.md`
-   - `documentation/rules/temporary-prd0055-authority-sync-closure-lessons.md`
+   - `documentation/rules/infrastructure.md#rule-19`
    - `tasks/tasks-0055-prd-ielts-reading-v2-listening-unified-assessment-platform.md` lines 500-558
    - `tasks/0057-prd-listening-authoring-draft-publish-version-behavior.md`
    - `tasks/traceability-0055-prd-ielts-reading-v2-listening-unified-assessment-platform.md`
@@ -99,7 +99,7 @@ Stop if dirty paths include unrelated work that cannot be isolated. If dirty pat
 Mandatory reads before edits:
 - `AGENTS.md`
 - `C:\Users\The Lord\.codex\RTK.md`
-- `documentation/rules/temporary-prd0055-authority-sync-closure-lessons.md`
+- `documentation/rules/infrastructure.md#rule-19`
 - `documentation/rules/infrastructure.md`
 - `documentation/rules/codebase-hygiene.md`
 - `documentation/rules/mobile-portability.md`

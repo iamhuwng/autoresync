@@ -37,7 +37,7 @@ Phase 0.1 execution results below come from the pilot brief. The inventory and c
 
 | Work | State | Evidence and next check |
 | --- | --- | --- |
-| Representative Pilot | Audited · Ready to merge | Independent read-only audit verified Rule 19 parity against `temporary-prd0055-authority-sync-closure-lessons.md` and caught 3 issues (root-relative/traversal bounds and CommonMark titles in `scripts/check-doc-links.mjs`, Mantine scope in `README.md`), all fixed and verified (`check:doc-links` 34/34 files 0 broken; `test:scripts:node` 353/353 passed, 0 skipped). Retain temporary bridge until Program 3 retirement PR. |
+| Representative Pilot | Audited · Ready to merge | Independent read-only audit verified [Infrastructure Rule 19](../rules/infrastructure.md#rule-19) parity with the retired PRD-0055 closure rule and caught 3 issues (root-relative/traversal bounds and CommonMark titles in `scripts/check-doc-links.mjs`, Mantine scope in `README.md`), all fixed and verified (`check:doc-links` 34/34 files 0 broken; `test:scripts:node` 353/353 passed, 0 skipped). |
 | 1 · Documentation | Open | Verify living instructions against commands and surface owners. Check links from `student-mobile-design.md` and `stable-clone-reproducibility-20261018.md` against current student and native development guidance. |
 | 2 · Repository artifacts | Open | Classify root candidates and historical material separately from active contracts. Preserve protected book work and dated evidence. |
 | 3 · Reproducibility | Open | Root `tsc` baseline recorded an 8 GB heap OOM and a separate 19-error result. Capture exact heap settings and diagnostics on repeat. Check `ListeningPartsPanel.css` against its import and build output. |
