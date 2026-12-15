@@ -1,41 +1,49 @@
 /**
  * AdminMaterialsPage
- * 
+ *
  * Super admin page for managing supported test materials in the system.
  * Provides full CRUD functionality including delete, edit, and toggle public/private.
- * 
+ *
  * Route: /admin/materials
  * Allowed Roles: super_admin only
  */
-import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import React, { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
+import { useClipboard } from '../core/platform/hooks/useClipboard';
 import { AdminLayout } from '../components/navigation';
-import { Card, Button } from '../components/modern';
+import { NativeDialog } from '../components/assignment/NativeDialog';
+import { TeacherConfirmDialog } from '../components/teacher-ui/TeacherConfirmDialog';
+import { toast } from '../components/modern/ToastNotification';
 import {
-    Modal, Text, Group, Badge, Stack, Loader, TextInput, Tabs, Menu, ActionIcon,
-    Tooltip, Select
-} from '@mantine/core';
-import {
-    IconSearch, IconPlus, IconEdit, IconTrash, IconPlayerPlay,
-    IconDotsVertical, IconRefresh, IconFileText,
-    IconWorld, IconLock, IconAlertTriangle, IconCopy, IconNotes, IconFilter
+    IconSearch,
+    IconPlus,
+    IconEdit,
+    IconTrash,
+    IconPlayerPlay,
+    IconDotsVertical,
+    IconRefresh,
+    IconFileText,
+    IconWorld,
+    IconLock,
+    IconCopy,
+    IconFilter,
 } from '@tabler/icons-react';
-import { notifications } from '@mantine/notifications';
 
 // @ts-ignore - JS module without type declarations
 import firebaseQueryOptimizer, { CacheTypes } from '../services/firebaseQueryOptimizer';
-// @ts-ignore - JS module without type declarations  
+// @ts-ignore - JS module without type declarations
 import { createSession } from '../services/sessionManager';
 import { getClasses } from '../services/classManager';
 // @ts-ignore - firebase.js doesn't have type declarations
 import { deleteTestFromFirebase, updateTestInFirebase } from '../services/testStorage';
 
-// Editor modal for editing tests
+// Editor modal for editing tests (Track M3a seam — renders its own NativeModal overlay)
 import TestEditor from '../components/TestEditor';
 // Test Creation Modal for new test flow
 import TestCreationModal from '../components/test-creation/TestCreationModal';
+import '../components/admin/admin-warm-matte.css';
 
 interface Material {
     id: string;
@@ -58,16 +66,180 @@ interface ClassOption {
     classCode: string;
 }
 
+interface MaterialCardActionMenuProps {
+    material: Material;
+    onEdit: (material: Material) => void;
+    onTogglePublic: (material: Material) => void;
+    onDelete: (material: Material) => void;
+}
+
+const MaterialCardActionMenu: React.FC<MaterialCardActionMenuProps> = ({
+    material,
+    onEdit,
+    onTogglePublic,
+    onDelete,
+}) => {
+    const [open, setOpen] = useState(false);
+    const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+    const closeMenu = useCallback((restoreFocus = false) => {
+        setOpen(false);
+        if (restoreFocus) {
+            triggerRef.current?.focus();
+        }
+    }, []);
+
+    const computePosition = useCallback(() => {
+        const trigger = triggerRef.current;
+        if (!trigger) return;
+        const rect = trigger.getBoundingClientRect();
+        const viewportHeight = window.innerHeight || 800;
+        const viewportWidth = window.innerWidth || 1280;
+        const estimatedHeight = 160;
+        const spaceBelow = viewportHeight - rect.bottom;
+        const top =
+            spaceBelow < estimatedHeight && rect.top > estimatedHeight
+                ? Math.max(8, rect.top - estimatedHeight - 4)
+                : Math.min(viewportHeight - 48, rect.bottom + 4);
+        const right = Math.max(8, viewportWidth - rect.right);
+        setMenuPos({ top, right });
+    }, []);
+
+    useEffect(() => {
+        if (!open) return undefined;
+
+        computePosition();
+
+        const handlePointerDown = (event: MouseEvent) => {
+            if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+                closeMenu(false);
+            }
+        };
+
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                closeMenu(true);
+            }
+        };
+
+        const handleViewportChange = () => computePosition();
+
+        document.addEventListener('mousedown', handlePointerDown);
+        document.addEventListener('keydown', handleKeyDown);
+        window.addEventListener('resize', handleViewportChange);
+        window.addEventListener('scroll', handleViewportChange, true);
+
+        return () => {
+            document.removeEventListener('mousedown', handlePointerDown);
+            document.removeEventListener('keydown', handleKeyDown);
+            window.removeEventListener('resize', handleViewportChange);
+            window.removeEventListener('scroll', handleViewportChange, true);
+        };
+    }, [open, closeMenu, computePosition]);
+
+    const handleToggle = () => {
+        if (open) {
+            closeMenu(false);
+        } else {
+            computePosition();
+            setOpen(true);
+        }
+    };
+
+    return (
+        <div className="admin-wm-menu" ref={containerRef}>
+            <button
+                ref={triggerRef}
+                type="button"
+                className="admin-wm-icon-btn"
+                aria-label={`More actions for ${material.title || 'Untitled'}`}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                title="More actions"
+                onClick={handleToggle}
+            >
+                <IconDotsVertical size={16} aria-hidden="true" />
+            </button>
+
+            {open && (
+                <div
+                    role="menu"
+                    aria-label={`Actions for ${material.title || 'Untitled'}`}
+                    className="admin-wm-menu-dropdown"
+                    style={
+                        menuPos && (menuPos.top > 0 || menuPos.right > 0)
+                            ? {
+                                  position: 'fixed',
+                                  top: menuPos.top,
+                                  right: menuPos.right,
+                                  maxHeight: 'calc(100dvh - 16px)',
+                                  overflowY: 'auto',
+                              }
+                            : undefined
+                    }
+                >
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="admin-wm-menu-item"
+                        onClick={() => {
+                            closeMenu(false);
+                            onEdit(material);
+                        }}
+                    >
+                        <IconEdit size={15} aria-hidden="true" />
+                        <span>Edit</span>
+                    </button>
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="admin-wm-menu-item"
+                        onClick={() => {
+                            closeMenu(false);
+                            onTogglePublic(material);
+                        }}
+                    >
+                        {material.isPublic ? (
+                            <IconLock size={15} aria-hidden="true" />
+                        ) : (
+                            <IconWorld size={15} aria-hidden="true" />
+                        )}
+                        <span>{material.isPublic ? 'Make Private' : 'Make Public'}</span>
+                    </button>
+                    <div className="admin-wm-menu-divider" role="separator" />
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="admin-wm-menu-item admin-wm-menu-item--danger"
+                        onClick={() => {
+                            closeMenu(false);
+                            onDelete(material);
+                        }}
+                    >
+                        <IconTrash size={15} aria-hidden="true" />
+                        <span>Delete</span>
+                    </button>
+                </div>
+            )}
+        </div>
+    );
+};
+
 const AdminMaterialsPage: React.FC = () => {
     const { profile, logout, user } = useAuth();
     const { navigateTo } = useNavigation('admin');
+    const { writeText } = useClipboard();
+    const classSelectId = useId();
 
     // State
     const [tests, setTests] = useState<Material[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
-    const [activeTab, setActiveTab] = useState<string | null>('all');
-    const [visibilityFilter, setVisibilityFilter] = useState<string | null>('all');
+    const [activeTab, setActiveTab] = useState<'all' | 'tests'>('all');
+    const [visibilityFilter, setVisibilityFilter] = useState<string>('all');
     const [classes, setClasses] = useState<ClassOption[]>([]);
 
     // Session start modal state
@@ -96,16 +268,51 @@ const AdminMaterialsPage: React.FC = () => {
     // Test Creation Modal state
     const [showTestCreationModal, setShowTestCreationModal] = useState(false);
 
-    const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
     const isSuperAdmin = profile?.role === 'super_admin';
+
+    const loadData = useCallback(async () => {
+        setLoading(true);
+        try {
+            // Always skip cache to ensure fresh data on load/refresh
+            const [testsData, classesData] = await Promise.all([
+                firebaseQueryOptimizer.getAllTests(true).catch(() => []),
+                getClasses().catch(() => []),
+            ]);
+
+            setTests(
+                testsData.map((t: any) => ({
+                    ...t,
+                    type: 'test' as const,
+                    // Resolve THCS title from metadata.title
+                    title:
+                        (t.testType === 'THCS-THPT' ? t.metadata?.title || t.title : t.title) ||
+                        'Untitled',
+                    questionCount: t.questions?.length || 0,
+                }))
+            );
+
+            setClasses(
+                classesData.map((c: any) => ({
+                    id: c.id,
+                    name: c.name,
+                    classCode: c.classCode,
+                }))
+            );
+        } catch (error) {
+            console.error('[AdminMaterials] Error loading data:', error);
+            toast.error('Failed to load materials');
+        } finally {
+            setLoading(false);
+        }
+    }, []);
 
     // Load data
     useEffect(() => {
         if (isSuperAdmin) {
-            loadData();
+            void loadData();
         }
-    }, [isSuperAdmin]);
+    }, [isSuperAdmin, loadData]);
 
     // Handle openCreateModal query param (for redirect from /teacher/test/create)
     useEffect(() => {
@@ -115,36 +322,6 @@ const AdminMaterialsPage: React.FC = () => {
             setSearchParams({}, { replace: true });
         }
     }, [searchParams, setSearchParams]);
-
-    const loadData = useCallback(async () => {
-        setLoading(true);
-        try {
-            // Always skip cache to ensure fresh data on load/refresh
-            const [testsData, classesData] = await Promise.all([
-                firebaseQueryOptimizer.getAllTests(true).catch(() => []),
-                getClasses().catch(() => [])
-            ]);
-
-            setTests(testsData.map((t: any) => ({
-                ...t,
-                type: 'test' as const,
-                // Resolve THCS title from metadata.title
-                title: (t.testType === 'THCS-THPT' ? (t.metadata?.title || t.title) : t.title) || 'Untitled',
-                questionCount: t.questions?.length || 0
-            })));
-
-            setClasses(classesData.map((c: any) => ({
-                id: c.id,
-                name: c.name,
-                classCode: c.classCode
-            })));
-        } catch (error) {
-            console.error('[AdminMaterials] Error loading data:', error);
-            notifications.show({ title: 'Error', message: 'Failed to load materials', color: 'red' });
-        } finally {
-            setLoading(false);
-        }
-    }, []);
 
     const handleLogout = async () => {
         await logout();
@@ -187,23 +364,14 @@ const AdminMaterialsPage: React.FC = () => {
             );
 
             if (result.success && result.sessionCode) {
-                notifications.show({
-                    title: 'Session Started',
-                    message: `Session code: ${result.sessionCode}`,
-                    color: 'green'
-                });
-
+                toast.success(`Session started. Code: ${result.sessionCode}`);
                 navigateTo('TEACHER_TEST_MONITOR', { sessionCode: result.sessionCode });
             } else {
                 throw new Error(result.error || 'Failed to create session');
             }
         } catch (error: any) {
             console.error('[AdminMaterials] Error starting session:', error);
-            notifications.show({
-                title: 'Error',
-                message: error.message || 'Failed to start session',
-                color: 'red'
-            });
+            toast.error(error?.message || 'Failed to start session');
         } finally {
             setStartingSession(false);
             setSessionModal({ open: false, material: null, mode: null });
@@ -219,7 +387,7 @@ const AdminMaterialsPage: React.FC = () => {
     };
 
     const handleEdit = (material: Material) => {
-        const fullTest = tests.find(t => t.id === material.id);
+        const fullTest = tests.find((t) => t.id === material.id);
         if (fullTest) {
             setSelectedTest(fullTest);
             setShowEditTestModal(true);
@@ -230,7 +398,7 @@ const AdminMaterialsPage: React.FC = () => {
         setShowEditTestModal(false);
         setSelectedTest(null);
         // Refresh data to get updated test
-        loadData();
+        void loadData();
     };
 
     const handleDeleteClick = (material: Material) => {
@@ -243,32 +411,22 @@ const AdminMaterialsPage: React.FC = () => {
         setDeleting(true);
         try {
             const material = deleteModal.material;
-
             const cacheType = CacheTypes.TEST;
             const result = await deleteTestFromFirebase(material.id);
             if (!result.success) {
                 throw new Error(result.error || 'Failed to delete test');
             }
 
-            notifications.show({
-                title: 'Material Deleted',
-                message: `"${material.title}" has been permanently deleted`,
-                color: 'green'
-            });
+            toast.success(`Permanently deleted "${material.title}".`);
 
             // Invalidate cache
             firebaseQueryOptimizer.invalidateAll(cacheType);
 
             // Refresh the list
             await loadData();
-
         } catch (error: any) {
             console.error('[AdminMaterials] Error deleting material:', error);
-            notifications.show({
-                title: 'Delete Failed',
-                message: error.message || 'Failed to delete material',
-                color: 'red'
-            });
+            toast.error(error?.message || 'Failed to delete material');
         } finally {
             setDeleting(false);
             setDeleteModal({ open: false, material: null });
@@ -285,61 +443,84 @@ const AdminMaterialsPage: React.FC = () => {
                 throw new Error(result.error || 'Failed to update test');
             }
 
-            notifications.show({
-                title: newIsPublic ? 'Made Public' : 'Made Private',
-                message: `"${material.title}" is now ${newIsPublic ? 'visible to all teachers' : 'private'}`,
-                color: newIsPublic ? 'green' : 'blue'
-            });
+            if (newIsPublic) {
+                toast.success(`"${material.title}" is now public and visible to all teachers.`);
+            } else {
+                toast.info(`"${material.title}" is now private.`);
+            }
 
             // Invalidate cache
             firebaseQueryOptimizer.invalidateAll(cacheType);
 
             // Refresh the list
             await loadData();
-
         } catch (error: any) {
             console.error('[AdminMaterials] Error toggling public:', error);
-            notifications.show({
-                title: 'Update Failed',
-                message: error.message || 'Failed to update visibility',
-                color: 'red'
-            });
+            toast.error(error?.message || 'Failed to update visibility');
         } finally {
             setTogglingPublic(null);
         }
     };
 
-    // ── Visibility filter helper (Task 6.6 / 6.7) ──────────────────────
-    const applyVisibilityFilter = useCallback((items: Material[]) => {
-        if (visibilityFilter === 'public') {
-            return items.filter(m => m.isPublic === true);
+    const handleCopyId = async (event: React.MouseEvent, materialId: string) => {
+        event.stopPropagation();
+        const copied = await writeText(materialId);
+        if (copied) {
+            toast.success(`Copied "${materialId}" to clipboard.`);
+        } else {
+            toast.error('Failed to copy ID to clipboard');
         }
-        if (visibilityFilter === 'my-content') {
-            const uid = user?.uid || profile?.uid;
-            return items.filter(m => m.ownerId === uid || m.createdBy === uid);
-        }
-        return items; // 'all'
-    }, [visibilityFilter, user?.uid, profile?.uid]);
+    };
 
-    // Filter materials (search + visibility)
-    const filteredTests = applyVisibilityFilter(
-        tests.filter(t => (t.title || '').toLowerCase().includes(searchTerm.toLowerCase()))
+    // ── Visibility filter helper (Task 6.6 / 6.7) ──────────────────────
+    const applyVisibilityFilter = useCallback(
+        (items: Material[]) => {
+            if (visibilityFilter === 'public') {
+                return items.filter((m) => m.isPublic === true);
+            }
+            if (visibilityFilter === 'my-content') {
+                const uid = user?.uid || profile?.uid;
+                return items.filter((m) => m.ownerId === uid || m.createdBy === uid);
+            }
+            return items; // 'all'
+        },
+        [visibilityFilter, user?.uid, profile?.uid]
     );
 
-    const allMaterials = [...filteredTests].sort((a, b) => {
-        const dateA = a.updatedAt?.toDate?.() || a.createdAt?.toDate?.() || new Date(0);
-        const dateB = b.updatedAt?.toDate?.() || b.createdAt?.toDate?.() || new Date(0);
-        return dateB.getTime() - dateA.getTime();
-    });
+    // Filter materials (search + visibility)
+    const filteredTests = useMemo(
+        () =>
+            applyVisibilityFilter(
+                tests.filter((t) =>
+                    (t.title || '').toLowerCase().includes(searchTerm.toLowerCase())
+                )
+            ),
+        [applyVisibilityFilter, tests, searchTerm]
+    );
 
-    const displayMaterials = activeTab === 'tests' ? filteredTests :
-            allMaterials;
+    const allMaterials = useMemo(
+        () =>
+            [...filteredTests].sort((a, b) => {
+                const dateA = a.updatedAt?.toDate?.() || a.createdAt?.toDate?.() || new Date(0);
+                const dateB = b.updatedAt?.toDate?.() || b.createdAt?.toDate?.() || new Date(0);
+                return dateB.getTime() - dateA.getTime();
+            }),
+        [filteredTests]
+    );
+
+    const displayMaterials = activeTab === 'tests' ? filteredTests : allMaterials;
 
     if (!isSuperAdmin) {
         return (
-            <div style={{ padding: '2rem', textAlign: 'center' }}>
-                <h2>Access Denied</h2>
-                <p>This page is only accessible to super administrators.</p>
+            <div className="admin-wm-root admin-wm-page" style={{ padding: '2rem' }}>
+                <div className="admin-wm-sheet admin-wm-empty" style={{ maxWidth: '480px', margin: '0 auto' }}>
+                    <h2 className="admin-wm-heading" style={{ marginBottom: '8px' }}>
+                        Access Denied
+                    </h2>
+                    <p className="admin-wm-muted" style={{ margin: 0 }}>
+                        This page is only accessible to super administrators.
+                    </p>
+                </div>
             </div>
         );
     }
@@ -352,324 +533,350 @@ const AdminMaterialsPage: React.FC = () => {
             onLogout={handleLogout}
             userRole={profile?.role}
         >
-            <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
-                {/* Header */}
-                <div style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    marginBottom: '1.5rem',
-                    flexWrap: 'wrap',
-                    gap: '1rem'
-                }}>
-                    <div>
-                        <h1 style={{
-                            fontSize: '1.75rem',
-                            fontWeight: '700',
-                            color: '#1e293b',
-                            marginBottom: '0.25rem'
-                        }}>
+            <div className="admin-wm-root" style={{ maxWidth: '1400px', margin: '0 auto' }}>
+                <div className="admin-wm-stack admin-wm-stack--lg">
+                    {/* Header */}
+                    <div className="admin-wm-group admin-wm-group--between">
+                        <h1 className="admin-wm-heading" style={{ fontSize: '1.625rem' }}>
                             Materials Management
                         </h1>
-                        <p style={{ color: '#64748b', fontSize: '0.9rem', margin: 0 }}>
-                            Create, edit, delete, and manage visibility of supported tests
-                        </p>
+                        <div className="admin-wm-group">
+                            <button
+                                type="button"
+                                className="admin-wm-btn"
+                                onClick={() => void loadData()}
+                                disabled={loading}
+                            >
+                                <IconRefresh size={16} aria-hidden="true" />
+                                <span>Refresh</span>
+                            </button>
+                            <button
+                                type="button"
+                                className="admin-wm-btn admin-wm-btn--primary"
+                                onClick={handleCreateNew}
+                            >
+                                <IconPlus size={16} aria-hidden="true" />
+                                <span>Create New Test</span>
+                            </button>
+                        </div>
                     </div>
-                    <Group>
-                        <Button
-                            variant="glass"
-                            onClick={loadData}
-                            disabled={loading}
-                        >
-                            <IconRefresh size={16} style={{ marginRight: '0.5rem' }} />
-                            Refresh
-                        </Button>
-                        <Button
-                            variant="primary"
-                            onClick={handleCreateNew}
-                        >
-                            <IconPlus size={16} style={{ marginRight: '0.5rem' }} />
-                            Create New Test
-                        </Button>
-                    </Group>
-                </div>
 
-                {/* Search and Filters */}
-                <Group mb="md" gap="md">
-                    <TextInput
-                        placeholder="Search materials..."
-                        leftSection={<IconSearch size={16} />}
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.currentTarget.value)}
-                        style={{ flex: 1, maxWidth: 400 }}
-                    />
-                    {/* Visibility Filter (Task 6.6) */}
-                    <Select
-                        data={[
-                            { value: 'all', label: '📋 All Materials' },
-                            { value: 'public', label: '🌐 Public Library' },
-                            { value: 'my-content', label: '👤 My Content' },
-                        ]}
-                        value={visibilityFilter}
-                        onChange={setVisibilityFilter}
-                        leftSection={<IconFilter size={16} />}
-                        style={{ width: 200 }}
-                        allowDeselect={false}
-                    />
-                    <Group gap="xs">
-                        <Badge size="lg" variant="filled" color="teal">
+                    {/* Search and Filters */}
+                    <div className="admin-wm-group admin-wm-group--between">
+                        <div className="admin-wm-group" style={{ flex: '1 1 auto' }}>
+                            <div className="admin-wm-input-wrap" style={{ flex: '1 1 240px', maxWidth: '400px' }}>
+                                <span className="admin-wm-input-icon" aria-hidden="true">
+                                    <IconSearch size={16} />
+                                </span>
+                                <input
+                                    type="search"
+                                    className="admin-wm-input admin-wm-input--with-icon"
+                                    placeholder="Search materials..."
+                                    aria-label="Search materials"
+                                    value={searchTerm}
+                                    onChange={(e) => setSearchTerm(e.currentTarget.value)}
+                                />
+                            </div>
+
+                            <div className="admin-wm-input-wrap" style={{ width: 'min(100%, 210px)' }}>
+                                <span className="admin-wm-input-icon" aria-hidden="true">
+                                    <IconFilter size={15} />
+                                </span>
+                                <select
+                                    className="admin-wm-select admin-wm-input--with-icon"
+                                    aria-label="Filter by visibility"
+                                    value={visibilityFilter}
+                                    onChange={(e) => setVisibilityFilter(e.currentTarget.value)}
+                                >
+                                    <option value="all">All Materials</option>
+                                    <option value="public">Public Library</option>
+                                    <option value="my-content">My Content</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <span className="admin-wm-badge admin-wm-badge--sage">
                             {filteredTests.length} Tests
-                        </Badge>
-                    </Group>
-                </Group>
+                        </span>
+                    </div>
 
-                {/* Tabs */}
-                <Tabs value={activeTab} onChange={setActiveTab} mb="lg">
-                    <Tabs.List>
-                        <Tabs.Tab value="all">All ({allMaterials.length})</Tabs.Tab>
-                        <Tabs.Tab value="tests">Tests ({filteredTests.length})</Tabs.Tab>
-                    </Tabs.List>
-                </Tabs>
+                    {/* Tabs */}
+                    <div className="admin-wm-tablist" role="tablist" aria-label="Material categories">
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === 'all'}
+                            className="admin-wm-tab"
+                            onClick={() => setActiveTab('all')}
+                        >
+                            All ({allMaterials.length})
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === 'tests'}
+                            className="admin-wm-tab"
+                            onClick={() => setActiveTab('tests')}
+                        >
+                            Tests ({filteredTests.length})
+                        </button>
+                    </div>
 
-                {loading ? (
-                    <Group justify="center" py="xl">
-                        <Loader size="lg" />
-                    </Group>
-                ) : displayMaterials.length === 0 ? (
-                    <Card variant="glass" style={{ padding: '3rem', textAlign: 'center' }}>
-                        <IconFileText size={48} style={{ color: '#94a3b8', marginBottom: '1rem' }} />
-                        <Text size="lg" fw={500} c="dimmed">No materials found</Text>
-                        <Text size="sm" c="dimmed" mb="lg">
-                            {searchTerm ? 'Try adjusting your search' : 'Create your first material to get started'}
-                        </Text>
-                        {!searchTerm && (
-                            <Button variant="primary" onClick={handleCreateNew}>
-                                <IconPlus size={16} style={{ marginRight: '0.5rem' }} />
-                                Create Material
-                            </Button>
-                        )}
-                    </Card>
-                ) : (
-                    <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-                        gap: '1rem'
-                    }}>
-                        {displayMaterials.map((material) => (
-                            <Card key={material.id} variant="glass" style={{ padding: '1.25rem' }}>
-                                <Group justify="space-between" mb="sm">
-                                    <Group gap="xs">
-                                        <Badge
-                                            color="teal"
-                                            size="sm"
-                                            leftSection={<IconFileText size={12} />}
-                                        >
-                                            Test
-                                        </Badge>
-                                        {/* Public/Private Toggle */}
-                                        <Tooltip label={material.isPublic ? 'Public - Visible to all teachers' : 'Private - Only visible to owner'}>
-                                            <ActionIcon
-                                                variant="subtle"
-                                                color={material.isPublic ? 'green' : 'gray'}
-                                                size="sm"
-                                                loading={togglingPublic === material.id}
-                                                onClick={() => handleTogglePublic(material)}
-                                            >
-                                                {material.isPublic ? <IconWorld size={14} /> : <IconLock size={14} />}
-                                            </ActionIcon>
-                                        </Tooltip>
-                                    </Group>
-                                    <Menu position="bottom-end" shadow="md">
-                                        <Menu.Target>
-                                            <ActionIcon variant="subtle" color="gray">
-                                                <IconDotsVertical size={16} />
-                                            </ActionIcon>
-                                        </Menu.Target>
-                                        <Menu.Dropdown>
-                                            <Menu.Item
-                                                leftSection={<IconEdit size={14} />}
-                                                onClick={() => handleEdit(material)}
-                                            >
-                                                Edit
-                                            </Menu.Item>
-                                            <Menu.Item
-                                                leftSection={material.isPublic ? <IconLock size={14} /> : <IconWorld size={14} />}
-                                                onClick={() => handleTogglePublic(material)}
-                                            >
-                                                {material.isPublic ? 'Make Private' : 'Make Public'}
-                                            </Menu.Item>
-                                            <Menu.Divider />
-                                            <Menu.Item
-                                                color="red"
-                                                leftSection={<IconTrash size={14} />}
-                                                onClick={() => handleDeleteClick(material)}
-                                            >
-                                                Delete
-                                            </Menu.Item>
-                                        </Menu.Dropdown>
-                                    </Menu>
-                                </Group>
+                    {loading ? (
+                        <div className="admin-wm-sheet admin-wm-empty" role="status">
+                            <span className="admin-wm-spinner" aria-hidden="true" />
+                            <div className="admin-wm-muted" style={{ marginTop: '10px' }}>
+                                Loading materials...
+                            </div>
+                        </div>
+                    ) : displayMaterials.length === 0 ? (
+                        <div className="admin-wm-sheet admin-wm-empty">
+                            <IconFileText
+                                size={42}
+                                style={{ color: 'var(--admin-dim)', marginBottom: '12px' }}
+                                aria-hidden="true"
+                            />
+                            <div className="admin-wm-section-title" style={{ marginBottom: '6px' }}>
+                                No materials found
+                            </div>
+                            <div className="admin-wm-muted" style={{ marginBottom: '16px' }}>
+                                {searchTerm
+                                    ? 'Try adjusting your search or filter.'
+                                    : 'Create your first material to get started.'}
+                            </div>
+                            {!searchTerm && (
+                                <button
+                                    type="button"
+                                    className="admin-wm-btn admin-wm-btn--primary"
+                                    onClick={handleCreateNew}
+                                >
+                                    <IconPlus size={16} aria-hidden="true" />
+                                    <span>Create Material</span>
+                                </button>
+                            )}
+                        </div>
+                    ) : (
+                        <div
+                            style={{
+                                display: 'grid',
+                                gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 310px), 1fr))',
+                                gap: '16px',
+                            }}
+                        >
+                            {displayMaterials.map((material) => (
+                                <article
+                                    key={material.id}
+                                    className="admin-wm-sheet admin-wm-stack"
+                                    style={{ justifyContent: 'space-between' }}
+                                >
+                                    <div className="admin-wm-stack admin-wm-stack--sm">
+                                        <div className="admin-wm-group admin-wm-group--between">
+                                            <div className="admin-wm-group" style={{ gap: '6px' }}>
+                                                <span className="admin-wm-badge admin-wm-badge--sage">
+                                                    <IconFileText size={12} aria-hidden="true" />
+                                                    <span>Test</span>
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    className={`admin-wm-icon-btn ${material.isPublic ? 'admin-wm-icon-btn--accent' : ''}`}
+                                                    disabled={togglingPublic === material.id}
+                                                    title={
+                                                        material.isPublic
+                                                            ? 'Public - Visible to all teachers'
+                                                            : 'Private - Only visible to owner'
+                                                    }
+                                                    aria-label={
+                                                        material.isPublic
+                                                            ? `Make "${material.title}" private`
+                                                            : `Make "${material.title}" public`
+                                                    }
+                                                    onClick={() => void handleTogglePublic(material)}
+                                                >
+                                                    {material.isPublic ? (
+                                                        <IconWorld size={15} aria-hidden="true" />
+                                                    ) : (
+                                                        <IconLock size={15} aria-hidden="true" />
+                                                    )}
+                                                </button>
+                                            </div>
 
-                                <Text fw={600} size="lg" mb="xs" lineClamp={1}>
-                                    {material.title || 'Untitled'}
-                                </Text>
+                                            <MaterialCardActionMenu
+                                                material={material}
+                                                onEdit={handleEdit}
+                                                onTogglePublic={(target) => void handleTogglePublic(target)}
+                                                onDelete={handleDeleteClick}
+                                            />
+                                        </div>
 
-                                {/* Material ID - Copyable for reference */}
-                                <Group gap="xs" mb="xs">
-                                    <Text size="xs" c="dimmed" ff="monospace" style={{ fontSize: '0.7rem' }}>
-                                        ID: {material.id}
-                                    </Text>
-                                    <Tooltip label="Copy ID">
-                                        <ActionIcon
-                                            variant="subtle"
-                                            color="gray"
-                                            size="xs"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                navigator.clipboard.writeText(material.id);
-                                                notifications.show({
-                                                    title: 'ID Copied',
-                                                    message: `"${material.id}" copied to clipboard`,
-                                                    color: 'green',
-                                                    autoClose: 2000
-                                                });
+                                        <h2
+                                            className="admin-wm-section-title"
+                                            title={material.title || 'Untitled'}
+                                            style={{
+                                                fontSize: '1.0625rem',
+                                                display: '-webkit-box',
+                                                WebkitLineClamp: 2,
+                                                WebkitBoxOrient: 'vertical',
+                                                overflow: 'hidden',
                                             }}
                                         >
-                                            <IconCopy size={12} />
-                                        </ActionIcon>
-                                    </Tooltip>
-                                </Group>
+                                            {material.title || 'Untitled'}
+                                        </h2>
 
-                                {material.description && (
-                                    <Text size="sm" c="dimmed" mb="sm" lineClamp={2}>
-                                        {material.description}
-                                    </Text>
-                                )}
+                                        {/* Material ID - Copyable for reference */}
+                                        <div className="admin-wm-group admin-wm-group--nowrap" style={{ gap: '6px' }}>
+                                            <code
+                                                className="admin-wm-dim"
+                                                style={{
+                                                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                                                    overflow: 'hidden',
+                                                    textOverflow: 'ellipsis',
+                                                    whiteSpace: 'nowrap',
+                                                }}
+                                            >
+                                                ID: {material.id}
+                                            </code>
+                                            <button
+                                                type="button"
+                                                className="admin-wm-icon-btn"
+                                                style={{ width: '28px', height: '28px' }}
+                                                title="Copy ID"
+                                                aria-label={`Copy ID for ${material.title || 'Untitled'}`}
+                                                onClick={(e) => void handleCopyId(e, material.id)}
+                                            >
+                                                <IconCopy size={13} aria-hidden="true" />
+                                            </button>
+                                        </div>
 
-                                <Group gap="xs" mb="md">
-                                    <Badge variant="light" size="sm">
-                                        {material.questionCount || 0} questions
-                                    </Badge>
-                                    <Badge
-                                        variant="light"
-                                        color={material.isPublic ? 'green' : 'gray'}
-                                        size="sm"
-                                        leftSection={material.isPublic ? <IconWorld size={10} /> : <IconLock size={10} />}
+                                        {material.description && (
+                                            <p
+                                                className="admin-wm-muted"
+                                                style={{
+                                                    margin: 0,
+                                                    display: '-webkit-box',
+                                                    WebkitLineClamp: 2,
+                                                    WebkitBoxOrient: 'vertical',
+                                                    overflow: 'hidden',
+                                                }}
+                                            >
+                                                {material.description}
+                                            </p>
+                                        )}
+
+                                        <div className="admin-wm-group" style={{ gap: '6px', paddingTop: '4px' }}>
+                                            <span className="admin-wm-badge">
+                                                {material.questionCount || 0} questions
+                                            </span>
+                                            <span
+                                                className={`admin-wm-badge ${material.isPublic ? 'admin-wm-badge--sage' : ''}`}
+                                            >
+                                                {material.isPublic ? (
+                                                    <IconWorld size={11} aria-hidden="true" />
+                                                ) : (
+                                                    <IconLock size={11} aria-hidden="true" />
+                                                )}
+                                                <span>{material.isPublic ? 'Public' : 'Private'}</span>
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        className="admin-wm-btn admin-wm-btn--primary"
+                                        style={{ width: '100%' }}
+                                        onClick={() => handleStartSession(material, material.type)}
                                     >
-                                        {material.isPublic ? 'Public' : 'Private'}
-                                    </Badge>
-                                </Group>
-
-                                <Button
-                                    variant="primary"
-                                    fullWidth
-                                    onClick={() => handleStartSession(material, material.type)}
-                                >
-                                    <IconPlayerPlay size={16} style={{ marginRight: '0.5rem' }} />
-                                    Start Session
-                                </Button>
-                            </Card>
-                        ))}
-                    </div>
-                )}
+                                        <IconPlayerPlay size={16} aria-hidden="true" />
+                                        <span>Start Session</span>
+                                    </button>
+                                </article>
+                            ))}
+                        </div>
+                    )}
+                </div>
             </div>
 
             {/* Start Session Modal */}
-            <Modal
+            <NativeDialog
                 opened={sessionModal.open}
-                onClose={() => setSessionModal({ open: false, material: null, mode: null })}
+                onClose={() => {
+                    if (!startingSession) {
+                        setSessionModal({ open: false, material: null, mode: null });
+                    }
+                }}
                 title="Start Test Session"
-                centered
+                size="sm"
+                busy={startingSession}
+                footerEndAligned
+                footer={
+                    <div className="admin-wm-root admin-wm-group admin-wm-group--end">
+                        <button
+                            type="button"
+                            className="admin-wm-btn"
+                            disabled={startingSession}
+                            onClick={() =>
+                                setSessionModal({ open: false, material: null, mode: null })
+                            }
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            className="admin-wm-btn admin-wm-btn--primary"
+                            disabled={startingSession}
+                            onClick={() => void confirmStartSession()}
+                        >
+                            {startingSession ? 'Starting...' : 'Start Session'}
+                        </button>
+                    </div>
+                }
             >
-                <Stack gap="md">
-                    <Text size="sm" c="dimmed">
-                        Starting: <strong>{sessionModal.material?.title}</strong>
-                    </Text>
+                <div className="admin-wm-root admin-wm-stack">
+                    <div className="admin-wm-muted">
+                        Starting: <strong style={{ color: 'var(--admin-ink)' }}>{sessionModal.material?.title}</strong>
+                    </div>
 
                     {classes.length > 0 && (
-                        <>
-                            <Text size="sm" fw={500}>Assign to a class (optional):</Text>
+                        <div className="admin-wm-field">
+                            <label htmlFor={classSelectId} className="admin-wm-label">
+                                Assign to a class (optional)
+                            </label>
                             <select
+                                id={classSelectId}
+                                className="admin-wm-select"
                                 value={selectedClassId}
-                                onChange={(e) => setSelectedClassId(e.target.value)}
-                                style={{
-                                    width: '100%',
-                                    padding: '0.75rem',
-                                    borderRadius: '8px',
-                                    border: '1px solid #e2e8f0',
-                                    fontSize: '0.9rem'
-                                }}
+                                onChange={(e) => setSelectedClassId(e.currentTarget.value)}
+                                disabled={startingSession}
                             >
                                 <option value="">No class (open session)</option>
-                                {classes.map(cls => (
+                                {classes.map((cls) => (
                                     <option key={cls.id} value={cls.id}>
                                         {cls.name} ({cls.classCode})
                                     </option>
                                 ))}
                             </select>
-                        </>
+                        </div>
                     )}
-
-                    <Group justify="flex-end" mt="md">
-                        <Button
-                            variant="glass"
-                            onClick={() => setSessionModal({ open: false, material: null, mode: null })}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            variant="primary"
-                            onClick={confirmStartSession}
-                            loading={startingSession}
-                        >
-                            Start Session
-                        </Button>
-                    </Group>
-                </Stack>
-            </Modal>
+                </div>
+            </NativeDialog>
 
             {/* Delete Confirmation Modal */}
-            <Modal
-                opened={deleteModal.open}
-                onClose={() => setDeleteModal({ open: false, material: null })}
-                title={
-                    <Group gap="xs">
-                        <IconAlertTriangle size={20} color="#ef4444" />
-                        <Text fw={600}>Delete Material</Text>
-                    </Group>
-                }
-                centered
-            >
-                <Stack gap="md">
-                    <Text size="sm">
-                        Are you sure you want to delete <strong>"{deleteModal.material?.title}"</strong>?
-                    </Text>
-                    <Text size="sm" c="red">
-                        This action cannot be undone. All associated data will be permanently removed.
-                    </Text>
+            <TeacherConfirmDialog
+                open={deleteModal.open}
+                title="Delete Material"
+                message={`Are you sure you want to delete "${deleteModal.material?.title ?? ''}"? This action cannot be undone and all associated data will be permanently removed.`}
+                confirmLabel="Delete Permanently"
+                cancelLabel="Cancel"
+                tone="danger"
+                busy={deleting}
+                onConfirm={confirmDelete}
+                onCancel={() => {
+                    if (!deleting) {
+                        setDeleteModal({ open: false, material: null });
+                    }
+                }}
+            />
 
-                    <Group justify="flex-end" mt="md">
-                        <Button
-                            variant="glass"
-                            onClick={() => setDeleteModal({ open: false, material: null })}
-                            disabled={deleting}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            variant="primary"
-                            onClick={confirmDelete}
-                            loading={deleting}
-                            style={{ backgroundColor: '#ef4444' }}
-                        >
-                            <IconTrash size={16} style={{ marginRight: '0.5rem' }} />
-                            Delete Permanently
-                        </Button>
-                    </Group>
-                </Stack>
-            </Modal>
-
-            {/* Test Editor Modal */}
+            {/* Test Editor Modal (Track M3a seam — TestEditor owns its NativeModal overlay) */}
             {selectedTest && (
                 <TestEditor
                     show={showEditTestModal}
