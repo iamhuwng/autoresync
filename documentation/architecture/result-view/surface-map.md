@@ -275,3 +275,7 @@ review, release, or handoff work.
 
 ## Teacher global search boundary
 Teacher global search may link to existing canonical teacher result and history destinations. It does not introduce a result viewer or duplicate result surface.
+
+## Teacher schedule and student agenda
+
+Teacher Home (`/teacher/home`) opens homework deadlines in `/teacher/homework/:homeworkId`. Teachers manage scheduled events from Home and `/teacher/schedule`. Student Dashboard and `/student/agenda` show read-only assigned events from the Schedule Worker. These surfaces leave saved results and session reviews with their existing viewers.
