@@ -208,5 +208,5 @@ presentation differs, fix it and re-verify before deployment.
 
 Treat `BLOCKED`, `UNVERIFIED`, and `REVIEW_REQUIRED` as preparation states. Report
 the missing evidence, affected service, prior provider version, deployment order, and
-recovery command. Local tests and dry-runs do not establish deployed state. Store
-dated evidence in `documentation/release-audits/`.
+recovery command. Local tests and dry-runs do not establish deployed state. Attach
+dated release evidence to the PR/workflow run and verify live state via direct provider readbacks.

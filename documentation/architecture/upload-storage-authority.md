@@ -103,7 +103,7 @@ No active UI import of `src/services/googleDrive.js` was found during the 2026-0
 
 ### Deployed Upload Worker & Spark-Tier Backend Routing
 
-Live production Worker deployment versions and active bindings are tracked in the current production rollout audit ([`documentation/release-audits/2026-12-15-teacher-overhaul-and-ai-gateway-production-rollout.md`](../release-audits/2026-12-15-teacher-overhaul-and-ai-gateway-production-rollout.md)) rather than hardcoded as point-in-time UUIDs here.
+Live production Worker deployment versions and active bindings MUST be verified via direct Cloudflare/Firebase provider readbacks (never hardcoded as point-in-time UUIDs in static docs).
 
 Firebase project `temp-a1437` intentionally remains Spark-tier. When a Listening storage or authoring capability needs trusted backend authority that Spark-tier Firebase cannot provide, the approved production alternative is Cloudflare Worker + Firebase RTDB REST + Cloudflare Worker secrets.
 

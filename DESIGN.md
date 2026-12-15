@@ -4,7 +4,7 @@ Canonical app-level design system index, visual standard, and conflict hierarchy
 
 > **Current Living Hubs (post-PRD-0064 Student Workspace, post-PR `#405`–`#426`/`#447` Teacher Workspace Overhaul, post-PR `#443` Full Mantine Retirement):**
 > - **Unified Foundations:** [`documentation/design/luyentap-unified-design-system.md`](documentation/design/luyentap-unified-design-system.md)
-> - **Teacher Workspace:** [`documentation/teacher-view/README.md`](documentation/teacher-view/README.md) · [`documentation/design/teacher-overhaul-playbook.md`](documentation/design/teacher-overhaul-playbook.md)
+> - **Teacher Workspace:** [`documentation/teacher-view/README.md`](documentation/teacher-view/README.md) · [`documentation/teacher-view/design-system-and-principles.md`](documentation/teacher-view/design-system-and-principles.md)
 > - **Student Workspace:** [`documentation/student-view/README.md`](documentation/student-view/README.md) · [`documentation/student-view/design-system-and-tokens.md`](documentation/student-view/design-system-and-tokens.md)
 > - **UI Standards & Hygiene:** [`documentation/architecture/ui-design-standards.md`](documentation/architecture/ui-design-standards.md) · [`documentation/rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md)
 
@@ -47,7 +47,7 @@ Out of scope:
 | **Academic** | Layout prioritizes reading, study, grading, and structured evidence. | `documentation/student-view/design-system-and-tokens.md`; `documentation/teacher-view/README.md` |
 | **Composed** | Warm paper surfaces, whisper hairlines, restrained sage accents; zero rainbow gradients or glass cards. | `documentation/design/luyentap-unified-design-system.md`; `documentation/architecture/ui-design-standards.md` |
 | **Precise** | Labels, columns, native scores, and routes map directly to real product workflows. | `GLOSSARY.md`; owning surface architecture docs |
-| **Scan-friendly** | Ledgers, tabs, filter bars, and timelines expose status cleanly without visual noise. | `documentation/architecture/teacher-materials-list-view-contract.md`; `documentation/student-view/pages-and-journeys.md` |
+| **Scan-friendly** | Ledgers, tabs, filter bars, and timelines expose status cleanly without visual noise. | `documentation/teacher-view/materials-courses-and-classes.md`; `documentation/student-view/pages-and-journeys.md` |
 | **Durable** | Shared routed shells own shared chrome; pages never fork shell navigation or dialogs. | `TeacherShellRoute.tsx`; `StudentShellRoute.tsx` |
 | **Source-led** | Live code is evidence, not permission to copy residue; architecture docs define the contract. | `Implementation Sources`; `Known Drift` |
 
@@ -161,7 +161,7 @@ All student workspace pages mount inside `StudentShellRoute` (`src/routes/Studen
 
 ### Teacher View
 
-See [`documentation/teacher-view/README.md`](documentation/teacher-view/README.md) for the complete surface-to-code ownership table covering Home (`/teacher/home`), Schedule (`/teacher/schedule`), Global Search (`/teacher/search`), Materials (`/lobby`), Homework, Courses, Classes, Students, Grading Queue, Student History & Full Report (`/result/:resultId`), Notifications, Profile, Focused Studios, and Locked Live Delivery (`/sessions`, `/teacher-test/:sessionCode`, `/teacher-test-results/:sessionCode`, `/teacher/results`).
+See [`documentation/teacher-view/README.md`](documentation/teacher-view/README.md) for the complete surface-to-code ownership table covering Home (`/teacher/home`), Schedule (`/teacher/schedule`), Global Search (`/teacher/search`), Materials (`/lobby`), Homework, Courses, Classes, Students, Grading Queue, Student History & Full Report (`/result/:resultId`), Test Results (`/teacher-test-results/:sessionCode`, `/teacher/results`), Notifications, Profile, Focused Studios, and Locked Live Delivery (`/sessions`, `/teacher-test/:sessionCode`).
 
 ### Student View
 
@@ -194,7 +194,7 @@ See [`documentation/student-view/README.md`](documentation/student-view/README.m
 When design sources conflict, resolve in this exact order:
 1. Root `DESIGN.md` — app-level index, principles, and conflict hierarchy.
 2. [`documentation/design/luyentap-unified-design-system.md`](documentation/design/luyentap-unified-design-system.md) — unified token and interaction grammar.
-3. Workspace hubs: [`documentation/teacher-view/README.md`](documentation/teacher-view/README.md) + [`documentation/design/teacher-overhaul-playbook.md`](documentation/design/teacher-overhaul-playbook.md) (Teacher) and [`documentation/student-view/README.md`](documentation/student-view/README.md) + its 4 specs (Student).
+3. Workspace hubs: [`documentation/teacher-view/README.md`](documentation/teacher-view/README.md) + its 7 domain guides (Teacher) and [`documentation/student-view/README.md`](documentation/student-view/README.md) + its 4 specs (Student).
 4. Global UI and domain architecture docs under `documentation/architecture/` and `documentation/rules/`.
 5. Live code — proves current state, never permission to copy legacy residue.
 
@@ -203,7 +203,7 @@ When design sources conflict, resolve in this exact order:
 | Area | Sources |
 | --- | --- |
 | **Root & rules** | [`AGENTS.md`](AGENTS.md); [`GLOSSARY.md`](GLOSSARY.md); [`documentation/architecture/ui-design-standards.md`](documentation/architecture/ui-design-standards.md); [`documentation/rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md); [`documentation/rules/announcements.md`](documentation/rules/announcements.md); [`documentation/rules/student-mobile-design.md`](documentation/rules/student-mobile-design.md); [`documentation/rules/student-data-loading.md`](documentation/rules/student-data-loading.md); [`documentation/rules/mobile-portability.md`](documentation/rules/mobile-portability.md); [`documentation/rules/observability.md`](documentation/rules/observability.md) |
-| **Teacher docs & code** | [`documentation/teacher-view/README.md`](documentation/teacher-view/README.md); [`documentation/design/teacher-overhaul-playbook.md`](documentation/design/teacher-overhaul-playbook.md); [`documentation/architecture/teacher-lobby-authoring-and-navigation.md`](documentation/architecture/teacher-lobby-authoring-and-navigation.md); [`documentation/architecture/teacher-materials-list-view-contract.md`](documentation/architecture/teacher-materials-list-view-contract.md); [`documentation/architecture/teacher-material-visual-taxonomy.md`](documentation/architecture/teacher-material-visual-taxonomy.md); `src/routes/TeacherShellRoute.tsx`; `src/styles/teacher-workspace.css`; `src/components/teacher-ui/*`; `src/components/assignment/NativeDialog.tsx` |
+| **Teacher docs & code** | [`documentation/teacher-view/README.md`](documentation/teacher-view/README.md); [`documentation/teacher-view/design-system-and-principles.md`](documentation/teacher-view/design-system-and-principles.md); [`documentation/teacher-view/shell-navigation-search-and-notifications.md`](documentation/teacher-view/shell-navigation-search-and-notifications.md); [`documentation/teacher-view/home-schedule-and-students.md`](documentation/teacher-view/home-schedule-and-students.md); [`documentation/teacher-view/materials-courses-and-classes.md`](documentation/teacher-view/materials-courses-and-classes.md); [`documentation/teacher-view/homework-grading-and-results.md`](documentation/teacher-view/homework-grading-and-results.md); [`documentation/teacher-view/modals-dialogs-and-profile.md`](documentation/teacher-view/modals-dialogs-and-profile.md); [`documentation/teacher-view/data-visibility-and-cross-feature-contracts.md`](documentation/teacher-view/data-visibility-and-cross-feature-contracts.md); `src/routes/TeacherShellRoute.tsx`; `src/styles/teacher-workspace.css`; `src/components/teacher-ui/*`; `src/components/assignment/NativeDialog.tsx` |
 | **Student docs & code** | [`documentation/student-view/README.md`](documentation/student-view/README.md); [`documentation/student-view/design-system-and-tokens.md`](documentation/student-view/design-system-and-tokens.md); [`documentation/student-view/shell-navigation-and-overlays.md`](documentation/student-view/shell-navigation-and-overlays.md); [`documentation/student-view/pages-and-journeys.md`](documentation/student-view/pages-and-journeys.md); [`documentation/student-view/data-loading-caching-and-security.md`](documentation/student-view/data-loading-caching-and-security.md); `src/components/layout/StudentLayout.tsx`; `src/styles/studentWorkspace.css`; `src/styles/studentWorkspaceTokens.ts` |
 | **Assessment & Books** | [`documentation/architecture/ielts-reading-v2-listening-unification.md`](documentation/architecture/ielts-reading-v2-listening-unification.md); [`documentation/architecture/reading-v2-runtime-integrations.md`](documentation/architecture/reading-v2-runtime-integrations.md); [`documentation/architecture/listening-v2-architecture.md`](documentation/architecture/listening-v2-architecture.md); [`documentation/architecture/book-activity-runtime-and-assembly.md`](documentation/architecture/book-activity-runtime-and-assembly.md); [`documentation/rules/mobile-ielts-listening-runtime-diagnostics.md`](documentation/rules/mobile-ielts-listening-runtime-diagnostics.md) |
 
@@ -215,7 +215,7 @@ All `@mantine/*` packages and Mantine `AppShell` usages across Teacher, Student,
 
 | Surface | Design says | Code does now | Status |
 | --- | --- | --- | --- |
-| **Locked Live Delivery routes** (`/sessions`, `/teacher-test/:sessionCode`, `/teacher-test-results/:sessionCode`, `/teacher/results`, `/student-wait/:gameSessionId`, `/student-test/:sessionCode`) | Standalone delivery chrome is explicitly isolated from shared workspace shells. | Retains dedicated live-session UI outside `TeacherShellRoute` / `StudentShellRoute`. | intentionally isolated (not workspace baseline) |
+| **Locked Live Delivery routes** (`/sessions`, `/teacher-test/:sessionCode`, `/student-wait/:gameSessionId`, `/student-test/:sessionCode`) | Standalone delivery chrome is explicitly isolated from shared workspace shells. | Retains dedicated live-session UI outside `TeacherShellRoute` / `StudentShellRoute`. | intentionally isolated (not workspace baseline) |
 | **Legacy Image-Mode Listening Builder** (`ListeningTestBuilder.tsx`) | Listening V2 Studio is the active Listening authoring north star; Image-Mode Listening is a preserved legacy authoring boundary. | Uses native shell without Mantine while retaining legacy step wizard layout. | preserved legacy boundary (not approved baseline for new features) |
 
 ---

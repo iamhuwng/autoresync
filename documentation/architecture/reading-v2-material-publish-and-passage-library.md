@@ -77,5 +77,5 @@ without hydrating canonical Reading V2 payloads during list rendering.
 ## Related Docs
 
 - [`documentation/architecture/universal-material-summary-integration.md`](universal-material-summary-integration.md)
-- [`documentation/architecture/teacher-materials-listing-and-diagnostics.md`](teacher-materials-listing-and-diagnostics.md)
+- [`documentation/teacher-view/materials-courses-and-classes.md`](../teacher-view/materials-courses-and-classes.md)
 - [`documentation/architecture/student-test-delivery-projections.md`](student-test-delivery-projections.md)

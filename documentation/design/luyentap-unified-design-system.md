@@ -16,7 +16,7 @@ tags:
 # LuyenTap Unified Product Design System
 
 > **Status: Active product design foundations (reconciled 2026-12-16).**
-> Unifies **Student Workspace** ([`documentation/student-view/design-system-and-tokens.md`](../student-view/design-system-and-tokens.md)), **Teacher Workspace** ([`documentation/teacher-view/README.md`](../teacher-view/README.md) & [`teacher-overhaul-playbook.md`](teacher-overhaul-playbook.md)), and the **Listening V2 & Reading V2 Authoring Studios**. Teacher Global Search (`#425`), Teacher Schedule with read-only Student Agenda projection (`#426`), Teacher findings sweep (`#447`), and full `@mantine/*` retirement (`#443`) are all shipped on `main`. **Live exam/test-taking runtimes remain isolated under their own architecture docs.**
+> Unifies **Student Workspace** ([`documentation/student-view/design-system-and-tokens.md`](../student-view/design-system-and-tokens.md)), **Teacher Workspace** ([`documentation/teacher-view/README.md`](../teacher-view/README.md) & [`design-system-and-principles.md`](../teacher-view/design-system-and-principles.md)), and the **Listening V2 & Reading V2 Authoring Studios**. Teacher Global Search (`#425`), Teacher Schedule with read-only Student Agenda projection (`#426`), Teacher findings sweep (`#447`), and full `@mantine/*` retirement (`#443`) are all shipped on `main`. **Live exam/test-taking runtimes remain isolated under their own architecture docs.**
 
 ---
 
@@ -75,11 +75,11 @@ All three surfaces share one semantic token vocabulary so switching between Stud
 | Role | Top-Left | Top-Center | Top-Right | Tablet & Mobile |
 |---|---|---|---|---|
 | **Student** | Floating box (Hamburger + Avatar + Class code) | Translucent Search pill | Understated greeting + date | Phone: top-left trigger → auto-fading temporary bottom dock (`Q164–Q172`) |
-| **Teacher** (`T-Q8`, `T-Q14`, `ADR 0002`) | **Left-anchored Editorial Page Title** + eyebrow + subtitle | Translucent Search pill (`Ctrl/Cmd+K`) | **Floating Box** (`Menu \| Persistent Bell \| Avatar ▾` + Row 2 TavrixUI middle-folding **Breadcrumb**; popovers open inward via `position-area: block-end span-inline-start`) | **Tablet first-class:** Landscape (`>= 861px`) keeps 3-zone top band; Portrait (`<= 860px`) drops page title cleanly below floating top row. **Mobile (`<= 680px`):** safe minimal fallback with zero overflow. |
+| **Teacher** (`PR #447 F01–F08`) | **Inline Global Search combobox** (`Ctrl/Cmd+K`, direct typing + instant Quick Finder) | **Centered Georgia `<h1>` Page Title** (no subtitle) | **Floating Box** (`Menu \| Persistent Bell \| Avatar ▾` + Row 2 TavrixUI middle-folding **Breadcrumb**; popovers open inward via `position-area: block-end span-inline-start`) | **Tablet first-class:** Landscape (`>= 861px`) keeps 3-zone top band; Portrait (`<= 860px`) drops page title cleanly below floating top row. **Mobile (`<= 680px`):** safe minimal fallback with zero overflow. |
 
 ### Zero-Overlap & Scroll-Collapse Contract
 
-**Workspace Search (`TeacherGlobalSearch.tsx` / `TeacherSearchPage.tsx`):** The center Search pill finds permitted Materials, Homework, Classes, Courses, and Students across the workspace. Typing opens `TeacherQuickFinder` above the current page; pressing Enter or choosing "View all" opens full results on `/teacher/search`. Matching covers titles, names, codes, email, descriptions, tags, and summary metadata, prioritizing active working records and excluding archived materials. Page-level searches/filters retain their local scope.
+**Workspace Search (`TeacherGlobalSearch.tsx` / `TeacherSearchPage.tsx`):** The top-left inline Search combobox finds permitted Materials, Homework, Classes, Courses, and Students across the workspace. Typing opens `TeacherQuickFinder` above the current page; pressing Enter or choosing "View all" opens full results on `/teacher/search`. Matching covers titles, names, codes, email, descriptions, tags, and summary metadata, prioritizing active working records and excluding archived materials. Page-level searches/filters retain their local scope.
 - Floating controls measure their own bounding box (`ResizeObserver`) to reserve explicit local top/side clearance — **the floating box must never obscure page headings, controls, or content**.
 - On downward scroll past threshold (clamping `scrollY` against rubber-band overscroll), the floating box collapses to its corner trigger; **`:focus-within` always keeps it expanded while keyboard-focused**.
 - **Locked feature convention (`T-Q9`):** `Sessions` remains visibly present in the Teacher navigation popover with a quiet `Locked` pill (showing a calm non-blocking status toast on click); Live Monitor and Session Results stay excluded/locked behind it.
@@ -109,7 +109,7 @@ Follow `documentation/architecture/tavrixui.md`: reuse existing shared primitive
 | Surface | Design Authority | Code Ownership |
 |---|---|---|
 | **Student Workspace** | [Student Design System & Tokens](../student-view/design-system-and-tokens.md) · [Student View Hub](../student-view/README.md) | `src/styles/studentWorkspace.css`, `src/styles/studentWorkspaceTokens.ts`, `src/components/layout/StudentLayout.tsx` |
-| **Teacher Workspace & Shell** | [Teacher View Hub](../teacher-view/README.md) · [Teacher Overhaul Playbook](teacher-overhaul-playbook.md) | `src/styles/teacher-workspace.css`, `src/routes/TeacherShellRoute.tsx`, `src/components/teacher-ui/*`, `src/components/assignment/NativeDialog.tsx` |
+| **Teacher Workspace & Shell** | [Teacher View Hub](../teacher-view/README.md) · [Design System & Principles](../teacher-view/design-system-and-principles.md) | `src/styles/teacher-workspace.css`, `src/routes/TeacherShellRoute.tsx`, `src/components/teacher-ui/*`, `src/components/assignment/NativeDialog.tsx` |
 | **Authoring Studios (North Stars)** | [Reading V2 & Listening Unification](../architecture/ielts-reading-v2-listening-unification.md) · [Listening V2 Architecture](../architecture/listening-v2-architecture.md) | `src/pages/ReadingV2StudioPage.tsx`, `src/pages/ListeningV2StudioPage.tsx` |
 
 ## 7. Verification & Authority Index

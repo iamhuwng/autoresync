@@ -2,8 +2,8 @@
 
 The three-PR architecture selects a release route from the changed files and the
 observed live base. The root [AGENTS.md](../../AGENTS.md) is the single canonical
-instruction file for every agent. Dated evidence remains in
-[`documentation/release-audits/`](../release-audits/).
+instruction file for every agent. Verify live state via direct provider readbacks and
+keep dated deployment evidence in PR/workflow outputs rather than static repo logs.
 
 ## Start with a release plan
 
@@ -141,8 +141,8 @@ preserves shared media URLs read-only. See the
 A local test, build, dry-run, or screenshot establishes only its own proof class.
 Current provider claims require direct Firebase or Cloudflare readback. Keep the
 source revision, changed-service scope, prior version, deployment output, readback,
-and rollback command together. Store dated records under
-`documentation/release-audits/`.
+and rollback command together in the PR or release workflow record rather than
+committing dated logs into the repository.
 
 See the [release safety workflow](release-safety.md#routine-hosting-release) for
 operator commands and the [architecture plan](../architecture/luyentap-release-architecture-plan.md)

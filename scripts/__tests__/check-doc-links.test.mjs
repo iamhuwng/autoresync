@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { checkDocumentLinks, collectMarkdownFiles, stripFencedCodeBlocks } from '../check-doc-links.mjs';
 
-test('default checks include both skill roots, living hubs and audit evidence', () => {
+test('default checks include both skill roots and living hubs', () => {
   const files = new Set(collectMarkdownFiles());
   for (const entry of [
     'DESIGN.md',
@@ -14,13 +14,18 @@ test('default checks include both skill roots, living hubs and audit evidence', 
     '.agents/skills/imamanager/SKILL.md',
     '.agents/skills/release-safety/SKILL.md',
     'documentation/design/luyentap-unified-design-system.md',
-    'documentation/design/teacher-overhaul-playbook.md',
+    'documentation/teacher-view/README.md',
+    'documentation/teacher-view/design-system-and-principles.md',
+    'documentation/teacher-view/shell-navigation-search-and-notifications.md',
+    'documentation/teacher-view/home-schedule-and-students.md',
+    'documentation/teacher-view/materials-courses-and-classes.md',
+    'documentation/teacher-view/homework-grading-and-results.md',
+    'documentation/teacher-view/modals-dialogs-and-profile.md',
+    'documentation/teacher-view/data-visibility-and-cross-feature-contracts.md',
     'documentation/architecture/ai-gateway-one-port-plan.md',
     'documentation/architecture/ai-gateway-app-wide-implementation-notes.md',
     'documentation/architecture/result-view/README.md',
     'documentation/architecture/ielts-writing/README.md',
-    'documentation/audits/repo-systemization-ledger.md',
-    'documentation/release-audits/2026-12-15-teacher-overhaul-and-ai-gateway-production-rollout.md',
   ]) {
     assert.ok(files.has(path.resolve(import.meta.dirname, '../..', entry)), entry);
   }

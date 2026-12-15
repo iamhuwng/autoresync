@@ -75,7 +75,7 @@ All route changes MUST keep **four registries synchronized** (see [`documentatio
 ## 5. Domain Routing References
 
 - **Student Workspace Routes & Shell Overlays:** [`documentation/student-view/shell-navigation-and-overlays.md`](../student-view/shell-navigation-and-overlays.md)
-- **Teacher Header & Lobby Navigation:** [`documentation/architecture/teacher-lobby-authoring-and-navigation.md`](./teacher-lobby-authoring-and-navigation.md)
+- **Teacher Workspace Shell, Navigation & Search:** [`documentation/teacher-view/shell-navigation-search-and-notifications.md`](../teacher-view/shell-navigation-search-and-notifications.md)
 - **Browser Document Title Ownership:** [`documentation/architecture/browser-document-title-architecture.md`](./browser-document-title-architecture.md)
 - **Navigation Safety Rules:** [`documentation/rules/navigation.md`](../rules/navigation.md)
 - **Teacher/Admin Navigation UX Guide:** [`documentation/system/navigation-ux-guide.md`](../system/navigation-ux-guide.md)

@@ -1,6 +1,6 @@
 # AI gateway ("one port") plan
 
-> **Status (2026-12-16): Shipped to production (`POST /ai/run`, `AiQuotaLedger`, `cloudflare/src/ai-gateway/tasks/`, and `src/services/ai-port/` landed in PRs `#382`–`#404` and rolled out on 2026-12-15; Track A bake gates #6–#7 remain tracked in [`2026-12-15-teacher-overhaul-and-ai-gateway-production-rollout.md`](../release-audits/2026-12-15-teacher-overhaul-and-ai-gateway-production-rollout.md) before retiring legacy direct-provider callers).**
+> **Status: Shipped to production (`POST /ai/run`, `AiQuotaLedger`, `cloudflare/src/ai-gateway/tasks/`, and `src/services/ai-port/`). Remaining legacy direct-provider callers stay guarded until live provider bake verification passes.**
 >
 > **Scope:** Every current LuyenTap AI workflow, including Reading V2 auto-import, THCS import and editor tools, answer-key tools, grading, writing suggestions, formative feedback, progressive feedback, AI status, and Listening V2 AI calls. The final cleanup completes when legacy compatibility routes and direct browser provider callers are retired after production bake verification.
 
