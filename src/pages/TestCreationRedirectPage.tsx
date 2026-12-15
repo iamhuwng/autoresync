@@ -1,12 +1,12 @@
 /**
  * TestCreationRedirectPage.tsx
- * 
+ *
  * Redirect page for backward compatibility.
- * Redirects `/teacher/test/create` → `/admin/materials?openCreateModal=true`
- * 
+ * Redirects `/teacher/test/create` -> `/admin/materials?openCreateModal=true`
+ *
  * This allows existing links/bookmarks to continue working after
  * the test creation flow was moved into the modal-based workflow.
- * 
+ *
  * @module TestCreationRedirectPage
  * @version 1.0.0
  * @date 2026-02-07
@@ -15,9 +15,9 @@
 
 import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Center, Loader, Text, Stack } from '@mantine/core';
 import { useAuth } from '../hooks/useAuth';
 import { ROUTES } from '../constants/routes';
+import '../components/test/editor/classic-editor-warm-matte.css';
 
 const TestCreationRedirectPage: React.FC = () => {
     const navigate = useNavigate();
@@ -33,14 +33,12 @@ const TestCreationRedirectPage: React.FC = () => {
     }, [profile, navigate]);
 
     return (
-        <Center style={{ height: '100vh' }}>
-            <Stack align="center" gap="md">
-                <Loader size="lg" color="violet" />
-                <Text size="sm" c="dimmed">
-                    Redirecting to Materials...
-                </Text>
-            </Stack>
-        </Center>
+        <main className="ce-redirect-shell">
+            <div className="ce-redirect-card" role="status" aria-live="polite">
+                <span className="ce-spinner ce-spinner--lg" aria-hidden="true" />
+                <p className="ce-redirect-text">Redirecting to Materials...</p>
+            </div>
+        </main>
     );
 };
 

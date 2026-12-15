@@ -1,10 +1,9 @@
-import React, { useState, useRef } from 'react';
-import { Text, TextInput, Stack, Group, SimpleGrid, Card, Image, ActionIcon, Loader, Badge } from '@mantine/core';
-import { Button } from '../../modern';
+import React, { useState, useRef, useId } from 'react';
 import { IconPhoto, IconUpload, IconX } from '@tabler/icons-react';
 import type { ContextResource } from '../../../services/testStorage';
 // @ts-ignore
 import r2StorageService from '../../../services/r2Storage';
+import './classic-editor-warm-matte.css';
 
 interface ImageResourceEditorProps {
     resource: ContextResource;
@@ -12,6 +11,8 @@ interface ImageResourceEditorProps {
     totalQuestions: number;
     readOnly?: boolean;
 }
+
+const FALLBACK_IMAGE_URL = 'https://placehold.co/400x300?text=Error';
 
 export const ImageResourceEditor: React.FC<ImageResourceEditorProps> = ({
     resource,
@@ -21,7 +22,11 @@ export const ImageResourceEditor: React.FC<ImageResourceEditorProps> = ({
 }) => {
     const [isUploading, setIsUploading] = useState(false);
     const [uploadError, setUploadError] = useState<string | null>(null);
+    const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const titleId = useId();
+    const startId = useId();
+    const endId = useId();
 
     const handleChange = (field: keyof ContextResource, value: any) => {
         onUpdate({ ...resource, [field]: value });
@@ -83,24 +88,28 @@ export const ImageResourceEditor: React.FC<ImageResourceEditorProps> = ({
         handleChange('images', newImages);
     };
 
-    return (
-        <div style={{ padding: '1.5rem', height: '100%', overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
-            <Stack gap="lg">
-                {/* Header */}
-                <div>
-                    <Text size="lg" fw={700} mb="sm" style={{ color: '#1e293b', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <IconPhoto size={24} color="#10b981" />
-                        Image Resource Editor
-                    </Text>
-                    <Text size="sm" c="dimmed">
-                        Manage images for this question group.
-                    </Text>
-                </div>
+    const images = resource.images || [];
 
+    return (
+        <div className="ce-panel">
+            <div className="ce-panel-header">
+                <div className="ce-panel-header-main">
+                    <h3 className="ce-panel-title" style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                        <IconPhoto size={20} style={{ color: 'var(--ce-accent)', flexShrink: 0 }} aria-hidden="true" />
+                        <span>Image Resource Editor</span>
+                    </h3>
+                    <p className="ce-panel-subtitle">Manage images for this question group.</p>
+                </div>
+            </div>
+
+            <div className="ce-panel-body">
                 {/* Title */}
-                <div>
-                    <Text size="sm" fw={600} mb="xs">Title</Text>
-                    <TextInput
+                <div className="ce-field">
+                    <label htmlFor={titleId} className="ce-label">Title</label>
+                    <input
+                        id={titleId}
+                        type="text"
+                        className="ce-input"
                         value={resource.title}
                         disabled={readOnly}
                         onChange={(e) => !readOnly && handleChange('title', e.target.value)}
@@ -109,122 +118,133 @@ export const ImageResourceEditor: React.FC<ImageResourceEditorProps> = ({
                 </div>
 
                 {/* Image Gallery */}
-                <div style={{ padding: '1.5rem', background: '#ecfdf5', borderRadius: '0.5rem', border: '1px solid #6ee7b7' }}>
-                    <Group justify="space-between" mb="md">
-                        <Text size="sm" fw={600} style={{ color: '#047857' }}>
-                            Images ({resource.images?.length || 0})
-                        </Text>
-                        <Button
-                            size="xs"
-                            variant="glass"
+                <div className="ce-card ce-card--sage-inset ce-stack">
+                    <div className="ce-row ce-row--between ce-row--wrap">
+                        <span className="ce-label" style={{ color: 'var(--ce-heading)' }}>
+                            Images ({images.length})
+                        </span>
+                        <button
+                            type="button"
+                            className="ce-btn ce-btn--secondary ce-btn--sm"
                             onClick={() => !readOnly && fileInputRef.current?.click()}
-                            loading={isUploading}
-                            disabled={readOnly}
-                            icon={<IconUpload size={14} />}
-                            style={{ borderColor: '#10b981', color: '#059669', opacity: readOnly ? 0.5 : 1, cursor: readOnly ? 'not-allowed' : undefined }}
+                            disabled={readOnly || isUploading}
                         >
-                            Add Images
-                        </Button>
+                            {isUploading ? (
+                                <span className="ce-spinner ce-spinner--sm" aria-hidden="true" />
+                            ) : (
+                                <IconUpload size={14} aria-hidden="true" />
+                            )}
+                            <span>Add Images</span>
+                        </button>
                         <input
                             type="file"
                             accept="image/*"
                             multiple
                             ref={fileInputRef}
                             style={{ display: 'none' }}
+                            aria-label="Upload resource images"
                             onChange={handleFileUpload}
                         />
-                    </Group>
+                    </div>
 
                     {isUploading && (
-                        <div style={{ marginBottom: '1rem', textAlign: 'center' }}>
-                            <Loader size="sm" color="teal" />
-                            <Text size="xs" c="teal">Uploading...</Text>
+                        <div className="ce-row" style={{ justifyContent: 'center' }} role="status">
+                            <span className="ce-spinner ce-spinner--sm" aria-hidden="true" />
+                            <span className="ce-hint">Uploading...</span>
                         </div>
                     )}
 
                     {uploadError && (
-                        <Text size="sm" c="red" mb="md" style={{ textAlign: 'center' }}>{uploadError}</Text>
+                        <div className="ce-notice ce-notice--danger" role="alert">
+                            {uploadError}
+                        </div>
                     )}
 
-                    {!resource.images || resource.images.length === 0 ? (
-                        <div style={{ textAlign: 'center', padding: '2rem', border: '2px dashed #a7f3d0', borderRadius: '0.5rem' }}>
-                            <Text size="sm" c="dimmed">No images uploaded yet.</Text>
-                            <Button
-                                size="sm"
-                                variant="glass"
+                    {images.length === 0 ? (
+                        <div className="ce-image-drop-empty">
+                            <p className="ce-hint">No images uploaded yet.</p>
+                            <button
+                                type="button"
+                                className="ce-btn ce-btn--secondary ce-btn--sm"
                                 onClick={() => !readOnly && fileInputRef.current?.click()}
-                                disabled={readOnly}
-                                style={{ marginTop: '1rem', borderColor: '#10b981', color: '#059669', opacity: readOnly ? 0.5 : 1, cursor: readOnly ? 'not-allowed' : undefined }}
+                                disabled={readOnly || isUploading}
                             >
                                 Select Files
-                            </Button>
+                            </button>
                         </div>
                     ) : (
-                        <SimpleGrid cols={3} spacing="sm">
-                            {resource.images.map((url, index) => (
-                                <Card key={index} padding="0" radius="sm" withBorder>
-                                    <div style={{ position: 'relative', aspectRatio: '16/9' }}>
-                                        <Image
-                                            src={url}
-                                            height="100%"
-                                            width="100%"
-                                            fit="cover"
-                                            fallbackSrc="https://placehold.co/400x300?text=Error"
+                        <div className="ce-image-grid">
+                            {images.map((url, index) => {
+                                const imageKey = `${index}-${url}`;
+                                const effectiveSrc = failedImages[imageKey] ? FALLBACK_IMAGE_URL : url;
+                                return (
+                                    <div key={index} className="ce-image-tile">
+                                        <img
+                                            src={effectiveSrc}
+                                            alt={`Resource image ${index + 1}`}
+                                            onError={() => {
+                                                setFailedImages((prev) =>
+                                                    prev[imageKey] ? prev : { ...prev, [imageKey]: true }
+                                                );
+                                            }}
                                         />
-                                        <ActionIcon
-                                            color="red"
-                                            variant="filled"
-                                            size="sm"
-                                            disabled={readOnly}
-                                            style={{ position: 'absolute', top: 5, right: 5, opacity: readOnly ? 0 : 1, display: readOnly ? 'none' : 'flex' }}
-                                            onClick={() => handleRemoveImage(index)}
-                                        >
-                                            <IconX size={14} />
-                                        </ActionIcon>
-                                        <Badge
-                                            size="xs"
-                                            variant="filled"
-                                            color="dark"
-                                            style={{ position: 'absolute', bottom: 5, left: 5, opacity: 0.8 }}
-                                        >
+                                        {!readOnly && (
+                                            <button
+                                                type="button"
+                                                className="ce-icon-btn ce-icon-btn--danger-solid ce-image-tile-remove"
+                                                aria-label={`Remove image ${index + 1}`}
+                                                onClick={() => handleRemoveImage(index)}
+                                            >
+                                                <IconX size={14} aria-hidden="true" />
+                                            </button>
+                                        )}
+                                        <span className="ce-badge ce-badge--dark ce-image-tile-badge">
                                             #{index + 1}
-                                        </Badge>
+                                        </span>
                                     </div>
-                                </Card>
-                            ))}
-                        </SimpleGrid>
+                                );
+                            })}
+                        </div>
                     )}
                 </div>
 
                 {/* Question Range */}
-                <div>
-                    <Text size="sm" fw={600} mb="xs">Associated Questions</Text>
-                    <Group grow>
-                        <div>
-                            <Text size="xs" c="dimmed" mb={4}>Start Question</Text>
-                            <TextInput
+                <div className="ce-field">
+                    <span className="ce-label">Associated Questions</span>
+                    <div className="ce-row ce-row--grow">
+                        <div className="ce-field">
+                            <label htmlFor={startId} className="ce-label ce-label--sub">
+                                Start Question
+                            </label>
+                            <input
+                                id={startId}
                                 type="number"
+                                className="ce-input"
                                 min={1}
                                 max={totalQuestions}
                                 disabled={readOnly}
                                 value={resource.questionStart || 1}
-                                onChange={(e) => !readOnly && handleChange('questionStart', parseInt(e.target.value) || 1)}
+                                onChange={(e) => !readOnly && handleChange('questionStart', parseInt(e.target.value, 10) || 1)}
                             />
                         </div>
-                        <div>
-                            <Text size="xs" c="dimmed" mb={4}>End Question</Text>
-                            <TextInput
+                        <div className="ce-field">
+                            <label htmlFor={endId} className="ce-label ce-label--sub">
+                                End Question
+                            </label>
+                            <input
+                                id={endId}
                                 type="number"
+                                className="ce-input"
                                 min={resource.questionStart || 1}
                                 max={totalQuestions}
                                 disabled={readOnly}
                                 value={resource.questionEnd || totalQuestions}
-                                onChange={(e) => !readOnly && handleChange('questionEnd', parseInt(e.target.value) || totalQuestions)}
+                                onChange={(e) => !readOnly && handleChange('questionEnd', parseInt(e.target.value, 10) || totalQuestions)}
                             />
                         </div>
-                    </Group>
+                    </div>
                 </div>
-            </Stack>
+            </div>
         </div>
     );
 };

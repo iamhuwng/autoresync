@@ -1,7 +1,8 @@
-import React, { useRef, useState, useEffect } from 'react';
-import { TextInput, Stack, Text, Modal } from '@mantine/core';
-import { Button } from './modern';
+import React, { useRef, useState, useEffect, useId } from 'react';
 import r2StorageService from '../services/r2Storage';
+import { NativeDialog } from './assignment/NativeDialog';
+import { TeacherConfirmDialog } from './teacher-ui/TeacherConfirmDialog';
+import './test/editor/classic-editor-warm-matte.css';
 
 /**
  * PassageEditorPanel - Right panel for editing individual passages
@@ -18,31 +19,43 @@ const PassageEditorPanel = ({
   onNext,
   isFirst,
   isLast,
-  quizQuestionsLength
+  quizQuestionsLength,
+  readOnly = false,
 }) => {
   const textareaRef = useRef(null);
-  const [isBold, setIsBold] = useState(false);
-  const [isItalic, setIsItalic] = useState(false);
-  const [isUnderline, setIsUnderline] = useState(false);
   const [showImageUpload, setShowImageUpload] = useState(false);
-  const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const [isAuthenticating] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState(null);
+  const [confirmRemoveImage, setConfirmRemoveImage] = useState(false);
+
+  const titleId = useId();
+  const contentId = useId();
+  const startId = useId();
+  const endId = useId();
 
   const handleChange = (field, value) => {
+    if (readOnly) return;
     const updated = { ...passage, [field]: value };
     onUpdate(updated);
   };
 
   const insertFormatting = (before, after) => {
+    if (readOnly) return;
     const textarea = textareaRef.current;
     if (!textarea) return;
 
+    const currentContent = passage.content || '';
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
-    const selectedText = passage.content.substring(start, end);
-    const newText = passage.content.substring(0, start) + before + selectedText + after + passage.content.substring(end);
+    const selectedText = currentContent.substring(start, end);
+    const newText =
+      currentContent.substring(0, start) +
+      before +
+      selectedText +
+      after +
+      currentContent.substring(end);
 
     handleChange('content', newText);
 
@@ -70,26 +83,31 @@ const PassageEditorPanel = ({
   };
 
   const handleBulletList = () => {
-    const textarea = textareaRef.current;
-    const start = textarea.selectionStart;
-    const lines = passage.content.substring(0, start).split('\n');
-    const currentLineStart = passage.content.lastIndexOf('\n', start - 1) + 1;
+    if (!textareaRef.current) return;
     insertFormatting('\n- ', '');
   };
 
   const handleImageUploadClick = () => {
+    if (readOnly) return;
     setShowImageUpload(true);
+    setUploadError(null);
+  };
+
+  const handleCloseUploadDialog = () => {
+    if (isUploading) return;
+    setShowImageUpload(false);
+    setIsAuthenticated(false);
     setUploadError(null);
   };
 
   // R2 doesn't need authentication - always ready
   const handleAuthenticate = async () => {
     setIsAuthenticated(true);
-    console.log('✅ R2 Storage ready - no sign-in needed');
   };
 
+  const processFileRef = useRef(null);
   const processFile = async (file) => {
-    if (!file) return;
+    if (!file || readOnly) return;
 
     // Validate file type
     const validTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
@@ -109,21 +127,18 @@ const PassageEditorPanel = ({
     setUploadError(null);
 
     try {
-      const imageData = passage.type === 'image'
-        ? await r2StorageService.uploadImageReplacement(file, passage.imageUrl)
-        : await r2StorageService.uploadImage(file);
-      console.log('✅ Image uploaded to R2:', imageData.url);
+      const imageData =
+        passage.type === 'image'
+          ? await r2StorageService.uploadImageReplacement(file, passage.imageUrl)
+          : await r2StorageService.uploadImage(file);
 
       if (passage.type === 'image') {
-        // Direct image link for image passages
         handleChange('imageUrl', imageData.url);
       } else {
-        // Insert image as Markdown at cursor position (legacy/text behavior)
         const imageMarkdown = `\n![${file.name}](${imageData.url})\n`;
         insertFormatting(imageMarkdown, '');
       }
 
-      // Close modal
       setShowImageUpload(false);
       setIsAuthenticated(false);
     } catch (err) {
@@ -137,12 +152,12 @@ const PassageEditorPanel = ({
       setIsUploading(false);
     }
   };
+  processFileRef.current = processFile;
 
   const handleImageUpload = (e) => {
     const file = e.target.files?.[0];
     if (file) {
       processFile(file);
-      // Reset file input
       e.target.value = '';
     }
   };
@@ -159,7 +174,7 @@ const PassageEditorPanel = ({
         if (items[i].type.indexOf('image') !== -1) {
           e.preventDefault();
           const file = items[i].getAsFile();
-          processFile(file);
+          processFileRef.current?.(file);
           break;
         }
       }
@@ -170,281 +185,165 @@ const PassageEditorPanel = ({
   }, [showImageUpload, isAuthenticated]);
 
   return (
-    <div style={{
-      flex: 1,
-      display: 'flex',
-      flexDirection: 'column',
-      overflow: 'hidden'
-    }}>
+    <div className="ce-panel">
       {/* Header */}
-      <div style={{
-        padding: '1.5rem',
-        borderBottom: '1px solid rgba(59, 130, 246, 0.15)',
-        background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(14, 165, 233, 0.08) 100%)',
-        flexShrink: 0
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-          <Text size="lg" fw={700} style={{ color: '#1e293b' }}>
+      <div className="ce-panel-header">
+        <div className="ce-panel-header-main">
+          <h3 className="ce-panel-title">
             Editing Passage {passageIndex + 1} of {totalPassages}
-          </Text>
-          <button
-            onClick={onClose}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              cursor: 'pointer',
-              padding: '0.5rem',
-              borderRadius: '0.375rem',
-              display: 'flex',
-              alignItems: 'center',
-              transition: 'background 0.2s ease'
-            }}
-            onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(59, 130, 246, 0.1)'}
-            onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
+          </h3>
+          <p className="ce-panel-subtitle">Changes are saved automatically</p>
         </div>
-        <Text size="xs" style={{ color: '#64748b' }}>
-          Changes are saved automatically
-        </Text>
+
+        <button
+          type="button"
+          className="ce-icon-btn ce-icon-btn--ghost"
+          onClick={onClose}
+          aria-label="Close passage editor"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
       </div>
 
       {/* Content */}
-      <div style={{
-        flex: 1,
-        overflowY: 'auto',
-        overflowX: 'hidden',
-        padding: '1.5rem',
-        minHeight: 0
-      }}>
-        <Stack spacing="lg">
-          {/* Title */}
-          <div>
-            <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
-              Passage Title *
-            </Text>
-            <TextInput
-              value={passage.title || ''}
-              onChange={(e) => handleChange('title', e.target.value)}
-              placeholder="Enter passage title..."
-              styles={{
-                input: {
-                  borderRadius: '0.5rem',
-                  border: '2px solid #cbd5e1',
-                  fontSize: '0.9375rem',
-                  color: '#1e293b',
-                  background: '#ffffff'
-                }
-              }}
-            />
-          </div>
+      <div className="ce-panel-body">
+        {/* Title */}
+        <div className="ce-field">
+          <label htmlFor={titleId} className="ce-label">
+            Passage Title *
+          </label>
+          <input
+            id={titleId}
+            type="text"
+            className="ce-input"
+            value={passage.title || ''}
+            disabled={readOnly}
+            onChange={(e) => handleChange('title', e.target.value)}
+            placeholder="Enter passage title..."
+          />
+        </div>
 
-          {/* Image Preview & Management */}
-          {(passage.type === 'image' || passage.imageUrl) && (
-            <div style={{
-              padding: '1rem',
-              background: '#f8fafc',
-              borderRadius: '0.5rem',
-              border: '2px dashed #cbd5e1',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '1rem'
-            }}>
-              {passage.imageUrl ? (
-                <>
-                  <img
-                    src={passage.imageUrl}
-                    alt="Passage"
-                    style={{
-                      maxWidth: '100%',
-                      maxHeight: '300px',
-                      borderRadius: '0.25rem',
-                      boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
-                    }}
-                  />
-                  <div style={{ display: 'flex', gap: '0.5rem' }}>
-                    <Button
-                      variant="glass"
-                      size="sm"
-                      onClick={handleImageUploadClick}
-                    >
-                      Replace Image
-                    </Button>
-                    <Button
-                      variant="glass"
-                      size="sm"
-                      onClick={() => {
-                        if (window.confirm('Remove this image?')) {
-                          handleChange('imageUrl', '');
-                          handleChange('type', 'text');
-                        }
-                      }}
-                      style={{ color: '#ef4444', borderColor: '#ef4444' }}
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                </>
-              ) : (
-                <div style={{ textAlign: 'center' }}>
-                  <Text size="sm" color="dimmed" mb="sm">No image uploaded yet</Text>
-                  <Button onClick={handleImageUploadClick}>Upload Image</Button>
+        {/* Image Preview & Management */}
+        {(passage.type === 'image' || passage.imageUrl) && (
+          <div className="ce-card ce-notice--dashed ce-stack" style={{ alignItems: 'center' }}>
+            {passage.imageUrl ? (
+              <>
+                <img
+                  src={passage.imageUrl}
+                  alt="Passage"
+                  className="ce-preview-img"
+                />
+                <div className="ce-row ce-row--wrap">
+                  <button
+                    type="button"
+                    className="ce-btn ce-btn--secondary ce-btn--sm"
+                    disabled={readOnly}
+                    onClick={handleImageUploadClick}
+                  >
+                    Replace Image
+                  </button>
+                  <button
+                    type="button"
+                    className="ce-btn ce-btn--danger ce-btn--sm"
+                    disabled={readOnly}
+                    onClick={() => setConfirmRemoveImage(true)}
+                  >
+                    Remove
+                  </button>
                 </div>
-              )}
-            </div>
-          )}
+              </>
+            ) : (
+              <div className="ce-stack ce-stack--sm" style={{ alignItems: 'center' }}>
+                <p className="ce-hint">No image uploaded yet</p>
+                <button
+                  type="button"
+                  className="ce-btn ce-btn--primary ce-btn--sm"
+                  disabled={readOnly}
+                  onClick={handleImageUploadClick}
+                >
+                  Upload Image
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
-          {/* Content with Rich Text Toolbar */}
+        {/* Content with Rich Text Toolbar */}
+        <div className="ce-field">
+          <label htmlFor={contentId} className="ce-label">
+            Passage Content *
+          </label>
+
           <div>
-            <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
-              Passage Content *
-            </Text>
-
             {/* Rich Text Toolbar */}
-            <div style={{
-              display: 'flex',
-              gap: '0.25rem',
-              padding: '0.5rem',
-              background: 'rgba(241, 245, 249, 0.6)',
-              borderRadius: '0.5rem 0.5rem 0 0',
-              border: '2px solid #cbd5e1',
-              borderBottom: '1px solid #e2e8f0',
-              flexWrap: 'wrap'
-            }}>
+            <div className="ce-rte-toolbar" role="toolbar" aria-label="Passage formatting">
               <button
+                type="button"
+                className="ce-rte-btn"
                 onClick={handleBold}
+                disabled={readOnly}
                 title="Bold (Markdown: **text**)"
-                style={{
-                  padding: '0.375rem 0.625rem',
-                  background: 'white',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '0.375rem',
-                  cursor: 'pointer',
-                  fontSize: '0.875rem',
-                  fontWeight: 700,
-                  color: '#1e293b',
-                  transition: 'all 0.2s ease',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.25rem'
-                }}
-                onMouseEnter={(e) => e.currentTarget.style.background = '#f1f5f9'}
-                onMouseLeave={(e) => e.currentTarget.style.background = 'white'}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M15.6 10.79c.97-.67 1.65-1.77 1.65-2.79 0-2.26-1.75-4-4-4H7v14h7.04c2.09 0 3.71-1.7 3.71-3.79 0-1.52-.86-2.82-2.15-3.42zM10 6.5h3c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5h-3v-3zm3.5 9H10v-3h3.5c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5z" />
                 </svg>
-                <span style={{ fontSize: '0.75rem' }}>Bold</span>
+                <span>Bold</span>
               </button>
 
               <button
+                type="button"
+                className="ce-rte-btn"
                 onClick={handleItalic}
+                disabled={readOnly}
                 title="Italic (Markdown: *text*)"
-                style={{
-                  padding: '0.375rem 0.625rem',
-                  background: 'white',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '0.375rem',
-                  cursor: 'pointer',
-                  fontSize: '0.875rem',
-                  fontStyle: 'italic',
-                  fontWeight: 600,
-                  color: '#1e293b',
-                  transition: 'all 0.2s ease',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.25rem'
-                }}
-                onMouseEnter={(e) => e.currentTarget.style.background = '#f1f5f9'}
-                onMouseLeave={(e) => e.currentTarget.style.background = 'white'}
+                style={{ fontStyle: 'italic' }}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M10 4v3h2.21l-3.42 8H6v3h8v-3h-2.21l3.42-8H18V4z" />
                 </svg>
-                <span style={{ fontSize: '0.75rem' }}>Italic</span>
+                <span>Italic</span>
               </button>
 
               <button
+                type="button"
+                className="ce-rte-btn"
                 onClick={handleUnderline}
+                disabled={readOnly}
                 title="Underline (HTML: <u>text</u>)"
-                style={{
-                  padding: '0.375rem 0.625rem',
-                  background: 'white',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '0.375rem',
-                  cursor: 'pointer',
-                  fontSize: '0.875rem',
-                  textDecoration: 'underline',
-                  fontWeight: 600,
-                  color: '#1e293b',
-                  transition: 'all 0.2s ease',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.25rem'
-                }}
-                onMouseEnter={(e) => e.currentTarget.style.background = '#f1f5f9'}
-                onMouseLeave={(e) => e.currentTarget.style.background = 'white'}
+                style={{ textDecoration: 'underline' }}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M12 17c3.31 0 6-2.69 6-6V3h-2.5v8c0 1.93-1.57 3.5-3.5 3.5S8.5 12.93 8.5 11V3H6v8c0 3.31 2.69 6 6 6zm-7 2v2h14v-2H5z" />
                 </svg>
-                <span style={{ fontSize: '0.75rem' }}>Underline</span>
+                <span>Underline</span>
               </button>
 
-              <div style={{ width: '1px', background: '#cbd5e1', margin: '0 0.25rem' }} />
+              <div className="ce-rte-sep" aria-hidden="true" />
 
               <button
+                type="button"
+                className="ce-rte-btn"
                 onClick={handleHeading}
+                disabled={readOnly}
                 title="Heading (Markdown: ### text)"
-                style={{
-                  padding: '0.375rem 0.625rem',
-                  background: 'white',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '0.375rem',
-                  cursor: 'pointer',
-                  fontSize: '0.875rem',
-                  fontWeight: 700,
-                  color: '#1e293b',
-                  transition: 'all 0.2s ease',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.25rem'
-                }}
-                onMouseEnter={(e) => e.currentTarget.style.background = '#f1f5f9'}
-                onMouseLeave={(e) => e.currentTarget.style.background = 'white'}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                   <path d="M4 12h8m-8-6h16M4 18h16" />
                 </svg>
-                <span style={{ fontSize: '0.75rem' }}>Heading</span>
+                <span>Heading</span>
               </button>
 
               <button
+                type="button"
+                className="ce-rte-btn"
                 onClick={handleBulletList}
+                disabled={readOnly}
                 title="Bullet List (Markdown: - item)"
-                style={{
-                  padding: '0.375rem 0.625rem',
-                  background: 'white',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '0.375rem',
-                  cursor: 'pointer',
-                  fontSize: '0.875rem',
-                  fontWeight: 600,
-                  color: '#1e293b',
-                  transition: 'all 0.2s ease',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.25rem'
-                }}
-                onMouseEnter={(e) => e.currentTarget.style.background = '#f1f5f9'}
-                onMouseLeave={(e) => e.currentTarget.style.background = 'white'}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                   <line x1="8" y1="6" x2="21" y2="6" />
                   <line x1="8" y1="12" x2="21" y2="12" />
                   <line x1="8" y1="18" x2="21" y2="18" />
@@ -452,273 +351,199 @@ const PassageEditorPanel = ({
                   <line x1="3" y1="12" x2="3.01" y2="12" />
                   <line x1="3" y1="18" x2="3.01" y2="18" />
                 </svg>
-                <span style={{ fontSize: '0.75rem' }}>List</span>
+                <span>List</span>
               </button>
 
-              <div style={{ width: '1px', background: '#cbd5e1', margin: '0 0.25rem' }} />
+              <div className="ce-rte-sep" aria-hidden="true" />
 
               <button
+                type="button"
+                className="ce-rte-btn"
                 onClick={handleImageUploadClick}
+                disabled={readOnly}
                 title="Insert Image (Upload to Cloud Storage)"
-                style={{
-                  padding: '0.375rem 0.625rem',
-                  background: 'white',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '0.375rem',
-                  cursor: 'pointer',
-                  fontSize: '0.875rem',
-                  fontWeight: 600,
-                  color: '#1e293b',
-                  transition: 'all 0.2s ease',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.25rem'
-                }}
-                onMouseEnter={(e) => e.currentTarget.style.background = '#f1f5f9'}
-                onMouseLeave={(e) => e.currentTarget.style.background = 'white'}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                   <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
                   <circle cx="8.5" cy="8.5" r="1.5" />
                   <polyline points="21 15 16 10 5 21" />
                 </svg>
-                <span style={{ fontSize: '0.75rem' }}>Image</span>
+                <span>Image</span>
               </button>
             </div>
 
             {/* Resizable Textarea */}
             <textarea
+              id={contentId}
               ref={textareaRef}
+              className="ce-textarea ce-textarea--passage"
               value={passage.content || ''}
+              disabled={readOnly}
               onChange={(e) => handleChange('content', e.target.value)}
               placeholder="Enter passage content..."
-              style={{
-                width: '100%',
-                height: '200px',
-                minHeight: '120px',
-                maxHeight: '400px',
-                padding: '1rem',
-                borderRadius: '0 0 0.5rem 0.5rem',
-                border: '2px solid #cbd5e1',
-                borderTop: 'none',
-                fontSize: '0.9375rem',
-                color: '#1e293b',
-                background: '#ffffff',
-                fontFamily: 'Georgia, serif',
-                lineHeight: 1.8,
-                resize: 'vertical',
-                outline: 'none',
-                transition: 'border-color 0.2s ease'
-              }}
-              onFocus={(e) => e.currentTarget.style.borderColor = '#8b5cf6'}
-              onBlur={(e) => e.currentTarget.style.borderColor = '#cbd5e1'}
             />
-
-            <Text size="xs" style={{ color: '#94a3b8', marginTop: '0.5rem', fontStyle: 'italic' }}>
-              💡 Supports Markdown formatting: **bold**, *italic*, ### heading, - list
-            </Text>
           </div>
 
-          {/* Question Range */}
-          <div>
-            <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
-              Question Range
-            </Text>
-            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-end' }}>
-              <div style={{ flex: 1 }}>
-                <Text size="xs" fw={600} mb="xs" style={{ color: '#475569' }}>
-                  Start
-                </Text>
-                <TextInput
-                  type="number"
-                  min={1}
-                  max={quizQuestionsLength}
-                  value={passage.questionStart || 1}
-                  onChange={(e) => handleChange('questionStart', parseInt(e.target.value) || 1)}
-                  styles={{
-                    input: {
-                      borderRadius: '0.5rem',
-                      border: '2px solid #cbd5e1',
-                      fontSize: '0.9375rem',
-                      fontWeight: 600,
-                      color: '#1e293b',
-                      background: '#ffffff'
-                    }
-                  }}
-                />
-              </div>
-              <Text size="sm" fw={600} style={{ color: '#64748b', marginBottom: '0.5rem' }}>to</Text>
-              <div style={{ flex: 1 }}>
-                <Text size="xs" fw={600} mb="xs" style={{ color: '#475569' }}>
-                  End
-                </Text>
-                <TextInput
-                  type="number"
-                  min={passage.questionStart || 1}
-                  max={quizQuestionsLength}
-                  value={passage.questionEnd || quizQuestionsLength}
-                  onChange={(e) => handleChange('questionEnd', parseInt(e.target.value) || quizQuestionsLength)}
-                  styles={{
-                    input: {
-                      borderRadius: '0.5rem',
-                      border: '2px solid #cbd5e1',
-                      fontSize: '0.9375rem',
-                      fontWeight: 600,
-                      color: '#1e293b',
-                      background: '#ffffff'
-                    }
-                  }}
-                />
-              </div>
+          <p className="ce-hint ce-hint--italic">
+            Supports Markdown formatting: **bold**, *italic*, ### heading, - list
+          </p>
+        </div>
+
+        {/* Question Range */}
+        <div className="ce-field">
+          <span className="ce-label">Question Range</span>
+          <div className="ce-row" style={{ alignItems: 'flex-end' }}>
+            <div className="ce-field" style={{ flex: 1 }}>
+              <label htmlFor={startId} className="ce-label ce-label--sub">
+                Start
+              </label>
+              <input
+                id={startId}
+                type="number"
+                className="ce-input"
+                min={1}
+                max={quizQuestionsLength}
+                disabled={readOnly}
+                value={passage.questionStart || 1}
+                onChange={(e) => handleChange('questionStart', parseInt(e.target.value, 10) || 1)}
+              />
             </div>
-            <Text size="xs" style={{ color: '#64748b', marginTop: '0.5rem' }}>
-              This passage will be associated with questions {passage.questionStart} through {passage.questionEnd}
-            </Text>
+            <span className="ce-hint" style={{ paddingBottom: '0.55rem', fontWeight: 600 }}>
+              to
+            </span>
+            <div className="ce-field" style={{ flex: 1 }}>
+              <label htmlFor={endId} className="ce-label ce-label--sub">
+                End
+              </label>
+              <input
+                id={endId}
+                type="number"
+                className="ce-input"
+                min={passage.questionStart || 1}
+                max={quizQuestionsLength}
+                disabled={readOnly}
+                value={passage.questionEnd || quizQuestionsLength}
+                onChange={(e) => handleChange('questionEnd', parseInt(e.target.value, 10) || quizQuestionsLength)}
+              />
+            </div>
           </div>
-        </Stack>
+          <p className="ce-hint">
+            This passage will be associated with questions {passage.questionStart} through {passage.questionEnd}
+          </p>
+        </div>
       </div>
 
       {/* Footer Navigation */}
-      <div style={{
-        padding: '1.5rem',
-        borderTop: '1px solid rgba(59, 130, 246, 0.15)',
-        background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.03) 0%, rgba(14, 165, 233, 0.03) 100%)',
-        display: 'flex',
-        gap: '0.75rem',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexShrink: 0
-      }}>
-        <Button
-          variant="glass"
-          size="sm"
+      <div className="ce-panel-footer">
+        <button
+          type="button"
+          className="ce-btn ce-btn--secondary ce-btn--sm"
           onClick={onPrevious}
           disabled={isFirst}
-          style={{
-            opacity: isFirst ? 0.5 : 1,
-            cursor: isFirst ? 'not-allowed' : 'pointer'
-          }}
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: '0.5rem' }}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
             <polyline points="15 18 9 12 15 6" />
           </svg>
-          Previous
-        </Button>
+          <span>Previous</span>
+        </button>
 
-        <Button
-          variant="glass"
-          size="sm"
+        <button
+          type="button"
+          className="ce-btn ce-btn--secondary ce-btn--sm"
           onClick={onNext}
           disabled={isLast}
-          style={{
-            opacity: isLast ? 0.5 : 1,
-            cursor: isLast ? 'not-allowed' : 'pointer'
-          }}
         >
-          Next
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginLeft: '0.5rem' }}>
+          <span>Next</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
             <polyline points="9 18 15 12 9 6" />
           </svg>
-        </Button>
+        </button>
       </div>
 
-      {/* Image Upload Modal */}
-      <Modal
+      {/* Image Upload Dialog */}
+      <NativeDialog
         opened={showImageUpload}
-        onClose={() => {
-          setShowImageUpload(false);
-          setIsAuthenticated(false);
-          setUploadError(null);
-        }}
+        onClose={handleCloseUploadDialog}
         title="Insert Image"
         size="md"
-        centered
+        busy={isUploading}
+        closeOnBackdropClick={!isUploading}
+        className="ce-dialog"
       >
-        <Stack spacing="md">
-          {/* Step 1: Authentication */}
+        <div className="ce-stack">
           {!isAuthenticated && (
             <>
-              <Text size="sm" style={{ color: '#64748b' }}>
+              <p className="ce-hint" style={{ fontSize: '0.84rem' }}>
                 <strong>Step 1:</strong> Click to enable cloud upload
-              </Text>
-              <Button
+              </p>
+              <button
+                type="button"
+                className="ce-btn ce-btn--primary ce-btn--full"
                 onClick={handleAuthenticate}
-                loading={isAuthenticating}
-                fullWidth
-                variant="filled"
-                style={{
-                  background: 'linear-gradient(135deg, #4285f4 0%, #34a853 100%)',
-                  color: 'white'
-                }}
+                disabled={isAuthenticating}
               >
-                {isAuthenticating ? 'Connecting...' : '☁️ Enable Cloud Upload'}
-              </Button>
+                {isAuthenticating ? 'Connecting...' : 'Enable Cloud Upload'}
+              </button>
             </>
           )}
 
-          {/* Step 2: File Selection */}
           {isAuthenticated && (
             <>
-              <Text size="sm" style={{ color: '#10b981', fontWeight: 600 }}>
-                ✅ Authenticated! Now select your image file.
-              </Text>
-              <Text size="sm" style={{ color: '#64748b' }}>
+              <div className="ce-notice ce-notice--info">
+                Ready for upload. Select an image file or paste from your clipboard.
+              </div>
+              <p className="ce-hint" style={{ fontSize: '0.84rem' }}>
                 <strong>Step 2:</strong> Choose an image file to upload
-              </Text>
+              </p>
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/gif,image/webp"
+                aria-label="Choose passage image file"
+                className="ce-file-input"
                 onChange={handleImageUpload}
                 disabled={isUploading}
-                style={{
-                  padding: '0.75rem',
-                  border: '2px dashed #cbd5e1',
-                  borderRadius: '0.5rem',
-                  cursor: isUploading ? 'not-allowed' : 'pointer',
-                  width: '100%'
-                }}
               />
               {isUploading && (
-                <Text size="sm" style={{ color: '#3b82f6', fontWeight: 600 }}>
-                  ⛳ Uploading image to R2...
-                </Text>
+                <div className="ce-row" role="status">
+                  <span className="ce-spinner ce-spinner--sm" aria-hidden="true" />
+                  <span className="ce-hint" style={{ fontWeight: 600 }}>
+                    Uploading image to R2...
+                  </span>
+                </div>
               )}
             </>
           )}
 
-          {/* Error Display */}
           {uploadError && (
-            <div style={{
-              padding: '1rem',
-              background: '#fee2e2',
-              border: '1px solid #ef4444',
-              borderRadius: '0.5rem',
-              color: '#dc2626'
-            }}>
-              <Text size="sm" fw={600} style={{ marginBottom: '0.25rem' }}>
-                ❌ Upload Error
-              </Text>
-              <Text size="xs">{uploadError}</Text>
+            <div className="ce-notice ce-notice--danger" role="alert">
+              <strong style={{ display: 'block', marginBottom: '0.2rem' }}>Upload Error</strong>
+              <span>{uploadError}</span>
             </div>
           )}
 
-          {/* Instructions */}
           {!isAuthenticated && !uploadError && (
-            <div style={{
-              padding: '1rem',
-              background: '#eff6ff',
-              border: '1px solid #3b82f6',
-              borderRadius: '0.5rem'
-            }}>
-              <Text size="xs" style={{ color: '#1e40af' }}>
-                <strong>📝 Note:</strong> Images will be uploaded to cloud storage (Cloudflare R2) and made publicly accessible.
-                <br /><br />
-                Supported formats: JPEG, PNG, GIF, WebP (max 10MB)
-              </Text>
+            <div className="ce-notice">
+              <strong>Note:</strong> Images will be uploaded to cloud storage (Cloudflare R2) and made publicly accessible.
+              <br />
+              Supported formats: JPEG, PNG, GIF, WebP (max 10MB).
             </div>
           )}
-        </Stack>
-      </Modal>
+        </div>
+      </NativeDialog>
+
+      <TeacherConfirmDialog
+        open={confirmRemoveImage}
+        title="Remove Passage Image"
+        message="Remove this image from the passage?"
+        confirmLabel="Remove"
+        cancelLabel="Cancel"
+        tone="danger"
+        onCancel={() => setConfirmRemoveImage(false)}
+        onConfirm={() => {
+          onUpdate({ ...passage, imageUrl: '', type: 'text' });
+          setConfirmRemoveImage(false);
+        }}
+      />
     </div>
   );
 };

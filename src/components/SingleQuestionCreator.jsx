@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { Modal, Text, TextInput, Textarea, NumberInput, Select, Radio, Checkbox, Stack } from '@mantine/core';
-import { Button, Card } from './modern';
+import React, { useState, useId } from 'react';
+import { NativeDialog } from './assignment/NativeDialog';
+import './test/editor/classic-editor-warm-matte.css';
 
 const QUESTION_TYPES = [
   { value: 'multiple-choice', label: 'Multiple Choice' },
@@ -12,7 +12,15 @@ const QUESTION_TYPES = [
   { value: 'diagram-labeling', label: 'Diagram Labeling' }
 ];
 
-const SingleQuestionCreator = ({ show, onClose, onSave, quizQuestionsLength, passages, inline = false }) => {
+const SingleQuestionCreator = ({
+  show,
+  onClose,
+  onCancel,
+  onSave,
+  quizQuestionsLength = 0,
+  passages,
+  inline = false,
+}) => {
   const [questionType, setQuestionType] = useState('multiple-choice');
   const [questionText, setQuestionText] = useState('');
   const [options, setOptions] = useState(['', '', '', '']);
@@ -21,12 +29,18 @@ const SingleQuestionCreator = ({ show, onClose, onSave, quizQuestionsLength, pas
   const [points, setPoints] = useState(10);
   const [timer, setTimer] = useState(30);
   const [selectedPassage, setSelectedPassage] = useState(null);
-  const [optionLabelFormat, setOptionLabelFormat] = useState('letter'); // 'letter' or 'roman'
+  const [optionLabelFormat, setOptionLabelFormat] = useState('letter');
+  const [validationError, setValidationError] = useState(null);
+
+  const idPrefix = useId();
+  const handleClose = onClose || onCancel || (() => {});
+  const renderInline = inline || (show === undefined && typeof onCancel === 'function');
 
   const handleOptionChange = (index, value) => {
     const newOptions = [...options];
     newOptions[index] = value;
     setOptions(newOptions);
+    if (validationError) setValidationError(null);
   };
 
   const handleAddOption = () => {
@@ -41,21 +55,20 @@ const SingleQuestionCreator = ({ show, onClose, onSave, quizQuestionsLength, pas
   };
 
   const handleMultipleAnswerToggle = (optionLetter) => {
-    setCorrectAnswers(prev =>
+    setCorrectAnswers((prev) =>
       prev.includes(optionLetter)
-        ? prev.filter(a => a !== optionLetter)
+        ? prev.filter((a) => a !== optionLetter)
         : [...prev, optionLetter]
     );
+    if (validationError) setValidationError(null);
   };
 
   const handleSave = () => {
-    // Validate
     if (!questionText.trim()) {
-      alert('Please enter a question');
+      setValidationError('Please enter a question.');
       return;
     }
 
-    // Build question object based on type
     const newQuestion = {
       question: questionText,
       type: questionType,
@@ -64,15 +77,14 @@ const SingleQuestionCreator = ({ show, onClose, onSave, quizQuestionsLength, pas
       number: quizQuestionsLength + 1
     };
 
-    // Add type-specific fields
     switch (questionType) {
       case 'multiple-choice':
-        if (options.some(opt => !opt.trim())) {
-          alert('Please fill in all options');
+        if (options.some((opt) => !opt.trim())) {
+          setValidationError('Please fill in all options.');
           return;
         }
         if (!correctAnswer) {
-          alert('Please select a correct answer');
+          setValidationError('Please select a correct answer.');
           return;
         }
         newQuestion.options = options;
@@ -84,26 +96,26 @@ const SingleQuestionCreator = ({ show, onClose, onSave, quizQuestionsLength, pas
       case 'matching-information':
       case 'matching-features':
       case 'matching-sentence-endings':
-        if (options.some(opt => !opt.trim())) {
-          alert('Please fill in all options');
+        if (options.some((opt) => !opt.trim())) {
+          setValidationError('Please fill in all options.');
           return;
         }
         if (!correctAnswer) {
-          alert('Please select a correct answer');
+          setValidationError('Please select a correct answer.');
           return;
         }
         newQuestion.options = options;
         newQuestion.answer = correctAnswer;
-        newQuestion.optionLabelFormat = optionLabelFormat; // Store the label format
+        newQuestion.optionLabelFormat = optionLabelFormat;
         break;
 
       case 'multiple-select':
-        if (options.some(opt => !opt.trim())) {
-          alert('Please fill in all options');
+        if (options.some((opt) => !opt.trim())) {
+          setValidationError('Please fill in all options.');
           return;
         }
         if (correctAnswers.length === 0) {
-          alert('Please select at least one correct answer');
+          setValidationError('Please select at least one correct answer.');
           return;
         }
         newQuestion.options = options;
@@ -112,7 +124,7 @@ const SingleQuestionCreator = ({ show, onClose, onSave, quizQuestionsLength, pas
 
       case 'completion':
         if (!correctAnswer.trim()) {
-          alert('Please enter the correct answer');
+          setValidationError('Please enter the correct answer.');
           return;
         }
         newQuestion.answer = correctAnswer;
@@ -120,7 +132,7 @@ const SingleQuestionCreator = ({ show, onClose, onSave, quizQuestionsLength, pas
 
       case 'true-false-not-given':
         if (!correctAnswer) {
-          alert('Please select a correct answer');
+          setValidationError('Please select a correct answer.');
           return;
         }
         newQuestion.options = ['True', 'False', 'Not Given'];
@@ -129,7 +141,7 @@ const SingleQuestionCreator = ({ show, onClose, onSave, quizQuestionsLength, pas
 
       case 'yes-no-not-given':
         if (!correctAnswer) {
-          alert('Please select a correct answer');
+          setValidationError('Please select a correct answer.');
           return;
         }
         newQuestion.options = ['Yes', 'No', 'Not Given'];
@@ -137,84 +149,113 @@ const SingleQuestionCreator = ({ show, onClose, onSave, quizQuestionsLength, pas
         break;
 
       case 'diagram-labeling':
-        if (options.some(opt => !opt.trim())) {
-          alert('Please fill in all labels');
+        if (options.some((opt) => !opt.trim())) {
+          setValidationError('Please fill in all labels.');
           return;
         }
         newQuestion.options = options;
-        newQuestion.answer = options; // For diagram labeling, all labels are correct
+        newQuestion.answer = options;
+        break;
+
+      default:
         break;
     }
 
-    // Add passage if selected
     if (selectedPassage !== null && passages && passages[selectedPassage]) {
       newQuestion.passage = passages[selectedPassage];
     }
 
+    setValidationError(null);
     onSave(newQuestion);
-    onClose();
+    handleClose();
   };
+
+  const renderEditableOptionList = (kind = 'Option') => (
+    <div className="ce-field">
+      <span className="ce-label">{kind === 'Label' ? 'Labels *' : 'Options *'}</span>
+      <div className="ce-stack ce-stack--sm">
+        {options.map((option, index) => {
+          const letter = String.fromCharCode(65 + index);
+          const prefixLabel = kind === 'Label' ? `Label ${index + 1}:` : `${letter}.`;
+          return (
+            <div key={index} className="ce-row">
+              <span
+                className="ce-label ce-label--sub"
+                style={{ minWidth: kind === 'Label' ? '56px' : '24px' }}
+              >
+                {prefixLabel}
+              </span>
+              <input
+                type="text"
+                className="ce-input"
+                aria-label={kind === 'Label' ? `Label ${index + 1}` : `Option ${letter}`}
+                value={option}
+                onChange={(e) => handleOptionChange(index, e.target.value)}
+                placeholder={kind === 'Label' ? `Label ${index + 1}` : `Option ${letter}`}
+                style={{ flex: 1 }}
+              />
+              {options.length > 2 && (
+                <button
+                  type="button"
+                  className="ce-icon-btn ce-icon-btn--danger"
+                  aria-label={kind === 'Label' ? `Remove label ${index + 1}` : `Remove option ${letter}`}
+                  onClick={() => handleRemoveOption(index)}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                  </svg>
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div>
+        <button
+          type="button"
+          className="ce-btn ce-btn--secondary ce-btn--xs"
+          onClick={handleAddOption}
+          style={{ marginTop: '0.25rem' }}
+        >
+          + Add {kind}
+        </button>
+      </div>
+    </div>
+  );
 
   const renderOptionsFields = () => {
     switch (questionType) {
       case 'multiple-choice':
         return (
-          <div>
-            <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
-              Options *
-            </Text>
-            <Stack spacing="sm">
-              {options.map((option, index) => (
-                <div key={index} style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                  <Text size="sm" fw={600} style={{ color: '#64748b', minWidth: '24px' }}>
-                    {String.fromCharCode(65 + index)}.
-                  </Text>
-                  <TextInput
-                    value={option}
-                    onChange={(e) => handleOptionChange(index, e.target.value)}
-                    placeholder={`Option ${String.fromCharCode(65 + index)}`}
-                    style={{ flex: 1 }}
-                  />
-                  {options.length > 2 && (
-                    <button
-                      onClick={() => handleRemoveOption(index)}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        cursor: 'pointer',
-                        color: '#ef4444',
-                        padding: '0.25rem'
-                      }}
-                    >
-                      ✕
-                    </button>
-                  )}
-                </div>
-              ))}
-            </Stack>
-            <Button
-              variant="glass"
-              size="xs"
-              onClick={handleAddOption}
-              style={{ marginTop: '0.5rem' }}
-            >
-              + Add Option
-            </Button>
+          <div className="ce-stack">
+            {renderEditableOptionList('Option')}
 
-            <Text size="sm" fw={600} mt="md" mb="xs" style={{ color: '#1e293b' }}>
-              Correct Answer *
-            </Text>
-            <Radio.Group value={correctAnswer} onChange={setCorrectAnswer}>
-              <Stack spacing="xs">
-                {options.map((option, index) => (
-                  <Radio
-                    key={index}
-                    value={String.fromCharCode(65 + index)}
-                    label={`${String.fromCharCode(65 + index)}. ${option || '(empty)'}`}
-                  />
-                ))}
-              </Stack>
-            </Radio.Group>
+            <div className="ce-field">
+              <span className="ce-label">Correct Answer *</span>
+              <div className="ce-choice-list" role="radiogroup" aria-label="Correct answer">
+                {options.map((option, index) => {
+                  const letter = String.fromCharCode(65 + index);
+                  return (
+                    <label key={index} className="ce-choice">
+                      <input
+                        type="radio"
+                        name={`${idPrefix}-mc-answer`}
+                        value={letter}
+                        checked={correctAnswer === letter}
+                        onChange={() => {
+                          setCorrectAnswer(letter);
+                          if (validationError) setValidationError(null);
+                        }}
+                      />
+                      <span>
+                        {letter}. {option || '(empty)'}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         );
 
@@ -224,224 +265,152 @@ const SingleQuestionCreator = ({ show, onClose, onSave, quizQuestionsLength, pas
       case 'matching-features':
       case 'matching-sentence-endings':
         return (
-          <div>
-            <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
-              Option Label Format
-            </Text>
-            <Text size="xs" style={{ color: '#64748b', marginBottom: '0.5rem' }}>
-              Choose how options are labeled (based on the original passage content)
-            </Text>
-            <Radio.Group value={optionLabelFormat} onChange={setOptionLabelFormat}>
-              <Stack spacing="xs" mb="md">
-                <Radio value="letter" label="Letters (A, B, C, D...)" />
-                <Radio value="roman" label="Roman Numerals (i, ii, iii, iv...)" />
-              </Stack>
-            </Radio.Group>
-
-            <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
-              Options *
-            </Text>
-            <Stack spacing="sm">
-              {options.map((option, index) => (
-                <div key={index} style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                  <Text size="sm" fw={600} style={{ color: '#64748b', minWidth: '24px' }}>
-                    {String.fromCharCode(65 + index)}.
-                  </Text>
-                  <TextInput
-                    value={option}
-                    onChange={(e) => handleOptionChange(index, e.target.value)}
-                    placeholder={`Option ${String.fromCharCode(65 + index)}`}
-                    style={{ flex: 1 }}
+          <div className="ce-stack">
+            <div className="ce-field">
+              <span className="ce-label">Option Label Format</span>
+              <p className="ce-hint">
+                Choose how options are labeled (based on the original passage content)
+              </p>
+              <div className="ce-choice-list" role="radiogroup" aria-label="Option label format">
+                <label className="ce-choice">
+                  <input
+                    type="radio"
+                    name={`${idPrefix}-match-format`}
+                    value="letter"
+                    checked={optionLabelFormat === 'letter'}
+                    onChange={() => setOptionLabelFormat('letter')}
                   />
-                  {options.length > 2 && (
-                    <button
-                      onClick={() => handleRemoveOption(index)}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        cursor: 'pointer',
-                        color: '#ef4444',
-                        padding: '0.25rem'
-                      }}
-                    >
-                      ✕
-                    </button>
-                  )}
-                </div>
-              ))}
-            </Stack>
-            <Button
-              variant="glass"
-              size="xs"
-              onClick={handleAddOption}
-              style={{ marginTop: '0.5rem' }}
-            >
-              + Add Option
-            </Button>
-
-            <Text size="sm" fw={600} mt="md" mb="xs" style={{ color: '#1e293b' }}>
-              Correct Answer *
-            </Text>
-            <Radio.Group value={correctAnswer} onChange={setCorrectAnswer}>
-              <Stack spacing="xs">
-                {options.map((option, index) => (
-                  <Radio
-                    key={index}
-                    value={String.fromCharCode(65 + index)}
-                    label={`${String.fromCharCode(65 + index)}. ${option || '(empty)'}`}
+                  <span>Letters (A, B, C, D...)</span>
+                </label>
+                <label className="ce-choice">
+                  <input
+                    type="radio"
+                    name={`${idPrefix}-match-format`}
+                    value="roman"
+                    checked={optionLabelFormat === 'roman'}
+                    onChange={() => setOptionLabelFormat('roman')}
                   />
-                ))}
-              </Stack>
-            </Radio.Group>
+                  <span>Roman Numerals (i, ii, iii, iv...)</span>
+                </label>
+              </div>
+            </div>
+
+            {renderEditableOptionList('Option')}
+
+            <div className="ce-field">
+              <span className="ce-label">Correct Answer *</span>
+              <div className="ce-choice-list" role="radiogroup" aria-label="Correct answer">
+                {options.map((option, index) => {
+                  const letter = String.fromCharCode(65 + index);
+                  return (
+                    <label key={index} className="ce-choice">
+                      <input
+                        type="radio"
+                        name={`${idPrefix}-match-answer`}
+                        value={letter}
+                        checked={correctAnswer === letter}
+                        onChange={() => {
+                          setCorrectAnswer(letter);
+                          if (validationError) setValidationError(null);
+                        }}
+                      />
+                      <span>
+                        {letter}. {option || '(empty)'}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         );
 
       case 'multiple-select':
         return (
-          <div>
-            <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
-              Options *
-            </Text>
-            <Stack spacing="sm">
-              {options.map((option, index) => (
-                <div key={index} style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                  <Text size="sm" fw={600} style={{ color: '#64748b', minWidth: '24px' }}>
-                    {String.fromCharCode(65 + index)}.
-                  </Text>
-                  <TextInput
-                    value={option}
-                    onChange={(e) => handleOptionChange(index, e.target.value)}
-                    placeholder={`Option ${String.fromCharCode(65 + index)}`}
-                    style={{ flex: 1 }}
-                  />
-                  {options.length > 2 && (
-                    <button
-                      onClick={() => handleRemoveOption(index)}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        cursor: 'pointer',
-                        color: '#ef4444',
-                        padding: '0.25rem'
-                      }}
-                    >
-                      ✕
-                    </button>
-                  )}
-                </div>
-              ))}
-            </Stack>
-            <Button
-              variant="glass"
-              size="xs"
-              onClick={handleAddOption}
-              style={{ marginTop: '0.5rem' }}
-            >
-              + Add Option
-            </Button>
+          <div className="ce-stack">
+            {renderEditableOptionList('Option')}
 
-            <Text size="sm" fw={600} mt="md" mb="xs" style={{ color: '#1e293b' }}>
-              Correct Answers * (select all that apply)
-            </Text>
-            <Stack spacing="xs">
-              {options.map((option, index) => {
-                const optionLetter = String.fromCharCode(65 + index);
-                return (
-                  <Checkbox
-                    key={index}
-                    checked={correctAnswers.includes(optionLetter)}
-                    onChange={() => handleMultipleAnswerToggle(optionLetter)}
-                    label={`${optionLetter}. ${option || '(empty)'}`}
-                  />
-                );
-              })}
-            </Stack>
+            <div className="ce-field">
+              <span className="ce-label">Correct Answers * (select all that apply)</span>
+              <div className="ce-choice-list">
+                {options.map((option, index) => {
+                  const optionLetter = String.fromCharCode(65 + index);
+                  return (
+                    <label key={index} className="ce-choice">
+                      <input
+                        type="checkbox"
+                        checked={correctAnswers.includes(optionLetter)}
+                        onChange={() => handleMultipleAnswerToggle(optionLetter)}
+                      />
+                      <span>
+                        {optionLetter}. {option || '(empty)'}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         );
 
       case 'completion':
         return (
-          <div>
-            <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
+          <div className="ce-field">
+            <label htmlFor={`${idPrefix}-completion-ans`} className="ce-label">
               Correct Answer *
-            </Text>
-            <TextInput
+            </label>
+            <input
+              id={`${idPrefix}-completion-ans`}
+              type="text"
+              className="ce-input"
               value={correctAnswer}
-              onChange={(e) => setCorrectAnswer(e.target.value)}
+              onChange={(e) => {
+                setCorrectAnswer(e.target.value);
+                if (validationError) setValidationError(null);
+              }}
               placeholder="Enter the correct answer"
             />
-            <Text size="xs" style={{ color: '#64748b', marginTop: '0.25rem' }}>
+            <p className="ce-hint">
               The blank will be represented as _____ in the question text
-            </Text>
+            </p>
           </div>
         );
 
       case 'true-false-not-given':
-      case 'yes-no-not-given':
-        const optionsForType = questionType === 'true-false-not-given'
-          ? ['True', 'False', 'Not Given']
-          : ['Yes', 'No', 'Not Given'];
+      case 'yes-no-not-given': {
+        const optionsForType =
+          questionType === 'true-false-not-given'
+            ? ['True', 'False', 'Not Given']
+            : ['Yes', 'No', 'Not Given'];
         return (
-          <div>
-            <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
-              Correct Answer *
-            </Text>
-            <Radio.Group value={correctAnswer} onChange={setCorrectAnswer}>
-              <Stack spacing="xs">
-                {optionsForType.map((option) => (
-                  <Radio key={option} value={option} label={option} />
-                ))}
-              </Stack>
-            </Radio.Group>
+          <div className="ce-field">
+            <span className="ce-label">Correct Answer *</span>
+            <div className="ce-choice-list" role="radiogroup" aria-label="Correct answer">
+              {optionsForType.map((option) => (
+                <label key={option} className="ce-choice">
+                  <input
+                    type="radio"
+                    name={`${idPrefix}-tf-answer`}
+                    value={option}
+                    checked={correctAnswer === option}
+                    onChange={() => {
+                      setCorrectAnswer(option);
+                      if (validationError) setValidationError(null);
+                    }}
+                  />
+                  <span>{option}</span>
+                </label>
+              ))}
+            </div>
           </div>
         );
+      }
 
       case 'diagram-labeling':
         return (
-          <div>
-            <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
-              Labels *
-            </Text>
-            <Stack spacing="sm">
-              {options.map((option, index) => (
-                <div key={index} style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                  <Text size="sm" fw={600} style={{ color: '#64748b', minWidth: '50px' }}>
-                    Label {index + 1}:
-                  </Text>
-                  <TextInput
-                    value={option}
-                    onChange={(e) => handleOptionChange(index, e.target.value)}
-                    placeholder={`Label ${index + 1}`}
-                    style={{ flex: 1 }}
-                  />
-                  {options.length > 2 && (
-                    <button
-                      onClick={() => handleRemoveOption(index)}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        cursor: 'pointer',
-                        color: '#ef4444',
-                        padding: '0.25rem'
-                      }}
-                    >
-                      ✕
-                    </button>
-                  )}
-                </div>
-              ))}
-            </Stack>
-            <Button
-              variant="glass"
-              size="xs"
-              onClick={handleAddOption}
-              style={{ marginTop: '0.5rem' }}
-            >
-              + Add Label
-            </Button>
-            <Text size="xs" style={{ color: '#64748b', marginTop: '0.5rem' }}>
-              You'll need to upload a diagram image separately
-            </Text>
+          <div className="ce-stack ce-stack--sm">
+            {renderEditableOptionList('Label')}
+            <p className="ce-hint">You&apos;ll need to upload a diagram image separately</p>
           </div>
         );
 
@@ -450,236 +419,202 @@ const SingleQuestionCreator = ({ show, onClose, onSave, quizQuestionsLength, pas
     }
   };
 
-  const content = (
-    <>
-      {/* Header */}
-      <div style={{
-        padding: '1.5rem',
-        borderBottom: '1px solid rgba(59, 130, 246, 0.15)',
-        background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(14, 165, 233, 0.08) 100%)'
-      }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div>
-            <Text size="xl" fw={700} style={{ color: '#1e293b' }}>
-              Create New Question
-            </Text>
-            <Text size="sm" style={{ color: '#64748b', marginTop: '0.25rem' }}>
-              Fill in the details below
-            </Text>
-          </div>
-          <button
-            onClick={onClose}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              cursor: 'pointer',
-              padding: '0.5rem',
-              borderRadius: '0.375rem',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              transition: 'background 0.2s ease'
+  const formBody = (
+    <div className="ce-stack ce-stack--lg">
+      {validationError && (
+        <div className="ce-notice ce-notice--danger" role="alert">
+          {validationError}
+        </div>
+      )}
+
+      {/* Question Type */}
+      <div className="ce-field">
+        <label htmlFor={`${idPrefix}-qtype`} className="ce-label">
+          Question Type *
+        </label>
+        <select
+          id={`${idPrefix}-qtype`}
+          className="ce-select"
+          value={questionType}
+          onChange={(e) => {
+            const value = e.target.value;
+            setQuestionType(value);
+            setCorrectAnswer('');
+            setCorrectAnswers([]);
+            setValidationError(null);
+            if (value === 'completion') {
+              setOptions([]);
+            } else {
+              setOptions(['', '', '', '']);
+            }
+          }}
+        >
+          {QUESTION_TYPES.map((typeOption) => (
+            <option key={typeOption.value} value={typeOption.value}>
+              {typeOption.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Question Text */}
+      <div className="ce-field">
+        <label htmlFor={`${idPrefix}-qtext`} className="ce-label">
+          Question Text *
+        </label>
+        <textarea
+          id={`${idPrefix}-qtext`}
+          className="ce-textarea"
+          value={questionText}
+          onChange={(e) => {
+            setQuestionText(e.target.value);
+            if (validationError) setValidationError(null);
+          }}
+          placeholder="Enter your question here..."
+          rows={3}
+        />
+      </div>
+
+      {/* Dynamic Fields Based on Question Type */}
+      {renderOptionsFields()}
+
+      {/* Points and Timer */}
+      <div className="ce-row ce-row--grow ce-row--wrap">
+        <div className="ce-field">
+          <label htmlFor={`${idPrefix}-points`} className="ce-label">
+            Points
+          </label>
+          <input
+            id={`${idPrefix}-points`}
+            type="number"
+            className="ce-input"
+            value={points}
+            onChange={(e) => {
+              const parsed = parseInt(e.target.value, 10);
+              setPoints(Number.isNaN(parsed) ? 0 : parsed);
             }}
-            onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(59, 130, 246, 0.1)'}
-            onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2">
-              <line x1="18" y1="6" x2="6" y2="18"/>
-              <line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-          </button>
+            min={1}
+            max={100}
+            step={5}
+          />
+        </div>
+        <div className="ce-field">
+          <label htmlFor={`${idPrefix}-timer`} className="ce-label">
+            Timer (seconds)
+          </label>
+          <div className="ce-number-suffix-wrap">
+            <input
+              id={`${idPrefix}-timer`}
+              type="number"
+              className="ce-input"
+              value={timer}
+              onChange={(e) => {
+                const parsed = parseInt(e.target.value, 10);
+                setTimer(Number.isNaN(parsed) ? 0 : parsed);
+              }}
+              min={5}
+              max={300}
+              step={5}
+            />
+            <span className="ce-unit">s</span>
+          </div>
         </div>
       </div>
 
-      {/* Content */}
-      <div style={{
-        flex: 1,
-        overflowY: 'auto',
-        padding: '1.5rem'
-      }}>
-        <Stack spacing="lg">
-          {/* Question Type */}
-          <div>
-            <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
-              Question Type *
-            </Text>
-            <Select
-              value={questionType}
-              onChange={(value) => {
-                setQuestionType(value);
-                setCorrectAnswer('');
-                setCorrectAnswers([]);
-                if (value === 'completion') {
-                  setOptions([]);
-                } else {
-                  setOptions(['', '', '', '']);
-                }
-              }}
-              data={QUESTION_TYPES}
-              styles={{
-                input: {
-                  borderRadius: '0.5rem',
-                  border: '2px solid #cbd5e1',
-                  fontSize: '0.9375rem',
-                  fontWeight: 600,
-                  color: '#1e293b'
-                }
-              }}
-            />
-          </div>
+      {/* Passage Selection */}
+      {passages && passages.length > 0 && (
+        <div className="ce-field">
+          <label htmlFor={`${idPrefix}-passage`} className="ce-label">
+            Link to Passage (Optional)
+          </label>
+          <select
+            id={`${idPrefix}-passage`}
+            className="ce-select"
+            value={selectedPassage !== null ? selectedPassage.toString() : ''}
+            onChange={(e) => {
+              const value = e.target.value;
+              setSelectedPassage(value !== '' ? parseInt(value, 10) : null);
+            }}
+          >
+            <option value="">No passage</option>
+            {passages.map((passage, index) => (
+              <option key={index} value={index.toString()}>
+                {passage.title || `Passage ${index + 1}`}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+    </div>
+  );
 
-          {/* Question Text */}
-          <div>
-            <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
-              Question Text *
-            </Text>
-            <Textarea
-              value={questionText}
-              onChange={(e) => setQuestionText(e.target.value)}
-              placeholder="Enter your question here..."
-              minRows={3}
-              styles={{
-                input: {
-                  borderRadius: '0.5rem',
-                  border: '2px solid #cbd5e1',
-                  fontSize: '0.9375rem',
-                  color: '#1e293b'
-                }
-              }}
-            />
-          </div>
-
-          {/* Dynamic Fields Based on Question Type */}
-          {renderOptionsFields()}
-
-          {/* Points and Timer */}
-          <div style={{ display: 'flex', gap: '1rem' }}>
-            <div style={{ flex: 1 }}>
-              <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
-                Points
-              </Text>
-              <NumberInput
-                value={points}
-                onChange={setPoints}
-                min={1}
-                max={100}
-                step={5}
-                styles={{
-                  input: {
-                    borderRadius: '0.5rem',
-                    border: '2px solid #cbd5e1',
-                    fontSize: '0.9375rem',
-                    fontWeight: 600,
-                    color: '#1e293b'
-                  }
-                }}
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
-                Timer (seconds)
-              </Text>
-              <NumberInput
-                value={timer}
-                onChange={setTimer}
-                min={5}
-                max={300}
-                step={5}
-                suffix=" s"
-                styles={{
-                  input: {
-                    borderRadius: '0.5rem',
-                    border: '2px solid #cbd5e1',
-                    fontSize: '0.9375rem',
-                    fontWeight: 600,
-                    color: '#1e293b'
-                  }
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Passage Selection */}
-          {passages && passages.length > 0 && (
-            <div>
-              <Text size="sm" fw={600} mb="xs" style={{ color: '#1e293b' }}>
-                Link to Passage (Optional)
-              </Text>
-              <Select
-                value={selectedPassage !== null ? selectedPassage.toString() : null}
-                onChange={(value) => setSelectedPassage(value !== null ? parseInt(value) : null)}
-                placeholder="No passage"
-                clearable
-                data={[
-                  ...passages.map((passage, index) => ({
-                    value: index.toString(),
-                    label: passage.title || `Passage ${index + 1}`
-                  }))
-                ]}
-                styles={{
-                  input: {
-                    borderRadius: '0.5rem',
-                    border: '2px solid #cbd5e1',
-                    fontSize: '0.9375rem',
-                    color: '#1e293b'
-                  }
-                }}
-              />
-            </div>
-          )}
-        </Stack>
-      </div>
-
-      {/* Footer */}
-      <div style={{
-        padding: '1.5rem',
-        borderTop: '1px solid rgba(59, 130, 246, 0.15)',
-        background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.03) 0%, rgba(14, 165, 233, 0.03) 100%)',
-        display: 'flex',
-        justifyContent: 'flex-end',
-        gap: '0.75rem'
-      }}>
-        <Button variant="glass" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button variant="primary" onClick={handleSave}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style={{ marginRight: '0.5rem' }}>
-            <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
-          </svg>
-          Create Question
-        </Button>
-      </div>
+  const actionButtons = (
+    <>
+      <button
+        type="button"
+        className="ce-btn ce-btn--secondary"
+        onClick={handleClose}
+      >
+        Cancel
+      </button>
+      <button
+        type="button"
+        className="ce-btn ce-btn--primary"
+        onClick={handleSave}
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
+        </svg>
+        <span>Create Question</span>
+      </button>
     </>
   );
 
-  if (inline) {
-    return content;
+  if (renderInline) {
+    return (
+      <div className="ce-panel">
+        <div className="ce-panel-header">
+          <div className="ce-panel-header-main">
+            <h3 className="ce-panel-title">Create New Question</h3>
+            <p className="ce-panel-subtitle">Fill in the details below</p>
+          </div>
+          <button
+            type="button"
+            className="ce-icon-btn ce-icon-btn--ghost"
+            onClick={handleClose}
+            aria-label="Close question creator"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+
+        <div className="ce-panel-body">
+          {formBody}
+        </div>
+
+        <div className="ce-panel-footer ce-panel-footer--end">
+          {actionButtons}
+        </div>
+      </div>
+    );
   }
 
   return (
-    <Modal
-      opened={show}
-      onClose={onClose}
+    <NativeDialog
+      opened={Boolean(show)}
+      onClose={handleClose}
+      title="Create New Question"
+      subtitle="Fill in the details below"
       size="lg"
-      withCloseButton={false}
-      padding={0}
-      styles={{
-        body: { padding: 0 },
-        content: {
-          background: 'linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(240, 249, 255, 0.98) 100%)',
-          backdropFilter: 'blur(20px)',
-          WebkitBackdropFilter: 'blur(20px)',
-          border: '1px solid rgba(59, 130, 246, 0.2)',
-          boxShadow: '0 8px 32px rgba(59, 130, 246, 0.15)',
-          borderRadius: '1rem',
-          maxHeight: '85vh',
-          display: 'flex',
-          flexDirection: 'column'
-        }
-      }}
+      footerEndAligned
+      className="ce-dialog"
+      footer={actionButtons}
     >
-      {content}
-    </Modal>
+      {formBody}
+    </NativeDialog>
   );
 };
 
