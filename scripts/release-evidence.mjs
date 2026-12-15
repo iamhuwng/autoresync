@@ -140,7 +140,8 @@ const observeHostingAttempt = async ({ fetchImpl, effectiveOrigin, expectedEnvir
     } catch (error) {
       throw transientReadError(`Hosting readback unavailable: ${error.message}`, error);
     }
-    if (!response.ok) {
+    const isCustomNotFoundPage = pathname === '/404.html' && response.status === 404;
+    if (!response.ok && !isCustomNotFoundPage) {
       const message = `Hosting readback unavailable (HTTP ${response.status}).`;
       throw retryableHttpStatuses.has(response.status) ? transientReadError(message) : new Error(message);
     }

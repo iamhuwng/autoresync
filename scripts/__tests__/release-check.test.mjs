@@ -788,3 +788,66 @@ test('provider checks exempt only gateway internals, exact compatibility paths a
     for (const file of blocked) assert.equal((await gatewayTaskFindings(cwd, [file]))[0].status, STATUS.BLOCKED);
   } finally { await rm(cwd, { recursive: true, force: true }); }
 });
+
+test('Hosting observation accepts HTTP 404 for custom /404.html only when body SHA-256 matches manifest', async () => {
+  const indexBody = '<!doctype html><html>index</html>';
+  const notFoundBody = '<!doctype html><html>404 custom</html>';
+  const manifest = {
+    schemaVersion: 1,
+    environment: 'production',
+    project: 'temp-a1437',
+    site: 'kahut1',
+    revision: 'a'.repeat(40),
+    tree: 'b'.repeat(40),
+    files: [
+      { path: '/index.html', sha256: crypto.createHash('sha256').update(indexBody).digest('hex') },
+      { path: '/404.html', sha256: crypto.createHash('sha256').update(notFoundBody).digest('hex') },
+    ],
+  };
+
+  // HTTP 404 on /404.html with exact manifest bytes passes.
+  const okObservation = await observeHosting({
+    maxAttempts: 1,
+    retryDelayMs: 0,
+    fetchImpl: async url => {
+      if (url.endsWith('luyentap-release.json')) {
+        return { ok: true, status: 200, url, arrayBuffer: async () => Buffer.from(JSON.stringify(manifest)) };
+      }
+      if (url.endsWith('/404.html')) {
+        return { ok: false, status: 404, url, arrayBuffer: async () => Buffer.from(notFoundBody) };
+      }
+      return { ok: true, status: 200, url, arrayBuffer: async () => Buffer.from(indexBody) };
+    },
+  });
+  assert.equal(okObservation.manifest.files.length, 2);
+
+  // HTTP 404 on /404.html with mismatched body still fails with content drift.
+  await assert.rejects(() => observeHosting({
+    maxAttempts: 1,
+    retryDelayMs: 0,
+    fetchImpl: async url => {
+      if (url.endsWith('luyentap-release.json')) {
+        return { ok: true, status: 200, url, arrayBuffer: async () => Buffer.from(JSON.stringify(manifest)) };
+      }
+      if (url.endsWith('/404.html')) {
+        return { ok: false, status: 404, url, arrayBuffer: async () => Buffer.from('default firebase 404') };
+      }
+      return { ok: true, status: 200, url, arrayBuffer: async () => Buffer.from(indexBody) };
+    },
+  }), /Hosting content drift: \/404\.html/u);
+
+  // HTTP 404 on any other manifest path still fails immediately.
+  await assert.rejects(() => observeHosting({
+    maxAttempts: 1,
+    retryDelayMs: 0,
+    fetchImpl: async url => {
+      if (url.endsWith('luyentap-release.json')) {
+        return { ok: true, status: 200, url, arrayBuffer: async () => Buffer.from(JSON.stringify(manifest)) };
+      }
+      if (url.endsWith('/404.html')) {
+        return { ok: false, status: 404, url, arrayBuffer: async () => Buffer.from(notFoundBody) };
+      }
+      return { ok: false, status: 404, url, arrayBuffer: async () => Buffer.from(indexBody) };
+    },
+  }), /HTTP 404/u);
+});
