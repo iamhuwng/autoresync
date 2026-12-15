@@ -190,6 +190,78 @@ if (shouldLogFirebaseBootstrap) {
   });
 }
 
+const RTDB_WARMUP_TIMEOUT_MS = 15_000;
+let rtdbWarmupState = 'idle'; // 'idle' | 'pending' | 'connected'
+
+/**
+ * Pre-warms the Realtime Database WebSocket connection during login so the
+ * handshake overlaps with Firebase Auth HTTP latency in production builds.
+ * Safe no-op in test/dev (dev already listens to `.info/connected`) or when
+ * already in flight / connected.
+ */
+export const warmRealtimeDatabaseConnection = () => {
+  if (isTestEnvironment || shouldLogFirebaseBootstrap || rtdbWarmupState !== 'idle') {
+    return;
+  }
+
+  rtdbWarmupState = 'pending';
+  let unsubscribe = null;
+  let settled = false;
+  let timeoutId = null;
+
+  const cleanup = (nextState) => {
+    if (settled) return;
+    settled = true;
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+      timeoutId = null;
+    }
+    rtdbWarmupState = nextState;
+    if (typeof unsubscribe === 'function') {
+      const stop = unsubscribe;
+      unsubscribe = null;
+      try {
+        stop();
+      } catch {
+        // Ignore unsubscribe failures during teardown.
+      }
+    }
+  };
+
+  try {
+    unsubscribe = onValue(
+      ref(database, '.info/connected'),
+      (snap) => {
+        if (snap?.val?.() === true) {
+          cleanup('connected');
+        }
+      },
+      () => {
+        cleanup('idle');
+      },
+    );
+
+    if (settled) {
+      if (typeof unsubscribe === 'function') {
+        const stop = unsubscribe;
+        unsubscribe = null;
+        try {
+          stop();
+        } catch {
+          // Ignore unsubscribe failures during teardown.
+        }
+      }
+      return;
+    }
+
+    timeoutId = setTimeout(() => {
+      cleanup('idle');
+    }, RTDB_WARMUP_TIMEOUT_MS);
+  } catch {
+    cleanup('idle');
+  }
+};
+
 export const auth = getAuth(app);
 
 const authEmulatorHost = import.meta.env.VITE_FIREBASE_AUTH_EMULATOR_HOST;

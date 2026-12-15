@@ -15,6 +15,45 @@ const AdminBackupPage = lazyWithRetry(() => import('../pages/AdminBackupPage.tsx
 const AdminReportsPage = lazyWithRetry(() => import('../pages/AdminReportsPage.tsx'));
 const AdminUserManagementPage = lazyWithRetry(() => import('../pages/AdminUserManagementPage.jsx'));
 
+function normalizeAdminPathname(raw?: string | null): string {
+  if (!raw) return '';
+  const withoutHash = raw.split('#')[0] ?? '';
+  const withoutQuery = withoutHash.split('?')[0] ?? '';
+  if (withoutQuery.length > 1) {
+    return withoutQuery.replace(/\/+$/, '');
+  }
+  return withoutQuery;
+}
+
+export async function preloadAdminRoute(pathname?: string): Promise<void> {
+  const normalized = normalizeAdminPathname(pathname);
+  let target: { preload?: () => Promise<unknown> } = AdminDashboardPage;
+
+  if (!normalized || normalized === '/admin/dashboard') {
+    target = AdminDashboardPage;
+  } else if (normalized === '/admin/users') {
+    target = AdminUserManagementPage;
+  } else if (normalized === '/admin/courses') {
+    target = AdminCoursesPage;
+  } else if (normalized === '/admin/classes') {
+    target = AdminClassesPage;
+  } else if (normalized === '/admin/materials') {
+    target = AdminMaterialsPage;
+  } else if (normalized === '/admin/sessions') {
+    target = AdminSessionsPage;
+  } else if (normalized === '/admin/settings') {
+    target = AdminSettingsPage;
+  } else if (normalized === '/admin/backup') {
+    target = AdminBackupPage;
+  } else if (normalized === '/admin/reports') {
+    target = AdminReportsPage;
+  } else if (normalized === '/admin/migration') {
+    target = AdminMigrationPage;
+  }
+
+  await Promise.resolve(target.preload?.()).catch(() => {});
+}
+
 function asAdminPage(children: React.ReactNode, featureName?: string) {
   return (
     <PrivateRoute allowedRoles={['super_admin']}>

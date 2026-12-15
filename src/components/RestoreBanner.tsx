@@ -7,8 +7,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { ref, onValue } from 'firebase/database';
-// @ts-ignore - JS service file
-import { database } from '../services/firebase';
+import { database } from '../services/firebaseCore';
 
 function isPermissionDeniedError(error: unknown): boolean {
     const message = error instanceof Error ? error.message : String(error);

@@ -20,6 +20,81 @@ const AdminRoleRoutes = lazyWithRetry(() => import('./AdminRoleRoutes.tsx'));
 const TeacherRoleRoutes = lazyWithRetry(() => import('./TeacherRoleRoutes.tsx'));
 const StudentRoleRoutes = lazyWithRetry(() => import('./StudentRoleRoutes.tsx'));
 
+function extractPathname(destination?: string | null): string {
+  if (!destination) return '';
+  const withoutHash = destination.split('#')[0] ?? '';
+  const withoutQuery = withoutHash.split('?')[0] ?? '';
+  if (withoutQuery.length > 1) {
+    return withoutQuery.replace(/\/+$/, '');
+  }
+  return withoutQuery;
+}
+
+export async function preloadAuthenticatedTarget(
+  role?: string | null,
+  destination?: string | null,
+): Promise<void> {
+  const pathname = extractPathname(destination);
+
+  if (pathname === '/profile') {
+    const tasks: Array<Promise<unknown>> = [
+      Promise.resolve(ProfilePage.preload?.()).catch(() => {}),
+    ];
+    if (role === 'student') {
+      tasks.push(Promise.resolve(StudentShellDataProvider.preload?.()).catch(() => {}));
+    }
+    await Promise.all(tasks);
+    return;
+  }
+
+  if (/^\/result\/[^/]+$/.test(pathname)) {
+    await Promise.resolve(ResultDetailPage.preload?.()).catch(() => {});
+    return;
+  }
+
+  if (role === 'student') {
+    const isDefaultStudentDashboard =
+      !pathname || pathname === '/student' || pathname === '/student/dashboard';
+    const dashboardWarmup = isDefaultStudentDashboard
+      ? import('../pages/StudentDashboardPage.jsx').catch(() => {})
+      : null;
+
+    const studentRoleMod = await Promise.resolve(StudentRoleRoutes.preload?.()).catch(() => undefined);
+    await Promise.all([
+      dashboardWarmup,
+      Promise.resolve(studentRoleMod?.preloadStudentRoute?.(destination ?? pathname)).catch(() => {}),
+    ]);
+    return;
+  }
+
+  if (role === 'teacher') {
+    const isDefaultTeacherHome = !pathname || pathname === '/teacher/home';
+    const teacherHomeWarmup = isDefaultTeacherHome
+      ? import('../pages/TeacherHomePage').catch(() => {})
+      : null;
+
+    const teacherRoleMod = await Promise.resolve(TeacherRoleRoutes.preload?.()).catch(() => undefined);
+    await Promise.all([
+      teacherHomeWarmup,
+      Promise.resolve(teacherRoleMod?.preloadTeacherRoute?.(pathname)).catch(() => {}),
+    ]);
+    return;
+  }
+
+  if (role === 'super_admin') {
+    const isDefaultAdminDashboard = !pathname || pathname === '/admin/dashboard';
+    const adminDashboardWarmup = isDefaultAdminDashboard
+      ? import('../pages/AdminDashboardPage.tsx').catch(() => {})
+      : null;
+
+    const adminRoleMod = await Promise.resolve(AdminRoleRoutes.preload?.()).catch(() => undefined);
+    await Promise.all([
+      adminDashboardWarmup,
+      Promise.resolve(adminRoleMod?.preloadAdminRoute?.(pathname)).catch(() => {}),
+    ]);
+  }
+}
+
 function RoleAwareProfileRoute() {
   const { profile } = useAuth();
   if (profile?.role === 'student') {

@@ -2,6 +2,8 @@ import React, { Suspense } from 'react';
 import { useRoutes } from 'react-router-dom';
 import { studentRoutes } from './studentRoutes.tsx';
 
+export { preloadStudentRoute } from './studentRoutes.tsx';
+
 const StudentRouteLoadingFallback: React.FC = () => (
   <div
     role="status"

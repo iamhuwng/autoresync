@@ -26,6 +26,56 @@ const StudentCourseCatalogPage = lazyWithRetry(() => import('../pages/CourseCata
 const StudentHomeworkDetailPage = lazyWithRetry(() => import('../pages/StudentHomeworkDetailPage.tsx'));
 const SubmissionCompletePage = lazyWithRetry(() => import('../pages/SubmissionCompletePage.tsx'));
 
+function normalizeStudentPathname(raw?: string | null): string {
+  if (!raw) return '';
+  const withoutHash = raw.split('#')[0] ?? '';
+  const withoutQuery = withoutHash.split('?')[0] ?? '';
+  if (withoutQuery.length > 1) {
+    return withoutQuery.replace(/\/+$/, '');
+  }
+  return withoutQuery;
+}
+
+export async function preloadStudentRoute(pathname?: string): Promise<void> {
+  const normalized = normalizeStudentPathname(pathname);
+  let target: { preload?: () => Promise<unknown> } = StudentDashboardPage;
+
+  if (!normalized || normalized === '/student' || normalized === '/student/dashboard') {
+    target = StudentDashboardPage;
+  } else if (normalized === '/student/courses/catalog') {
+    target = StudentCourseCatalogPage;
+  } else if (normalized === '/student/courses') {
+    target = StudentCoursesPage;
+  } else if (/^\/student\/courses\/[^/]+$/.test(normalized)) {
+    target = StudentCourseDetailPage;
+  } else if (/^\/student\/classes\/[^/]+$/.test(normalized)) {
+    target = StudentClassDetailPage;
+  } else if (normalized === '/student/agenda') {
+    target = StudentAgendaPage;
+  } else if (normalized === '/student/library/books') {
+    target = StudentAllBooksPage;
+  } else if (normalized === '/student/library') {
+    target = StudentLibraryPage;
+  } else if (normalized === '/student/homework') {
+    target = StudentHomeworkListPage;
+  } else if (/^\/student\/homework\/[^/]+$/.test(normalized)) {
+    target = pathname?.includes('detail=full') ? StudentHomeworkDetailPage : StudentHomeworkListPage;
+  } else if (normalized === '/student/academic-record/history') {
+    target = AcademicRecordHistoryPage;
+  } else if (normalized === '/student/academic-record') {
+    target = AcademicRecordPage;
+  } else if (normalized === '/student/settings') {
+    target = StudentSettingsPage;
+  } else if (
+    /^\/student\/results\/[^/]+$/.test(normalized)
+    || /^\/student-test-results\/[^/]+$/.test(normalized)
+  ) {
+    target = StudentTestResultsPage;
+  }
+
+  await Promise.resolve(target.preload?.()).catch(() => {});
+}
+
 function StudentHomeworkRouteGate() {
   const location = useLocation();
   const params = new URLSearchParams(location.search || '');

@@ -22,13 +22,14 @@ vi.mock('firebase/database');
 vi.mock('../../services/auditService', () => ({
   logSecurityEvent: { login: vi.fn(), logout: vi.fn() },
 }));
-vi.mock('../../services/firebaseCore', () => ({
+const mockFirebaseCore = vi.hoisted((): Record<string, unknown> => ({
   auth: {},
   app: {},
   database: {},
   googleProvider: {},
   isLocalDevelopment: false,
 }));
+vi.mock('../../services/firebaseCore', () => mockFirebaseCore);
 
 // Test component to access auth context
 const TestComponent = () => {
@@ -746,5 +747,99 @@ describe('AuthContext', () => {
     await waitFor(() => {
       expect(screen.getByTestId('profile').textContent).toBe('teacher');
     });
+  });
+
+  it('pre-warms the RTDB connection before auth and Worker calls across all login and registration entrypoints', async () => {
+    const warmSpy = vi.fn();
+    mockFirebaseCore.warmRealtimeDatabaseConnection = warmSpy;
+
+    const mockUser = {
+      uid: 'prewarm-uid',
+      emailVerified: true,
+      email: 'student@test.com',
+      displayName: 'Student',
+      photoURL: null,
+      getIdToken: vi.fn().mockResolvedValue('token'),
+    };
+
+    vi.mocked(firebaseAuth.signInWithPopup).mockResolvedValue({ user: mockUser } as unknown as firebaseAuth.UserCredential);
+    mockSignInWithEmailAndPassword.mockResolvedValue({ user: mockUser });
+    mockSignInWithCustomToken.mockResolvedValue({ user: mockUser });
+    mockGet.mockResolvedValue({
+      exists: () => true,
+      val: () => ({ uid: mockUser.uid, email: mockUser.email, role: 'student', status: 'active' }),
+    });
+    vi.stubEnv('VITE_R2_UPLOAD_WORKER_URL', 'https://student-auth.example');
+    const mockFetch = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ customToken: 'custom-token' }),
+    }));
+    vi.stubGlobal('fetch', mockFetch);
+
+    try {
+      render(<AuthProvider><TestComponent /></AuthProvider>);
+      await waitFor(() => expect(screen.getByTestId('loading').textContent).toBe('ready'));
+
+      // 1. Google login
+      await act(async () => screen.getByTestId('login-btn').click());
+      expect(warmSpy).toHaveBeenCalledTimes(1);
+      expect(warmSpy.mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(firebaseAuth.signInWithPopup).mock.invocationCallOrder[0],
+      );
+
+      // 2. Email login
+      await act(async () => screen.getByTestId('email-login-btn').click());
+      expect(warmSpy).toHaveBeenCalledTimes(2);
+      expect(warmSpy.mock.invocationCallOrder[1]).toBeLessThan(
+        mockSignInWithEmailAndPassword.mock.invocationCallOrder[0],
+      );
+
+      // 3. Student ID login (must fire before Worker fetch)
+      mockFetch.mockClear();
+      await act(async () => screen.getByTestId('student-id-login-btn').click());
+      expect(warmSpy).toHaveBeenCalledTimes(3);
+      expect(warmSpy.mock.invocationCallOrder[2]).toBeLessThan(
+        mockFetch.mock.invocationCallOrder[0],
+      );
+
+      // 4. Student registration (must fire before Worker fetch)
+      mockFetch.mockClear();
+      await act(async () => screen.getByTestId('register-btn').click());
+      expect(warmSpy).toHaveBeenCalledTimes(4);
+      expect(warmSpy.mock.invocationCallOrder[3]).toBeLessThan(
+        mockFetch.mock.invocationCallOrder[0],
+      );
+    } finally {
+      delete mockFirebaseCore.warmRealtimeDatabaseConnection;
+    }
+  });
+
+  it('completes registration cleanly when partial firebaseCore mocks omit warmRealtimeDatabaseConnection', async () => {
+    delete mockFirebaseCore.warmRealtimeDatabaseConnection;
+    const mockUser = {
+      uid: 'partial-mock-uid',
+      emailVerified: true,
+      email: 'new@student.test',
+      displayName: 'New Student',
+      photoURL: null,
+    };
+    mockSignInWithCustomToken.mockResolvedValue({ user: mockUser });
+    mockGet.mockResolvedValue({
+      exists: () => true,
+      val: () => ({ uid: mockUser.uid, email: mockUser.email, role: 'student', status: 'active' }),
+    });
+    vi.stubEnv('VITE_R2_UPLOAD_WORKER_URL', 'https://student-auth.example');
+    const mockFetch = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ customToken: 'reg-token' }),
+    }));
+    vi.stubGlobal('fetch', mockFetch);
+
+    render(<AuthProvider><TestComponent /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId('loading').textContent).toBe('ready'));
+
+    await act(async () => screen.getByTestId('register-btn').click());
+    expect(mockFetch).toHaveBeenCalledWith('https://student-auth.example/auth/student/register', expect.any(Object));
+    expect(mockSignInWithCustomToken).toHaveBeenCalledWith({}, 'reg-token');
   });
 });
