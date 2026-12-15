@@ -88,7 +88,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - name: Test shared guardrail implementations
-        run: node --test scripts/__tests__/check-assessment-unification-guardrails.test.mjs scripts/__tests__/check-mantine-boundary.test.mjs scripts/__tests__/check-prd0062-activity-coverage.test.mjs scripts/__tests__/check-teacher-legacy-residue.test.mjs
+        run: node --test scripts/__tests__/check-assessment-unification-guardrails.test.mjs scripts/__tests__/check-mantine-boundary.test.mjs scripts/__tests__/check-prd0062-activity-coverage.test.mjs scripts/__tests__/check-teacher-legacy-residue.test.mjs scripts/__tests__/check-doc-links.test.mjs
       - name: Enforce shared guards against the complete event diff
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
@@ -109,6 +109,7 @@ jobs:
           fi
           node scripts/check-prd0062-activity-coverage.mjs
           node scripts/check-teacher-legacy-residue.mjs
+          node scripts/check-doc-links.mjs
       - name: Verify shared authoring, practice and homework app paths
         env:
           APP_TEST_FILES: >-
