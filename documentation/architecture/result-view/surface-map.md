@@ -268,3 +268,7 @@ review, release, or handoff work.
 ## 2026-12-14 Homework Result Authority Coverage & 1-Click Teacher Review
 
 `fix/teacher-homework-access-and-ux-hops` adds direct 1-click `ResultDetailModal` triggers from submitted homework titles in `StudentHomeworkInspector` and submitted rows in `HomeworkDetailSubmissions`, extends `cloudflare/homework-result-authority.ts` to class/group targets, and adds `schemaVersion: 5` server-issued authority receipts in `cloudflare/homework-notification.ts` + `database.rules.json` for `studentPrivateHomework` non-Writing/non-Listening results. The three-shell saved-result architecture, `SharedSavedResultCore`, and `test_results/{resultId}` storage path remain unchanged.
+
+## 2026-12-15 Teacher session result cleanup
+
+`TeacherTestResultsPage` (`/teacher-test-results/:sessionCode`) remains the canonical session/post-test teacher result surface opened from Class Tests. It continues to read `game_sessions/{sessionCode}`, canonical `getSessionResults(sessionCode)`, and source test metadata only when retained results require it. `TeacherResultsDashboard` (`/teacher/results`) remains the aggregate direct-entry session analytics surface. This cleanup changes presentation, confirmation UI, and re-marking dialog implementation while preserving route ownership, visibility classification, feedback, integrity review, and export workflows.

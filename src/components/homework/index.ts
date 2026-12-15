@@ -1,4 +1,3 @@
-export { HomeworkCard } from './HomeworkCard';
 export { HomeworkStatusBadge } from './HomeworkStatusBadge';
 export { HomeworkConfigPanel } from './HomeworkConfigPanel';
 export { StudentGroupSelector } from './StudentGroupSelector';
@@ -39,6 +38,4 @@ export { TargetGrid } from './TargetGrid';
 export { StudentCard } from './StudentCard';
 export { StudentGrid } from './StudentGrid';
 export { KebabActionMenu } from './KebabActionMenu';
-export { CompactHomeworkCard } from './CompactHomeworkCard';
-export { AdvancedSearchPanel } from './AdvancedSearchPanel';
 export { CompactStatsBar } from './CompactStatsBar';

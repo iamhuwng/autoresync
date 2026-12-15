@@ -64,13 +64,13 @@ export default function WritingTeacherResultSurface({
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
                     <div>
                         <div style={eyebrowStyle()}>{data.contextLabel}</div>
-                        <h2 style={{ margin: '0.25rem 0 0', fontSize: '1.55rem', fontWeight: 800, color: '#0f172a' }}>
+                        <h2 style={{ margin: '0.25rem 0 0', fontSize: '1.55rem', fontWeight: 800, color: 'var(--teacher-ink, #2f3831)' }}>
                             {submission.studentName}
                         </h2>
-                        <div style={{ marginTop: '0.45rem', display: 'flex', gap: '0.6rem', flexWrap: 'wrap', color: '#64748b', fontSize: '0.84rem' }}>
+                        <div style={{ marginTop: '0.45rem', display: 'flex', gap: '0.6rem', flexWrap: 'wrap', color: 'var(--teacher-muted, #63685e)', fontSize: '0.84rem' }}>
                             <span>{data.testTitle}</span>
                             <span>{data.formatLabel}</span>
-                            <span>{new Date(data.submittedAt).toLocaleDateString()}</span>
+                            <span>{new Date(data.submittedAt).toLocaleDateString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh' })}</span>
                             <span>{formatElapsedTime(data.totalElapsedTimeSeconds)}</span>
                             <span>{data.totalWordCount} words</span>
                         </div>
@@ -84,16 +84,16 @@ export default function WritingTeacherResultSurface({
                                     minWidth: 92,
                                     padding: '0.7rem 0.82rem',
                                     borderRadius: '16px',
-                                    border: item.tone === 'overall' ? '1px solid rgba(79, 70, 229, 0.2)' : '1px solid rgba(148, 163, 184, 0.22)',
-                                    background: item.tone === 'overall' ? 'rgba(238, 242, 255, 0.96)' : 'rgba(255,255,255,0.8)',
+                                    border: item.tone === 'overall' ? '1px solid var(--teacher-border-strong, #d7d3c6)' : '1px solid var(--teacher-border, #e7e3d8)',
+                                    background: item.tone === 'overall' ? 'var(--teacher-soft, #eef3ed)' : 'rgba(255,255,255,0.8)',
                                     textAlign: 'center',
                                 }}
                             >
-                                <div style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#64748b' }}>
+                                <div style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--teacher-muted, #63685e)' }}>
                                     {item.label}
                                 </div>
-                                <div style={{ marginTop: '0.2rem', fontSize: item.tone === 'overall' ? '1.4rem' : '1.05rem', fontWeight: 800, color: '#0f172a' }}>
-                                    {item.band !== null ? item.band.toFixed(1) : 'â€”'}
+                                <div style={{ marginTop: '0.2rem', fontSize: item.tone === 'overall' ? '1.4rem' : '1.05rem', fontWeight: 800, color: 'var(--teacher-ink, #2f3831)' }}>
+                                    {item.band !== null ? item.band.toFixed(1) : '—'}
                                 </div>
                             </div>
                         ))}
@@ -133,33 +133,33 @@ export default function WritingTeacherResultSurface({
                 )}
             </section>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.55fr) minmax(300px, 0.95fr)', gap: '1rem', alignItems: 'start' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: '1rem', alignItems: 'start' }}>
                 <div style={{ display: 'grid', gap: '1rem' }}>
                     {data.tasks.map((task) => (
                         <section key={task.taskNumber} style={surfaceCardStyle()}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '1rem', flexWrap: 'wrap' }}>
                                 <div>
                                     <div style={eyebrowStyle()}>{task.taskType || `Task ${task.taskNumber}`}</div>
-                                    <h3 style={{ margin: '0.2rem 0 0', fontSize: '1.08rem', fontWeight: 800, color: '#0f172a' }}>
+                                    <h3 style={{ margin: '0.2rem 0 0', fontSize: '1.08rem', fontWeight: 800, color: 'var(--teacher-ink, #2f3831)' }}>
                                         Task {task.taskNumber}
                                     </h3>
                                 </div>
-                                <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap', color: '#64748b', fontSize: '0.8rem' }}>
+                                <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap', color: 'var(--teacher-muted, #63685e)', fontSize: '0.8rem' }}>
                                     <span>{task.wordCount} words</span>
                                     <span>{formatElapsedTime(task.activeTimeSeconds)}</span>
                                     {task.isVoided && (
-                                        <span style={{ color: '#b91c1c', fontWeight: 700 }}>
+                                        <span style={{ color: 'var(--teacher-red-ink)', fontWeight: 700 }}>
                                             Voided{task.voidReason ? `: ${task.voidReason}` : ''}
                                         </span>
                                     )}
                                 </div>
                             </div>
 
-                            <div style={{ marginTop: '0.95rem', padding: '0.95rem 1rem', borderRadius: '16px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-                                <div style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#64748b', marginBottom: '0.45rem' }}>
+                            <div style={{ marginTop: '0.95rem', padding: '0.95rem 1rem', borderRadius: '16px', background: 'var(--teacher-canvas, #faf8f3)', border: '1px solid var(--teacher-border, #e7e3d8)' }}>
+                                <div style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--teacher-muted, #63685e)', marginBottom: '0.45rem' }}>
                                     Prompt
                                 </div>
-                                <div style={{ color: '#1f2937', fontSize: '0.94rem', lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>
+                                <div style={{ color: 'var(--teacher-ink)', fontSize: '0.94rem', lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>
                                     {task.promptText}
                                 </div>
                             </div>
@@ -197,24 +197,24 @@ export default function WritingTeacherResultSurface({
                         <>
                             <section style={surfaceCardStyle()}>
                                 <div style={eyebrowStyle()}>Published Feedback</div>
-                                <h3 style={{ margin: '0.2rem 0 0', fontSize: '1.02rem', fontWeight: 800, color: '#0f172a' }}>
+                                <h3 style={{ margin: '0.2rem 0 0', fontSize: '1.02rem', fontWeight: 800, color: 'var(--teacher-ink, #2f3831)' }}>
                                     Task Summary
                                 </h3>
                                 <div style={{ display: 'grid', gap: '0.9rem', marginTop: '0.95rem' }}>
                                     {data.tasks.map((task) => (
-                                        <div key={task.taskNumber} style={{ padding: '0.95rem', borderRadius: '16px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                                        <div key={task.taskNumber} style={{ padding: '0.95rem', borderRadius: '16px', background: 'var(--teacher-canvas, #faf8f3)', border: '1px solid var(--teacher-border, #e7e3d8)' }}>
                                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'baseline', marginBottom: '0.45rem' }}>
-                                                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#111827' }}>Task {task.taskNumber}</span>
+                                                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--teacher-ink, #2f3831)' }}>Task {task.taskNumber}</span>
                                                 {task.taskBand !== null && (
-                                                    <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#4f46e5' }}>
+                                                    <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--teacher-accent, #3f6a58)' }}>
                                                         Band {task.taskBand.toFixed(1)}
                                                     </span>
                                                 )}
                                             </div>
                                             {task.taskSummary ? (
-                                                <RichContent content={task.taskSummary} style={{ color: '#374151', lineHeight: 1.6, fontSize: '0.88rem' }} />
+                                                <RichContent content={task.taskSummary} style={{ color: 'var(--teacher-ink)', lineHeight: 1.6, fontSize: '0.88rem' }} />
                                             ) : (
-                                                <div style={{ color: '#9ca3af', fontSize: '0.85rem' }}>No published summary.</div>
+                                                <div style={{ color: 'var(--teacher-muted)', fontSize: '0.85rem' }}>No published summary.</div>
                                             )}
                                         </div>
                                     ))}
@@ -223,13 +223,13 @@ export default function WritingTeacherResultSurface({
 
                             <section style={surfaceCardStyle()}>
                                 <div style={eyebrowStyle()}>Published Feedback</div>
-                                <h3 style={{ margin: '0.2rem 0 0', fontSize: '1.02rem', fontWeight: 800, color: '#0f172a' }}>
+                                <h3 style={{ margin: '0.2rem 0 0', fontSize: '1.02rem', fontWeight: 800, color: 'var(--teacher-ink, #2f3831)' }}>
                                     Comments & Corrections
                                 </h3>
                                 <div style={{ display: 'grid', gap: '0.95rem', marginTop: '0.95rem' }}>
                                     {data.tasks.map((task) => (
-                                        <div key={`feedback-${task.taskNumber}`} style={{ padding: '0.95rem', borderRadius: '16px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-                                            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#111827', marginBottom: '0.7rem' }}>
+                                        <div key={`feedback-${task.taskNumber}`} style={{ padding: '0.95rem', borderRadius: '16px', background: 'var(--teacher-canvas, #faf8f3)', border: '1px solid var(--teacher-border, #e7e3d8)' }}>
+                                            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--teacher-ink, #2f3831)', marginBottom: '0.7rem' }}>
                                                 Task {task.taskNumber}
                                             </div>
                                             <PublishedFeedbackPanel
@@ -248,7 +248,7 @@ export default function WritingTeacherResultSurface({
 
                             <section style={surfaceCardStyle()}>
                                 <div style={eyebrowStyle()}>Published Feedback</div>
-                                <h3 style={{ margin: '0.2rem 0 0', fontSize: '1.02rem', fontWeight: 800, color: '#0f172a' }}>
+                                <h3 style={{ margin: '0.2rem 0 0', fontSize: '1.02rem', fontWeight: 800, color: 'var(--teacher-ink, #2f3831)' }}>
                                     Criteria Feedback
                                 </h3>
                                 <div style={{ display: 'grid', gap: '0.95rem', marginTop: '0.95rem' }}>
@@ -259,27 +259,27 @@ export default function WritingTeacherResultSurface({
                                         }
 
                                         return (
-                                            <div key={`criteria-${task.taskNumber}`} style={{ padding: '0.95rem', borderRadius: '16px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-                                                <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#111827', marginBottom: '0.7rem' }}>
+                                            <div key={`criteria-${task.taskNumber}`} style={{ padding: '0.95rem', borderRadius: '16px', background: 'var(--teacher-canvas, #faf8f3)', border: '1px solid var(--teacher-border, #e7e3d8)' }}>
+                                                <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--teacher-ink, #2f3831)', marginBottom: '0.7rem' }}>
                                                     Task {task.taskNumber}
                                                 </div>
                                                 <div style={{ display: 'grid', gap: '0.85rem' }}>
                                                     {entries.map((entry) => (
                                                         <div key={`${task.taskNumber}-${entry.key}`}>
                                                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem', marginBottom: '0.25rem' }}>
-                                                                <span style={{ fontSize: '0.79rem', fontWeight: 700, color: '#111827' }}>
+                                                                <span style={{ fontSize: '0.79rem', fontWeight: 700, color: 'var(--teacher-ink, #2f3831)' }}>
                                                                     {CRITERIA_LABELS[entry.key] || entry.key}
                                                                 </span>
                                                                 {entry.score !== undefined && (
-                                                                    <span style={{ fontSize: '0.78rem', color: '#4f46e5', fontWeight: 700 }}>
+                                                                    <span style={{ fontSize: '0.78rem', color: 'var(--teacher-accent, #3f6a58)', fontWeight: 700 }}>
                                                                         {entry.score}/9
                                                                     </span>
                                                                 )}
                                                             </div>
                                                             {entry.feedback ? (
-                                                                <RichContent content={entry.feedback} style={{ color: '#4b5563', lineHeight: 1.55, fontSize: '0.86rem' }} />
+                                                                <RichContent content={entry.feedback} style={{ color: 'var(--teacher-muted)', lineHeight: 1.55, fontSize: '0.86rem' }} />
                                                             ) : (
-                                                                <div style={{ color: '#9ca3af', fontSize: '0.84rem' }}>No published note.</div>
+                                                                <div style={{ color: 'var(--teacher-muted)', fontSize: '0.84rem' }}>No published note.</div>
                                                             )}
                                                         </div>
                                                     ))}
@@ -293,7 +293,7 @@ export default function WritingTeacherResultSurface({
                             {submission.auditTrail?.length > 0 && (
                                 <section style={surfaceCardStyle()}>
                                     <div style={eyebrowStyle()}>Audit</div>
-                                    <h3 style={{ margin: '0.2rem 0 0.85rem', fontSize: '1.02rem', fontWeight: 800, color: '#0f172a' }}>
+                                    <h3 style={{ margin: '0.2rem 0 0.85rem', fontSize: '1.02rem', fontWeight: 800, color: 'var(--teacher-ink, #2f3831)' }}>
                                         Version History
                                     </h3>
                                     <GradingAuditTrail entries={submission.auditTrail} />
@@ -303,10 +303,10 @@ export default function WritingTeacherResultSurface({
                     ) : (
                         <section style={surfaceCardStyle()}>
                             <div style={eyebrowStyle()}>Submission Facts</div>
-                            <h3 style={{ margin: '0.2rem 0 0', fontSize: '1.02rem', fontWeight: 800, color: '#0f172a' }}>
+                            <h3 style={{ margin: '0.2rem 0 0', fontSize: '1.02rem', fontWeight: 800, color: 'var(--teacher-ink, #2f3831)' }}>
                                 Pending Review
                             </h3>
-                            <div style={{ display: 'grid', gap: '0.7rem', marginTop: '0.9rem', color: '#475569', fontSize: '0.9rem' }}>
+                            <div style={{ display: 'grid', gap: '0.7rem', marginTop: '0.9rem', color: 'var(--teacher-muted, #63685e)', fontSize: '0.9rem' }}>
                                 <div>The student can only see the blank waiting state until feedback is published.</div>
                                 <div>Published result content must come from `publishedGrading`, not private draft state.</div>
                                 <div>{isActionable ? 'Use the grading tool to continue from this submission.' : 'This teacher view is intentionally read-only.'}</div>
@@ -335,14 +335,14 @@ function StatusNotice({
                 marginTop: '1rem',
                 padding: '0.95rem 1rem',
                 borderRadius: '16px',
-                background: warning ? 'rgba(254, 243, 199, 0.92)' : 'rgba(239, 246, 255, 0.92)',
-                border: warning ? '1px solid rgba(245, 158, 11, 0.22)' : '1px solid rgba(59, 130, 246, 0.18)',
+                background: warning ? 'var(--teacher-warning-soft, #fff4d6)' : 'var(--teacher-soft, #eef3ed)',
+                border: warning ? '1px solid var(--teacher-warning-border, #e4c77e)' : '1px solid var(--teacher-border, #e7e3d8)',
             }}
         >
-            <div style={{ fontSize: '0.84rem', fontWeight: 800, color: warning ? '#92400e' : '#1d4ed8' }}>
+            <div style={{ fontSize: '0.84rem', fontWeight: 800, color: warning ? 'var(--teacher-warning-ink, #815d15)' : 'var(--teacher-accent, #3f6a58)' }}>
                 {title}
             </div>
-            <div style={{ marginTop: '0.3rem', fontSize: '0.85rem', lineHeight: 1.55, color: warning ? '#b45309' : '#3b82f6' }}>
+            <div style={{ marginTop: '0.3rem', fontSize: '0.85rem', lineHeight: 1.55, color: warning ? 'var(--teacher-warning-ink, #815d15)' : 'var(--teacher-muted, #63685e)' }}>
                 {body}
             </div>
         </div>
@@ -359,10 +359,10 @@ function ActionButton({
     tone: 'primary' | 'secondary' | 'ghost';
 }) {
     const styles = tone === 'primary'
-        ? { background: '#111827', color: '#ffffff', border: '1px solid #111827' }
+        ? { background: 'var(--teacher-ink, #2f3831)', color: 'var(--teacher-surface, #fffefa)', border: '1px solid var(--teacher-ink, #2f3831)' }
         : tone === 'secondary'
-            ? { background: '#ffffff', color: '#4f46e5', border: '1px solid #c7d2fe' }
-            : { background: '#ffffff', color: '#475569', border: '1px solid #dbe4ee' };
+            ? { background: 'var(--teacher-surface, #fffefa)', color: 'var(--teacher-accent, #3f6a58)', border: '1px solid var(--teacher-border-strong, #d7d3c6)' }
+            : { background: 'var(--teacher-surface, #fffefa)', color: 'var(--teacher-muted, #63685e)', border: '1px solid var(--teacher-border, #e7e3d8)' };
 
     return (
         <button
@@ -384,7 +384,7 @@ function ActionButton({
 
 function PlainEssayCard({ essayText }: { essayText: string }) {
     return (
-        <div style={{ border: '1px solid #dbe4ee', borderRadius: '18px', background: '#ffffff', padding: '1rem 1.1rem', whiteSpace: 'pre-wrap', lineHeight: 1.8, color: '#1f2937', fontSize: '0.95rem' }}>
+        <div style={{ border: '1px solid var(--teacher-border)', borderRadius: '18px', background: 'var(--teacher-surface, #fffefa)', padding: '1rem 1.1rem', whiteSpace: 'pre-wrap', lineHeight: 1.8, color: 'var(--teacher-ink)', fontSize: '0.95rem' }}>
             {essayText || 'No essay submitted'}
         </div>
     );
@@ -392,21 +392,21 @@ function PlainEssayCard({ essayText }: { essayText: string }) {
 
 function heroCardStyle(): React.CSSProperties {
     return {
-        background: 'linear-gradient(135deg, rgba(248, 250, 252, 0.98) 0%, rgba(239, 246, 255, 0.92) 100%)',
-        border: '1px solid rgba(148, 163, 184, 0.18)',
+        background: 'var(--teacher-surface, #fffefa)',
+        border: '1px solid var(--teacher-border)',
         borderRadius: '24px',
         padding: '1.25rem 1.3rem',
-        boxShadow: '0 18px 40px rgba(15, 23, 42, 0.08)',
+        boxShadow: '0 18px 40px rgba(47, 56, 49, 0.04)',
     };
 }
 
 function surfaceCardStyle(): React.CSSProperties {
     return {
-        background: '#ffffff',
-        border: '1px solid #e2e8f0',
+        background: 'var(--teacher-surface, #fffefa)',
+        border: '1px solid var(--teacher-border, #e7e3d8)',
         borderRadius: '20px',
         padding: '1.1rem 1.15rem',
-        boxShadow: '0 12px 28px rgba(15, 23, 42, 0.05)',
+        boxShadow: '0 12px 28px rgba(47, 56, 49, 0.03)',
     };
 }
 
@@ -414,7 +414,7 @@ function eyebrowStyle(): React.CSSProperties {
     return {
         fontSize: '0.7rem',
         fontWeight: 800,
-        color: '#64748b',
+        color: 'var(--teacher-muted, #63685e)',
         letterSpacing: '0.06em',
         textTransform: 'uppercase',
     };

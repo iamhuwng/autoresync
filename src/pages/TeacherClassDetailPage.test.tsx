@@ -445,7 +445,17 @@ describe('TeacherClassDetailPage', () => {
         expect(mockNavigateTo).toHaveBeenCalledWith(
             'TEACHER_TEST_RESULTS',
             { sessionCode: 'class1' },
-            expect.objectContaining({ reason: 'view_results_from_class' }),
+            expect.objectContaining({
+                reason: 'view_results_from_class',
+                state: expect.objectContaining({
+                    teacherOrigin: expect.objectContaining({
+                        originRoute: 'TEACHER_CLASS_DETAIL',
+                        originLabel: 'Math Class',
+                        originParams: { classId: 'class1' },
+                        tab: 'assignments',
+                    }),
+                }),
+            }),
         );
     });
 

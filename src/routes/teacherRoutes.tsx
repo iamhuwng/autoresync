@@ -149,7 +149,7 @@ export const createTeacherRoutes = (
     element: asTeacherPage(<SessionManagementPage />, 'sessions'),
   },
   {
-    path: '/teacher/results',
+    path: ROUTES.TEACHER_RESULTS_DASHBOARD,
     element: asTeacherPage(<TeacherResultsDashboard />, 'results', ['teacher', 'super_admin']),
   },
   {

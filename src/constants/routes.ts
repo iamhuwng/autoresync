@@ -18,6 +18,7 @@ export const ROUTES = {
   TEACHER_LOBBY: '/teacher-lobby/:sessionCode',
   TEACHER_TEST_MONITOR: '/teacher-test/:sessionCode',
   TEACHER_TEST_RESULTS: '/teacher-test-results/:sessionCode',
+  TEACHER_RESULTS_DASHBOARD: '/teacher/results',
   TEACHER_QUIZ: '/teacher-quiz/:gameSessionId',
   TEACHER_FEEDBACK: '/teacher-feedback/:gameSessionId',
   TEACHER_RESULTS: '/teacher-results/:gameSessionId',

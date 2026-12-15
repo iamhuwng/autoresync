@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TeacherTestResultsPage from './TeacherTestResultsPage';
@@ -40,7 +40,14 @@ const authState = vi.hoisted(() => ({
 }));
 
 vi.mock('../services/firebase', () => ({ database: {} }));
-vi.mock('firebase/database', () => ({ ref: refMock, get: getMock }));
+vi.mock('firebase/database', () => ({
+  ref: refMock,
+  get: getMock,
+  query: vi.fn((reference, ...constraints) => ({ reference, constraints })),
+  orderByChild: vi.fn((child) => ({ child })),
+  limitToLast: vi.fn((count) => ({ count })),
+  onValue: vi.fn(() => vi.fn()),
+}));
 
 vi.mock('../hooks/useAuth', () => ({
   useAuth: () => ({
@@ -321,7 +328,8 @@ describe('TeacherTestResultsPage', () => {
     await screen.findByText('Student Two');
 
     expect(screen.queryByText('Hidden Student')).not.toBeInTheDocument();
-    expect(screen.getByText('Students').parentElement).toHaveTextContent('1');
+    const resultsMain = screen.getByRole('main');
+    expect(within(resultsMain).getAllByText('Students').some((element) => element.parentElement?.textContent?.includes('1'))).toBe(true);
     expect(screen.getAllByText('Question Analytics')).toHaveLength(1);
 
     fireEvent.click(screen.getByText('Download CSV'));
@@ -419,7 +427,7 @@ describe('TeacherTestResultsPage', () => {
     expect(navigateToMock).toHaveBeenCalledWith(
       'TEACHER_STUDENT_HISTORY',
       { studentId: 'student-1' },
-      { reason: 'teacher_test_results_history' },
+      expect.objectContaining({ reason: 'teacher_test_results_history', state: expect.objectContaining({ teacherOrigin: expect.objectContaining({ originRoute: 'TEACHER_TEST_RESULTS' }) }) }),
     );
 
     fireEvent.click(await screen.findByTitle('2 integrity violations'));
@@ -488,15 +496,14 @@ describe('TeacherTestResultsPage', () => {
 
   it('announces a completed review without promising student notification', async () => {
     const success = vi.spyOn(toast, 'success');
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     getSessionResultsMock.mockResolvedValue(canonicalResults.map((result) => ({ ...result, markingStatus: 'pending-review' })));
     renderPage();
     await screen.findByText('Student One');
     fireEvent.click(screen.getAllByRole('button', { name: 'Mark Reviewed' })[0]);
+    expect(await screen.findByRole('dialog', { name: 'Mark submission as reviewed' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mark reviewed' }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Student One's test marked as reviewed."));
     expect(markAsReviewedMock).toHaveBeenCalledWith('result-visible', 'teacher-1');
-    expect(confirm.mock.calls[0][0]).not.toMatch(/notify/iu);
-    confirm.mockRestore();
     success.mockRestore();
   });
 

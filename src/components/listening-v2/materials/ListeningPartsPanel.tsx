@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MaterialSummary } from '../../../services/materialCatalog/materialSummaryPort.service';
 import { listeningV2AssignmentIntent } from '../../../services/listening-v2/listeningV2AssignmentIntent';
 import type { ArchivedListeningPartRow } from '../../../services/listening-v2/listeningV2ArchiveClient';
 import { HomeworkAssignmentFlow } from '../../homework/HomeworkAssignmentFlow';
-import { Card } from '../../modern';
+import { TeacherStateBlock } from '../../teacher-ui/TeacherStateBlock';
 import MaterialListView from '../../modern/MaterialListView';
 import MaterialPagination from '../../modern/MaterialPagination';
 import SearchFilterBar from '../../modern/SearchFilterBar';
@@ -22,6 +22,7 @@ import {
 import { FEATURE_IDS } from '../../../config/featureRegistry';
 import { useFeatureTracking } from '../../../hooks/useFeatureTracking';
 import { prefetchListeningV2Studio } from '../../../utils/prefetchListeningV2Studio';
+import './ListeningPartsPanel.css';
 
 type PartFilterKey = 'all' | 'Part 1' | 'Part 2' | 'Part 3' | 'Part 4';
 
@@ -87,7 +88,7 @@ function ListeningPartsHeaderToolbar(props: {
           placeholder="Search Listening Parts..."
           value={search}
           onChange={(event) => onSearchChange(event.target.value)}
-          style={{ width: '100%', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+          className="teacher-listening-search"
         />
         {chips}
       </div>
@@ -216,34 +217,18 @@ function ListeningPartsStatusView({
   scope: ListeningPartScope;
   onRetry: () => void;
 }) {
-  if (loading && isEmpty && !failed) {
-    return (
-      <div className="materials-collection-loading" role="status">
-        <span className="materials-collection-loading__spinner" aria-hidden="true" />
-        <span>Loading Listening Parts...</span>
-      </div>
-    );
-  }
   if (failed) {
-    return (
-      <Card variant="glass" className="materials-collection-message">
-        <h3 className="materials-collection-message__title is-error" role="alert">Could not load Listening Parts.</h3>
-        <p>Please try again in a moment.</p>
-        <button type="button" onClick={onRetry}>Retry</button>
-      </Card>
-    );
+    return <TeacherStateBlock variant="error" title="Could not load Listening Parts." actionLabel="Retry" onAction={onRetry} />;
   }
-  if (!loading && isEmpty) {
-    return (
-      <Card variant="glass" className="materials-collection-message">
-        <h3 className="materials-collection-message__title">
-          {scope === 'archived' ? 'No archived Listening Parts found.' : 'No Listening Parts found in this view.'}
-        </h3>
-        <p>{scope === 'archived' ? 'Archived Listening Parts will appear here.' : 'Try another search, part filter, or scope.'}</p>
-      </Card>
-    );
-  }
-  return null;
+  if (!isEmpty) return null;
+  if (loading) return <TeacherStateBlock variant="loading" title="Loading Listening Parts..." />;
+  return (
+    <TeacherStateBlock
+      variant="empty"
+      title={scope === 'archived' ? 'No archived Listening Parts found.' : 'No Listening Parts found in this view.'}
+      detail={scope === 'archived' ? 'Archived Listening Parts will appear here.' : 'Try another search, part filter, or scope.'}
+    />
+  );
 }
 
 interface ListeningPartsExtendedState {
@@ -340,6 +325,7 @@ export default function ListeningPartsPanel({
   return (
     <div
       ref={panelRef}
+      className="teacher-listening-parts"
       data-testid="listening-parts-panel"
       onMouseEnter={prefetchListeningV2Studio}
       onFocus={prefetchListeningV2Studio}

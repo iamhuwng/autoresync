@@ -281,7 +281,7 @@ describe('WritingTestResultsSection', () => {
     );
   });
 
-  it('surfaces draft ownership and lock conflict states from grading draft metadata', async () => {
+  it('surfaces draft ownership and Locked for editing states from grading draft metadata', async () => {
     getSessionResultsMock.mockResolvedValue([
       {
         ...canonicalResults[0],
@@ -347,8 +347,8 @@ describe('WritingTestResultsSection', () => {
 
     expect(screen.getByText('Resume Draft')).toBeInTheDocument();
     expect(screen.getByText('View Conflict')).toBeInTheDocument();
-    expect(screen.getByText('draft-in-progress')).toBeInTheDocument();
-    expect(screen.getByText('lock conflict')).toBeInTheDocument();
+    expect(screen.getByText('Draft in progress')).toBeInTheDocument();
+    expect(screen.getByText('Locked for editing')).toBeInTheDocument();
   });
 
   it('uses normalized owner data for super-admin analytics classification', async () => {

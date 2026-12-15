@@ -2,8 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
-import { TeacherHeader } from '../components/navigation';
-import { Card, CardBody, Button } from '../components/modern';
+import { useLocation } from 'react-router-dom';
+import { WorkspaceLedgerLayout } from '../components/teacher-ui/TeacherPageArchetypes';
+import { TeacherStateBlock } from '../components/teacher-ui/TeacherStateBlock';
+import { FEATURE_IDS } from '../config/featureRegistry';
+import { createTeacherOriginState, readTeacherOriginState } from '../utils/teacherOriginState';
+import './TeacherResultsPage.css';
 import {
   downloadCSV,
   exportResultsToCSV,
@@ -13,19 +17,23 @@ import {
 import { classifyTeacherResultVisibility } from '../services/resultVisibility.service';
 
 const TeacherResultsDashboard = () => {
-  const { user, profile, logout } = useAuth();
-  const { navigateTo } = useNavigation(profile?.role === 'super_admin' ? 'super_admin' : 'teacher');
-  const { trackAction } = useFeatureTracking('results');
+  const { user, profile } = useAuth();
+  const { navigateTo } = useNavigation(profile?.role === 'super_admin' ? 'admin' : 'teacher');
+  const { trackAction } = useFeatureTracking(FEATURE_IDS.results);
+  const { state } = useLocation();
+  const carrier = readTeacherOriginState(state);
+  const restored = carrier?.originRoute === 'TEACHER_RESULTS_DASHBOARD' ? carrier.filters : state?.restoredHistoryContext?.filters;
+  const [reload, setReload] = useState(0);
 
   const [results, setResults] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [selectedSession, setSelectedSession] = useState(null);
+  const [selectedSession, setSelectedSession] = useState(restored?.selectedSession || null);
 
-  const [dateFilter, setDateFilter] = useState('all');
-  const [customStartDate, setCustomStartDate] = useState('');
-  const [customEndDate, setCustomEndDate] = useState('');
-  const [guestFilter, setGuestFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState(restored?.dateFilter || 'all');
+  const [customStartDate, setCustomStartDate] = useState(restored?.customStartDate || '');
+  const [customEndDate, setCustomEndDate] = useState(restored?.customEndDate || '');
+  const [guestFilter, setGuestFilter] = useState(restored?.guestFilter || 'all');
 
   useEffect(() => {
     let isMounted = true;
@@ -72,7 +80,7 @@ const TeacherResultsDashboard = () => {
     return () => {
       isMounted = false;
     };
-  }, [profile?.role, user?.uid]);
+  }, [profile?.role, user?.uid, reload]);
 
   const filteredSessions = useMemo(() => {
     return results
@@ -110,7 +118,7 @@ const TeacherResultsDashboard = () => {
   ]);
 
   useEffect(() => {
-    if (!selectedSession) {
+    if (isLoading || !selectedSession) {
       return;
     }
 
@@ -121,7 +129,7 @@ const TeacherResultsDashboard = () => {
     if (!sessionStillVisible) {
       setSelectedSession(null);
     }
-  }, [filteredSessions, selectedSession]);
+  }, [filteredSessions, selectedSession, isLoading]);
 
   const totalSessions = filteredSessions.length;
   const totalStudents = filteredSessions.reduce(
@@ -145,6 +153,12 @@ const TeacherResultsDashboard = () => {
     });
   };
 
+  const origin = createTeacherOriginState({
+    originRoute: 'TEACHER_RESULTS_DASHBOARD',
+    originLabel: 'Results',
+    filters: { dateFilter, guestFilter, customStartDate, customEndDate, selectedSession: selectedSession || '' },
+  });
+
   const handleViewResult = (result) => {
     if (!result.id) {
       return;
@@ -160,7 +174,7 @@ const TeacherResultsDashboard = () => {
     navigateTo(
       'RESULT_DETAIL',
       { resultId: result.id },
-      { reason: 'teacher_results_dashboard_result_detail' },
+      { state: origin, force: true, reason: 'teacher_results_dashboard_result_detail' },
     );
   };
 
@@ -174,7 +188,7 @@ const TeacherResultsDashboard = () => {
     navigateTo(
       'TEACHER_STUDENT_HISTORY',
       { studentId: result.studentId },
-      { reason: 'teacher_results_dashboard_history' },
+      { state: origin, force: true, reason: 'teacher_results_dashboard_history' },
     );
   };
 
@@ -191,203 +205,79 @@ const TeacherResultsDashboard = () => {
     });
 
     const csv = exportResultsToCSV(exportableResults);
-    const filename = `teacher-results-${new Date().toISOString().slice(0, 10)}.csv`;
+    const filename = `teacher-results-${vietnamDay.format(new Date())}.csv`;
     downloadCSV(csv, filename);
   };
 
-  const handleLogout = async () => {
-    try {
-      await logout();
-      navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true });
-    } catch (error) {
-      console.error('[TeacherResultsDashboard] Logout failed:', error);
-    }
-  };
+  function changeFilter(setter, value) {
+    trackAction('filterSessionResults', { source: 'teacher_results_dashboard' });
+    setter(value);
+  }
 
   return (
-    <div style={pageShellStyle}>
-      <TeacherHeader
-        pageTitle="Results Dashboard"
-        userId={user?.uid}
-        userRole={profile?.role === 'super_admin' ? 'super_admin' : 'teacher'}
-        userDisplayName={profile?.displayName || user?.displayName || user?.email}
-        userEmail={profile?.email || user?.email}
-        userAvatarUrl={profile?.avatarUrl || profile?.photoURL || user?.photoURL}
-        onLogout={handleLogout}
-      />
-
-      <div style={pageContentStyle}>
-        <div style={contentContainerStyle}>
-          <section style={introSectionStyle}>
-            <div>
-              <h1 style={pageTitleStyle}>Teacher Results Dashboard</h1>
-              <p style={pageSubtitleStyle}>
-                Session analytics and result navigation powered by the normalized
-                teacher visibility pipeline.
-              </p>
-            </div>
-            <Button
-              variant="success"
-              size="sm"
-              onClick={handleExportCSV}
-              disabled={filteredSessions.length === 0}
-            >
-              Export CSV
-            </Button>
-          </section>
-
-          {isLoading ? (
-            <Card variant="glass" style={stateCardStyle}>
-              <CardBody style={stateCardBodyStyle}>
-                <div style={spinnerStyle} />
-                <p style={stateTextStyle}>Loading teacher results...</p>
-              </CardBody>
-            </Card>
-          ) : loadError ? (
-            <Card variant="glass" style={stateCardStyle}>
-              <CardBody style={stateCardBodyStyle}>
-                <p style={errorTextStyle}>{loadError}</p>
-              </CardBody>
-            </Card>
-          ) : (
-            <>
-              <section style={statsGridStyle}>
-                <StatsCard
-                  label="Sessions"
-                  value={String(totalSessions)}
-                  accent="#8b5cf6"
-                  testId="teacher-results-total-sessions"
-                />
-                <StatsCard
-                  label="Students"
-                  value={String(totalStudents)}
-                  accent="#0f766e"
-                  testId="teacher-results-total-students"
-                />
-                <StatsCard
-                  label="Average"
-                  value={`${overallAverage.toFixed(1)}%`}
-                  accent="#2563eb"
-                  testId="teacher-results-overall-average"
-                />
-              </section>
-
-              <FiltersCard
-                dateFilter={dateFilter}
-                customStartDate={customStartDate}
-                customEndDate={customEndDate}
-                guestFilter={guestFilter}
-                onDateFilterChange={setDateFilter}
-                onCustomStartDateChange={setCustomStartDate}
-                onCustomEndDateChange={setCustomEndDate}
-                onGuestFilterChange={setGuestFilter}
-              />
-
-              {filteredSessions.length === 0 ? (
-                <Card variant="glass" style={stateCardStyle}>
-                  <CardBody style={stateCardBodyStyle}>
-                    <p style={stateTitleStyle}>No analytics-ready results</p>
-                    <p style={stateTextStyle}>
-                      No teacher-visible session results match the current filters.
-                    </p>
-                  </CardBody>
-                </Card>
-              ) : (
-                <div style={sessionListStyle}>
-                  {filteredSessions.map((session) => {
-                    const isExpanded = selectedSession === session.sessionCode;
-
-                    return (
-                      <Card key={session.sessionCode} variant="glass" style={sessionCardStyle}>
-                        <CardBody style={sessionCardBodyStyle}>
-                          <div style={sessionHeaderStyle}>
-                            <div>
-                              <h2 style={sessionTitleStyle}>
-                                {session.testTitle || 'Untitled session'}
-                              </h2>
-                              <p style={sessionMetaStyle}>
-                                Session {session.sessionCode} • {formatSessionMode(session.sessionMode)} •{' '}
-                                {formatDate(session.createdAt)}
-                              </p>
-                            </div>
-                            <Button
-                              variant="glass"
-                              size="sm"
-                              onClick={() => handleToggleSession(session.sessionCode)}
-                            >
-                              {isExpanded ? 'Hide Details' : 'View Details'}
-                            </Button>
-                          </div>
-
-                          <div style={sessionStatsGridStyle}>
-                            <SessionStat label="Students" value={String(session.totalStudents)} accent="#8b5cf6" />
-                            <SessionStat label="Average" value={`${session.averagePercentage.toFixed(1)}%`} accent="#0f766e" />
-                            <SessionStat label="Highest" value={formatScore(session.highestScore)} accent="#2563eb" />
-                            <SessionStat label="Lowest" value={formatScore(session.lowestScore)} accent="#ea580c" />
-                          </div>
-
-                          {isExpanded ? (
-                            <div style={resultsListStyle}>
-                              {session.results.map((result) => (
-                                <div key={result.id || `${result.studentId}-${result.completedAt}`} style={resultRowStyle}>
-                                  <div>
-                                    <div style={studentNameStyle}>
-                                      {result.studentName}
-                                      {result.isGuest ? (
-                                        <span style={guestBadgeStyle}>Guest</span>
-                                      ) : null}
-                                    </div>
-                                    {result.studentEmail ? (
-                                      <div style={studentMetaStyle}>{result.studentEmail}</div>
-                                    ) : null}
-                                  </div>
-
-                                  <div style={resultSummaryStyle}>
-                                    <div style={resultScoreStyle(result.percentage)}>
-                                      {result.percentage.toFixed(1)}%
-                                    </div>
-                                    <div style={studentMetaStyle}>
-                                      {result.correctAnswers}/{result.totalQuestions}
-                                    </div>
-                                  </div>
-
-                                  <div style={rowActionsStyle}>
-                                    {result.id ? (
-                                      <Button
-                                        variant="glass"
-                                        size="sm"
-                                        onClick={() => handleViewResult(result)}
-                                      >
-                                        View Result
-                                      </Button>
-                                    ) : null}
-                                    {!result.isGuest ? (
-                                      <Button
-                                        variant="glass"
-                                        size="sm"
-                                        onClick={() => handleViewHistory(result)}
-                                      >
-                                        History
-                                      </Button>
-                                    ) : null}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          ) : null}
-                        </CardBody>
-                      </Card>
-                    );
-                  })}
+    <WorkspaceLedgerLayout route="TEACHER_RESULTS_DASHBOARD" pageTitle="Results" documentTitle="Teacher Results"
+      mainClassName="session-results"
+      topContext={<div className="sr-line">
+        <h1>Teacher Results Dashboard</h1>
+        <button className="sr-btn is-primary" disabled={!totalStudents || isLoading} onClick={handleExportCSV}>Export CSV</button>
+      </div>}
+      toolbar={<Filters
+        dateFilter={dateFilter} customStartDate={customStartDate} customEndDate={customEndDate} guestFilter={guestFilter}
+        onDateFilterChange={value => changeFilter(setDateFilter, value)}
+        onGuestFilterChange={value => changeFilter(setGuestFilter, value)}
+        onCustomStartDateChange={value => changeFilter(setCustomStartDate, value)}
+        onCustomEndDateChange={value => changeFilter(setCustomEndDate, value)}
+      />}
+    >
+      {isLoading ? <TeacherStateBlock variant="loading" title="Loading results" />
+        : loadError ? <TeacherStateBlock variant="error" title={loadError} actionLabel="Retry" onAction={() => {
+          trackAction('retrySessionResults');
+          setReload(count => count + 1);
+        }} />
+        : <>
+          <dl className="sr-stats">
+            <div><dt>Sessions</dt><dd data-testid="teacher-results-total-sessions">{totalSessions}</dd></div>
+            <div><dt>Students</dt><dd data-testid="teacher-results-total-students">{totalStudents}</dd></div>
+            <div><dt>Average</dt><dd data-testid="teacher-results-overall-average">{totalStudents ? overallAverage.toFixed(1) + '%' : '\u2014'}</dd></div>
+          </dl>
+          {!totalSessions && <TeacherStateBlock variant="empty" title="No results match these filters" />}
+          {filteredSessions.map(session => {
+            const expanded = selectedSession === session.sessionCode;
+            return <section key={session.sessionCode} className="sr-session">
+              <div className="sr-line">
+                <div>
+                  <h2>{session.testTitle || 'Untitled session'}</h2>
+                  <small>{session.sessionCode?.startsWith('homework_') ? 'Homework' : !session.sessionCode || session.sessionCode.startsWith('practice_') ? 'Practice' : 'Session ' + session.sessionCode} · {formatSessionMode(session.sessionMode)} · {formatDate(session.createdAt)}</small>
                 </div>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-    </div>
+                <button className="sr-btn" aria-expanded={expanded} onClick={() => handleToggleSession(session.sessionCode)}>
+                  {expanded ? 'Hide Details' : 'View Details'}
+                </button>
+              </div>
+              <dl className="sr-stats sr-summary">
+                <div><dt>Students</dt><dd>{session.totalStudents}</dd></div>
+                <div><dt>Average</dt><dd>{session.averagePercentage.toFixed(1)}%</dd></div>
+                <div><dt>Highest</dt><dd>{formatScore(session.highestScore)}</dd></div>
+                <div><dt>Lowest</dt><dd>{formatScore(session.lowestScore)}</dd></div>
+              </dl>
+              {expanded && session.results.map(result => (
+                <div key={result.id || `${result.studentId}-${result.completedAt}`} className="sr-student">
+                  <div><strong>{result.studentName}</strong>{result.isGuest && <span className="sr-tag">Guest</span>}
+                    <small>{result.studentEmail}</small></div>
+                  <div><strong>{result.percentage.toFixed(1)}%</strong><small>{result.correctAnswers}/{result.totalQuestions} correct</small></div>
+                  <div className="sr-actions">
+                    {result.id && <button className="sr-btn" onClick={() => handleViewResult(result)}>View Result</button>}
+                    {!result.isGuest && <button className="sr-btn" onClick={() => handleViewHistory(result)}>History</button>}
+                  </div>
+                </div>
+              ))}
+            </section>;
+          })}
+        </>}
+    </WorkspaceLedgerLayout>
   );
 };
+
+const vietnamDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
 
 function buildAnalyticsEligibleResults(results, viewerRole, viewerId) {
   return results.filter((result) => {
@@ -428,26 +318,13 @@ function applyDateFilter(results, dateFilter, customStartDate, customEndDate) {
   }
 
   const now = new Date();
-  let startDate = new Date(now);
-  let endDate = now;
-
-  if (dateFilter === 'today') {
-    startDate.setHours(0, 0, 0, 0);
-  } else if (dateFilter === 'week') {
-    startDate.setDate(now.getDate() - 7);
-  } else if (dateFilter === 'month') {
-    startDate.setMonth(now.getMonth() - 1);
-  } else if (dateFilter === 'custom') {
-    if (!customStartDate || !customEndDate) {
-      return results;
-    }
-
-    startDate = new Date(customStartDate);
-    endDate = new Date(customEndDate);
-    endDate.setHours(23, 59, 59, 999);
+  if (dateFilter === 'custom') {
+    if (!customStartDate || !customEndDate) return results;
+    return filterResultsByDateRange(results, new Date(customStartDate + 'T00:00:00+07:00'), new Date(customEndDate + 'T23:59:59.999+07:00'));
   }
-
-  return filterResultsByDateRange(results, startDate, endDate);
+  const today = new Date(vietnamDay.format(now) + 'T00:00:00+07:00');
+  const days = dateFilter === 'week' ? 7 : dateFilter === 'month' ? 30 : 1;
+  return filterResultsByDateRange(results, new Date(today.getTime() - (days - 1) * 86400000), now);
 }
 
 function applyGuestFilter(results, guestFilter) {
@@ -462,7 +339,7 @@ function applyGuestFilter(results, guestFilter) {
   return results;
 }
 
-function FiltersCard({
+function Filters({
   dateFilter,
   customStartDate,
   customEndDate,
@@ -473,18 +350,15 @@ function FiltersCard({
   onGuestFilterChange,
 }) {
   return (
-    <Card variant="glass" style={filtersCardStyle}>
-      <CardBody style={filtersCardBodyStyle}>
-        <div style={filtersGridStyle}>
-          <div style={fieldGroupStyle}>
-            <label htmlFor="teacher-results-date-filter" style={fieldLabelStyle}>
+    <div className="sr-filters">
+          <div className="sr-field">
+            <label htmlFor="teacher-results-date-filter">
               Date Range
             </label>
             <select
               id="teacher-results-date-filter"
               value={dateFilter}
               onChange={(event) => onDateFilterChange(event.target.value)}
-              style={fieldInputStyle}
             >
               <option value="all">All Time</option>
               <option value="today">Today</option>
@@ -494,15 +368,14 @@ function FiltersCard({
             </select>
           </div>
 
-          <div style={fieldGroupStyle}>
-            <label htmlFor="teacher-results-guest-filter" style={fieldLabelStyle}>
+          <div className="sr-field">
+            <label htmlFor="teacher-results-guest-filter">
               Student Type
             </label>
             <select
               id="teacher-results-guest-filter"
               value={guestFilter}
               onChange={(event) => onGuestFilterChange(event.target.value)}
-              style={fieldInputStyle}
             >
               <option value="all">All Students</option>
               <option value="registered">Registered Only</option>
@@ -512,8 +385,8 @@ function FiltersCard({
 
           {dateFilter === 'custom' ? (
             <>
-              <div style={fieldGroupStyle}>
-                <label htmlFor="teacher-results-date-from" style={fieldLabelStyle}>
+              <div className="sr-field">
+                <label htmlFor="teacher-results-date-from">
                   Start Date
                 </label>
                 <input
@@ -521,11 +394,10 @@ function FiltersCard({
                   type="date"
                   value={customStartDate}
                   onChange={(event) => onCustomStartDateChange(event.target.value)}
-                  style={fieldInputStyle}
                 />
               </div>
-              <div style={fieldGroupStyle}>
-                <label htmlFor="teacher-results-date-to" style={fieldLabelStyle}>
+              <div className="sr-field">
+                <label htmlFor="teacher-results-date-to">
                   End Date
                 </label>
                 <input
@@ -533,35 +405,10 @@ function FiltersCard({
                   type="date"
                   value={customEndDate}
                   onChange={(event) => onCustomEndDateChange(event.target.value)}
-                  style={fieldInputStyle}
                 />
               </div>
             </>
           ) : null}
-        </div>
-      </CardBody>
-    </Card>
-  );
-}
-
-function StatsCard({ label, value, accent, testId }) {
-  return (
-    <Card variant="glass" style={statsCardStyle}>
-      <CardBody style={statsCardBodyStyle}>
-        <div style={statsLabelStyle}>{label}</div>
-        <div data-testid={testId} style={{ ...statsValueStyle, color: accent }}>
-          {value}
-        </div>
-      </CardBody>
-    </Card>
-  );
-}
-
-function SessionStat({ label, value, accent }) {
-  return (
-    <div style={sessionStatStyle}>
-      <span style={sessionStatLabelStyle}>{label}</span>
-      <span style={{ ...sessionStatValueStyle, color: accent }}>{value}</span>
     </div>
   );
 }
@@ -579,287 +426,11 @@ function formatDate(timestamp) {
     return 'Unknown date';
   }
 
-  return new Date(timestamp).toLocaleDateString();
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(timestamp));
 }
 
 function formatSessionMode(mode) {
   return mode === 'quiz' ? 'Quiz' : 'Test';
 }
-
-function resultScoreStyle(percentage) {
-  if (percentage >= 70) {
-    return { ...resultScoreBaseStyle, color: '#0f766e' };
-  }
-
-  if (percentage >= 50) {
-    return { ...resultScoreBaseStyle, color: '#b45309' };
-  }
-
-  return { ...resultScoreBaseStyle, color: '#b91c1c' };
-}
-
-const pageShellStyle = {
-  minHeight: '100vh',
-  background: 'linear-gradient(135deg, #f8fafc 0%, #eff6ff 50%, #f0fdfa 100%)',
-};
-
-const pageContentStyle = {
-  minHeight: 'calc(100vh - 110px)',
-  padding: '2rem 1rem 3rem',
-};
-
-const contentContainerStyle = {
-  maxWidth: '1200px',
-  margin: '0 auto',
-  display: 'grid',
-  gap: '1.5rem',
-};
-
-const introSectionStyle = {
-  display: 'flex',
-  justifyContent: 'space-between',
-  gap: '1rem',
-  alignItems: 'center',
-  flexWrap: 'wrap',
-};
-
-const pageTitleStyle = {
-  margin: 0,
-  fontSize: '2rem',
-  fontWeight: 800,
-  color: '#0f172a',
-};
-
-const pageSubtitleStyle = {
-  margin: '0.5rem 0 0',
-  color: '#475569',
-  fontSize: '1rem',
-  maxWidth: '42rem',
-};
-
-const statsGridStyle = {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-  gap: '1rem',
-};
-
-const statsCardStyle = {
-  background: 'rgba(255, 255, 255, 0.92)',
-};
-
-const statsCardBodyStyle = {
-  padding: '1.5rem',
-  textAlign: 'center',
-};
-
-const statsLabelStyle = {
-  color: '#64748b',
-  fontSize: '0.8125rem',
-  fontWeight: 700,
-  letterSpacing: '0.04em',
-  textTransform: 'uppercase',
-};
-
-const statsValueStyle = {
-  marginTop: '0.5rem',
-  fontSize: '2.25rem',
-  fontWeight: 800,
-};
-
-const filtersCardStyle = {
-  background: 'rgba(255, 255, 255, 0.9)',
-};
-
-const filtersCardBodyStyle = {
-  padding: '1.5rem',
-};
-
-const filtersGridStyle = {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-  gap: '1rem',
-};
-
-const fieldGroupStyle = {
-  display: 'grid',
-  gap: '0.5rem',
-};
-
-const fieldLabelStyle = {
-  fontSize: '0.875rem',
-  fontWeight: 700,
-  color: '#475569',
-};
-
-const fieldInputStyle = {
-  width: '100%',
-  padding: '0.75rem',
-  borderRadius: '0.75rem',
-  border: '1px solid #cbd5e1',
-  background: '#ffffff',
-  fontSize: '0.95rem',
-};
-
-const stateCardStyle = {
-  background: 'rgba(255, 255, 255, 0.92)',
-};
-
-const stateCardBodyStyle = {
-  padding: '2rem',
-  textAlign: 'center',
-  display: 'grid',
-  gap: '0.75rem',
-  justifyItems: 'center',
-};
-
-const stateTitleStyle = {
-  margin: 0,
-  fontSize: '1.25rem',
-  fontWeight: 700,
-  color: '#0f172a',
-};
-
-const stateTextStyle = {
-  margin: 0,
-  color: '#64748b',
-};
-
-const errorTextStyle = {
-  margin: 0,
-  color: '#b91c1c',
-  fontWeight: 700,
-};
-
-const spinnerStyle = {
-  width: 40,
-  height: 40,
-  border: '4px solid #e2e8f0',
-  borderTopColor: '#8b5cf6',
-  borderRadius: '999px',
-  animation: 'teacher-results-spin 0.8s linear infinite',
-};
-
-const sessionListStyle = {
-  display: 'grid',
-  gap: '1rem',
-};
-
-const sessionCardStyle = {
-  background: 'rgba(255, 255, 255, 0.92)',
-};
-
-const sessionCardBodyStyle = {
-  padding: '1.5rem',
-  display: 'grid',
-  gap: '1rem',
-};
-
-const sessionHeaderStyle = {
-  display: 'flex',
-  justifyContent: 'space-between',
-  gap: '1rem',
-  alignItems: 'flex-start',
-  flexWrap: 'wrap',
-};
-
-const sessionTitleStyle = {
-  margin: 0,
-  fontSize: '1.25rem',
-  fontWeight: 700,
-  color: '#0f172a',
-};
-
-const sessionMetaStyle = {
-  margin: '0.35rem 0 0',
-  color: '#64748b',
-  fontSize: '0.9rem',
-};
-
-const sessionStatsGridStyle = {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-  gap: '0.75rem',
-  padding: '1rem',
-  borderRadius: '1rem',
-  background: 'rgba(139, 92, 246, 0.06)',
-  border: '1px solid rgba(139, 92, 246, 0.12)',
-};
-
-const sessionStatStyle = {
-  display: 'grid',
-  gap: '0.25rem',
-};
-
-const sessionStatLabelStyle = {
-  color: '#64748b',
-  fontSize: '0.75rem',
-  fontWeight: 700,
-  textTransform: 'uppercase',
-  letterSpacing: '0.04em',
-};
-
-const sessionStatValueStyle = {
-  fontSize: '1.4rem',
-  fontWeight: 800,
-};
-
-const resultsListStyle = {
-  display: 'grid',
-  gap: '0.75rem',
-};
-
-const resultRowStyle = {
-  display: 'grid',
-  gridTemplateColumns: 'minmax(0, 1fr) auto auto',
-  gap: '1rem',
-  alignItems: 'center',
-  padding: '1rem',
-  borderRadius: '1rem',
-  border: '1px solid #e2e8f0',
-  background: '#ffffff',
-};
-
-const studentNameStyle = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: '0.5rem',
-  flexWrap: 'wrap',
-  fontSize: '1rem',
-  fontWeight: 700,
-  color: '#0f172a',
-};
-
-const studentMetaStyle = {
-  color: '#64748b',
-  fontSize: '0.875rem',
-};
-
-const guestBadgeStyle = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  padding: '0.2rem 0.55rem',
-  borderRadius: '999px',
-  background: 'rgba(148, 163, 184, 0.15)',
-  color: '#475569',
-  fontSize: '0.75rem',
-  fontWeight: 700,
-};
-
-const resultSummaryStyle = {
-  minWidth: '6rem',
-  textAlign: 'right',
-};
-
-const resultScoreBaseStyle = {
-  fontSize: '1.1rem',
-  fontWeight: 800,
-};
-
-const rowActionsStyle = {
-  display: 'flex',
-  gap: '0.5rem',
-  flexWrap: 'wrap',
-  justifyContent: 'flex-end',
-};
 
 export default TeacherResultsDashboard;
