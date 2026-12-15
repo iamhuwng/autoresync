@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { IconMenu2, IconSearch, IconLock, IconChevronDown, IconDots } from '@tabler/icons-react';
+import { IconMenu2, IconLock, IconChevronDown, IconDots } from '@tabler/icons-react';
 import { NotificationBell, type NotificationBellHandle } from '../notifications/NotificationBell';
 import type { RouteName, RouteParams } from '../../constants/routes';
 import { useNavigation } from '../../hooks/useNavigation';
@@ -7,6 +7,7 @@ import { toast } from '../modern/ToastNotification';
 import type { TeacherBreadcrumbItem } from '../../context/TeacherShellContext';
 import type { TeacherHeaderProps } from './TeacherHeader';
 import './TeacherWorkspaceHeader.css';
+import { TeacherGlobalSearch } from './TeacherGlobalSearch';
 
 // Private presentation owned by TeacherHeader / TeacherShellRoute.
 function Disclosure({ label, children, trigger, onToggle, className = 'teacher-workspace-icon' }: {
@@ -184,7 +185,7 @@ export function TeacherWorkspaceHeader({
             <h1>{pageTitle}</h1>
         </div>
         <div className="teacher-workspace-search">
-            <div className="teacher-workspace-search-pill" aria-label="Search, coming later"><IconSearch size={13} aria-hidden="true" /><span>Search</span><small><span className="teacher-workspace-later-full">Coming later</span><span className="teacher-workspace-later-short">Later</span></small></div>
+            {userRole !== 'super_admin' && <TeacherGlobalSearch key={userId} pageTitle={pageTitle} beforeNavigate={beforeNavigate} workspaceRoute={workspaceRoute} />}
             {dateLabel && <p className="teacher-workspace-date">{dateLabel}</p>}
         </div>
         <div className="teacher-workspace-floating">

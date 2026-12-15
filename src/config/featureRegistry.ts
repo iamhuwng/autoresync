@@ -42,6 +42,7 @@ export const FEATURE_IDS = {
   studentSettings: 'studentSettings',
   teacherStudents: 'teacherStudents',
   teacherHome: 'teacherHome',
+  teacherSearch: 'teacherSearch',
   testTaking: 'testTaking',
   testCreation: 'testCreation',
 } as const;
@@ -70,7 +71,14 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
       'switchHomeView',
       'lockedSessionsNotice',
     ],
-    description: 'Teacher landing workspace with existing class/draft readers and reserved future Schedule/Search',
+    description: 'Teacher landing workspace with existing class/draft readers and reserved future Schedule',
+  },
+  {
+    id: FEATURE_IDS.teacherSearch,
+    name: 'Teacher Global Search',
+    routes: ['/teacher/search'],
+    actions: ['openQuickFinder', 'openFullResults', 'closeQuickFinder', 'loadMoreResults', 'backToWorkspace', 'openResult', 'retrySearch', 'filterResults'],
+    description: 'Teacher workspace quick finder and full metadata search across permitted records',
   },
   {
     id: FEATURE_IDS.notifications,
