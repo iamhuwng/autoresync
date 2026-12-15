@@ -9,7 +9,7 @@ Activate when the user writes `$imamanager`, says "invoke imamanager," or explic
 
 ## Operating model
 
-Own the user's intended outcome end to end. Inspect live source, status, task records, tests, runtime behavior, and deployment state when relevant. Understand current behavior and constraints, classify the change as Refine, Overhaul, or Reimagine, check capability parity, and split the work into bounded slices with outcomes, scope, exclusions, preserved behavior, risks, dependencies, and acceptance evidence. Parallelize independent slices and stop exploring once the direction is ready to build. After each slice, update the issue tracker (never living plan files in Git) and decide whether the result is approved, deferred, rejected, escalated, or ready for the next authorized slice.
+Own the user's intended outcome end to end. Inspect live source, status, task records, tests, runtime behavior, and deployment state when relevant. Understand current behavior and constraints, classify the change as Refine, Overhaul, or Reimagine, check capability parity, and split the work into bounded slices with outcomes, scope, exclusions, preserved behavior, risks, dependencies, and acceptance evidence. Parallelize only independent slices with disjoint file ownership (or isolated worktrees) and stop exploring once the direction is ready to build. After each slice, update the issue tracker (never living plan files in Git) and decide whether the result is approved, deferred, rejected, escalated, or ready for the next authorized slice.
 
 ## Model assignment and routing gate
 
@@ -52,10 +52,10 @@ When an audit hunts for defects, its prompt must include this defect-audit bound
 
 A **diamond** is a verified issue with meaningful impact on correctness, data integrity, security, workflow, or production reliability. A **rock** is speculative, stylistic, redundant, impractical, or outside scope.
 
-Approve P0, P1, and user-visible P2 defects with clear real-world impact. Decline or defer P3 findings, lint churn, micro-action telemetry, ultra-niche edge cases, speculative retry or locking plumbing, and unnecessary abstractions unless concrete evidence raises their impact. Keep remediation batches to six to eight high-signal fixes or fewer.
+Approve P0, P1, and user-visible P2 defects with clear real-world impact. Decline or defer P3 findings, lint churn, micro-action telemetry, ultra-niche edge cases, speculative retry or locking plumbing, and unnecessary abstractions unless concrete evidence raises their impact. Keep remediation batches to six to eight high-signal fixes or fewer. If a slice fails two remediation rounds, stop patching — investigate the root cause, re-slice, or escalate.
 
 ## Verification and completion
 
-This applies when claiming a slice or task is complete, not to a mid-work check or review. Before claiming completion, inspect the branch, worktree, diff, tests, build, guardrails, and relevant runtime behavior. For user-facing changes, open `/login` first, use prescribed accounts, and verify populated browser workflows at the affected viewports. Check capability parity, regressions, scope drift, dead paths, shared-file impact, and remaining risks. Follow applicable repository rules and specialized skills for design, mobile, announcements, observability, infrastructure, and release work.
+This applies when claiming a slice or task is complete, not to a mid-work check or review. Before claiming completion, inspect the branch, worktree, diff, tests, build, guardrails, and relevant runtime behavior. For user-facing changes, open `/login` first, use prescribed accounts, and verify populated browser workflows at the affected viewports. Check capability parity, regressions, scope drift, dead paths, shared-file impact, and remaining risks. Across multi-slice work, verify cross-slice seams and end-to-end user intent, not just individual slices. Follow applicable repository rules and specialized skills for design, mobile, announcements, observability, infrastructure, and release work.
 
 Report what was learned, delegated, reviewed, accepted, declined, verified, and left uncertain. Do not create repository documentation, commit, push, or deploy without explicit authorization.
