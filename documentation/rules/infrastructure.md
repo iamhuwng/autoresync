@@ -376,3 +376,66 @@ If remote mutation or inspection is not authorized, report the remote proof as `
 ```
 
 **Self-check:** *"Which proof class am I claiming, and did I inspect that actual surface?"*
+
+---
+
+<a id="rule-19"></a>
+
+## Rule 19 — Exact-Path Staging, Authority Sync & Milestone Closure
+
+Apply this rule for packet/taskbox/findings/traceability reconciliation,
+exact-path staging, remote-state proof, or formal milestone/packet closure
+(including its commit or handoff). Ordinary implementation, review, or correction
+does not trigger this rule unless it includes one of those operations.
+
+Apply this by workflow, not by PRD number.
+
+### Scope and proof
+
+- Scope fences are literal: `Task X only`, `docs-only`, `no deploy`, `no push`, `do not start next task`, and parent-checkbox conditions.
+- Never infer approval. Planning, config prep, canary, production rollout, rollback drill, docs closure, commit, push, and next-task start are separate gates unless explicitly combined. Explicit conversation authorization for a named action and scope satisfies that gate across turns and handoffs; ask again only when the action, target, or scope changes. Finish all authorized preparation before presenting an unsatisfied gate.
+- Start packets with state proof: `rtk git status --short --branch`, `rtk git status --short --untracked-files=all`, `rtk git rev-parse HEAD`, then dirty/untracked allowlist.
+- Treat traceability as active truth. Do not close while taskbox, findings, implementation log, authority docs, and traceability disagree.
+- Boundary proof must match real control boundary: requirement -> test title -> assertion -> mutation/exploit -> killed test where security/boundary claims are material.
+- Use exact-path staging and verify staged paths with `git diff --cached --name-only` and the staged diff against the authorized allowlist before commit.
+- Long compacted PRD threads should roll into fresh strict handoff prompts after repeated correction loops.
+- Prefer simple `rg`, `Get-Content`, `Select-String`, and `node -e`; avoid brittle mega one-liners and bash heredocs.
+- `rtk` is preferred but not magic. `No hook installed` is warning; cmdlet-heavy commands may need plain PowerShell or `rtk proxy powershell`.
+- Windows Cloudflare/Wrangler proof: use bundled x64 Node early when `workerd` or Wrangler platform errors appear.
+- Remote-state claims need remote evidence: Worker version/bindings, R2 object proof, Firebase/Hosting state, Cloudflare REST, or equivalent direct provider readback. Classify Wrangler dry-runs separately under Rules 16–18.
+
+### Authority sync
+
+- Green focused tests are insufficient when docs, taskboxes, findings, or traceability are stale.
+- Historical evidence is append-only. Do not rewrite old packet narrative as if it was always current; append active current truth.
+- Do not leave stale claims such as `docs-only`, `no source/tests changed`, `only wrapper`, old proof counts, old line counts, or contradicted design claims.
+- UI shell/wrapper removal can expose semantic drift. Touched controls still need real interactive elements, keyboard reachability, accessible names, valid HTML, scoped transitions, and no legacy design residue.
+- Reviewer PASS is scoped to what reviewer inspected. Reviewer timeout, usage limit, missing proof, or "did not rerun tests" cannot close gate alone.
+
+### Closure gate
+
+Before PASS, checkbox, stage, commit, or handoff claim:
+
+1. Inventory the diff and dirty paths for the requested operation. Separate
+   ownership, preserve pre-existing work, and continue isolated work. Pause
+   only the affected operation when paths overlap, ownership is unclear, or
+   unrelated staging is proposed.
+2. Run focused tests, adjacent/shared tests, guardrails, UTF-8 checks, and
+   `rtk git diff --check` when relevant; record a reasoned N/A for irrelevant
+   checks. Missing evidence blocks only the dependent claim or milestone, not
+   independent authorized work.
+3. Scan touched targets for forbidden imports, protected-path drift,
+   shared-boundary drift, and next-task checkbox drift when those claims are
+   requested.
+4. Reconcile taskbox, traceability, findings, implementation log, canonical
+   architecture/current-state docs, and active design/drift docs when those
+   authority surfaces are in scope.
+5. Run stale phrase/proof-count scans when the requested claim depends on
+   current wording or counts.
+6. Use independent review only after the relevant current diff and authority
+   surfaces are inspectable; main agent still owns final proof.
+7. Do not mark overall completion while any requested work remains.
+
+PASS means the evidence required for the requested claim, milestone, or
+handoff agrees with the relevant live source of truth. An irrelevant check may
+be N/A with a reason; a missing required check blocks its dependent claim.

@@ -107,7 +107,7 @@ and release checks, and builds the app in acceptance mode with disposable
 Firebase/localhost configuration. It does not start emulators or exercise login.
 Normal startup additionally requires the Cloudflare dependencies, the shared
 machine environment/runtimes and this clone's ignored `.dev.vars`. See
-[local startup](local-live-deployment.md) and the README installation steps.
+[native development startup](native-development.md) and the README installation steps.
 
 The configured-machine audit found the clean stable clone missing `.dev.vars`.
 The new startup guard rejects it before environment setup. Ordinary Firebase
