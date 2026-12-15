@@ -12,13 +12,15 @@ cleanup are not content producers.
 | `src/services/courseManager.ts` | #95 | course |
 | `src/services/courseRequestManager.ts` | #95 | course-request |
 | `src/pages/TeacherHomeworkDetailPage.tsx` | #95 | deadline |
+| `src/pages/TeacherHomeworkListPage.tsx` | #95 | deadline |
 | `src/components/homework/HomeworkCreateModal.tsx` | #96 | homework |
 | `src/components/practice/THCSPracticeView.tsx` | #96 | result |
 | `src/components/thcs-grading/InlineWritingGrader.tsx` | #96 | result |
 | `src/features/assessment/listening/runtime/listeningSubmissionClient.ts` | #96 | homework |
-| `src/pages/TeacherLobbyPage.jsx` | #96 | homework |
 | `src/services/homeworkSubmissionService.ts` | #96 | homework |
+| `src/pages/teacher-materials/useMaterialsHomework.jsx` | #96 | homework |
 | `src/services/homeworkNotificationClient.ts` | #96 | homework |
+| `src/services/listening-v2/listeningV2SubmitClient.ts` | #96 | homework |
 | `src/services/feedbackService.ts` | #96 | feedback |
 | `src/services/testResults.service.ts` | #96 | result |
 | `src/components/thcs-editor/THCSHomeworkAssignDialog.tsx` | #97 | thcs-practice |
