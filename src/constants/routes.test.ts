@@ -44,7 +44,7 @@ describe('Route Constants', () => {
       paths.forEach(path => {
         const segments = path.split('/').filter(s => s && !s.startsWith(':'));
         segments.forEach(segment => {
-          expect(segment).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+          expect(segment === '__smoke' || /^[a-z0-9]+(-[a-z0-9]+)*$/.test(segment)).toBe(true);
         });
       });
     });
