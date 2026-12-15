@@ -57,6 +57,21 @@ import { useMaterialsBrowsing } from './teacher-materials/useMaterialsBrowsing';
 import './TeacherLobbyPage.css';
 
 const BOOK_EDITOR_DISABLED_NOTICE = 'book-editor-disabled';
+const resolveRequestedMaterialsTab = (rawTab, capabilities) => {
+  if (rawTab === 'my' || rawTab === 'public' || rawTab === 'drafts') {
+    return rawTab;
+  }
+  if (rawTab === 'reading-passage' && capabilities?.canUseReadingPassageLibrary) {
+    return rawTab;
+  }
+  if (rawTab === 'listening-part' && capabilities?.canUseListeningParts) {
+    return rawTab;
+  }
+  if (rawTab === 'book' && capabilities?.canUseMaterialBooks) {
+    return rawTab;
+  }
+  return null;
+};
 const READING_PASSAGE_SCOPES = [
   { value: 'private', label: 'Private' },
   { value: 'public', label: 'Public' },
@@ -110,7 +125,20 @@ const TeacherLobbyPage = () => {
     : null;
 
   // ---------- Local UI State ----------
-  const [contentFilter, setContentFilter] = useState('my'); // 'my' | 'public' | 'drafts' | 'reading-passage' | 'book'
+  const [contentFilter, setContentFilter] = useState(
+    () => resolveRequestedMaterialsTab(location.state?.tab, teacherMaterialsCapabilities) || 'my',
+  ); // 'my' | 'public' | 'drafts' | 'reading-passage' | 'listening-part' | 'book'
+  const lastConsumedLocationKeyRef = useRef(location.key);
+  useEffect(() => {
+    if (lastConsumedLocationKeyRef.current === location.key) {
+      return;
+    }
+    lastConsumedLocationKeyRef.current = location.key;
+    const requestedTab = resolveRequestedMaterialsTab(location.state?.tab, teacherMaterialsCapabilities);
+    if (requestedTab) {
+      setContentFilter(requestedTab);
+    }
+  }, [location.key, location.state?.tab, teacherMaterialsCapabilities]);
   const [searchTerm, setSearchTerm] = useState('');
   const [activeTestTypeId, setActiveTestTypeId] = useState(null);
   const testTypeFilter = activeTestTypeId || 'all';

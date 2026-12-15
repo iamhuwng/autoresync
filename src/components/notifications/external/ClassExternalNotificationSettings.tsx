@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import {
   DEFAULT_CLASS_OR_GROUP_PREFERENCE,
   externalNotificationClient,
@@ -95,6 +95,57 @@ function useClassExternalSettings(classId: string, teacherId: string, defaultCla
   };
 }
 
+function SettingsSwitchRow({
+  label,
+  description,
+  checked,
+  disabled,
+  title,
+  onChange,
+}: {
+  readonly label: string;
+  readonly description?: string;
+  readonly checked: boolean;
+  readonly disabled: boolean;
+  readonly title?: string;
+  readonly onChange: (checked: boolean) => void;
+}) {
+  const inputId = useId();
+  const descId = useId();
+
+  return (
+    <label
+      htmlFor={inputId}
+      className={`ext-notif-switch-row${disabled ? ' is-disabled' : ''}`}
+      title={title}
+    >
+      <span className="ext-notif-switch-row__copy">
+        <span className="ext-notif-switch-row__label">{label}</span>
+        {description ? (
+          <span id={descId} className="ext-notif-switch-row__desc">
+            {description}
+          </span>
+        ) : null}
+      </span>
+      <span className="ext-notif-switch">
+        <input
+          id={inputId}
+          type="checkbox"
+          role="switch"
+          className="ext-notif-switch__input"
+          checked={checked}
+          disabled={disabled}
+          aria-describedby={description ? descId : undefined}
+          onChange={(e) => onChange(e.currentTarget.checked)}
+        />
+        <span className="ext-notif-switch__track" aria-hidden="true">
+          <span className="ext-notif-switch__thumb" />
+        </span>
+      </span>
+    </label>
+  );
+}
+
 function ClassZaloConnectionSection({
   className,
   connection,
@@ -125,40 +176,57 @@ function ClassZaloConnectionSection({
   const canDisconnect = status !== 'unlinked' && status !== 'revoked';
 
   return (
-    <div className="ext-notif-preview__box" data-testid="class-zalo-connection-settings">
-      <div className="ext-notif-panel__header">
-        <strong>Class Zalo Group Connection</strong>
-        <span className={`ext-notif-pill ext-notif-pill--${status}`} data-testid="class-zalo-status-pill">
-          {getConnectionStatusLabel(status)}
+    <div className="ext-notif-cs__group" data-testid="class-zalo-connection-settings">
+      <div className="ext-notif-cs__group-head">
+        <div className="ext-notif-cs__group-titles">
+          <h4 className="ext-notif-cs__subheading">Class Zalo Group Connection</h4>
+          <span className="ext-notif-cs__meta">
+            Reused across future homework for <strong>{className}</strong>
+            {connection?.verifiedAt && status === 'verified'
+              ? ` · Verified ${formatDeliveryTimestamp(connection.verifiedAt)}`
+              : ''}
+          </span>
+        </div>
+        <span
+          className={`ext-notif-pill ext-notif-pill--${status} ext-notif-badge--dot`}
+          data-testid="class-zalo-status-pill"
+        >
+          <span className="ext-notif-badge__dot" aria-hidden="true" />
+          <span>{getConnectionStatusLabel(status)}</span>
         </span>
       </div>
-      <p className="ext-notif-muted">
-        Configure this class&apos;s Zalo group once here. Every future homework assignment for{' '}
-        <strong>{className}</strong> will automatically reuse this connection.
-      </p>
-      {connection?.verifiedAt && status === 'verified' ? (
-        <p className="ext-notif-muted">Verified: {formatDeliveryTimestamp(connection.verifiedAt)}</p>
-      ) : null}
 
-      <div className="ext-notif-repair__fields">
-        <div className="ext-notif-field">
-          <label htmlFor={destInputId} className="ext-notif-label">Zalo group chat ID</label>
+      <div className="ext-notif-cs__field-grid">
+        <div className="ext-notif-cs__field">
+          <div className="ext-notif-cs__field-head">
+            <span className="ext-notif-cs__label-wrap">
+              <label htmlFor={destInputId} className="ext-notif-cs__label">
+                Zalo group chat ID
+              </label>
+              <span className="ext-notif-cs__required" aria-hidden="true">*</span>
+            </span>
+          </div>
           <input
             id={destInputId}
             type="text"
-            className="ext-notif-input"
+            className="ext-notif-cs__input"
             placeholder="e.g. zgr-..."
             value={destinationId}
             onChange={(e) => onDestinationChange(e.target.value)}
             disabled={saving}
+            aria-required="true"
           />
         </div>
-        <div className="ext-notif-field">
-          <label htmlFor={labelInputId} className="ext-notif-label">Group label</label>
+
+        <div className="ext-notif-cs__field">
+          <div className="ext-notif-cs__field-head">
+            <label htmlFor={labelInputId} className="ext-notif-cs__label">Group label</label>
+            <span className="ext-notif-cs__optional">Optional</span>
+          </div>
           <input
             id={labelInputId}
             type="text"
-            className="ext-notif-input"
+            className="ext-notif-cs__input"
             placeholder="e.g. Class 10A Zalo"
             value={displayName}
             onChange={(e) => onDisplayNameChange(e.target.value)}
@@ -167,7 +235,17 @@ function ClassZaloConnectionSection({
         </div>
       </div>
 
-      <div className="ext-notif-repair__actions">
+      <div className="ext-notif-cs__actions">
+        {canDisconnect && !confirmRevoke ? (
+          <button
+            type="button"
+            className="ext-notif-btn ext-notif-btn--ghost ext-notif-cs__danger-ghost"
+            disabled={saving}
+            onClick={() => setConfirmRevoke(true)}
+          >
+            Disconnect group
+          </button>
+        ) : null}
         <button
           type="button"
           className="ext-notif-btn ext-notif-btn--primary"
@@ -176,25 +254,24 @@ function ClassZaloConnectionSection({
         >
           {saving ? 'Saving...' : 'Save Zalo group'}
         </button>
-        {canDisconnect && !confirmRevoke ? (
-          <button
-            type="button"
-            className="ext-notif-btn ext-notif-btn--ghost"
-            disabled={saving}
-            onClick={() => setConfirmRevoke(true)}
-          >
-            Disconnect group
-          </button>
-        ) : null}
       </div>
 
       {canDisconnect && confirmRevoke ? (
-        <div className="ext-notif-notice ext-notif-notice--warning" role="group" aria-label="Confirm disconnect class Zalo group">
-          <p className="ext-notif-muted" style={{ marginBottom: '0.5rem' }}>
+        <div
+          className="ext-notif-notice ext-notif-notice--warning ext-notif-cs__confirm"
+          role="group"
+          aria-label="Confirm disconnect class Zalo group"
+        >
+          <p className="ext-notif-cs__confirm-copy">
             Disconnect this class&apos;s Zalo group? Future assignments will stop posting to this group until re-linked.
           </p>
-          <div className="ext-notif-repair__actions">
-            <button type="button" className="ext-notif-btn ext-notif-btn--ghost" disabled={saving} onClick={() => setConfirmRevoke(false)}>
+          <div className="ext-notif-cs__actions">
+            <button
+              type="button"
+              className="ext-notif-btn ext-notif-btn--ghost"
+              disabled={saving}
+              onClick={() => setConfirmRevoke(false)}
+            >
               Cancel
             </button>
             <button
@@ -229,79 +306,130 @@ function ClassDefaultPrefsSection({
   readonly onChange: (next: NotificationPreference) => void;
   readonly onSave: () => Promise<void>;
 }) {
-  const modeId = useId();
+  const modeLabelId = useId();
+  const radioRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const isEnabledMode = preference.deliveryMode !== 'none';
 
-  return (
-    <div className="ext-notif-preview__box" data-testid="class-zalo-default-prefs">
-      <strong>Default Homework Notification Plan</strong>
-      <p className="ext-notif-muted">
-        Preselected automatically whenever you assign homework to this class (still editable per assignment).
-      </p>
+  const handleModeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (saving) return;
+    const currentIndex = DELIVERY_MODES.findIndex((opt) => opt.value === preference.deliveryMode);
+    let nextIndex = -1;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIndex = (currentIndex + 1 + DELIVERY_MODES.length) % DELIVERY_MODES.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIndex = (currentIndex - 1 + DELIVERY_MODES.length) % DELIVERY_MODES.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = DELIVERY_MODES.length - 1;
+    }
+    if (nextIndex < 0) return;
+    event.preventDefault();
+    onChange({ ...preference, deliveryMode: DELIVERY_MODES[nextIndex].value });
+    radioRefs.current[nextIndex]?.focus();
+  };
 
-      <div className="ext-notif-field">
-        <label htmlFor={modeId} className="ext-notif-label">Default delivery mode</label>
-        <select
-          id={modeId}
-          className="ext-notif-input"
-          value={preference.deliveryMode}
-          disabled={saving}
-          onChange={(e) => onChange({ ...preference, deliveryMode: e.target.value as ExternalDeliveryMode })}
+  return (
+    <div className="ext-notif-cs__group" data-testid="class-zalo-default-prefs">
+      <div className="ext-notif-cs__group-head">
+        <div className="ext-notif-cs__group-titles">
+          <h4 className="ext-notif-cs__subheading">Default Homework Notification Plan</h4>
+          <span className="ext-notif-cs__meta">Editable per assignment</span>
+        </div>
+      </div>
+
+      <div className="ext-notif-cs__field">
+        <div className="ext-notif-cs__field-head">
+          <span id={modeLabelId} className="ext-notif-cs__label">Default delivery mode</span>
+        </div>
+        <div
+          className="ext-notif-seg-ctrl"
+          role="radiogroup"
+          aria-labelledby={modeLabelId}
+          aria-disabled={saving || undefined}
+          onKeyDown={handleModeKeyDown}
         >
-          {DELIVERY_MODES.map((opt) => (
-            <option key={opt.value} value={opt.value}>{opt.label}</option>
-          ))}
-        </select>
+          {DELIVERY_MODES.map((opt, index) => {
+            const active = preference.deliveryMode === opt.value;
+            return (
+              <button
+                key={opt.value}
+                ref={(el) => {
+                  radioRefs.current[index] = el;
+                }}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                tabIndex={active ? 0 : -1}
+                disabled={saving}
+                className={`ext-notif-seg-ctrl__opt${active ? ' is-active' : ''}`}
+                onClick={() => onChange({ ...preference, deliveryMode: opt.value })}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {isEnabledMode ? (
-        <div className="ext-notif-options">
-          <label className="ext-notif-check-row">
-            <input
-              type="checkbox"
-              checked={preference.sendOnAssignment}
-              disabled={saving}
-              onChange={(e) => onChange({ ...preference, sendOnAssignment: e.currentTarget.checked })}
-            />
-            <span>Send notification when homework is assigned</span>
-          </label>
-          <label
-            className={`ext-notif-check-row${!automatedRemindersConfigured ? ' is-disabled' : ''}`}
-            title={!automatedRemindersConfigured ? 'Automated 24-hour reminders are not enabled in this environment yet.' : undefined}
-          >
-            <input
-              type="checkbox"
-              checked={automatedRemindersConfigured && preference.send24hReminder}
-              disabled={saving || !automatedRemindersConfigured}
-              onChange={(e) => onChange({ ...preference, send24hReminder: e.currentTarget.checked })}
-            />
-            <span>
-              {automatedRemindersConfigured
+        <div className="ext-notif-switch-list">
+          <SettingsSwitchRow
+            label="Send notification when homework is assigned"
+            checked={preference.sendOnAssignment}
+            disabled={saving}
+            onChange={(checked) => onChange({ ...preference, sendOnAssignment: checked })}
+          />
+          <SettingsSwitchRow
+            label={
+              automatedRemindersConfigured
                 ? 'Send 24-hour pre-deadline reminder'
-                : 'Send 24-hour pre-deadline reminder (not enabled yet)'}
-            </span>
-          </label>
-          <label
-            className={`ext-notif-check-row${!emailFallbackConfigured ? ' is-disabled' : ''}`}
-            title={!emailFallbackConfigured ? 'Email fallback delivery is not configured in production yet.' : undefined}
-          >
-            <input
-              type="checkbox"
-              checked={emailFallbackConfigured && preference.emailFallbackEnabled}
-              disabled={saving || !emailFallbackConfigured}
-              onChange={(e) => onChange({ ...preference, emailFallbackEnabled: e.currentTarget.checked })}
-            />
-            <span>
-              {emailFallbackConfigured
+                : 'Send 24-hour pre-deadline reminder (not enabled yet)'
+            }
+            description={
+              automatedRemindersConfigured
+                ? undefined
+                : 'Automated 24-hour reminders are not enabled in this environment yet.'
+            }
+            title={
+              !automatedRemindersConfigured
+                ? 'Automated 24-hour reminders are not enabled in this environment yet.'
+                : undefined
+            }
+            checked={automatedRemindersConfigured && preference.send24hReminder}
+            disabled={saving || !automatedRemindersConfigured}
+            onChange={(checked) => onChange({ ...preference, send24hReminder: checked })}
+          />
+          <SettingsSwitchRow
+            label={
+              emailFallbackConfigured
                 ? 'Use verified email fallback for individual delivery'
-                : 'Email fallback unavailable (not configured)'}
-            </span>
-          </label>
+                : 'Email fallback unavailable (not configured)'
+            }
+            description={
+              emailFallbackConfigured
+                ? undefined
+                : 'Email fallback delivery is not configured in production yet.'
+            }
+            title={
+              !emailFallbackConfigured
+                ? 'Email fallback delivery is not configured in production yet.'
+                : undefined
+            }
+            checked={emailFallbackConfigured && preference.emailFallbackEnabled}
+            disabled={saving || !emailFallbackConfigured}
+            onChange={(checked) => onChange({ ...preference, emailFallbackEnabled: checked })}
+          />
         </div>
       ) : null}
 
-      <div className="ext-notif-repair__actions">
-        <button type="button" className="ext-notif-btn ext-notif-btn--secondary" disabled={saving} onClick={() => void onSave()}>
+      <div className="ext-notif-cs__actions">
+        <button
+          type="button"
+          className="ext-notif-btn ext-notif-btn--secondary"
+          disabled={saving}
+          onClick={() => void onSave()}
+        >
           {saving ? 'Saving defaults...' : 'Save class defaults'}
         </button>
       </div>
@@ -404,12 +532,12 @@ function ClassExternalNotificationSettingsInner({
 
   return (
     <section
-      className="ext-notif-panel"
+      className="ext-notif-class-settings"
       aria-label="Class Zalo notification settings"
       data-testid="class-external-notification-settings"
     >
-      <div className="ext-notif-panel__header">
-        <h3 className="ext-notif-panel__title">Zalo Notifications</h3>
+      <div className="ext-notif-cs__header">
+        <h3 className="ext-notif-cs__title">Zalo Notifications</h3>
       </div>
 
       {state.loading ? (
@@ -422,7 +550,7 @@ function ClassExternalNotificationSettingsInner({
           </div>
         </div>
       ) : (
-        <>
+        <div className="ext-notif-cs__body">
           <ClassZaloConnectionSection
             className={className}
             connection={state.connection}
@@ -434,6 +562,7 @@ function ClassExternalNotificationSettingsInner({
             onSave={handleSaveConnection}
             onRevoke={handleRevokeConnection}
           />
+          <hr className="ext-notif-cs__divider" />
           <ClassDefaultPrefsSection
             preference={state.preference}
             saving={savingPrefs}
@@ -442,7 +571,7 @@ function ClassExternalNotificationSettingsInner({
             onChange={state.setPreference}
             onSave={handleSaveDefaults}
           />
-        </>
+        </div>
       )}
     </section>
   );

@@ -1,10 +1,19 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { NotificationBell } from './NotificationBell';
 import * as notificationService from '../../services/notificationService';
 import { toast } from '../modern/ToastNotification';
 import { MemoryRouter } from 'react-router-dom';
+
+function scrollNotificationListToBottom(container: HTMLElement) {
+    const list = container.querySelector('.notification-panel-list') as HTMLDivElement;
+    expect(list).toBeInTheDocument();
+    Object.defineProperty(list, 'scrollHeight', { value: 1000, configurable: true });
+    Object.defineProperty(list, 'clientHeight', { value: 380, configurable: true });
+    Object.defineProperty(list, 'scrollTop', { value: 600, configurable: true });
+    fireEvent.scroll(list);
+}
 
 const { mockNavigateTo, mockResolveDestination } = vi.hoisted(() => ({
     mockNavigateTo: vi.fn(),
@@ -55,48 +64,55 @@ describe('NotificationBell', () => {
         (notificationService.markAllNotificationsAsRead as any).mockImplementation(mockMarkAllRead);
     });
 
-    it.each(['student', 'teacher'] as const)('caps the %s bell at 30 and opens paged history beyond 30', async role => {
+    it.each(['student', 'teacher'] as const)('caps the %s bell at 30 via scroll auto-load and opens paged history beyond 30', async role => {
         const records = Array.from({ length: 45 }, (_, index) => ({ id: String(index), title: 'Notice ' + index, message: 'History', type: 'info', createdAt: 100 - index, read: false }));
         vi.mocked(notificationService.subscribeToNotifications).mockImplementation((_user, callback, limit = 10) => { callback(records.slice(0, limit + 1) as any); return () => {}; });
         vi.mocked(notificationService.getPaginatedUserNotifications).mockResolvedValueOnce({ notifications: records.slice(0, 20) as any, hasMore: true, cursor: { createdAt: 81, id: '19' } }).mockResolvedValueOnce({ notifications: records.slice(20, 40) as any, hasMore: true, cursor: { createdAt: 61, id: '39' } });
-        render(<MemoryRouter><NotificationBell userId="user123" role={role} /></MemoryRouter>);
+        const { container } = render(<MemoryRouter><NotificationBell userId="user123" role={role} /></MemoryRouter>);
         fireEvent.click(screen.getByLabelText('Notifications'));
         expect(screen.getAllByRole('button', { name: /^Read notification:/ })).toHaveLength(10);
-        fireEvent.click(screen.getByText('Load 10 more'));
+        expect(screen.queryByRole('button', { name: /Load 10 more/i })).not.toBeInTheDocument();
+        expect(screen.queryByText('GMT+7')).not.toBeInTheDocument();
+
+        const headerTop = container.querySelector('.notification-panel-header-top') as HTMLElement;
+        expect(within(headerTop).getByRole('tablist', { name: 'Filter notifications' })).toBeInTheDocument();
+
+        scrollNotificationListToBottom(container);
         expect(screen.getAllByRole('button', { name: /^Read notification:/ })).toHaveLength(20);
-        fireEvent.click(screen.getByText('Load 10 more'));
+        scrollNotificationListToBottom(container);
         expect(screen.getAllByRole('button', { name: /^Read notification:/ })).toHaveLength(30);
-        expect(screen.queryByText('Load 10 more')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('notification-load-more-sentinel')).not.toBeInTheDocument();
         expect(screen.getByRole('dialog', { name: 'Notifications' })).toHaveFocus();
         fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
         expect(screen.queryByRole('dialog', { name: 'Notifications' })).not.toBeInTheDocument();
         fireEvent.click(screen.getByLabelText('Notifications'));
-        fireEvent.click(screen.getByText('View notification history'));
+        fireEvent.click(screen.getByRole('button', { name: 'View notification history' }));
         await screen.findByText('Notification history');
         expect(screen.getAllByRole('button', { name: /^Read notification:/ })).toHaveLength(20);
-        fireEvent.click(screen.getByText('Load 20 more'));
+        expect(screen.queryByRole('button', { name: /Load 20 more/i })).not.toBeInTheDocument();
+        scrollNotificationListToBottom(container);
         await screen.findByText('Notice 39');
         expect(notificationService.getPaginatedUserNotifications).toHaveBeenLastCalledWith('user123', 20, { createdAt: 81, id: '19' });
         fireEvent.click(screen.getByRole('button', { name: 'Read notification: Notice 35' }));
         await waitFor(() => expect(mockMarkRead).toHaveBeenCalledWith('user123', '35'));
-        fireEvent.click(screen.getByText('Mark displayed read'));
-        await waitFor(() => expect(screen.queryByText('Mark displayed read')).not.toBeInTheDocument());
+        fireEvent.click(screen.getByRole('button', { name: 'Mark displayed read' }));
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Mark displayed read' })).not.toBeInTheDocument());
         expect(screen.getByRole('dialog', { name: 'Notification history' })).toHaveFocus();
         fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
         expect(screen.queryByRole('dialog', { name: 'Notification history' })).not.toBeInTheDocument();
     });
 
-    it('keeps the badge scoped to latest 10 when older unread notices expand to 20 and 30', () => {
+    it('keeps the badge scoped to latest 10 when older unread notices expand to 20 and 30 via scroll auto-load', () => {
         const records = Array.from({ length: 31 }, (_, index) => ({ id: String(index), title: 'Notice ' + index, message: 'History', type: 'info', createdAt: 100 - index, read: index > 0 && index < 10 }));
         vi.mocked(notificationService.subscribeToNotifications).mockImplementation((_user, callback, limit = 10) => { callback(records.slice(0, limit + 1) as any); return () => {}; });
-        renderBell();
+        const { container } = renderBell();
         const badge = () => screen.getByTitle('Unread among the latest 10 notifications');
         expect(badge()).toHaveTextContent('1');
         fireEvent.click(screen.getByLabelText('Notifications'));
-        fireEvent.click(screen.getByText('Load 10 more'));
+        scrollNotificationListToBottom(container);
         expect(screen.getAllByRole('button', { name: /^Read notification:/ })).toHaveLength(20);
         expect(badge()).toHaveTextContent('1');
-        fireEvent.click(screen.getByText('Load 10 more'));
+        scrollNotificationListToBottom(container);
         expect(screen.getAllByRole('button', { name: /^Read notification:/ })).toHaveLength(30);
         expect(badge()).toHaveTextContent('1');
     });
@@ -348,5 +364,46 @@ describe('NotificationBell', () => {
             </MemoryRouter>,
         );
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('renders single-line icon footer with tooltips and preserves NotificationBellHandle imperative API', async () => {
+        const bellRef = { current: null as import('./NotificationBell').NotificationBellHandle | null };
+        vi.mocked(notificationService.getPaginatedUserNotifications).mockResolvedValueOnce({
+            notifications: [{ id: 'h1', type: 'info', title: 'Archived notice', message: 'Older', read: true, createdAt: 100 }] as any,
+            hasMore: false,
+            cursor: undefined,
+        });
+
+        const { container } = render(
+            <MemoryRouter>
+                <NotificationBell ref={bellRef} userId="teacher-1" role="teacher" />
+            </MemoryRouter>,
+        );
+
+        expect(bellRef.current).not.toBeNull();
+        fireEvent.click(screen.getByLabelText('Notifications'));
+
+        const footer = container.querySelector('.notification-panel-footer') as HTMLElement;
+        expect(footer).toBeInTheDocument();
+        expect(within(footer).getByRole('button', { name: 'View notification history' })).toBeInTheDocument();
+        expect(within(footer).getByRole('button', { name: 'Close notifications' })).toBeInTheDocument();
+        expect(within(footer).getAllByRole('tooltip', { hidden: true }).map(el => el.textContent)).toEqual([
+            'View notification history',
+            'Close notifications',
+        ]);
+
+        fireEvent.click(within(footer).getByRole('button', { name: 'Close notifications' }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+        await act(async () => {
+            bellRef.current!.openHistory();
+        });
+        await screen.findByText('Archived notice');
+        const historyFooter = container.querySelector('.notification-panel-footer') as HTMLElement;
+        expect(within(historyFooter).getByRole('button', { name: 'Back to latest notifications' })).toBeInTheDocument();
+        expect(within(historyFooter).getAllByRole('tooltip', { hidden: true }).map(el => el.textContent)).toEqual([
+            'Back to latest notifications',
+            'Close notifications',
+        ]);
     });
 });

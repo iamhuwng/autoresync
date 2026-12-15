@@ -133,21 +133,6 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
 
     const dueOnSelectedCount = dueOnSelectedItems.length;
     const carryoverOverdueCount = carryoverOverdueItems.length;
-
-    const daySummaryLine = useMemo(() => {
-        if (dayAssignments.length === 0) {
-            return 'No deadlines scheduled';
-        }
-        const parts: string[] = [];
-        if (dueOnSelectedCount > 0) {
-            parts.push(`${dueOnSelectedCount} due${isTodaySelected ? ' today' : ''}`);
-        }
-        if (carryoverOverdueCount > 0) {
-            parts.push(`${carryoverOverdueCount} carrying overdue work`);
-        }
-        return parts.join(' · ');
-    }, [carryoverOverdueCount, dayAssignments.length, dueOnSelectedCount, isTodaySelected]);
-
     const selectedDayNumber = Number(selectedDayKey.split('-')[2] ?? '1');
 
     const renderAgendaItem = (hw: HomeworkAssignment) => {
@@ -159,6 +144,7 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
         const dueDayKey = toVietnamDayKey(hw.scheduling.dueDate);
         const isCarryover = dueDayKey !== selectedDayKey;
         const remainingCount = Math.max(0, metrics.totalAssigned - metrics.uniqueSubmitted);
+        const isAllSubmitted = !isBook && metrics.totalAssigned > 0 && metrics.uniqueSubmitted >= metrics.totalAssigned;
         const donePct = metrics.totalAssigned > 0
             ? Math.min(100, (metrics.uniqueSubmitted / metrics.totalAssigned) * 100)
             : 0;
@@ -172,22 +158,34 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
                 metrics.pendingReview > 0 ? `${metrics.pendingReview} pending review` : null,
                 metrics.inProgress > 0 ? `${metrics.inProgress} in progress` : null,
                 metrics.notStarted > 0 ? `${metrics.notStarted} not started` : null,
-                metrics.totalAssigned > 0 && metrics.uniqueSubmitted >= metrics.totalAssigned
-                    ? 'All submitted'
-                    : null,
+                isAllSubmitted ? 'All submitted' : null,
             ].filter((part): part is string => Boolean(part));
+
+        const breakdownTone = isAllSubmitted
+            ? 'sage'
+            : metrics.pendingReview > 0 || metrics.inProgress > 0
+                ? 'warm'
+                : 'muted';
 
         const duePillText = isCarryover
             ? `Overdue · ${formatVietnamShortDate(hw.scheduling.dueDate)}`
             : `Due ${formatVietnamTime(hw.scheduling.dueDate)}`;
 
-        const isClassTarget = recipient.kind === 'class';
+        const isClassTarget = recipient.kind === 'class' || recipient.kind === 'group';
+        const rowVariant = isCarryover || status.tone === 'red'
+            ? 'overdue'
+            : status.tone === 'warm'
+                ? 'soon'
+                : isAllSubmitted
+                    ? 'done'
+                    : 'due';
+        const assignmentTitle = hw.title || hw.materialTitle;
 
         return (
             <article
                 key={hw.id}
                 role="listitem"
-                className="hw-agenda-item"
+                className={`hw-agenda-item hw-agenda-item--${rowVariant}`}
                 data-testid={`hw-day-row-${hw.id}`}
             >
                 <div className="hw-agenda-item__content">
@@ -200,7 +198,7 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
                                 onOpenDetail={onOpenDetail}
                             />
                         </div>
-                        <span className={`hw-status-ink hw-status-ink--${status.tone}`}>
+                        <span className={`hw-agenda-due-badge hw-agenda-due-badge--${status.tone}`}>
                             <span
                                 className={`hw-dot hw-dot--${status.tone}${status.liveDot ? ' is-live' : ''}`}
                                 aria-hidden="true"
@@ -209,24 +207,55 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
                         </span>
                     </div>
 
-                    <div className="hw-agenda-item__bottom">
-                        <div className="hw-agenda-item__meta-flow">
-                            <span className={`hw-recipient-inline${isClassTarget ? ' is-class' : ' is-student'}`}>
-                                {isClassTarget
-                                    ? <IconUsers size={13} stroke={1.8} className="hw-recipient-inline__icon" aria-hidden="true" />
-                                    : <IconUser size={13} stroke={1.8} className="hw-recipient-inline__icon" aria-hidden="true" />}
-                                <span className="hw-recipient-inline__text">{recipient.label}</span>
-                            </span>
-                            <span className="hw-meta-sep" aria-hidden="true">·</span>
-                            <span className="hw-dim">{formatMaterialLabel(hw)}</span>
+                    <div className="hw-agenda-item__context">
+                        <span
+                            className={`hw-recipient-chip${isClassTarget ? ' is-class' : ' is-student'}`}
+                            title={isClassTarget ? `Class: ${recipient.label}` : `Student: ${recipient.label}`}
+                        >
+                            {isClassTarget
+                                ? <IconUsers size={13} stroke={1.9} className="hw-recipient-chip__icon" aria-hidden="true" />
+                                : <IconUser size={13} stroke={1.9} className="hw-recipient-chip__icon" aria-hidden="true" />}
+                            <span className="hw-recipient-chip__text">{recipient.label}</span>
+                        </span>
+                        <span className="hw-material-tag">{formatMaterialLabel(hw)}</span>
 
+                        {!isBook && (isHydrating || metrics.averageScore !== null) ? (
+                            <span className="hw-score-chip" data-testid={`hw-score-${hw.id}`}>
+                                {isHydrating ? (
+                                    <>
+                                        <span className="hw-dim">Scores</span>
+                                        <span className="hw-shimmer" aria-label="Loading scores" />
+                                    </>
+                                ) : (
+                                    <>
+                                        <span>Avg <strong>{metrics.averageScore}%</strong></span>
+                                        {metrics.highestScore !== null && metrics.lowestScore !== null ? (
+                                            <span className="hw-score-chip__range">
+                                                ({metrics.lowestScore}–{metrics.highestScore}%)
+                                            </span>
+                                        ) : null}
+                                    </>
+                                )}
+                            </span>
+                        ) : null}
+                    </div>
+
+                    <div className="hw-agenda-item__footer">
+                        <div className="hw-agenda-progress-cluster">
                             {!isBook ? (
                                 <div className="hw-progress-inline">
                                     <span
+                                        role="progressbar"
+                                        aria-valuemin={0}
+                                        aria-valuemax={Math.max(1, metrics.totalAssigned)}
+                                        aria-valuenow={metrics.uniqueSubmitted}
+                                        aria-valuetext={`${metrics.uniqueSubmitted} of ${metrics.totalAssigned} submitted${breakdownParts.length > 0 ? `, ${breakdownParts.join(', ')}` : ''}`}
+                                        aria-label={`Submission progress for ${assignmentTitle}`}
                                         className="hw-bar-track hw-bar-track--agenda"
-                                        aria-label={`${metrics.uniqueSubmitted} of ${metrics.totalAssigned} submitted`}
                                     >
-                                        <span className="hw-bar-done" style={{ width: `${donePct}%` }} />
+                                        {donePct > 0 ? (
+                                            <span className="hw-bar-done" style={{ width: `${donePct}%` }} />
+                                        ) : null}
                                         {wipPct > 0 ? (
                                             <span className="hw-bar-wip" style={{ width: `${wipPct}%` }} />
                                         ) : null}
@@ -237,40 +266,26 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
                                 </div>
                             ) : null}
 
-                            {breakdownParts.length > 0 ? (
-                                <span className="hw-dim">{breakdownParts.join(' · ')}</span>
+                            {!isBook && breakdownParts.length > 0 ? (
+                                <span className="hw-meta-sep" aria-hidden="true">·</span>
                             ) : null}
 
-                            {!isBook && (isHydrating || metrics.averageScore !== null) ? (
-                                <span className="hw-score-whisper" data-testid={`hw-score-${hw.id}`}>
-                                    {isHydrating ? (
-                                        <>
-                                            <span className="hw-dim">Scores</span>
-                                            <span className="hw-shimmer" aria-label="Loading scores" />
-                                        </>
-                                    ) : (
-                                        <>
-                                            <span>Avg <strong>{metrics.averageScore}%</strong></span>
-                                            {metrics.highestScore !== null && metrics.lowestScore !== null ? (
-                                                <span className="hw-dim">
-                                                    ({metrics.lowestScore}–{metrics.highestScore}%)
-                                                </span>
-                                            ) : null}
-                                        </>
-                                    )}
+                            {breakdownParts.length > 0 ? (
+                                <span className={`hw-agenda-breakdown hw-agenda-breakdown--${breakdownTone}`}>
+                                    {breakdownParts.join(' · ')}
                                 </span>
                             ) : null}
                         </div>
 
-                        <div className="hw-quiet-actions">
+                        <div className="hw-agenda-actions">
                             {!isBook && remainingCount > 0 ? (
                                 <button
                                     type="button"
-                                    className="hw-ws-btn hw-ws-btn--ghost hw-ws-btn--sm"
+                                    className="hw-ws-btn hw-ws-btn--sm hw-agenda-action-btn"
                                     disabled={remindingHomeworkId === hw.id}
                                     onClick={() => onQuickRemind(hw)}
                                 >
-                                    <IconBell size={13} stroke={1.8} aria-hidden="true" />
+                                    <IconBell size={13} stroke={1.85} aria-hidden="true" />
                                     <span>
                                         {remindingHomeworkId === hw.id
                                             ? 'Sending…'
@@ -281,20 +296,20 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
                             {!isBook ? (
                                 <button
                                     type="button"
-                                    className="hw-ws-btn hw-ws-btn--ghost hw-ws-btn--sm"
+                                    className="hw-ws-btn hw-ws-btn--sm hw-agenda-action-btn"
                                     onClick={() => onQuickExtend(hw)}
                                 >
-                                    <IconCalendarPlus size={13} stroke={1.8} aria-hidden="true" />
+                                    <IconCalendarPlus size={13} stroke={1.85} aria-hidden="true" />
                                     <span>Extend</span>
                                 </button>
                             ) : null}
                             <button
                                 type="button"
-                                className="hw-ws-btn hw-ws-btn--ghost hw-ws-btn--sm hw-quiet-open-btn"
+                                className="hw-ws-btn hw-ws-btn--sm hw-agenda-action-btn hw-agenda-open-btn"
                                 onClick={() => onOpenDetail(hw)}
                             >
                                 <span>Open</span>
-                                <IconArrowRight size={13} stroke={1.9} aria-hidden="true" />
+                                <IconArrowRight size={13} stroke={2} aria-hidden="true" />
                             </button>
                         </div>
                     </div>
@@ -308,7 +323,7 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
 
     return (
         <div className="hw-today-layout" data-testid="hw-today-workspace">
-            {/* Left Column — Airy Editorial Reading Sheet */}
+            {/* Left Column — Warm-Matte Selected Day Focus Sheet */}
             <section className="hw-day-focus hw-today-sheet" aria-label="Selected day homework focus">
                 <header className="hw-day-header">
                     <div className="hw-day-header__title-row">
@@ -317,7 +332,28 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
                             <span className="hw-today-tag">Today</span>
                         ) : null}
                     </div>
-                    <p className="hw-day-header__sub">{daySummaryLine}</p>
+                    <div className="hw-day-header__stats" aria-label="Selected day summary">
+                        {dayAssignments.length === 0 ? (
+                            <span className="hw-day-stat hw-day-stat--neutral">No deadlines scheduled</span>
+                        ) : (
+                            <>
+                                {dueOnSelectedCount > 0 ? (
+                                    <span className="hw-day-stat hw-day-stat--sage" data-testid="hw-day-due-summary">
+                                        <span className="hw-dot hw-dot--sage" aria-hidden="true" />
+                                        <strong className="hw-tnum">{dueOnSelectedCount}</strong>
+                                        <span>{isTodaySelected ? 'due today' : 'due'}</span>
+                                    </span>
+                                ) : null}
+                                {carryoverOverdueCount > 0 ? (
+                                    <span className="hw-day-stat hw-day-stat--overdue" data-testid="hw-day-overdue-summary">
+                                        <span className="hw-dot hw-dot--red" aria-hidden="true" />
+                                        <strong className="hw-tnum">{carryoverOverdueCount}</strong>
+                                        <span>overdue</span>
+                                    </span>
+                                ) : null}
+                            </>
+                        )}
+                    </div>
                 </header>
 
                 {dayAssignments.length === 0 ? (
@@ -343,15 +379,14 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
                 ) : (
                     <>
                         {dueOnSelectedItems.length > 0 ? (
-                            <div className="hw-agenda-section">
-                                {carryoverOverdueItems.length > 0 ? (
-                                    <div className="hw-agenda-section__head">
-                                        <h3 className="hw-agenda-section__title">
-                                            <span>{isTodaySelected ? 'Due today' : `Due on ${formatVietnamShortDate(dueOnSelectedItems[0].scheduling.dueDate)}`}</span>
-                                            <span className="hw-count-pill">{dueOnSelectedItems.length}</span>
-                                        </h3>
-                                    </div>
-                                ) : null}
+                            <div className="hw-agenda-section hw-agenda-section--due" data-testid="hw-agenda-section-due">
+                                <div className="hw-agenda-section__head">
+                                    <h3 className="hw-agenda-section__title hw-agenda-section__title--due">
+                                        <span className="hw-dot hw-dot--sage" aria-hidden="true" />
+                                        <span>{isTodaySelected ? 'Due today' : `Due on ${formatVietnamShortDate(dueOnSelectedItems[0].scheduling.dueDate)}`}</span>
+                                        <span className="hw-count-pill hw-count-pill--sage">{dueOnSelectedItems.length}</span>
+                                    </h3>
+                                </div>
                                 <div className="hw-agenda-list" role="list">
                                     {dueOnSelectedItems.map(renderAgendaItem)}
                                 </div>
@@ -359,11 +394,12 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
                         ) : null}
 
                         {carryoverOverdueItems.length > 0 ? (
-                            <div className="hw-agenda-section">
+                            <div className="hw-agenda-section hw-agenda-section--overdue" data-testid="hw-agenda-section-overdue">
                                 <div className="hw-agenda-section__head">
-                                    <h3 className="hw-agenda-section__title">
+                                    <h3 className="hw-agenda-section__title hw-agenda-section__title--overdue">
+                                        <span className="hw-dot hw-dot--red" aria-hidden="true" />
                                         <span>Carrying overdue work</span>
-                                        <span className="hw-count-pill">{carryoverOverdueItems.length}</span>
+                                        <span className="hw-count-pill hw-count-pill--overdue">{carryoverOverdueItems.length}</span>
                                     </h3>
                                 </div>
                                 <div className="hw-agenda-list" role="list">

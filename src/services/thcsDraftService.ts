@@ -21,16 +21,11 @@ import {
     startAfter,
     limit,
     Timestamp,
-    getFirestore,
 } from 'firebase/firestore';
+import { firestore as db } from './firebase';
 import { deepRemoveUndefined, convertTimestamps } from './draftCloudService';
 import type { ServiceResponse } from '../types/draft.types';
 import type { THCSDraft, THCSTestMetadata, THCSSection } from '../types/thcs-test.types';
-
-/**
- * Firestore instance
- */
-const db = getFirestore();
 
 /**
  * Collection path for THCS drafts

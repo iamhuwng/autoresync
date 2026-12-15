@@ -12,7 +12,7 @@ import {
   formatAddress,
   getTeacherFullName,
   getTeacherInitials,
-  TEACHER_ALERT_PREFERENCES_SECTION_ID,
+  type TeacherSettingsModalRequest,
 } from './teacher-profile/teacherProfileHelpers';
 import { TeacherEditDetailsDialog } from './teacher-profile/TeacherEditDetailsDialog';
 import { TeacherAvatarDialog } from './teacher-profile/TeacherAvatarDialog';
@@ -86,52 +86,43 @@ export function TeacherProfileView({
   trackAction,
 }: TeacherProfileViewProps) {
   const [activeTab, setActiveTab] = useState<'profile' | 'settings'>(initialTab);
-  const [pendingScrollToAudio, setPendingScrollToAudio] = useState(focusExternalAudio);
-  const [pendingFocusAlerts, setPendingFocusAlerts] = useState(focusAlertPreferences);
+  const [requestedSettingsModal, setRequestedSettingsModal] =
+    useState<TeacherSettingsModalRequest | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [editDirty, setEditDirty] = useState(false);
   const [avatarDirty, setAvatarDirty] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
 
+  const modalRequestSeqRef = useRef(0);
   const guardResolveRef = useRef<((allow: boolean) => void) | null>(null);
-  const hasAudio = Boolean(userId && audioOrigin);
   const hasUnsavedChanges = (editOpen && editDirty) || (avatarOpen && avatarDirty);
 
   useEffect(() => {
     if (!focusExternalAudio) return;
     setActiveTab('settings');
-    setPendingScrollToAudio(true);
+    modalRequestSeqRef.current += 1;
+    setRequestedSettingsModal({
+      modal: 'external-audio',
+      token: modalRequestSeqRef.current,
+    });
   }, [focusExternalAudio]);
 
   useEffect(() => {
     if (!focusAlertPreferences) return;
     setActiveTab('settings');
-    setPendingFocusAlerts(true);
+    modalRequestSeqRef.current += 1;
+    setRequestedSettingsModal({
+      modal: 'alerts',
+      token: modalRequestSeqRef.current,
+    });
   }, [focusAlertPreferences, alertPreferencesFocusToken]);
 
-  useEffect(() => {
-    if (!pendingScrollToAudio || activeTab !== 'settings' || !hasAudio || loading || !profile) {
-      return;
-    }
-    const target = document.getElementById('external-audio');
-    if (target) {
-      target.scrollIntoView?.({ block: 'start' });
-      setPendingScrollToAudio(false);
-    }
-  }, [activeTab, hasAudio, loading, pendingScrollToAudio, profile]);
-
-  useEffect(() => {
-    if (!pendingFocusAlerts || activeTab !== 'settings' || loading || !profile) {
-      return;
-    }
-    const target = document.getElementById(TEACHER_ALERT_PREFERENCES_SECTION_ID);
-    if (target) {
-      target.scrollIntoView?.({ block: 'start' });
-      target.focus({ preventScroll: true });
-      setPendingFocusAlerts(false);
-    }
-  }, [activeTab, loading, pendingFocusAlerts, profile]);
+  const handleConsumeSettingsModalRequest = useCallback((token: number) => {
+    setRequestedSettingsModal((current) =>
+      current?.token === token ? null : current,
+    );
+  }, []);
 
   useEffect(
     () => () => {
@@ -154,14 +145,9 @@ export function TeacherProfileView({
   const handleTabChange = useCallback(
     (nextTab: 'profile' | 'settings') => {
       if (nextTab === activeTab) return;
-      if (nextTab === 'settings' && hasAudio) {
-        trackAction('externalAudioOpen');
-      } else if (nextTab === 'profile' && activeTab === 'settings' && hasAudio) {
-        trackAction('externalAudioClose');
-      }
       setActiveTab(nextTab);
     },
-    [activeTab, hasAudio, trackAction],
+    [activeTab],
   );
 
   const requestNavigationConfirmation = useCallback(
@@ -228,6 +214,8 @@ export function TeacherProfileView({
       deletionProcessing={deletionProcessing}
       onRequestDeletion={onRequestDeletion}
       onCancelDeletion={onCancelDeletion}
+      requestedModal={requestedSettingsModal}
+      onConsumeModalRequest={handleConsumeSettingsModalRequest}
     />
   ) : (
     <section

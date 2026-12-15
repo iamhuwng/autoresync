@@ -50,7 +50,15 @@ export function formatAddress(address?: UserProfile["address"]) {
   );
 }
 
+export const TEACHER_EXTERNAL_AUDIO_SECTION_ID = "external-audio";
 export const TEACHER_ALERT_PREFERENCES_SECTION_ID = "alert-preferences";
+
+export type TeacherSettingsDeepLinkModal = "external-audio" | "alerts";
+
+export interface TeacherSettingsModalRequest {
+  readonly modal: TeacherSettingsDeepLinkModal;
+  readonly token: number;
+}
 
 export function isExternalAudioDeepLink(location: {
   state?: unknown;
@@ -59,9 +67,10 @@ export function isExternalAudioDeepLink(location: {
 }) {
   return (
     (location.state as { section?: string } | null)?.section ===
-      "external-audio" ||
-    location.hash === "#external-audio" ||
-    new URLSearchParams(location.search).get("tab") === "external-audio"
+      TEACHER_EXTERNAL_AUDIO_SECTION_ID ||
+    location.hash === `#${TEACHER_EXTERNAL_AUDIO_SECTION_ID}` ||
+    new URLSearchParams(location.search).get("tab") ===
+      TEACHER_EXTERNAL_AUDIO_SECTION_ID
   );
 }
 

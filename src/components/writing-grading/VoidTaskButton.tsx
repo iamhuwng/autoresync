@@ -2,10 +2,11 @@
  * VoidTaskButton — PRD-0030 Task 5.7
  * Button to void/unvoid a writing task.
  * Voiding requires a reason (min 10 chars) + confirmation.
- * NO MANTINE.
+ * Synced with Teacher View Warm-Matte tokens; zero Mantine, zero emojis.
  */
 
 import { useState } from 'react';
+import { IconArrowBackUp, IconBan } from '@tabler/icons-react';
 
 interface VoidTaskButtonProps {
     taskNumber: 1 | 2;
@@ -34,41 +35,26 @@ export default function VoidTaskButton({
 
     if (isVoided) {
         return (
-            <div style={{
-                padding: '10px 14px',
-                borderRadius: '8px',
-                background: '#fef2f2',
-                border: '1px solid #fecaca',
-            }}>
-                <div style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                }}>
+            <div className="wgp-void-card wgp-void-card--voided">
+                <div className="wgp-void-header">
                     <div>
-                        <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#dc2626' }}>
-                            🚫 Task {taskNumber} Voided
+                        <span className="wgp-void-title">
+                            <IconBan size={14} stroke={1.9} aria-hidden="true" />
+                            <span>Task {taskNumber} Voided</span>
                         </span>
                         {voidReason && (
-                            <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '2px' }}>
+                            <div className="wgp-void-reason-text">
                                 Reason: {voidReason}
                             </div>
                         )}
                     </div>
                     <button
+                        type="button"
+                        className="wgp-void-undo-btn"
                         onClick={onUnvoid}
-                        style={{
-                            padding: '4px 12px',
-                            borderRadius: '6px',
-                            border: '1px solid #93c5fd',
-                            background: '#eff6ff',
-                            color: '#2563eb',
-                            fontSize: '0.75rem',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                        }}
                     >
-                        ↩ Undo Void
+                        <IconArrowBackUp size={13} stroke={2} aria-hidden="true" />
+                        <span>Undo Void</span>
                     </button>
                 </div>
             </div>
@@ -78,69 +64,50 @@ export default function VoidTaskButton({
     if (!expanded) {
         return (
             <button
+                type="button"
+                className="wgp-void-trigger"
                 onClick={() => setExpanded(true)}
-                style={{
-                    padding: '6px 14px',
-                    borderRadius: '8px',
-                    border: '1px solid #fecaca',
-                    background: '#fff',
-                    color: '#dc2626',
-                    fontSize: '0.8rem',
-                    cursor: 'pointer',
-                }}
             >
-                🚫 Void Task {taskNumber}
+                <IconBan size={14} stroke={1.9} aria-hidden="true" />
+                <span>Void Task {taskNumber}</span>
             </button>
         );
     }
 
     return (
-        <div style={{
-            padding: '12px',
-            borderRadius: '8px',
-            border: '1px solid #fecaca',
-            background: '#fff',
-        }}>
-            <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#dc2626', marginBottom: '6px' }}>
-                Void Task {taskNumber}
+        <div className="wgp-void-card">
+            <div className="wgp-void-title">
+                <IconBan size={14} stroke={1.9} aria-hidden="true" />
+                <span>Void Task {taskNumber}</span>
             </div>
             <textarea
+                className="wgp-void-textarea"
                 value={reason}
                 onChange={e => setReason(e.target.value)}
                 placeholder="Reason for voiding (min 10 characters)..."
                 rows={2}
-                style={{
-                    width: '100%',
-                    padding: '8px',
-                    borderRadius: '6px',
-                    border: '1px solid #e2e8f0',
-                    fontSize: '0.8rem',
-                    resize: 'vertical',
-                    fontFamily: 'inherit',
-                    marginBottom: '6px',
-                }}
             />
-            <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
-                <button
-                    onClick={() => { setExpanded(false); setReason(''); }}
-                    style={{
-                        padding: '4px 12px', borderRadius: '6px', border: '1px solid #e2e8f0',
-                        background: '#fff', fontSize: '0.75rem', cursor: 'pointer',
-                    }}
-                >Cancel</button>
-                <button
-                    onClick={handleConfirmVoid}
-                    disabled={reason.trim().length < 10}
-                    style={{
-                        padding: '4px 12px', borderRadius: '6px', border: 'none',
-                        background: reason.trim().length >= 10 ? '#dc2626' : '#fca5a5',
-                        color: '#fff', fontSize: '0.75rem', fontWeight: 600,
-                        cursor: reason.trim().length >= 10 ? 'pointer' : 'not-allowed',
-                    }}
-                >Confirm Void</button>
-            </div>
-            <div style={{ fontSize: '0.65rem', color: '#94a3b8', marginTop: '4px' }}>
-                {reason.trim().length}/10 characters minimum
+            <div className="wgp-void-footer">
+                <span className="wgp-void-counter">
+                    {reason.trim().length}/10 characters minimum
+                </span>
+                <div className="wgp-void-actions">
+                    <button
+                        type="button"
+                        className="wgp-void-cancel-btn"
+                        onClick={() => { setExpanded(false); setReason(''); }}
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        className="wgp-void-confirm-btn"
+                        onClick={handleConfirmVoid}
+                        disabled={reason.trim().length < 10}
+                    >
+                        Confirm Void
+                    </button>
+                </div>
             </div>
         </div>
     );

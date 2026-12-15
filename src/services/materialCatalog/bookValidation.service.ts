@@ -257,7 +257,7 @@ export const validateMaterialBookNodes = (
 
       const brokenRefIssue = brokenRefIssueFor(ref);
 
-      if (brokenRefIssue) {
+      if (brokenRefIssue && metadata.status !== 'archived') {
         errors.push(error(brokenRefIssue.code, brokenRefIssue.message, { nodeId: entry.nodeId, refId: ref.refId }));
       }
 

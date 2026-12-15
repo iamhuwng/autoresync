@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import MaterialListRow from './MaterialListRow';
@@ -248,5 +248,100 @@ describe('MaterialListRow', () => {
     await waitFor(() => {
       expect(onError).toHaveBeenCalledWith(failure, expect.objectContaining({ key: 'delete' }));
     });
+  });
+
+  it('shows a book cover hover preview tooltip with image fallback and Escape dismissal', async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    render(
+      <MaterialListRow
+        actionLayout="ledger"
+        row={makeRow({
+          id: 'book-1',
+          title: 'Collins English for Life',
+          titleTooltip: 'Collins English for Life',
+          iconKind: 'book',
+          accentKind: 'peach',
+          statusKind: 'book',
+          coverPreview: {
+            coverUrl: 'https://cdn.example.com/books/collins.jpg',
+            title: 'Collins English for Life',
+            modeLabel: 'PDF Book',
+            authorLine: 'Ian Badger',
+            testTypeLabel: 'IELTS',
+            visibilityLabel: 'Private',
+            accentKind: 'peach',
+          },
+          selection: { checked: false, label: 'Select Collins English for Life', onChange: vi.fn() },
+          actions: [{ key: 'edit', label: 'Edit', iconKind: 'edit', onSelect: onOpen }],
+        })}
+      />
+    );
+
+    const row = screen.getByTestId('material-list-row-book-1');
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    fireEvent.mouseEnter(row);
+    const tooltip = screen.getByTestId('book-cover-preview-book-1');
+    expect(tooltip).toHaveAttribute('role', 'tooltip');
+    expect(tooltip.parentElement).toBe(document.body);
+    const coverImg = screen.getByAltText('Collins English for Life cover');
+    expect(coverImg).toHaveAttribute('src', 'https://cdn.example.com/books/collins.jpg');
+    expect(tooltip).toHaveTextContent('PDF Book · IELTS · Private');
+
+    // Image load error degrades cleanly to the styled hardcover fallback
+    fireEvent.error(coverImg);
+    expect(screen.getByTestId('book-cover-fallback-book-1')).toBeInTheDocument();
+    expect(screen.getByTestId('book-cover-fallback-book-1')).toHaveTextContent('Ian Badger');
+
+    // Escape dismisses tooltip cleanly (WCAG 1.4.13)
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('book-cover-preview-book-1')).not.toBeInTheDocument();
+
+    // Keyboard focus re-opens tooltip and blur outside closes it
+    const titleButton = screen.getByRole('button', { name: 'Select Collins English for Life' });
+    fireEvent.focus(titleButton);
+    expect(screen.getByTestId('book-cover-preview-book-1')).toBeInTheDocument();
+    fireEvent.blur(row, { relatedTarget: document.body });
+    expect(screen.queryByTestId('book-cover-preview-book-1')).not.toBeInTheDocument();
+
+    // Hovering does not block row actions
+    fireEvent.mouseEnter(row);
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    fireEvent.mouseLeave(row);
+    expect(screen.queryByTestId('book-cover-preview-book-1')).not.toBeInTheDocument();
+  });
+
+  it('renders styled book cover fallback immediately when a book has no coverUrl', () => {
+    render(
+      <MaterialListRow
+        actionLayout="ledger"
+        row={makeRow({
+          id: 'book-no-cover',
+          title: 'Cambridge Practice 18',
+          iconKind: 'book',
+          accentKind: 'indigo',
+          statusKind: 'book',
+          coverPreview: {
+            title: 'Cambridge Practice 18',
+            modeLabel: 'Materials Book',
+            visibilityLabel: 'Public',
+            accentKind: 'indigo',
+          },
+        })}
+      />
+    );
+
+    fireEvent.mouseEnter(screen.getByTestId('material-list-row-book-no-cover'));
+    expect(screen.getByTestId('book-cover-fallback-book-no-cover')).toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+
+  it('does not render a cover tooltip on non-book rows', () => {
+    render(<MaterialListRow actionLayout="ledger" row={makeRow({ id: 'test-1' })} />);
+    fireEvent.mouseEnter(screen.getByTestId('material-list-row-test-1'));
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 });

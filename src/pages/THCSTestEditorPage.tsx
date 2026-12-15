@@ -12,7 +12,8 @@
  */
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { doc, setDoc, getFirestore } from 'firebase/firestore';
+import { doc, setDoc } from 'firebase/firestore';
+import { firestore as db } from '../services/firebase';
 
 import { useAuth } from '../hooks/useAuth';
 import { useScreenSize } from '../core/platform/hooks/useScreenSize';
@@ -819,7 +820,6 @@ setIsDirty(true);
                 if (!saveResult.success) throw new Error(saveResult.error || 'Failed to save test');
             }
 
-            const db = getFirestore();
             const libraryData = {
                 testId,
                 title: metadata.title,

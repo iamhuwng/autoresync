@@ -1448,23 +1448,28 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
                 <div className="tm-progress-track">
                     <div className="tm-progress-fill" style={{ width: `${percent}%` }} />
                 </div>
-                <div className="tm-progress-dots">
-                    {labels.map((label, index) => (
-                        <span
-                            key={`${label}-${index}`}
-                            className={`tm-progress-dot ${
-                                index === clampedIndex
-                                    ? 'is-active'
-                                    : index < clampedIndex
-                                        ? 'is-done'
-                                        : ''
-                            }`.trim()}
-                            title={`Step ${index + 1}: ${label}`}
-                        >
-                            {index + 1}. {label}
-                        </span>
-                    ))}
-                </div>
+                <ol className="tm-progress-dots" aria-label="Creation steps">
+                    {labels.map((label, index) => {
+                        const isActive = index === clampedIndex;
+                        const isDone = index < clampedIndex;
+                        return (
+                            <li
+                                key={`${label}-${index}`}
+                                className={`tm-progress-dot ${
+                                    isActive
+                                        ? 'is-active'
+                                        : isDone
+                                            ? 'is-done'
+                                            : ''
+                                }`.trim()}
+                                aria-current={isActive ? 'step' : undefined}
+                                title={`Step ${index + 1}: ${label}`}
+                            >
+                                {index + 1}. {label}
+                            </li>
+                        );
+                    })}
+                </ol>
             </div>
         );
     };

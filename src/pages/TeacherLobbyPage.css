@@ -5,7 +5,8 @@
   border-radius: 9px;
   background: rgba(255, 250, 238, 0.95);
   color: #8c4a2f;
-  font-size: 12.5px;
+  font-family: var(--teacher-sans, system-ui, sans-serif);
+  font-size: var(--teacher-meta-size, 0.75rem);
   font-weight: 500;
   line-height: 1.4;
 }
@@ -18,7 +19,8 @@
   min-height: 76px;
   padding: 14px 16px;
   color: var(--lt-ink-muted, #707972);
-  font-size: 12.5px;
+  font-family: var(--teacher-sans, system-ui, sans-serif);
+  font-size: var(--teacher-meta-size, 0.75rem);
 }
 
 .materials-collection-loading__spinner {
@@ -55,7 +57,8 @@
 .materials-collection-message__title {
   margin: 0 0 6px;
   color: var(--teacher-heading, #384a3b);
-  font-size: 14px;
+  font-family: var(--teacher-sans, system-ui, sans-serif);
+  font-size: var(--teacher-body-size, 0.875rem);
   font-weight: 600;
 }
 
@@ -66,7 +69,8 @@
 .materials-collection-message p {
   margin: 0 0 12px;
   color: var(--lt-ink-muted, #707972);
-  font-size: 12.5px;
+  font-family: var(--teacher-sans, system-ui, sans-serif);
+  font-size: var(--teacher-meta-size, 0.75rem);
 }
 
 .materials-collection-message button {
@@ -78,7 +82,8 @@
   border-radius: 8px;
   background: var(--lt-sheet, #fffefa);
   color: var(--lt-sage-deep, #2d5344);
-  font-size: 12px;
+  font-family: var(--teacher-sans, system-ui, sans-serif);
+  font-size: var(--teacher-meta-size, 0.75rem);
   font-weight: 600;
   cursor: pointer;
 }
@@ -98,7 +103,8 @@
   border-bottom-width: 1px;
   border-bottom-style: solid;
   border-bottom-color: var(--lt-hairline-soft, rgba(30, 42, 36, 0.065));
-  font-size: 12px;
+  font-family: var(--teacher-sans, system-ui, sans-serif);
+  font-size: var(--teacher-meta-size, 0.75rem);
   color: var(--lt-ink-muted, #707972);
 }
 
@@ -106,7 +112,8 @@
   border: none;
   background: transparent;
   color: var(--lt-sage-deep, #2d5344);
-  font-size: 12px;
+  font-family: var(--teacher-sans, system-ui, sans-serif);
+  font-size: var(--teacher-meta-size, 0.75rem);
   font-weight: 600;
   cursor: pointer;
   padding: 3px 8px;
@@ -127,7 +134,8 @@
   background: #fdf6ea;
   border: 1px solid rgba(180, 120, 48, 0.28);
   color: #8c4a2f;
-  font-size: 12px;
+  font-family: var(--teacher-sans, system-ui, sans-serif);
+  font-size: var(--teacher-meta-size, 0.75rem);
   font-weight: 500;
 }
 
@@ -175,7 +183,8 @@
 
 .teacher-drafts-state-card__title {
   margin: 0 0 5px;
-  font-size: 14.5px;
+  font-family: var(--teacher-sans, system-ui, sans-serif);
+  font-size: var(--teacher-body-size, 0.875rem);
   font-weight: 600;
   color: var(--lt-ink, #223028);
 }
@@ -184,7 +193,8 @@
   margin: 0 0 14px;
   max-width: 440px;
   color: var(--lt-ink-muted, #707972);
-  font-size: 12.5px;
+  font-family: var(--teacher-sans, system-ui, sans-serif);
+  font-size: var(--teacher-meta-size, 0.75rem);
   line-height: 1.5;
 }
 
@@ -232,6 +242,30 @@
   min-inline-size: 0;
   margin-inline: auto;
   padding: 12px var(--teacher-page-inline) var(--teacher-bottom-clearance);
+  font-family: var(--teacher-sans, system-ui, sans-serif);
+  font-size: var(--teacher-body-size, 0.875rem);
+}
+
+.teacher-materials-stage .s-tab__text {
+  font-family: var(--teacher-sans, system-ui, sans-serif);
+  font-size: var(--teacher-body-size, 0.875rem);
+  line-height: 1.15;
+}
+
+.teacher-materials-stage .s-tab__count {
+  font-size: 0.7rem;
+}
+
+.teacher-materials-stage .material-selection-toolbar {
+  font: 500 var(--teacher-meta-size, 0.75rem)/1.3 var(--teacher-sans, system-ui, sans-serif);
+}
+
+.teacher-materials-stage .material-selection-toolbar__button {
+  font: 600 var(--teacher-meta-size, 0.75rem)/1.2 var(--teacher-sans, system-ui, sans-serif);
+}
+
+.teacher-materials-stage .material-selection-toolbar__error {
+  font-size: var(--teacher-meta-size, 0.75rem);
 }
 
 /* Transparent layout shell — tabs rise directly off canvas, sheet owns paper card */
@@ -405,11 +439,12 @@
   border-block-end-style: solid;
   border-block-end-color: var(--lt-hairline);
   background: var(--lt-sheet);
-  font-size: 10.5px;
-  font-weight: 600;
+  font-family: var(--teacher-sans, system-ui, sans-serif);
+  font-size: 0.69rem;
+  font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--lt-ink-muted);
+  color: var(--teacher-dim, var(--lt-ink-muted));
 }
 
 .teacher-materials-stage .material-list-view__header-material {
@@ -591,8 +626,9 @@
 
 .teacher-materials-stage .material-list-row__title {
   color: var(--lt-ink);
-  font-size: 13.5px;
-  font-weight: 550;
+  font-family: var(--teacher-sans, system-ui, sans-serif);
+  font-size: var(--teacher-body-size, 0.875rem);
+  font-weight: 600;
   line-height: 1.3;
   letter-spacing: -0.005em;
 }
@@ -623,7 +659,8 @@
   box-shadow: none;
   block-size: auto;
   min-block-size: 15px;
-  font-size: 11px;
+  font-family: var(--teacher-sans, system-ui, sans-serif);
+  font-size: var(--teacher-meta-size, 0.75rem);
   font-weight: 500;
 }
 
@@ -644,7 +681,7 @@
   background: var(--row-tint);
   padding: 1px 6px;
   border-radius: 5px;
-  font-size: 10.5px;
+  font-size: 0.72rem;
   font-weight: 600;
 }
 
@@ -673,7 +710,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--lt-ink-sec);
-  font-size: 11.5px;
+  font-family: var(--teacher-sans, system-ui, sans-serif);
+  font-size: var(--teacher-meta-size, 0.75rem);
   font-variant-numeric: tabular-nums;
 }
 
@@ -775,7 +813,8 @@
   border-radius: 999px;
   background: var(--lt-sheet, #fffefa);
   color: var(--lt-ink-sec, #4b5750);
-  font-size: 12px;
+  font-family: var(--teacher-sans, system-ui, sans-serif);
+  font-size: var(--teacher-meta-size, 0.75rem);
   font-weight: 500;
   cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;

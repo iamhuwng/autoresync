@@ -597,8 +597,8 @@ dialog.assignment-dialog.tm-modal .assignment-dialog__body {
 .tm-progress-rail {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    margin-top: 8px;
+    gap: 8px;
+    margin-top: 10px;
 }
 
 .tm-progress-track {
@@ -618,25 +618,38 @@ dialog.assignment-dialog.tm-modal .assignment-dialog__body {
 .tm-progress-dots {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 6px 8px;
     flex-wrap: wrap;
+    list-style: none;
+    margin: 0;
+    padding: 0;
 }
 
 .tm-progress-dot {
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: transparent;
     font-size: 0.75rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
     color: var(--teacher-dim, #77786d);
 }
 
 .tm-progress-dot.is-active {
-    color: var(--teacher-heading, #384a3b);
+    border-color: rgba(63, 106, 88, 0.28);
+    background: var(--teacher-accent-soft, #e7f0e4);
+    color: var(--teacher-accent, #3f6a58);
     font-weight: 600;
 }
 
 .tm-progress-dot.is-done {
     color: var(--teacher-accent, #3f6a58);
+    font-weight: 550;
 }
 
 .tm-branch-root {

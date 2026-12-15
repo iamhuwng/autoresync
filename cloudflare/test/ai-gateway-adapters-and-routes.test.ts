@@ -253,6 +253,30 @@ describe('Provider adapters (§5.4)', () => {
       maxOutputTokens: 2048,
     });
     expect(res).toEqual({ ok: true, finish: 'stop', text: '{"ok":true}' });
+
+    const thoughtFetch = vi.fn(async () => Response.json({
+      candidates: [{
+        finishReason: 'STOP',
+        content: {
+          parts: [
+            { thought: true, text: 'Internal reasoning draft' },
+            { text: '{"passages":[]}' },
+          ],
+        },
+      }],
+    }));
+    const invokeWithThought = createProviderInvoker({
+      fetchImpl: thoughtFetch as unknown as typeof fetch,
+      geminiRelayToken: 'relay-secret',
+    });
+    const thoughtRes = await invokeWithThought({
+      model: models['gemini/gemini-3.5-flash-lite'],
+      apiKey: 'gemini-key',
+      prompt: { system: '', user: 'hi' },
+      responseFormat: 'json',
+      maxOutputTokens: 2048,
+    });
+    expect(thoughtRes).toEqual({ ok: true, finish: 'stop', text: '{"passages":[]}' });
   });
 });
 

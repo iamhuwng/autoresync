@@ -17,11 +17,9 @@ import {
     where,
     orderBy,
     serverTimestamp,
-    getFirestore,
 } from 'firebase/firestore';
+import { firestore as db } from './firebase';
 import type { THCSTest, THCSQuestionType } from '../types/thcs-test.types';
-
-const db = getFirestore();
 
 // ── Types ──
 

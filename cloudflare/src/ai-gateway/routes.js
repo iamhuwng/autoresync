@@ -445,7 +445,11 @@ export async function handleAiGatewayRequest(request, env, auth, profile, option
     try {
       const ledger = getLedgerStub(env);
       return await handleAiRun(request, env, auth, profile, ledger, options);
-    } catch {
+    } catch (error) {
+      console.error(JSON.stringify({
+        event: 'ai_gateway_run_error',
+        errorName: error instanceof Error ? error.name : 'unknown',
+      }));
       return aiRunError('unavailable', 503);
     }
   }

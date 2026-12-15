@@ -23,7 +23,11 @@ import {
     resolveStudentDisplayIdentity,
     type AssignmentMetrics,
 } from './homeworkCalendarUtils';
-import { useClassRosterHealth, type ClassRosterHealthRow } from './useHomeworkHydration';
+import {
+    useClassDirectoryRosterSearch,
+    useClassRosterHealth,
+    type ClassRosterHealthRow,
+} from './useHomeworkHydration';
 import { HomeworkHoverCard } from './HomeworkHoverCard';
 
 export interface SelectedClassContext {
@@ -60,15 +64,18 @@ interface ClassTargetSummary {
     readonly assignments: HomeworkAssignment[];
 }
 
-interface DirectStudentSummary {
+interface SearchableStudentSummary {
     readonly studentId: string;
     readonly studentName: string;
+    readonly studentEmail?: string;
     readonly shortId?: string;
     readonly isFallbackName: boolean;
-    readonly activeCount: number;
+    readonly classId?: string;
+    readonly className?: string;
+    readonly directCount: number;
+    readonly classAssignmentCount: number;
     readonly overdueCount: number;
-    readonly totalCount: number;
-    readonly assignments: HomeworkAssignment[];
+    readonly searchableTitles: readonly string[];
 }
 
 export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = ({
@@ -165,9 +172,8 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
             return a.className.localeCompare(b.className, 'vi', { sensitivity: 'base' });
         });
 
-        const students: DirectStudentSummary[] = Array.from(studentMap.entries()).map(([studentId, data]) => {
+        const directStudents: SearchableStudentSummary[] = Array.from(studentMap.entries()).map(([studentId, data]) => {
             const nonClosed = data.items.filter((hw) => hw.status !== 'closed');
-            const activeCount = nonClosed.filter((hw) => hw.status === 'active' || hw.status === 'scheduled').length;
             const overdueCount = nonClosed.filter(
                 (hw) => hw.status === 'past_due' || (hw.status !== 'scheduled' && hw.scheduling.dueDate < now),
             ).length;
@@ -177,18 +183,20 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
                 studentName: identity.displayName,
                 shortId: identity.shortId,
                 isFallbackName: identity.isFallback,
-                activeCount,
+                directCount: data.items.length,
+                classAssignmentCount: 0,
                 overdueCount,
-                totalCount: data.items.length,
-                assignments: data.items,
+                searchableTitles: data.items.map((hw) => hw.title || hw.materialTitle),
             };
-        }).sort((a, b) => {
-            if (b.overdueCount !== a.overdueCount) return b.overdueCount - a.overdueCount;
-            return a.studentName.localeCompare(b.studentName, 'vi', { sensitivity: 'base' });
         });
 
-        return { classTargets: classes, directStudents: students };
+        return { classTargets: classes, directStudents };
     }, [activeAssignments, metricsByHomeworkId, now]);
+
+    const classTargetIds = useMemo(
+        () => classTargets.map((cls) => cls.classId),
+        [classTargets],
+    );
 
     const activeClassSummary = useMemo(
         () => (selectedClass
@@ -208,26 +216,87 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
     );
 
     const normalizedSearch = normalizeVietnamese(search);
+    const hasSearchQuery = normalizedSearch.length > 0;
+
+    const directoryRosterSearch = useClassDirectoryRosterSearch(
+        classTargetIds,
+        !selectedClass && hasSearchQuery,
+    );
+
+    const searchableStudents = useMemo<SearchableStudentSummary[]>(() => {
+        if (!hasSearchQuery) return [];
+        const byStudentId = new Map<string, SearchableStudentSummary>();
+
+        for (const stu of directStudents) {
+            byStudentId.set(stu.studentId, stu);
+        }
+
+        const classById = new Map(classTargets.map((cls) => [cls.classId, cls]));
+
+        directoryRosterSearch.studentsByClassId.forEach((rosterStudents, classId) => {
+            const cls = classById.get(classId);
+            if (!cls) return;
+            const classTitles = cls.assignments.map((hw) => hw.title || hw.materialTitle);
+            for (const member of rosterStudents) {
+                const existing = byStudentId.get(member.studentId);
+                if (existing) {
+                    const useRosterName = existing.isFallbackName && member.studentName !== 'Student';
+                    byStudentId.set(member.studentId, {
+                        ...existing,
+                        studentName: useRosterName ? member.studentName : existing.studentName,
+                        studentEmail: existing.studentEmail ?? member.studentEmail,
+                        shortId: useRosterName ? undefined : existing.shortId,
+                        isFallbackName: useRosterName ? false : existing.isFallbackName,
+                        classId: existing.classId ?? cls.classId,
+                        className: existing.className ?? cls.className,
+                        classAssignmentCount: existing.classAssignmentCount + cls.totalCount,
+                        overdueCount: existing.overdueCount + cls.overdueCount,
+                        searchableTitles: [...existing.searchableTitles, ...classTitles],
+                    });
+                } else {
+                    const identity = resolveStudentDisplayIdentity(member.studentId, member.studentName);
+                    byStudentId.set(member.studentId, {
+                        studentId: member.studentId,
+                        studentName: identity.displayName,
+                        studentEmail: member.studentEmail,
+                        shortId: identity.shortId,
+                        isFallbackName: identity.isFallback,
+                        classId: cls.classId,
+                        className: cls.className,
+                        directCount: 0,
+                        classAssignmentCount: cls.totalCount,
+                        overdueCount: cls.overdueCount,
+                        searchableTitles: classTitles,
+                    });
+                }
+            }
+        });
+
+        return Array.from(byStudentId.values()).sort((a, b) => {
+            if (b.overdueCount !== a.overdueCount) return b.overdueCount - a.overdueCount;
+            return a.studentName.localeCompare(b.studentName, 'vi', { sensitivity: 'base' });
+        });
+    }, [classTargets, directStudents, directoryRosterSearch.studentsByClassId, hasSearchQuery]);
 
     const filteredClasses = useMemo(() => {
-        if (!normalizedSearch) return classTargets;
+        if (!hasSearchQuery) return classTargets;
         return classTargets.filter((cls) =>
             normalizeVietnamese(cls.className).includes(normalizedSearch)
             || cls.assignments.some((hw) =>
                 normalizeVietnamese(hw.title || hw.materialTitle).includes(normalizedSearch),
             ),
         );
-    }, [classTargets, normalizedSearch]);
+    }, [classTargets, hasSearchQuery, normalizedSearch]);
 
-    const filteredDirectStudents = useMemo(() => {
-        if (!normalizedSearch) return directStudents;
-        return directStudents.filter((stu) =>
+    const filteredStudents = useMemo(() => {
+        if (!hasSearchQuery) return [];
+        return searchableStudents.filter((stu) =>
             normalizeVietnamese(stu.studentName).includes(normalizedSearch)
-            || stu.assignments.some((hw) =>
-                normalizeVietnamese(hw.title || hw.materialTitle).includes(normalizedSearch),
-            ),
+            || (stu.studentEmail && normalizeVietnamese(stu.studentEmail).includes(normalizedSearch))
+            || (stu.className && normalizeVietnamese(stu.className).includes(normalizedSearch))
+            || stu.searchableTitles.some((title) => normalizeVietnamese(title).includes(normalizedSearch)),
         );
-    }, [directStudents, normalizedSearch]);
+    }, [hasSearchQuery, normalizedSearch, searchableStudents]);
 
     const filteredRosterRows = useMemo(() => {
         if (!normalizedSearch) return rosterHealth.rows;
@@ -256,7 +325,7 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
                             }}
                         >
                             <IconArrowLeft size={14} stroke={1.9} aria-hidden="true" />
-                            <span>All Classes &amp; Students</span>
+                            <span>All Classes</span>
                         </button>
                         <div className="hw-class-workspace__title-group">
                             <span
@@ -544,7 +613,9 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
         );
     }
 
-    // ── Level A: Full-Width Class & Individual Student Directory ───────────
+    // ── Level A: Full-Width Class Directory (with on-demand student search) ──
+    const hasDirectoryResults = filteredClasses.length > 0 || (hasSearchQuery && filteredStudents.length > 0);
+
     return (
         <div className="hw-targets-dir" data-testid="hw-targets-directory">
             <div className="hw-catalog-toolbar">
@@ -553,7 +624,7 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
                     <input
                         type="search"
                         className="hw-search-field__input"
-                        placeholder="Find a class or student to check their homework..."
+                        placeholder="Search classes or students..."
                         aria-label="Search classes or students"
                         value={search}
                         onChange={(event) => setSearch(event.target.value)}
@@ -571,15 +642,39 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
                 </div>
             </div>
 
-            {filteredClasses.length === 0 && filteredDirectStudents.length === 0 ? (
+            {hasSearchQuery && directoryRosterSearch.loading && !hasDirectoryResults ? (
+                <TeacherStateBlock
+                    variant="loading"
+                    title="Searching students..."
+                    compact
+                />
+            ) : !hasDirectoryResults ? (
                 <div className="hw-empty-state">
-                    <h3 className="hw-empty-state__title">No classes or students yet</h3>
+                    <h3 className="hw-empty-state__title">
+                        {hasSearchQuery
+                            ? 'No matching classes or students'
+                            : 'No class homework yet'}
+                    </h3>
                     <p className="hw-empty-state__detail">
-                        {search
-                            ? 'No classes or students match your search.'
-                            : 'Assign homework to a class or individual student to view progress by recipient.'}
+                        {hasSearchQuery
+                            ? directoryRosterSearch.failedCount > 0
+                                ? `Some class rosters (${directoryRosterSearch.failedCount}) could not be loaded.`
+                                : 'No classes or students match your search.'
+                            : directStudents.length > 0
+                                ? 'Search for a student above to inspect direct assignments, or assign homework to a class.'
+                                : 'Assign homework to a class to view progress by class.'}
                     </p>
-                    {!search ? (
+                    {hasSearchQuery && directoryRosterSearch.failedCount > 0 ? (
+                        <button
+                            type="button"
+                            className="hw-ws-btn"
+                            onClick={directoryRosterSearch.retry}
+                        >
+                            <IconRefresh size={14} stroke={1.9} aria-hidden="true" />
+                            <span>Retry roster search</span>
+                        </button>
+                    ) : null}
+                    {!hasSearchQuery ? (
                         <button
                             type="button"
                             className="hw-ws-btn hw-ws-btn--primary"
@@ -591,6 +686,21 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
                 </div>
             ) : (
                 <div className="hw-dir-sections">
+                    {hasSearchQuery && directoryRosterSearch.failedCount > 0 && !directoryRosterSearch.loading ? (
+                        <div role="status" className="hw-roster-search-warning" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', padding: '0.5rem 0.75rem', borderRadius: '8px', background: 'rgba(154, 61, 52, 0.07)', border: '1px solid rgba(154, 61, 52, 0.22)' }}>
+                            <span className="hw-dim">
+                                Could not search {directoryRosterSearch.failedCount} class roster{directoryRosterSearch.failedCount === 1 ? '' : 's'}.
+                            </span>
+                            <button
+                                type="button"
+                                className="hw-ws-btn"
+                                onClick={directoryRosterSearch.retry}
+                            >
+                                <IconRefresh size={13} stroke={1.9} aria-hidden="true" />
+                                <span>Retry</span>
+                            </button>
+                        </div>
+                    ) : null}
                     {filteredClasses.length > 0 ? (
                         <section className="hw-dir-section" aria-label="Classes">
                             <h3 className="hw-dir-section__heading">
@@ -665,32 +775,39 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
                         </section>
                     ) : null}
 
-                    {filteredDirectStudents.length > 0 ? (
-                        <section className="hw-dir-section" aria-label="Individual students">
+                    {hasSearchQuery && filteredStudents.length > 0 ? (
+                        <section className="hw-dir-section" aria-label="Matching students">
                             <h3 className="hw-dir-section__heading">
-                                <span>Direct Student Assignments</span>
-                                <span className="hw-count-pill">{filteredDirectStudents.length}</span>
+                                <span>Matching Students</span>
+                                <span className="hw-count-pill">{filteredStudents.length}</span>
                             </h3>
                             <div className="hw-dir-list" role="list">
-                                {filteredDirectStudents.map((stu) => {
+                                {filteredStudents.map((stu) => {
                                     const isInspected = inspectedStudentId === stu.studentId;
+                                    const contextMeta = stu.className && stu.directCount > 0
+                                        ? `${stu.className} · ${stu.directCount} direct assignment${stu.directCount === 1 ? '' : 's'}`
+                                        : stu.className
+                                            ? `${stu.className} · ${stu.classAssignmentCount} class assignment${stu.classAssignmentCount === 1 ? '' : 's'}`
+                                            : `${stu.directCount} direct assignment${stu.directCount === 1 ? '' : 's'}`;
+
                                     return (
                                         <button
                                             key={stu.studentId}
                                             type="button"
                                             role="listitem"
                                             className={`hw-dir-row${isInspected ? ' is-selected' : ''}`}
-                                            data-testid={`hw-direct-student-${stu.studentId}`}
+                                            data-testid={`hw-search-student-${stu.studentId}`}
                                             onClick={() =>
                                                 onSelectStudent({
                                                     studentId: stu.studentId,
                                                     studentName: stu.studentName,
+                                                    ...(stu.classId ? { classId: stu.classId, className: stu.className } : {}),
                                                 })
                                             }
                                         >
                                             <div className="hw-dir-row__left">
                                                 <span
-                                                    className="hw-avatar hw-avatar--sand"
+                                                    className={`hw-avatar hw-avatar--${stu.classId ? pickAvatarTone(stu.studentId) : 'sand'}`}
                                                     aria-hidden="true"
                                                 >
                                                     {stu.isFallbackName ? <IconUser size={15} stroke={1.8} /> : getInitials(stu.studentName)}
@@ -702,9 +819,7 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
                                                             <span className="hw-uid-chip">{stu.shortId}</span>
                                                         ) : null}
                                                     </span>
-                                                    <span className="hw-dim">
-                                                        {stu.totalCount} direct assignment{stu.totalCount === 1 ? '' : 's'}
-                                                    </span>
+                                                    <span className="hw-dim">{contextMeta}</span>
                                                 </div>
                                             </div>
 

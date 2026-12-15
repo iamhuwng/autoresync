@@ -1,14 +1,28 @@
 // @ts-nocheck
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
-import { IconArrowLeft, IconChecklist, IconCircleCheckFilled, IconCircleXFilled } from '@tabler/icons-react';
+import {
+    IconArrowLeft,
+    IconChecklist,
+    IconCircleCheckFilled,
+    IconCircleXFilled,
+    IconLock,
+} from '@tabler/icons-react';
 import { storage } from '../core/platform';
 import { RichContent } from '../core/components/RichContent';
-import { TeacherHeader } from '../components/navigation';
+import { NativeDialog } from '../components/assignment/NativeDialog';
+import { TeacherStateBlock } from '../components/teacher-ui/TeacherStateBlock';
+import { toast } from '../components/modern/ToastNotification';
+import { useTeacherNavigationGuard } from '../context/TeacherShellContext';
+import {
+    buildOriginBackLabel,
+    createTeacherOriginState,
+    readTeacherOriginState,
+} from '../utils/teacherOriginState';
 import {
     getWritingSubmissionForGrading,
     saveGradingDraft,
@@ -69,6 +83,7 @@ import {
     isMeaningfulHtml,
     type WritingReadinessTaskInput,
 } from '../utils/writingGradingReadiness';
+import '../styles/teacher-workspace.css';
 import './WritingGradingPage.css';
 
 type PanelTab = 'prompt' | 'comments' | 'suggestions' | 'scoring';
@@ -382,9 +397,15 @@ function serializePendingCommentDrafts(
 
 export default function WritingGradingPage() {
     const { submissionId } = useParams<{ submissionId: string }>();
-    const { user, profile, logout } = useAuth();
+    const location = useLocation();
+    const { user, logout } = useAuth();
     const { navigateTo } = useNavigation('teacher');
     const { trackAction } = useFeatureTracking(FEATURE_IDS.grading);
+    const originState = useMemo(() => readTeacherOriginState(location.state), [location.state]);
+    const backToOriginLabel = useMemo(
+        () => buildOriginBackLabel(originState, 'Grading'),
+        [originState],
+    );
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -450,6 +471,7 @@ export default function WritingGradingPage() {
     const [savedPendingCommentDraftSignature, setSavedPendingCommentDraftSignature] = useState(() => serializePendingCommentDrafts({}));
     const [editorHydrationNonce, setEditorHydrationNonce] = useState(0);
 
+    const viewportRef = useRef<HTMLDivElement>(null);
     const pageRef = useRef<HTMLDivElement>(null);
     const sessionIdRef = useRef(createSessionId());
     const saveQueueRef = useRef(Promise.resolve());
@@ -1115,8 +1137,16 @@ export default function WritingGradingPage() {
                 }) : current);
                 setDirty(false);
                 showStatus(source === 'autosave' ? 'Draft autosaved' : 'Draft saved');
+                if (source === 'manual') {
+                    toast.success('Draft saved.');
+                }
                 trackAction('saveDraft', { submissionId, source });
                 return true;
+            } catch (saveError) {
+                if (source === 'manual') {
+                    toast.error(saveError instanceof Error ? saveError.message : 'Failed to save draft.');
+                }
+                throw saveError;
             } finally {
                 setSaving(false);
             }
@@ -1190,10 +1220,13 @@ export default function WritingGradingPage() {
                 await releaseLock();
                 setMode('review');
                 showStatus('Grading published');
+                toast.success('Grading published.');
                 trackAction('submitGrading', { submissionId, auditVersion: nextPublished.auditVersion });
             });
         } catch (publishError) {
-            showStatus(publishError instanceof Error ? publishError.message : 'Failed to publish grading');
+            const errorMessage = publishError instanceof Error ? publishError.message : 'Failed to publish grading';
+            showStatus(errorMessage);
+            toast.error(errorMessage);
         } finally {
             setPublishing(false);
         }
@@ -1265,7 +1298,9 @@ export default function WritingGradingPage() {
             });
 
             if (!discardResult.success) {
-                showStatus(discardResult.error || 'Failed to discard the private draft');
+                const errorMessage = discardResult.error || 'Failed to discard the private draft';
+                showStatus(errorMessage);
+                toast.error(errorMessage);
                 return;
             }
 
@@ -1279,6 +1314,7 @@ export default function WritingGradingPage() {
 
             setMode('editing');
             showStatus('Private draft discarded. You now own the grading draft.');
+            toast.success('Private draft discarded. You now own the grading draft.');
         } finally {
             setTakeoverSubmitting(false);
         }
@@ -1318,7 +1354,9 @@ export default function WritingGradingPage() {
                         setLockInfo(null);
                         setMode('review');
                         trackAction('lockExpired', { submissionId });
-                        showStatus(result.error || 'Your grading lock expired');
+                        const lockError = result.error || 'Your grading lock expired';
+                        showStatus(lockError);
+                        toast.warning(lockError);
                         return;
                     }
 
@@ -1435,13 +1473,16 @@ export default function WritingGradingPage() {
             setEditorScrollTop(editorContainer.scrollTop);
         };
 
+        const viewportContainer = viewportRef.current;
         const raf = requestAnimationFrame(updatePositions);
         editorContainer.addEventListener('scroll', updatePositions);
+        viewportContainer?.addEventListener('scroll', updatePositions);
         window.addEventListener('resize', updatePositions);
 
         return () => {
             cancelAnimationFrame(raf);
             editorContainer.removeEventListener('scroll', updatePositions);
+            viewportContainer?.removeEventListener('scroll', updatePositions);
             window.removeEventListener('resize', updatePositions);
         };
     }, [activeTaskState?.comments, activeTaskState?.markedContent, activeTask, focusedCommentId, hoveredCommentId, mode, panelTab]);
@@ -2215,6 +2256,21 @@ export default function WritingGradingPage() {
         await executePublish(reason);
     }, [executePublish, regradeReason]);
 
+    const navigateBackToOrigin = useCallback((reason: string) => {
+        if (originState) {
+            navigateTo(
+                originState.originRoute as never,
+                originState.originParams ?? {},
+                {
+                    reason,
+                    state: createTeacherOriginState(originState),
+                },
+            );
+            return;
+        }
+        navigateTo('TEACHER_GRADING_QUEUE', {}, { reason });
+    }, [navigateTo, originState]);
+
     const executeLeaveIntent = useCallback(async (modeToUse: 'save' | 'discard') => {
         if (modeToUse === 'save') {
             setLeaveDialogSaving(true);
@@ -2239,8 +2295,8 @@ export default function WritingGradingPage() {
             await handleLogout();
             return;
         }
-        navigateTo('TEACHER_GRADING_QUEUE', {}, { reason: 'teacher_grading_back_to_queue' });
-    }, [handleLogout, navigateTo, pendingLeaveIntent, persistDraft, releaseLock, showStatus]);
+        navigateBackToOrigin('teacher_grading_back_to_queue');
+    }, [handleLogout, navigateBackToOrigin, navigateTo, pendingLeaveIntent, persistDraft, releaseLock, showStatus]);
 
     const handleBackToQueue = useCallback(async () => {
         if (openLeaveWarning('back-to-queue', { type: 'queue' })) {
@@ -2248,68 +2304,97 @@ export default function WritingGradingPage() {
         }
 
         await releaseLock();
-        navigateTo('TEACHER_GRADING_QUEUE', {}, { reason: 'teacher_grading_back_to_queue' });
-    }, [navigateTo, openLeaveWarning, releaseLock]);
+        navigateBackToOrigin('teacher_grading_back_to_queue');
+    }, [navigateBackToOrigin, openLeaveWarning, releaseLock]);
 
-    const handleTeacherShellNavigateAttempt = useCallback((route: string, reason: string) => {
-        if (openLeaveWarning('header-navigation', { type: 'route', route, reason })) {
+    const studioNavigationGuard = useCallback(() => {
+        if (openLeaveWarning('header-navigation', { type: 'queue' })) {
             return false;
         }
         return true;
     }, [openLeaveWarning]);
 
-    const handleTeacherShellLogoutAttempt = useCallback(() => {
-        if (openLeaveWarning('logout', { type: 'logout' })) {
-            return false;
-        }
-        return true;
-    }, [openLeaveWarning]);
+    useTeacherNavigationGuard(studioNavigationGuard);
 
-    const renderTeacherShell = useCallback((content: ReactNode) => (
-        <div className="wgp-shell">
-            <TeacherHeader
-                pageTitle="Writing Grading"
-                userId={user?.uid || ''}
-                userRole={profile?.role === 'super_admin' ? 'super_admin' : 'teacher'}
-                userDisplayName={profile?.displayName || user?.displayName || user?.email}
-                userEmail={profile?.email || user?.email}
-                userAvatarUrl={profile?.avatarUrl || profile?.photoURL || user?.photoURL}
-                onLogout={handleLogout}
-                onNavigateAttempt={handleTeacherShellNavigateAttempt}
-                onLogoutAttempt={handleTeacherShellLogoutAttempt}
-            />
-            <div className="wgp-shell-content">
-                <div className="wgp-shell-panel">
-                    {content}
+    const renderStudioShell = useCallback((studioBar: ReactNode, content: ReactNode) => (
+        <div className="teacher-workspace-viewport wgp-shell" ref={viewportRef}>
+            <a className="teacher-workspace-skip" href="#wgp-studio-main">
+                Skip to grading desk
+            </a>
+            <div className="teacher-workspace-layout wgp-shell-layout">
+                {studioBar}
+                <div className="wgp-shell-content">
+                    <div className="wgp-shell-panel">
+                        {content}
+                    </div>
                 </div>
             </div>
         </div>
-    ), [handleLogout, handleTeacherShellLogoutAttempt, handleTeacherShellNavigateAttempt, profile?.avatarUrl, profile?.displayName, profile?.email, profile?.photoURL, profile?.role, user?.displayName, user?.email, user?.photoURL, user?.uid]);
+    ), []);
 
     if (loading) {
-        return renderTeacherShell(
-            <div className="wgp-page">
-                <div className="wgp-loading">
-                    <div className="wgp-spinner" />
+        return renderStudioShell(
+            <header className="wgp-studio-bar">
+                <div className="wgp-studio-bar-inner">
+                    <div className="wgp-studio-bar-left">
+                        <button
+                            type="button"
+                            className="wgp-back-link"
+                            onClick={() => navigateBackToOrigin('teacher_grading_back_loading')}
+                        >
+                            <span className="wgp-back-link-icon" aria-hidden="true">
+                                <IconArrowLeft size={16} stroke={1.9} />
+                            </span>
+                            <span>{backToOriginLabel}</span>
+                        </button>
+                        <span className="wgp-studio-divider" aria-hidden="true" />
+                        <div className="wgp-studio-identity">
+                            <h1 className="wgp-studio-title">Writing Grading</h1>
+                        </div>
+                    </div>
                 </div>
-            </div>
+            </header>,
+            <main className="wgp-page wgp-state-stage" id="wgp-studio-main" tabIndex={-1}>
+                <TeacherStateBlock
+                    variant="loading"
+                    title="Loading writing submission..."
+                    detail="Fetching essays, rubric state, and grading history."
+                />
+            </main>
         );
     }
 
     if (error || !submission || !activeTaskState) {
-        return renderTeacherShell(
-            <div className="wgp-page">
-                <div className="wgp-empty-state">
-                    <h1>Unable to open grading page</h1>
-                    <p>{error || 'Submission not found'}</p>
-                    <button
-                        className="wgp-secondary-btn"
-                        onClick={() => navigateTo('TEACHER_GRADING_QUEUE', {}, { reason: 'teacher_grading_load_error' })}
-                    >
-                        Back to Queue
-                    </button>
+        return renderStudioShell(
+            <header className="wgp-studio-bar">
+                <div className="wgp-studio-bar-inner">
+                    <div className="wgp-studio-bar-left">
+                        <button
+                            type="button"
+                            className="wgp-back-link"
+                            onClick={() => navigateBackToOrigin('teacher_grading_load_error')}
+                        >
+                            <span className="wgp-back-link-icon" aria-hidden="true">
+                                <IconArrowLeft size={16} stroke={1.9} />
+                            </span>
+                            <span>{backToOriginLabel}</span>
+                        </button>
+                        <span className="wgp-studio-divider" aria-hidden="true" />
+                        <div className="wgp-studio-identity">
+                            <h1 className="wgp-studio-title">Writing Grading</h1>
+                        </div>
+                    </div>
                 </div>
-            </div>
+            </header>,
+            <main className="wgp-page wgp-state-stage" id="wgp-studio-main" tabIndex={-1}>
+                <TeacherStateBlock
+                    variant="error"
+                    title="Unable to open grading page"
+                    detail={error || 'Submission not found'}
+                    actionLabel={backToOriginLabel}
+                    onAction={() => navigateBackToOrigin('teacher_grading_load_error')}
+                />
+            </main>
         );
     }
 
@@ -2338,34 +2423,56 @@ export default function WritingGradingPage() {
         && (!lockConflict || lockConflict.expiresAt <= Date.now() || lockConflict.teacherId === user?.uid)
     );
 
-    return renderTeacherShell(
-        <div className="wgp-page" ref={pageRef}>
-            <AIMaintenanceBanner style={{ margin: '0 1rem' }} />
+    const submissionTitleMeta = [
+        submission.testMeta?.testTitle,
+        submission.studentId ? `ID ${submission.studentId.slice(-4)}` : null,
+        `${activeTaskState.wordCount} words`,
+    ].filter(Boolean).join(' · ');
 
-            <header className="wgp-header">
-                <div className="wgp-header-left">
-                    <button className="wgp-back-link" onClick={() => void handleBackToQueue()}>
-                        <span className="wgp-back-link-icon" aria-hidden="true"><IconArrowLeft size={16} stroke={2} /></span>
-                        <span>Back to Queue</span>
+    const studioBar = (
+        <header className="wgp-studio-bar">
+            <div className="wgp-studio-bar-inner">
+                <div className="wgp-studio-bar-left">
+                    <button
+                        type="button"
+                        className="wgp-back-link"
+                        onClick={() => void handleBackToQueue()}
+                    >
+                        <span className="wgp-back-link-icon" aria-hidden="true">
+                            <IconArrowLeft size={16} stroke={1.9} />
+                        </span>
+                        <span>{backToOriginLabel}</span>
                     </button>
-                    <div style={{ height: '2rem', width: '1px', background: '#a9b4b9', opacity: 0.3 }}></div>
+                    <span className="wgp-studio-divider" aria-hidden="true" />
                     <div className="wgp-header-student">
                         <div className="wgp-header-student-info">
-                            <span className="wgp-header-student-name">{submission.studentName || 'Student'}</span>
-                            <span className="wgp-header-student-id">ID: {submission.studentId?.slice(-4) || '—'}</span>
+                            <h1 className="wgp-studio-title">{submission.studentName || 'Student'}</h1>
+                            <span className="wgp-header-student-id">{submissionTitleMeta}</span>
                         </div>
                         <span className={`wgp-status-pill ${mode === 'editing' ? 'editing' : submission.markingStatus === 'graded' ? 'published' : 'pending'}`}>
-                            {mode === 'editing' ? 'EDITING' : submission.markingStatus === 'graded' ? 'GRADED' : 'IN REVIEW'}
+                            <span className="wgp-status-dot" aria-hidden="true" />
+                            {mode === 'editing' ? 'Editing' : submission.markingStatus === 'graded' ? 'Graded' : 'In Review'}
                         </span>
+                        {mode === 'editing' && currentLockIsOwned && (
+                            <span className="wgp-lock-badge" title="Active grading lock held by your session">
+                                <IconLock size={12} stroke={2} aria-hidden="true" />
+                                <span>{hasUnsavedChanges ? 'Unsaved draft' : 'Lock active'}</span>
+                            </span>
+                        )}
                     </div>
                 </div>
 
                 <div className="wgp-header-actions">
-                    {statusMessage && <span className="wgp-status-text">{statusMessage}</span>}
+                    {statusMessage && (
+                        <span className="wgp-status-text" role="status" aria-live="polite">
+                            {statusMessage}
+                        </span>
+                    )}
 
                     {mode === 'review' ? (
                         submission.markingStatus === 'graded' ? (
                             <button
+                                type="button"
                                 className="wgp-primary-btn"
                                 onClick={() => void startEditing(ownsDraft ? 'resume-draft' : 'start-regrade')}
                                 disabled={hasForeignDraft}
@@ -2374,6 +2481,7 @@ export default function WritingGradingPage() {
                             </button>
                         ) : (
                             <button
+                                type="button"
                                 className="wgp-primary-btn"
                                 onClick={() => void startEditing('pending-review')}
                                 disabled={hasForeignDraft}
@@ -2383,44 +2491,65 @@ export default function WritingGradingPage() {
                         )
                     ) : (
                         <>
-                            <button className="wgp-secondary-btn" onClick={() => void persistDraft('manual')} disabled={saving || !hasUnsavedChanges || !currentLockIsOwned}>
+                            <button
+                                type="button"
+                                className="wgp-secondary-btn"
+                                onClick={() => void persistDraft('manual')}
+                                disabled={saving || !hasUnsavedChanges || !currentLockIsOwned}
+                            >
                                 {saving ? 'Saving…' : 'Save Draft'}
                             </button>
-                            <button className="wgp-primary-btn" onClick={() => void handlePublish()} disabled={publishing || hasPublishBlockingError || !currentLockIsOwned}>
+                            <button
+                                type="button"
+                                className="wgp-primary-btn"
+                                onClick={() => void handlePublish()}
+                                disabled={publishing || hasPublishBlockingError || !currentLockIsOwned}
+                            >
                                 {publishing ? 'Publishing…' : 'Submit Grading'}
                             </button>
                         </>
                     )}
                 </div>
-            </header>
+            </div>
+        </header>
+    );
+
+    return renderStudioShell(
+        studioBar,
+        <div className="wgp-page" ref={pageRef}>
+            <AIMaintenanceBanner className="wgp-ai-banner" />
 
             {taskCount > 1 && (
-                <div className="wgp-task-tabs">
+                <div className="wgp-task-tabs" role="group" aria-label="Writing tasks">
                     {submission.tasks.map((task) => (
                         <button
                             key={task.taskNumber}
+                            type="button"
+                            aria-pressed={activeTask === task.taskNumber}
                             className={`wgp-task-tab ${activeTask === task.taskNumber ? 'active' : ''}`}
                             onClick={() => handleTaskChange(task.taskNumber)}
                         >
-                            Task {task.taskNumber}
-                            {taskStates[task.taskNumber]?.isVoided ? ' | Voided' : ''}
+                            <span>Task {task.taskNumber}</span>
+                            {taskStates[task.taskNumber]?.isVoided && (
+                                <span className="wgp-task-tab-void">Voided</span>
+                            )}
                         </button>
                     ))}
                 </div>
             )}
 
             {lockConflict && lockConflict.teacherId !== user?.uid && lockConflict.expiresAt > Date.now() && (
-                <div className="wgp-banner wgp-banner-warning">
+                <div className="wgp-banner wgp-banner-warning" role="status">
                     Locked by {lockConflict.teacherName || lockConflict.teacherId} until {formatAbsoluteDate(lockConflict.expiresAt)}.
                     Unpublished private drafts do not transfer automatically when a lock expires.
                 </div>
             )}
 
             {hasForeignDraft && (
-                <div className="wgp-banner wgp-banner-danger">
-                    Another teacher owns the private grading draft for this submission.
+                <div className="wgp-banner wgp-banner-danger" role="alert">
+                    <span>Another teacher owns the private grading draft for this submission.</span>
                     {canStartTakeover ? (
-                        <button className="wgp-inline-btn" onClick={() => void handleDiscardTakeover()}>
+                        <button type="button" className="wgp-inline-btn" onClick={() => void handleDiscardTakeover()}>
                             Discard Private Draft and Take Over
                         </button>
                     ) : (
@@ -2430,26 +2559,34 @@ export default function WritingGradingPage() {
             )}
 
             {!currentLockIsOwned && mode === 'editing' && !hasForeignDraft && (
-                <div className="wgp-banner wgp-banner-warning">
-                    Your grading lock is not active. Saving and publishing are blocked until you reacquire the lock.
-                    <button className="wgp-inline-btn" onClick={() => void startEditing(submission.markingStatus === 'graded' ? 'start-regrade' : 'pending-review')}>
+                <div className="wgp-banner wgp-banner-warning" role="alert">
+                    <span>Your grading lock is not active. Saving and publishing are blocked until you reacquire the lock.</span>
+                    <button
+                        type="button"
+                        className="wgp-inline-btn"
+                        onClick={() => void startEditing(submission.markingStatus === 'graded' ? 'start-regrade' : 'pending-review')}
+                    >
                         Reacquire Lock
                     </button>
                 </div>
             )}
 
-            <main className="wgp-layout">
+            <main className="wgp-layout" id="wgp-studio-main" tabIndex={-1}>
                 <section className="wgp-left-column">
                     {/* Marked / Original view toggle */}
                     <div className="wgp-editor-topbar">
-                        <div className="wgp-panel-tabs wgp-editor-view-tabs">
+                        <div className="wgp-panel-tabs wgp-editor-view-tabs" role="group" aria-label="Essay display mode">
                             <button
+                                type="button"
+                                aria-pressed={editorViewMode === 'marked'}
                                 className={`wgp-panel-tab ${editorViewMode === 'marked' ? 'active' : ''}`}
                                 onClick={() => handleViewModeChange('marked')}
                             >
                                 Marked
                             </button>
                             <button
+                                type="button"
+                                aria-pressed={editorViewMode === 'original'}
                                 className={`wgp-panel-tab ${editorViewMode === 'original' ? 'active' : ''}`}
                                 onClick={() => handleViewModeChange('original')}
                             >
@@ -2527,22 +2664,39 @@ export default function WritingGradingPage() {
                 </section>
 
                 <aside className="wgp-right-column">
-                    {/* Plain Text Panel Tabs — matches mockup */}
-                    <div className="wgp-panel-tabs">
-                        <button className={`wgp-panel-tab ${panelTab === 'prompt' ? 'active' : ''}`} onClick={() => handlePanelTabChange('prompt')}>
+                    {/* Panel Navigation Tabs */}
+                    <div className="wgp-panel-tabs" role="group" aria-label="Grading desk tools">
+                        <button
+                            type="button"
+                            aria-pressed={panelTab === 'prompt'}
+                            className={`wgp-panel-tab ${panelTab === 'prompt' ? 'active' : ''}`}
+                            onClick={() => handlePanelTabChange('prompt')}
+                        >
                             Prompt
                         </button>
                         <button
+                            type="button"
+                            aria-pressed={panelTab === 'comments'}
                             className={`wgp-panel-tab ${panelTab === 'comments' ? 'active' : ''}`}
                             onClick={() => editorViewMode === 'marked' && handlePanelTabChange('comments')}
                             disabled={editorViewMode === 'original'}
                         >
                             Comments
                         </button>
-                        <button className={`wgp-panel-tab ${panelTab === 'suggestions' ? 'active' : ''}`} onClick={() => handlePanelTabChange('suggestions')}>
+                        <button
+                            type="button"
+                            aria-pressed={panelTab === 'suggestions'}
+                            className={`wgp-panel-tab ${panelTab === 'suggestions' ? 'active' : ''}`}
+                            onClick={() => handlePanelTabChange('suggestions')}
+                        >
                             Suggestions
                         </button>
-                        <button className={`wgp-panel-tab ${panelTab === 'scoring' ? 'active' : ''}`} onClick={() => handlePanelTabChange('scoring')}>
+                        <button
+                            type="button"
+                            aria-pressed={panelTab === 'scoring'}
+                            className={`wgp-panel-tab ${panelTab === 'scoring' ? 'active' : ''}`}
+                            onClick={() => handlePanelTabChange('scoring')}
+                        >
                             Scoring
                         </button>
                     </div>
@@ -2669,6 +2823,7 @@ export default function WritingGradingPage() {
                                                         {feedbackTabs.map(tab => (
                                                             <button
                                                                 key={tab.id}
+                                                                type="button"
                                                                 className={`feedback-tab ${reviewFeedbackTab === tab.id ? 'active' : ''}`}
                                                                 onClick={() => setReviewFeedbackTab(tab.id)}
                                                                 id={`review-feedback-tab-${tab.id}`}
@@ -2731,16 +2886,26 @@ export default function WritingGradingPage() {
                         </div>
                     )}
 
-                    {/* Bottom Utility Links — matches mockup */}
+                    {/* Bottom Utility Links */}
                     <div className="wgp-utility-links">
-                        <button className="wgp-utility-link" onClick={() => { handlePanelTabChange('suggestions'); openSuggestionReview('summary'); }}>
-                            Review AI Suggestions
-                        </button>
-                        {Boolean(submission.auditTrail?.length) && (
-                            <button className="wgp-utility-link" onClick={() => handlePanelTabChange('scoring')}>
-                                Audit Trail
+                        <div className="wgp-utility-links-left">
+                            <button
+                                type="button"
+                                className="wgp-utility-link"
+                                onClick={() => { handlePanelTabChange('suggestions'); openSuggestionReview('summary'); }}
+                            >
+                                Review AI Suggestions
                             </button>
-                        )}
+                            {Boolean(submission.auditTrail?.length) && (
+                                <button
+                                    type="button"
+                                    className="wgp-utility-link"
+                                    onClick={() => handlePanelTabChange('scoring')}
+                                >
+                                    Audit Trail
+                                </button>
+                            )}
+                        </div>
                         {mode === 'editing' && (
                             <div className="wgp-utility-void-wrapper">
                                 <VoidTaskButton
@@ -2775,142 +2940,174 @@ export default function WritingGradingPage() {
                 onRestoreSuggestion={restoreSuggestion}
             />
 
-            {leaveDialogOpen && (
-                <div className="wgp-modal-backdrop" role="presentation">
-                    <div className="wgp-modal-card" role="dialog" aria-modal="true" aria-labelledby="wgp-leave-dialog-title">
-                        <h2 className="wgp-modal-title" id="wgp-leave-dialog-title">Leave grading page?</h2>
-                        <p className="wgp-modal-copy">
-                            {leaveWarningMode === 'unsaved-and-generating'
-                                ? 'Writing suggestion generation is still running in this browser, and you also have unsaved grading changes. Leaving now may cancel the AI run and lose unsaved grading work unless you save first.'
-                                : leaveWarningMode === 'generating-only'
-                                    ? 'Writing suggestion generation is still running in this browser. Leaving now may cancel the AI run and require another paid generation later.'
-                                    : hasAnyPendingCommentDraft
-                                        ? 'Open comment composers and unsaved grading changes will be lost unless you save a draft first.'
-                                        : 'You have unsaved grading changes. Save a draft before returning to the queue?'}
-                        </p>
-                        <div className="wgp-modal-actions">
-                            <button
-                                className="wgp-secondary-btn"
-                                type="button"
-                                onClick={() => {
-                                    trackAction('cancelLeave', { submissionId, source: 'grading_dialog' });
-                                    setLeaveDialogOpen(false);
-                                    setPendingLeaveIntent({ type: 'queue' });
-                                }}
-                                disabled={leaveDialogSaving}
-                            >
-                                Cancel
-                            </button>
-                            <button
-                                className="wgp-secondary-btn"
-                                type="button"
-                                onClick={() => {
-                                    trackAction('discardChanges', { submissionId, source: 'grading_dialog' });
-                                    void executeLeaveIntent('discard');
-                                }}
-                                disabled={leaveDialogSaving}
-                            >
-                                {leaveWarningMode === 'generating-only' ? 'Leave Anyway' : 'Discard and Leave'}
-                            </button>
-                            {leaveWarningMode !== 'generating-only' && (
-                                <button
-                                    className="wgp-primary-btn"
-                                    type="button"
-                                    onClick={() => void executeLeaveIntent('save')}
-                                    disabled={leaveDialogSaving}
-                                >
-                                    {leaveDialogSaving ? 'Saving...' : 'Save Draft and Leave'}
-                                </button>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {takeoverDialogOpen && (
-                <div className="wgp-modal-backdrop" role="presentation">
-                    <div className="wgp-modal-card" role="dialog" aria-modal="true" aria-labelledby="wgp-takeover-dialog-title">
-                        <h2 className="wgp-modal-title" id="wgp-takeover-dialog-title">Discard private draft and take over?</h2>
-                        <p className="wgp-modal-copy">
-                            This will permanently remove the other teacher&apos;s unpublished draft. A takeover reason is required for the audit trail.
-                        </p>
-                        <textarea
-                            className="wgp-modal-textarea"
-                            value={takeoverReason}
-                            onChange={(event) => setTakeoverReason(event.target.value)}
-                            placeholder="Explain why this private draft is being discarded..."
-                            rows={4}
-                        />
-                        <div className="wgp-modal-actions">
-                            <button
-                                className="wgp-secondary-btn"
-                                type="button"
-                                onClick={() => {
-                                    trackAction('cancelDraftTakeover', { submissionId, source: 'grading_dialog' });
-                                    setTakeoverDialogOpen(false);
-                                }}
-                                disabled={takeoverSubmitting}
-                            >
-                                Cancel
-                            </button>
-                            <button
-                                className="wgp-primary-btn"
-                                type="button"
-                                onClick={() => void confirmDiscardTakeover()}
-                                disabled={takeoverSubmitting}
-                            >
-                                {takeoverSubmitting ? 'Taking Over...' : 'Discard Draft and Take Over'}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {regradeDialogOpen && (
-                <div className="wgp-modal-backdrop" role="presentation">
-                    <div className="wgp-modal-card" role="dialog" aria-modal="true" aria-labelledby="wgp-regrade-dialog-title">
-                        <h2 className="wgp-modal-title" id="wgp-regrade-dialog-title">Publish regrade</h2>
-                        <p className="wgp-modal-copy">
-                            A regrade reason is required before updating the published grading.
-                        </p>
-                        <textarea
-                            className="wgp-modal-textarea"
-                            value={regradeReason}
-                            onChange={(event) => {
-                                setRegradeReason(event.target.value);
-                                if (regradeError) {
-                                    setRegradeError(null);
-                                }
+            <NativeDialog
+                opened={leaveDialogOpen}
+                onClose={() => {
+                    if (leaveDialogSaving) return;
+                    trackAction('cancelLeave', { submissionId, source: 'grading_dialog' });
+                    setLeaveDialogOpen(false);
+                    setPendingLeaveIntent({ type: 'queue' });
+                }}
+                title="Leave grading page?"
+                size="sm"
+                busy={leaveDialogSaving}
+                closeOnBackdropClick={!leaveDialogSaving}
+                className="teacher-modal-dialog wgp-dialog"
+            >
+                <div className="wgp-dialog-body">
+                    <p className="wgp-modal-copy">
+                        {leaveWarningMode === 'unsaved-and-generating'
+                            ? 'Writing suggestion generation is still running in this browser, and you also have unsaved grading changes. Leaving now may cancel the AI run and lose unsaved grading work unless you save first.'
+                            : leaveWarningMode === 'generating-only'
+                                ? 'Writing suggestion generation is still running in this browser. Leaving now may cancel the AI run and require another paid generation later.'
+                                : hasAnyPendingCommentDraft
+                                    ? 'Open comment composers and unsaved grading changes will be lost unless you save a draft first.'
+                                    : 'You have unsaved grading changes. Save a draft before returning to the queue?'}
+                    </p>
+                    <div className="wgp-modal-actions">
+                        <button
+                            className="wgp-secondary-btn"
+                            type="button"
+                            autoFocus
+                            onClick={() => {
+                                trackAction('cancelLeave', { submissionId, source: 'grading_dialog' });
+                                setLeaveDialogOpen(false);
+                                setPendingLeaveIntent({ type: 'queue' });
                             }}
-                            placeholder="Explain what changed in this regrade..."
-                            rows={4}
-                        />
-                        {regradeError && <p className="wgp-modal-error">{regradeError}</p>}
-                        <div className="wgp-modal-actions">
-                            <button
-                                className="wgp-secondary-btn"
-                                type="button"
-                                onClick={() => {
-                                    trackAction('cancelRegrade', { submissionId, source: 'grading_dialog' });
-                                    setRegradeDialogOpen(false);
-                                    setRegradeError(null);
-                                }}
-                                disabled={publishing}
-                            >
-                                Cancel
-                            </button>
+                            disabled={leaveDialogSaving}
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            className="wgp-danger-outline-btn"
+                            type="button"
+                            onClick={() => {
+                                trackAction('discardChanges', { submissionId, source: 'grading_dialog' });
+                                void executeLeaveIntent('discard');
+                            }}
+                            disabled={leaveDialogSaving}
+                        >
+                            {leaveWarningMode === 'generating-only' ? 'Leave Anyway' : 'Discard and Leave'}
+                        </button>
+                        {leaveWarningMode !== 'generating-only' && (
                             <button
                                 className="wgp-primary-btn"
                                 type="button"
-                                onClick={() => void confirmRegradePublish()}
-                                disabled={publishing}
+                                onClick={() => void executeLeaveIntent('save')}
+                                disabled={leaveDialogSaving}
                             >
-                                {publishing ? 'Publishing...' : 'Publish Regrade'}
+                                {leaveDialogSaving ? 'Saving…' : 'Save Draft and Leave'}
                             </button>
-                        </div>
+                        )}
                     </div>
                 </div>
-            )}
+            </NativeDialog>
+
+            <NativeDialog
+                opened={takeoverDialogOpen}
+                onClose={() => {
+                    if (takeoverSubmitting) return;
+                    trackAction('cancelDraftTakeover', { submissionId, source: 'grading_dialog' });
+                    setTakeoverDialogOpen(false);
+                }}
+                title="Discard private draft and take over?"
+                size="sm"
+                busy={takeoverSubmitting}
+                closeOnBackdropClick={!takeoverSubmitting}
+                className="teacher-modal-dialog wgp-dialog"
+            >
+                <div className="wgp-dialog-body">
+                    <p className="wgp-modal-copy">
+                        This will permanently remove the other teacher&apos;s unpublished draft. A takeover reason is required for the audit trail.
+                    </p>
+                    <textarea
+                        className="wgp-modal-textarea"
+                        value={takeoverReason}
+                        onChange={(event) => setTakeoverReason(event.target.value)}
+                        placeholder="Explain why this private draft is being discarded..."
+                        rows={4}
+                        autoFocus
+                    />
+                    <div className="wgp-modal-actions">
+                        <button
+                            className="wgp-secondary-btn"
+                            type="button"
+                            onClick={() => {
+                                trackAction('cancelDraftTakeover', { submissionId, source: 'grading_dialog' });
+                                setTakeoverDialogOpen(false);
+                            }}
+                            disabled={takeoverSubmitting}
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            className="wgp-danger-btn"
+                            type="button"
+                            onClick={() => void confirmDiscardTakeover()}
+                            disabled={takeoverSubmitting}
+                        >
+                            {takeoverSubmitting ? 'Taking Over…' : 'Discard Draft and Take Over'}
+                        </button>
+                    </div>
+                </div>
+            </NativeDialog>
+
+            <NativeDialog
+                opened={regradeDialogOpen}
+                onClose={() => {
+                    if (publishing) return;
+                    trackAction('cancelRegrade', { submissionId, source: 'grading_dialog' });
+                    setRegradeDialogOpen(false);
+                    setRegradeError(null);
+                }}
+                title="Publish regrade"
+                size="sm"
+                busy={publishing}
+                closeOnBackdropClick={!publishing}
+                className="teacher-modal-dialog wgp-dialog"
+            >
+                <div className="wgp-dialog-body">
+                    <p className="wgp-modal-copy">
+                        A regrade reason is required before updating the published grading.
+                    </p>
+                    <textarea
+                        className="wgp-modal-textarea"
+                        value={regradeReason}
+                        onChange={(event) => {
+                            setRegradeReason(event.target.value);
+                            if (regradeError) {
+                                setRegradeError(null);
+                            }
+                        }}
+                        placeholder="Explain what changed in this regrade..."
+                        rows={4}
+                        autoFocus
+                    />
+                    {regradeError && <p className="wgp-modal-error" role="alert">{regradeError}</p>}
+                    <div className="wgp-modal-actions">
+                        <button
+                            className="wgp-secondary-btn"
+                            type="button"
+                            onClick={() => {
+                                trackAction('cancelRegrade', { submissionId, source: 'grading_dialog' });
+                                setRegradeDialogOpen(false);
+                                setRegradeError(null);
+                            }}
+                            disabled={publishing}
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            className="wgp-primary-btn"
+                            type="button"
+                            onClick={() => void confirmRegradePublish()}
+                            disabled={publishing}
+                        >
+                            {publishing ? 'Publishing…' : 'Publish Regrade'}
+                        </button>
+                    </div>
+                </div>
+            </NativeDialog>
         </div>
     );
 }

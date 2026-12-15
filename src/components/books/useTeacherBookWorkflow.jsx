@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from '../modern';
+import { TeacherConfirmDialog } from '../teacher-ui/TeacherConfirmDialog';
 import { BOOK_ACTIVITY_ROLLOUT_GATES, isBookActivityRolloutGateEnabled } from '../../config/bookActivityRolloutGates';
 import { createBookDraft, updateBookMetadata } from '../../services/materialCatalog/materialBooks.service';
 import { createBookSuccessorClient } from '../../services/materialCatalog/bookSuccessor.service';
@@ -8,6 +9,29 @@ import BookEditorModal from './BookEditorModal';
 import CreateBookModal from './CreateBookModal';
 import CreateBookSuccessorModal from './CreateBookSuccessorModal';
 
+const PRIVATE_ARCHIVE_REQUIRED =
+  'Set the Book to Private in Book settings before archiving. Ask a moderator if the setting is unavailable.';
+
+function formatBookArchiveFailureMessage(error, bulk) {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  if (/permission[_ ]denied/i.test(message)) {
+    return bulk
+      ? 'Could not archive selected Books because permission was denied. Refresh and try again.'
+      : 'Could not archive this Book because permission was denied. Refresh and try again.';
+  }
+  if (/Material Book not found/i.test(message)) {
+    return bulk
+      ? 'One or more selected Books could not be found. Refresh and try again.'
+      : 'This Book could not be found. Refresh and try again.';
+  }
+  if (/Material Book validation failed/i.test(message)) {
+    return bulk
+      ? 'Could not archive selected Books because required Book metadata is invalid.'
+      : 'Could not archive this Book because required Book metadata is invalid.';
+  }
+  return bulk ? 'Failed to archive selected Books.' : 'Failed to archive Book.';
+}
+
 export function useTeacherBookWorkflow({
   user, role, canOpenEditor, testTypes, repository, setScope, refreshBooks, removeArchivedBooks,
   getReturnFocusTarget, trackAction,
@@ -15,6 +39,8 @@ export function useTeacherBookWorkflow({
   const [createOpen, setCreateOpen] = useState(false);
   const [editor, setEditor] = useState(null);
   const [successorEntry, setPredecessor] = useState(null);
+  const [archiveConfirm, setArchiveConfirm] = useState(null);
+  const [archiving, setArchiving] = useState(false);
   const predecessor = canOpenEditor && successorEntry?.book.ownerId === user?.uid ? successorEntry : null;
   const createLauncher = useRef(null);
   const successorRead = useRef(null);
@@ -161,41 +187,82 @@ export function useTeacherBookWorkflow({
     }
   };
 
-  const archiveBooks = async (books, bulk = false) => {
+  const restoreArchiveFocus = (launcher, preferFallback = false) => {
+    const target = !preferFallback && launcher?.isConnected
+      ? launcher
+      : getReturnFocusTarget?.();
+    if (target && typeof target.focus === 'function') {
+      queueMicrotask(() => {
+        if (target.isConnected) target.focus({ preventScroll: true });
+      });
+    }
+  };
+
+  const archiveBooks = (books, bulk = false) => {
+    if (archiving) return;
     const owned = books.filter((book) => book?.isOwner && getBookSelectionId(book));
     if (owned.length === 0 || !user?.uid) return;
     const eligible = role === 'super_admin' ? owned : owned.filter((book) => book.visibility === 'private');
     const skipped = owned.length - eligible.length;
-    const privateRequired = 'Set the Book to Private in Book settings before archiving. Ask a moderator if the setting is unavailable.';
     if (!eligible.length) {
-      toast.error(privateRequired);
+      toast.error(PRIVATE_ARCHIVE_REQUIRED);
       return;
     }
-    const question = bulk
+    const message = bulk
       ? skipped
         ? `Archive ${eligible.length} of ${owned.length} selected Books? The others must be set to Private first.`
         : `Archive ${eligible.length} selected Books?`
       : `Archive "${eligible[0].title || 'this Book'}"?`;
-    if (!window.confirm(question)) return;
+    const launcher = typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    setArchiveConfirm({
+      eligible,
+      owned,
+      skipped,
+      bulk,
+      launcher,
+      title: bulk ? 'Archive selected Books' : 'Archive Book',
+      message,
+    });
+  };
 
+  const closeArchiveConfirm = () => {
+    if (archiving) return;
+    const launcher = archiveConfirm?.launcher ?? null;
+    setArchiveConfirm(null);
+    restoreArchiveFocus(launcher, false);
+  };
+
+  const confirmArchiveBooks = async () => {
+    if (!archiveConfirm || archiving || !user?.uid) return;
+    const { eligible, owned, skipped, bulk, launcher } = archiveConfirm;
+    setArchiving(true);
     const source = bulk ? 'teacher_materials_selection_toolbar' : 'teacher_materials_book_card';
     if (bulk) trackAction('archiveSelectedMaterials', { count: eligible.length, materialKind: 'book', source });
-    const outcomes = await Promise.allSettled(eligible.map(async (book) => {
-      const bookId = getBookSelectionId(book);
-      await updateBookMetadata(bookId, { status: 'archived' }, repository, validation);
-      trackAction('archiveBook', { bookId, source });
-      return bookId;
-    }));
-    const archived = outcomes.flatMap((outcome) => outcome.status === 'fulfilled' ? [outcome.value] : []);
-    if (archived.length) removeArchivedBooks(new Set(archived));
-    if (archived.length === eligible.length) {
-      toast.success(bulk ? `Archived ${archived.length} Books.` : `Archived "${owned[0].title || 'Book'}".`);
-    } else if (archived.length) {
-      toast.warning(`Archived ${archived.length} of ${eligible.length} Books. Retry the Books that failed.`);
-    } else {
-      toast.error(bulk ? 'Failed to archive selected Books.' : 'Failed to archive Book.');
+    try {
+      const outcomes = await Promise.allSettled(eligible.map(async (book) => {
+        const bookId = getBookSelectionId(book);
+        await updateBookMetadata(bookId, { status: 'archived' }, repository, validation);
+        trackAction('archiveBook', { bookId, source });
+        return bookId;
+      }));
+      const archived = outcomes.flatMap((outcome) => outcome.status === 'fulfilled' ? [outcome.value] : []);
+      const firstRejection = outcomes.find((outcome) => outcome.status === 'rejected');
+      if (archived.length) removeArchivedBooks(new Set(archived));
+      if (archived.length === eligible.length) {
+        toast.success(bulk ? `Archived ${archived.length} Books.` : `Archived "${owned[0].title || 'Book'}".`);
+      } else if (archived.length) {
+        toast.warning(`Archived ${archived.length} of ${eligible.length} Books. Retry the Books that failed.`);
+      } else {
+        toast.error(formatBookArchiveFailureMessage(firstRejection?.reason, bulk));
+      }
+      if (skipped) toast.warning(PRIVATE_ARCHIVE_REQUIRED);
+      setArchiveConfirm(null);
+      restoreArchiveFocus(launcher, archived.length > 0);
+    } finally {
+      setArchiving(false);
     }
-    if (skipped) toast.warning(privateRequired);
   };
 
   const changeScope = (scope) => {
@@ -219,6 +286,17 @@ export function useTeacherBookWorkflow({
           onClose={() => setEditor(null)} onSaved={refreshBooks}
           returnFocusTo={editor?.launcher}
           getFallbackFocus={getReturnFocusTarget} />
+        <TeacherConfirmDialog
+          open={Boolean(archiveConfirm)}
+          title={archiveConfirm?.title ?? 'Archive Book'}
+          message={archiveConfirm?.message ?? ''}
+          confirmLabel={archiving ? 'Archiving…' : 'Archive'}
+          cancelLabel="Cancel"
+          tone="danger"
+          busy={archiving}
+          onConfirm={confirmArchiveBooks}
+          onCancel={closeArchiveConfirm}
+        />
       </>
     ),
   };

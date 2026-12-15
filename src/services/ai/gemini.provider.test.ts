@@ -466,14 +466,16 @@ describe('Gemini Provider', () => {
         }),
       };
 
+      const getGenerativeModel = vi.fn().mockReturnValue(mockModel);
       vi.mocked(GoogleGenerativeAI).mockImplementation(() => ({
-        getGenerativeModel: vi.fn().mockReturnValue(mockModel),
+        getGenerativeModel,
       }) as any);
 
       provider = new GeminiProvider();
       const result = await provider.testConnection();
 
       expect(result.success).toBe(true);
+      expect(getGenerativeModel).toHaveBeenCalledWith({ model: 'gemini-3.5-flash-lite' });
     });
 
     it('should handle connection test failure', async () => {

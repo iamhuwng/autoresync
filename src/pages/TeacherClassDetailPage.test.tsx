@@ -16,6 +16,7 @@ import {
     syncCourseWithOriginal,
 } from '../services/enrollmentManager';
 import { getCourse } from '../services/courseManager';
+import { getUserById } from '../services/userService';
 import {
     detectSyncUpdates,
     applySyncMaterials,
@@ -57,6 +58,10 @@ vi.mock('../services/enrollmentManager', () => ({
 
 vi.mock('../services/courseManager', () => ({
     getCourse: vi.fn(),
+}));
+
+vi.mock('../services/userService', () => ({
+    getUserById: vi.fn(),
 }));
 
 vi.mock('../services/courseSyncService', () => ({
@@ -242,6 +247,7 @@ describe('TeacherClassDetailPage', () => {
         vi.mocked(removeStudentFromClass).mockResolvedValue({ success: true });
         vi.mocked(getLinkedCourses).mockResolvedValue([mockCourseLink as never]);
         vi.mocked(getCourse).mockResolvedValue(mockCourse as never);
+        vi.mocked(getUserById).mockResolvedValue(null);
         vi.mocked(unlinkCourseFromClass).mockResolvedValue({ success: true });
         vi.mocked(syncCourseWithOriginal).mockResolvedValue({ success: true } as never);
         vi.mocked(detectSyncUpdates).mockResolvedValue({
@@ -459,13 +465,87 @@ describe('TeacherClassDetailPage', () => {
         );
     });
 
-    it('renders inline Zalo settings and lifecycle controls inside Settings tab', async () => {
+    it('renders hydrated student photo avatars on the left of name and email with initials fallback on error', async () => {
+        vi.mocked(getUserById).mockImplementation(async (uid: string) => {
+            if (uid === 'stu-active') {
+                return {
+                    uid,
+                    displayName: 'Quoc Bao',
+                    email: 'bao@student.edu',
+                    role: 'student',
+                    avatarUrl: 'https://cdn.example.com/avatars/bao.jpg',
+                    photoURL: 'https://cdn.example.com/avatars/bao-google.jpg',
+                } as never;
+            }
+            if (uid === 'stu-pending') {
+                return {
+                    uid,
+                    displayName: 'Minh Anh',
+                    email: 'anh@student.edu',
+                    role: 'student',
+                    photoURL: null,
+                } as never;
+            }
+            return null;
+        });
+
+        renderDetail();
+        await waitFor(() => expect(screen.getByText('Quoc Bao')).toBeInTheDocument());
+
+        // Active roster row renders circular avatar before student name/email
+        const activeRow = screen.getByText('Quoc Bao').closest('tr');
+        expect(activeRow).not.toBeNull();
+        const activePrimaryCell = activeRow!.querySelector('.tc-roster-identity');
+        expect(activePrimaryCell).not.toBeNull();
+        const activeAvatar = within(activePrimaryCell as HTMLElement).getByTestId('roster-student-avatar');
+        expect(activePrimaryCell!.firstElementChild).toBe(activeAvatar);
+
+        // Hydrated custom avatarUrl wins over photoURL
+        await waitFor(() => {
+            const img = activeAvatar.querySelector('img');
+            expect(img).not.toBeNull();
+            expect(img).toHaveAttribute('src', 'https://cdn.example.com/avatars/bao.jpg');
+        });
+
+        // Graceful onError fallback removes img and leaves initials visible
+        const activeImg = activeAvatar.querySelector('img') as HTMLImageElement;
+        fireEvent.error(activeImg);
+        await waitFor(() => {
+            expect(activeAvatar.querySelector('img')).toBeNull();
+            expect(activeAvatar).toHaveTextContent('QB');
+        });
+
+        // Pending student without photo renders tinted initials avatar on the left
+        const pendingIdentity = screen.getByText('Minh Anh').closest('.tc-pending-row__identity');
+        expect(pendingIdentity).not.toBeNull();
+        const pendingAvatar = within(pendingIdentity as HTMLElement).getByTestId('roster-student-avatar');
+        expect(pendingIdentity!.firstElementChild).toBe(pendingAvatar);
+        expect(pendingAvatar.querySelector('img')).toBeNull();
+        expect(pendingAvatar).toHaveTextContent('MA');
+    });
+
+    it('renders Class Access & Capacity specs, inline Zalo settings, and lifecycle controls inside Settings tab', async () => {
         renderDetail();
         await waitFor(() => expect(screen.getByRole('heading', { name: 'Math Class' })).toBeInTheDocument());
 
         fireEvent.click(screen.getByRole('tab', { name: /Settings/i }));
+
+        // Class Access & Capacity balanced 6-spec strip
+        const accessSection = screen.getByRole('region', { name: /Class access and capacity/i });
+        expect(within(accessSection).getByText('MATH101')).toBeInTheDocument();
+        expect(within(accessSection).getByText('Active')).toBeInTheDocument();
+        expect(within(accessSection).getByText('1 / 40 seats')).toBeInTheDocument();
+        expect(within(accessSection).getByText('Allowed')).toBeInTheDocument();
+        expect(within(accessSection).getByText('Optional')).toBeInTheDocument();
+
+        fireEvent.click(within(accessSection).getByRole('button', { name: /Copy class code MATH101/i }));
+        await waitFor(() => {
+            expect(mockWriteText).toHaveBeenCalledWith('MATH101');
+        });
+
         expect(screen.getByTestId('zalo-settings')).toHaveTextContent('Zalo settings for Math Class');
 
+        // Lifecycle actions: Pause, Archive, Delete
         fireEvent.click(screen.getByRole('button', { name: 'Pause Class' }));
         const pauseDialog = screen.getByRole('dialog');
         fireEvent.click(within(pauseDialog).getByRole('button', { name: 'Pause Class' }));
@@ -473,6 +553,9 @@ describe('TeacherClassDetailPage', () => {
         await waitFor(() => {
             expect(classManager.updateClassStatus).toHaveBeenCalledWith('class1', 'paused');
         });
+
+        expect(screen.getByRole('button', { name: 'Archive Class' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Delete Class' })).toBeInTheDocument();
     });
 
     it('reports explicit error/warning toasts when course sync fails or partially fails', async () => {

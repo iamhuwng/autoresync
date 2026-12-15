@@ -27,6 +27,26 @@ it('preserves Gemini structured-generation options and response metadata through
   expect(result.response.usageMetadata).toEqual(reply.usageMetadata);
 });
 
+it('filters Gemini thought parts from response.text()', async () => {
+  const reply = {
+    candidates: [{
+      content: {
+        parts: [
+          { text: 'internal reasoning scratchpad', thought: true },
+          { text: '{"passages":[' },
+          { text: ']}' },
+        ],
+      },
+      finishReason: 'STOP',
+    }],
+  };
+  fetchMock.mockResolvedValue(Response.json(reply));
+  const result = await new GoogleGenerativeAI('opaque-key-id')
+    .getGenerativeModel({ model: 'gemini-3.5-flash-lite' })
+    .generateContent('Parse');
+  expect(result.response.text()).toBe('{"passages":[]}');
+});
+
 it('preserves Groq request options and quota errors without a direct-provider fallback', async () => {
   const request = { model: 'qwen/qwen3.8-27b', messages: [{ role: 'user', content: 'Grade this' }], response_format: { type: 'json_object' }, reasoning_effort: 'none' };
   fetchMock.mockResolvedValue(Response.json({ error: 'quota exhausted' }, { status: 429 }));

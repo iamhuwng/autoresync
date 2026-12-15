@@ -5,7 +5,7 @@
  * the persistent TeacherShellRoute:
  *   1. Today & This Week (default): 2-column selected-day agenda + real visual calendar
  *   2. All Homework: Recipient-first catalog with HoverCard preview, FilterMenu & Bulk Dock
- *   3. By Class / Student: Full-width class/student directory + student-truthful inspector
+ *   3. By Class: Full-width class directory with student search + student-truthful inspector
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -741,20 +741,15 @@ export function TeacherHomeworkListPage() {
         }
     }, [refreshAll, studentResetTarget]);
 
-    const targetCount = useMemo(() => {
+    const classTargetCount = useMemo(() => {
         const classIds = new Set<string>();
-        const directStudentIds = new Set<string>();
         for (const hw of homework) {
             if (hw.archived) continue;
             if (hw.target.type === 'class') {
                 classIds.add(hw.target.classId);
-            } else if (hw.target.type === 'students') {
-                for (const sid of hw.target.studentIds) {
-                    directStudentIds.add(sid);
-                }
             }
         }
-        return classIds.size + directStudentIds.size;
+        return classIds.size;
     }, [homework]);
 
     const tabItems = useMemo<readonly HomeworkLayerStackTabItem<HomeworkWorkspaceTab>[]>(() => [
@@ -770,10 +765,10 @@ export function TeacherHomeworkListPage() {
         },
         {
             id: 'by_class',
-            label: 'By Class / Student',
-            count: targetCount > 0 ? targetCount : undefined,
+            label: 'By Class',
+            count: classTargetCount > 0 ? classTargetCount : undefined,
         },
-    ], [activeCatalogCount, targetCount, todayUrgentCount]);
+    ], [activeCatalogCount, classTargetCount, todayUrgentCount]);
 
     const bulkActions = useMemo<readonly TeacherBulkDockAction[]>(() => {
         const actions: TeacherBulkDockAction[] = [

@@ -1,129 +1,124 @@
-.wsm-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 1400;
-    background: rgba(15, 23, 42, 0.48);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 24px;
-}
+/* WritingSuggestionsReviewModal — Warm-Matte NativeDialog Surface */
 
-.wsm-modal {
-    width: min(1120px, 100%);
-    max-height: min(88vh, 920px);
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    border-radius: 22px;
-    background: #ffffff;
-    border: 1px solid #d7dee8;
-    box-shadow: 0 28px 70px rgba(15, 23, 42, 0.22);
-    padding: 22px;
-}
-
-.wsm-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 16px;
-}
-
-.wsm-header h2 {
-    margin: 0;
-    color: #0f172a;
-    font-size: 1.35rem;
-}
-
-.wsm-header p {
-    margin: 6px 0 0;
-    color: #5f6b7a;
-    line-height: 1.5;
+.assignment-dialog.teacher-modal-dialog.wsm-dialog {
+    width: min(1040px, calc(100vw - 24px));
+    max-width: 1040px;
+    background: var(--teacher-surface, #fffefa);
 }
 
 .wsm-header-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: 8px;
+    padding: 10px 22px;
+    border-bottom: 1px solid var(--teacher-border-soft, #efece3);
+    background: var(--teacher-canvas, #faf8f3);
+}
+
+.wsm-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    color: var(--teacher-ink, #2f3831);
+    font-family: var(--teacher-sans, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif);
 }
 
 .wsm-toolbar {
     display: flex;
     flex-wrap: wrap;
-    gap: 14px;
+    gap: 14px 20px;
     align-items: flex-start;
     justify-content: space-between;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--teacher-border-soft, #efece3);
 }
 
 .wsm-filter-group {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
 }
 
 .wsm-filter-group span {
-    color: #475569;
-    font-size: 0.82rem;
+    color: var(--teacher-dim, #77786d);
+    font-size: 0.7rem;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.05em;
 }
 
 .wsm-chip-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px;
 }
 
 .wsm-chip {
+    min-height: 32px;
     border-radius: 999px;
-    border: 1px solid #cbd5e1;
-    background: #ffffff;
-    color: #334155;
-    font-size: 0.85rem;
+    border: 1px solid var(--teacher-border-strong, #d7d3c6);
+    background: var(--teacher-surface, #fffefa);
+    color: var(--teacher-ink, #2f3831);
+    font-family: inherit;
+    font-size: 0.8rem;
     font-weight: 600;
-    padding: 8px 12px;
+    font-variant-numeric: tabular-nums;
+    padding: 0 12px;
     cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.wsm-chip:hover:not(.active) {
+    background: var(--teacher-subtle, #f3f1ea);
 }
 
 .wsm-chip.active {
-    background: #0f766e;
-    border-color: #0f766e;
-    color: #ffffff;
+    background: var(--teacher-accent, #3f6a58);
+    border-color: var(--teacher-accent, #3f6a58);
+    color: #fffefa;
+}
+
+.wsm-chip:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 2px;
 }
 
 .wsm-state-card {
-    border-radius: 16px;
-    border: 1px solid #d7dee8;
-    background: #f8fafc;
-    padding: 16px 18px;
+    border-radius: 10px;
+    border: 1px solid var(--teacher-border, #e7e3d8);
+    background: var(--teacher-canvas, #faf8f3);
+    padding: 13px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
 }
 
 .wsm-state-card p {
     margin: 0;
-    color: #475569;
+    color: var(--teacher-muted, #63685e);
+    font-size: var(--teacher-body-size, 0.875rem);
     line-height: 1.5;
 }
 
 .wsm-state-card-warning {
-    background: #fff7ed;
-    border-color: #fed7aa;
+    background: var(--teacher-warm, #f4e4d8);
+    border-color: rgba(140, 74, 47, 0.24);
+}
+
+.wsm-state-card-warning p {
+    color: var(--teacher-warm-ink, #8c4a2f);
 }
 
 .wsm-list {
-    min-height: 0;
-    overflow: auto;
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    padding-right: 4px;
+    gap: 16px;
 }
 
 .wsm-sentence-group {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
 }
 
 .wsm-sentence-group-header {
@@ -131,26 +126,23 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    background: #ffffff;
     padding: 4px 0;
 }
 
 .wsm-sentence-count {
-    color: #64748b;
-    font-size: 0.8rem;
+    color: var(--teacher-dim, #77786d);
+    font-size: 0.72rem;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.05em;
+    font-variant-numeric: tabular-nums;
 }
 
 .wsm-card {
-    border: 1px solid #d7dee8;
-    border-radius: 16px;
-    background: #f8fafc;
-    padding: 16px;
+    border: 1px solid var(--teacher-border, #e7e3d8);
+    border-radius: 12px;
+    background: var(--teacher-canvas, #faf8f3);
+    padding: 14px 16px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -160,92 +152,95 @@
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 16px;
+    gap: 14px;
 }
 
 .wsm-card-header strong {
-    color: #0f172a;
-    font-size: 1rem;
+    color: var(--teacher-heading, #384a3b);
+    font-size: 0.95rem;
+    font-weight: 600;
 }
 
 .wsm-meta-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 8px;
+    gap: 6px;
+    margin-top: 6px;
 }
 
 .wsm-meta-pill,
 .wsm-sentence-label {
     border-radius: 999px;
-    background: #ffffff;
-    border: 1px solid #dbe3ec;
-    color: #475569;
-    font-size: 0.78rem;
-    font-weight: 700;
-    padding: 4px 10px;
+    background: var(--teacher-surface, #fffefa);
+    border: 1px solid var(--teacher-border, #e7e3d8);
+    color: var(--teacher-muted, #63685e);
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 3px 9px;
     text-transform: capitalize;
 }
 
 .wsm-meta-pill.status-approved {
-    background: #ecfdf5;
-    border-color: #a7f3d0;
-    color: #047857;
+    background: var(--teacher-accent-soft, #e7f0e4);
+    border-color: rgba(63, 106, 88, 0.26);
+    color: var(--teacher-section-ink, #263d31);
 }
 
 .wsm-meta-pill.status-dismissed {
-    background: #f8fafc;
-    border-color: #cbd5e1;
-    color: #64748b;
+    background: var(--teacher-subtle, #f3f1ea);
+    border-color: var(--teacher-border, #e7e3d8);
+    color: var(--teacher-dim, #77786d);
 }
 
 .wsm-meta-pill.status-pending {
-    background: #eff6ff;
-    border-color: #bfdbfe;
-    color: #1d4ed8;
+    background: var(--teacher-warm, #f4e4d8);
+    border-color: rgba(140, 74, 47, 0.24);
+    color: var(--teacher-warm-ink, #8c4a2f);
 }
 
 .wsm-anchor {
-    border-left: 3px solid #94a3b8;
+    border-left: 2.5px solid var(--teacher-accent, #3f6a58);
     padding-left: 10px;
-    color: #1e293b;
-    font-size: 0.92rem;
+    color: var(--teacher-ink, #2f3831);
+    font-size: var(--teacher-body-size, 0.875rem);
+    font-style: italic;
 }
 
 .wsm-reason {
     margin: 0;
-    color: #475569;
-    font-size: 0.92rem;
+    color: var(--teacher-muted, #63685e);
+    font-size: var(--teacher-body-size, 0.875rem);
     line-height: 1.5;
 }
 
 .wsm-proposal {
-    border-radius: 12px;
-    background: #ffffff;
-    border: 1px solid #dde5ee;
+    border-radius: 8px;
+    background: var(--teacher-surface, #fffefa);
+    border: 1px solid var(--teacher-border, #e7e3d8);
     padding: 10px 12px;
-    color: #0f172a;
-    font-size: 0.92rem;
+    color: var(--teacher-ink, #2f3831);
+    font-size: var(--teacher-body-size, 0.875rem);
     line-height: 1.5;
 }
 
 .wsm-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: 8px;
 }
 
-@media (max-width: 900px) {
-    .wsm-backdrop {
-        padding: 12px;
+@media (max-width: 699px) {
+    .wsm-header-actions {
+        padding: 10px 16px;
     }
 
-    .wsm-modal {
-        max-height: 94vh;
-        padding: 18px;
+    .wsm-chip {
+        min-height: 40px;
     }
+}
 
-    .wsm-header {
-        flex-direction: column;
+@media (pointer: coarse) {
+    .wsm-chip {
+        min-height: 44px;
     }
 }

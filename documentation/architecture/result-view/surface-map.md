@@ -1,5 +1,9 @@
 ﻿# Result View Surface Map
 
+## 2026-12-16 Teacher Workspace Findings Sweep — Writing Grading Studio Sync (F20)
+
+`WritingGradingPage` (`/teacher/grading/writing/:submissionId`, writing `editor` lifecycle role) retires legacy `TeacherHeader` and aligns onto Teacher View Warm-Matte Focused Studio styling (`.teacher-workspace-viewport`, full-bleed sticky studio bar, `TeacherStateBlock`, `useTeacherNavigationGuard`, `TeacherOriginState` back navigation, shared `toast` announcements, and `NativeDialog` for leave/takeover/regrade/suggestions dialogs) across `WritingGradingPage.tsx` and its mounted `src/components/writing-grading/*` sub-surfaces. No saved-result shell (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), `ResultDetailPage` dispatch, `AcademicRecordPage`, `TeacherStudentHistoryPage`, or `test_results/{resultId}` storage path changes.
+
 ## 2026-12-14 Teacher Classes & Class Detail Tier 2 Overhaul
 
 `TeacherClassesPage` (`/teacher/classes`) and `TeacherClassDetailPage` (`/teacher/classes/:classId`) migrate onto persistent `TeacherShellRoute`, `WorkspaceLedgerLayout`, and `RecordDetailLayout` with warm native `CreateClassDialog`, `LinkCourseModal`, and `ExtendCourseModal`, and register new `FEATURE_IDS.classes` observability actions in `src/config/featureRegistry.ts`. Active roster rows wire `History` to `TEACHER_STUDENT_HISTORY` with `TeacherOriginState`, and Class Tests preserves `TEACHER_TEST_RESULTS` (`sessionCode: classData.id`). No saved-result shell (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), `ResultDetailPage` dispatch, `TeacherStudentHistoryPage`, or `test_results/{resultId}` storage path changes.

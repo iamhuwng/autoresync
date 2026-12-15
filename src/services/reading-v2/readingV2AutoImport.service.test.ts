@@ -535,6 +535,49 @@ describe('Auto V4 through the authenticated AI port', () => {
     );
     expect(calls()).toHaveLength(stage === 'questions' ? 2 : 1);
   });
+
+  it('emits structured stage, HTTP status, gateway error, and attempt outcomes when a gateway stage fails', async () => {
+    const events: Array<{ event: string; payload: Record<string, unknown> }> = [];
+    const extractor = rangeExtractorFor(fullTestRanges);
+    fetchMock.mockResolvedValueOnce(await successfulStageReply(extractor.parsePassagesOnly));
+    fetchMock.mockResolvedValueOnce(Response.json({
+      error: 'unavailable',
+      meta: {
+        attempts: [
+          { model: readingStageMeta.model, outcome: 'server' },
+          { model: readingStageMeta.model, outcome: 'server' },
+          { model: readingStageMeta.model, outcome: 'server' },
+        ],
+      },
+    }, { status: 503 }));
+
+    const result = await generateReadingV2AutoImportCandidate(request, {
+      ...options,
+      onDiagnosticEvent: (event, payload) => events.push({ event, payload }),
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'gemini-request-failed',
+        stage: 'auto-v4-questions',
+        providerResult: 'failure',
+      }),
+    ]);
+    expect(events).toContainEqual({
+      event: 'auto_v4_provider_stage_failed',
+      payload: {
+        stage: 'auto-v4-questions',
+        gatewayError: 'unavailable',
+        httpStatus: 503,
+        attempts: [
+          { model: readingStageMeta.model, outcome: 'server' },
+          { model: readingStageMeta.model, outcome: 'server' },
+          { model: readingStageMeta.model, outcome: 'server' },
+        ],
+      },
+    });
+  });
 });
 
 describe('readingV2AutoImport.service', () => {

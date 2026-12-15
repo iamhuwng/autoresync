@@ -2,7 +2,7 @@
  * HomeworkLayerStackTabs — Repurposed TavrixUI Layer Stack View Switcher
  *
  * Interactive isometric 3-layer frosted glass prism synchronized with three
- * frosted editorial view pills (Today & This Week, All Homework, By Class / Student).
+ * frosted editorial view pills (Today & This Week, All Homework, By Class).
  * Adapted from TavrixUI `layer-stack` (MIT, Florian Höller / adfects) and tuned to
  * LisV2 Ambient Minimalist Editorial + Teacher Forest Sage (#3F6A58).
  */

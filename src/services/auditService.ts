@@ -14,6 +14,7 @@
  */
 
 import { ref, push, serverTimestamp, query, orderByChild, limitToLast, get, startAt, endAt } from 'firebase/database';
+import * as firebaseServices from './firebaseCore';
 import { database } from './firebaseCore';
 import { AuditAction, AuditLogEntry, UserRole, SecurityAuthContext } from '../types/security.types';
 import {
@@ -87,6 +88,34 @@ export const logAuditEvent = (
     });
 };
 
+const stripUndefinedEntries = (
+    details: Record<string, unknown>
+): Record<string, unknown> => Object.fromEntries(
+    Object.entries(details).filter(([, value]) => value !== undefined)
+);
+
+const getCurrentAuth = (): { currentUser?: { uid?: string } | null } | undefined => {
+    try {
+        return Object.prototype.hasOwnProperty.call(firebaseServices, 'auth')
+            ? (firebaseServices as { auth?: { currentUser?: { uid?: string } | null } }).auth
+            : undefined;
+    } catch {
+        return undefined;
+    }
+};
+
+const canWriteAuditLog = (authContext: SecurityAuthContext | null): boolean => {
+    // RTDB rule: `audit_logs/.write` requires `auth != null`.
+    const currentAuth = getCurrentAuth();
+    if (currentAuth !== undefined && !currentAuth?.currentUser) {
+        return false;
+    }
+    if (!authContext?.userId && !currentAuth?.currentUser) {
+        return false;
+    }
+    return true;
+};
+
 /**
  * Internal async implementation of audit logging
  */
@@ -94,19 +123,24 @@ const logAuditEventAsync = async (
     params: AuditLogParams,
     authContext: SecurityAuthContext | null
 ): Promise<void> => {
+    if (!canWriteAuditLog(authContext)) {
+        return;
+    }
+
+    const currentAuth = getCurrentAuth();
     const auditRef = ref(database, 'audit_logs');
 
     const entry: Omit<AuditLogEntry, 'id'> = {
         action: params.action,
-        userId: authContext?.userId || 'anonymous',
+        userId: authContext?.userId || currentAuth?.currentUser?.uid || 'anonymous',
         userRole: authContext?.userRole || 'student',
         target: params.target,
         targetId: params.targetId,
         timestamp: new Date().toISOString(),
-        details: {
+        details: stripUndefinedEntries({
             ...params.details,
             activeRole: authContext?.activeRole,
-        },
+        }),
     };
 
     await push(auditRef, {

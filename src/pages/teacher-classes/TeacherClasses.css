@@ -668,12 +668,106 @@
     border-color: rgba(140, 74, 47, 0.16);
 }
 
+.tc-pending-row__identity {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-inline-size: 0;
+    flex: 1 1 220px;
+}
+
 .tc-pending-row__info {
     display: flex;
     flex-direction: column;
     gap: 3px;
     min-inline-size: 0;
-    flex: 1 1 200px;
+    flex: 1 1 auto;
+}
+
+/* Roster & Pending Student Circular Avatar (TavrixUI-inspired, Warm-Matte palette) */
+.tc-roster-identity {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-inline-size: 0;
+}
+
+.tc-roster-avatar {
+    position: relative;
+    display: inline-grid;
+    flex: 0 0 auto;
+    inline-size: 36px;
+    block-size: 36px;
+    vertical-align: middle;
+    user-select: none;
+}
+
+.tc-roster-avatar__face {
+    position: relative;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    inline-size: 100%;
+    block-size: 100%;
+    border-radius: 50%;
+    background: #e7f0e4;
+    color: #325747;
+}
+
+.tc-roster-avatar--sage .tc-roster-avatar__face {
+    background: #e7f0e4;
+    color: #325747;
+}
+
+.tc-roster-avatar--peach .tc-roster-avatar__face {
+    background: #f4e4d8;
+    color: #8c4a2f;
+}
+
+.tc-roster-avatar--blue .tc-roster-avatar__face {
+    background: #e4eef6;
+    color: #2f5574;
+}
+
+.tc-roster-avatar--lilac .tc-roster-avatar__face {
+    background: #ede7f4;
+    color: #5b4776;
+}
+
+.tc-roster-avatar__initials {
+    grid-area: 1 / 1;
+    font-size: 0.78rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+
+.tc-roster-avatar__img {
+    grid-area: 1 / 1;
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+    opacity: 0;
+    transition: opacity 180ms ease;
+}
+
+.tc-roster-avatar[data-ready] .tc-roster-avatar__img {
+    opacity: 1;
+}
+
+.tc-roster-avatar[data-ready] .tc-roster-avatar__initials {
+    visibility: hidden;
+}
+
+.tc-roster-avatar[data-ready] .tc-roster-avatar__face::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px rgba(47, 56, 49, 0.08);
+    pointer-events: none;
 }
 
 /* Data Tables (Roster, Homework, Class Tests) */
@@ -724,9 +818,19 @@
     min-inline-size: 0;
 }
 
+.tc-cell-primary strong {
+    color: var(--teacher-ink, #2f3831);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .tc-cell-primary small {
     font-size: var(--teacher-meta-size, 0.75rem);
     color: var(--teacher-muted, #63685e);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .tc-cell-date {
@@ -859,33 +963,63 @@
     background: rgba(250, 248, 243, 0.72);
 }
 
-/* Settings Tab Panels */
-.tc-settings-card {
-    padding: 16px 18px;
-    border-radius: 11px;
-    border: 1px solid var(--teacher-border, #e7e3d8);
-    background: #fcfaf5;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+/* Settings Tab — Flat Editorial Sections & TavrixUI Patterns (Zero Nested Cards) */
+.tc-settings-stack {
+    gap: 22px;
 }
 
-.tc-spec-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-    gap: 14px 18px;
+.tc-settings-section {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-inline-size: 0;
+}
+
+.tc-settings-section__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.tc-settings-section__title {
+    margin: 0;
+    font: 600 0.95rem/1.3 var(--teacher-sans);
+    color: var(--teacher-heading, #384a3b);
+}
+
+.tc-settings-divider {
+    border: 0;
+    border-block-start: 1px solid var(--teacher-border-soft, #efece3);
     margin: 0;
 }
 
-.tc-spec-grid > div {
+/* Balanced 3x2 Tonal Spec Strip (0 orphan rows across desktop, tablet, phone) */
+.tc-spec-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1px;
+    margin: 0;
+    border-radius: 10px;
+    border: 1px solid var(--teacher-border-soft, #efece3);
+    background: var(--teacher-border-soft, #efece3);
+    overflow: hidden;
+}
+
+.tc-spec-cell {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 4px;
+    justify-content: center;
+    gap: 6px;
+    min-inline-size: 0;
+    padding: 13px 16px;
+    background: var(--teacher-canvas, #faf8f3);
 }
 
-.tc-spec-grid dt {
-    font-size: 0.69rem;
+.tc-spec-cell dt {
+    font-size: 0.68rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.06em;
@@ -893,25 +1027,169 @@
     margin: 0;
 }
 
-.tc-spec-grid dd {
+.tc-spec-cell dd {
     margin: 0;
     font-size: var(--teacher-body-size, 0.875rem);
     color: var(--teacher-ink, #2f3831);
+    max-inline-size: 100%;
 }
 
-.tc-settings-lifecycle {
-    flex-direction: row;
+.tc-spec-value {
+    font-weight: 500;
+    color: var(--teacher-ink, #2f3831);
+}
+
+.tc-code-btn--spec {
+    min-block-size: 28px;
+    padding: 3px 9px;
+    border-radius: 7px;
+    background: var(--teacher-surface, #fffefa);
+    border-color: var(--teacher-border-strong, #d7d3c6);
+}
+
+.tc-code-btn__hint {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--teacher-muted, #63685e);
+}
+
+.tc-code-btn--spec:hover .tc-code-btn__hint {
+    color: var(--teacher-accent, #3f6a58);
+}
+
+/* TavrixUI-inspired Status Badges with Leading Dot */
+.tc-badge {
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 14px 20px;
-    flex-wrap: wrap;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: transparent;
+    background: var(--teacher-subtle, #f3f1ea);
+    color: var(--teacher-muted, #63685e);
+    font: 600 0.74rem/1.35 var(--teacher-sans);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
 }
 
-.tc-settings-lifecycle__copy {
+.tc-badge--dot {
+    padding-inline-start: 7px;
+}
+
+.tc-badge__dot {
+    flex: none;
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.tc-badge.is-active {
+    background: var(--teacher-accent-soft, #e7f0e4);
+    border-color: rgba(63, 106, 88, 0.16);
+    color: var(--teacher-accent, #3f6a58);
+}
+
+.tc-badge.is-paused,
+.tc-badge.is-warm {
+    background: var(--teacher-warm, #f4e4d8);
+    border-color: rgba(140, 74, 47, 0.2);
+    color: var(--teacher-warm-ink, #8c4a2f);
+}
+
+.tc-badge.is-archived,
+.tc-badge.is-muted {
+    background: var(--teacher-subtle, #f3f1ea);
+    border-color: var(--teacher-border, #e7e3d8);
+    color: var(--teacher-muted, #63685e);
+}
+
+/* Inline Capacity Meter */
+.tc-capacity-cell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    inline-size: 100%;
+}
+
+.tc-capacity-meter {
+    flex: 1 1 56px;
+    max-inline-size: 108px;
+    block-size: 5px;
+    border-radius: 999px;
+    background: rgba(56, 74, 59, 0.1);
+    overflow: hidden;
+}
+
+.tc-capacity-meter > span {
+    display: block;
+    block-size: 100%;
+    border-radius: 999px;
+    background: var(--teacher-accent, #3f6a58);
+    transition: width 180ms ease;
+}
+
+.tc-capacity-meter.is-near-full > span {
+    background: var(--teacher-pencil-warm, #ac7951);
+}
+
+.tc-capacity-meter.is-full > span {
+    background: var(--teacher-red-ink, #9a3d34);
+}
+
+/* Lifecycle Action Rows */
+.tc-lifecycle-list {
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    flex: 1 1 280px;
+    border: 1px solid var(--teacher-border-soft, #efece3);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--teacher-surface, #fffefa);
+}
+
+.tc-lifecycle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 20px;
+    flex-wrap: wrap;
+    padding: 13px 16px;
+    border-block-end: 1px solid var(--teacher-border-soft, #efece3);
+}
+
+.tc-lifecycle-row:last-child {
+    border-block-end: 0;
+}
+
+.tc-lifecycle-row--danger {
+    background: rgba(245, 226, 223, 0.28);
+}
+
+.tc-lifecycle-row__copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1 1 260px;
+    min-inline-size: 0;
+}
+
+.tc-lifecycle-row__title {
+    font-size: var(--teacher-body-size, 0.875rem);
+    font-weight: 600;
+    color: var(--teacher-ink, #2f3831);
+}
+
+.tc-lifecycle-row--danger .tc-lifecycle-row__title {
+    color: var(--teacher-red-ink, #9a3d34);
+}
+
+.tc-lifecycle-row__meta {
+    font-size: var(--teacher-meta-size, 0.78rem);
+    color: var(--teacher-muted, #63685e);
+    line-height: 1.45;
 }
 
 /* Harmonize external notifications inside Settings tab without modifying shared CSS */
@@ -1212,6 +1490,23 @@
     .tc-spin {
         animation: none;
     }
+
+    .tc-roster-avatar__img,
+    .tc-capacity-meter > span {
+        transition: none;
+    }
+}
+
+@container (max-width: 680px) {
+    .tc-spec-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@container (max-width: 380px) {
+    .tc-spec-strip {
+        grid-template-columns: 1fr;
+    }
 }
 
 /* Responsive Breakpoints (Container & Pointer) */
@@ -1372,6 +1667,16 @@
     .tc-search-field--inline {
         flex: 1 1 100%;
         min-inline-size: 0;
+    }
+
+    .tc-cell-primary strong,
+    .tc-cell-primary small {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .tc-lifecycle-row .tc-btn {
+        inline-size: 100%;
     }
 }
 

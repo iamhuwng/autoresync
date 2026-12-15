@@ -1,188 +1,1194 @@
-.teacher-home *, .teacher-workspace-panel { box-sizing: border-box; }
-.teacher-home-layout { block-size: 100cqh; display: grid; grid-template-rows: auto minmax(min-content, 1fr); gap: var(--teacher-gap); }
-.teacher-home-main { inline-size: 100%; max-inline-size: 1300px; margin-inline: auto; padding: 0 var(--teacher-page-inline) var(--teacher-bottom-clearance); display: grid; grid-template-rows: minmax(min-content, 1fr) auto; gap: var(--teacher-gap); min-inline-size: 0; }
-.teacher-home h2 { margin: 0; color: var(--teacher-section-ink); font: 400 var(--teacher-section-size)/1.2 Georgia, serif; letter-spacing: -.012em; text-wrap: balance; }
-.teacher-home-section-title { --mark-ink: var(--teacher-pencil); padding-block-end: 8px; }
-.teacher-home-section-title.is-attention { --mark-ink: var(--teacher-pencil-warm); }
-.teacher-home-section-title > span { position: relative; display: inline-block; max-inline-size: 100%; }
-.teacher-home-pencil { position: absolute; inset: auto -2px -10px; inline-size: calc(100% + 4px); block-size: 17px; overflow: visible; pointer-events: none; }
-.teacher-home-pencil path { fill: none; stroke: var(--mark-ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
-.teacher-home-pencil path + path { opacity: .5; stroke-width: 1.2; }
-.teacher-home-view-switch { display: none; inline-size: 100%; max-inline-size: 1300px; margin-inline: auto; padding-inline: var(--teacher-page-inline); gap: 6px; }
-.teacher-home-view-switch button { border-width: 1px; border-style: solid; border-color: var(--teacher-border); border-radius: 8px; min-block-size: var(--teacher-control-size); padding: 5px 14px; background: var(--teacher-surface); color: var(--teacher-ink); font: inherit; cursor: pointer; }
-.teacher-home-view-switch button[aria-pressed="true"] { background: var(--teacher-accent-soft); color: var(--teacher-accent); border-color: #b8cbb1; }
-.teacher-home-top-grid { display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(0, .9fr); gap: var(--teacher-gap); min-inline-size: 0; }
-.teacher-home-schedule { min-inline-size: 0; background: var(--teacher-surface); border-width: 1px; border-style: solid; border-color: var(--teacher-border); border-radius: 18px; padding: var(--teacher-panel-padding); box-shadow: 0 2px 14px rgba(56, 74, 59, 0.045); display: flex; flex-direction: column; }
-.teacher-home-section-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; }
-.teacher-home-later { padding: 4px 10px; color: var(--teacher-dim); background: var(--teacher-subtle); border-width: 1px; border-style: solid; border-color: var(--teacher-border); border-radius: 999px; font-size: var(--teacher-meta-size); white-space: nowrap; }
-.teacher-home-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; list-style: none; margin: var(--teacher-gap) 0; padding: 0; }
-.teacher-home-week li { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0; border-radius: 12px; color: var(--teacher-muted); min-block-size: 60px; min-inline-size: 0; border-width: 1px; border-style: solid; border-color: transparent; }
-.teacher-home-week li button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; inline-size: 100%; min-inline-size: 0; min-block-size: 60px; padding: 8px 2px; border: 0; border-radius: 11px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-.teacher-home-week li button:hover { background: var(--teacher-subtle); color: var(--teacher-ink); }
-.teacher-home-week li.is-today { border-color: #b8cbb1; background: #fafcf7; color: var(--teacher-accent); }
-.teacher-home-week li.is-selected { background: var(--teacher-accent-soft); border-color: var(--teacher-accent); color: var(--teacher-accent); }
-.teacher-home-week li.is-selected button:hover { background: transparent; color: var(--teacher-accent); }
-.teacher-home-week li small { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.02em; }
-.teacher-home-week-dots { display: inline-flex; align-items: center; gap: 4px; min-block-size: 8px; }
-.teacher-home-week-dots i { display: inline-block; inline-size: 5px; block-size: 5px; border-radius: 999px; }
-.teacher-home-week-dots i.is-event { background: var(--teacher-accent); }
-.teacher-home-week-dots i.is-deadline { background: var(--teacher-warm-ink); }
-.teacher-home-schedule-events { display: flex; flex-direction: column; gap: 8px; min-block-size: 62px; max-block-size: 228px; overflow-y: auto; padding: 3px 4px 3px 3px; margin-inline: -3px; }
-.teacher-home-schedule-event,
-.teacher-home-schedule-deadline { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; inline-size: 100%; min-block-size: var(--teacher-control-size); padding: 10px 12px; border-radius: 10px; text-align: start; font: inherit; cursor: pointer; }
-.teacher-home-schedule-event { border-width: 1px; border-style: solid; border-color: #d4e1cf; border-inline-start-width: 3px; border-inline-start-color: var(--teacher-accent); background: #f5f9f3; color: var(--teacher-ink); }
-.teacher-home-schedule-event:hover { background: #eaf3e6; border-color: #b8cbb1; }
-.teacher-home-schedule-event.is-past { border-color: var(--teacher-border); border-inline-start-color: #8a8c82; background: #f6f4ee; color: var(--teacher-muted); }
-.teacher-home-schedule-event.is-past:hover { background: #efede5; border-color: var(--teacher-border-strong); }
-.teacher-home-schedule-deadline { border-width: 1px; border-style: solid; border-color: #e7d2c2; border-inline-start-width: 3px; border-inline-start-color: var(--teacher-warm-ink); background: #fcf6f0; color: var(--teacher-ink); }
-.teacher-home-schedule-deadline:hover { background: var(--teacher-warm); border-color: #d9b498; }
-.teacher-home-schedule-deadline.is-overdue { border-color: #e3c2be; border-inline-start-color: var(--teacher-red-ink); background: #fbf2f0; }
-.teacher-home-schedule-deadline.is-overdue:hover { background: var(--teacher-red); border-color: #d5a39e; }
-.teacher-home-schedule-time { color: var(--teacher-accent); font-size: var(--teacher-meta-size); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.teacher-home-schedule-event.is-past .teacher-home-schedule-time { color: var(--teacher-muted); }
-.teacher-home-schedule-deadline .teacher-home-schedule-time { color: var(--teacher-warm-ink); }
-.teacher-home-schedule-deadline.is-overdue .teacher-home-schedule-time { color: var(--teacher-red-ink); }
-.teacher-home-schedule-title { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
-.teacher-home-schedule-meta { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.teacher-home-schedule-meta small { color: var(--teacher-muted); font-size: var(--teacher-meta-size); max-inline-size: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.teacher-home-schedule-icon { color: var(--teacher-accent); flex-shrink: 0; }
-.teacher-home-schedule-tag { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 999px; font-size: 0.7rem; font-weight: 600; white-space: nowrap; }
-.teacher-home-schedule-tag.is-deadline { background: var(--teacher-warm); color: var(--teacher-warm-ink); }
-.teacher-home-schedule-tag.is-past { background: var(--teacher-border-soft); color: var(--teacher-muted); }
-.teacher-home-schedule-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-block-start: 0; }
-.teacher-home-schedule-error p { margin: 0; }
-.teacher-home-week span, .teacher-home-week small { font-size: var(--teacher-meta-size); }
-.teacher-home-week strong { font-size: calc(var(--teacher-body-size) * 1.12); font-weight: 600; font-variant-numeric: tabular-nums; }
-.teacher-home-schedule-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-block-start: auto; padding-block-start: 12px; border-block-start-width: 1px; border-block-start-style: solid; border-block-start-color: var(--teacher-border); font-size: var(--teacher-meta-size); color: var(--teacher-dim); }
-.teacher-home-work { padding: 7px 3px; min-inline-size: 0; }
-.teacher-home-attention-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-block-end: var(--teacher-gap); }
-.teacher-home-attention-heading > span { font-size: var(--teacher-meta-size); color: var(--teacher-dim); }
-.teacher-home-work-links { display: grid; gap: 10px; }
-.teacher-home-work-links button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; inline-size: 100%; min-block-size: var(--teacher-control-size); text-align: start; padding: calc(var(--teacher-panel-padding) * .5); background: var(--teacher-surface); border-width: 1px; border-style: solid; border-color: var(--teacher-border); border-radius: 14px; box-shadow: 0 2px 10px #384a3b08; font: inherit; color: inherit; cursor: pointer; }
-.teacher-home-work-links button:hover { border-color: #b5c2ac; }
-.teacher-home-work-links strong, .teacher-home-rows strong { display: block; font-weight: 500; color: var(--teacher-ink); }
-.teacher-home-attention-copy { min-inline-size: 0; }
-.teacher-home-attention-copy small { display: block; margin-block-start: 3px; font-size: var(--teacher-meta-size); color: var(--teacher-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.teacher-home-attention-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-start: 8px; font-size: var(--teacher-meta-size); }
-.teacher-home-attention-error button { font: inherit; color: var(--teacher-accent); background: var(--teacher-surface); border-width: 1px; border-style: solid; border-color: var(--teacher-border); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
-.teacher-home-rows small { display: block; color: var(--teacher-dim); font-size: var(--teacher-meta-size); margin-block-start: 3px; }
-.teacher-home-action-pill { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px; font-size: var(--teacher-meta-size); white-space: nowrap; }
-.teacher-home-action-pill.is-red { color: var(--teacher-red-ink); background: var(--teacher-red); }
-.teacher-home-action-pill.is-warm { color: var(--teacher-warm-ink); background: var(--teacher-warm); }
-.teacher-home-action-pill.is-sage { color: var(--teacher-accent); background: var(--teacher-accent-soft); }
-.teacher-home-quick-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: var(--teacher-gap); }
-.teacher-home-quick-actions button { display: inline-flex; align-items: center; gap: 6px; min-block-size: var(--teacher-control-size); padding: 5px 13px; border-width: 1px; border-style: solid; border-color: var(--teacher-border-strong); border-radius: 8px; background: var(--teacher-surface); color: var(--teacher-ink); font: inherit; cursor: pointer; }
-.teacher-home-quick-actions button.is-quiet { border-color: transparent; background: transparent; color: var(--teacher-accent); }
-.teacher-home-quick-actions button:hover { background: var(--teacher-subtle); }
-.teacher-home-bottom-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--teacher-gap); padding-block-start: var(--teacher-gap); border-block-start-width: 1px; border-block-start-style: solid; border-block-start-color: var(--teacher-border); }
-/* Ink trail sits over the original separator space. */
-.teacher-home-schedule-footer, .teacher-home-bottom-grid { position: relative; border-block-start-color: transparent; }
-.teacher-home-schedule-footer::before, .teacher-home-bottom-grid::before {
-    content: "";
+/* Teacher Home — Proposal 1 "Tactile Desk" (Warm-Matte Operational Hub) */
+.teacher-home *,
+.teacher-workspace-panel {
+    box-sizing: border-box;
+}
+
+.teacher-home {
+    --desk-paper: var(--teacher-surface, #fffefa);
+    --desk-paper-soft: #f3efe5;
+    --desk-border: rgba(47, 56, 49, 0.13);
+    --desk-border-strong: rgba(47, 56, 49, 0.22);
+    --desk-ink: var(--teacher-ink, #273029);
+    --desk-heading: var(--teacher-heading, #324335);
+    --desk-muted: var(--teacher-muted, #63685e);
+    --desk-dim: var(--teacher-dim, #77786d);
+    --desk-sage: var(--teacher-accent, #3f6a58);
+    --desk-sage-deep: #2c4e40;
+    --desk-sage-soft: var(--teacher-accent-soft, #e6f0e4);
+    --desk-terra: var(--teacher-red-ink, #9a3d34);
+    --desk-terra-soft: var(--teacher-red, #f7e8e5);
+    --desk-amber: #946025;
+    --desk-amber-soft: #f7efe1;
+    --desk-slate: #3b5568;
+    --desk-slate-soft: #e7eef3;
+    --desk-serif: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+    --desk-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.teacher-home-layout {
+    min-block-size: 100cqh;
+    display: grid;
+    grid-template-rows: auto minmax(min-content, 1fr);
+    gap: var(--teacher-gap);
+}
+
+.teacher-home-main {
+    inline-size: 100%;
+    max-inline-size: 1300px;
+    margin-inline: auto;
+    padding: 0 var(--teacher-page-inline) var(--teacher-bottom-clearance);
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--teacher-gap) + 2px);
+    min-inline-size: 0;
+}
+
+.teacher-home h2 {
+    margin: 0;
+    color: var(--desk-heading);
+    font: 400 var(--teacher-section-size) / 1.2 var(--desk-serif);
+    letter-spacing: -0.012em;
+    text-wrap: balance;
+}
+
+.teacher-home :focus-visible {
+    outline: 2px solid var(--desk-sage);
+    outline-offset: 2px;
+}
+
+.teacher-home-main:focus {
+    outline-offset: -3px;
+}
+
+/* Compact View Switch (Narrow / Short Viewports) */
+.teacher-home-view-switch {
+    display: none;
+    inline-size: 100%;
+    max-inline-size: 1300px;
+    margin-inline: auto;
+    padding-inline: var(--teacher-page-inline);
+    gap: 6px;
+}
+
+.teacher-home-view-switch button {
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border);
+    border-radius: 8px;
+    min-block-size: var(--teacher-control-size);
+    padding: 5px 14px;
+    background: var(--desk-paper);
+    color: var(--desk-ink);
+    font: 500 var(--teacher-body-size) / 1 var(--teacher-sans);
+    cursor: pointer;
+}
+
+.teacher-home-view-switch button[aria-pressed='true'] {
+    background: var(--desk-sage-soft);
+    color: var(--desk-sage-deep);
+    border-color: #b8cbb1;
+}
+
+/* Shared Tactile Controls */
+.tactile-eyebrow {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--desk-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tactile-eyebrow--sage {
+    color: var(--desk-sage);
+}
+
+.tactile-eyebrow--terra {
+    color: var(--desk-terra);
+}
+
+.tactile-eyebrow--slate {
+    color: var(--desk-slate);
+}
+
+.tactile-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-block-size: 30px;
+    padding: 5px 11px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--desk-border-strong);
+    border-radius: 8px;
+    background: var(--desk-paper);
+    color: var(--desk-heading);
+    font: 600 0.8rem / 1 var(--teacher-sans);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.tactile-btn:hover:not(:disabled) {
+    border-color: var(--desk-sage);
+    background: var(--desk-sage-soft);
+}
+
+.tactile-btn:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.tactile-btn--sage {
+    background: var(--desk-sage);
+    color: #fff;
+    border-color: var(--desk-sage);
+}
+
+.tactile-btn--sage:hover:not(:disabled) {
+    background: var(--desk-sage-deep);
+    border-color: var(--desk-sage-deep);
+    color: #fff;
+}
+
+.tactile-btn--ghost {
+    background: transparent;
+    border-color: transparent;
+    color: var(--desk-muted);
+}
+
+.tactile-btn--ghost:hover:not(:disabled) {
+    background: rgba(47, 56, 49, 0.06);
+    border-color: transparent;
+    color: var(--desk-ink);
+}
+
+.tactile-link-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-block-size: 30px;
+    padding: 4px 7px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--desk-sage);
+    font: 600 0.8rem / 1 var(--teacher-sans);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.tactile-link-btn:hover {
+    background: var(--desk-sage-soft);
+    color: var(--desk-sage-deep);
+}
+
+.tactile-icon-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 28px;
+    block-size: 28px;
+    padding: 0;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--desk-border);
+    border-radius: 7px;
+    background: var(--desk-paper);
+    color: var(--desk-muted);
+    cursor: pointer;
+}
+
+.tactile-icon-btn:hover {
+    border-color: var(--desk-sage);
+    background: var(--desk-sage-soft);
+    color: var(--desk-sage-deep);
+}
+
+/* =========================================================
+   TOP GRID: Interactive Month Calendar + Fanning Deck | Decision Inbox
+   ========================================================= */
+.tactile-top-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.04fr) minmax(0, 1.16fr);
+    gap: var(--teacher-gap);
+    align-items: start;
+    min-inline-size: 0;
+}
+
+.tactile-cal-deck-zone {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-inline-size: 0;
+}
+
+/* Left Top: Interactive Month Calendar */
+.tactile-cal-card {
+    background: var(--desk-paper);
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--desk-border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    box-shadow: 0 6px 20px rgba(47, 56, 49, 0.05);
+    min-inline-size: 0;
+}
+
+.tactile-cal-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-block-end: 10px;
+}
+
+.tactile-cal-month-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-inline-size: 0;
+}
+
+.tactile-cal-nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.tactile-cal-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.tactile-cal-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.tactile-cal-row--head,
+.tactile-cal-days {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 3px;
+    text-align: center;
+}
+
+.tactile-cal-dow {
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--desk-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding-block-end: 3px;
+}
+
+.tactile-cal-day {
+    position: relative;
+    appearance: none;
+    border: 1.5px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--desk-ink);
+    min-block-size: 32px;
+    padding: 4px 2px 6px;
+    font: 500 0.82rem / 1 var(--teacher-sans);
+    font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.tactile-cal-day:hover {
+    background: var(--desk-paper-soft);
+}
+
+.tactile-cal-day.is-out {
+    opacity: 0.36;
+}
+
+.tactile-cal-day.is-today {
+    background: var(--desk-sage);
+    color: #fff;
+    font-weight: 700;
+    border-radius: 999px;
+}
+
+.tactile-cal-day.is-today:hover {
+    background: var(--desk-sage-deep);
+}
+
+.tactile-cal-day.is-selected {
+    background: var(--desk-sage-soft);
+    color: var(--desk-sage-deep);
+    font-weight: 700;
+    border-color: var(--desk-sage);
+}
+
+.tactile-cal-day.is-today.is-selected {
+    background: var(--desk-sage);
+    color: #fff;
+    border-color: var(--desk-sage-deep);
+    box-shadow: 0 0 0 2px var(--desk-sage-soft);
+}
+
+.tactile-cal-day.has-event::after {
+    content: '';
     position: absolute;
-    inset-block-start: -13px;
-    inset-inline-start: 50%;
-    transform: translateX(-50%);
-    inline-size: min(180px, 70%);
-    block-size: 25px;
-    background: url('../assets/teacher-ink-trail.svg') center / contain no-repeat;
+    left: 28%;
+    right: 28%;
+    bottom: 3px;
+    height: 2px;
+    background: var(--desk-sage);
+    border-radius: 2px;
+}
+
+.tactile-cal-day.is-today.has-event::after {
+    background: #fff;
+}
+
+.tactile-cal-day.has-deadline::before {
+    content: '';
+    position: absolute;
+    top: 4px;
+    right: 5px;
+    width: 5px;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--desk-terra);
+}
+
+.tactile-cal-day.is-today.has-deadline::before {
+    box-shadow: 0 0 0 1.5px var(--desk-sage);
+}
+
+/* Left Bottom: Fanning Schedule Calendar Deck (@tavrixui/empty-calendar pattern) */
+.tactile-fan-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-inline-size: 0;
+}
+
+.tactile-fan-deck {
+    position: relative;
+    min-block-size: 162px;
+    perspective: 760px;
+}
+
+.tactile-fan-deck[data-count='1'] {
+    min-block-size: 132px;
+}
+
+.tactile-fan-deck[data-count='2'] {
+    min-block-size: 148px;
+}
+
+.tactile-fan-card {
+    position: absolute;
+    inset-inline: 0;
+    background: var(--desk-paper);
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--desk-border-strong);
+    border-radius: 13px;
+    padding: 12px 15px;
+    box-shadow: 0 8px 22px rgba(47, 56, 49, 0.08);
+    transform-origin: center bottom;
+}
+
+.tactile-fan-card[data-pos='2'] {
+    top: 0;
+    transform: translateY(0) scale(0.93) rotate(-1.5deg);
+    opacity: 0.84;
+    background: #f7f4ec;
+    z-index: 1;
+}
+
+.tactile-fan-card[data-pos='1'] {
+    top: 14px;
+    transform: translateY(0) scale(0.965) rotate(1deg);
+    opacity: 0.93;
+    background: #fcfbf6;
+    z-index: 2;
+}
+
+.tactile-fan-card[data-pos='0'] {
+    top: 28px;
+    transform: translateY(0) scale(1) rotate(0deg);
+    border-color: rgba(63, 106, 88, 0.36);
+    box-shadow: 0 12px 28px rgba(47, 56, 49, 0.11), inset 0 1px 0 #fff;
+    z-index: 3;
+}
+
+.tactile-fan-deck[data-count='1'] .tactile-fan-card[data-pos='0'] {
+    top: 0;
+}
+
+.tactile-fan-deck[data-count='2'] .tactile-fan-card[data-pos='1'] {
+    top: 0;
+}
+
+.tactile-fan-deck[data-count='2'] .tactile-fan-card[data-pos='0'] {
+    top: 16px;
+}
+
+.tactile-fan-card[data-pos='0'][data-tone='terra'] {
+    border-color: rgba(154, 61, 52, 0.34);
+}
+
+.tactile-fan-bring-front {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    cursor: pointer;
+}
+
+.tactile-fan-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.tactile-fan-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--desk-sage);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-inline-size: 48%;
+}
+
+.tactile-fan-meta--terra {
+    color: var(--desk-terra);
+}
+
+.tactile-fan-meta--slate {
+    color: var(--desk-slate);
+}
+
+.tactile-fan-title {
+    margin: 5px 0 3px;
+    font: 400 1.08rem / 1.25 var(--desk-serif);
+    color: var(--desk-heading);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tactile-fan-sub {
+    margin: 0;
+    font-size: 0.78rem;
+    color: var(--desk-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tactile-fan-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-block-start: 10px;
+    padding-block-start: 8px;
+    border-block-start-width: 1px;
+    border-block-start-style: dashed;
+    border-block-start-color: var(--desk-border);
+}
+
+.tactile-fan-foot-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.tactile-fan-cycle-btn {
+    color: var(--desk-muted);
+    font-size: 0.76rem;
+}
+
+.tactile-fan-state {
+    background: var(--desk-paper);
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--desk-border);
+    border-radius: 13px;
+    padding: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-shadow: 0 6px 18px rgba(47, 56, 49, 0.05);
+}
+
+.tactile-fan-state-copy,
+.tactile-fan-empty-title {
+    margin: 0;
+    color: var(--desk-muted);
+    font-size: var(--teacher-body-size);
+}
+
+.tactile-fan-empty-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.tactile-fan-empty-title {
+    color: var(--desk-heading);
+    font: 400 1rem / 1.25 var(--desk-serif);
+}
+
+.tactile-fan-inline-error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 9px;
+    background: var(--desk-terra-soft);
+    color: var(--desk-terra);
+    font-size: var(--teacher-meta-size);
+}
+
+/* =========================================================
+   RIGHT COLUMN: Self-Folding Decision Inbox (@tavrixui/decision-inbox)
+   ========================================================= */
+.tactile-decision-box {
+    background: var(--desk-paper);
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--desk-border);
+    border-radius: 14px;
+    box-shadow: 0 10px 28px rgba(47, 56, 49, 0.06);
+    overflow: hidden;
+    min-inline-size: 0;
+}
+
+.tactile-di-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 13px 16px;
+    border-block-end-width: 1px;
+    border-block-end-style: solid;
+    border-block-end-color: var(--desk-border);
+    background: linear-gradient(180deg, #fffefa 0%, #fbf9f3 100%);
+}
+
+.tactile-di-count {
+    font-size: 0.78rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: var(--desk-sage-soft);
+    color: var(--desk-sage-deep);
+    padding: 4px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+.tactile-di-count.is-clear {
+    background: var(--desk-paper-soft);
+    color: var(--desk-sage);
+}
+
+.tactile-di-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 16px;
+    background: var(--desk-terra-soft);
+    border-block-end: 1px solid rgba(154, 61, 52, 0.16);
+    color: var(--desk-terra);
+    font-size: var(--teacher-meta-size);
+}
+
+.tactile-di-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.tactile-di-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    border-block-end-width: 1px;
+    border-block-end-style: solid;
+    border-block-end-color: var(--desk-border);
+    max-block-size: 120px;
+    overflow: hidden;
+}
+
+.tactile-di-row:last-child {
+    border-block-end: 0;
+}
+
+.tactile-di-row.is-confirmed {
+    background: var(--desk-sage-soft);
+}
+
+.tactile-di-row.is-folded {
+    max-block-size: 0;
+    padding-block: 0;
+    opacity: 0;
+    border-block-end-color: transparent;
     pointer-events: none;
 }
+
+.tactile-di-dot {
+    inline-size: 8px;
+    block-size: 8px;
+    border-radius: 999px;
+    flex-shrink: 0;
+}
+
+.tactile-di-dot--sage {
+    background: var(--desk-sage);
+}
+
+.tactile-di-dot--terra {
+    background: var(--desk-terra);
+}
+
+.tactile-di-dot--amber {
+    background: var(--desk-amber);
+}
+
+.tactile-di-main {
+    min-inline-size: 0;
+    flex: 1;
+}
+
+.tactile-di-title {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--desk-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tactile-di-sub {
+    margin-block-start: 2px;
+    font-size: 0.76rem;
+    color: var(--desk-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tactile-di-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+.tactile-di-done {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--desk-sage-deep);
+    white-space: nowrap;
+}
+
+.tactile-di-empty {
+    padding: 26px 18px;
+    text-align: center;
+}
+
+.tactile-di-empty p {
+    margin: 0;
+    color: var(--desk-muted);
+}
+
+.tactile-di-empty-title {
+    font: 400 1.05rem / 1.25 var(--desk-serif);
+    color: var(--desk-heading);
+}
+
+.tactile-di-empty-sub {
+    margin-block-start: 4px !important;
+    font-size: var(--teacher-meta-size);
+    color: var(--desk-dim) !important;
+}
+
+/* =========================================================
+   BOTTOM ROW: 3 Tactile Pocket Folders (@tavrixui/side-folder)
+   ========================================================= */
+.tactile-bottom-zone {
+    min-inline-size: 0;
+}
+
+.tactile-folders-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    min-inline-size: 0;
+}
+
+.tactile-folder {
+    position: relative;
+    block-size: 176px;
+    perspective: 760px;
+    min-inline-size: 0;
+}
+
+.tactile-sf-back {
+    position: absolute;
+    inset: 0;
+    border-radius: 13px;
+    border: 1px solid rgba(63, 106, 88, 0.24);
+    background: linear-gradient(135deg, rgba(63, 106, 88, 0.14), rgba(63, 106, 88, 0.05));
+}
+
+.tactile-folder--amber .tactile-sf-back {
+    border-color: rgba(148, 96, 37, 0.25);
+    background: linear-gradient(135deg, rgba(148, 96, 37, 0.14), rgba(148, 96, 37, 0.05));
+}
+
+.tactile-folder--slate .tactile-sf-back {
+    border-color: rgba(59, 85, 104, 0.24);
+    background: linear-gradient(135deg, rgba(59, 85, 104, 0.14), rgba(59, 85, 104, 0.05));
+}
+
+.tactile-sf-sheets {
+    position: relative;
+    z-index: 2;
+    padding: 8px 10px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.tactile-sf-sheet {
+    appearance: none;
+    inline-size: 100%;
+    block-size: 28px;
+    background: var(--desk-paper);
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--desk-border-strong);
+    border-radius: 7px;
+    padding: 4px 9px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--desk-ink);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(47, 56, 49, 0.07);
+}
+
+.tactile-sf-sheet:hover {
+    border-color: var(--desk-sage);
+}
+
+.tactile-folder--amber .tactile-sf-sheet:hover {
+    border-color: var(--desk-amber);
+}
+
+.tactile-folder--slate .tactile-sf-sheet:hover {
+    border-color: var(--desk-slate);
+}
+
+.tactile-sf-sheet--static,
+.tactile-sf-sheet--error {
+    cursor: default;
+    block-size: auto;
+    min-block-size: 36px;
+}
+
+.tactile-sf-sheet--static .tactile-sf-doc-title {
+    color: var(--desk-muted);
+    font-weight: 400;
+}
+
+.tactile-sf-sheet--error {
+    border-color: rgba(154, 61, 52, 0.3);
+    background: var(--desk-terra-soft);
+}
+
+.tactile-sf-sheet--error .tactile-sf-doc-title {
+    color: var(--desk-terra);
+}
+
+.tactile-sf-retry {
+    appearance: none;
+    border: 1px solid rgba(154, 61, 52, 0.34);
+    border-radius: 6px;
+    background: var(--desk-paper);
+    color: var(--desk-terra);
+    padding: 3px 8px;
+    font: 600 0.74rem / 1 var(--teacher-sans);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.tactile-sf-doc-title {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--desk-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-inline-size: 0;
+}
+
+.tactile-sf-doc-meta {
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--desk-sage);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+}
+
+.tactile-folder--amber .tactile-sf-doc-meta {
+    color: var(--desk-amber);
+}
+
+.tactile-folder--slate .tactile-sf-doc-meta {
+    color: var(--desk-slate);
+}
+
+/* Frosted Translucent Front Pocket */
+.tactile-sf-pocket {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    block-size: 62px;
+    z-index: 6;
+    appearance: none;
+    inline-size: 100%;
+    text-align: start;
+    border-radius: 0 12px 12px 12px;
+    background: linear-gradient(180deg, rgba(63, 106, 88, 0.86) 0%, rgba(44, 78, 64, 0.96) 100%);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    color: #fff;
+    padding: 9px 13px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    cursor: pointer;
+    transform-origin: bottom center;
+    box-shadow: 0 8px 18px rgba(44, 78, 64, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+
+.tactile-sf-pocket::before {
+    content: '';
+    position: absolute;
+    top: -9px;
+    left: -1px;
+    width: 74px;
+    height: 10px;
+    border-radius: 7px 7px 0 0;
+    background: rgba(63, 106, 88, 0.88);
+}
+
+.tactile-folder--amber .tactile-sf-pocket {
+    background: linear-gradient(180deg, rgba(162, 108, 44, 0.86) 0%, rgba(128, 82, 30, 0.96) 100%);
+    box-shadow: 0 8px 18px rgba(128, 82, 30, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+.tactile-folder--amber .tactile-sf-pocket::before {
+    background: rgba(162, 108, 44, 0.86);
+}
+
+.tactile-folder--slate .tactile-sf-pocket {
+    background: linear-gradient(180deg, rgba(64, 93, 114, 0.86) 0%, rgba(46, 68, 86, 0.96) 100%);
+    box-shadow: 0 8px 18px rgba(46, 68, 86, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+.tactile-folder--slate .tactile-sf-pocket::before {
+    background: rgba(64, 93, 114, 0.86);
+}
+
+.tactile-sf-label {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    font: 400 1.04rem / 1.15 var(--desk-serif);
+}
+
+.tactile-sf-count {
+    font-variant-numeric: tabular-nums;
+}
+
+.tactile-sf-sub {
+    font-size: 0.74rem;
+    opacity: 0.9;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* =========================================================
+   TACTILE MOTION (Hover + Keyboard Focus-Within, Reduced-Motion Safe)
+   ========================================================= */
 @media (prefers-reduced-motion: no-preference) {
-    .teacher-home-schedule-footer::before, .teacher-home-bottom-grid::before {
-        background-image: url('../assets/teacher-ink-trail-sweep.svg'), url('../assets/teacher-ink-trail.svg');
+    .teacher-home button,
+    .tactile-cal-day {
+        transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+
+    .tactile-fan-card {
+        transition:
+            transform 340ms var(--desk-spring),
+            box-shadow 260ms ease,
+            opacity 260ms ease,
+            border-color 220ms ease;
+    }
+
+    .tactile-fan-deck:hover .tactile-fan-card[data-pos='2'],
+    .tactile-fan-deck:focus-within .tactile-fan-card[data-pos='2'] {
+        transform: translateY(-10px) translateX(-4px) scale(0.945) rotate(-3deg);
+        opacity: 0.98;
+    }
+
+    .tactile-fan-deck:hover .tactile-fan-card[data-pos='1'],
+    .tactile-fan-deck:focus-within .tactile-fan-card[data-pos='1'] {
+        transform: translateY(-5px) translateX(5px) scale(0.975) rotate(2deg);
+        opacity: 1;
+    }
+
+    .tactile-fan-deck:hover .tactile-fan-card[data-pos='0'],
+    .tactile-fan-deck:focus-within .tactile-fan-card[data-pos='0'] {
+        transform: translateY(3px) scale(1.006);
+    }
+
+    .tactile-di-row {
+        transition:
+            max-block-size 320ms var(--desk-spring),
+            padding 320ms var(--desk-spring),
+            opacity 240ms ease,
+            background-color 200ms ease;
+    }
+
+    .tactile-sf-sheet {
+        transition: transform 340ms var(--desk-spring), box-shadow 240ms ease, border-color 160ms ease;
+    }
+
+    .tactile-sf-pocket {
+        transition: transform 340ms var(--desk-spring), background-color 220ms ease;
+    }
+
+    .tactile-folder:hover .tactile-sf-sheet[data-sheet='0'],
+    .tactile-folder:focus-within .tactile-sf-sheet[data-sheet='0'] {
+        transform: translateX(6px) translateY(-5px) rotate(-1.2deg);
+    }
+
+    .tactile-folder:hover .tactile-sf-sheet[data-sheet='1'],
+    .tactile-folder:focus-within .tactile-sf-sheet[data-sheet='1'] {
+        transform: translateX(10px) translateY(-3px) rotate(0.5deg);
+    }
+
+    .tactile-folder:hover .tactile-sf-sheet[data-sheet='2'],
+    .tactile-folder:focus-within .tactile-sf-sheet[data-sheet='2'] {
+        transform: translateX(5px) translateY(-1px) rotate(0.9deg);
+    }
+
+    .tactile-folder:hover .tactile-sf-pocket,
+    .tactile-folder:focus-within .tactile-sf-pocket {
+        transform: rotateX(-24deg) translateY(5px);
     }
 }
-.teacher-home-list-section { min-inline-size: 0; }
-.teacher-home-text-link { display: inline-flex; align-items: center; gap: 5px; padding: 3px 5px; min-block-size: var(--teacher-control-size); flex-shrink: 0; background: transparent; border: 0; border-radius: 6px; color: var(--teacher-accent); font: inherit; cursor: pointer; white-space: nowrap; }
-.teacher-home-text-link:hover { background: var(--teacher-accent-soft); }
-.teacher-home-rows { list-style: none; padding: 0; margin: 7px 0 0; }
-.teacher-home-rows li { display: flex; gap: 10px; align-items: center; justify-content: space-between; border-block-end-width: 1px; border-block-end-style: solid; border-block-end-color: var(--teacher-border); padding-block: 3px; }
-.teacher-home-rows li:last-child { border-block-end: 0; }
-.teacher-home-rows li > div { min-inline-size: 0; }
-.teacher-home-rows strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.teacher-home-row-action { flex-shrink: 0; padding: 3px 9px; min-block-size: var(--teacher-control-size); border-width: 1px; border-style: solid; border-color: var(--teacher-border); border-radius: 7px; color: var(--teacher-ink); background: var(--teacher-surface); font: inherit; cursor: pointer; }
-.teacher-home-row-action.is-resume { background: #f2f7f0; color: var(--teacher-accent); }
-.teacher-home-state { margin: 10px 0 0; color: var(--teacher-dim); }
-.teacher-home-state p { margin: 0 0 10px; }
-.teacher-home-state button { min-block-size: var(--teacher-control-size); border-width: 1px; border-style: solid; border-color: var(--teacher-border-strong); border-radius: 8px; padding: 6px 14px; color: var(--teacher-accent); background: var(--teacher-surface); font: inherit; cursor: pointer; }
-.teacher-home :focus-visible { outline: 2px solid var(--teacher-accent); outline-offset: 2px; }
-.teacher-home-main:focus { outline-offset: -3px; }
-.teacher-home-skip { position: fixed; inset-block-start: 8px; inset-inline-start: 8px; padding: 12px; background: var(--teacher-surface); color: var(--teacher-accent); z-index: 1000; transform: translateY(-200%); }
-.teacher-home-skip:focus { transform: translateY(0); }
-@container teacher-workspace (max-width: 999px) { .teacher-home-attention-heading > span { display: none; } }
-@container teacher-workspace (min-width: 700px) and (max-height: 679px) {
-    .teacher-home-week { margin-block: 8px; }
-    .teacher-home-week li { min-block-size: 48px; }
-    .teacher-home-week li button { min-block-size: 48px; padding-block: 4px; }
-    .teacher-home-work-links { gap: 6px; }
-    .teacher-home-work-links button { padding: 8px 12px; }
-    .teacher-home-attention-heading { margin-block-end: 8px; }
+
+@media (prefers-reduced-motion: reduce) {
+    .tactile-fan-card[data-pos='2'],
+    .tactile-fan-card[data-pos='1'],
+    .tactile-fan-card[data-pos='0'] {
+        transform: none;
+    }
 }
+
+/* =========================================================
+   RESPONSIVE BREAKPOINTS (1440px -> 1024px -> 768px -> 375px -> 320px)
+   ========================================================= */
+@container teacher-workspace (max-width: 920px) {
+    .tactile-top-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .tactile-fan-deck:hover .tactile-fan-card[data-pos='2'],
+    .tactile-fan-deck:focus-within .tactile-fan-card[data-pos='2'] {
+        transform: translateY(-8px) scale(0.95);
+    }
+
+    .tactile-fan-deck:hover .tactile-fan-card[data-pos='1'],
+    .tactile-fan-deck:focus-within .tactile-fan-card[data-pos='1'] {
+        transform: translateY(-4px) scale(0.98);
+    }
+
+    .tactile-folders-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .tactile-folder {
+        block-size: auto;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .tactile-sf-sheets {
+        padding: 10px 10px 12px;
+        gap: 6px;
+    }
+
+    .tactile-sf-sheet {
+        block-size: auto;
+        min-block-size: 44px;
+        padding: 8px 12px;
+    }
+
+    .tactile-sf-pocket {
+        position: relative;
+        block-size: auto;
+        min-block-size: 58px;
+        margin-block-start: 6px;
+    }
+
+    .tactile-folder:hover .tactile-sf-sheet[data-sheet],
+    .tactile-folder:focus-within .tactile-sf-sheet[data-sheet],
+    .tactile-folder:hover .tactile-sf-pocket,
+    .tactile-folder:focus-within .tactile-sf-pocket {
+        transform: none;
+    }
+}
+
 @container teacher-workspace (max-width: 699px) {
-    .teacher-home-bottom-grid::before { display: none; }
-    .teacher-home-layout { grid-template-rows: auto auto minmax(min-content, 1fr); }
-    .teacher-home-view-switch { display: flex; }
-    .teacher-home-main { grid-template-rows: minmax(min-content, 1fr); }
-    .teacher-home-top-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(min-content, 1fr) auto; }
-    .teacher-home-bottom-grid { grid-template-columns: minmax(0, 1fr); align-content: start; border: 0; padding-block-start: 0; }
-    [data-home-view="overview"] .teacher-home-bottom-grid, [data-home-view="work"] .teacher-home-top-grid { display: none; }
-    .teacher-home-work { padding: 0; }
-    .teacher-home-work-links { gap: 7px; }
-    .teacher-home-work-links button { padding: 8px 12px; }
-    .teacher-home-attention-heading { margin-block-end: 8px; }
-    .teacher-home-week { gap: 3px; }
-    .teacher-home-schedule-event,
-    .teacher-home-schedule-deadline { grid-template-columns: auto minmax(0, 1fr); }
-    .teacher-home-schedule-meta { grid-column: 1 / -1; justify-content: flex-start; flex-wrap: wrap; }
-    .teacher-home-schedule-meta small { max-inline-size: none; }
+    .teacher-home-layout {
+        grid-template-rows: auto auto minmax(min-content, 1fr);
+    }
+
+    .teacher-home-view-switch {
+        display: flex;
+    }
+
+    [data-home-view='overview'] .tactile-bottom-zone,
+    [data-home-view='work'] .tactile-top-grid {
+        display: none;
+    }
+
+    .tactile-cal-card {
+        padding: 12px;
+    }
+
+    .tactile-cal-day {
+        min-block-size: 40px;
+    }
+
+    .tactile-btn,
+    .tactile-link-btn,
+    .tactile-icon-btn {
+        min-block-size: 44px;
+    }
+
+    .tactile-icon-btn {
+        inline-size: 44px;
+        block-size: 44px;
+    }
+
+    .tactile-di-row {
+        flex-wrap: wrap;
+        max-block-size: 180px;
+    }
+
+    .tactile-di-actions {
+        inline-size: 100%;
+        justify-content: flex-end;
+    }
 }
+
 @container teacher-workspace (max-height: 559px) {
-    .teacher-home-bottom-grid::before { display: none; }
-    .teacher-home-layout { grid-template-rows: auto auto minmax(min-content, 1fr); --teacher-gap: 8px; }
-    .teacher-home-view-switch { display: flex; }
-    .teacher-home-main { grid-template-rows: minmax(min-content, 1fr); }
-    [data-home-view="overview"] .teacher-home-bottom-grid, [data-home-view="work"] .teacher-home-top-grid { display: none; }
-    .teacher-home-bottom-grid { align-content: start; border: 0; padding-block-start: 0; }
-    .teacher-home-week { margin-block: 6px; }
-    .teacher-home-week li, .teacher-home-week li button { min-block-size: 44px; padding-block: 3px; }
-    .teacher-home-week small { display: none; }
-    .teacher-home-work-links { gap: 6px; }
-    .teacher-home-work-links button { padding: 6px 12px; }
-    .teacher-home-attention-heading { margin-block-end: 8px; }
-    .teacher-home-work { padding: 0; }
-    .teacher-home-quick-actions { margin-block-start: 8px; }
+    .teacher-home-layout {
+        grid-template-rows: auto auto minmax(min-content, 1fr);
+        --teacher-gap: 10px;
+    }
+
+    .teacher-home-view-switch {
+        display: flex;
+    }
+
+    [data-home-view='overview'] .tactile-bottom-zone,
+    [data-home-view='work'] .tactile-top-grid {
+        display: none;
+    }
 }
-@container teacher-workspace (max-width: 699px) and (max-height: 699px) {
-    .teacher-home-schedule { padding: 12px; }
-    .teacher-home-section-heading { gap: 4px; }
-    .teacher-home-later { font-size: var(--teacher-meta-size); padding: 3px 7px; }
-    .teacher-home-work-links button { padding: 7px 10px; }
-    .teacher-home-rows li { padding-block: 4px; }
-    .teacher-home-rows strong { -webkit-line-clamp: 1; }
-    .teacher-home-layout { --teacher-gap: 8px; }
-}
-@container teacher-workspace (min-width: 700px) and (max-height: 449px) {
-    .teacher-home-top-grid { grid-template-columns: minmax(0, .65fr) minmax(0, 1.35fr); }
-    .teacher-home-work { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; gap: 8px; }
-    .teacher-home-attention-heading { margin: 0; align-self: center; }
-    .teacher-home-work-links { grid-column: 1 / -1; grid-row: 2; }
-    .teacher-home-work-links button { padding-block: 4px; }
-    .teacher-home-quick-actions { grid-column: 2; grid-row: 1; margin: 0; }
-    .teacher-home-quick-actions button:not(.is-quiet) { display: none; }
-    .teacher-home-attention-error, .teacher-home-work > .teacher-home-state { grid-column: 1 / -1; }
-}
-@media (prefers-reduced-motion: no-preference) { .teacher-home button { transition: background-color 140ms ease, border-color 140ms ease; } }
-@media (prefers-reduced-motion: no-preference) {
-    .teacher-home-pencil path { stroke-dasharray: 1; animation: teacher-pencil-draw 600ms ease-out both; }
-    .teacher-home-pencil path + path { animation-delay: 140ms; }
-    @keyframes teacher-pencil-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-}
+
 @media (pointer: coarse) {
-    .teacher-home-work-links button { padding-block: min(8px, calc(var(--teacher-panel-padding) * .5)); }
-    @container teacher-workspace (min-width: 700px) and (max-height: 449px) {
-        .teacher-home-layout { --teacher-gap: 4px; }
-        .teacher-home-work, .teacher-home-work-links { gap: 4px; }
-        .teacher-home-work-links button { padding-block: 4px; }
+    .tactile-btn,
+    .tactile-link-btn,
+    .tactile-sf-retry {
+        min-block-size: 44px;
+    }
+
+    .tactile-icon-btn {
+        inline-size: 44px;
+        block-size: 44px;
+    }
+
+    .tactile-folder {
+        block-size: auto;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .tactile-sf-sheets {
+        padding: 10px 10px 12px;
+        gap: 6px;
+    }
+
+    .tactile-sf-sheet {
+        block-size: auto;
+        min-block-size: 44px;
+        padding: 8px 12px;
+    }
+
+    .tactile-sf-pocket {
+        position: relative;
+        block-size: auto;
+        min-block-size: 58px;
+        margin-block-start: 6px;
+    }
+
+    .tactile-folder:hover .tactile-sf-sheet[data-sheet],
+    .tactile-folder:focus-within .tactile-sf-sheet[data-sheet],
+    .tactile-folder:hover .tactile-sf-pocket,
+    .tactile-folder:focus-within .tactile-sf-pocket {
+        transform: none;
     }
 }
