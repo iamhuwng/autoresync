@@ -374,7 +374,7 @@ const LoginPage = () => {
     const uidToClear = userUid;
     setSwitchingAccount(true);
     setLoginError(null);
-    trackAction('switchGoogleAccount');
+    trackAction('returnToLogin', { from: 'google_registration' });
     try {
       await logout();
       if (uidToClear) {

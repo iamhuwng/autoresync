@@ -881,7 +881,7 @@ describe('LoginPage', () => {
     await user.click(switchButton);
 
     await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
-    expect(mockTrackAction).toHaveBeenCalledWith('switchGoogleAccount');
+    expect(mockTrackAction).toHaveBeenCalledWith('returnToLogin', { from: 'google_registration' });
     expect(sessionStorage.getItem('google-registration-draft:wrong-google-1')).toBeNull();
 
     // AuthContext clears user after sign-out; login view remains active without bouncing back to registration
