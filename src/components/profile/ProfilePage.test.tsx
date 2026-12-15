@@ -153,7 +153,6 @@ vi.mock('@/components/navigation/TeacherHeader', () => ({
     </header>
   ),
 }));
-vi.mock('./ProfileCompletionForm', () => ({ ProfileCompletionForm: () => null }));
 
 function installDialogPolyfill() {
   HTMLDialogElement.prototype.showModal = function showModal() {
