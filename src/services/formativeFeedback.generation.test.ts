@@ -212,4 +212,86 @@ describe('generateFormativeFeedback single-write guard', () => {
     expect(mockGet).toHaveBeenCalledTimes(1);
     expect(mockUpdate).toHaveBeenCalledTimes(1);
   });
+
+  it('reuses stored 40Q IELTS AI feedback with partial valid explanations without triggering an upgrade loop', async () => {
+    const fortyQuestionResults: Record<number, any> = {};
+    for (let q = 1; q <= 40; q += 1) {
+      fortyQuestionResults[q] = {
+        questionNumber: q,
+        isCorrect: false,
+        studentAnswer: 'FALSE',
+        correctAnswer: 'TRUE',
+        pointsEarned: 0,
+        pointsMax: 1,
+      };
+    }
+
+    const partialValidExplanations: Record<string, string> = {};
+    for (const qNum of [1, 4, 8, 14, 19, 28, 36]) {
+      partialValidExplanations[String(qNum)] =
+        `This IELTS Reading TFNG item tests paraphrase matching in the passage for Q${qNum}. You chose FALSE, which misreads the supporting paragraph clue confirming the claim. Therefore TRUE is correct. Always verify synonyms against the exact passage sentence.`;
+    }
+
+    const storedPartialIeltsFeedback = {
+      analysis: { strengths: [], revision: [], critical: [] },
+      deterministicFeedback: 'Stored 40Q deterministic baseline.',
+      generatedAt: 1710921600000,
+      resultId: 'ielts-40q-stored',
+      generationMode: 'ai',
+      aiModel: 'cf/gemma-4-26b-a4b-it',
+      totalCorrect: 0,
+      totalQuestions: 40,
+      scaledScore: 0,
+      aiFeedback: {
+        summary: 'Band 0.0 diagnostic attempt across three IELTS Reading passages.',
+        strengths: 'Completed timed session across all passages.',
+        revision: 'Target TFNG paraphrases and paragraph location tracking.',
+        critical: 'Manage 20 minutes per passage to avoid rushing.',
+      },
+      questionExplanations: partialValidExplanations,
+      fallbackQuestionExplanations: {},
+    };
+
+    mockGet.mockResolvedValue({
+      exists: () => true,
+      val: () => storedPartialIeltsFeedback,
+    });
+
+    const result = await generateFormativeFeedback(
+      {
+        ...gradingResult,
+        totalPoints: 0,
+        maxPoints: 40,
+        scaledScore: 0,
+        questionResults: fortyQuestionResults,
+      },
+      sections,
+      {
+        title: 'IELTS Reading 40Q',
+        gradeLevel: 12,
+        family: 'ielts',
+        kind: 'ielts-reading',
+        formatKind: 'ielts-reading',
+        totalQuestions: 40,
+      },
+      'ielts-40q-stored',
+      { forceAiUpgrade: true },
+    );
+
+    expect(result).toEqual({
+      saved: true,
+      aiApplied: true,
+      mode: 'ai',
+      reusedExisting: true,
+    });
+    expect(mockUpdate).toHaveBeenCalledWith(
+      { path: 'test_results/ielts-40q-stored' },
+      expect.objectContaining({
+        feedbackGenerationMeta: expect.objectContaining({
+          kind: 'ielts-reading',
+          lastOutcome: 'reused',
+        }),
+      }),
+    );
+  });
 });
