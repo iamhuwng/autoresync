@@ -2339,6 +2339,13 @@ var __overhaul = (() => {
         return { type: "info", title: "Homework reset" };
       case "homework-reminder":
         return { type: "homework_reminder", title: "Homework reminder" };
+      case "teacher-schedule":
+        return { type: "info", title: {
+          created: "New scheduled event",
+          updated: "Scheduled event updated",
+          canceled: "Scheduled event canceled",
+          reminder: "Scheduled event reminder"
+        }[input.action] };
       case "thcs-homework-assigned":
         return { type: "info", title: "New THCS homework" };
       case "writing-submitted-teacher":
@@ -2395,6 +2402,19 @@ var __overhaul = (() => {
       case "homework-reminder": {
         const title = firstDisplayText([input.homeworkTitle, input.materialTitle], labelMax) || "Homework";
         return `Your teacher reminded you to complete "${title}".`;
+      }
+      case "teacher-schedule": {
+        const title = firstDisplayText([input.eventTitle], labelMax) || "Scheduled event";
+        const when = new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Asia/Ho_Chi_Minh",
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          hourCycle: "h23"
+        }).format(input.startAtMs);
+        return input.action === "canceled" ? `"${title}" on ${when} (Vietnam time) was canceled.` : `"${title}" starts on ${when} (Vietnam time).`;
       }
       case "thcs-homework-assigned": {
         const title = firstDisplayText([input.homeworkTitle, input.materialTitle], labelMax) || "THCS homework";
@@ -2486,6 +2506,7 @@ var __overhaul = (() => {
   }
   var CANONICAL_KEYS = /* @__PURE__ */ new Set(["id", "type", "title", "message", "link", "createdAt", "read"]);
   var MESSAGE_PATTERNS = {
+    "teacher-schedule": /^"[^"]+" (?:starts on .+ \(Vietnam time\)|on .+ \(Vietnam time\) was canceled)\.$/u,
     "homework-submitted": /^.+ submitted ".+"\.$/u,
     "homework-reset": /^Your teacher removed a homework attempt(?: for ".+")?\. Open Homework to check your current status\.$/u,
     "homework-reminder": /^Your teacher reminded you to complete (?:"[^"]+"|your homework)\.$/u,
@@ -2699,6 +2720,64 @@ var __overhaul = (() => {
         if (!await db.create(authorityPath, receipt)) {
           const prior = row(await db.read(authorityPath));
           if (!prior || Object.keys(prior).length !== Object.keys(receipt).length || Object.entries(receipt).some(([key, value]) => prior[key] !== value)) throw Error("homework_conflict");
+        }
+      } else if (typeof input.sourceRulesCutoff === "string" && input.sourceRulesCutoff.length > 0) {
+        const [ownershipResolved, testSkill, deliveryEngine] = await Promise.all([
+          db.read(`${path2}/visibility/ownershipResolved`),
+          db.read(`${path2}/testSkill`),
+          db.read(`${path2}/deliveryEngine`)
+        ]);
+        if (ownershipResolved !== true && testSkill !== "writing" && deliveryEngine !== "listening") {
+          const cutoff = input.sourceRulesCutoff;
+          const cutoffMs = Date.parse(cutoff);
+          const attemptCreatedMs = typeof sourceCreatedAt === "string" ? Date.parse(sourceCreatedAt) : NaN;
+          if (!Number.isFinite(cutoffMs) || !Number.isFinite(attemptCreatedMs)) throw Error("homework_unknown");
+          const leaves = [
+            "isGuest",
+            "createdAt",
+            "context/source/type",
+            "context/source/submissionId",
+            "context/assignment/homeworkId",
+            "teacherId",
+            "classId",
+            "courseId",
+            "moduleId",
+            "writingData",
+            "writingSubmission",
+            "context/selectedTeacherId",
+            "context/sessionCode",
+            "context/classId",
+            "context/courseId",
+            "context/source/classId",
+            "context/source/courseId"
+          ];
+          const identity = [];
+          for (let index = 0; index < leaves.length; index += 3) {
+            identity.push(...await Promise.all(leaves.slice(index, index + 3).map((leaf) => db.read(`${path2}/${leaf}`, leaf === "writingData" || leaf === "writingSubmission"))));
+          }
+          const [isGuest, createdAt, sourceType, attemptId, assignmentId, ...otherContexts] = identity;
+          const materialTypeValue = typeof assignment.materialType === "string" && assignment.materialType.length > 0 ? assignment.materialType : "test";
+          if (typeof material !== "string" || !SAFE_ID_PATTERN.test(material) || isGuest !== false || !time(createdAt) || createdAt < submittedAt || createdAt > Number(occurredAt) || submittedAt <= cutoffMs || attemptCreatedMs <= cutoffMs || Number(occurredAt) < attemptCreatedMs - 3e5 || sourceType !== "homework" || attemptId !== eventId || assignmentId !== homeworkId || otherContexts.some((value) => value !== null && value !== void 0)) return deny();
+          const receipt = {
+            schemaVersion: 5,
+            materialType: materialTypeValue,
+            contextType: "homework",
+            resultId,
+            studentId,
+            ownerTeacherId: owner,
+            homeworkId,
+            homeworkSubmissionId: eventId,
+            testId: material,
+            submittedAt,
+            createdAt,
+            homeworkSubmittedAt: occurredAt,
+            sourceRulesCutoff: cutoff
+          };
+          const authorityPath = `result_notification_authority/${resultId}`;
+          if (!await db.create(authorityPath, receipt)) {
+            const prior = row(await db.read(authorityPath));
+            if (!prior || Object.keys(prior).length !== Object.keys(receipt).length || Object.entries(receipt).some(([key, value]) => prior[key] !== value)) throw Error("homework_conflict");
+          }
         }
       }
     }
@@ -3430,7 +3509,21 @@ async function verifyHomeworkResultAuthority(input) {
   const target = record(assignment.target);
   const content = record(assignment.contentRef);
   const homework = homeworkDoc.data;
-  if (assignment.id !== homeworkId || assignment.createdBy !== teacherId || target?.type !== "students" || !Array.isArray(target.studentIds) || !target.studentIds.includes(studentId) || assignment.materialSkill !== "writing" || assignment.materialId !== testId || content?.contentKind !== "ielts_writing" || content.contentId !== testId || homework.id !== homeworkSubmissionId || homework.homeworkId !== homeworkId || homework.studentId !== studentId || homework.teacherId !== teacherId || homework.resultId !== resultId || !timestamp(homework.submittedAt) || !["submitted", "graded"].includes(String(homework.status)) || homework.administrativeImport) return deny2();
+  if (assignment.id !== homeworkId || assignment.createdBy !== teacherId || assignment.materialSkill !== "writing" || assignment.materialId !== testId || content?.contentKind !== "ielts_writing" || content.contentId !== testId || homework.id !== homeworkSubmissionId || homework.homeworkId !== homeworkId || homework.studentId !== studentId || homework.teacherId !== teacherId || homework.resultId !== resultId || !timestamp(homework.submittedAt) || !["submitted", "graded"].includes(String(homework.status)) || homework.administrativeImport) return deny2();
+  let classTargetId = null;
+  if (target?.type === "students") {
+    if (!Array.isArray(target.studentIds) || !target.studentIds.includes(studentId)) return deny2();
+  } else if (target?.type === "class") {
+    if (typeof target.classId !== "string" || !ID2.test(target.classId)) return deny2();
+    classTargetId = target.classId;
+  } else if (target?.type === "group") {
+    if (typeof target.groupId !== "string" || !ID2.test(target.groupId) || !Array.isArray(target.studentIds) || !target.studentIds.includes(studentId)) return deny2();
+    const groupDoc = await input.readSource("student_groups", target.groupId, ["id", "teacherId", "studentIds"]);
+    const group = groupDoc.data;
+    if (groupDoc.name !== `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/student_groups/${target.groupId}` || group.id !== target.groupId || group.teacherId !== teacherId || !Array.isArray(group.studentIds) || !group.studentIds.includes(studentId)) return deny2();
+  } else {
+    return deny2();
+  }
   for (const [collection, id, document] of [
     ["writing_submissions", resultId, writingDoc],
     ["homework_assignments", homeworkId, assignmentDoc],
@@ -3461,6 +3554,14 @@ async function verifyHomeworkResultAuthority(input) {
     sourceRulesCutoff: cutoff
   };
   const database = await input.database();
+  if (classTargetId) {
+    const [classOwner, classStatus, memberStatus] = await Promise.all([
+      database.read(`classes/${classTargetId}/createdBy`),
+      database.read(`classes/${classTargetId}/status`),
+      database.read(`classes/${classTargetId}/students/${studentId}/status`)
+    ]);
+    if (classOwner !== teacherId || classStatus !== "active" || memberStatus !== "active") return deny2();
+  }
   const identityPaths = [
     "resultId",
     "studentId",
