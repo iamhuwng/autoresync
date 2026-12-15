@@ -50,12 +50,12 @@
           "headers": [
             {
               "key": "Cache-Control",
-              "value": "no-cache, no-store, must-revalidate"
+              "value": "no-cache, must-revalidate"
             }
           ]
         },
         {
-          "source": "**/*.@(js|mjs)",
+          "source": "/assets/*.@(js|mjs)",
           "headers": [
             {
               "key": "Content-Type",
@@ -63,12 +63,12 @@
             },
             {
               "key": "Cache-Control",
-              "value": "no-cache, no-store, must-revalidate"
+              "value": "public, max-age=31536000, immutable"
             }
           ]
         },
         {
-          "source": "**/*.css",
+          "source": "/assets/*.css",
           "headers": [
             {
               "key": "Content-Type",
@@ -76,22 +76,63 @@
             },
             {
               "key": "Cache-Control",
-              "value": "public, max-age=3600, must-revalidate"
+              "value": "public, max-age=31536000, immutable"
+            }
+          ]
+        },
+        {
+          "source": "/fonts/**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+          ]
+        },
+        {
+          "source": "/assets/material-test-types/**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+          ]
+        },
+        {
+          "source": "/@(vite.svg|plant-cell.png)",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+          ]
+        },
+        {
+          "source": "/.well-known/luyentap-release.json",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-store"
+            }
+          ]
+        },
+        {
+          "source": "404.html",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "text/html; charset=utf-8"
+            },
+            {
+              "key": "Cache-Control",
+              "value": "no-store"
             }
           ]
         }
       ],
       "rewrites": [
         {
-          "source": "/assets/*.@(js|mjs)",
-          "destination": "/__asset_missing__.js"
-        },
-        {
-          "source": "/assets/*.css",
-          "destination": "/__asset_missing__.css"
-        },
-        {
-          "source": "**",
+          "source": "!/@(assets|fonts)/**",
           "destination": "/index.html"
         }
       ]
