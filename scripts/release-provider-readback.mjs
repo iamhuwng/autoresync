@@ -21,6 +21,7 @@ export const PRODUCTION_WORKER_NAMES = Object.freeze([
   'luyentap-notification-command',
   'luyentap-notification-firestore-qa',
   'luyentap-student-agenda',
+  'luyentap-teacher-schedule',
   'r2-backup-worker',
   'r2-upload-signer',
   'thcs-gemma',
@@ -160,6 +161,37 @@ export async function readCloudflareToken(cwd, { hosting = false } = {}) {
   try { credentials = JSON.parse(credentialOutput); } catch { throw new Error('Wrangler returned an invalid authentication response.'); }
   assert(credentials?.type === 'oauth' && typeof credentials.token === 'string' && credentials.token, 'Existing Cloudflare OAuth session unavailable');
   return credentials.token;
+}
+
+export class WorkerAlreadyExistsError extends Error {}
+
+export async function assertWorkerAbsent(cwd, name, { fetchImpl = fetch, getToken = readCloudflareToken } = {}) {
+  const token = await getToken(cwd);
+  const base = 'https://api.cloudflare.com/client/v4' + account + '/workers';
+  const script = 'scripts/' + encodeURIComponent(name);
+  const checks = [
+    [script, 10007],
+    [script + '/deployments', 10007],
+    [script + '/settings', 10007],
+    [script + '/schedules', 10007],
+    [script + '/subdomain', 10007],
+    ['services/' + encodeURIComponent(name), 10090],
+  ];
+  for (const [route, code] of checks) {
+    const response = await fetchImpl(base + '/' + route, {
+      headers: { Authorization: 'Bearer ' + token }, redirect: 'error', signal: AbortSignal.timeout(15000),
+    });
+    if (response.ok) {
+      // A success after a missing script is inconsistent evidence, never a clean existence signal.
+      const ErrorType = route === script && response.status === 200 ? WorkerAlreadyExistsError : Error;
+      throw new ErrorType('Worker ' + name + ' already exists. Use the standard versions upload/deploy path.');
+    }
+    const failure = 'Cannot prove Worker absence for ' + route + ' (HTTP ' + response.status + ')';
+    assert.equal(response.status, 404, failure);
+    const body = await response.json();
+    assert(body?.success === false && body.result == null && Array.isArray(body.errors)
+      && body.errors.length === 1 && body.errors[0]?.code === code, failure);
+  }
 }
 
 export async function readWorkerState(name, cf, { includeServiceMetadata = false } = {}) {

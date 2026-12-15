@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { CLOUDFLARE_ACCOUNT_ID, PRODUCTION_WORKER_NAMES } from '../release-provider-readback.mjs';
@@ -85,6 +85,8 @@ test('worker dry-run runs checks and never uploads', async () => {
     const deps = { exec: async (command, args) => { calls.push([command, args]); if (args[0] === 'status') return result(''); if (args[0] === 'rev-parse') return result(args[1] === 'HEAD' ? 'a'.repeat(40) : 'b'.repeat(40)); return result(''); }, readState: async () => { throw new Error('offline state must not be read'); } };
     const outcome = await deployWorker({ service: 'r2-upload-signer', dryRun: true, allowDirty: true, offline: true, skipTests: true, cwd: root, deps });
     assert.equal(outcome.status, 'DRY_RUN');
+    await assert.rejects(deployWorker({ service: 'r2-upload-signer', dryRun: true, bootstrapNewWorker: true,
+      cwd: root, deps }), /configured Worker name/);
     assert.equal(outcome.priorVersionId, undefined);
     assert.match(outcome.plannedCommands.upload, /versions upload/);
     assert.equal(calls.some(([, args]) => args.includes('upload')), false);
@@ -656,4 +658,174 @@ test('guarded one-time DO migration path bypasses versions upload/deploy, verifi
     assert.equal(jsonErr.rollbackFloorVersionId, uuid);
     assert.equal(jsonErr.rollbackCommand, null);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('secrets files are restricted to bootstrap and require a path', () => {
+  const bootstrap = ['example', '--bootstrap-new-worker'];
+  for (const args of [['--secrets-file', 'a.env'], ['--secrets-file=a.env']]) {
+    assert.equal(parseDeployWorkerArgs([...bootstrap, ...args]).secretsFile, 'a.env');
+    assert.throws(() => parseDeployWorkerArgs(['example', ...args]), /requires --bootstrap-new-worker/);
+    assert.throws(() => parseDeployWorkerArgs(['--list', ...args]), /--list/);
+  }
+  for (const args of [['--secrets-file'], ['--secrets-file='], ['--secrets-file', '--json']]) {
+    assert.throws(() => parseDeployWorkerArgs([...bootstrap, ...args]), /requires a path/);
+  }
+});
+
+const identityKey = 'TEACHER_SCHEDULE_SERVICE_IDENTITY';
+const googleKey = 'TEACHER_SCHEDULE_GOOGLE_SA_KEY';
+const fixtureSecrets = { [identityKey]: 'private-alpha', [googleKey]: 'private-beta' };
+
+async function temporarySecrets(t) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'bootstrap secrets '));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return path.join(await realpath(dir), 'worker.env');
+}
+
+test('bootstrap rejects unsafe or incomplete secrets before invoking Wrangler without echoing values', async t => {
+  const file = await temporarySecrets(t);
+  const service = 'luyentap-teacher-schedule';
+  const deps = { exec: async (command, args) => {
+    assert.equal(command, 'git');
+    if (args[0] === 'status') return result();
+    return result('a'.repeat(40) + (args[0] === 'ls-remote' ? ' refs/heads/main' : ''));
+  } };
+  await assert.rejects(deployWorker({ service, secretsFile: file, deps }), /requires --bootstrap-new-worker/);
+  for (const dryRun of [true, false]) {
+    const options = { service, bootstrapNewWorker: true, dryRun, deps };
+    await assert.rejects(deployWorker(options), /--secrets-file.*TEACHER_SCHEDULE_SERVICE_IDENTITY.*TEACHER_SCHEDULE_GOOGLE_SA_KEY/);
+    await assert.rejects(deployWorker({ ...options, secretsFile: 'cloudflare/../package.json' }), /outside/);
+    for (const contents of [
+      JSON.stringify({ [identityKey]: 'private-alpha' }),
+      JSON.stringify({ ...fixtureSecrets, [googleKey]: 12 }),
+      identityKey + '=private-alpha\n' + googleKey + '="  "',
+      identityKey + '=private-alpha\n' + googleKey + '=${OTHER_SECRET}',
+      '{"invalid": private-alpha}',
+    ]) {
+      await writeFile(file, contents);
+      await assert.rejects(deployWorker({ ...options, secretsFile: file }), error => {
+        assert.match(error.message, /--secrets-file/);
+        assert.doesNotMatch(error.message + formatDeployWorkerError(error, { json: true }), /private-alpha|OTHER_SECRET/);
+        return true;
+      });
+    }
+    await writeFile(file, identityKey + '=private-alpha\n' + googleKey + '=private-beta');
+    const previous = process.env[identityKey];
+    process.env[identityKey] = 'stale-ambient-value';
+    try {
+      await assert.rejects(deployWorker({ ...options, secretsFile: file }), error => {
+        assert.match(error.message, /Conflicting process environment variables.*TEACHER_SCHEDULE_SERVICE_IDENTITY/);
+        assert.doesNotMatch(error.message + formatDeployWorkerError(error, { json: true }), /stale-ambient-value|private-alpha/);
+        return true;
+      });
+    } finally {
+      if (previous === undefined) delete process.env[identityKey];
+      else process.env[identityKey] = previous;
+    }
+  }
+});
+
+test('bootstrap checks absence twice and uses direct deployment with first-deploy recovery', async t => {
+  const service = 'luyentap-teacher-schedule';
+  const file = await temporarySecrets(t);
+  await writeFile(file, JSON.stringify(fixtureSecrets));
+  const options = parseDeployWorkerArgs([service, '--bootstrap-new-worker', '--secrets-file', path.relative(process.cwd(), file)]);
+  assert.equal(options.bootstrapNewWorker, true);
+  assert.throws(() => parseDeployWorkerArgs(['--list', '--bootstrap-new-worker']), /--list/);
+  const calls = [];
+  const deps = {
+    exec: async (command, args, opts) => {
+      calls.push(args.join(' '));
+      if (args[0] === 'status') return result();
+      if (args[0] === 'rev-parse') return result('a'.repeat(40));
+      if (args[0] === 'ls-remote') return result('a'.repeat(40) + ' refs/heads/main');
+      if (args.includes('cloudflare-vitest')) return result();
+      assert.equal(opts.env.CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_ACCOUNT_ID);
+      if (args.includes('whoami')) return result(whoamiJson());
+      return result('Current Version ID: ' + uuid);
+    },
+    checkWorkerAbsent: async () => { calls.push('absent'); },
+    readState: async () => ({
+      versionId: uuid, deployment: { versions: [{ version_id: uuid, percentage: 100 }] },
+      modules: [{ name: 'index.js', sha256: 'a'.repeat(64) }],
+      migrationTag: 'v1-ai-quota-ledger',
+      bindings: [{ name: 'AI_QUOTA_LEDGER', type: 'durable_object_namespace', class_name: 'AiQuotaLedger' },
+        ...Object.keys(fixtureSecrets).map(name => ({ name, type: 'secret_text' }))],
+    }),
+    fetchImpl: async (url, init) => {
+      assert.equal(init.method, 'OPTIONS');
+      return new Response(null, { status: 204 });
+    },
+  };
+  await assert.rejects(deployWorker({ ...options, deps, dryRun: true, offline: true }), /online absence/);
+  const dry = await deployWorker({ ...options, deps, dryRun: true });
+  assert.equal(dry.plannedCommands.upload, undefined);
+  assert(dry.plannedCommands.deploy.endsWith('--secrets-file "' + file + '"'));
+  assert(calls.some(call => call.endsWith('--dry-run --secrets-file ' + file)));
+  await writeFile(file, '# comment\n\n' + identityKey + "='private-alpha'\n" + googleKey + '="private-beta"');
+  assert.match(dry.plannedCommands.deploy, /deploy --config cloudflare.* --message release:aaaaaaaa/);
+  assert.equal(calls.filter(call => call === 'absent').length, 1);
+  calls.length = 0;
+  const live = await deployWorker({ ...options, deps });
+  assert(calls.at(-1).endsWith('--secrets-file ' + file));
+  for (const outcome of [dry, live]) {
+    assert.doesNotMatch(JSON.stringify(outcome), /private-alpha|private-beta/);
+    assert.equal(outcome.priorVersionId, null);
+    assert.equal(outcome.priorVersion, null);
+    assert.equal(outcome.rollbackCommand, null);
+    assert.equal(outcome.bootstrapped, true);
+    assert.match(outcome.firstDeployRecovery, /explicit owner authorization/);
+  }
+  assert.equal(live.status, 'VERIFIED');
+  assert.equal(live.deployedVersionId, uuid);
+  assert.equal(live.smokeProbe.status, 204);
+  assert.equal(calls.filter(call => call === 'absent').length, 2);
+  assert.equal(calls.at(-2), 'absent');
+  assert.match(calls.at(-1), /deploy --config wrangler.teacher-schedule.jsonc --message release:aaaaaaaa/);
+  assert(!calls.some(call => call.includes('versions')));
+  for (const bindings of [[], [{ name: identityKey, type: 'secret_text' }, { name: googleKey, type: 'plain_text' }]]) {
+    await assert.rejects(deployWorker({ ...options, deps: { ...deps,
+      readState: async () => ({ ...await deps.readState(), bindings }),
+      now: (() => { let t = 0; return () => t += 40000; })(),
+    } }), /missing secret_text binding/);
+  }
+  await assert.rejects(deployWorker({ ...options, deps: { ...deps,
+    exec: (...args) => {
+      if (args[1].includes('--message')) throw new Error('private-alpha');
+      return deps.exec(...args);
+    },
+  } }), error => {
+    assert.match(error.message, /redacted/);
+    assert.doesNotMatch(formatDeployWorkerError(error, { json: true }), /private-alpha/);
+    return true;
+  });
+  const migrated = await deployWorker({ ...options, secretsFile: undefined, deps, service: 'thcs-gemma', applyDoMigration: 'v1-ai-quota-ledger' });
+  assert.equal(migrated.rollbackFloorVersionId, uuid);
+  assert.equal(migrated.doMigration.observedMigrationTag, 'v1-ai-quota-ledger');
+
+  calls.length = 0;
+  let reads = 0;
+  await assert.rejects(deployWorker({ ...options, deps: { ...deps, checkWorkerAbsent: async () => {
+    if (++reads === 2) throw new Error('appeared');
+  } } }), { phase: 'pre-deploy-drift' });
+  assert(!calls.some(call => call.includes('--message')));
+  for (const [phase, override] of [
+    ['deploy', { exec: (...args) => args[1].includes('--message') ? result('invalid') : deps.exec(...args) }],
+    ['readback', { readState: async () => ({}), now: (() => { let t = 0; return () => t += 40000; })() }],
+    ['readback', { readState: async () => ({ ...await deps.readState(), deploymentAfter: { versions: [] } }),
+      now: (() => { let t = 0; return () => t += 40000; })() }],
+    ['smoke', { fetchImpl: async () => new Response(null, { status: 500 }) }],
+  ]) {
+    await assert.rejects(deployWorker({ ...options, deps: { ...deps, ...override } }), error => {
+      assert.equal(error.phase, phase);
+      const message = formatDeployWorkerError(error);
+      assert.match(message, /priorVersionId: null .*new worker bootstrap/);
+      assert.match(message, /recovery: No prior Worker version/);
+      assert.doesNotMatch(message, /rollback:/);
+      const json = JSON.parse(formatDeployWorkerError(error, { json: true }));
+      assert.equal(json.rollbackCommand, null);
+      assert.equal(json.priorVersionId, null);
+      return true;
+    });
+  }
 });

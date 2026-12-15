@@ -253,18 +253,34 @@ Every `/ai/run` error returns `{ error, retryAfter?, meta: { attempts: [{ model,
 
 ## 7. Release and test plumbing
 
-- **First deploy of the Durable Object (behaviour-free floor).** It needs `wrangler deploy` with a `new_sqlite_classes: ["AiQuotaLedger"]` migration in `wrangler.thcs-gemma.jsonc`, and `scripts/deploy-worker.mjs` needs a guarded one-time migration path that:
-  1. bypasses `versions upload` / `versions deploy`,
-  2. verifies the deployed DO migration and binding in readback,
-  3. records the post-migration version ID as the new rollback floor, and
-  4. suppresses `buildWorkerRollbackCommand()` so it never emits an unusable `versions deploy <priorVersionId>@100%` command (including on readback or smoke failure).
-  Rollback cannot go back past that deploy, so `AiQuotaLedger` ships first in a behaviour-free release (the class exists and nothing routes through it yet).
+Phase 0.1 observed `thcs-gemma` version `09d2b77a-03ec-40ff-b0c9-933a9b007325`,
+`migrationTag: null` and zero Durable Object bindings. The Worker exists and
+`v1-ai-quota-ledger` was unapplied. Recheck before release. Do not use
+`--bootstrap-new-worker` for this existing service.
+
+1. **Establish the behaviour-free floor.** From a clean checkout of `5a0bd540`, run
+   `npm run deploy:worker -- thcs-gemma --apply-do-migration v1-ai-quota-ledger --allow-non-main`.
+   This commit is an ancestor of `origin/main`. Even its deploy script requires
+   `HEAD === origin/main` for production, so the explicit exception is necessary.
+   The script uses `wrangler deploy` directly, bypassing `versions upload` and
+   `versions deploy`. Verify `AI_QUOTA_LEDGER` binds `AiQuotaLedger` and the tag
+   reads `v1-ai-quota-ledger`. Record `rollbackFloorVersionId`. The script suppresses
+   rollback commands even on readback or smoke failure. Never roll back past this floor.
+2. **Deploy the gateway.** From a clean checkout at protected `origin/main`, run
+   `npm run deploy:worker -- thcs-gemma` using standard version promotion. Before
+   Hosting promotion, require the authenticated `POST /ai/run` and maximum-size
+   Reading V2 checks below, with `cpuTime <= 10ms` and duration safely below both
+   timeouts. The preflight probe alone cannot establish task compatibility.
+
 - **Task-compatible rollback boundary across Hosting cutovers.** Every Hosting release requires a deployed Worker that implements **every `taskId` and input shape** called by that Hosting build (an earlier `/ai/run` Worker missing a later step's `taskId`, such as `reading.questions`, returns `403 denied`). Record the compatible Worker/Hosting version pair at each step's cutover (Steps 3, 4, and 5). Because [`scripts/deploy-live.mjs`](../../scripts/deploy-live.mjs)'s rollback command targets the immediately preceding Hosting version—which may itself call `/ai/run`—always verify the selected Hosting version's required `taskId`s before rolling the Worker back, and roll Hosting back to a compatible (or pre-`/ai/run`) release **first** before rolling the Worker back to an earlier release or the behaviour-free floor. After any redeployment back onto the gateway release from the floor, run `POST /ai/keys/reconcile` (after KV propagation settles) before re-enabling Hosting traffic.
 - **Smoke, cutover, and Reading V2 acceptance checks (strictly Worker-before-Hosting).** Today `WORKER_REGISTRY['thcs-gemma'].smokeProbe` is an unauthenticated `OPTIONS /ai/health` preflight that succeeds before route dispatch (`thcs-gemma-worker.js`).
   - **Step 2 (Core Worker):** verify DO binding, `GET /ai/health`, `GET`/`PATCH /ai/switches`, and legacy `/ai/*` routes (no Hosting callers use `/ai/run` yet).
   - **Step 3 (first `/ai/run` cutover):** deploy Worker with `answerKey.*` tasks first, then a super-admin operator runs a manual authenticated `POST /ai/run` check (production Firebase ID token on `answerKey.parse`, spending one light-tier call) before promoting Step 3 Hosting.
   - **Step 5 (Reading V2 acceptance check):** deploy Worker with `reading.passages` and `reading.questions` first, then measure Worker `cpuTime` (via `wrangler tail`) and end-to-end duration on a maximum-size Vietnamese Reading V2 fixture near 65k output tokens before promoting Step 5 Hosting. If CPU exceeds 10 ms or duration approaches the 110 s / 120 s timeouts, fix that before cutting Hosting over.
-- **Worker tests.** `cloudflare/vitest.config.mjs` loads `wrangler.jsonc`, so all `thcs-gemma` Worker tests (including the existing `test/thcs-gemma-worker.test.ts` and new Durable Object tests) move to `cloudflare/vitest.thcs-gemma.config.mjs` (`.mjs` so `release-check.mjs` and `release-hosting-dependencies.mjs` automatically exclude it from Hosting impact paths), pointing at `wrangler.thcs-gemma.jsonc` and mirroring [`cloudflare/vitest.notifications.config.mjs`](../../cloudflare/vitest.notifications.config.mjs) (`fileParallelism: false, maxWorkers: 1` for SQLite DO tests). Wire this single config into `WORKER_REGISTRY['thcs-gemma'].testArgs`, and exclude gateway tests from `cloudflare/vitest.config.mjs`.
+- **Worker tests.** The registry runs `cloudflare/vitest.thcs-gemma.config.mjs`
+  against `wrangler.thcs-gemma.jsonc` for Worker, gateway and quota ledger tests
+  with `fileParallelism: false` and `maxWorkers: 1`.
+
 - **Local development.** `scripts/local-ai-gateway.mjs` imports the pure router with an in-memory ledger, so there is one router implementation. Its **inbound** request cap stays 180 KB (matching `/ai/run`), while its **outbound rendered-body transport cap** matches the relay's 320 KB. Its Gemini transport calls Google directly (no relay) and it has no `env.AI`, so Workers AI models are treated as switched off locally.
 
 ## 8. Migration plan

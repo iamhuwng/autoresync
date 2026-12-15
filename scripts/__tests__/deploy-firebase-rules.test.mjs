@@ -15,6 +15,12 @@ import {
   waitForRulesLive,
 } from '../deploy-firebase-rules.mjs';
 
+test('RTDB release suite matches the emulator config exactly', async () => {
+  const { loadConfigFromFile } = await import('vite');
+  const { config } = await loadConfigFromFile({ command: 'serve', mode: 'test' }, 'vitest.security-emulator.config.ts');
+  assert.deepEqual(RTDB_SECURITY_TEST_FILES, config.test.include);
+});
+
 const index = { collectionGroup: 'items', queryScope: 'COLLECTION', fields: [{ fieldPath: 'a', order: 'ASCENDING' }, { fieldPath: 'b', order: 'DESCENDING' }] };
 const observedIndex = (state = 'READY', group = 'items') => ({
   name: `projects/temp-a1437/databases/(default)/collectionGroups/${group}/indexes/idx1`,

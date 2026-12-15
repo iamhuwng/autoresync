@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { sharedHomeworkInputs } from '../release-check.mjs';
 import { assertHostingFederation, canonical, PRODUCTION_WORKER_NAMES } from '../release-provider-readback.mjs';
-import { hasHostingDependencyProbes, HOSTING_HEALTH_SCOPE, isHostingDependenciesObserved, observeHostingDependencies, selectHostingDependencyScope, validateHostingDependencies, validateHostingIndexes } from '../release-hosting-dependencies.mjs';
+import { checkHostingDependencyHealth, hasHostingDependencyProbes, HOSTING_HEALTH_SCOPE, isHostingDependenciesObserved, observeHostingDependencies, selectHostingDependencyScope, validateHostingDependencies, validateHostingIndexes } from '../release-hosting-dependencies.mjs';
 
 const digest = value => createHash('sha256').update(canonical(value)).digest('hex');
 
@@ -64,7 +64,6 @@ test('Hosting dependency scope selects only affected backend probes', () => {
     'cloudflare/ordinary-rtdb-notifications.ts',
     'cloudflare/notification-firestore-bridge.ts',
     'cloudflare/notification-firestore-auth.ts',
-    'src/services/notificationTemplates.ts',
   ]) {
     assert.deepEqual(selectHostingDependencyScope([notificationCommandFile]), {
       rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
@@ -134,6 +133,10 @@ function fixture() {
     const bindings = name === 'luyentap-notification-firestore-qa' ? [] : [
       { name: 'FIREBASE_PROJECT_ID', text: 'temp-a1437', type: 'plain_text' },
       { name: 'FIREBASE_DB_URL', text: 'https://temp-a1437-default-rtdb.firebaseio.com', type: 'plain_text' },
+      ...(name === 'luyentap-teacher-schedule' ? [
+        { name: 'TEACHER_SCHEDULE_SERVICE_IDENTITY', type: 'secret_text' },
+        { name: 'TEACHER_SCHEDULE_GOOGLE_SA_KEY', type: 'secret_text' },
+      ] : []),
     ];
     const deployment = { versions: [{ version_id: 'active-version', percentage: 100 }] };
     provider.workers[name] = { versionId: 'active-version', bindings, settings: { bindings: structuredClone(bindings) },
@@ -267,4 +270,95 @@ test('Hosting index qualification checks added requirements against native READY
   for (const indexes of [[], [{ ...actual, state: 'CREATING' }], [{ ...actual, queryScope: 'COLLECTION_GROUP' }], [{ ...actual, name: actual.name.replace('temp-a1437', 'foreign') }], [{ ...actual, fields: [...added.fields, { fieldPath: '__name__', order: 'ASCENDING' }] }]]) assert.throws(() => validateHostingIndexes(config, indexes), /missing or not READY/u);
   assert.throws(() => validateHostingIndexes({ ...config, candidate: { ...config.candidate, fieldOverrides: [{ collectionGroup: 'new' }] } }, [actual]), /field overrides/u);
   assert.throws(() => validateHostingIndexes({ ...config, candidate: { indexes: [{ ...added, fields: [{ fieldPath: 'single', order: 'ASCENDING' }] }] } }, [actual]), /Unsupported/u);
+});
+
+test('schedule changes select only their production consumers', () => {
+  for (const file of ['cloudflare/wrangler.teacher-schedule.jsonc', 'cloudflare/teacher-schedule-worker.ts',
+    'cloudflare/teacher-schedule-store.ts', 'src/services/teacherSchedule.domain.ts', 'src/services/teacherSchedule.service.ts']) {
+    assert.deepEqual(selectHostingDependencyScope([file]).workers, ['luyentap-teacher-schedule']);
+  }
+  assert.deepEqual(selectHostingDependencyScope(['src/services/notificationTemplates.ts']).workers,
+    ['luyentap-notification-command', 'luyentap-teacher-schedule']);
+  for (const file of ['cloudflare/wrangler.teacher-schedule-spare.jsonc', 'cloudflare/wrangler.student-agenda-spare.jsonc']) {
+    assert.deepEqual(selectHostingDependencyScope([file]).workers, []);
+  }
+});
+
+const schedule = 'luyentap-teacher-schedule';
+
+function healthFixture(fetchImpl) {
+  const { provider } = fixture();
+  const worker = provider.workers[schedule];
+  delete provider.workers[schedule];
+  const deps = {
+    fetchImpl,
+    getToken: async (_, options) => {
+      assert.deepEqual(options, { hosting: true });
+      return 'fixture';
+    },
+    readState: async (_, scope) => {
+      assert.equal(scope.hosting, true);
+      if (scope.workers.includes(schedule)) {
+        assert.deepEqual(scope.workers, [schedule]);
+        return { workers: { [schedule]: worker } };
+      }
+      assert.deepEqual(scope.workers, PRODUCTION_WORKER_NAMES.filter(name => name !== schedule));
+      return provider;
+    },
+  };
+  return { worker, check: () => checkHostingDependencyHealth(process.cwd(), deps) };
+}
+
+function absent(url) {
+  return Response.json({ success: false, errors: [{ code: url.includes('/services/') ? 10090 : 10007 }] }, { status: 404 });
+}
+
+test('health tolerates only unanimous schedule absence and reports pending bootstrap', async () => {
+  const routes = [];
+  const health = await healthFixture(url => { routes.push(url); return absent(url); }).check();
+  assert.equal(health.status, 'HEALTHY');
+  assert.equal(routes.length, 6);
+  assert(health.diagnostics.includes('Pending first-deploy Worker not yet bootstrapped: luyentap-teacher-schedule; Hosting publication remains fail-closed when its files change.'));
+  assert(!isHostingDependenciesObserved(health));
+  for (const status of [401, 403, 500, 404, 200]) {
+    const partial = await healthFixture(url => url.endsWith('/settings')
+      ? Response.json({ success: false, errors: [{ code: 10090 }] }, { status }) : absent(url)).check();
+    assert.equal(partial.status, 'UNVERIFIED');
+    assert(!partial.diagnostics.some(message => message.includes('Pending first-deploy')));
+  }
+});
+
+test('health automatically validates deployed schedule traffic, drift and Firebase identity', async () => {
+  const { worker, check } = healthFixture(() => Response.json({ success: true }));
+  const health = await check();
+  assert.equal(health.status, 'HEALTHY');
+  assert(!health.diagnostics.some(message => message.includes('Pending first-deploy')));
+  worker.deployment.versions[0].percentage = 50;
+  assert.match((await check()).diagnostics.at(-1), /deployment changed/);
+  worker.deploymentAfter = structuredClone(worker.deployment);
+  const split = await check();
+  assert.equal(split.status, 'UNVERIFIED');
+  assert.match(split.diagnostics.at(-1), /traffic is split/);
+  worker.deployment.versions[0].percentage = worker.deploymentAfter.versions[0].percentage = 100;
+  worker.settings.bindings[0].text = worker.bindings[0].text = 'another-project';
+  const wrong = await check();
+  assert.equal(wrong.status, 'UNVERIFIED');
+  assert.match(wrong.diagnostics.at(-1), /Firebase project changed/);
+  worker.settings.bindings[0].text = worker.bindings[0].text = 'temp-a1437';
+  worker.bindings = worker.bindings.filter(b => b.type !== 'secret_text');
+  worker.settings.bindings = structuredClone(worker.bindings);
+  const missingSecrets = await check();
+  assert.equal(missingSecrets.status, 'UNVERIFIED');
+  assert.match(missingSecrets.diagnostics.at(-1), /missing required secret_text binding TEACHER_SCHEDULE_SERVICE_IDENTITY/);
+});
+
+test('plan and publish dependency validation rejects missing schedule even with healthy pending status', async () => {
+  const { local, provider } = fixture();
+  local.source.files = ['cloudflare/teacher-schedule-worker.ts'];
+  local.actualSource = structuredClone(local.source);
+  delete local.scope;
+  provider.workers = {};
+  assert.throws(() => validateHostingDependencies(local, provider), /Worker inventory changed/);
+  const health = await healthFixture(absent).check();
+  await assert.rejects(observeHostingDependencies({ source: local.source, hostingObservation: health }), /Untrusted Hosting/);
 });
