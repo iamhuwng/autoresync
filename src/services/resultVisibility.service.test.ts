@@ -4,6 +4,7 @@ import {
     buildDeletedSourceDisplayMetadata,
     classifyBookResultVisibility,
     classifyTeacherResultVisibility,
+    isStrictTeacherVisibleResult,
 } from './resultVisibility.service';
 
 function createVisibility(
@@ -369,5 +370,40 @@ describe('Book result field visibility', () => {
             canViewFeedback: false,
             canViewSafeProvenance: false,
         });
+    });
+
+    it('isStrictTeacherVisibleResult fails closed on unresolved or conflicting display flags', () => {
+        expect(isStrictTeacherVisibleResult(null)).toBe(false);
+        expect(isStrictTeacherVisibleResult(undefined)).toBe(false);
+        expect(isStrictTeacherVisibleResult({
+            isVisibleToTeacher: true,
+            shouldDisplayInTeacherHistory: true,
+            shouldDisplayInTeacherDetail: true,
+            isUnresolved: false,
+        })).toBe(true);
+        expect(isStrictTeacherVisibleResult({
+            isVisibleToTeacher: true,
+            shouldDisplayInTeacherHistory: true,
+            shouldDisplayInTeacherDetail: true,
+            isUnresolved: true,
+        })).toBe(false);
+        expect(isStrictTeacherVisibleResult({
+            isVisibleToTeacher: false,
+            shouldDisplayInTeacherHistory: true,
+            shouldDisplayInTeacherDetail: true,
+            isUnresolved: false,
+        })).toBe(false);
+        expect(isStrictTeacherVisibleResult({
+            isVisibleToTeacher: true,
+            shouldDisplayInTeacherHistory: false,
+            shouldDisplayInTeacherDetail: true,
+            isUnresolved: false,
+        })).toBe(false);
+        expect(isStrictTeacherVisibleResult({
+            isVisibleToTeacher: true,
+            shouldDisplayInTeacherHistory: true,
+            shouldDisplayInTeacherDetail: false,
+            isUnresolved: false,
+        })).toBe(false);
     });
 });

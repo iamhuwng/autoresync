@@ -162,3 +162,23 @@ function buildDeniedVerdict(
         soloPractice,
     };
 }
+
+/**
+ * Canonical fail-closed predicate for teacher history/detail visibility.
+ * Rejects any verdict that is unresolved or denies any display flag, even if
+ * another boolean field is misconfigured or mocked inconsistently.
+ */
+export function isStrictTeacherVisibleResult(
+    verdict: Pick<
+        ResolvedResultVisibilityVerdict,
+        'isVisibleToTeacher' | 'shouldDisplayInTeacherHistory' | 'shouldDisplayInTeacherDetail' | 'isUnresolved'
+    > | null | undefined,
+): boolean {
+    if (!verdict) return false;
+    return Boolean(
+        verdict.isVisibleToTeacher
+        && verdict.shouldDisplayInTeacherHistory
+        && verdict.shouldDisplayInTeacherDetail
+        && !verdict.isUnresolved,
+    );
+}

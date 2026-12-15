@@ -1,0 +1,38 @@
+# Release & External Environment Boundaries
+
+External cloud infrastructure, project boundaries, quota limits, and operational diagnostics that live outside the repository code. For exact deploy/rollback command syntax, see [`.agents/skills/release-safety/SKILL.md`](../../.agents/skills/release-safety/SKILL.md).
+
+## 1. Firebase Projects & Local Dev / Spare QA
+
+| Environment | Firebase Project | Hosting / URL | Purpose |
+|---|---|---|---|
+| **Production** | `temp-a1437` | `https://kahut1.web.app` | Live service — never target from feature branches or local dev |
+| **Spare QA** | `luyentap-pdf-qa-20261021` | `http://localhost:5173–5182` | Default `npm.cmd run dev` & `preview:spare` target; avoids headless Google OAuth blocks |
+| **Emulators** | Disposable local | `npm.cmd run dev:emulators` | Fully offline RTDB/Firestore/Auth emulator run (`npm.cmd run firebase:bootstrap-local`) |
+
+- **Localhost URL policy:** Always use `http://localhost:<port>/login` (never `127.0.0.1`). Teacher default is `5173`; student default is `5174`; `npm.cmd run dev -- --port auto` selects a free port in the whitelisted `5173–5182` CORS pool supported by `luyentap-qualification-upload-signer`.
+- **Dev Quick Login recovery:** `npm.cmd run spare:sync-from-live --only auth` intentionally strips `passwordHash` and `salt`. After any confirmed Spare sync, run `npm.cmd run spare:provision-dev-accounts` to restore `teacher@test.com` / `student@test.com` credentials and `/users/{uid}` profiles (the helper hard-refuses `temp-a1437`). Never copy R2/B2 media objects during Spare sync.
+
+## 2. Hosting, Workers & Rules Promotion Boundaries
+
+- **Production Hosting:** Publishes exclusively from protected `main` via manual dispatch of `.github/workflows/release-promotion-phase3.yml` (never deploy prod Hosting directly from a feature branch; hotfixes require `scripts/hotfix-prepare.mjs` + `--allow-non-main`).
+- **Cloudflare Workers:** Deploy exclusively via `npm.cmd run deploy:worker -- <service>` (`--list` shows all 8 production and 3 spare Workers).
+  - **`luyentap-notification-firestore-qa` is `deployable: false`** (external-DO public-entry proxy) — never overwrite via generic deploys.
+  - **New Durable Object migrations** (`--apply-do-migration <tag>`) establish an irreversible `rollbackFloorVersionId`. Never roll a Worker back past its DO migration floor (for `thcs-gemma` `v1-ai-quota-ledger`, never restore pre-migration versions prior to `f0148437-f752-45d2-b83d-b797b3c0e827`; on rollback/return run authenticated `POST /ai/keys/reconcile`).
+  - **Rollback order:** Roll Hosting back first and verify readback before rolling back any Worker.
+- **Firebase Rules & Indexes:** Deploy via `npm.cmd run deploy:rules -- --only <database|firestore:rules|firestore:indexes>` (enforces protected `origin/main` + zero-skip emulator suite + prior-state drift check + SHA-256 readback).
+- **Secret rotation:** `LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN` (read-only Cloudflare Custom API Token) requires manual 90–365 day rotation.
+
+## 3. External Platform Quotas & Sunsets
+
+- **Cloudflare Workers Free caps (50 subrequests / 10ms CPU):**
+  - Heavy multi-source workloads (e.g., full RTDB+Firestore backup ZIPs, 3+ unit Component-PDF publishing, or multi-student Book Homework fanout) hit the 50-subrequest ceiling or CPU limit. Never build self-calling Worker chains; split into idempotent client-driven steps (or upgrade to Workers Paid).
+  - Do not add session-expiration crons or cleanup jobs to `r2-backup-worker`—session expiry is derived from `game_sessions/{code}.expiresAt` plus RTDB server-time rules.
+- **Deno Deploy sunset (~April 2027):** `deno/gemini-relay` must be replaced or retired after the AI Gateway One-Port bake completes.
+
+## 4. Diagnostics, Harness & Remote-State Proof
+
+- **Google Cloud CLI first:** For GCP, Gemini, Vertex, API-key restrictions, IAM, or service enablement issues, diagnose with `gcloud` before editing code or rotating keys: `gcloud auth list`, `gcloud config get-value project`, `gcloud services api-keys list/describe`, `gcloud services list --enabled`.
+- **Windows x64 / `workerd` runtime proof:** On Wrangler, `workerd`, or Miniflare startup/binary errors, inspect `npm.cmd run tooling:doctor` and `node -p "process.arch + ' ' + process.execPath"` before modifying Worker application code.
+- **Harness vs product failure:** Before calling a failed test/emulator/build a product bug, verify the runner actually discovered and executed the target tests with zero skipped emulator branches.
+- **Remote-state proof boundary:** Local tests, local builds, localhost browser checks, and `--dry-run` outputs NEVER prove deployed remote state. Claims about live Firebase rules, Hosting, Workers, or R2 require direct provider readback (active version ID, module SHA-256, bindings, `OPTIONS` probe, or live URL verification); otherwise report `BLOCKED` or `UNVERIFIED`.

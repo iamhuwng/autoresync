@@ -1,11 +1,5 @@
 import type { ReadingV2CanonicalTaskType } from '../../types/readingV2Taxonomy';
 
-export const READING_V2_INSTRUCTION_TEXT_SOURCE =
-  'documentation/samples/IELTS-question-task-type-samples.md';
-
-export const READING_V2_INSTRUCTION_DISPLAY_SOURCE =
-  'documentation/samples/IELTS-reading-question-type-display-design.md';
-
 export interface ReadingV2InstructionRange {
   readonly start: number;
   readonly end: number;

@@ -4,7 +4,7 @@ import { lazyWithRetry } from '../utils/lazyWithRetry.ts';
 import PrivateRoute from '../components/PrivateRoute.jsx';
 import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
 import { buildRoute, ROUTES } from '../constants/routes.ts';
-import { FEATURE_IDS } from '../config/featureRegistry.ts';
+import { FEATURE_IDS, type FeatureId } from '../config/featureRegistry.ts';
 import {
   isMaterialBookEditorEnabled,
   isReadingV2TeacherRouteExposureAllowed,
@@ -94,7 +94,7 @@ export async function preloadTeacherRoute(pathname?: string): Promise<void> {
 
 function asTeacherPage(
   children: React.ReactNode,
-  featureName?: string,
+  featureName?: FeatureId,
   allowedRoles: string[] = ['teacher']
 ) {
   return (
@@ -108,7 +108,7 @@ function asTeacherPage(
 
 function asTeacherProfilePage(
   children: React.ReactNode,
-  featureName?: string,
+  featureName?: FeatureId,
   allowedRoles: string[] = ['teacher']
 ) {
   return asTeacherPage(children, featureName, allowedRoles);
@@ -116,7 +116,7 @@ function asTeacherProfilePage(
 
 function asTeacherErrorBoundaryPage(
   children: React.ReactNode,
-  featureName?: string,
+  featureName?: FeatureId,
   allowedRoles: string[] = ['teacher']
 ) {
   return asTeacherPage(children, featureName, allowedRoles);

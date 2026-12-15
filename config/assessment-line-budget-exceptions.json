@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "exceptions": [
+    {
+      "path": "src/components/reading-v2/studio/ReadingV2StimulusEditor.tsx",
+      "lineCount": 538,
+      "responsibilities": [
+        "passage table flowchart and diagram stimulus content editing",
+        "anchor creation label edits removal and linked-reference validation",
+        "latest-document-safe diagram upload completion and linked task-group summary"
+      ],
+      "splitAlternatives": [
+        "extract table and flowchart shell content editors into a bounded structured stimulus editor",
+        "extract canonical anchor mutation operations into a Reading V2 stimulus editing service"
+      ],
+      "rejectionReasons": [
+        {
+          "alternative": "extract table and flowchart shell content editors into a bounded structured stimulus editor",
+          "reason": "this is a practical future seam but introduces new callback and content-narrowing boundaries unrelated to correcting diagram file persistence during baseline reconstruction"
+        },
+        {
+          "alternative": "extract canonical anchor mutation operations into a Reading V2 stimulus editing service",
+          "reason": "this would relocate document-wide anchor deletion and publish-blocking reference issue construction even though this reconstruction changes image upload only"
+        }
+      ],
+      "approver": "The Lord",
+      "approverRole": "Human Scope Reviewer",
+      "status": "approved"
+    },
+    {
+      "path": "src/features/assessment/listening/storage/listeningAssetDelivery.service.ts",
+      "lineCount": 446,
+      "responsibilities": [
+        "canonical asset graph validation and retained-access authorization",
+        "byte range proof and signed delivery issuance refresh",
+        "distinction between retained assignment versions and active catalog versions"
+      ],
+      "splitAlternatives": [
+        "extract retained result solo and live authorization into a Listening delivery authorization module",
+        "extract byte range response validation into a Listening delivery range probe module"
+      ],
+      "rejectionReasons": [
+        {
+          "alternative": "extract retained result solo and live authorization into a Listening delivery authorization module",
+          "reason": "moving every authorization branch would obscure review of the small retained homework policy correction"
+        },
+        {
+          "alternative": "extract byte range response validation into a Listening delivery range probe module",
+          "reason": "changes exports imports and focused tests without helping validate the changed retention boundary"
+        }
+      ],
+      "approver": "Codex ci_budget_review",
+      "approverRole": "Independent Architecture Reviewer",
+      "status": "approved"
+    },
+    {
+      "path": "src/skills/listening/builders/ListeningTestBuilder.tsx",
+      "lineCount": 4421,
+      "responsibilities": [
+        "legacy Image-Mode Listening wizard step composition and question image editing",
+        "strict native question serialization preserving context image explanation acceptable answers timer and option labels",
+        "shared BYO Backblaze B2 DraftAudioChooser and legacy R2 audio preview coordination",
+        "trusted draft publish conflict-token discard restore archive and recovery orchestration"
+      ],
+      "splitAlternatives": [
+        "extract remaining Image-Mode wizard steps into separate route-local builder components during Listening V2 release",
+        "rewrite legacy Image-Mode builder onto the Listening V2 Studio shell"
+      ],
+      "rejectionReasons": [
+        {
+          "alternative": "extract remaining Image-Mode wizard steps into separate route-local builder components during Listening V2 release",
+          "reason": "this change only retired legacy text-mode and shrank the file by 358 lines while preserving Image-Mode Listening untouched to avoid regressing existing Image-Mode authoring"
+        },
+        {
+          "alternative": "rewrite legacy Image-Mode builder onto the Listening V2 Studio shell",
+          "reason": "Image-Mode Listening is an explicitly preserved legacy boundary outside Listening V2 Studio scope"
+        }
+      ],
+      "approver": "iamhuwng",
+      "approverRole": "Human Architecture Reviewer",
+      "status": "approved"
+    },
+    {
+      "path": "src/components/reading-v2/studio/ReadingV2StudioShell.tsx",
+      "lineCount": 1229,
+      "responsibilities": [
+        "Reading V2 Studio Ambient Editorial shell orchestration and workflow callbacks",
+        "keyboard J next-issue navigation and exact option focus routing",
+        "save publish conflict-recovery preview 40-step undo/redo tab-lease lock/banner in-Studio import modal 1-click source resolution and Slice E word-limit repair instruction-edit recording coordination"
+      ],
+      "splitAlternatives": [
+        "extract save publish and conflict-recovery workflow controller hook into Slice B3",
+        "extract keyboard J navigation and DOM focus resolver into a separate hook during Slice B3"
+      ],
+      "rejectionReasons": [
+        {
+          "alternative": "extract save publish and conflict-recovery workflow controller hook into Slice B3",
+          "reason": "Slice B3 focused on bounded hook extraction (useReadingV2StudioAutosave, useReadingV2UndoHistory, useReadingV2TabLease, ReadingV2ImportModal all strictly <= 400 lines) while keeping save/publish/conflict wiring in the shell to avoid destabilizing active publish/conflict contracts"
+        },
+        {
+          "alternative": "extract keyboard J navigation and DOM focus resolver into a separate hook during Slice B3",
+          "reason": "focus routing depends directly on passage expansion and accordion state transitions owned by the shell"
+        }
+      ],
+      "approver": "GPT 6.2 Sol (High) Manager Audit / Track B Slice B3",
+      "approverRole": "Technical Architecture Reviewer",
+      "status": "approved"
+    }
+  ]
+}

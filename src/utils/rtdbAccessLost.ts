@@ -8,18 +8,57 @@
  */
 
 /**
- * Returns true if the RTDB error is a PERMISSION_DENIED error,
- * indicating that the user's access has been revoked.
+ * Returns true if the error indicates access revocation or denied authorization:
+ * RTDB `PERMISSION_DENIED` / `permission_denied`, Firestore `permission-denied`,
+ * or HTTP `401` / `403` status codes.
  */
 export function isPermissionDeniedError(error: unknown): boolean {
   if (!error) return false;
 
-  const msg = typeof error === 'object' && error !== null && 'message' in error
-    ? String((error as { message: string }).message)
-    : String(error);
+  if (typeof error === 'object') {
+    const record = error as {
+      code?: unknown;
+      status?: unknown;
+      statusCode?: unknown;
+      message?: unknown;
+      response?: { status?: unknown };
+    };
 
-  // Firebase RTDB permission denied errors contain this string
-  return msg.includes('PERMISSION_DENIED') || msg.includes('permission_denied');
+    const numericCandidates = [
+      record.status,
+      record.statusCode,
+      record.code,
+      record.response?.status,
+    ];
+    for (const candidate of numericCandidates) {
+      if (candidate === 401 || candidate === 403 || candidate === '401' || candidate === '403') {
+        return true;
+      }
+    }
+
+    const code = typeof record.code === 'string' ? record.code.toLowerCase() : '';
+    if (
+      code.includes('permission_denied')
+      || code.includes('permission-denied')
+      || code === 'unauthorized'
+      || code === 'forbidden'
+    ) {
+      return true;
+    }
+
+    const msg = typeof record.message === 'string' ? record.message : '';
+    const lowerMsg = msg.toLowerCase();
+    if (
+      lowerMsg.includes('permission_denied')
+      || lowerMsg.includes('permission-denied')
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  const lower = String(error).toLowerCase();
+  return lower.includes('permission_denied') || lower.includes('permission-denied');
 }
 
 /** Access-lost state type used by shell components */

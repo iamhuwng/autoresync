@@ -2,6 +2,7 @@ import React from 'react';
 import { useLocation, type RouteObject } from 'react-router-dom';
 import { lazyWithRetry } from '../utils/lazyWithRetry.ts';
 import PrivateRoute from '../components/PrivateRoute.jsx';
+import type { FeatureId } from '../config/featureRegistry.ts';
 import { ROUTES } from '../constants/routes.ts';
 import { withTrackedRoute } from './routeHelpers.tsx';
 import StudentShellRoute from './StudentShellRoute.tsx';
@@ -86,7 +87,7 @@ function StudentHomeworkRouteGate() {
   return <StudentHomeworkListPage />;
 }
 
-function asStudentPage(children: React.ReactNode, featureName?: string) {
+function asStudentPage(children: React.ReactNode, featureName?: FeatureId) {
   return (
     <PrivateRoute allowedRoles={['student']}>
       {withTrackedRoute(children, featureName)}
@@ -94,7 +95,7 @@ function asStudentPage(children: React.ReactNode, featureName?: string) {
   );
 }
 
-function asStudentProfilePage(children: React.ReactNode, featureName?: string) {
+function asStudentProfilePage(children: React.ReactNode, featureName?: FeatureId) {
   return asStudentPage(children, featureName);
 }
 
