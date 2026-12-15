@@ -181,3 +181,156 @@ it('allows only the assigned teacher to read schemaVersion 5 studentPrivateHomew
     await assertFails(teacher.ref(`test_results/${id}`).get());
   }
 });
+
+it('allows the authorized teacher to persist formativeFeedback and feedbackGenerationMeta across homework and course-material results while denying deletions, foreign teachers, and unrelated fields', async () => {
+  const teacher = environment.authenticatedContext('teacher').database();
+  const foreign = environment.authenticatedContext('foreign').database();
+  const feedbackPayload = {
+    formativeFeedback: {
+      resultId,
+      generatedAt: 5000,
+      aiSummary: 'Solid comprehension on passage 1.',
+      questionExplanations: { Q1: 'Check paragraph B.' },
+    },
+    feedbackGenerationMeta: {
+      kind: 'ielts-reading',
+      lastAttemptAt: 5000,
+      lastTriggerSource: 'teacher-regenerate',
+      lastOutcome: 'saved-ai',
+      lastError: null,
+    },
+  };
+
+  // 1. Resolved teacher_result_keys non-writing homework (Reading V2 / THCS homework shape)
+  await assertSucceeds(teacher.ref(`test_results/${resultId}`).update(feedbackPayload));
+  await assertFails(foreign.ref(`test_results/${resultId}`).update(feedbackPayload));
+  await assertFails(teacher.ref(`test_results/${resultId}/formativeFeedback`).remove());
+  await assertFails(teacher.ref(`test_results/${resultId}/feedbackGenerationMeta`).remove());
+  await assertFails(teacher.ref(`test_results/${resultId}`).update({ overallFeedback: 'Tampered teacher note' }));
+  await assertFails(teacher.ref(`test_results/${resultId}`).update({ studentName: 'Tampered Student' }));
+  await assertFails(teacher.ref(`test_results/${resultId}`).update({ totalScore: 99 }));
+  await assertFails(teacher.ref(`test_results/${resultId}`).remove());
+  // Rule 15 ancestor/multi-path attack mixing allowed formativeFeedback with disallowed overallFeedback -> entire update rejected
+  await assertFails(teacher.ref().update({
+    [`test_results/${resultId}/formativeFeedback`]: feedbackPayload.formativeFeedback,
+    [`test_results/${resultId}/overallFeedback`]: 'Sneaky sibling mutation',
+  }));
+  // Unresolved homework result without valid authority receipt -> denied
+  await assertFails(teacher.ref(`test_results/${resultId}-unresolved`).update(feedbackPayload));
+
+  // 2. schemaVersion 5 studentPrivateHomework
+  const v5Id = 'solo-private-homework-v5';
+  await assertSucceeds(teacher.ref(`test_results/${v5Id}`).update({
+    ...feedbackPayload,
+    formativeFeedback: { ...feedbackPayload.formativeFeedback, resultId: v5Id },
+  }));
+  await assertFails(foreign.ref(`test_results/${v5Id}`).update(feedbackPayload));
+  await assertFails(teacher.ref(`test_results/${v5Id}`).update({ overallFeedback: 'Unauthorized' }));
+  await assertFails(teacher.ref(`test_results/${v5Id}/formativeFeedback`).remove());
+
+  // 3. schemaVersion 4 Listening homework + listening course_material + thcs-course course_material
+  const v4Id = 'listening-homework-v4';
+  const listeningCourseId = 'listening-course-result-1';
+  const thcsCourseId = 'thcs-course-result-1';
+  await environment.withSecurityRulesDisabled(async (context) => {
+    await context.database().ref('courses/course-owned').set({ ownerId: 'teacher' });
+    await context.database().ref(`test_results/${v4Id}`).set({
+      resultId: v4Id,
+      studentId: 'student',
+      teacherId: 'teacher',
+      testId: 'listening-test-1',
+      materialVersionId: 'ver-1',
+      deliveryEngine: 'listening',
+      testSkill: 'Listening',
+      sessionCode: 'homework_practice_sub-v4',
+      createdAt: 3000,
+      submittedAt: 3000,
+      context: {
+        type: 'homework',
+        source: { type: 'homework', id: 'hw-v4', submissionId: 'sub-v4' },
+        assignment: { homeworkId: 'hw-v4' },
+      },
+      visibility: {
+        contextType: 'homework',
+        sourceType: 'homework',
+        sourceId: 'hw-v4',
+        homeworkId: 'hw-v4',
+        ownershipResolved: true,
+        visibilityOwnerTeacherId: 'teacher',
+      },
+    });
+    await context.database().ref(`result_notification_authority/${v4Id}`).set({
+      schemaVersion: 4,
+      materialType: 'test',
+      testSkill: 'Listening',
+      contextType: 'homework',
+      resultId: v4Id,
+      ownerTeacherId: 'teacher',
+      studentId: 'student',
+      testId: 'listening-test-1',
+      versionId: 'ver-1',
+      createdAt: 3000,
+      submittedAt: 3000,
+      homeworkSubmittedAt: 3000,
+      homeworkId: 'hw-v4',
+      homeworkSubmissionId: 'sub-v4',
+    });
+    await context.database().ref(`test_results/${listeningCourseId}`).set({
+      resultId: listeningCourseId,
+      studentId: 'student',
+      teacherId: 'teacher',
+      testId: 'listening-test-2',
+      materialVersionId: 'ver-2',
+      deliveryEngine: 'listening',
+      testSkill: 'Listening',
+      courseId: 'course-owned',
+      listeningContext: { mode: 'course_material', courseId: 'course-owned', versionId: 'ver-2' },
+      context: {
+        type: 'course_material',
+        courseId: 'course-owned',
+        source: { type: 'course', id: 'course-owned' },
+      },
+      visibility: {
+        contextType: 'course_material',
+        sourceType: 'course',
+        sourceId: 'course-owned',
+        courseId: 'course-owned',
+        ownershipResolved: true,
+        visibilityOwnerTeacherId: 'teacher',
+      },
+    });
+    await context.database().ref(`test_results/${thcsCourseId}`).set({
+      resultId: thcsCourseId,
+      studentId: 'student',
+      testId: 'thcs-test-2',
+      testType: 'THCS-THPT',
+      deliveryEngine: 'thcs-course',
+      courseId: 'course-owned',
+      materialVersionId: 'thcs-ver-1',
+      visibility: {
+        contextType: 'course_material',
+        sourceType: 'course',
+        sourceId: 'course-owned',
+        ownershipResolved: true,
+        visibilityOwnerTeacherId: 'teacher',
+      },
+    });
+    await context.database().ref(`thcs_result_audio/${thcsCourseId}`).set({
+      teacherId: 'teacher',
+      courseId: 'course-owned',
+      testId: 'thcs-test-2',
+      studentId: 'student',
+      versionId: 'thcs-ver-1',
+    });
+  });
+
+  for (const id of [v4Id, listeningCourseId, thcsCourseId]) {
+    await assertSucceeds(teacher.ref(`test_results/${id}`).update({
+      formativeFeedback: { ...feedbackPayload.formativeFeedback, resultId: id },
+      feedbackGenerationMeta: feedbackPayload.feedbackGenerationMeta,
+    }));
+    await assertFails(foreign.ref(`test_results/${id}`).update(feedbackPayload));
+    await assertFails(teacher.ref(`test_results/${id}`).update({ overallFeedback: 'Unauthorized' }));
+    await assertFails(teacher.ref(`test_results/${id}/formativeFeedback`).remove());
+  }
+});

@@ -12,6 +12,7 @@
 
 import type {
     THCSSection,
+    THCSQuestion,
     THCSGradingResult,
     SectionResult,
     QuestionResult,
@@ -427,12 +428,12 @@ export function thcsResultToTestMarkingResult(
         pendingWritingCount: number;
     };
 } {
-    // Build a map of questionNumber → question type
-    const questionTypeMap: Record<number, THCSQuestionType> = {};
+    // Build a map of questionNumber → question metadata
+    const questionMap: Record<number, THCSQuestion> = {};
     if (sections) {
         for (const s of sections) {
             for (const q of s.questions) {
-                questionTypeMap[q.questionNumber] = q.type;
+                questionMap[q.questionNumber] = q;
             }
         }
     }
@@ -449,18 +450,27 @@ export function thcsResultToTestMarkingResult(
         percentage,
         completedAt: gradingResult.gradedAt,
         questionResults: Object.values(gradingResult.questionResults).map(qr => {
-            const qType = questionTypeMap[qr.questionNumber] || 'mcq-grammar';
+            const question = questionMap[qr.questionNumber];
+            const qType = question?.type || 'mcq-grammar';
+            const isWriting = qType === 'sentence-rewrite' || qType === 'sentence-rewrite-keyword';
 
             // Determine correctAnswer display
             let correctAnswerDisplay: string;
-            if (qType === 'sentence-rewrite' || qType === 'sentence-rewrite-keyword') {
+            if (isWriting) {
                 correctAnswerDisplay = 'See model answers';
-                if (qr.writingResult?.gradingTier === 'pending') pendingWritingCount++;
+                if (qr.writingResult?.gradingTier === 'pending' || qr.writingResult?.gradingTier === 'teacher-review') {
+                    pendingWritingCount++;
+                }
             } else if (Array.isArray(qr.correctAnswer)) {
                 correctAnswerDisplay = JSON.stringify(qr.correctAnswer);
             } else {
                 correctAnswerDisplay = typeof qr.correctAnswer === 'string' ? qr.correctAnswer : 'N/A';
             }
+
+            const modelAnswers = isWriting
+                ? (qr.writingResult?.modelAnswers?.length ? qr.writingResult.modelAnswers : question?.modelAnswers)
+                : undefined;
+            const originalSentence = isWriting ? question?.originalSentence : undefined;
 
             return {
                 questionId: `q${qr.questionNumber}`,
@@ -473,7 +483,10 @@ export function thcsResultToTestMarkingResult(
                     ? qr.studentAnswer
                     : JSON.stringify(qr.studentAnswer),
                 correctAnswer: correctAnswerDisplay,
-                feedback: '',
+                feedback: isWriting ? (qr.writingResult?.aiFeedback || '') : '',
+                ...(originalSentence ? { originalSentence } : {}),
+                ...(modelAnswers && modelAnswers.length > 0 ? { modelAnswers } : {}),
+                ...(isWriting && qr.writingResult ? { writingResult: qr.writingResult } : {}),
             };
         }),
         summary: {

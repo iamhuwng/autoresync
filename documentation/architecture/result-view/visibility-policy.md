@@ -1,5 +1,9 @@
 ﻿# Result View Visibility Policy
 
+## 2026-12-16 THCS Practice Writing-Grade Persistence & Teacher Formative Feedback Write-Back
+
+Student post-submit immutability on `test_results/{resultId}` (including `test_results/$resultId/.write` SHA-256 and score/answer write denials) remains unchanged: `THCSPracticeView` computes auto/AI writing grades in memory prior to initial canonical create and reuses the committed RTDB snapshot on homework retries. In `database.rules.json`, `test_results/$resultId/$resultField/.write` extends teacher write access strictly to non-null updates of `formativeFeedback` and `feedbackGenerationMeta` across the six existing teacher read-authorized homework/course branches (`teacher_result_keys` non-writing homework, `schemaVersion` 3/4/5 authority-backed homework, and `listening`/`thcs-course` course material), while continuing to deny deletions, foreign teachers, unresolved results without receipts, and all unrelated fields (`overallFeedback`, `visibility`, `studentName`, `questionResults`, scores, and result removal).
+
 ## 2026-12-16 Teacher Workspace Findings Sweep — Writing Grading Studio Sync (F20)
 
 The `WritingGradingPage` Focused Studio design sync (`src/pages/WritingGradingPage.tsx` and `src/components/writing-grading/*`) preserves all existing Firestore `writing_submissions` access checks, grading lock acquisition/takeover/release lifecycle, and completion/regrade boundaries. Saved-result reads/writes, `test_results/{resultId}` RTDB rules, the two-step teacher visibility gate, homework feedback release gating, and student/teacher result ownership rules remain unchanged; companion `database.rules.json` updates in this sweep scope strictly to teacher book archiving under `material_catalog/books` and `material_summary_indexes/v1/*`.

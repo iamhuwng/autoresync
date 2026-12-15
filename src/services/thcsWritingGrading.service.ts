@@ -9,6 +9,10 @@
 import type {
     THCSSection,
     THCSGradingResult,
+    SectionResult,
+    QuestionResult,
+    THCSQuestionType,
+    THCSGradingStatus,
     WritingGradingResult,
     WritingGradingTier,
 } from '../types/thcs-test.types';
@@ -271,6 +275,177 @@ async function gradeOneWritingAnswer(
         aiScore: llmScore,
         aiFeedback: aiResult.data.feedback,
     };
+}
+
+function isWritingPendingTeacher(tier: WritingGradingTier | undefined): boolean {
+    return tier === 'pending' || tier === 'teacher-review';
+}
+
+function buildSanitizedWritingResult(
+    studentAnswer: string,
+    modelAnswers: string[],
+    result: { gradingTier: WritingGradingTier; aiScore?: number; aiFeedback?: string },
+): WritingGradingResult {
+    return {
+        studentAnswer,
+        modelAnswers,
+        gradingTier: result.gradingTier,
+        ...(result.aiScore !== undefined ? { aiScore: result.aiScore } : {}),
+        ...(result.aiFeedback !== undefined ? { aiFeedback: result.aiFeedback } : {}),
+    };
+}
+
+function recalculateThcsGradingResult(
+    gradingResult: THCSGradingResult,
+    sections: THCSSection[],
+    questionResults: Record<number, QuestionResult>,
+): THCSGradingResult {
+    let totalPointsEarned = 0;
+    let totalMaxPoints = 0;
+    const sectionResults: SectionResult[] = [];
+
+    if (sections.length > 0) {
+        for (const section of sections) {
+            let sectionPointsEarned = 0;
+            let sectionPointsMax = 0;
+            let sectionCorrectCount = 0;
+            const intentBreakdown: Record<string, { correct: number; total: number }> = {};
+
+            for (const question of section.questions) {
+                const qResult = questionResults[question.questionNumber];
+                if (!qResult) continue;
+
+                sectionPointsEarned += qResult.pointsEarned;
+                sectionPointsMax += qResult.pointsMax;
+                if (qResult.isCorrect) sectionCorrectCount++;
+
+                const questionType = question.type;
+                if (!intentBreakdown[questionType]) {
+                    intentBreakdown[questionType] = { correct: 0, total: 0 };
+                }
+                intentBreakdown[questionType]!.total++;
+                if (qResult.isCorrect) {
+                    intentBreakdown[questionType]!.correct++;
+                }
+            }
+
+            sectionResults.push({
+                sectionId: section.id,
+                sectionName: section.name,
+                pointsEarned: sectionPointsEarned,
+                pointsMax: sectionPointsMax,
+                correctCount: sectionCorrectCount,
+                totalCount: section.questions.length,
+                percentage: section.questions.length > 0
+                    ? (sectionCorrectCount / section.questions.length) * 100
+                    : 0,
+                intentBreakdown: intentBreakdown as Record<THCSQuestionType, { correct: number; total: number }>,
+            });
+            totalPointsEarned += sectionPointsEarned;
+            totalMaxPoints += sectionPointsMax;
+        }
+    } else {
+        for (const qr of Object.values(questionResults)) {
+            totalPointsEarned += qr.pointsEarned;
+            totalMaxPoints += qr.pointsMax;
+        }
+    }
+
+    const scaledScore = totalMaxPoints > 0
+        ? Math.round((totalPointsEarned / totalMaxPoints) * 10 * 10) / 10
+        : 0;
+
+    const hasPendingWriting = Object.values(questionResults).some(
+        qr => isWritingPendingTeacher(qr.writingResult?.gradingTier),
+    );
+    const gradingStatus: THCSGradingStatus = hasPendingWriting ? 'auto-graded' : 'fully-graded';
+
+    return {
+        ...gradingResult,
+        totalPoints: totalPointsEarned,
+        maxPoints: totalMaxPoints,
+        scaledScore,
+        sectionResults: sections.length > 0 ? sectionResults : gradingResult.sectionResults,
+        questionResults,
+        gradingStatus,
+    };
+}
+
+/**
+ * Grade pending writing questions in memory BEFORE persisting a solo/homework
+ * THCS result to `test_results/{resultId}`.
+ *
+ * Unlike live sessions (`game_sessions/{sessionCode}/results/...`), solo practice
+ * and homework results are saved once to `test_results/{resultId}` where scores and
+ * `questionResults` are immutable to student clients after creation. Grading before
+ * `saveTestResult` ensures accurate scores, AI feedback, and zero RTDB write denials.
+ */
+export async function gradePendingWritingResultsInMemory(
+    gradingResult: THCSGradingResult,
+    sections: THCSSection[],
+): Promise<THCSGradingResult> {
+    const pendingEntries = Object.entries(gradingResult.questionResults)
+        .filter(([, qr]) => qr.writingResult?.gradingTier === 'pending');
+
+    if (pendingEntries.length === 0) {
+        return gradingResult;
+    }
+
+    const questionMap = new Map(
+        sections.flatMap(s => s.questions).map(q => [q.questionNumber, q]),
+    );
+    const updatedQuestionResults: Record<number, QuestionResult> = {
+        ...gradingResult.questionResults,
+    };
+    let mutated = false;
+
+    for (const [qNumStr, qr] of pendingEntries) {
+        const qNum = Number(qNumStr);
+        if (!Number.isInteger(qNum)) continue;
+        const question = questionMap.get(qNum);
+        if (!question || question.autoGradeWriting !== true) continue;
+
+        const studentAnswer = typeof qr.studentAnswer === 'string' ? qr.studentAnswer : '';
+        const modelAnswers = question.modelAnswers || [];
+
+        let graded: { gradingTier: WritingGradingTier; aiScore?: number; aiFeedback?: string };
+        try {
+            graded = await gradeOneWritingAnswer(
+                studentAnswer,
+                modelAnswers,
+                question.originalSentence || question.questionText,
+                true,
+                question.type as 'sentence-rewrite' | 'sentence-rewrite-keyword',
+                question.sentenceStarter,
+                question.keyword,
+            );
+        } catch (err) {
+            console.warn(`[WritingGrading] Q${qNum}: in-memory grading failed, falling back to teacher-review`, err);
+            graded = {
+                gradingTier: 'teacher-review',
+                aiFeedback: 'AI Unavailable — Manual Review Required',
+            };
+        }
+
+        const writingResult = buildSanitizedWritingResult(studentAnswer, modelAnswers, graded);
+        const pointsEarned = (graded.gradingTier === 'auto-correct' || graded.gradingTier === 'ai-correct')
+            ? qr.pointsMax
+            : 0;
+
+        updatedQuestionResults[qNum] = {
+            ...qr,
+            writingResult,
+            pointsEarned,
+            isCorrect: pointsEarned > 0,
+        };
+        mutated = true;
+    }
+
+    if (!mutated) {
+        return gradingResult;
+    }
+
+    return recalculateThcsGradingResult(gradingResult, sections, updatedQuestionResults);
 }
 
 // ═══════════════════════════════════════════════════════════════
