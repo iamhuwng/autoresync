@@ -83,7 +83,7 @@ import { ReadingV2PassageSidebar } from './ReadingV2PassageSidebar';
 import { ReadingV2StudioGroupCard } from './ReadingV2StudioGroupCard';
 import { ReadingV2ImportModal, type ReadingV2StudioImportApplyPayload } from './ReadingV2ImportModal';
 import { useReadingV2TabLease } from './useReadingV2TabLease';
-import { useReadingV2UndoHistory, useReadingV2UndoShortcuts } from './useReadingV2UndoHistory';
+import { type ReadingV2UndoResult, useReadingV2UndoHistory, useReadingV2UndoShortcuts } from './useReadingV2UndoHistory';
 import { READING_V2_STUDIO_OPERATIONAL_STATES } from './ReadingV2StudioOperationalStates';
 import type {
   ReadingV2StudioActionMetadata,
@@ -520,7 +520,7 @@ export function ReadingV2StudioShell({
     [leaseLocked, undoHistory.recordSnapshot],
   );
 
-  const applyRestoredDocument = useCallback((restored: { readonly doc: ReadingV2Document; readonly meta?: typeof latestMetaRef.current }) => {
+  const applyRestoredDocument = useCallback((restored: ReadingV2UndoResult) => {
     const { doc, meta } = restored;
     latestDocumentRef.current = doc;
     setDraftDocument(doc);

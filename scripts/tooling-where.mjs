@@ -9,6 +9,7 @@ const repoTool = (owner, relativePath) => ({ owner, path: path.join(repoRoot, re
 
 export const entries = {
   'node-native': { owner: 'machine', path: process.execPath },
+  tsc: repoTool('root package', 'node_modules/typescript/bin/tsc'),
   vite: repoTool('root package', 'node_modules/vite/bin/vite.js'),
   vitest: repoTool('root package', 'node_modules/vitest/vitest.mjs'),
   'vite-node': repoTool('root package', 'node_modules/vite-node/vite-node.mjs'),

@@ -549,6 +549,20 @@ describe('TeacherHomeworkListPage — UX-First Reimagination', () => {
         expect(humanStatus.label).not.toContain('past_due');
     });
 
+    it.each([
+        ['auto-graded', 1],
+        ['partially-graded', 1],
+        ['fully-graded', 0],
+    ] as const)('counts THCS manual review for %s submissions', (gradingStatus, expected) => {
+        const hw = makeHomework({ materialType: 'thcs-test' });
+        const metrics = computeTruthfulAssignmentMetrics(hw, [{
+            id: '1', homeworkId: hw.id, studentId: 's1', attemptNumber: 1,
+            startedAt: 1, submittedAt: 2, isLate: false, status: 'submitted',
+            thcsData: { gradingStatus, rawScore: 0, scaledScore: 0, totalPoints: 1, sectionResults: [], questionResults: [] },
+        }], ['s1']);
+        expect(metrics.pendingReview).toBe(expected);
+    });
+
     it('supports keyboard hover-card preview on assignment titles', async () => {
         vi.useFakeTimers();
         const hw = makeHomework();

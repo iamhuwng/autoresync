@@ -17,6 +17,7 @@
     "env:check": "node scripts/dev-env.mjs check",
     "tooling:doctor": "node scripts/tooling-doctor.mjs",
     "tooling:where": "node scripts/tooling-where.mjs",
+    "typecheck": "node scripts/tooling-where.mjs --exec tsc --noEmit",
     "build": "node scripts/tooling-where.mjs --exec vite build && node scripts/check-bundle-budget.mjs",
     "deploy:hosting": "node scripts/deploy-live.mjs",
     "lint": "eslint . && npm run lint:mantine && npm run check:teacher-legacy",

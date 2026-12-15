@@ -114,6 +114,8 @@ export interface ReadingV2StudioWorkflowContext {
 }
 
 export interface ReadingV2StudioWorkflowSnapshot {
+  readonly sourceRecords?: readonly ReadingV2AuthoringSourceRecord[];
+  readonly replaceImportSource?: boolean;
   readonly draftId: string;
   readonly materialId?: string;
   readonly document: ReadingV2Document;

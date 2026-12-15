@@ -290,6 +290,12 @@ export function sourceIdentity(root = repositoryRoot) {
     const file = path.join(root, relative);
     fingerprint.update(`untracked\0${relative}\0`);
     const item = fs.lstatSync(file);
+    // Git reports an untracked nested repository as a single directory entry.
+    // Fingerprint that boundary without crossing into another checkout.
+    if (relative.endsWith('/') && item.isDirectory()) {
+      fingerprint.update('directory\0');
+      continue;
+    }
     fingerprint.update(item.isSymbolicLink() ? fs.readlinkSync(file) : fs.readFileSync(file));
   }
   return {

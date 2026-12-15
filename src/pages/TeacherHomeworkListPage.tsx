@@ -307,13 +307,14 @@ export function TeacherHomeworkListPage() {
     }, [logout, navigateTo]);
 
     const handleOpenDetail = useCallback((hw: HomeworkAssignment) => {
+        const homeworkId = hw.id;
         if (isBookHomeworkCompatibilityProjection(hw)) {
             trackAction('bookHomeworkTeacherDetailOpened', {
-                homeworkId: hw.id,
+                homeworkId,
                 source: 'teacher_homework_list',
             });
         }
-        navigateTo('TEACHER_HOMEWORK_DETAIL', { homeworkId: hw.id }, {
+        navigateTo('TEACHER_HOMEWORK_DETAIL', { homeworkId }, {
             reason: 'teacher_open_homework_detail',
             state: createTeacherOriginState(buildOriginState()),
         });

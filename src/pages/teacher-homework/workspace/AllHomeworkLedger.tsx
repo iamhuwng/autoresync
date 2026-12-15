@@ -257,7 +257,7 @@ export const AllHomeworkLedger: React.FC<AllHomeworkLedgerProps> = ({
                 </thead>
                 <tbody>
                     {list.map((hw) => {
-                        const isBook = isBookHomeworkCompatibilityProjection(hw);
+                        const isBook: boolean = isBookHomeworkCompatibilityProjection(hw);
                         const isSelected = !isBook && selectedIds.has(hw.id);
                         const metrics = metricsByHomeworkId.get(hw.id) ?? getFallbackAssignmentMetrics(hw);
                         const status = getHumanHomeworkStatus(hw, now, metrics);

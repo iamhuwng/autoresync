@@ -312,7 +312,7 @@ const TeacherCourseProfilePage: React.FC = () => {
     const handleCreateAnnouncement = async (data: {
         title: string;
         content: string;
-        attachments: { name: string; url: string; type: string; size?: number }[];
+        attachments: { name: string; url: string; type: string; size: number }[];
         targetClassIds: string[];
     }) => {
         if (!course || !user?.uid) return;
