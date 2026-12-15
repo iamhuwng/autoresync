@@ -14,7 +14,6 @@ export { StudentCard } from './StudentCard';
 export { StudentGrid } from './StudentGrid';
 export { LoadingState } from './LoadingState';
 export { EmptyState } from './EmptyState';
-export { TeacherRow } from './TeacherRow';
 
 // Phase 3: Tab Panels (NEW)
 export { TeacherTable } from './TeacherTable';
@@ -29,9 +28,6 @@ export { AdminModalsManager } from './AdminModalsManager';
 export type { EditFormState } from './EditUserModal';
 
 // Phase 6: Layout Components (NEW)
-export { AdminHeader } from './AdminHeader';
-export { AdminPageLayout } from './AdminPageLayout';
-export { AdminTabList } from './AdminTabList';
 export { AdminTabsContainer } from './AdminTabsContainer';
 export { AdminPageTitle } from './AdminPageTitle';
 
@@ -39,7 +35,6 @@ export type { StatItem } from './AdminStatsHeader';
 export type { AdminToolbarProps } from './AdminToolbar';
 export type { StudentCardProps } from './StudentCard';
 export type { StudentGridProps } from './StudentGrid';
-export type { TeacherRowProps } from './TeacherRow';
 
 // Phase 3: Tab Panel Types
 export type { Invitation } from './InvitationsPanel';

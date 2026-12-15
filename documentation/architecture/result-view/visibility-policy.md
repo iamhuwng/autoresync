@@ -286,3 +286,7 @@ Search result navigation preserves the destination surface's existing ownership 
 ## Teacher schedule and result visibility
 
 Class, group or individual targeting determines which assigned events a student sees. It grants no access to submissions, scores or feedback. The `teacher_schedules` rules govern schedule data only. Homework detail continues to enforce the existing result ownership and feedback release checks independently of event membership.
+
+## 2026-12-16 Mantine Full-Retirement — M0 Dead Result/Guest Component Cleanup
+
+PR #437 (`refactor/mantine-m0-dead-retirement`) removes only zero-caller dead Mantine components (`src/components/results/StudentFeedbackViewer.tsx`, `src/components/guest/ClaimResultsModal.tsx`, and the unused `StudentFeedbackViewer` barrel export in `src/components/results/index.ts`). Saved-result reads/writes, `test_results/{resultId}` RTDB rules, the two-step teacher visibility gate, homework/session release gating, guest result visibility, and student/teacher result ownership rules remain unchanged.
