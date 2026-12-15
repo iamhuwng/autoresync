@@ -40,14 +40,14 @@
       "rule": ".validate",
       "merge": "conjoin-existing-validation",
       "requiresExistingRule": false,
-      "expression": "newData.isNumber() && (newData.val() >= 1 || (newData.val() == 0 && (!data.exists() || data.val() == 0) && newData.parent().child('bookMode').val() == 'pdf' && (newData.parent().child('status').val() == 'draft-empty' || newData.parent().child('status').val() == 'draft-in-progress') && newData.parent().child('sourceSetRevision').val() == 0 && !newData.parent().child('sourceSet').exists() && !newData.parent().child('setupActivations').exists()))"
+      "expression": "newData.isNumber() && (newData.val() >= 1 || (newData.val() == 0 && (!data.exists() || data.val() == 0) && newData.parent().child('bookMode').val() == 'pdf' && (newData.parent().child('status').val() == 'draft-empty' || newData.parent().child('status').val() == 'draft-in-progress' || newData.parent().child('status').val() == 'archived') && newData.parent().child('sourceSetRevision').val() == 0 && !newData.parent().child('sourceSet').exists() && !newData.parent().child('setupActivations').exists()))"
     },
     {
       "path": "material_catalog/books/$bookId/sourceSetRevision",
       "rule": ".validate",
       "merge": "conjoin-existing-validation",
       "requiresExistingRule": false,
-      "expression": "newData.isNumber() && (newData.val() >= 1 || (newData.val() == 0 && (!data.exists() || data.val() == 0) && newData.parent().child('bookMode').val() == 'pdf' && (newData.parent().child('status').val() == 'draft-empty' || newData.parent().child('status').val() == 'draft-in-progress') && newData.parent().child('bookRevision').val() == 0 && !newData.parent().child('sourceSet').exists() && !newData.parent().child('setupActivations').exists()))"
+      "expression": "newData.isNumber() && (newData.val() >= 1 || (newData.val() == 0 && (!data.exists() || data.val() == 0) && newData.parent().child('bookMode').val() == 'pdf' && (newData.parent().child('status').val() == 'draft-empty' || newData.parent().child('status').val() == 'draft-in-progress' || newData.parent().child('status').val() == 'archived') && newData.parent().child('bookRevision').val() == 0 && !newData.parent().child('sourceSet').exists() && !newData.parent().child('setupActivations').exists()))"
     },
     {
       "path": "material_catalog/books/$bookId/sourceSet",
