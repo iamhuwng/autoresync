@@ -1,6 +1,6 @@
 # Student Mobile Design Rule
 
-> **Reconciled with PRD 0064 (2026-12-09):** [Student Experience Design System](../design/student-experience-design-system.md) is the active canonical design system for the student workspace. The fixed 3-column shell, permanent sidebar, permanent right rail, and `<= 1024px` drawer branch have been retired in favor of the single adaptable floating `StudentLayout` shell (`>= 768px` desktop, `< 768px` phone).
+> **Reconciled with PRD 0064 (2026-12-09):** [Student Design System and Tokens](../student-view/design-system-and-tokens.md) is the active canonical design system for the student workspace. The fixed 3-column shell, permanent sidebar, permanent right rail, and `<= 1024px` drawer branch have been retired in favor of the single adaptable floating `StudentLayout` shell (`>= 768px` desktop, `< 768px` phone).
 
 Use this rule for every change that touches student shell layout, responsive styles, headers, tabs, cards, bottom sheets, floating controls, routed shell placement, or any mobile-specific fix on Home, Agenda, Homework, Courses, Library, All Books, Academic Record, Result History, Profile, Settings, Class Detail, Course Detail, or other student shell pages.
 

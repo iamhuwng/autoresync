@@ -76,12 +76,9 @@ For teacher pages, `TeacherHeader` owns shared header design and must stay attac
 
 Before adding or modifying user-facing create, save, update, publish, assign, enroll, restore, archive, remove, or delete announcements, read [`rules/announcements.md`](documentation/rules/announcements.md). These outcomes must use the shared announcement system: bottom-right rectangular notifications that slowly fade/disappear after a readable duration, with `role="status"` for success/info/warning and `role="alert"` for failures. Do not add one-off page banners, `alert()`, or silent success states for these workflows. This applies across tests, homework, Reading V2 masters/passages, students, courses/classes, books, and future material types.
 
-## Temporary PRD / Task-List Process And Closure Gate (MANDATORY)
+## Authority Sync and Closure Gate (MANDATORY)
 
-Read [`rules/temporary-prd0055-authority-sync-closure-lessons.md`](documentation/rules/temporary-prd0055-authority-sync-closure-lessons.md) for packet/taskbox/findings/traceability reconciliation, exact-path staging, remote-state proof, or formal milestone/packet closure (including its commit or handoff).
-Ordinary implementation, review, or correction does not trigger this bridge unless it includes one of those operations.
-
-Temporary bridge: remove once repo memory/docs supersede this file.
+Read [Infrastructure Rule 19](documentation/rules/infrastructure.md#rule-19) for packet/taskbox/findings/traceability reconciliation, exact-path staging, remote-state proof, or formal milestone/packet closure (including its commit or handoff). Ordinary implementation, review, or correction triggers this rule only when it includes one of those operations.
 
 ## Dev Login Shortcuts (MANDATORY)
 
@@ -140,6 +137,7 @@ this pause is an instruction lookup, not a request for user confirmation.
 | PRD says "replace ALL", "every", or "replaces existing" | [`rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md) |
 | Writing an `@mantine/*` import or touching UI code that already imports `@mantine/*` - `@mantine/*` is **banned** and encountered usage must be replaced | [`rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md#rule-15--no-mantine-import-ban-and-encountered-use-replacement) |
 | Writing data to a path where existing code reads | [`rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md) |
+| Changing any teacher workspace surface or journey | [Teacher View](documentation/teacher-view/README.md) |
 | Changing teacher shell, Teacher Lobby, teacher result/history/detail pages, or teacher UI that still uses Mantine | [`architecture/ui-design-standards.md`](documentation/architecture/ui-design-standards.md) |
 | Changing `TeacherHeader` placement or teacher page shell spacing | [`architecture/teacher-lobby-authoring-and-navigation.md`](documentation/architecture/teacher-lobby-authoring-and-navigation.md) |
 | Creating a new page component or route | [`rules/observability.md`](documentation/rules/observability.md) |
@@ -149,7 +147,7 @@ this pause is an instruction lookup, not a request for user confirmation.
 | Making deployed/current-state claims for Firebase, Hosting, Cloudflare Workers, Wrangler, R2, or remote data | [`rules/infrastructure.md`](documentation/rules/infrastructure.md) |
 | Preparing or assessing a release, publishing, deploying, recovering, or verifying a live service | [`.agents/skills/release-safety/SKILL.md`](.agents/skills/release-safety/SKILL.md) |
 | Reconciling main with deployed source, or selecting or integrating changes intended for production | [`documentation/system/integration-releases.md`](documentation/system/integration-releases.md) |
-| Packet/taskbox/findings/traceability reconciliation, exact-path staging, remote-state proof, or formal milestone/packet closure (including its commit or handoff) | [`rules/temporary-prd0055-authority-sync-closure-lessons.md`](documentation/rules/temporary-prd0055-authority-sync-closure-lessons.md) |
+| Packet/taskbox/findings/traceability reconciliation, exact-path staging, remote-state proof, or formal milestone/packet closure (including its commit or handoff) | [Infrastructure Rule 19](documentation/rules/infrastructure.md#rule-19) |
 | Renaming, moving, or deleting a feature/page | [`rules/observability.md`](documentation/rules/observability.md) |
 | Writing `localStorage`, `sessionStorage`, or `IndexedDB` | [`rules/mobile-portability.md`](documentation/rules/mobile-portability.md) |
 | Writing cross-cutting browser capability hooks (`online`, `screenSize`, `lifecycle`, `clipboard`, `documentTitle`) or touching `window.*`/`document.*`/`navigator.*` | [`rules/mobile-portability.md`](documentation/rules/mobile-portability.md) |
