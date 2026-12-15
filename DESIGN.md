@@ -36,7 +36,7 @@ Out of scope:
 | **Teacher** | Triage daily tasks, manage schedule, search across records, author/publish materials, assign homework, grade work, review student history. | Persistent floating shell, 4 predictable page archetypes, compact warm-matte ledgers, native `<dialog>` modals, slide-over inspectors, deterministic return state. |
 | **Student** | Resume study, act on urgent attention items, plan study in Agenda, complete homework, explore Library/Books, review results in `ResultSlidePanel`. | Scoped `.student-view-root` warm ivory canvas, floating top bar + mobile bottom dock, zero-overflow mobile sheets, clear native-scale outcomes. |
 | **Authoring Teacher** | Build IELTS Reading V2 / Listening V2 / THCS / Writing assessments with validation, preview, and publish workflows. | Full-bleed `FocusedStudioLayout` omitting workspace nav chrome; capability-gated controls with zero fake affordances. |
-| **Engineer / AI Agent** | Ship UI changes without reintroducing retired patterns or averaging conflicting docs. | Follow the Source Hierarchy below, reuse shared primitives, enforce `npm run lint` (`lint:mantine` + `check:teacher-legacy`). |
+| **Engineer / AI Agent** | Ship UI changes without reintroducing retired patterns or averaging conflicting docs. | Follow the Source Hierarchy below, reuse shared primitives, enforce `npm run lint` (`eslint` + `check:teacher-legacy`). |
 
 ---
 
@@ -211,7 +211,7 @@ When design sources conflict, resolve in this exact order:
 
 ## Known Drift
 
-All `@mantine/*` packages and Mantine `AppShell` usages across Teacher, Student, Admin, and live-session pages were fully retired and uninstalled in PR `#443` (enforced repo-wide with zero tolerance by `npm run lint:mantine`). Remaining scoped visual divergence:
+All `@mantine/*` packages and Mantine `AppShell` usages across Teacher, Student, Admin, and live-session pages were permanently retired and uninstalled in PR `#443`. Remaining scoped visual divergence:
 
 | Surface | Design says | Code does now | Status |
 | --- | --- | --- | --- |

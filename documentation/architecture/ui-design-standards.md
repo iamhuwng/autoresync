@@ -6,7 +6,7 @@ Reading V2 Studio omits the shared teacher top navigation. Its own workspace too
 
 ## Zero-Mantine Standard (Rule 15)
 
-`@mantine/*`, `postcss-preset-mantine`, and `postcss-simple-vars` are **fully retired and uninstalled** repo-wide (PR `#443`) and enforced with zero tolerance by `npm run lint:mantine` (`scripts/check-mantine-boundary.mjs`).
+`@mantine/*`, `postcss-preset-mantine`, and `postcss-simple-vars` are **permanently retired and uninstalled** repo-wide (PR `#443`; Rule 15).
 
 Required behavior:
 
@@ -79,7 +79,7 @@ Student-facing workspace pages use the **Warm Ambient Editorial Minimalism** des
 
 Required behavior:
 
-- zero `@mantine/*` imports across the student workspace (enforced by `scripts/check-mantine-boundary.mjs`)
+- zero `@mantine/*` imports across the student workspace (permanently retired under Rule 15)
 - use shared student primitives under `src/components/student/ui/` and the shared bottom-right announcement system (`toast` in `src/components/modern/`) for all durable create/save/update/enroll/delete outcomes — never `alert()` or silent success states
 - consult [`documentation/architecture/tavrixui.md`](./tavrixui.md) selectively for nontrivial new UI patterns and adapt them to `.student-view-root` tokens and accessibility rules
 

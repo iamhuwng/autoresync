@@ -119,7 +119,6 @@ Required focused proof for this boundary:
 ```powershell
 npx vitest run src/__tests__/services/classManager.test.ts --reporter=basic
 npx eslint src/services/classManager.ts src/__tests__/services/classManager.test.ts
-npm run lint:mantine
 git diff --check -- src/services/classManager.ts src/__tests__/services/classManager.test.ts
 ```
 

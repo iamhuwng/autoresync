@@ -114,4 +114,4 @@ Follow `documentation/architecture/tavrixui.md`: reuse existing shared primitive
 
 ## 7. Verification & Authority Index
 
-Use [`DESIGN.md`](../../DESIGN.md) as the app-level authority index. Shared tokens, zero-Mantine enforcement (`npm run lint:mantine`), teacher legacy-residue enforcement (`npm run check:teacher-legacy`), and live browser viewport checks govern every visual change.
+Use [`DESIGN.md`](../../DESIGN.md) as the app-level authority index. Shared tokens, teacher legacy-residue enforcement (`npm run check:teacher-legacy`), and live browser viewport checks govern every visual change.

@@ -1,7 +1,7 @@
 # Codebase Hygiene Rules
 
 > Rules for codebase-wide patterns, import bans, feature registration, and data contracts.
-> **Load the relevant sections when:** PRD says "replace ALL", writing `@mantine/*` imports, touching UI code that imports `@mantine/*`, creating user-facing features, or writing data to paths existing code reads.
+> **Load the relevant sections when:** PRD says "replace ALL", installing/importing `@mantine/*`, creating user-facing features, or writing data to paths existing code reads.
 
 ---
 
@@ -23,47 +23,9 @@ If yes → grep the codebase. Don't assume only one file needs updating.
 
 ---
 
-## Rule 15 — No Mantine: Import Ban And Encountered-Use Replacement
+## Rule 15 — No Mantine
 
-**Trigger:** Writing an import from or installing `@mantine/*`, or modifying a UI file/component that already imports `@mantine/*`.
-
-**The rule:**
-DO NOT import, use, or recommend ANY `@mantine/*` package in new code.
-
-| Mantine Component | Native Replacement |
-|---|---|
-| `Button` | `<button>` with CSS classes |
-| `Modal` | `<dialog>` element or custom portal |
-| `TextInput` / `Textarea` | `<input>` / `<textarea>` |
-| `Select` | `<select>` or custom dropdown |
-| `Stack` / `Group` | `<div>` with flexbox CSS |
-| `useMediaQuery` | `@media` CSS or the approved repo responsive helper |
-| `notifications` | Custom toast system |
-
-**Scope:**
-- **New files:** zero Mantine imports.
-- **Modifying existing files:** do not add Mantine imports.
-- **Encountering existing Mantine in the edited UI path:** replace the Mantine component/hook in the touched component or touched region with native HTML/CSS, shared repo primitives, or approved platform helpers.
-- **Teacher-facing UI:** same rule as student-facing UI. Do not leave Mantine in the touched teacher surface just because the older rule was student-oriented.
-- **Full rewrites:** replace Mantine with native alternatives.
-
-If replacement would expand the task beyond the touched surface, stop and document the deferred Mantine residue with file path, component name, and why it is out of scope. Do not add new Mantine while deferring old Mantine.
-
-**Current enforcement (full retirement — repo-wide zero-tolerance):**
-- Mantine (`@mantine/*`, `postcss-preset-mantine`, `postcss-simple-vars`) has been **fully retired and uninstalled** from the repository.
-- `npm run lint` runs `npm run lint:mantine`.
-- `npm run lint:mantine` runs `scripts/check-mantine-boundary.mjs`, which enforces repo-wide zero-tolerance across all `src/**/*.{js,jsx,ts,tsx}` AST imports/exports/requires/dynamic imports, `package.json`, `postcss.config.cjs`, and `src/**/*.css` (`.mantine-` / `--mantine-`).
-- `.github/workflows/mantine-boundary.yml` and `.github/workflows/release-safety.yml` enforce the full-repo zero-tolerance check on PRs and pushes.
-- The old Vite/browser console Rule 15 warning path is obsolete as an
-  enforcement boundary. Do not rely on runtime console warnings to catch banned
-  imports.
-
-**Self-check:** *"Am I about to write `import { ... } from '@mantine/...'`?"*
-If yes → STOP. Use native HTML/CSS.
-
-**Encounter self-check:** *"Am I editing a teacher or student UI file that already imports `@mantine/*`?"*
-If yes, replace the encountered Mantine in the touched area or record the explicit deferred residue.
-
+Mantine (`@mantine/*`, `postcss-preset-mantine`, `postcss-simple-vars`) is **permanently retired and uninstalled** from this repository. Do not install, import, or use any `@mantine/*` package or Mantine CSS token — use native HTML/CSS, shared primitives (`src/components/teacher-ui/`, `src/components/student/ui/`, `src/components/modern/`), and `@tabler/icons-react`.
 
 ---
 

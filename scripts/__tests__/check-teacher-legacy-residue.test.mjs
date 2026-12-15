@@ -10,11 +10,10 @@ import {
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 describe('check-teacher-legacy-residue', () => {
-    it('flags direct TeacherHeader, glass cards, browser dialogs, CSS zoom, Mantine, and mojibake', () => {
+    it('flags direct TeacherHeader, glass cards, browser dialogs, CSS zoom, and mojibake', () => {
         const tsxViolations = scanSourceForLegacyResidue(
             'src/pages/TeacherExamplePage.tsx',
             [
-                "import { Button } from '@mantine/core';",
                 "import { TeacherHeader } from '../components/navigation';",
                 'export const Page = () => {',
                 '  if (window.confirm("Sure?")) return <Card variant="glass">New \u00c2\u00b7 30d</Card>;',
@@ -24,7 +23,6 @@ describe('check-teacher-legacy-residue', () => {
         );
 
         const ruleIds = new Set(tsxViolations.map((v) => v.ruleId));
-        assert.ok(ruleIds.has('no-mantine-import'));
         assert.ok(ruleIds.has('no-legacy-teacher-header'));
         assert.ok(ruleIds.has('no-legacy-glass-card'));
         assert.ok(ruleIds.has('no-browser-dialogs'));

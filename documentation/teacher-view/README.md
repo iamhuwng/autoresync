@@ -65,7 +65,7 @@ Every change to a migrated Teacher Workspace surface must pass these gates befor
    ```powershell
    npm.cmd run check:teacher-legacy
    ```
-   Enforces zero `@mantine/*` imports, zero direct legacy `<TeacherHeader>` usage, zero `variant="glass"` cards, zero `window.alert/confirm/prompt`, zero CSS `zoom:`, and zero UTF-8 mojibake across all `MIGRATED_TEACHER_TARGETS`. Register every newly migrated page or subfolder in `MIGRATED_TEACHER_TARGETS`.
+   Enforces zero direct legacy `<TeacherHeader>` usage, zero `variant="glass"` cards, zero `window.alert/confirm/prompt`, zero CSS `zoom:`, and zero UTF-8 mojibake across all `MIGRATED_TEACHER_TARGETS`. Register every newly migrated page or subfolder in `MIGRATED_TEACHER_TARGETS`.
 2. **Lint, Unit Tests & Bundle Budget:**
    ```powershell
    npm.cmd run lint

@@ -13,7 +13,7 @@ Canonical visual, typography, spacing, contrast, and isolation standard for the 
 
 - Every student workspace custom property (`--student-*`) and visual override MUST be scoped strictly inside **`.student-view-root`** (`STUDENT_VIEW_ROOT_SELECTOR`).
 - **Never** leak `--student-*` variables, warm paper backgrounds, serif display headings, or student shell rules onto `:root`, `body`, Teacher Lobby (`/lobby`, `/teacher/*`), Admin (`/admin/*`), live exam/test-taking runtimes, grading editors, or Book PDF reader shells.
-- **No `@mantine/*` imports (Rule 15):** Mantine is strictly banned across the student workspace and enforced in CI by `scripts/check-mantine-boundary.mjs`. Use native semantic HTML, shared primitives under `src/components/student/ui/`, and `src/components/modern/`.
+- **No `@mantine/*` (Rule 15):** Mantine is permanently retired and uninstalled. Use native semantic HTML, shared primitives under `src/components/student/ui/`, and `src/components/modern/`.
 - **TavrixUI consultation:** Before adding nontrivial new student interaction patterns, consult [`documentation/architecture/tavrixui.md`](../architecture/tavrixui.md) and adapt selectively to `.student-view-root` tokens and accessibility rules rather than overriding the design system.
 
 ---
@@ -88,4 +88,3 @@ Use `StudentMarkedHeading` (`src/components/student/ui/StudentMarkedHeading.tsx`
 ## 5. Verification
 
 - Run `npx vitest run src/styles/studentWorkspaceTokens.test.ts` whenever modifying any token hex or contrast pair.
-- Run `node scripts/check-mantine-boundary.mjs` to ensure zero Mantine re-introduction.

@@ -5,7 +5,6 @@ const distDir = path.resolve('dist');
 const indexHtmlPath = path.join(distDir, 'index.html');
 const maxRootEntryBytes = 500 * 1024;
 const disallowedPreloadMarkers = [
-  'mantine-vendor',
   'misc-vendor',
   'chart-vendor',
   'pdf-',

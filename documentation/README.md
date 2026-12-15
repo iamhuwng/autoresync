@@ -76,6 +76,6 @@ Triggered automatically from the table in [`AGENTS.md`](../AGENTS.md). Read the 
 
 ## 4. System Runbooks, Active SOPs & Research
 
-- **System Runbooks (`documentation/system/`):** [Release Safety](./system/release-safety.md) · [Integration Releases](./system/integration-releases.md) · [Native Development](./system/native-development.md) · [Local Tooling Layout](./system/local-tooling-layout.md) · [Qualification Foundation (Spare)](./system/qualification-foundation-runbook.md) · [Cloudflare Workers Subrequest Limits](./system/cloudflare-workers-subrequest-limits-runbook.md) · [Navigation UX Guide](./system/navigation-ux-guide.md) · [No-Mantine Rule](./system/NO-MANTINE-RULE.md)
+- **System Runbooks (`documentation/system/`):** [Release Safety](./system/release-safety.md) · [Integration Releases](./system/integration-releases.md) · [Native Development](./system/native-development.md) · [Local Tooling Layout](./system/local-tooling-layout.md) · [Qualification Foundation (Spare)](./system/qualification-foundation-runbook.md) · [Cloudflare Workers Subrequest Limits](./system/cloudflare-workers-subrequest-limits-runbook.md) · [Navigation UX Guide](./system/navigation-ux-guide.md)
 - **Active SOP (`documentation/SOP/`):** [File Upload Patterns & R2 Storage Strategy](./SOP/file-upload-patterns-r2-storage.md)
 - **Active Feature PRD & Research:** [Zalo Notifications PRD](./prd/prd-zalo-notifications.md) · [Zalo Capability Spike](./research/zalo-capability-spike-2026-11-26.md)

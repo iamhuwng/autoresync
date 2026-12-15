@@ -44,7 +44,7 @@ Current repo anchor:
 
 ## Working Rules
 
-- never introduce `@mantine/*` imports or runtime theme-provider wrappers in authenticated chrome (enforced repo-wide by `npm run lint:mantine`)
+- never introduce `@mantine/*` imports or runtime theme-provider wrappers in authenticated chrome (Mantine is permanently retired and uninstalled under Rule 15)
 - if a modal is opened from a button or card action rather than page mount, prefer lazy-loading the modal component
 - if `lazyWithRetry` exhausts its retry path, the route wrapper must still show an error boundary fallback instead of collapsing the screen
 - route hardening fixes should be verified in a real browser session, not only through unit tests

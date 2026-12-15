@@ -121,7 +121,7 @@ Current examples:
 - result slide panel wrapper lives behind `DeferredResultSlidePanel`
 - writing-result internals inside `ResultSlidePanel` load lazily only when needed
 - resume-practice modal no longer depends on Mantine
-- all student workspace surfaces are strictly Mantine-free (`@mantine/*` is banned under Rule 15 and enforced by `scripts/check-mantine-boundary.mjs`), preventing Mantine primitives from leaking into first login or warmed student routes
+- all student workspace surfaces are strictly Mantine-free (`@mantine/*` is permanently retired and uninstalled under Rule 15), preventing Mantine primitives from leaking into first login or warmed student routes
 
 Current anchors:
 - `src/components/results/DeferredResultSlidePanel.tsx`

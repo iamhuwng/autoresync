@@ -135,7 +135,7 @@ this pause is an instruction lookup, not a request for user confirmation.
 | Writing a service that writes to DB on data events | [`rules/infrastructure.md`](documentation/rules/infrastructure.md) |
 | Building, testing, deploying, dry-running, or debugging Cloudflare Workers, Wrangler, workerd, R2 uploads, signed URLs, Worker bindings, `StudentAgendaObject` / `student_agenda`, or backup Workers | [`rules/infrastructure.md`](documentation/rules/infrastructure.md) |
 | PRD says "replace ALL", "every", or "replaces existing" | [`rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md) |
-| Writing an `@mantine/*` import or installing any `@mantine/*` package — Mantine is **fully retired and uninstalled** (zero-tolerance ban) | [`rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md#rule-15--no-mantine-import-ban-and-encountered-use-replacement) |
+| Installing or importing any `@mantine/*` package — Mantine is **permanently retired and uninstalled**; do not add or use it | [`rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md#rule-15--no-mantine) |
 | Writing data to a path where existing code reads | [`rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md) |
 | Changing any teacher workspace surface or journey | [Teacher View](documentation/teacher-view/README.md) |
 | Changing teacher shell, Teacher Lobby, or teacher result/history/detail pages | [`architecture/ui-design-standards.md`](documentation/architecture/ui-design-standards.md) |
