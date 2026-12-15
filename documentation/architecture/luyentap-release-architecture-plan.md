@@ -43,24 +43,47 @@ changed surfaces. The first manifest-bearing release uses
 
 ### Worker publication
 
-`npm run deploy:worker -- <service>` calls `scripts/deploy-worker.mjs` (`--list` lists registered services). Deployable services are
-`luyentap-book-pdf-prod`, `r2-upload-signer`, `r2-backup-worker`, `luyentap-notification-command`, `thcs-gemma`,
-and the spare `luyentap-qualification-upload-signer`. Their configs are respectively
-`cloudflare/wrangler.book-pdf.jsonc`, `cloudflare/wrangler.jsonc`, `r2-backup-worker/wrangler.toml`,
-`cloudflare/wrangler.notifications.jsonc`, `cloudflare/wrangler.thcs-gemma.jsonc`,
-and `cloudflare/wrangler.qualification.jsonc`.
+`npm run deploy:worker -- <service>` calls `scripts/deploy-worker.mjs` (`--list` lists registered services).
+The eight deployable production Workers are `luyentap-book-pdf-prod`,
+`luyentap-external-notifications`, `luyentap-notification-command`,
+`luyentap-student-agenda`, `luyentap-teacher-schedule`, `r2-backup-worker`,
+`r2-upload-signer` and `thcs-gemma`. The three spare Workers are
+`luyentap-qualification-upload-signer`, `luyentap-student-agenda-spare` and
+`luyentap-teacher-schedule-spare`.
 
 `luyentap-notification-firestore-qa` is marked `deployable: false`. It is an
 external-DO public-entry proxy and cannot be generically overwritten. Worker release
 restricts `--skip-tests`, `--allow-dirty`, and `--offline` to `--dry-run`, verifies
 `HEAD` matches protected `origin/main` on live `production` deploys (with
-`--allow-non-main` for intentional hotfixes, while keeping `--dry-run` and spare
-`luyentap-qualification-upload-signer` allowed on feature branches), pins
+`--allow-non-main` for authorized exceptions). Dry-runs and spare Workers can use
+feature branches. The standard release pins
 `CLOUDFLARE_ACCOUNT_ID`, verifies the authenticated Wrangler account via `whoami`, runs
 clean-tree checks, targeted Vitest, Wrangler dry-run, prior-version capture, version
 upload, pre-promotion drift re-check, 100% promotion, version-addressed module hash
 readback, and a safe `OPTIONS` probe. The exact prior-version rollback is
 `node scripts/tooling-where.mjs --exec <wrangler-tool> versions deploy <priorVersion>@100% --config <package>/<config> --message rollback:<priorVersion> --yes`.
+
+Two cases use `wrangler deploy` directly and suppress the prior-version rollback command.
+
+- For a new Worker, run `npm run deploy:worker -- <service> --bootstrap-new-worker --dry-run`
+  online. If the config declares `secrets.required`, as both `luyentap-teacher-schedule`
+  and `luyentap-teacher-schedule-spare` do, append `--secrets-file <outside-checkout-path>`
+  for both the dry run and the authorized first deploy. Use a JSON object or dotenv
+  `KEY=value` lines with a nonempty string for each required key. Bootstrap verifies
+  the deployed `secret_text` bindings. Omit this flag on subsequent releases.
+  Require consistent Cloudflare absence across script, deployments, settings,
+  schedules, subdomain and service. An existing Worker uses the standard version path.
+  For an authorized launch, omit `--dry-run`. Absence is checked again immediately
+  before deployment. No prior version exists. Roll forward from a fixed commit with
+  `npm run deploy:worker -- <service>`. Taking the script offline or deleting it
+  requires explicit owner authorization.
+- For a new Durable Object class, append `--apply-do-migration <latest-tag>` to the
+  service command, including during bootstrap when applicable. Dry-run first.
+  Verify the binding and migration tag, record `rollbackFloorVersionId` and never
+  roll back past that floor. Use standard version promotion for later releases.
+
+Both paths retain live account checks, 100% traffic verification, module SHA-256
+readback and the `OPTIONS` probe.
 
 ### Firebase rules and indexes
 
@@ -78,8 +101,7 @@ with `__name__` normalization.
 
 ## Local and spare qualification
 
-Use the spare Firebase project `luyentap-pdf-qa-20261021`, the spare Worker
-`luyentap-qualification-upload-signer`, and the localhost commands in the
+Use the spare Firebase project `luyentap-pdf-qa-20261021`, the matching spare Workers above, and the localhost commands in the
 [qualification foundation runbook](../system/qualification-foundation-runbook.md).
 Parallel worktrees use `npm.cmd run dev -- --port auto` and
 `npm.cmd run preview:spare -- --port auto`, which select the first free port from the

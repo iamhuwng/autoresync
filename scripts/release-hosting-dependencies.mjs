@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { collectSourceState, hostingImpactPaths, sharedHomeworkInputs } from './release-check.mjs';
 import { isObserved } from './release-evidence.mjs';
-import { canonical, digest, FIREBASE_DATABASE_URL, FIREBASE_PROJECT_ID, PRIVATE_AUDIO_BUCKET_NAME, PRODUCTION_WORKER_NAMES, readProviderState, workerInvariants, CLOUDFLARE_ZONE_ID } from './release-provider-readback.mjs';
+import { assertWorkerAbsent, WorkerAlreadyExistsError, readCloudflareToken, canonical, digest, FIREBASE_DATABASE_URL, FIREBASE_PROJECT_ID, PRIVATE_AUDIO_BUCKET_NAME, PRODUCTION_WORKER_NAMES, readProviderState, workerInvariants, CLOUDFLARE_ZONE_ID } from './release-provider-readback.mjs';
 
 const observations = new WeakSet();
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -21,10 +21,15 @@ export function selectHostingDependencyScope(files) {
     if (/^cloudflare\/(?:wrangler\.thcs-gemma\.jsonc|thcs-gemma-worker\.js|src\/ai-gateway\/)/u.test(file)) workers.add('thcs-gemma');
     if (/^cloudflare\/(?:wrangler\.book-pdf\.jsonc|src\/book-source-worker\/)/u.test(file)) workers.add('luyentap-book-pdf-prod');
     if (/^cloudflare\/(?:wrangler\.external-notifications\.jsonc|external-notifications-worker\.ts|external-notifications\/)/u.test(file)) workers.add('luyentap-external-notifications');
+    const scheduleChange = /^cloudflare\/(?:wrangler\.teacher-schedule(?:-spare)?\.jsonc|teacher-schedule-(?:worker|store)\.ts)$/u.test(file)
+      || file === 'src/services/teacherSchedule.domain.ts'
+      || file === 'src/services/teacherSchedule.service.ts'
+      || file === 'src/services/notificationTemplates.ts';
+    if (scheduleChange && file !== 'cloudflare/wrangler.teacher-schedule-spare.jsonc') workers.add('luyentap-teacher-schedule');
     const agendaChange = /^cloudflare\/(?:wrangler\.student-agenda(?:-spare)?\.jsonc|student-agenda-(?:worker|object|engine)\.ts)$/u.test(file);
     if (agendaChange && file !== 'cloudflare/wrangler.student-agenda-spare.jsonc') workers.add('luyentap-student-agenda');
     if (/^cloudflare\/(?:wrangler\.jsonc|worker\.js|src\/upload-worker\/|src\/book-rollout-)/u.test(file)) workers.add('r2-upload-signer');
-    if (/^cloudflare\//u.test(file) && !agendaChange && !/^cloudflare\/r2-lifecycle\.listening-private\.json$/u.test(file)
+    if (/^cloudflare\//u.test(file) && !agendaChange && !scheduleChange && !/^cloudflare\/r2-lifecycle\.listening-private\.json$/u.test(file)
       && !/^cloudflare\/(?:__tests__|test|scripts)\//u.test(file) && !/^cloudflare\/vitest[^/]*\.mjs$/u.test(file)
       && !/^cloudflare\/wrangler\.(?:qualification|remote-dev|canary|ticket[^/]*|book-source[^/]*)\.jsonc$/u.test(file)
       && !/^cloudflare\/(?:wrangler\.book-pdf\.jsonc|src\/book-source-worker\/)/u.test(file)
@@ -166,6 +171,14 @@ export function validateHostingInfrastructure(provider, { scope, lifecycleSha256
       assert.equal(vars.FIREBASE_PROJECT_ID, FIREBASE_PROJECT_ID, `Hosting ${name} Firebase project changed`);
       assert.equal(vars.FIREBASE_DB_URL, FIREBASE_DATABASE_URL, `Hosting ${name} Firebase database changed`);
     }
+    if (name === 'luyentap-teacher-schedule') {
+      for (const secretName of ['TEACHER_SCHEDULE_SERVICE_IDENTITY', 'TEACHER_SCHEDULE_GOOGLE_SA_KEY']) {
+        assert(
+          worker.bindings.some(binding => binding.type === 'secret_text' && binding.name === secretName),
+          `Hosting ${name} is missing required secret_text binding ${secretName}`,
+        );
+      }
+    }
     for (const [key, value] of Object.entries(vars)) if (/EMULATOR/iu.test(key)) {
       assert(key === 'LOCAL_EMULATOR_AUTH' && value === 'false', `Hosting ${name} emulator is enabled or configured`);
     }
@@ -183,13 +196,32 @@ export const HOSTING_HEALTH_SCOPE = Object.freeze({
   cloudflareCommon: true,
 });
 
+const PENDING_BOOTSTRAP_WORKERS = Object.freeze(['luyentap-teacher-schedule']);
+
 // Health checks never create a trusted dependency observation or a release fingerprint.
-export async function checkHostingDependencyHealth(cwd) {
+export async function checkHostingDependencyHealth(cwd, {
+  readState = readProviderState, getToken = readCloudflareToken, fetchImpl = fetch,
+} = {}) {
   const diagnostics = [];
   try {
-    const provider = await readProviderState(cwd, { ...HOSTING_HEALTH_SCOPE, workers: [...HOSTING_HEALTH_SCOPE.workers], hosting: true,
-      onDiagnostic: message => diagnostics.push(message) });
-    validateHostingInfrastructure(provider, { scope: { ...HOSTING_HEALTH_SCOPE, workers: [...HOSTING_HEALTH_SCOPE.workers] }, lifecycleSha256: digest(JSON.parse(await readFile(path.join(cwd, 'cloudflare/r2-lifecycle.listening-private.json'), 'utf8'))) });
+    const scope = { ...HOSTING_HEALTH_SCOPE,
+      workers: HOSTING_HEALTH_SCOPE.workers.filter(name => !PENDING_BOOTSTRAP_WORKERS.includes(name)) };
+    const provider = await readState(cwd, { ...scope, hosting: true, onDiagnostic: message => diagnostics.push(message) });
+    const lifecycle = JSON.parse(await readFile(path.join(cwd, 'cloudflare/r2-lifecycle.listening-private.json'), 'utf8'));
+    validateHostingInfrastructure(provider, { scope, lifecycleSha256: digest(lifecycle) });
+    for (const name of PENDING_BOOTSTRAP_WORKERS) {
+      try {
+        await assertWorkerAbsent(cwd, name, { fetchImpl, getToken: root => getToken(root, { hosting: true }) });
+      } catch (error) {
+        if (!(error instanceof WorkerAlreadyExistsError)) throw error;
+        const workerScope = { workers: [name] };
+        const deployed = await readState(cwd, { ...workerScope, hosting: true });
+        validateHostingInfrastructure(deployed, { scope: workerScope });
+        continue;
+      }
+      diagnostics.push('Pending first-deploy Worker not yet bootstrapped: ' + name
+        + '; Hosting publication remains fail-closed when its files change.');
+    }
     diagnostics.push('RTDB rules and system flags readback require operator credentials and are verified separately by npm run deploy:rules.');
     return { readOnly: true, authorization: 'NOT_AUTHORIZED', status: 'HEALTHY', diagnostics };
   } catch (error) {

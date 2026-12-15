@@ -67,12 +67,41 @@ Worker publication uses `scripts/deploy-worker.mjs` and the named Wrangler confi
 the selected service. It pins `CLOUDFLARE_ACCOUNT_ID`, verifies the authenticated
 Wrangler account, restricts `--skip-tests`/`--allow-dirty`/`--offline` to `--dry-run`,
 verifies `HEAD` matches protected `origin/main` for live `production` deploys (with
-`--allow-non-main` for intentional hotfixes, while keeping `--dry-run` and spare
-`luyentap-qualification-upload-signer` allowed on feature branches),
-captures and re-verifies prior live state before promotion, uploads a version, promotes
+`--allow-non-main` for authorized exceptions). Dry-runs and spare Workers can use
+feature branches. The standard path captures prior live state, uploads a version,
+checks for drift before promotion, then promotes
 100% traffic, reads version-addressed module hashes, and runs a safe `OPTIONS` probe.
+
+The eight deployable production Workers are `luyentap-book-pdf-prod`,
+`luyentap-external-notifications`, `luyentap-notification-command`,
+`luyentap-student-agenda`, `luyentap-teacher-schedule`, `r2-backup-worker`,
+`r2-upload-signer` and `thcs-gemma`. The three spare Workers are
+`luyentap-qualification-upload-signer`, `luyentap-student-agenda-spare` and
+`luyentap-teacher-schedule-spare`.
 `luyentap-notification-firestore-qa` is a non-deployable external-DO public-entry
 proxy and cannot be generically overwritten.
+
+Two cases use `wrangler deploy` directly and suppress the prior-version rollback command.
+
+- For a new Worker, run `npm run deploy:worker -- <service> --bootstrap-new-worker --dry-run`
+  online. If the config declares `secrets.required`, as both `luyentap-teacher-schedule`
+  and `luyentap-teacher-schedule-spare` do, append `--secrets-file <outside-checkout-path>`
+  for both the dry run and the authorized first deploy. Use a JSON object or dotenv
+  `KEY=value` lines with a nonempty string for each required key. Bootstrap verifies
+  the deployed `secret_text` bindings. Omit this flag on subsequent releases.
+  Require consistent Cloudflare absence across script, deployments, settings,
+  schedules, subdomain and service. An existing Worker uses the standard version path.
+  For an authorized launch, omit `--dry-run`. Absence is checked again immediately
+  before deployment. No prior version exists. Roll forward from a fixed commit with
+  `npm run deploy:worker -- <service>`. Taking the script offline or deleting it
+  requires explicit owner authorization.
+- For a new Durable Object class, append `--apply-do-migration <latest-tag>` to the
+  service command, including during bootstrap when applicable. Dry-run first.
+  Verify the binding and migration tag, record `rollbackFloorVersionId` and never
+  roll back past that floor. Use standard version promotion for later releases.
+
+Both paths retain live account checks, 100% traffic verification, module SHA-256
+readback and the `OPTIONS` probe.
 
 Rules and indexes publication uses `scripts/deploy-firebase-rules.mjs`. It validates
 local schemas (rejecting non-empty `fieldOverrides`), runs `database` and `firestore:rules`

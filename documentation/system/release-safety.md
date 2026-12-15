@@ -13,7 +13,7 @@ replace current provider readback.
   dry-runs, and screenshots do not prove deployed state.
 - Keep production, qualification, and local credentials separate. OIDC credentials
   and temporary environment files stay outside the checkout.
-- Record the prior provider version before every mutating deployment. A rollback is a
+- Record the prior provider version or verified first-deploy absence before mutation. A rollback is a
   provider operation and does not undo data migrations or object changes.
 - Scope checks to the changed service. A Hosting observation does not qualify a Worker,
   Firebase rules, storage, Functions, or data migration change.
@@ -75,6 +75,10 @@ The manual `workflow_dispatch` entry point is
 `LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN`. The job verifies the exact remote `main`,
 checks the Firebase identity, and observes Hosting and any dependencies without
 mutation. `plan` writes a read-only release plan. `health` checks provider access.
+Only `health` tolerates confirmed absence of `luyentap-teacher-schedule` before its
+first deploy. It reports the pending bootstrap and validates the Worker as soon as
+it exists. Ambiguous reads fail closed. When schedule files change, `plan` and
+`publish` require a verified deployment.
 RTDB rules readback at `/.settings/rules.json` requires operator credentials and is
 owned by `npm run deploy:rules`. System-flag readback is a separate operator-
 credentialed operation, decoupled from the federated Hosting probes used by
@@ -197,7 +201,7 @@ JSON assertion.
 
 ## Cloudflare Worker releases
 
-Run `npm run deploy:worker -- <service>` (or `npm run deploy:worker -- --list` to list registered services), implemented by `scripts/deploy-worker.mjs`. The deployable services and their configs are:
+Run `npm run deploy:worker -- <service>` (or `npm run deploy:worker -- --list` to list registered services), implemented by `scripts/deploy-worker.mjs`. The first eight rows are production Workers and the last three are spare Workers.
 
 | Service | Wrangler configuration |
 | --- | --- |
@@ -206,7 +210,12 @@ Run `npm run deploy:worker -- <service>` (or `npm run deploy:worker -- --list` t
 | `r2-backup-worker` | `r2-backup-worker/wrangler.toml` |
 | `luyentap-notification-command` | `cloudflare/wrangler.notifications.jsonc` |
 | `thcs-gemma` | `cloudflare/wrangler.thcs-gemma.jsonc` |
+| `luyentap-external-notifications` | `cloudflare/wrangler.external-notifications.jsonc` |
+| `luyentap-student-agenda` | `cloudflare/wrangler.student-agenda.jsonc` |
+| `luyentap-teacher-schedule` | `cloudflare/wrangler.teacher-schedule.jsonc` |
 | `luyentap-qualification-upload-signer` | `cloudflare/wrangler.qualification.jsonc` |
+| `luyentap-student-agenda-spare` | `cloudflare/wrangler.student-agenda-spare.jsonc` |
+| `luyentap-teacher-schedule-spare` | `cloudflare/wrangler.teacher-schedule-spare.jsonc` |
 
 `luyentap-notification-firestore-qa` has `deployable: false`. It is an external-DO
 public-entry proxy and is intentionally blocked from generic overwrite.
@@ -214,8 +223,9 @@ public-entry proxy and is intentionally blocked from generic overwrite.
 The Worker lifecycle restricts `--skip-tests`, `--allow-dirty`, and `--offline` to
 `--dry-run`. Live production Worker deploys (`environment: production`) verify that
 `HEAD` matches protected `origin/main` (unless `--allow-non-main` is passed for an
-intentional hotfix), while `--dry-run` and the spare Worker
-`luyentap-qualification-upload-signer` remain allowed on feature branches. Live deploys require a clean Git tree, run targeted Vitest tests, run
+authorized exception), while `--dry-run` and all spare Workers
+remain allowed on feature branches. Standard live deploys require a clean Git tree,
+run targeted Vitest tests, run
 `wrangler deploy --dry-run` with `CLOUDFLARE_ACCOUNT_ID` pinned, capture and re-verify
 the prior live version with `readProviderState`, verify the authenticated Wrangler
 account with `wrangler whoami --json`, upload with `wrangler versions upload`, re-check
@@ -227,6 +237,28 @@ from the repository root with:
 ```powershell
 node scripts/tooling-where.mjs --exec <wrangler-tool> versions deploy <priorVersion>@100% --config <package>/<config> --message rollback:<priorVersion> --yes
 ```
+
+Two cases use `wrangler deploy` directly and suppress the prior-version rollback command.
+
+- For a new Worker, run `npm run deploy:worker -- <service> --bootstrap-new-worker --dry-run`
+  online. If the config declares `secrets.required`, as both `luyentap-teacher-schedule`
+  and `luyentap-teacher-schedule-spare` do, append `--secrets-file <outside-checkout-path>`
+  for both the dry run and the authorized first deploy. Use a JSON object or dotenv
+  `KEY=value` lines with a nonempty string for each required key. Bootstrap verifies
+  the deployed `secret_text` bindings. Omit this flag on subsequent releases.
+  Require consistent Cloudflare absence across script, deployments, settings,
+  schedules, subdomain and service. An existing Worker uses the standard version path.
+  For an authorized launch, omit `--dry-run`. Absence is checked again immediately
+  before deployment. No prior version exists. Roll forward from a fixed commit with
+  `npm run deploy:worker -- <service>`. Taking the script offline or deleting it
+  requires explicit owner authorization.
+- For a new Durable Object class, append `--apply-do-migration <latest-tag>` to the
+  service command, including during bootstrap when applicable. Dry-run first.
+  Verify the binding and migration tag, record `rollbackFloorVersionId` and never
+  roll back past that floor. Use standard version promotion for later releases.
+
+Both paths retain live account checks, 100% traffic verification, module SHA-256
+readback and the `OPTIONS` probe.
 
 Local Worker tests and a Wrangler dry-run are not deployed-state proof.
 

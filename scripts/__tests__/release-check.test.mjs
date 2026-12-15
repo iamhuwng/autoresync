@@ -47,6 +47,13 @@ test('release check rejects a Hosting caller whose gateway task is missing', asy
     const findings = await gatewayTaskFindings(cwd, ['src/services/reading-v2/readingV2AutoImport.service.ts']);
     assert.equal(findings[0].status, STATUS.BLOCKED);
     assert.match(findings[0].message, /reading\.questions/u);
+    const missingStatus = await gatewayTaskFindings(cwd, ['src/services/ai-status.service.ts']);
+    assert.equal(missingStatus[0].status, STATUS.BLOCKED);
+    assert.match(missingStatus[0].message, /ai\.status/u);
+    await writeFile(path.join(cwd, 'cloudflare/src/ai-gateway/routes.js'), "if (body.taskId === 'ai.status') return json({ available: true });\n");
+    const boundStatus = await gatewayTaskFindings(cwd, ['src/services/ai-status.service.ts']);
+    assert.equal(boundStatus[0].status, STATUS.PASS);
+    assert.match(boundStatus[0].message, /ai\.status/u);
   } finally { await rm(cwd, { recursive: true, force: true }); }
 });
 test('classifies website build configuration as Hosting', () => assert.deepEqual(classifyPaths(['postcss.config.cjs','tailwind.config.js','tsconfig.json','tsconfig.app.json']), ['hosting']));
@@ -758,4 +765,26 @@ test('caller-only /ai/run migration requires separate Worker compatibility evide
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
+});
+
+test('spare configs do not trigger production Hosting probes', () => {
+  const files = ['qualification', 'student-agenda-spare', 'teacher-schedule-spare'].map(name => 'cloudflare/wrangler.' + name + '.jsonc');
+  assert.deepEqual(hostingImpactPaths('.', { files, dirty: false }), []);
+});
+
+test('provider checks exempt only gateway internals, exact compatibility paths and unit tests', async () => {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), 'gateway-callers-'));
+  try {
+    const allowed = ['cloudflare/src/ai-gateway/adapters.ts',
+      ...['browser-provider-clients', 'gemini.provider', 'groq.provider', 'gemini-key-rotation.service', 'router.service']
+        .map(name => 'src/services/ai/' + name + '.ts'),
+      'src/foo.test.ts', 'src/foo.spec.tsx', 'cloudflare/src/foo.spec.js', 'src/foo.test.jsx'];
+    const blocked = ['cloudflare/src/ai-gateway-copy/adapters.ts', 'src/services/ai/router.service.tsx', 'src/services/newCaller.ts'];
+    for (const file of [...allowed, ...blocked]) {
+      await mkdir(path.dirname(path.join(cwd, file)), { recursive: true });
+      await writeFile(path.join(cwd, file), "import { client } from './browser-provider-clients';");
+    }
+    assert.deepEqual(await directProviderImportFiles(cwd, [...allowed, ...blocked]), blocked);
+    for (const file of blocked) assert.equal((await gatewayTaskFindings(cwd, [file]))[0].status, STATUS.BLOCKED);
+  } finally { await rm(cwd, { recursive: true, force: true }); }
 });

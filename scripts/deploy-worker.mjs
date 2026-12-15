@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { access, readFile } from 'node:fs/promises';
-import { promisify } from 'node:util';
+import { access, readFile, realpath } from 'node:fs/promises';
+import { isDeepStrictEqual, promisify } from 'node:util';
+import { parse as parseDotenv } from 'dotenv';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { CLOUDFLARE_ACCOUNT_ID, PRODUCTION_WORKER_NAMES, assertProtectedMain, readProviderState } from './release-provider-readback.mjs';
+import { CLOUDFLARE_ACCOUNT_ID, PRODUCTION_WORKER_NAMES, assertProtectedMain, assertWorkerAbsent, readProviderState } from './release-provider-readback.mjs';
 
 const execFileAsync = promisify(execFile);
 const TOOLING = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'tooling-where.mjs');
@@ -24,6 +25,17 @@ const studentAgenda = (environment, name, configFile, origin) => ({
   },
 });
 
+const teacherSchedule = (environment, name, configFile, origin) => ({
+  environment, deployable: true, packageDir: 'cloudflare', configFile, wranglerTool: 'cloudflare-wrangler',
+  testArgs: ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.student-agenda.config.mjs', 'test/teacher-schedule.test.ts'],
+  smokeProbe: {
+    url: 'https://' + name + '.iamhuwng.workers.dev/schedule',
+    method: 'OPTIONS',
+    headers: { Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type' },
+    expectedStatuses: [204],
+  },
+});
+
 export const WORKER_REGISTRY = Object.freeze({
   'luyentap-book-pdf-prod': production('cloudflare', 'wrangler.book-pdf.jsonc', 'cloudflare-wrangler',
     ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.config.mjs', 'test/book-source-oci-s3-source-provider.test.ts', 'test/book-assembly-publication-repository.test.ts', 'test/student-book-homework-summary.test.ts', 'test/spare-cors-policy.test.ts'],
@@ -33,6 +45,8 @@ export const WORKER_REGISTRY = Object.freeze({
     { url: 'https://luyentap-external-notifications.iamhuwng.workers.dev/external-notifications/readiness', method: 'OPTIONS', headers: { Origin: 'https://kahut1.web.app', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type' }, expectedStatuses: [204] }),
   'luyentap-student-agenda': studentAgenda('production', 'luyentap-student-agenda', 'wrangler.student-agenda.jsonc', 'https://kahut1.web.app'),
   'luyentap-student-agenda-spare': studentAgenda('spare', 'luyentap-student-agenda-spare', 'wrangler.student-agenda-spare.jsonc', 'http://localhost:5174'),
+  'luyentap-teacher-schedule': teacherSchedule('production', 'luyentap-teacher-schedule', 'wrangler.teacher-schedule.jsonc', 'https://kahut1.web.app'),
+  'luyentap-teacher-schedule-spare': teacherSchedule('spare', 'luyentap-teacher-schedule-spare', 'wrangler.teacher-schedule-spare.jsonc', 'http://localhost:5173'),
   'r2-upload-signer': production('cloudflare', 'wrangler.jsonc', 'cloudflare-wrangler',
     ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.config.mjs', '__tests__/upload-worker-harness.test.js', 'test/upload-worker-security.test.js', 'test/student-auth-worker.test.ts', 'test/spare-cors-policy.test.ts', 'test/external-audio.test.ts'],
     { url: 'https://r2-upload-signer.iamhuwng.workers.dev/', method: 'OPTIONS', headers: { Origin: 'https://kahut1.web.app', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type' }, expectedStatuses: [204] }),
@@ -75,6 +89,7 @@ export function parseDeployWorkerArgs(argv) {
     offline: false,
     skipTests: false,
     allowNonMain: false,
+    bootstrapNewWorker: false,
     applyDoMigration: undefined,
     json: false,
     list: false,
@@ -87,7 +102,13 @@ export function parseDeployWorkerArgs(argv) {
     else if (arg === '--offline') result.offline = true;
     else if (arg === '--skip-tests') result.skipTests = true;
     else if (arg === '--allow-non-main') result.allowNonMain = true;
-    else if (arg === '--apply-do-migration') {
+    else if (arg === '--bootstrap-new-worker') result.bootstrapNewWorker = true;
+    else if (arg === '--secrets-file' || arg.startsWith('--secrets-file=')) {
+      const value = arg === '--secrets-file' ? argv[++i] : arg.slice('--secrets-file='.length);
+      if (!value?.trim() || value.startsWith('-')) throw new Error('--secrets-file requires a path');
+      if (result.secretsFile) throw new Error('Specify --secrets-file only once');
+      result.secretsFile = value;
+    } else if (arg === '--apply-do-migration') {
       const next = argv[i + 1];
       if (!next || next.startsWith('-')) throw new Error('--apply-do-migration requires a migration tag');
       result.applyDoMigration = next.trim();
@@ -105,6 +126,9 @@ export function parseDeployWorkerArgs(argv) {
   result.service = service;
   if (!result.list && !service) throw new Error('Worker service is required');
   if (result.list && service) throw new Error('--list cannot be combined with a service');
+  if (result.list && result.secretsFile) throw new Error('--list cannot be combined with --secrets-file');
+  if (result.secretsFile && !result.bootstrapNewWorker) throw new Error('--secrets-file requires --bootstrap-new-worker');
+  if (result.list && result.bootstrapNewWorker) throw new Error('--list cannot be combined with --bootstrap-new-worker');
   if (result.list && result.applyDoMigration) throw new Error('--list cannot be combined with --apply-do-migration');
   if ((result.allowDirty || result.offline || result.skipTests) && !result.dryRun) throw new Error('--allow-dirty, --offline, and --skip-tests require --dry-run');
   return result;
@@ -156,11 +180,13 @@ function parseJsonc(source) {
   return JSON.parse(stripJsoncComments(source).replace(/,\s*([}\]])/gu, '$1'));
 }
 
-async function readDurableObjectConfig(configPath) {
-  if (!configPath.endsWith('.jsonc') && !configPath.endsWith('.json')) {
-    return { bindings: [], migrations: [] };
-  }
+async function readWorkerConfigMetadata(configPath) {
   const source = await readFile(configPath, 'utf8');
+  if (configPath.endsWith('.toml')) {
+    // Only the backup Worker uses TOML. Read its top-level name before any tables.
+    const name = source.split(/^\s*\[/mu, 1)[0].match(/^\s*name\s*=\s*"([^"]+)"/mu)?.[1];
+    return { name, bindings: [], migrations: [], requiredSecrets: [] };
+  }
   const config = parseJsonc(source);
   const rawBindings = Array.isArray(config?.durable_objects?.bindings) ? config.durable_objects.bindings : [];
   const bindings = rawBindings
@@ -175,7 +201,55 @@ async function readDurableObjectConfig(configPath) {
       newSqliteClasses: Array.isArray(entry.new_sqlite_classes) ? entry.new_sqlite_classes.filter(c => typeof c === 'string') : [],
       newClasses: Array.isArray(entry.new_classes) ? entry.new_classes.filter(c => typeof c === 'string') : [],
     }));
-  return { bindings, migrations };
+  const requiredSecrets = config.secrets?.required ?? [];
+  assert(Array.isArray(requiredSecrets) && requiredSecrets.every(key => typeof key === 'string' && key.trim()),
+    'Invalid secrets.required in Worker config');
+  return { name: config.name, bindings, migrations, requiredSecrets };
+}
+
+function assertOutsideCheckout(root, file) {
+  const relative = path.relative(root, file);
+  assert(path.isAbsolute(relative) || relative.startsWith('..' + path.sep),
+    '--secrets-file must be outside the repository checkout');
+}
+
+async function bootstrapSecretArgs(cwd, secretsFile, requiredSecrets, env = process.env) {
+  if (!secretsFile) {
+    assert(!requiredSecrets.length, '--bootstrap-new-worker requires --secrets-file for: ' + requiredSecrets.join(', '));
+    return [];
+  }
+  const file = path.resolve(cwd, secretsFile);
+  assertOutsideCheckout(cwd, file);
+  const resolved = await realpath(file);
+  assertOutsideCheckout(await realpath(cwd), resolved);
+  const source = (await readFile(resolved, 'utf8')).trim();
+  const isJson = source.startsWith('{');
+  let values;
+  try {
+    values = isJson ? JSON.parse(source) : parseDotenv(source);
+  } catch {
+    throw new Error('Invalid --secrets-file. Expected a JSON object or dotenv assignments.');
+  }
+  assert(values && typeof values === 'object' && !Array.isArray(values),
+    'Invalid --secrets-file. Expected a JSON object or dotenv assignments.');
+  if (!isJson) {
+    const conflictingEnv = Object.keys(values).filter(key => Object.hasOwn(env, key) && env[key] !== undefined);
+    assert(!conflictingEnv.length,
+      'Conflicting process environment variables would override dotenv --secrets-file entries ('
+      + conflictingEnv.join(', ') + '); unset them or use a JSON --secrets-file');
+    const expandable = Object.entries(values)
+      .filter(([, value]) => typeof value === 'string' && /(?:^|[^\\])\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/u.test(value))
+      .map(([key]) => key);
+    assert(!expandable.length,
+      'Dotenv --secrets-file entries contain variable expansion syntax that Wrangler rewrites ('
+      + expandable.join(', ') + '); use a JSON --secrets-file for literal values');
+  }
+  const missing = requiredSecrets.filter(key => !Object.hasOwn(values, key)
+    || typeof values[key] !== 'string' || !values[key].trim());
+  assert(!missing.length, 'Missing or empty --secrets-file entries: ' + missing.join(', '));
+  assert(Object.keys(values).length && Object.values(values).every(value => typeof value === 'string'),
+    'Expected --secrets-file to contain string values');
+  return ['--secrets-file', resolved];
 }
 
 function hasDurableObjectBinding(bindings, expected) {
@@ -281,7 +355,9 @@ export async function waitForWorkerVersionActive(service, versionId, readState, 
     try {
       const observed = activeState(await readState({ workers: [service] }), service);
       if (observed?.versionId === versionId
-        && JSON.stringify(observed.deployment?.versions) === JSON.stringify([{ version_id: versionId, percentage: 100 }])
+        && isDeepStrictEqual(observed.deployment?.versions, [{ version_id: versionId, percentage: 100 }])
+        && (!Object.hasOwn(observed, 'deploymentAfter')
+          || isDeepStrictEqual(observed.deploymentAfter?.versions, observed.deployment.versions))
         && Array.isArray(observed.modules) && observed.modules.length > 0
         && observed.modules.every(module => HASH.test(module.sha256 || ''))) {
         if (options.validateObserved) options.validateObserved(observed);
@@ -310,23 +386,26 @@ function isSpawnError(error) {
   return code === 'ENOENT' || code === 'EACCES';
 }
 
-function plannedCommands(entry, shortSha, { applyDoMigration = false } = {}) {
+function plannedCommands(entry, shortSha, directDeploy, secretArgs) {
   const prefix = `node scripts/tooling-where.mjs --exec ${entry.wranglerTool}`;
   const configPath = `${entry.packageDir}/${entry.configFile}`;
-  if (applyDoMigration) {
+  if (directDeploy) {
+    const secrets = secretArgs.length ? ' --secrets-file "' + secretArgs[1] + '"' : '';
     return {
-      build: `${prefix} deploy --config ${configPath} --dry-run`,
-      deploy: `${prefix} deploy --config ${configPath} --message release:${shortSha}`,
+      build: `${prefix} deploy --config ${configPath} --dry-run${secrets}`,
+      deploy: `${prefix} deploy --config ${configPath} --message release:${shortSha}${secrets}`,
     };
   }
   return { build: `${prefix} deploy --config ${configPath} --dry-run`, upload: `${prefix} versions upload --config ${configPath} --message release:${shortSha}`, deploy: `${prefix} versions deploy <uploadedVersionId>@100% --config ${configPath} --message release:${shortSha} --yes` };
 }
 
-export async function deployWorker({ service, dryRun = false, allowDirty = false, offline = false, skipTests = false, allowNonMain = false, applyDoMigration, cwd = process.cwd(), deps = {} }) {
+export async function deployWorker({ service, dryRun = false, allowDirty = false, offline = false, skipTests = false, allowNonMain = false, bootstrapNewWorker = false, secretsFile, applyDoMigration, cwd = process.cwd(), deps = {} }) {
   const entry = WORKER_REGISTRY[service];
   assert(entry, `Unknown Worker service: ${service}`);
   assert(entry.deployable !== false, `${service} is not deployable: ${entry.reason}`);
   if ((allowDirty || offline || skipTests) && !dryRun) throw new Error('--allow-dirty, --offline, and --skip-tests require --dry-run');
+  if (secretsFile && !bootstrapNewWorker) throw new Error('--secrets-file requires --bootstrap-new-worker');
+  if (bootstrapNewWorker && offline) throw new Error('--bootstrap-new-worker requires online absence checks');
   const identity = dryRun && allowDirty ? { revision: outputOf(await run(deps, 'git', ['rev-parse', 'HEAD'], { cwd })).trim(), tree: outputOf(await run(deps, 'git', ['rev-parse', 'HEAD^{tree}'], { cwd })).trim() } : await gitIdentity(cwd, deps);
   if (!dryRun && entry.environment === 'production' && !allowNonMain) {
     await assertProtectedMain({
@@ -337,10 +416,22 @@ export async function deployWorker({ service, dryRun = false, allowDirty = false
   }
   const configPath = path.join(cwd, entry.packageDir, entry.configFile);
   await access(configPath).catch(() => { throw new Error(`Worker config not found: ${path.relative(cwd, configPath)}`); });
-  const doConfig = await readDurableObjectConfig(configPath);
+  const doConfig = await readWorkerConfigMetadata(configPath);
+  if (bootstrapNewWorker) {
+    assert.equal(doConfig.name, service, 'Bootstrap absence must be checked for the configured Worker name');
+  }
   const migrationSpec = applyDoMigration ? resolveDoMigrationSpec(doConfig, applyDoMigration, service) : null;
   const shortSha = identity.revision.slice(0, 8);
-  const commands = plannedCommands(entry, shortSha, { applyDoMigration: Boolean(migrationSpec) });
+  const directDeploy = bootstrapNewWorker || Boolean(migrationSpec);
+  const secretArgs = bootstrapNewWorker ? await bootstrapSecretArgs(cwd, secretsFile, doConfig.requiredSecrets) : [];
+  const commands = plannedCommands(entry, shortSha, directDeploy, secretArgs);
+  const checkAbsent = () => (deps.checkWorkerAbsent || assertWorkerAbsent)(cwd, service);
+  const bootstrap = bootstrapNewWorker ? {
+    bootstrapped: true,
+    priorVersion: null,
+    firstDeployRecovery: 'No prior Worker version exists. Roll forward from a fixed commit via standard npm run deploy:worker -- ' + service
+      + ' or take the script offline / delete it only with explicit owner authorization.',
+  } : {};
   const packageCwd = path.join(cwd, entry.packageDir);
   const wranglerEnv = { ...process.env, CLOUDFLARE_ACCOUNT_ID, WRANGLER_SEND_METRICS: 'false' };
   const readWorker = () => (deps.readState || readProviderState)(
@@ -348,9 +439,21 @@ export async function deployWorker({ service, dryRun = false, allowDirty = false
     migrationSpec ? { workers: [service], workerMigrationMetadata: true } : { workers: [service] },
   );
   if (!skipTests) await run(deps, process.execPath, entry.testArgs, { cwd: packageCwd });
-  await run(deps, process.execPath, [TOOLING, '--exec', entry.wranglerTool, 'deploy', '--config', entry.configFile, '--dry-run'], { cwd: packageCwd, env: wranglerEnv });
+  async function runDeploy(...args) {
+    try {
+      return await run(deps, process.execPath, [TOOLING, '--exec', entry.wranglerTool, 'deploy',
+        '--config', entry.configFile, ...args, ...secretArgs], { cwd: packageCwd, env: wranglerEnv });
+    } catch (error) {
+      // Child-process errors include raw Wrangler stdout and stderr.
+      if (secretArgs.length) throw new Error('Wrangler deploy failed with --secrets-file (output redacted)');
+      throw error;
+    }
+  }
+  await runDeploy('--dry-run');
   let prior;
-  if (!(dryRun && offline)) {
+  if (bootstrapNewWorker) {
+    await checkAbsent();
+  } else if (!(dryRun && offline)) {
     prior = assertPriorState(await readWorker(), service);
     if (migrationSpec) {
       const priorTag = getObservedMigrationTag(prior);
@@ -382,7 +485,7 @@ export async function deployWorker({ service, dryRun = false, allowDirty = false
       }
     }
   }
-  const priorVersionId = prior?.versionId;
+  const priorVersionId = bootstrapNewWorker ? null : prior?.versionId;
   // Durable Object migrations cannot be rolled back past the migration boundary.
   const rollbackCommand = migrationSpec ? null : (priorVersionId ? buildWorkerRollbackCommand(entry, priorVersionId) : null);
   if (dryRun) {
@@ -396,6 +499,7 @@ export async function deployWorker({ service, dryRun = false, allowDirty = false
       configPath,
       testsSkipped: skipTests,
       priorVersionId,
+      ...bootstrap,
       plannedCommands: commands,
       rollbackCommand,
       ...(migrationSpec ? { rollbackFloorVersionId: null, doMigration: migrationSpec } : {}),
@@ -403,21 +507,25 @@ export async function deployWorker({ service, dryRun = false, allowDirty = false
   }
   const whoami = await run(deps, process.execPath, [TOOLING, '--exec', entry.wranglerTool, 'whoami', '--json'], { cwd: packageCwd, env: wranglerEnv });
   assertCloudflareAccount(whoami, CLOUDFLARE_ACCOUNT_ID);
-  if (migrationSpec) {
+  if (directDeploy) {
+    const context = { ...bootstrap, priorVersionId, rollbackCommand: null };
     try {
-      const rechecked = assertPriorState(await readWorker(), service);
-      assert.equal(rechecked.versionId, priorVersionId, `Worker ${service} active version changed from ${priorVersionId} to ${rechecked.versionId} before Durable Object migration deploy`);
+      if (bootstrapNewWorker) await checkAbsent();
+      else {
+        const rechecked = assertPriorState(await readWorker(), service);
+        assert.equal(rechecked.versionId, priorVersionId, `Worker ${service} active version changed from ${priorVersionId} to ${rechecked.versionId} before Durable Object migration deploy`);
+      }
     } catch (error) {
       Object.assign(error, { phase: 'pre-deploy-drift', priorVersionId, rollbackCommand: null });
       throw error;
     }
     let deployedVersionId;
     try {
-      const deployed = await run(deps, process.execPath, [TOOLING, '--exec', entry.wranglerTool, 'deploy', '--config', entry.configFile, '--message', `release:${shortSha}`], { cwd: packageCwd, env: wranglerEnv });
+      const deployed = await runDeploy('--message', `release:${shortSha}`);
       deployedVersionId = parseUploadedVersionId(deployed);
       assert.notEqual(deployedVersionId, priorVersionId, `Worker ${service} Durable Object migration deploy did not advance active version past ${priorVersionId}`);
     } catch (error) {
-      Object.assign(error, { phase: 'deploy', priorVersionId, rollbackCommand: null });
+      Object.assign(error, { phase: 'deploy', ...context });
       throw error;
     }
     let observed;
@@ -425,16 +533,23 @@ export async function deployWorker({ service, dryRun = false, allowDirty = false
       observed = await waitForWorkerVersionActive(service, deployedVersionId, () => readWorker(), {
         sleep: deps.sleep,
         now: deps.now,
-        validateObserved: candidate => assertDurableObjectMigrationReadback(candidate, migrationSpec, service),
+        validateObserved(candidate) {
+          if (migrationSpec) assertDurableObjectMigrationReadback(candidate, migrationSpec, service);
+          if (bootstrapNewWorker) for (const key of doConfig.requiredSecrets) {
+            const hasSecret = binding => binding.name === key && binding.type === 'secret_text';
+            assert(candidate.bindings?.some(hasSecret) && (!candidate.settings || candidate.settings.bindings?.some(hasSecret)),
+              'Worker ' + service + ' readback is missing secret_text binding ' + key);
+          }
+        },
       });
     } catch (error) {
-      Object.assign(error, { phase: 'readback', priorVersionId, deployedVersionId, rollbackCommand: null });
+      Object.assign(error, { phase: 'readback', ...context, deployedVersionId });
       throw error;
     }
     let smokeProbe;
     try { smokeProbe = await runWorkerSmokeProbe(entry.smokeProbe, deps.fetchImpl || fetch); }
     catch (error) {
-      Object.assign(error, { phase: 'smoke', priorVersionId, deployedVersionId, rollbackFloorVersionId: deployedVersionId, rollbackCommand: null });
+      Object.assign(error, { phase: 'smoke', ...context, deployedVersionId, ...(migrationSpec ? { rollbackFloorVersionId: deployedVersionId } : {}) });
       throw error;
     }
     return {
@@ -444,16 +559,14 @@ export async function deployWorker({ service, dryRun = false, allowDirty = false
       environment: entry.environment,
       revision: identity.revision,
       tree: identity.tree,
-      priorVersionId,
+      ...context,
       deployedVersionId,
-      rollbackFloorVersionId: deployedVersionId,
-      doMigration: {
-        ...migrationSpec,
-        observedMigrationTag: getObservedMigrationTag(observed),
-      },
+      ...(migrationSpec ? {
+        rollbackFloorVersionId: deployedVersionId,
+        doMigration: { ...migrationSpec, observedMigrationTag: getObservedMigrationTag(observed) },
+      } : {}),
       modules: observed.modules,
       smokeProbe,
-      rollbackCommand: null,
     };
   }
   let uploadedVersionId;
@@ -497,6 +610,7 @@ export function formatDeployWorkerError(error, { json = false } = {}) {
       status: 'FAILED',
       error: message,
       ...(error?.phase ? { phase: error.phase } : {}),
+      ...(error?.bootstrapped ? { bootstrapped: true, priorVersion: null, priorVersionId: null, firstDeployRecovery: error.firstDeployRecovery } : {}),
       ...(error?.priorVersionId ? { priorVersionId: error.priorVersionId } : {}),
       ...(error?.uploadedVersionId ? { uploadedVersionId: error.uploadedVersionId } : {}),
       ...(error?.deployedVersionId ? { deployedVersionId: error.deployedVersionId } : {}),
@@ -508,6 +622,7 @@ export function formatDeployWorkerError(error, { json = false } = {}) {
   if (error?.phase) lines.push(`phase: ${error.phase}`);
   if (error?.deployedVersionId) lines.push(`deployedVersionId: ${error.deployedVersionId}`);
   if (error?.rollbackFloorVersionId) lines.push(`rollbackFloorVersionId: ${error.rollbackFloorVersionId}`);
+  if (error?.bootstrapped) lines.push('priorVersionId: null (new worker bootstrap)', 'recovery: ' + error.firstDeployRecovery);
   if (error?.rollbackCommand) lines.push(`rollback: ${error.rollbackCommand}`);
   return lines.join('\n');
 }
@@ -521,9 +636,10 @@ async function main() {
     if (args.list && !args.json) console.log(Object.keys(WORKER_REGISTRY).join('\n'));
     else if (args.json || args.list) console.log(JSON.stringify(result, null, 2));
     else {
-      const lines = [`status: ${result.status}`, `service: ${result.service}`, `environment: ${result.environment}`, `priorVersionId: ${result.priorVersionId ?? 'unavailable'}`];
+      const lines = [`status: ${result.status}`, `service: ${result.service}`, `environment: ${result.environment}`, `priorVersionId: ${result.bootstrapped ? 'null (new worker bootstrap)' : result.priorVersionId ?? 'unavailable'}`];
       lines.push(result.status === 'DRY_RUN' ? `planned: ${result.plannedCommands.deploy}` : `deployedVersionId: ${result.deployedVersionId}`);
       if (result.rollbackFloorVersionId) lines.push(`rollbackFloorVersionId: ${result.rollbackFloorVersionId}`);
+      if (result.firstDeployRecovery) lines.push('recovery: ' + result.firstDeployRecovery);
       if (result.rollbackCommand) lines.push(`rollback: ${result.rollbackCommand}`);
       console.log(lines.join('\n'));
     }

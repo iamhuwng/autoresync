@@ -5,6 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  assertWorkerAbsent,
   digest,
   formatCommandFailure,
   hashWorkerVersionModules,
@@ -193,4 +194,28 @@ test('Worker readback fetches service migration_tag only when workerMigrationMet
   const state = await readProviderState(process.cwd(), { workers: ['thcs-gemma'], workerMigrationMetadata: true });
   assert.equal(state.workers['thcs-gemma'].migrationTag, 'v1-ai-quota-ledger');
   assert.equal(requested.some(url => url.endsWith('/workers/services/thcs-gemma')), true);
+});
+
+test('bootstrap requires unanimous endpoint-specific Cloudflare absence responses', async () => {
+  const routes = [];
+  const check = override => assertWorkerAbsent('.', 'example', {
+    getToken: async () => 'test',
+    fetchImpl: async url => {
+      const route = url.split('/workers/')[1];
+      routes.push(route);
+      if (route.endsWith('/settings') && override) return override();
+      return Response.json({ success: false, errors: [{ code: route.startsWith('services/') ? 10090 : 10007 }] }, { status: 404 });
+    },
+  });
+  await check();
+  assert.deepEqual(routes, ['scripts/example', 'scripts/example/deployments', 'scripts/example/settings',
+    'scripts/example/schedules', 'scripts/example/subdomain', 'services/example']);
+  await assert.rejects(check(() => Response.json({})), /already exists.*standard versions/);
+  for (const status of [401, 403, 500, 503]) {
+    await assert.rejects(check(() => Response.json({ success: false, errors: [{ code: 10007 }] }, { status })), /Cannot prove/);
+  }
+  for (const errors of [[], [{ code: 10090 }], [{ code: 10007 }, { code: 10000 }]]) {
+    await assert.rejects(check(() => Response.json({ success: false, errors }, { status: 404 })), /Cannot prove/);
+  }
+  await assert.rejects(check(() => { throw new Error('network failure'); }), /network failure/);
 });

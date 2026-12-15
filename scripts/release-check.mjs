@@ -85,9 +85,21 @@ export function gatewayTaskRequirements(files) {
   return [...required].sort();
 }
 
+// Remove these compatibility modules when AI Gateway gates 6 and 7 close.
+const legacyProviderModules = new Set([
+  'src/services/ai/browser-provider-clients.ts',
+  'src/services/ai/gemini.provider.ts',
+  'src/services/ai/groq.provider.ts',
+  'src/services/ai/gemini-key-rotation.service.ts',
+  'src/services/ai/router.service.ts',
+]);
+
 export async function directProviderImportFiles(cwd, files) {
   const results = await Promise.all(files
-    .filter(file => /^(?:src|cloudflare\/src)\//u.test(file))
+    .filter(file => /^(?:src|cloudflare\/src)\//u.test(file)
+      && !file.startsWith('cloudflare/src/ai-gateway/')
+      && !legacyProviderModules.has(file)
+      && !/\.(?:test|spec)\.[jt]sx?$/u.test(file))
     .map(async file => {
       try {
         const source = await readFile(path.join(cwd, file), 'utf8');
@@ -101,18 +113,23 @@ export async function directProviderImportFiles(cwd, files) {
 
 export async function gatewayTaskFindings(cwd, files) {
   const required = gatewayTaskRequirements(files);
-  if (!required.length) return [];
   const directProviderFiles = await directProviderImportFiles(cwd, files);
   if (directProviderFiles.length) {
     return [{ status: STATUS.BLOCKED, message: 'Migrated Hosting callers still contain direct provider imports: ' + directProviderFiles.join(', ') + '.' }];
   }
+  if (!required.length) return [];
   try {
     const registrySource = await readFile(path.join(cwd, 'cloudflare/src/ai-gateway/tasks/index.ts'), 'utf8');
     const taskModules = [...registrySource.matchAll(/from ['"]\.\/([^'"]+)['"]/gu)].map(match => match[1]);
     const moduleText = await Promise.all(taskModules.map(async module => {
       try { return await readFile(path.join(cwd, 'cloudflare/src/ai-gateway/tasks', module), 'utf8'); } catch { return ''; }
     }));
-    const available = new Set(moduleText.flatMap(source => [...source.matchAll(/id:\s*['"]([^'"]+)['"]/gu)].map(match => match[1])));
+    const routesSource = await readFile(path.join(cwd, 'cloudflare/src/ai-gateway/routes.js'), 'utf8').catch(() => '');
+    const routeTaskIds = [...routesSource.matchAll(/\bbody\.taskId\s*===\s*['"]([^'"]+)['"]/gu)].map(match => match[1]);
+    const available = new Set([
+      ...moduleText.flatMap(source => [...source.matchAll(/id:\s*['"]([^'"]+)['"]/gu)].map(match => match[1])),
+      ...routeTaskIds,
+    ]);
     const missing = required.filter(taskId => !available.has(taskId));
     return missing.length
       ? [{ status: STATUS.BLOCKED, message: 'Hosting callers require gateway task IDs missing from the candidate registry: ' + missing.join(', ') + '.' }]
@@ -129,6 +146,8 @@ const localBackendFiles = new Set([
   'cloudflare/vitest.config.mjs',
   'cloudflare/vitest.security.config.mjs',
   'cloudflare/wrangler.qualification.jsonc',
+  'cloudflare/wrangler.student-agenda-spare.jsonc',
+  'cloudflare/wrangler.teacher-schedule-spare.jsonc',
 ]);
 
 export function hostingImpactPaths(cwd, source) {

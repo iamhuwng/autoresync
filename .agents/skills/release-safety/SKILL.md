@@ -8,7 +8,7 @@ description: Use this skill when preparing, assessing, deploying, recovering, or
 Use the executable workflows and scripts as the authority. The root
 [AGENTS.md](../../../AGENTS.md) is the single canonical instruction file for every
 agent. Read [release-safety.md](../../../documentation/system/release-safety.md),
-[local-live-deployment.md](../../../documentation/system/local-live-deployment.md),
+[integration-releases.md](../../../documentation/system/integration-releases.md),
 and the infrastructure rules before making deployed-state claims.
 
 ## Hosting
@@ -81,9 +81,9 @@ npm run deploy:worker -- <service>
 
 The lifecycle restricts `--skip-tests`, `--allow-dirty`, and `--offline` to `--dry-run`.
 Live production deploys (`environment: production`) verify that `HEAD` matches protected
-`origin/main` (pass `--allow-non-main` only for intentional hotfixes), while `--dry-run`
-and the spare Worker (`luyentap-qualification-upload-signer`) remain allowed on feature
-branches. Live deploys require a clean tree, targeted Vitest, `wrangler deploy --dry-run` with
+`origin/main` (use `--allow-non-main` for authorized exceptions), while dry-runs
+and spare Workers remain allowed on feature branches. Standard live deploys require
+a clean tree, targeted Vitest, `wrangler deploy --dry-run` with
 `CLOUDFLARE_ACCOUNT_ID` pinned, `wrangler whoami --json` account verification,
 prior-version capture with `readProviderState`, `wrangler versions upload`,
 pre-promotion live-drift re-check, `wrangler versions deploy <id>@100%`,
@@ -94,12 +94,38 @@ from the repository root with:
 node scripts/tooling-where.mjs --exec <wrangler-tool> versions deploy <priorVersion>@100% --config <package>/<config> --message rollback:<priorVersion> --yes
 ```
 
-The deployable services are `luyentap-book-pdf-prod`, `r2-upload-signer`, `r2-backup-worker`,
-`luyentap-notification-command`, `thcs-gemma`, and
-`luyentap-qualification-upload-signer`. `luyentap-notification-firestore-qa` is a
+The eight deployable production Workers are `luyentap-book-pdf-prod`,
+`luyentap-external-notifications`, `luyentap-notification-command`,
+`luyentap-student-agenda`, `luyentap-teacher-schedule`, `r2-backup-worker`,
+`r2-upload-signer` and `thcs-gemma`. The three spare Workers are
+`luyentap-qualification-upload-signer`, `luyentap-student-agenda-spare` and
+`luyentap-teacher-schedule-spare`.
+`luyentap-notification-firestore-qa` is a
 `deployable: false` external-DO public-entry proxy and is blocked from generic
 overwrite. `luyentap-notification-command` uses `notification-command-entry.js`,
 and its `OPTIONS` probe targets `/session-notifications/action`.
+
+Two cases use `wrangler deploy` directly and suppress the prior-version rollback command.
+
+- For a new Worker, run `npm run deploy:worker -- <service> --bootstrap-new-worker --dry-run`
+  online. If the config declares `secrets.required`, as both `luyentap-teacher-schedule`
+  and `luyentap-teacher-schedule-spare` do, append `--secrets-file <outside-checkout-path>`
+  for both the dry run and the authorized first deploy. Use a JSON object or dotenv
+  `KEY=value` lines with a nonempty string for each required key. Bootstrap verifies
+  the deployed `secret_text` bindings. Omit this flag on subsequent releases.
+  Require consistent Cloudflare absence across script, deployments, settings,
+  schedules, subdomain and service. An existing Worker uses the standard version path.
+  For an authorized launch, omit `--dry-run`. Absence is checked again immediately
+  before deployment. No prior version exists. Roll forward from a fixed commit with
+  `npm run deploy:worker -- <service>`. Taking the script offline or deleting it
+  requires explicit owner authorization.
+- For a new Durable Object class, append `--apply-do-migration <latest-tag>` to the
+  service command, including during bootstrap when applicable. Dry-run first.
+  Verify the binding and migration tag, record `rollbackFloorVersionId` and never
+  roll back past that floor. Use standard version promotion for later releases.
+
+Both paths retain live account checks, 100% traffic verification, module SHA-256
+readback and the `OPTIONS` probe.
 
 ## Firebase rules and indexes
 
