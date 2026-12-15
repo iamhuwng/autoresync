@@ -33,10 +33,9 @@ Required flow:
 
 1. `TeacherLobbyPage` opens `TestCreationModal`.
 2. `TestCreationModal` owns test-family and skill selection.
-3. IELTS Reading continues through the shared parser/draft/review path.
-4. THCS-THPT branches into the THCS setup and editor surface inside the same shared modal shell.
-5. Reading V2 starts from the same modal entry and forwards metadata/start mode into the Studio pipeline.
-6. Reading V2 is the only Reading authoring/runtime path exposed from the lobby.
+3. THCS-THPT branches into the THCS setup and editor surface inside the same shared modal shell.
+4. Reading V2 starts from the same modal entry and forwards metadata/start mode into the Studio pipeline.
+5. Reading V2 is the only Reading authoring/runtime path exposed from the lobby (legacy Reading V1 was retired).
 
 Required rules:
 
@@ -117,35 +116,16 @@ Required rules:
 - Direct `/teacher/listening-v2/materials/:testId/revise` and `/teacher/listening-v2/drafts/:testId` URLs classify from `listening_v2/material_metadata/{testId}` before mounting Studio and hand active published Masters and collection drafts back to Lobby.
 - Full persistence, rebase, repair, numbering-review, and Worker publish authority live in `documentation/architecture/listening-v2-architecture.md`.
 
-## Teacher Header Responsive Contract
+## Teacher Shell Header Contract
 
-`TeacherHeader` keeps teacher chrome visible while preventing tab overflow.
-
-Responsive rules:
-
-- `width <= 768`: use the mobile drawer through `MobileMenu`.
-- `769 <= width < 1280`: keep the teacher header visible, collapse tab buttons into the compact hamburger dropdown in `TeacherNavigation`, and keep notification/profile controls visible.
-- `width >= 1280`: render full inline teacher navigation tabs.
+Migrated Teacher Workspace pages (including Teacher Lobby `/lobby`) render inside the persistent `TeacherShellRoute` (`TeacherWorkspaceShell` + `TeacherWorkspaceHeader` in `src/components/navigation/TeacherWorkspaceHeader.tsx`). Full shell breakpoints, 4 Page Archetypes, and floating control-box rules live in [`documentation/teacher-view/README.md`](../teacher-view/README.md) and [`documentation/design/teacher-overhaul-playbook.md`](../design/teacher-overhaul-playbook.md).
 
 Required behavior:
 
-- `TeacherHeader` is the shared header design owner and must render as a top-level page/shell child attached to the viewport edge.
-- Page padding, max-width, and lobby content spacing belong inside `main` or its content wrapper, not around `TeacherHeader`.
-- The compact hamburger dropdown is for narrow desktop/tablet overflow, not only phone layouts.
-- The profile menu and compact navigation menu close on outside click and Escape.
-- Teacher pages should not allow nav tab text to squeeze or wrap into broken header layouts.
-
-### Compact Header Density Contract
-
-The accepted compact header treatment is a density adjustment to the existing shared teacher header, not a header redesign.
-
-Required rules:
-
-- Preserve the current `TeacherHeader` visual language: white/glass header chrome, dark slate title, existing active/inactive button variants, profile control shape, notification/profile placement, and navigation order.
-- Reduce space through tighter padding, smaller gaps, smaller title/back/profile sizing, and `min-width: 0` flex constraints before changing component identity or layout.
-- Header navigation tabs may use the existing small button size with sharper 3px-5px corners; keep them more square-like than pill-shaped but not fully square.
-- Do not move page-level library tabs, search controls, or material filters into `TeacherHeader`; those belong to the page content header or filter area.
-- Do not restyle `TeacherHeader` as part of page-tab, search-bar, or dashboard-content polish unless the request explicitly targets shared teacher header branding.
+- `TeacherWorkspaceHeader` (and legacy `TeacherHeader` where still mounted on locked live-delivery routes) stays attached to the top page/shell edge.
+- Page padding, max-width, and lobby content spacing belong inside `main` or its content wrapper, not around the shared header.
+- Do not move page-level library tabs, search controls, or material filters into the shared top navigation bar.
+- Navigation, notification, and profile popovers close cleanly on outside click and `Escape` and never obscure page headings or primary controls.
 
 ## Retired Patterns
 
@@ -186,5 +166,5 @@ Use these checks when changing this surface:
 - `documentation/architecture/teacher-materials-bulk-selection-actions.md`
 - `documentation/architecture/reading-v2-runtime-integrations.md`
 - `documentation/architecture/listening-v2-architecture.md`
-- `documentation/tasks/PRD0048/reading-v2-teacher-lobby-integration.md`
 - `documentation/system/navigation-ux-guide.md`
+- `documentation/teacher-view/README.md`

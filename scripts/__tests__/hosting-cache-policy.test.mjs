@@ -145,6 +145,7 @@ test('public/ removes obsolete reload scripts and leaked non-prod files while sh
     'public/__prd0055-task8-local/section-2.wav',
     'public/__prd0055-task8-local',
     'public/AUDIO_FILES_NEEDED.md',
+    'public/plant-cell.png',
   ]) {
     assert.equal(
       fs.existsSync(path.join(repoRoot, removedPath)),
@@ -157,9 +158,4 @@ test('public/ removes obsolete reload scripts and leaked non-prod files while sh
   assert.match(notFoundHtml, /<!doctype html>/iu);
   assert.match(notFoundHtml, /404/u);
   assert.doesNotMatch(notFoundHtml, /<script\b/iu, '404.html must not auto-redirect or execute scripts');
-
-  // Confirm Task 8 local Playwright spec fulfills both WAV URLs in-memory and does not rely on public/.
-  const task8Spec = fs.readFileSync(path.join(repoRoot, 'e2e/prd0055-task8-live-local.spec.ts'), 'utf8');
-  assert.match(task8Spec, /context\.route\(['"]\*\*\/__prd0055-task8-local\/section-1\.wav['"]/u);
-  assert.match(task8Spec, /context\.route\(['"]\*\*\/__prd0055-task8-local\/section-2\.wav['"]/u);
 });

@@ -21,7 +21,7 @@ Result visibility is determined by teaching-context ownership and permitted solo
 - A writer or consumer uses original test authorship, selected reviewer, `selectedTeacherId`, or `assigningTeacherId` as ownership authority.
 - A result writer persists visibility fields outside `result.visibility`.
 - A teacher-facing consumer includes unresolved rows in history, detail, analytics, or teacher-owned indexes.
-- A change introduces solo-practice rows into `test_results_by_teacher/*`.
+- A change introduces solo-practice rows into `teacher_result_keys/*`.
 - A change treats generic homework `context.source.submissionId` as a Writing submission id.
 - A change treats an existing unresolved `result.visibility` value as final without allowing canonical resolver/reindex re-resolution.
 - A modal or page catches `permission_denied` and performs a separate homework lookup to display a denied result.
@@ -29,7 +29,7 @@ Result visibility is determined by teaching-context ownership and permitted solo
 - A change omits unresolved reporting to `/reports/result_visibility/unresolved/{resultId}`.
 - A change touches teacher indexes without a stale-index reindex or cleanup path.
 - A change touches reconciliation or index-repair behavior without matching verification coverage for unresolved reporting, deleted-source visibility, and safe backfill.
-- A teacher-facing full-page surface opened from Teacher view is not rendered under `AppShell` + `TeacherHeader`.
+- A teacher-facing full-page surface opened from Teacher view is not rendered under `TeacherShellRoute` / `TeacherWorkspaceShell` (with `RecordDetailLayout` or the surface's assigned archetype).
 
 ## Required Checks
 
@@ -57,5 +57,5 @@ Result visibility is determined by teaching-context ownership and permitted solo
 - grep for `session.teacherId`
 - grep for `source.submissionId` near `writing_submission`
 - grep for `permission_denied` in result detail components
-- grep for writes to `test_results_by_teacher`
+- grep for writes to `teacher_result_keys` or retired `test_results_by_teacher`
 - grep for direct `test_results/{resultId}` writes outside canonical services

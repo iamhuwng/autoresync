@@ -35,15 +35,8 @@ This pack does not replace the broader result-storage or visibility docs. It def
 - Each assessment program retains its native score format and uses the shared marked-paper rows.
 - Lightweight summary metrics are allowed now; heavy analytics remain deferred until metric contracts mature.
 
-## Source Documents
+## Related Shared Architecture Docs
 
-Primary references:
-- `../../../documentation/legacy-reference/architecture/academic-record/academic-record-page-architecture.md`
-- `../../../documentation/legacy-reference/architecture/academic-record/academic-record-progression-model.md`
-- `../../../documentation/legacy-reference/architecture/academic-record/academic-record-analytics-readiness.md`
-- `../../../documentation/legacy-reference/prd/prd-academic-record.md`
-
-Related shared architecture docs:
 - `../results-academic-record.md`
 - `../result-view/README.md`
 - `../result-visibility-ownership-governance.md`

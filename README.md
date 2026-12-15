@@ -66,7 +66,7 @@ npm.cmd run dev:emulators
 | Layer | Technology / Policy |
 |---|---|
 | **Frontend** | React 19, Vite 7, TypeScript 5.9, React Router 7, Zustand 5, Zod 4 |
-| **Styling** | Vanilla CSS & scoped design tokens (`src/styles/`). **No new `@mantine/*` imports** (Rule 15 ban enforced via `npm.cmd run lint:mantine`; remaining legacy Mantine files are being retired) and **No Tailwind**. |
+| **Styling** | Vanilla CSS & scoped design tokens (`src/styles/`). **Zero `@mantine/*` imports** (Mantine is fully retired and uninstalled; Rule 15 zero-tolerance ban enforced via `npm.cmd run lint:mantine`) and **No Tailwind**. |
 | **Backend & Data** | Firebase Auth, Realtime Database, Hosting; Cloudflare R2 & Workers (`r2-upload-signer`, `r2-backup-worker`, `luyentap-book-pdf-prod`, `luyentap-student-agenda`, `luyentap-teacher-schedule`, `luyentap-external-notifications`, `luyentap-notification-command`, `thcs-gemma`) |
 | **Rich Media & Docs** | TipTap, dnd-kit, Recharts, `pdfjs-dist`, `pdf-lib`, `jspdf`, `mammoth`, `perfect-freehand`, Tabler Icons |
 | **Testing** | Vitest, React Testing Library, Playwright, Firebase Rules Emulator |
@@ -93,8 +93,7 @@ npm.cmd run dev:emulators
 | Release architecture & Hosting/Worker/Rules publication | [`documentation/architecture/luyentap-release-architecture-plan.md`](./documentation/architecture/luyentap-release-architecture-plan.md) |
 | Release safety & integration procedures | [`documentation/system/release-safety.md`](./documentation/system/release-safety.md) · [`documentation/system/integration-releases.md`](./documentation/system/integration-releases.md) |
 | Native Windows x64 dev & Spare QA | [`documentation/system/native-development.md`](./documentation/system/native-development.md) |
-| Dated release proofs & provider readbacks | [`documentation/release-audits/`](./documentation/release-audits/) |
-| Historical archive (read-only, never active instructions) | [`documentation/legacy-reference/RETIREMENT.md`](./documentation/legacy-reference/RETIREMENT.md) |
+| Dated release proofs & provider readbacks | [`documentation/release-audits/2026-12-15-teacher-overhaul-and-ai-gateway-production-rollout.md`](./documentation/release-audits/2026-12-15-teacher-overhaul-and-ai-gateway-production-rollout.md) |
 
 ---
 

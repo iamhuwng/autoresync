@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import fragment46B from '../../book-rules/fragments/46B.json';
 import type { ReplacementSagaContextItem, ReplacementSagaRecord } from '../replacement-saga/contract.ts';
 import type {
   ReplacementContextAuthority,
@@ -355,7 +355,7 @@ describe('#117 ReplacementSagaContextOwner', () => {
     const repository = new InMemoryReplacementContextRepository([{ authority: fixture.authority, decision: fixture.decision }]);
     const owner = createReplacementContextOwner({ repository });
     await expect(owner.resolveContext({ saga: fixture.saga, item: fixture.item, operationId: fixture.item.operationId })).resolves.toEqual({ status: 'blocked', code: 'replacement_context_disabled' });
-    const fragment = JSON.parse(readFileSync(new URL('../../book-rules/fragments/46B.json', import.meta.url), 'utf8')) as unknown;
+    const fragment = fragment46B as unknown;
     expect(validateGeneratedBookRuleFragment(fragment)).toMatchObject({ ticketId: '46B' });
     const writeRule = (fragment as { operations: Array<{ rule: string; expression: string }> }).operations
       .find((operation) => operation.rule === '.write' && operation.expression !== 'false');

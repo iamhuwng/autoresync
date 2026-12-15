@@ -8,16 +8,7 @@ Scope: PRD0062 Book-based interactive Activity runtime, Book Assembly Workspace,
 
 This document is the durable architecture authority for PRD0062 implementation planning.
 
-It converts the PRD and packet task lists into stable system boundaries so future implementation does not have to reconstruct the feature shape from task prose. It is not evidence that the feature is implemented.
-
-Primary requirement source:
-
-- `documentation/tasks/prd-book-based-interactive-activity-runtime-and-assembly.md`
-
-Implementation orchestration:
-
-- `documentation/tasks/PRD0062/tasks-book-activity-master-orchestration.md`
-- `documentation/tasks/PRD0062/findings-book-activity-baseline.md`
+It defines the stable system boundaries for Book Activity runtime, Book Assembly Workspace, Book Homework, and cross-feature delivery.
 
 ## Product Boundary
 
@@ -139,7 +130,7 @@ Forbidden:
 
 ## Runtime Boundary
 
-The student Book Runtime visual authority is the user-approved [D2 mockup amendment](../tasks/PRD0062/component-pdf-recovery-execution-plan-2026-09-14.md) and [cleanroom reference](../mockups/prd0062-student-book-runtime-cleanroom-prd0063.html). Its warm outlined appearance, stacked page-mapped Activity cards, physical-page navigation, splitter, question flags, native submission confirmation, and compact countdown override conflicting general student visual guidance for this Runtime surface only. Delivery, persistence, submission, integrity, and read-only teacher preview authority remain owned by their existing Book contracts.
+The student Book Runtime visual authority uses a warm outlined appearance, stacked page-mapped Activity cards, physical-page navigation, splitter, question flags, native submission confirmation, and compact countdown (overriding conflicting general student visual guidance for this Runtime surface only). Delivery, persistence, submission, integrity, and read-only teacher preview authority remain owned by their existing Book contracts.
 
 `StudentPracticePage` remains the shared asynchronous launcher pattern. Book may add one thin dispatch branch, then hand off to Book-owned delivery/runtime modules.
 
@@ -222,11 +213,10 @@ These files may remain for unrelated legacy flows until separately retired. Any 
 - `documentation/rules/observability.md`
 - `documentation/rules/infrastructure.md`
 
-## Current PRD0062b Source Delivery Authority — 2026-08-24
+## Current Source Delivery Authority — 2026-08-24
 
 The original excerpt-only Source PDF boundary in this planning document is
-superseded for PRD0062b by the approved student-safe full-document decision in
-`documentation/tasks/PRD0062b/approval-record-2026-07-17-student-safe-full-pdf-streaming.md`.
+superseded by the approved student-safe full-document streaming decision.
 That decision authorizes delivery of one complete immutable student-safe PDF
 through the authenticated Book Delivery Worker, with native PDF.js owning
 normal streaming and byte-range loading. The student-safe boundary remains
@@ -236,11 +226,7 @@ R2 authority nor storage credentials.
 
 Earlier excerpt, rendition, per-page-grant, and Browser Run statements in this
 planning document remain historical requirements and do not override the
-approved PRD0062b source-delivery contract. Authorization, entitlement,
+approved source-delivery contract. Authorization, entitlement,
 revocation, reload safety, range behavior, and negative security checks remain
 active acceptance obligations; this authority correction does not close those
 gates or promote local evidence to deployed proof.
-
-## Gate 0 Reference Boundary — 2026-09-14
-
-The [Gate 0 decision](../tasks/PRD0062b/approval-record-2026-09-14-component-combination-gate-0.md) is dormant authority only. It does not close taskboxes or claim implementation, browser, Worker, emulator, deployment, or protected-state proof. Apply it with the [reconciliation ledger](../tasks/PRD0062b/reconciliation-ledger.md), [traceability](../tasks/PRD0062b/traceability-book-activity-v1.md), and [packet-exit contract](../tasks/PRD0062b/tasks-book-activity-master-orchestration.md#packet-exit-contract).

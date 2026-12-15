@@ -10,8 +10,8 @@ import {
 import { exportJWK, importPKCS8, SignJWT } from 'jose';
 import { createUploadWorker } from '../worker.js';
 import rendererManifestSource from '../../src/services/book-activity/runtime/activityRendererManifest.json?raw';
-import fixture from '../../tmp/prd0062-bridge-m1-committed-state-fixture.json';
-import publication from '../../tmp/prd0062-converged-publication.json';
+import fixture from './fixtures/prd0062-bridge-m1-committed-state-fixture.json';
+import publication from './fixtures/prd0062-converged-publication.json';
 
 const projectId = 'demo-prd0062-m1-rule-enforced';
 const emulatorAddress = (value: string, fallbackPort: number): { host: string; port: number } => {

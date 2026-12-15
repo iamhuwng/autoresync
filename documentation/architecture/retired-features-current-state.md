@@ -6,14 +6,7 @@ Owner: Frontend Platform
 
 ## Purpose
 
-This document is the current-state authority for retired Google Drive support, Reading V1, Quiz, and Legacy Listening Text Mode. It links the purge boundary ADR and the implementation plans so active product docs can point to one compact source of truth instead of repeating historical feature behavior.
-
-Sources:
-
-- `docs/adr/0001-retired-material-purge-boundary.md`
-- `docs/superpowers/plans/2026-07-05-retire-google-drive-reading-v1-quiz.md`
-- `tasks/tasks-2026-07-05-retire-google-drive-reading-v1-quiz.md`
-- `tasks/findings-of-tasks-2026-07-05-retire-google-drive-reading-v1-quiz.md`
+This document is the current-state authority for retired Google Drive support, Reading V1, Quiz, and Legacy Listening Text Mode, keeping active product docs aligned on one compact source of truth.
 
 ## Retired Feature State
 

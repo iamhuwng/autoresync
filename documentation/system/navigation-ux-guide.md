@@ -1,8 +1,8 @@
 # Navigation UX System - Implementation Guide
 
-**Status**: ✅ Production Ready (Teacher & Admin shells; Student shell superseded by PRD 0064)
-**Last Updated**: 2026-12-09
-**Migration**: PRD-0017 Navigation UX Improvement (Teacher/Admin); PRD 0064 Student Workspace (`documentation/student-view/README.md`)
+**Status**: ✅ Active (Admin shell; Teacher shell superseded by persistent `TeacherShellRoute` / `TeacherWorkspaceHeader`; Student shell superseded by PRD 0064 `StudentLayout`)
+**Last Updated**: 2026-12-16
+**Authorities**: Teacher Workspace ([`documentation/teacher-view/README.md`](../teacher-view/README.md)) · Student Workspace ([`documentation/student-view/README.md`](../student-view/README.md)) · Routing ([`documentation/architecture/app-routing-architecture.md`](../architecture/app-routing-architecture.md))
 
 ---
 
@@ -35,7 +35,7 @@ The Navigation UX System provides a unified, role-based navigation experience ac
 
 | Role | Navigation Style | Components Used |
 |------|-----------------|-----------------|
-| **Teacher** | Horizontal header with inline buttons | `TeacherHeader` + `TeacherNavigation` |
+| **Teacher** | Persistent floating `TeacherShellRoute` (`TeacherWorkspaceHeader` + TavrixUI folding breadcrumbs + `TeacherGlobalSearch` + `NotificationBell` + Avatar menu); legacy `TeacherHeader` remains only on locked live-delivery routes | `TeacherShellRoute`, `TeacherWorkspaceShell`, `TeacherWorkspaceHeader`; see [`documentation/teacher-view/README.md`](../teacher-view/README.md) |
 | **Super Admin** | Fixed sidebar with sections | `AdminLayout` + `AdminSidebar` |
 | **Student** | Calm floating bar & popovers (`>=768px`); compact header, temporary bottom dock & `More`/`Avatar` sheets (`<768px`) — no `Breadcrumbs` | `StudentLayout` (`StudentDesktopFloatingBar`, `StudentMobileChrome`, `StudentShellOverlays`); see [`documentation/student-view/README.md`](../student-view/README.md) & [`shell-navigation-and-overlays.md`](../student-view/shell-navigation-and-overlays.md) |
 
@@ -477,5 +477,4 @@ const handleSidebarNavigate = (page: string) => {
 
 ---
 
-**For PRD Details**: See `documentation/tasks/0017-prd-navigation-ux-improvement.md`  
-**For Implementation Tasks**: See `documentation/tasks/tasks-0017-prd-navigation-ux-improvement.md`
+**Related Authorities**: [`documentation/teacher-view/README.md`](../teacher-view/README.md) · [`documentation/student-view/README.md`](../student-view/README.md) · [`documentation/architecture/app-routing-architecture.md`](../architecture/app-routing-architecture.md)

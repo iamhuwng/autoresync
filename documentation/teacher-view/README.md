@@ -1,6 +1,6 @@
 # Teacher View Documentation Hub
 
-Canonical living hub for the overhauled **LuyenTap Teacher Workspace** (PRs `#405`–`#426`: persistent `TeacherShellRoute`, Warm-Matte UI Kit & `NativeDialog`, 4 Page Archetypes, Teacher Schedule, Global Workspace Search, and full surface migration).
+Canonical living hub for the overhauled **LuyenTap Teacher Workspace** (PRs `#405`–`#426`, `#443` Mantine full retirement, and `#447` findings sweep F01–F23: persistent `TeacherShellRoute`, Warm-Matte UI Kit & `NativeDialog`, 4 Page Archetypes, Teacher Schedule, Global Workspace Search, and full surface migration).
 
 > **Scope boundary:** This hub governs all **Teacher Workspace** pages, persistent shell chrome, warm-matte UI primitives, native dialogs/inspectors, teacher schedule & global search, and teacher-owned result/history/profile views. It does **not** govern Student Workspace ([`documentation/student-view/README.md`](../student-view/README.md)), Admin panels, live student exam/test-taking runtimes, or locked Live Delivery sessions (`/sessions`, `/teacher-test/:sessionCode`, `/teacher-test-results/:sessionCode`, `/teacher/results`).
 
@@ -12,9 +12,8 @@ Canonical living hub for the overhauled **LuyenTap Teacher Workspace** (PRs `#40
 |---|---|---|
 | 1 | [`DESIGN.md`](../../DESIGN.md) & [Unified Design System](../design/luyentap-unified-design-system.md) | App-level design authority, conflict hierarchy, and Warm-Matte palette/typography foundations |
 | 2 | [Teacher View Overhaul Playbook](../design/teacher-overhaul-playbook.md) | 1 Persistent Shell (`TeacherShellRoute`), 4 Page Archetypes, Transformation Tiers, Shared Primitive Kit, and 6-Gate Overhaul SOP |
-| 3 | [Teacher Experience Checkpoint](../design/teacher-experience.md) | Active slice status, implementation handoff contracts, and settled product decisions |
-| 4 | [UI Design Standards](../architecture/ui-design-standards.md) & [Teacher Lobby Authoring & Navigation](../architecture/teacher-lobby-authoring-and-navigation.md) | Global UI safety rules, `TeacherHeader` top-edge boundary, Lobby creation, and Reading/Listening V2 master contracts |
-| 5 | [Announcements Rule](../rules/announcements.md) & [Codebase Hygiene (Rule 15)](../rules/codebase-hygiene.md) | Shared `toast` announcements (`role="status"` / `role="alert"`), No-Mantine import ban, and zero-legacy discipline |
+| 3 | [UI Design Standards](../architecture/ui-design-standards.md) & [Teacher Lobby Authoring & Navigation](../architecture/teacher-lobby-authoring-and-navigation.md) | Global UI safety rules, `TeacherHeader` top-edge boundary, Lobby creation, and Reading/Listening V2 master contracts |
+| 4 | [Announcements Rule](../rules/announcements.md) & [Codebase Hygiene (Rule 15)](../rules/codebase-hygiene.md) | Shared `toast` announcements (`role="status"` / `role="alert"`), zero-tolerance No-Mantine rule, and zero-legacy discipline |
 
 ---
 
@@ -88,4 +87,3 @@ Every change to a migrated Teacher Workspace surface must pass these gates befor
 - **Teacher Material & Route Architecture:** [Materials Listing & Diagnostics](../architecture/teacher-materials-listing-and-diagnostics.md) · [Materials List View Contract](../architecture/teacher-materials-list-view-contract.md) · [Bulk Selection Actions](../architecture/teacher-materials-bulk-selection-actions.md) · [Material Visual Taxonomy](../architecture/teacher-material-visual-taxonomy.md) · [Teacher Route Runtime Resilience](../architecture/teacher-route-runtime-resilience.md) · [Teacher Class Management Lifecycle](../architecture/teacher-class-management-lifecycle.md)
 - **Cross-Cutting Rules:** [Navigation](../rules/navigation.md) · [Observability](../rules/observability.md) · [Announcements](../rules/announcements.md) · [Mobile Portability](../rules/mobile-portability.md) · [React Patterns](../rules/react-patterns.md) · [Shared Feature Integration](../rules/shared-feature-integration.md) · [Infrastructure](../rules/infrastructure.md)
 - **Results Governance:** [Result View Reuse](../rules/result-view-reuse.md) · [Result Visibility Review Checklist](../rules/result-visibility-review-checklist.md) · [Result Surface Map](../architecture/result-view/surface-map.md) · [Result Visibility Policy](../architecture/result-view/visibility-policy.md)
-- **Historical Archive:** [`documentation/legacy-reference/RETIREMENT.md`](../legacy-reference/RETIREMENT.md) — *Historical records only; never active instructions.*

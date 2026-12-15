@@ -26,13 +26,6 @@ new `adminPanel` actions in `src/config/featureRegistry.ts` cover model switches
 gateway health refresh, and the key reconciliation confirmation flow. The
 result-view hosts and entry points are listed below.
 
-## 2026-12-10 AI Gateway admin controls
-
-`AdminSettingsPage` hosts `AiGatewayControlsPanel` at `/admin/settings`. The five
-new `adminPanel` actions in `src/config/featureRegistry.ts` cover model switches,
-gateway health refresh, and the key reconciliation confirmation flow. The
-result-view hosts and entry points are listed below.
-
 ## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
 
 Teacher Lobby hosts `ListeningV2MasterEditModal` for published Listening V2 Masters and collection drafts. Studio's /revise and /drafts routes hand off editing to Lobby. `ListeningV2StudioPage.test.tsx`, `TeacherLobbyPage.test.jsx`, and `ListeningV2CrossBrowserCss.test.ts` cover the authoring routes, Lobby integration baseline, and modal stylesheet. The saved-result surface inventory below describes the result routes.
@@ -74,10 +67,9 @@ Only that authenticated student may create it; teachers may replay an exact
 existing receipt. When the receipt makes an unresolved Writing result readable,
 the shared authorizer can normalize its visibility snapshot. There is no
 Firestore essay fallback around RTDB read permission and no additional result
-shell, route or entry owner. See the
-[change record](../changelog/teacher-writing-homework-access-2026-11-04.md).
+shell, route or entry owner.
 
-Published on 2026-11-04; provider readback and the two reported results' owner/foreign-UID rule checks passed. See the [release evidence](../../release-audits/2026-11-04-teacher-writing-homework-access.md). Browser verification was waived.
+Published on 2026-11-04; provider readback and the two reported results' owner/foreign-UID rule checks passed (browser verification waived).
 
 ## 2026-10-30 Listening Classic observability
 
@@ -183,9 +175,7 @@ The Google-student password setup correction adds profile action tracking only; 
 
 ## 2026-10-18 Reading backend source reconciliation
 
-Saved-result hosts and shared shells are unchanged. Reading trusted submit now preserves the active Worker contract: saved homework owner plus boolean teacher_result_keys membership, consumed by testResults.service.getTeacherResults. Teacher homework detail and student history remain the existing entry owners.
-
-See [the dated remaining-work record](../../release-audits/2026-10-18-remaining-nonbook-work.md).
+Saved-result hosts and shared shells are unchanged. Reading trusted submit now preserves the active Worker contract: saved homework owner plus boolean `teacher_result_keys` membership, consumed by `testResults.service.getTeacherResults`. Teacher homework detail and student history remain the existing entry owners.
 
 ## 2026-10-20 Reading V2 multiple-slot review
 

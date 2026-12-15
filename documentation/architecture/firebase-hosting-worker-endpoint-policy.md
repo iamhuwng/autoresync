@@ -1,21 +1,25 @@
 # Firebase Hosting And Worker Endpoint Policy
 
 Status: Active
-Last Updated: 2026-12-09
+Last Updated: 2026-12-16
 Owner: Frontend Platform
 
 ## Decision
 
-Firebase Hosting serves the React app only. Cloudflare Workers own trusted backend calls across upload/Listening media, in-app notification commands, external notifications (Zalo/email), and student personal agenda/study reminders.
+Firebase Hosting serves the React app only. Cloudflare Workers own trusted backend calls across upload/Listening media, AI Gateway ("One Port"), Book PDF delivery, RTDB backup/restore, in-app notification commands, external notifications (Zalo/email), student personal agenda/study reminders, and teacher schedule projection.
 
 ```text
 Frontend hosts: https://kahut1.web.app and https://hocthem.net (spare QA: https://luyentap-pdf-qa-20261021.web.app)
 Firebase project: temp-a1437
 Firebase Hosting target: kahut1
-Upload/listening Worker: https://r2-upload-signer.iamhuwng.workers.dev
-External notifications Worker: https://luyentap-external-notifications.iamhuwng.workers.dev
+Upload/listening Worker: https://r2-upload-signer.iamhuwng.workers.dev (`cloudflare/wrangler.jsonc`)
+AI Gateway Worker ("One Port"): thcs-gemma (`cloudflare/wrangler.thcs-gemma.jsonc`)
+Book PDF Worker: luyentap-book-pdf-prod (`cloudflare/wrangler.book-pdf.jsonc`)
+Backup & Reading V2 submit Worker: r2-backup-worker (`r2-backup-worker/wrangler.toml`)
+Notification command bridge Worker: luyentap-notification-command (`cloudflare/wrangler.notifications.jsonc`)
+External notifications Worker: https://luyentap-external-notifications.iamhuwng.workers.dev (`cloudflare/wrangler.external-notifications.jsonc`)
 Student agenda Worker (PRD 0064): luyentap-student-agenda (`cloudflare/wrangler.student-agenda.jsonc`)
-Notification command bridge Worker: luyentap-notification-command (`cloudflare/notification-firestore-bridge.ts`)
+Teacher schedule Worker: luyentap-teacher-schedule (`cloudflare/wrangler.teacher-schedule.jsonc`)
 ```
 
 The browser app must use the deployed Worker URL for local dev and hosted builds. Do not use `http://localhost:8787` as an app/runtime fallback.
@@ -84,7 +88,7 @@ Two additional Cloudflare Workers serve student workspace capabilities and follo
 
 ## Deploy Note
 
-Changing local `.env` or app code does not update Firebase Hosting by itself. A hosting release still requires a verified build and `npm run deploy:hosting` or an equivalent `firebase deploy --only hosting:kahut1 --project temp-a1437`.
+Changing local `.env` or app code does not update Firebase Hosting by itself. Production Hosting (`https://kahut1.web.app`) publishes exclusively through the protected `main` workflow (`.github/workflows/release-promotion-phase3.yml`) per [`luyentap-release-architecture-plan.md`](./luyentap-release-architecture-plan.md) and [`release-safety.md`](../system/release-safety.md). Do not deploy production Hosting directly from a feature branch.
 
 ## Related Docs
 

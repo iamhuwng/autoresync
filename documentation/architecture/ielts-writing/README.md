@@ -44,23 +44,12 @@ This pack does not replace the detailed PRD/spec/audit documents. It gives the s
 - Writing result readers are dedicated Writing surfaces, not generic score/review/feedback shells.
 - AI suggestions do not publish, save, or apply feedback automatically.
 
-## Source Documents
+## Related Shared Architecture Docs
 
-Primary references:
-- `../../tasks/0030-prd-ielts-writing-test-system.md`
-- `../../tasks/0042-writing-result-redesign.md`
-- `../../../documentation/legacy-reference/specs/ielts-writing-grading-editor-finalization-2026-03-30.md`
-- `../../../documentation/legacy-reference/specs/ielts-writing-result-surfaces-2026-03-30.md`
-- `../../../documentation/legacy-reference/architecture/scheme/ielts-writing-current-state-scheme.md`
-- `../../../documentation/legacy-reference/architecture/architecture-ielts-writing-grading-submit-compatibility-audit-2026-03-29.md`
-- `../../../documentation/legacy-reference/architecture/ielts-writing/ielts-writing-copy-paste-toggle-and-attempt-persistence-2026-04-05.md`
-- `../../../documentation/legacy-reference/architecture/ielts-writing/ielts-writing-ai-suggestions-and-injection-2026-04-02.md`
-
-Related shared architecture docs:
 - `../result-view/README.md`
 - `../results-academic-record.md`
 - `../result-visibility-ownership-governance.md`
-- `../changelog/result-view-permission-matrix.md`
+- `../result-view/visibility-policy.md`
 
 ## Update Rules
 

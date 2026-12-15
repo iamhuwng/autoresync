@@ -6,15 +6,7 @@ Owner: Frontend Platform / IELTS Assessment
 
 ## Purpose And Scope
 
-This document is the single current-state architecture authority for **IELTS Listening V2 (`deliveryEngine: "listening-v2"`)** across Teacher Build Studio, Master/Part library lifecycle, AI structured import, Inspera-aligned Student Runtime, Cloudflare Worker authority, Firebase RTDB rules, and Saved Result Review.
-
-Historical planning blueprints and release records live separately:
-- Release & deployment evidence: [CL-20261207-LISTENING-V2-PRODUCTION-RELEASE](changelog/listening-v2-production-release-2026-12-07.md)
-- Historical design plans (superseded by this document):
-  - [Listening V2 Master & Parts Plan](listening-v2-master-and-parts-plan.md)
-  - [Listening V2 Studio Redesign Plan](listening-v2-studio-redesign-plan.md)
-  - [Listening V2 AI Import Plan](listening-v2-ai-import-plan.md)
-  - [Phase-0 Inspera UI/UX Research](../design/lisv2-inspera-listening-ui-ux-research.md)
+This document is the single current-state architecture authority for **IELTS Listening V2 (`deliveryEngine: "listening-v2"`)** across Teacher Build Studio, Master/Part library lifecycle, AI structured import, Inspera-aligned Student Runtime, Cloudflare Worker authority, Firebase RTDB rules, and Saved Result Review. Earlier planning drafts and release snapshots were superseded when Listening V2 shipped to production on 2026-12-07.
 
 ## Relationship To Legacy Listening
 

@@ -330,7 +330,7 @@ test('evaluateLineBudget requires exact current structured approval for each ove
   const root = makeFixture('line-budget');
   const relativePath = 'src/features/assessment/shared/components/Huge.tsx';
   write(root, relativePath, `${Array.from({ length: 401 }, (_, index) => `export const n${index} = ${index};`).join('\n')}\n`);
-  const findingsPath = 'tasks/findings-of-tasks-0055-prd-ielts-reading-v2-listening-unified-assessment-platform.md';
+  const findingsPath = 'documentation/architecture/ielts-reading-v2-listening-unification.md';
   write(
     root,
     findingsPath,
@@ -396,7 +396,7 @@ test('evaluateLineBudget requires exact current structured approval for each ove
 test('evaluateLineBudget rejects duplicate same-path exception blocks even when one block is valid', () => {
   const root = makeFixture('line-budget-duplicate-path');
   const relativePath = 'src/features/assessment/shared/components/DuplicatePath.tsx';
-  const findingsPath = 'tasks/findings-of-tasks-0055-prd-ielts-reading-v2-listening-unified-assessment-platform.md';
+  const findingsPath = 'documentation/architecture/ielts-reading-v2-listening-unification.md';
   const baseFile = `${Array.from({ length: 401 }, (_, index) => `export const n${index} = ${index};`).join('\n')}\n`;
   const validBlock = [
     '<!-- assessment-line-budget-exception',
@@ -443,7 +443,7 @@ test('evaluateLineBudget accepts structured reviewer evidence without a closed r
   write(root, relativePath, `${Array.from({ length: 401 }, (_, index) => `export const openRole${index} = ${index};`).join('\n')}\n`);
   write(
     root,
-    'tasks/findings-of-tasks-0055-prd-ielts-reading-v2-listening-unified-assessment-platform.md',
+    'documentation/architecture/ielts-reading-v2-listening-unification.md',
     [
       '# Findings',
       '',
@@ -483,7 +483,7 @@ test('evaluateLineBudget excludes fixture paths and generated headers from 400-l
       '',
     ].join('\n'),
   );
-  write(root, 'tasks/findings-of-tasks-0055-prd-ielts-reading-v2-listening-unified-assessment-platform.md', '# Findings\n');
+  write(root, 'documentation/architecture/ielts-reading-v2-listening-unification.md', '# Findings\n');
 
   assert.deepEqual(evaluateLineBudget(root, [fixturePath, generatedPath]), []);
 });
@@ -498,7 +498,7 @@ test('evaluateLineBudget ignores generated markers outside the header window', (
     return `export const deep${index} = ${index};`;
   });
   write(root, relativePath, `${lines.join('\n')}\n`);
-  write(root, 'tasks/findings-of-tasks-0055-prd-ielts-reading-v2-listening-unified-assessment-platform.md', '# Findings\n');
+  write(root, 'documentation/architecture/ielts-reading-v2-listening-unification.md', '# Findings\n');
 
   assert.equal(evaluateLineBudget(root, [relativePath]).length, 1);
 });
@@ -509,7 +509,7 @@ test('evaluateLineBudget rejects generic justification and weak approver evidenc
   write(root, relativePath, `${Array.from({ length: 401 }, (_, index) => `export const item${index} = ${index};`).join('\n')}\n`);
   write(
     root,
-    'tasks/findings-of-tasks-0055-prd-ielts-reading-v2-listening-unified-assessment-platform.md',
+    'documentation/architecture/ielts-reading-v2-listening-unification.md',
     [
       '# Findings',
       '',
@@ -532,7 +532,7 @@ test('evaluateLineBudget allows exactly 400 logical lines with a trailing newlin
   const root = makeFixture('line-budget-boundary');
   const relativePath = 'src/features/assessment/shared/components/ExactBudget.tsx';
   write(root, relativePath, `${Array.from({ length: 400 }, (_, index) => `export const n${index} = ${index};`).join('\n')}\n`);
-  write(root, 'tasks/findings-of-tasks-0055-prd-ielts-reading-v2-listening-unified-assessment-platform.md', '# Findings\n');
+  write(root, 'documentation/architecture/ielts-reading-v2-listening-unification.md', '# Findings\n');
 
   assert.deepEqual(evaluateLineBudget(root, [relativePath]), []);
 });
@@ -672,7 +672,7 @@ test('runAssessmentGuardrails passes clean neutral fixtures and reports protecte
   write(root, 'src/features/assessment/shared/components/Neutral.tsx', 'export const Neutral = () => null;\n');
   write(root, 'src/features/assessment/listening/adapter.ts', "import { Neutral } from '../shared/components/Neutral';\n");
   write(root, 'cloudflare/worker.js', 'export default {};\n');
-  write(root, 'tasks/findings-of-tasks-0055-prd-ielts-reading-v2-listening-unified-assessment-platform.md', '# Findings\n');
+  write(root, 'documentation/architecture/ielts-reading-v2-listening-unification.md', '# Findings\n');
 
   const result = runAssessmentGuardrails(root, {
     changedFiles: [

@@ -118,10 +118,8 @@ between standard and phone hosts. It uses available component width to choose
 64px/88px control bars and does not change this navigation or playback authority
 contract. Hosting publication/content verification passed, and live phone
 emulation verified all four recordings, destination images, part navigation,
-seek and the answer sheet. Physical phone/Safari audio is not claimed. See the
-[Classic audit](../release-audits/2026-10-30-listening-classic-player.md).
+seek and the answer sheet (physical phone/Safari audio not claimed).
 
-- `documentation/tasks/tasks-0045-prd-mobile-ielts-listening-test-taking-interface.md`
 - `documentation/rules/mobile-ielts-listening-runtime-diagnostics.md`
 - `documentation/architecture/student-test-delivery-projections.md`
 - `documentation/architecture/homework-solo-practice-architecture.md`

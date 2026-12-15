@@ -113,11 +113,11 @@ Additional deleted-source display fields may be added only in `src/types/results
 - Any currently assigned teacher may view a solo-practice result after the outer access gate.
 - Solo-practice rows must display a `Solo Practice` tag in teacher history.
 - Solo-practice detail view is view-only.
-- Solo-practice rows are excluded from `test_results_by_teacher/*` and all teacher-owned analytics.
+- Solo-practice rows are excluded from `teacher_result_keys/*` and all teacher-owned analytics.
 
 ## Reassignment and Access-Loss Rules
 
-Writing teacher operations whose authority spans Firestore and RTDB follow the [named product-access boundary](../tasks/notification-firestore-architecture-decision-2026-09-27.md#writing-product-access-boundary): current protected relationship checks in the existing trusted DO, not client-selected teacher fields or a permanent Firestore ACL. This does not change the generic solo view-only policy or authorize another family to reuse the homework authority receipt.
+Writing teacher operations whose authority spans Firestore and RTDB enforce current protected relationship checks in the existing trusted Durable Object, not client-selected teacher fields or a permanent Firestore ACL. This does not change the generic solo view-only policy or authorize another family to reuse the homework authority receipt.
 
 - If assignment access is revoked mid-view, teacher history and detail surfaces must clear sensitive result data immediately and show an access-lost state inside the teacher shell.
 - If the same teacher is later reassigned, previously eligible teacher-owned and solo-practice rows become visible again through the normal shared visibility path.
@@ -169,18 +169,14 @@ Do not add local fallback reads or ownership heuristics inside `ResultDetailModa
 
 Teacher-facing history and result detail pages opened from Teacher view must follow `documentation/architecture/ui-design-standards.md`:
 
-- `AppShell` + `TeacherHeader`
+- `TeacherShellRoute` / `TeacherWorkspaceShell` (`RecordDetailLayout`)
 - result body inside the teacher page container
 - access-lost and error states rendered inside the teacher shell
-- no detached full-screen gradient wrapper
+- no detached full-screen gradient wrapper or legacy Mantine `AppShell`
 
 ## Stop Rule
 
 If any required field, lookup path, helper API, migration behavior, or test placement is undefined, stop and resolve it in these governance docs and `src/types/results.types.ts` before writing runtime code.
-
-## Canonical integration status — 2026-10-03
-
-The notification amendments above are integrated documentation from the completed owner release. Canonical integration and its local commit remain pending; local activation/verification limits are recorded in the [canonical integration checkpoint](../tasks/notification-system-upgrade-plan.md#canonical-integration-checkpoint--2026-10-03). No current remote-state or new release claim is made here.
 
 ## 2026-12-14 Homework Result Authority Coverage Across Material & Target Types
 

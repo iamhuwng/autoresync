@@ -43,12 +43,10 @@ sync status remain outside the fixed-height bar and may add readable height.
 Local in-app browser qualification confirms desktop/tablet/phone geometry,
 native controls, media-node continuity and policy states. Live Hosting
 publication/content verification, Cambridge private audio delivery and the
-submitted/reloaded private homework result of 2/2 passed, as recorded in the
-[current audit](../release-audits/2026-10-30-listening-classic-player.md).
+submitted/reloaded private homework result of 2/2 passed on 2026-10-30.
 
 Verification includes 1440/1024/768/375/320px desktop widths, phone identity and
 touch emulation at 375/320px, and audio-node/position continuity across resize.
 Teacher-controlled and classroom modes keep their existing restrictions.
 
-Related: [mobile audio/navigation authority](mobile-ielts-listening-audio-navigation.md)
-and [the narrow desktop release audit](../release-audits/2026-10-29-listening-narrow-desktop.md).
+Related: [mobile audio/navigation authority](mobile-ielts-listening-audio-navigation.md).

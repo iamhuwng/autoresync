@@ -4,7 +4,7 @@
 
 ## Documentation workflow
 
-Use repository-native Markdown under `documentation/` for new documentation, discovery, specifications and handoffs. Knowns is retired; do not install, invoke, configure or recreate it. Historical references under `documentation/legacy-reference/` are not active instructions.
+Use repository-native Markdown under `documentation/` for living documentation, specifications, and architecture contracts. Knowns is retired; do not install, invoke, configure or recreate it.
 
 ## Integration Safety Rules (ZERO BYPASS)
 
@@ -135,10 +135,10 @@ this pause is an instruction lookup, not a request for user confirmation.
 | Writing a service that writes to DB on data events | [`rules/infrastructure.md`](documentation/rules/infrastructure.md) |
 | Building, testing, deploying, dry-running, or debugging Cloudflare Workers, Wrangler, workerd, R2 uploads, signed URLs, Worker bindings, `StudentAgendaObject` / `student_agenda`, or backup Workers | [`rules/infrastructure.md`](documentation/rules/infrastructure.md) |
 | PRD says "replace ALL", "every", or "replaces existing" | [`rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md) |
-| Writing an `@mantine/*` import or touching UI code that already imports `@mantine/*` - `@mantine/*` is **banned** and encountered usage must be replaced | [`rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md#rule-15--no-mantine-import-ban-and-encountered-use-replacement) |
+| Writing an `@mantine/*` import or installing any `@mantine/*` package — Mantine is **fully retired and uninstalled** (zero-tolerance ban) | [`rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md#rule-15--no-mantine-import-ban-and-encountered-use-replacement) |
 | Writing data to a path where existing code reads | [`rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md) |
 | Changing any teacher workspace surface or journey | [Teacher View](documentation/teacher-view/README.md) |
-| Changing teacher shell, Teacher Lobby, teacher result/history/detail pages, or teacher UI that still uses Mantine | [`architecture/ui-design-standards.md`](documentation/architecture/ui-design-standards.md) |
+| Changing teacher shell, Teacher Lobby, or teacher result/history/detail pages | [`architecture/ui-design-standards.md`](documentation/architecture/ui-design-standards.md) |
 | Changing `TeacherHeader` placement or teacher page shell spacing | [`architecture/teacher-lobby-authoring-and-navigation.md`](documentation/architecture/teacher-lobby-authoring-and-navigation.md) |
 | Creating a new page component or route | [`rules/observability.md`](documentation/rules/observability.md) |
 | Adding or modifying user-facing actions (buttons, forms, workflows) | [`rules/observability.md`](documentation/rules/observability.md) |
@@ -155,7 +155,7 @@ this pause is an instruction lookup, not a request for user confirmation.
 | Writing `useNavigate()` from `react-router-dom` directly | [`rules/mobile-portability.md`](documentation/rules/mobile-portability.md) |
 | Writing `window.innerWidth` or `window.matchMedia()` | [`rules/mobile-portability.md`](documentation/rules/mobile-portability.md) |
 | Changing saved-result panels/modals, Academic Record/History result viewers, post-test/guest result pages, or writing result surfaces | [`rules/result-view-reuse.md`](documentation/rules/result-view-reuse.md) |
-| Changing result ownership, teacher result visibility, `test_results_by_teacher` indexes, or homework feedback release checks | [`rules/result-visibility-review-checklist.md`](documentation/rules/result-visibility-review-checklist.md) |
+| Changing result ownership, teacher result visibility, `teacher_result_keys` indexes, or homework feedback release checks | [`rules/result-visibility-review-checklist.md`](documentation/rules/result-visibility-review-checklist.md) |
 | Changing any student workspace surface, tokens, shell, agenda, or student journey | [`student-view/README.md`](documentation/student-view/README.md) |
 | Changing student shell layout, routed shell composition, floating bar, mobile bottom dock/sheets, responsive headers, cards/lists, or overlays | [`rules/student-mobile-design.md`](documentation/rules/student-mobile-design.md) |
 | Changing student mobile tabs/filters, overlays, touch targets, overflow, bottom dock, or sheet/popover behavior | [`rules/student-mobile-design.md`](documentation/rules/student-mobile-design.md) |

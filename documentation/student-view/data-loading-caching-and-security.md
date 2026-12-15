@@ -50,6 +50,7 @@ Canonical operational contract for student-shell data loading, cache invalidatio
 - **Backup & Restore Guard:**
   - `r2-backup-worker/src/backup/data-backup.ts` includes `'student_agenda'` in `RTDB_REQUIRED_NODES`.
   - `StudentAgendaObject` honors the live RTDB Restore Guard flag (`{ active: true, ... }`) and rehydrates from restored RTDB snapshots when mirror revision tokens diverge, preventing stale DO memory from overwriting restored backups.
+- **Read-only Teacher Schedule projection (PR `#426`):** `useStudentAgenda.ts` also fetches assigned teacher schedule events read-only from `luyentap-teacher-schedule` (`cloudflare/teacher-schedule-worker.ts`, `cloudflare/wrangler.teacher-schedule.jsonc`) and renders them alongside personal events and homework deadline markers without allowing student mutation.
 - **Study reminder delivery:**
   - Dispatches exclusively through the shared **`NotificationBridgeObject`** (`/internal/study-reminder`, authenticated with `STUDY_REMINDER_BRIDGE_SECRET`, honoring Restore Guard and `412` replay idempotency) rather than writing directly to RTDB.
   - Re-checks live Firestore homework deadlines & course enrollments (`course_enrollments`) at alarm fire time and fails closed on transient Firestore `503` errors.
@@ -70,7 +71,7 @@ Before merging any student workspace change:
 1. **Static & Boundary Guardrails:**
    - `node scripts/check-mantine-boundary.mjs` (`0` `@mantine/*` imports)
    - `node scripts/check-assessment-unification-guardrails.mjs`
-   - `node scripts/pre-commit-enforcement.js --check` (update the 4 PRD-0040 result governance docs whenever touching result-related files)
+   - `node scripts/pre-commit-enforcement.js --check` (update `surface-map.md` and `visibility-policy.md` whenever touching result-related files)
    - `node scripts/check-prd0062-activity-coverage.mjs`
 2. **Unit & Security Suites:**
    - Student workspace Vitest suites (`StudentLayout`, `StudentShellOverlays`, `StudentAgendaPage`, `StudentDashboardPage*`, `StudentHomework*`, `StudentLibrary*`, `StudentAllBooksPage`, `AcademicRecord*`, `ResultSlidePanel`, `ProfilePage`, `StudentSettingsPage`, `StudentClassDetailPage`, `StudentCourses*`, `studentWorkspaceTokens`, `studentAgenda.service`, `studentViewState.service`, `studentResume.service`)

@@ -3,10 +3,10 @@
 Use this rule for every result-related task, PRD, or implementation. The goal is to stop new work from flattening active workflows, bypassing ownership contracts, or treating dormant/demo surfaces as canonical.
 
 Companion docs:
-- `documentation/tasks/0040-prd-unified-result-view-architecture-and-governance.md`
+- `documentation/architecture/result-view/README.md`
 - `documentation/architecture/result-view/surface-map.md`
 - `documentation/architecture/result-view/visibility-policy.md`
-- `documentation/architecture/changelog/result-view-fr-closure-matrix.md`
+- `documentation/architecture/result-view/verification-matrix.md`
 
 ## 0. Review Gate
 
@@ -65,8 +65,6 @@ You may not describe these surfaces as plain `resultId` readers unless a specifi
 
 You must state whether the task affects:
 - `GuestResultsPage`
-- `ProfileCompletionPage`
-- `ClaimResultsModal`
 - `guestResultsService`
 
 You must name the compatibility story for non-canonical guest claim storage.
@@ -106,8 +104,7 @@ If any answer is "yes", the task must call it out explicitly in the task doc or 
 Result-related changes must update, in the same change set:
 - `documentation/architecture/result-view/surface-map.md`
 - `documentation/architecture/result-view/visibility-policy.md`
-- `documentation/architecture/changelog/result-view-fr-closure-matrix.md` when the change affects PRD-0040 closure status
-- the governing PRD when architecture truth changes
+- `documentation/architecture/result-view/verification-matrix.md` when verification anchors change
 
 ## 5. Required Verification
 
