@@ -16,6 +16,7 @@ const mockLoginWithStudentId = vi.fn();
 const mockRegisterWithEmail = vi.fn();
 const mockCompleteGoogleRegistration = vi.fn();
 const mockSendPasswordReset = vi.fn();
+const mockLogout = vi.fn();
 const mockUseAuth = vi.fn();
 const mockTrackAction = vi.fn();
 const {
@@ -100,6 +101,7 @@ describe('LoginPage', () => {
       registerWithEmail: mockRegisterWithEmail,
       completeGoogleRegistration: mockCompleteGoogleRegistration,
       sendPasswordReset: mockSendPasswordReset,
+      logout: mockLogout,
     });
   });
 
@@ -155,6 +157,7 @@ describe('LoginPage', () => {
       registerWithEmail: mockRegisterWithEmail,
       completeGoogleRegistration: mockCompleteGoogleRegistration,
       sendPasswordReset: mockSendPasswordReset,
+      logout: mockLogout,
     });
     renderPage();
     expect(await screen.findByRole('heading', { name: /create your account/i })).toBeInTheDocument();
@@ -846,5 +849,86 @@ describe('LoginPage', () => {
     rerender(<BrowserRouter><LoginPage /></BrowserRouter>);
 
     expect(mockNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a new Google user sign out and switch accounts during registration', async () => {
+    const account = {
+      uid: 'wrong-google-1',
+      email: 'wrong.google@example.com',
+      providerData: [{ providerId: 'google.com' }],
+    };
+    sessionStorage.setItem('google-registration-draft:wrong-google-1', JSON.stringify({
+      firstName: 'Wrong',
+      familyName: 'Account',
+      studentId: 'wrong-7',
+    }));
+    mockLogout.mockResolvedValueOnce(undefined);
+    mockUseAuth.mockReturnValue({
+      ...mockUseAuth(),
+      user: account,
+      profile: null,
+      loading: false,
+      logout: mockLogout,
+    });
+
+    const user = userEvent.setup();
+    const { rerender } = renderPage();
+
+    expect(await screen.findByRole('heading', { name: /create your account/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /back to sign in/i })).not.toBeInTheDocument();
+
+    const switchButton = screen.getByRole('button', { name: /use a different account/i });
+    await user.click(switchButton);
+
+    await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
+    expect(mockTrackAction).toHaveBeenCalledWith('switchGoogleAccount');
+    expect(sessionStorage.getItem('google-registration-draft:wrong-google-1')).toBeNull();
+
+    // AuthContext clears user after sign-out; login view remains active without bouncing back to registration
+    mockUseAuth.mockReturnValue({
+      ...mockUseAuth(),
+      user: null,
+      profile: null,
+      loading: false,
+      logout: mockLogout,
+    });
+    rerender(<BrowserRouter><LoginPage /></BrowserRouter>);
+
+    expect(screen.getByRole('heading', { name: /welcome/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /sign in with google/i })).toBeInTheDocument();
+  });
+
+  it('preserves registration state and shows an alert if signing out to switch Google accounts fails', async () => {
+    const account = {
+      uid: 'wrong-google-2',
+      email: 'wrong2.google@example.com',
+      providerData: [{ providerId: 'google.com' }],
+    };
+    sessionStorage.setItem('google-registration-draft:wrong-google-2', JSON.stringify({
+      firstName: 'Keep',
+      familyName: 'Draft',
+      studentId: 'keep-7',
+    }));
+    mockLogout.mockRejectedValueOnce({ code: 'auth/network-request-failed' });
+    mockUseAuth.mockReturnValue({
+      ...mockUseAuth(),
+      user: account,
+      profile: null,
+      loading: false,
+      logout: mockLogout,
+    });
+
+    const user = userEvent.setup();
+    renderPage();
+
+    const switchButton = await screen.findByRole('button', { name: /use a different account/i });
+    await user.click(switchButton);
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/network error/i);
+    });
+    expect(screen.getByRole('heading', { name: /create your account/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /use a different account/i })).not.toBeDisabled();
+    expect(sessionStorage.getItem('google-registration-draft:wrong-google-2')).not.toBeNull();
   });
 });

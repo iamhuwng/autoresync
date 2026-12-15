@@ -1138,6 +1138,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
       'openRegistration',
       'openPasswordReset',
       'returnToLogin',
+      'switchGoogleAccount',
       'togglePasswordVisibility',
       'roleSwitch',
     ],
