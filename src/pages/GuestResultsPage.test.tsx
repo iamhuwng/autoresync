@@ -43,69 +43,6 @@ vi.mock('../components/academicRecord/ResultCard', () => ({
     ),
 }));
 
-// Mock @mantine/core — GuestResultsPage uses Mantine (legacy, Rule 15 documented)
-vi.mock('@mantine/core', () => ({
-    Container: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => (
-        <div data-testid="container" {...props}>{children}</div>
-    ),
-    Title: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => (
-        <h1 {...props}>{children}</h1>
-    ),
-    TextInput: ({
-        value,
-        onChange,
-        onKeyPress,
-        error,
-        label,
-        ...props
-    }: {
-        value: string;
-        onChange: (e: { currentTarget: { value: string } }) => void;
-        onKeyPress?: (e: React.KeyboardEvent) => void;
-        error?: string | null;
-        label?: string;
-        [key: string]: unknown;
-    }) => (
-        <div>
-            {label && <label>{label}</label>}
-            <input
-                data-testid="guest-name-input"
-                value={value}
-                onChange={(e) => onChange({ currentTarget: { value: e.target.value } })}
-                onKeyPress={onKeyPress}
-                aria-invalid={!!error}
-            />
-            {error && <span data-testid="input-error">{error}</span>}
-        </div>
-    ),
-    Button: ({
-        children,
-        onClick,
-        loading,
-        disabled,
-        ...props
-    }: React.PropsWithChildren<{
-        onClick?: () => void;
-        loading?: boolean;
-        disabled?: boolean;
-        [key: string]: unknown;
-    }>) => (
-        <button onClick={onClick} disabled={loading || disabled} data-loading={loading}>
-            {children}
-        </button>
-    ),
-    Stack: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-    Paper: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-    Text: ({ children }: React.PropsWithChildren) => <span>{children}</span>,
-    Group: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-    Alert: ({ children, title }: React.PropsWithChildren<{ title?: string }>) => (
-        <div data-testid="alert">{title && <strong>{title}</strong>}{children}</div>
-    ),
-    Loader: () => <div data-testid="loader">Loading...</div>,
-    Center: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-    Divider: () => <hr />,
-}));
-
 // Mock @tabler/icons-react
 vi.mock('@tabler/icons-react', () => ({
     IconSearch: () => <span>🔍</span>,

@@ -5,10 +5,8 @@
  * PRD-0019: Now includes grace period overlay integration
  */
 
-import { createElement, useCallback } from 'react';
-import { useState, useEffect, useRef } from 'react';
-import { notifications } from '@mantine/notifications';
-import { IconClock } from '@tabler/icons-react';
+import { useCallback, useState, useEffect, useRef } from 'react';
+import { toast } from '../../components/modern/ToastNotification';
 import { useTimerExpiry } from './useTimerExpiry';
 
 interface UseTestTimerOptions {
@@ -141,12 +139,11 @@ export const useTestTimer = ({
         // Show 5-minute warning notification (once)
         if (remaining === 300 && !hasShownWarningRef.current && !testSubmitted) {
           hasShownWarningRef.current = true;
-          notifications.show({
+          toast.show({
             title: 'Time Warning',
-            message: '⏰ 5 minutes remaining!',
-            color: 'orange',
-            icon: createElement(IconClock, { size: 20 }),
-            autoClose: 10000,
+            message: '5 minutes remaining!',
+            tone: 'warning',
+            duration: 10000,
           });
         }
 
