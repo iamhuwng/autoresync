@@ -4,11 +4,11 @@ Single canonical instruction router for all coding agents in this repository.
 
 ## Mechanical Guardrails (Run, Don't Memorize)
 
-Code, types, ESLint AST rules, and CI tests enforce styling, routing, observability, toast, storage, navigation, restore-guard, and doc-bloat policies mechanically:
+Code, TypeScript types, ESLint AST rules, and CI tests enforce security, routing, observability, restore-guard, and doc-bloat invariants mechanically:
 
 - **Typecheck:** `npm.cmd run typecheck` (`FeatureId`, `RouteName`, strict TS)
-- **Lint & policy AST rules:** `npm.cmd run lint` (14 `luyentap/*` ESLint AST rules + `check:teacher-legacy`)
-- **Rule 15 — No Mantine (permanent):** `@mantine/*` is permanently banned from imports and `package.json` (enforced by `luyentap/no-mantine-imports` + `repo-policy-guardrails.test.mjs`).
+- **Lint & policy AST rules:** `npm.cmd run lint` (5 `luyentap/*` security/runtime-trap AST rules + `check:teacher-legacy`)
+- **Rule 15 — No Mantine (permanent):** `@mantine/*` is permanently banned from imports and `package.json` (enforced by `repo-policy-guardrails.test.mjs` and TypeScript/Vite).
 - **Doc hygiene & links:** `npm.cmd run check:doc-hygiene` (blocks tracked plan/archive/artifact/screenshot folders, duplicate root docs, broken links, and unlinked docs)
 - **Tests & build:** `npx.cmd vitest run <path>`, `npm.cmd run test:scripts:node`, `npm.cmd run build` (includes bundle budget)
 

@@ -1,6 +1,6 @@
 # DESIGN.md
 
-Unlintable visual taste, design tokens, and copy standards for LuyenTap. Code (`src/styles/`, `src/components/teacher-ui/`, `src/components/student/`) owns component structure; ESLint (`luyentap/*`) and `check:teacher-legacy` enforce the No-Mantine, No-Tailwind, No-glass, and No-`zoom:` bans.
+Unlintable visual taste, design tokens, and copy standards for LuyenTap. Code (`src/styles/`, `src/components/teacher-ui/`, `src/components/student/`) owns component structure; `check:teacher-legacy` and `repo-policy-guardrails.test.mjs` enforce the No-Mantine, No-glass, and No-`zoom:` bans.
 
 ## Product Aesthetic & Copy Taste
 

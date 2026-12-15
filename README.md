@@ -24,7 +24,7 @@ Open `http://localhost:<port>/login` (never `127.0.0.1`), click the bottom-right
 | Intent | Command |
 |---|---|
 | Typecheck | `npm.cmd run typecheck` |
-| Lint & policy AST rules | `npm.cmd run lint` (14 `luyentap/*` ESLint AST rules + `check:teacher-legacy`) |
+| Lint & policy AST rules | `npm.cmd run lint` (5 `luyentap/*` security/runtime-trap AST rules + `check:teacher-legacy`) |
 | Doc hygiene & links | `npm.cmd run check:doc-hygiene` |
 | Production build + budget | `npm.cmd run build` |
 | Unit & script tests | `npm.cmd test` · `npm.cmd run test:scripts:node` · `npm.cmd run test:r2` |
@@ -33,7 +33,7 @@ Open `http://localhost:<port>/login` (never `127.0.0.1`), click the bottom-right
 
 ## Hard Boundaries
 
-- **Styling:** Vanilla CSS and scoped tokens under `src/styles/`. `@mantine/*` and Tailwind are permanently banned (enforced by ESLint and `repo-policy-guardrails.test.mjs`).
+- **Styling:** Vanilla CSS and scoped tokens under `src/styles/`. `@mantine/*` is permanently retired and banned (`repo-policy-guardrails.test.mjs`).
 - **Releases:** Production Hosting publishes exclusively from protected `main` via `.github/workflows/release-promotion-phase3.yml`. See [`documentation/ops/release-and-environments.md`](documentation/ops/release-and-environments.md) and [`.agents/skills/release-safety/SKILL.md`](.agents/skills/release-safety/SKILL.md).
 - **Domain traps & purge boundaries:** See [`documentation/rules/traps-and-invariants.md`](documentation/rules/traps-and-invariants.md).
 
