@@ -16,12 +16,10 @@
  *   - useful for local verification of the result-governance gate
  *
  * Rules enforced:
- * - Rule 15: no new @mantine/* imports in new or modified src files
  * - PRD-0040: result-related changes must include the living governance docs
  */
 
 import { execSync } from 'child_process';
-import { readFileSync } from 'fs';
 
 const args = process.argv.slice(2);
 const isCI = args.includes('--check');
@@ -83,14 +81,6 @@ function getStagedChangedFiles() {
   return runGit('git diff --cached --name-only --diff-filter=ACM');
 }
 
-function getStagedNewFiles() {
-  return runGit('git diff --cached --name-only --diff-filter=A');
-}
-
-function getStagedModifiedFiles() {
-  return runGit('git diff --cached --name-only --diff-filter=M');
-}
-
 function getCiChangedFiles() {
   const baseRef = process.env.GITHUB_BASE_REF;
 
@@ -121,44 +111,6 @@ function getChangedFiles() {
   return getStagedChangedFiles();
 }
 
-function getNewMantineImportsInModifiedFile(filePath) {
-  try {
-    const diff = execSync(`git diff --cached -U0 "${filePath}"`, { encoding: 'utf-8' });
-    const addedLines = diff
-      .split('\n')
-      .filter((line) => line.startsWith('+') && !line.startsWith('+++'))
-      .map((line) => line.substring(1));
-
-    return addedLines.filter((line) =>
-      /import\s+.*from\s+['"]@mantine\//.test(line)
-      || /require\(['"]@mantine\//.test(line),
-    );
-  } catch {
-    return [];
-  }
-}
-
-function checkMantineInNewFile(filePath) {
-  try {
-    const content = readFileSync(filePath, 'utf-8');
-    const lines = content.split('\n');
-    const violations = [];
-
-    lines.forEach((line, index) => {
-      if (
-        /import\s+.*from\s+['"]@mantine\//.test(line)
-        || /require\(['"]@mantine\//.test(line)
-      ) {
-        violations.push({ line: index + 1, content: line.trim() });
-      }
-    });
-
-    return violations;
-  } catch {
-    return [];
-  }
-}
-
 function isResultRelatedChange(filePath) {
   return RESULT_RELATED_PATH_PATTERNS.some((pattern) => pattern.test(filePath));
 }
@@ -166,48 +118,6 @@ function isResultRelatedChange(filePath) {
 console.log(`\n${BOLD}Pre-commit Rule Enforcement${RESET}\n`);
 
 let hasErrors = false;
-
-// Rule 15: No Mantine in new files
-const newFiles = getStagedNewFiles()
-  .filter((file) => /\.(tsx|jsx|ts)$/.test(file) && file.startsWith('src/'));
-
-if (newFiles.length > 0) {
-  console.log(`${DIM}Checking ${newFiles.length} new file(s) for @mantine imports...${RESET}`);
-
-  for (const file of newFiles) {
-    const violations = checkMantineInNewFile(file);
-    if (violations.length > 0) {
-      hasErrors = true;
-      console.log(`\n${RED}${BOLD}Rule 15 violation: ${file}${RESET}`);
-      console.log(`${RED}  New file contains @mantine imports. This is banned for new code.${RESET}`);
-      for (const violation of violations) {
-        console.log(`${RED}  Line ${violation.line}: ${violation.content}${RESET}`);
-      }
-      console.log(`${DIM}  Use native HTML/CSS instead.${RESET}`);
-    }
-  }
-}
-
-// Rule 15: No new Mantine imports in modified files
-const modifiedFiles = getStagedModifiedFiles()
-  .filter((file) => /\.(tsx|jsx|ts)$/.test(file) && file.startsWith('src/'));
-
-if (modifiedFiles.length > 0) {
-  console.log(`${DIM}Checking ${modifiedFiles.length} modified file(s) for new @mantine imports...${RESET}`);
-
-  for (const file of modifiedFiles) {
-    const newImports = getNewMantineImportsInModifiedFile(file);
-    if (newImports.length > 0) {
-      hasErrors = true;
-      console.log(`\n${RED}${BOLD}Rule 15 violation: ${file}${RESET}`);
-      console.log(`${RED}  Adding new @mantine imports to existing files is banned.${RESET}`);
-      for (const importLine of newImports) {
-        console.log(`${RED}  + ${importLine.trim()}${RESET}`);
-      }
-      console.log(`${DIM}  Existing Mantine usage may remain, but new imports are blocked.${RESET}`);
-    }
-  }
-}
 
 // PRD-0040 governance docs
 const changedFiles = getChangedFiles();

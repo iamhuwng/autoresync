@@ -189,7 +189,7 @@ Before editing or deleting legacy UI code, declare in the slice brief:
 - Preserve observability tracking (`FEATURE_IDS` + `useFeatureTracking`) and mobile portability rules (`useScreenSize`, no direct `window.innerWidth` / `localStorage` / `dangerouslySetInnerHTML`).
 
 ### Gate 4 — Automated & Zero-Legacy Residue Audit
-Run focused Vitest, ESLint, `npm run lint:mantine`, `npm run check:teacher-legacy` (CI-enforced via `scripts/check-teacher-legacy-residue.mjs` — register every newly migrated page in `MIGRATED_TEACHER_TARGETS`), `npm run build` (including bundle budget), and `git diff --check`, **plus** verify every item on the **Zero-Legacy Checklist**:
+Run focused Vitest, ESLint, `npm run check:teacher-legacy` (CI-enforced via `scripts/check-teacher-legacy-residue.mjs` — register every newly migrated page in `MIGRATED_TEACHER_TARGETS`), `npm run build` (including bundle budget), and `git diff --check`, **plus** verify every item on the **Zero-Legacy Checklist**:
 - [ ] Renders inside `TeacherShellRoute` / `TeacherWorkspaceShell` (no legacy `TeacherHeader` bar).
 - [ ] Single editorial Georgia `<h1>` in Shell top-left (zero duplicate `<h1>`, zero banned explanatory subtitle).
 - [ ] Natural compact desktop density (`zoom: 1`; zero CSS `zoom` hacks).

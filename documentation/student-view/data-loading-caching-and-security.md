@@ -69,7 +69,6 @@ Canonical operational contract for student-shell data loading, cache invalidatio
 Before merging any student workspace change:
 
 1. **Static & Boundary Guardrails:**
-   - `node scripts/check-mantine-boundary.mjs` (`0` `@mantine/*` imports)
    - `node scripts/check-assessment-unification-guardrails.mjs`
    - `node scripts/pre-commit-enforcement.js --check` (update `surface-map.md` and `visibility-policy.md` whenever touching result-related files)
    - `node scripts/check-prd0062-activity-coverage.mjs`

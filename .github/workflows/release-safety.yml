@@ -88,7 +88,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - name: Test shared guardrail implementations
-        run: node --test scripts/__tests__/check-assessment-unification-guardrails.test.mjs scripts/__tests__/check-mantine-boundary.test.mjs scripts/__tests__/check-prd0062-activity-coverage.test.mjs scripts/__tests__/check-teacher-legacy-residue.test.mjs scripts/__tests__/check-doc-links.test.mjs
+        run: node --test scripts/__tests__/check-assessment-unification-guardrails.test.mjs scripts/__tests__/check-prd0062-activity-coverage.test.mjs scripts/__tests__/check-teacher-legacy-residue.test.mjs scripts/__tests__/check-doc-links.test.mjs
       - name: Enforce shared guards against the complete event diff
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
@@ -101,7 +101,6 @@ jobs:
           args=()
           for file in "${files[@]}"; do args+=(--changed-file "$file"); done
           node scripts/check-assessment-unification-guardrails.mjs --changed-files '' "${args[@]}"
-          node scripts/check-mantine-boundary.mjs
           if ((${#files[@]})); then
             node scripts/pre-commit-enforcement.js --check --files "${files[@]}"
           else

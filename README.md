@@ -52,7 +52,7 @@ npm.cmd run dev:emulators
 | **Local dev (Spare)** | `npm.cmd run dev` | Uses Spare Firebase (`luyentap-pdf-qa-20261021`); `-- --port auto` picks a free port in `5173–5182` |
 | **Local dev (Emulators)** | `npm.cmd run dev:emulators` | Disposable local data (`npm.cmd run firebase:bootstrap-local` to initialize) |
 | **Spare build & preview** | `npm.cmd run build:spare` / `npm.cmd run preview:spare` | Qualify built output against Spare services |
-| **Lint & guardrails** | `npm.cmd run lint` | Runs ESLint + `lint:mantine` (Rule 15) + `check:teacher-legacy` |
+| **Lint & guardrails** | `npm.cmd run lint` | Runs ESLint + `check:teacher-legacy` |
 | **Production build** | `npm.cmd run build` | Direct Vite build + bundle-budget check (`scripts/check-bundle-budget.mjs`) |
 | **Unit & script tests** | `npm.cmd test` / `npm.cmd run test:scripts` / `npm.cmd run test:r2` | Or `npm.cmd run test:all` (sequential, memory-safe) |
 | **Release preflight** | `npm.cmd run release:check` | Read-only release assessment against explicit reviewed base |
@@ -66,7 +66,7 @@ npm.cmd run dev:emulators
 | Layer | Technology / Policy |
 |---|---|
 | **Frontend** | React 19, Vite 7, TypeScript 5.9, React Router 7, Zustand 5, Zod 4 |
-| **Styling** | Vanilla CSS & scoped design tokens (`src/styles/`). **Zero `@mantine/*` imports** (Mantine is fully retired and uninstalled; Rule 15 zero-tolerance ban enforced via `npm.cmd run lint:mantine`) and **No Tailwind**. |
+| **Styling** | Vanilla CSS & scoped design tokens (`src/styles/`). **Zero `@mantine/*`** (permanently retired and uninstalled; Rule 15) and **No Tailwind**. |
 | **Backend & Data** | Firebase Auth, Realtime Database, Hosting; Cloudflare R2 & Workers (`r2-upload-signer`, `r2-backup-worker`, `luyentap-book-pdf-prod`, `luyentap-student-agenda`, `luyentap-teacher-schedule`, `luyentap-external-notifications`, `luyentap-notification-command`, `thcs-gemma`) |
 | **Rich Media & Docs** | TipTap, dnd-kit, Recharts, `pdfjs-dist`, `pdf-lib`, `jspdf`, `mammoth`, `perfect-freehand`, Tabler Icons |
 | **Testing** | Vitest, React Testing Library, Playwright, Firebase Rules Emulator |

@@ -8,7 +8,7 @@ export const integrationCheckName = 'LuyenTap integration';
 
 export const candidateJobs = {
   verify: 'Release checker tests, RTDB access rules, acceptance build and bundle budget',
-  guardrails: 'Assessment, Mantine, result governance, activity coverage and focused app suites',
+  guardrails: 'Assessment, result governance, activity coverage and focused app suites',
   'notification-workflows': 'Candidate notification Worker workflows',
   'candidate-homework': 'Candidate Homework/backup Worker tests and dry-run build',
 };

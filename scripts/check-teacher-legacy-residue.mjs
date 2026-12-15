@@ -4,7 +4,7 @@
  *
  * Prevents migrated Teacher Workspace pages and shared `teacher-ui` primitives from
  * regressing back to legacy chrome (`TeacherHeader`), glass cards, native browser
- * alert/confirm dialogs, CSS `zoom:`, mojibake, or banned `@mantine/` imports.
+ * alert/confirm dialogs, CSS `zoom:`, or mojibake.
  *
  * Add every newly migrated Teacher page (and its CSS/sub-directory) to
  * `MIGRATED_TEACHER_TARGETS` as each overhaul slice lands.
@@ -107,12 +107,6 @@ const GRANDFATHERED_RULE_BUDGETS = {};
 const JS_COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/;
 
 export const LEGACY_RESIDUE_RULES = [
-    {
-        id: 'no-mantine-import',
-        label: 'Banned @mantine/* import',
-        appliesTo: (relPath) => !relPath.endsWith('.css'),
-        pattern: /from\s+['"]@mantine\/|import\s+['"]@mantine\//,
-    },
     {
         id: 'no-legacy-teacher-header',
         label: 'Direct legacy TeacherHeader usage (use TeacherWorkspaceShell or a TeacherPageArchetype instead)',

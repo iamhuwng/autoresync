@@ -258,7 +258,6 @@ Edge proof:
 ```powershell
 rtk npx vitest run src/services/sessionLifecycle.test.ts src/services/serverClock.test.ts src/services/sessionOwnerIndex.test.ts src/services/sessionOwnerIndexMigration.test.ts src/services/sessionQuery.test.ts src/services/sessionActionError.test.ts src/services/sessionManager.lifecycle.test.ts
 rtk npx firebase-tools emulators:exec --only database "rtk npx vitest run src/__tests__/security/prd0055-live-session-rules.emulator.test.ts"
-rtk node --test scripts/__tests__/check-mantine-boundary.test.mjs
 rtk npm run lint
 rtk npx tsc --noEmit
 rtk npm run build
