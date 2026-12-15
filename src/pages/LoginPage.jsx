@@ -1,10 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { startTransition, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { resolvePostLoginRedirectTarget } from '../config/routeSecurity';
 import { ROUTES } from '../constants/routes';
+import { preloadAuthenticatedRoutes } from '../routes/PublicRoutes';
 import { Card, CardBody, Button, toast } from '../components/modern';
 import { IconBrandGoogle } from '@tabler/icons-react';
 import { sessionStore } from '../core/platform/storage';
@@ -31,18 +32,89 @@ const DEV_LOGIN_CREDENTIALS = import.meta.env.MODE === 'production' ? {} : {
   student: { id: 'student', email: 'student@test.com', password: 'student' },
 };
 
-const preloadAuthenticatedShell = (roleHint = null) => {
-  if (import.meta.env.MODE === 'test') return;
-  void import('../routes/AuthenticatedRoutes').catch(() => { });
-  if (roleHint === 'student') {
-    void import('../routes/StudentRoleRoutes').catch(() => { });
-    void import('./StudentDashboardPage.jsx').catch(() => { });
-  } else if (roleHint === 'teacher') {
-    void import('../routes/TeacherRoleRoutes').catch(() => { });
-    void import('./TeacherHomePage').catch(() => { });
-  } else if (roleHint === 'super_admin') {
-    void import('../routes/AdminRoleRoutes').catch(() => { });
+export const POST_LOGIN_PRELOAD_TIMEOUT_MS = 2000;
+const AUTH_SESSION_OBSERVE_TIMEOUT_MS = 5000;
+
+export function getPostLoginDestination(role, fromLocation = null) {
+  const safeRedirect = resolvePostLoginRedirectTarget(fromLocation, role);
+  if (safeRedirect) {
+    return safeRedirect;
   }
+  if (role === 'super_admin') {
+    return '/admin/dashboard';
+  }
+  if (role === 'teacher') {
+    return ROUTES.TEACHER_HOME;
+  }
+  return '/student';
+}
+
+export async function preloadLoginDestination(
+  role = null,
+  destination = null,
+  { loadAuthenticatedRoutes = preloadAuthenticatedRoutes } = {},
+) {
+  const authMod = await Promise.resolve(loadAuthenticatedRoutes?.()).catch(() => undefined);
+  if (role && typeof authMod?.preloadAuthenticatedTarget === 'function') {
+    await Promise.resolve(authMod.preloadAuthenticatedTarget(role, destination)).catch(() => {});
+  }
+}
+
+export function preparePostLoginNavigation({
+  role,
+  destination,
+  navigate,
+  preload = preloadLoginDestination,
+  timeoutMs = POST_LOGIN_PRELOAD_TIMEOUT_MS,
+  transition = startTransition,
+}) {
+  let cancelled = false;
+  let timerId = null;
+  let settleEarly = null;
+
+  const earlyExitPromise = new Promise((resolve) => {
+    settleEarly = resolve;
+    timerId = setTimeout(resolve, timeoutMs);
+  });
+
+  let preloadPromise;
+  try {
+    preloadPromise = Promise.resolve(preload(role, destination)).catch(() => {});
+  } catch {
+    preloadPromise = Promise.resolve();
+  }
+
+  const promise = Promise.race([preloadPromise, earlyExitPromise]).then(() => {
+    if (timerId !== null) {
+      clearTimeout(timerId);
+      timerId = null;
+    }
+    if (cancelled) {
+      return false;
+    }
+    transition(() => {
+      navigate(destination, { replace: true });
+    });
+    return true;
+  });
+
+  return {
+    cancel: () => {
+      cancelled = true;
+      if (timerId !== null) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+      settleEarly?.();
+    },
+    promise,
+  };
+}
+
+const preloadLoginTarget = (roleHint = null, fromLocation = null) => {
+  if (import.meta.env.MODE === 'test') return;
+  const destination = roleHint ? getPostLoginDestination(roleHint, fromLocation) : null;
+  void preloadLoginDestination(roleHint, destination).catch(() => {});
 };
 
 const inputStyle = {
@@ -128,17 +200,69 @@ const LoginPage = () => {
   const [googleLoginPending, setGoogleLoginPending] = useState(false);
   const [googleRegistration, setGoogleRegistration] = useState(false);
   const [devLoading, setDevLoading] = useState(null);
+  const [submittedAuthMethod, setSubmittedAuthMethod] = useState(null);
+  const [awaitingAuthSession, setAwaitingAuthSession] = useState(false);
   const [showDevQuickLogin, setShowDevQuickLogin] = useState(false);
   const allowDevQuickLogin = canUseDevQuickLogin();
   const googleLoginInFlight = useRef(false);
   const loadedGoogleDraft = useRef('');
 
+  const userUid = user?.uid ?? null;
+  const userEmail = user?.email ?? '';
+  const isGoogleProviderUser = Boolean(
+    user?.providerData?.some((provider) => provider.providerId === 'google.com'),
+  );
+  const hasProfile = Boolean(profile);
+  const profileRole = profile?.role ?? null;
+
+  const isTransitioningActiveSubmit = Boolean(
+    (user || awaitingAuthSession) && !googleRegistration && submittedAuthMethod,
+  );
+  const isLoginFormBusy = formPending || (isTransitioningActiveSubmit && submittedAuthMethod === 'form');
+  const isRegisterBusy = formPending || (isTransitioningActiveSubmit && submittedAuthMethod === 'register');
+  const isGoogleBusy = googleLoginPending || (isTransitioningActiveSubmit && submittedAuthMethod === 'google');
+  const activeDevBusyRole = devLoading || (
+    isTransitioningActiveSubmit && submittedAuthMethod?.startsWith('dev_')
+      ? submittedAuthMethod.slice(4)
+      : null
+  );
+  const isAnyAuthBusy = isLoginFormBusy || isRegisterBusy || isGoogleBusy || Boolean(activeDevBusyRole);
+
   useEffect(() => {
-    if (!loading && user && !profile && user.providerData?.some((provider) => provider.providerId === 'google.com')) {
-      setEmail(user.email || '');
+    if (!awaitingAuthSession) return undefined;
+    if (userUid) {
+      setAwaitingAuthSession(false);
+      return undefined;
+    }
+    const timerId = setTimeout(() => {
+      setAwaitingAuthSession(false);
+    }, AUTH_SESSION_OBSERVE_TIMEOUT_MS);
+    return () => {
+      clearTimeout(timerId);
+    };
+  }, [awaitingAuthSession, userUid]);
+
+  useEffect(() => {
+    if (
+      submittedAuthMethod
+      && !formPending
+      && !googleLoginPending
+      && !devLoading
+      && !userUid
+      && !awaitingAuthSession
+    ) {
+      setSubmittedAuthMethod(null);
+    }
+  }, [submittedAuthMethod, formPending, googleLoginPending, devLoading, userUid, awaitingAuthSession]);
+
+  useEffect(() => {
+    if (!loading && userUid && !hasProfile && isGoogleProviderUser) {
+      setEmail(userEmail);
       setGoogleRegistration(true);
+      setAwaitingAuthSession(false);
+      setSubmittedAuthMethod(null);
       setView('register');
-      const draftKey = `google-registration-draft:${user.uid}`;
+      const draftKey = `google-registration-draft:${userUid}`;
       if (loadedGoogleDraft.current !== draftKey) {
         loadedGoogleDraft.current = draftKey;
         void sessionStore.get(draftKey).then((draft) => {
@@ -148,24 +272,27 @@ const LoginPage = () => {
           setStudentId(draft.studentId || '');
         });
       }
-      return;
+      return undefined;
     }
-    if (!loading && user && profile) {
-      preloadAuthenticatedShell(profile.role);
-      const safeRedirect = resolvePostLoginRedirectTarget(location.state?.from, profile.role);
-      if (safeRedirect) {
-        navigate(safeRedirect, { replace: true });
-        return;
+    if (!loading && userUid && hasProfile) {
+      const destination = getPostLoginDestination(profileRole, location.state?.from);
+      if (import.meta.env.MODE === 'test') {
+        navigate(destination, { replace: true });
+        return undefined;
       }
-      if (profile.role === 'super_admin') {
-        navigate('/admin/dashboard', { replace: true });
-      } else if (profile.role === 'teacher') {
-        navigate(ROUTES.TEACHER_HOME, { replace: true });
-      } else {
-        navigate('/student', { replace: true });
-      }
+
+      const navigationTask = preparePostLoginNavigation({
+        role: profileRole,
+        destination,
+        navigate,
+      });
+
+      return () => {
+        navigationTask.cancel();
+      };
     }
-  }, [loading, user, profile, navigate, location.state]);
+    return undefined;
+  }, [loading, userUid, userEmail, isGoogleProviderUser, hasProfile, profileRole, navigate, location.state]);
 
   useEffect(() => {
     if (!googleRegistration || !user?.uid) return;
@@ -230,6 +357,8 @@ const LoginPage = () => {
     setShowPassword(false);
     setShowConfirmPassword(false);
     setGoogleRegistration(false);
+    setAwaitingAuthSession(false);
+    setSubmittedAuthMethod(null);
     if (nextView === 'reset' && identifier.includes('@')) setEmail(identifier.trim());
     if (nextView === 'register' && identifier.includes('@')) setEmail(identifier.trim());
     setView(nextView);
@@ -239,19 +368,26 @@ const LoginPage = () => {
   };
 
   const handleGoogleSignIn = async () => {
-    if (googleLoginInFlight.current || formPending || devLoading) return;
+    if (googleLoginInFlight.current || isAnyAuthBusy) return;
     googleLoginInFlight.current = true;
+    setSubmittedAuthMethod('google');
     setGoogleLoginPending(true);
     setLoginError(null);
-    preloadAuthenticatedShell();
+    preloadLoginTarget(null, location.state?.from);
     trackAction('login', { method: 'google' });
     try {
       const result = await login();
       if (result?.needsStudentRegistration) {
+        setAwaitingAuthSession(false);
+        setSubmittedAuthMethod(null);
         trackAction('openRegistration', { method: 'google' });
+      } else if (result?.user) {
+        setAwaitingAuthSession(true);
       }
     } catch (error) {
       console.error('Google login error:', error);
+      setAwaitingAuthSession(false);
+      setSubmittedAuthMethod(null);
       setLoginError(getAuthErrorMessage(error));
     } finally {
       googleLoginInFlight.current = false;
@@ -261,7 +397,7 @@ const LoginPage = () => {
 
   const handleLoginSubmit = async (event) => {
     event.preventDefault();
-    if (formPending || devLoading) return;
+    if (isAnyAuthBusy) return;
     const value = identifier.trim();
     if (!value || !password) {
       setLoginError('Enter your email or student ID and password.');
@@ -269,6 +405,7 @@ const LoginPage = () => {
     }
 
     setLoginError(null);
+    setSubmittedAuthMethod('form');
     setFormPending(true);
     const isEmail = value.includes('@');
     const devCredential = import.meta.env.MODE === 'production'
@@ -277,15 +414,25 @@ const LoginPage = () => {
         ? Object.values(DEV_LOGIN_CREDENTIALS).find((credential) => credential.id === value && credential.password === password)
         : null;
     trackAction('login', { method: devCredential ? 'dev_id' : isEmail ? 'email' : 'student_id' });
-    preloadAuthenticatedShell(
-      devCredential?.id === 'teacher' ? 'teacher' : (!devCredential && !isEmail ? 'student' : null),
-    );
+    const roleHint = devCredential?.id === 'teacher'
+      ? 'teacher'
+      : devCredential?.id === 'student'
+        ? 'student'
+        : (!devCredential && !isEmail ? 'student' : null);
+    preloadLoginTarget(roleHint, location.state?.from);
     try {
-      if (devCredential) await loginWithEmail(devCredential.email, password);
-      else if (isEmail) await loginWithEmail(value, password);
-      else await loginWithStudentId(value, password);
+      const result = devCredential
+        ? await loginWithEmail(devCredential.email, password)
+        : isEmail
+          ? await loginWithEmail(value, password)
+          : await loginWithStudentId(value, password);
+      if (result?.user) {
+        setAwaitingAuthSession(true);
+      }
     } catch (error) {
       console.error('Password login error:', error);
+      setAwaitingAuthSession(false);
+      setSubmittedAuthMethod(null);
       setLoginError(getAuthErrorMessage(error));
     } finally {
       setFormPending(false);
@@ -294,7 +441,7 @@ const LoginPage = () => {
 
   const handleRegistrationSubmit = async (event) => {
     event.preventDefault();
-    if (formPending) return;
+    if (isAnyAuthBusy) return;
     const normalizedStudentId = normalizeStudentId(studentId);
     if (!normalizedStudentId) {
       toast.error('Registration failed: choose a student ID with 3–32 letters, numbers, dots, underscores or hyphens.');
@@ -321,18 +468,25 @@ const LoginPage = () => {
       return;
     }
 
+    setSubmittedAuthMethod('register');
     setFormPending(true);
+    preloadLoginTarget('student', location.state?.from);
     trackAction('register', { method: googleRegistration ? 'google_password' : 'email_password', role: 'student' });
     try {
       if (googleRegistration) {
         await completeGoogleRegistration({ studentId: normalizedStudentId.display, password, firstName: normalizedFirstName, familyName: normalizedFamilyName });
         await sessionStore.remove(`google-registration-draft:${user.uid}`);
       } else {
-        await registerWithEmail(normalizedEmail, password, normalizedDisplayName, normalizedStudentId.display);
+        const result = await registerWithEmail(normalizedEmail, password, normalizedDisplayName, normalizedStudentId.display);
+        if (result?.user) {
+          setAwaitingAuthSession(true);
+        }
       }
       toast.success(`Student account created. Your student ID is ${normalizedStudentId.display}. You can use it or your email to sign in.`);
     } catch (error) {
       console.error('Student registration error:', error);
+      setAwaitingAuthSession(false);
+      setSubmittedAuthMethod(null);
       if (error?.code === 'auth/email-not-verified') {
         toast.info(getAuthErrorMessage(error));
         setView('login');
@@ -361,16 +515,22 @@ const LoginPage = () => {
   };
 
   const handleDevLogin = import.meta.env.MODE === 'production' ? async () => {} : async (role) => {
-    if (formPending || googleLoginPending || devLoading) return;
+    if (isAnyAuthBusy) return;
     setLoginError(null);
+    setSubmittedAuthMethod(`dev_${role}`);
     setDevLoading(role);
-    preloadAuthenticatedShell(role === 'student' ? 'student' : 'teacher');
+    preloadLoginTarget(role === 'student' ? 'student' : 'teacher', location.state?.from);
     trackAction('login', { method: 'dev', role });
     try {
       const credentials = DEV_LOGIN_CREDENTIALS[role] ?? DEV_LOGIN_CREDENTIALS.student;
-      await loginWithEmail(credentials.email, credentials.password);
+      const result = await loginWithEmail(credentials.email, credentials.password);
+      if (result?.user) {
+        setAwaitingAuthSession(true);
+      }
     } catch (error) {
       console.error(`Dev ${role} login error:`, error);
+      setAwaitingAuthSession(false);
+      setSubmittedAuthMethod(null);
       setLoginError(getAuthErrorMessage(error));
     } finally {
       setDevLoading(null);
@@ -434,7 +594,7 @@ const LoginPage = () => {
             </div>
           )}
 
-          {user && !googleRegistration ? (
+          {user && !googleRegistration && !submittedAuthMethod ? (
             <div style={{ textAlign: 'center', padding: '1rem 0' }}>
               <p style={{ margin: 0, color: '#64748b', fontSize: '0.875rem' }}>Redirecting...</p>
             </div>
@@ -442,9 +602,9 @@ const LoginPage = () => {
             <>
               {view === 'login' && (
                 <>
-                  <Button variant="primary" size="lg" fullWidth onClick={handleGoogleSignIn} disabled={googleLoginPending || formPending || Boolean(devLoading)}>
+                  <Button variant="primary" size="lg" fullWidth onClick={handleGoogleSignIn} disabled={isAnyAuthBusy}>
                     <IconBrandGoogle size={20} style={{ marginRight: '0.5rem' }} />
-                    {googleLoginPending ? 'Signing in...' : 'Sign in with Google'}
+                    {isGoogleBusy ? 'Signing in...' : 'Sign in with Google'}
                   </Button>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', margin: '1.35rem 0 1.1rem' }}>
                     <div style={{ flex: 1, height: 1, background: '#e2e8f0' }} />
@@ -466,17 +626,17 @@ const LoginPage = () => {
                       <input id="login-password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" required style={inputStyle} />
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '1rem' }}>
-                      <button type="button" style={linkButtonStyle} onClick={() => changeView('reset')}>Forgot password?</button>
+                      <button type="button" style={linkButtonStyle} disabled={isAnyAuthBusy} onClick={() => changeView('reset')}>Forgot password?</button>
                     </div>
-                    <button type="submit" disabled={formPending || googleLoginPending || Boolean(devLoading)} style={{ ...primaryButtonStyle, opacity: formPending ? 0.7 : 1, cursor: formPending ? 'wait' : 'pointer' }}>
-                      {formPending ? 'Signing in...' : 'Sign in'}
+                    <button type="submit" disabled={isAnyAuthBusy} style={{ ...primaryButtonStyle, opacity: isLoginFormBusy ? 0.7 : 1, cursor: isLoginFormBusy ? 'wait' : 'pointer' }}>
+                      {isLoginFormBusy ? 'Signing in...' : 'Sign in'}
                     </button>
                   </form>
                   <p style={{ color: '#94a3b8', fontSize: '0.75rem', textAlign: 'center', margin: '1rem 0 0' }}>
                     New registrations are for students. Teacher accounts are created by administrators.
                   </p>
                   <div style={{ textAlign: 'center', marginTop: '0.8rem' }}>
-                    <button type="button" style={linkButtonStyle} onClick={() => changeView('register')}>Create a student account</button>
+                    <button type="button" style={linkButtonStyle} disabled={isAnyAuthBusy} onClick={() => changeView('register')}>Create a student account</button>
                   </div>
                 </>
               )}
@@ -522,11 +682,11 @@ const LoginPage = () => {
                     </div>
                     <input id="register-confirm-password" name="confirmPassword" type={showConfirmPassword ? 'text' : 'password'} autoComplete="new-password" minLength={6} maxLength={128} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Enter your password again" required style={inputStyle} />
                   </div>
-                  <button type="submit" disabled={formPending} style={{ ...primaryButtonStyle, opacity: formPending ? 0.7 : 1, cursor: formPending ? 'wait' : 'pointer' }}>
-                    {formPending ? 'Creating account...' : 'Create student account'}
+                  <button type="submit" disabled={isAnyAuthBusy} style={{ ...primaryButtonStyle, opacity: isRegisterBusy ? 0.7 : 1, cursor: isRegisterBusy ? 'wait' : 'pointer' }}>
+                    {isRegisterBusy ? 'Creating account...' : 'Create student account'}
                   </button>
                   <div style={{ textAlign: 'center', marginTop: '0.8rem' }}>
-                    {!googleRegistration && <button type="button" style={linkButtonStyle} onClick={() => changeView('login')}>Back to sign in</button>}
+                    {!googleRegistration && <button type="button" style={linkButtonStyle} disabled={isAnyAuthBusy} onClick={() => changeView('login')}>Back to sign in</button>}
                   </div>
                 </form>
               )}
@@ -559,10 +719,10 @@ const LoginPage = () => {
                         key={role}
                         type="button"
                         onClick={() => handleDevLogin(role)}
-                        disabled={devLoading !== null || formPending || googleLoginPending}
-                        style={{ flex: '1 1 30%', minWidth: 90, padding: '0.65rem 0.75rem', borderRadius: '0.75rem', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#475569', fontWeight: 650, cursor: devLoading ? 'wait' : 'pointer', opacity: devLoading && devLoading !== role ? 0.5 : 1 }}
+                        disabled={isAnyAuthBusy}
+                        style={{ flex: '1 1 30%', minWidth: 90, padding: '0.65rem 0.75rem', borderRadius: '0.75rem', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#475569', fontWeight: 650, cursor: activeDevBusyRole ? 'wait' : 'pointer', opacity: activeDevBusyRole && activeDevBusyRole !== role ? 0.5 : 1 }}
                       >
-                        {devLoading === role ? 'Logging in...' : role === 'teacher2' ? 'Teacher 2' : role[0].toUpperCase() + role.slice(1)}
+                        {activeDevBusyRole === role ? 'Logging in...' : role === 'teacher2' ? 'Teacher 2' : role[0].toUpperCase() + role.slice(1)}
                       </button>
                     ))}
                   </div>

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RouteName, RouteParams } from '../constants/routes';
 
 export interface TeacherBreadcrumbItem {
@@ -173,6 +173,8 @@ export function useTeacherShellActions(): TeacherShellActionsValue | null {
     return useContext(TeacherShellActionsContext);
 }
 
+const useIsomorphicLayoutEffect = typeof document !== 'undefined' ? useLayoutEffect : useEffect;
+
 /**
  * Registers the active page's header metadata with the persistent TeacherShellRoute.
  * Safe no-op when rendered outside TeacherShellRoute (standalone/test mode).
@@ -181,12 +183,12 @@ export function useTeacherShellHeader(config: TeacherShellHeaderConfig | null): 
     const actions = useContext(TeacherShellActionsContext);
     const ownerRef = useRef<symbol>(Symbol('teacher-shell-header'));
 
-    useEffect(() => {
+    useIsomorphicLayoutEffect(() => {
         if (!actions) return;
         actions.setHeaderConfig(ownerRef.current, config);
     }, [actions, config]);
 
-    useEffect(() => {
+    useIsomorphicLayoutEffect(() => {
         if (!actions) return;
         const ownerId = ownerRef.current;
         return () => {

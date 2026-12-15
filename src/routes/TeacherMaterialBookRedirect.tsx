@@ -1,4 +1,6 @@
-import BookEditorPage from '../components/books/BookEditorPage';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+
+const BookEditorPage = lazyWithRetry(() => import('../components/books/BookEditorPage'));
 
 /**
  * Compatibility route owner retained for stable imports.

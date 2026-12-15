@@ -12,8 +12,18 @@ import {
   sendPasswordResetEmail,
 } from 'firebase/auth';
 import { ref, get, set, serverTimestamp, onValue, remove } from 'firebase/database';
-import { auth, database, googleProvider, isLocalDevelopment } from '../services/firebaseCore';
+import * as firebaseCore from '../services/firebaseCore';
 import { normalizeDisplayName, normalizeNamePart } from '../services/studentRegistrationValidation';
+
+const { auth, database, googleProvider, isLocalDevelopment } = firebaseCore;
+
+const prewarmRealtimeDatabase = () => {
+  try {
+    firebaseCore.warmRealtimeDatabaseConnection?.();
+  } catch {
+    // Allow partial test mocks of firebaseCore that omit warmRealtimeDatabaseConnection.
+  }
+};
 
 const studentAuthWorkerUrl = () => String(import.meta.env.VITE_R2_UPLOAD_WORKER_URL || '').trim().replace(/\/$/u, '');
 
@@ -424,6 +434,7 @@ export function AuthProvider({ children }) {
     try {
       setError(null);
       setForceLogoutReason(null);
+      prewarmRealtimeDatabase();
       const result = await signInWithPopup(auth, googleProvider);
       return await finalizeAuthenticatedLogin({ ...result, requireVerifiedEmail: false, deferNewGoogleProfile: true });
     } catch (err) {
@@ -437,6 +448,7 @@ export function AuthProvider({ children }) {
     try {
       setError(null);
       setForceLogoutReason(null);
+      prewarmRealtimeDatabase();
       const result = await signInWithEmailAndPassword(auth, email.trim(), password);
       return await finalizeAuthenticatedLogin({ ...result, requireVerifiedEmail: true });
     } catch (err) {
@@ -450,6 +462,7 @@ export function AuthProvider({ children }) {
     try {
       setError(null);
       setForceLogoutReason(null);
+      prewarmRealtimeDatabase();
       const payload = await callStudentAuthWorker('/auth/student/login', { studentId, password });
       let result;
       if (typeof payload.customToken === 'string') {
@@ -471,6 +484,7 @@ export function AuthProvider({ children }) {
   const registerWithEmail = async (email, password, displayName, studentId) => {
     try {
       setError(null);
+      prewarmRealtimeDatabase();
       const payload = await callStudentAuthWorker('/auth/student/register', {
         email: email.trim().toLowerCase(),
         password,

@@ -3,7 +3,11 @@ import { BrowserRouter, MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import LoginPage, { canUseDevQuickLogin } from './LoginPage';
+import LoginPage, {
+  canUseDevQuickLogin,
+  preloadLoginDestination,
+  preparePostLoginNavigation,
+} from './LoginPage';
 
 const mockNavigate = vi.fn();
 const mockLogin = vi.fn();
@@ -14,10 +18,42 @@ const mockCompleteGoogleRegistration = vi.fn();
 const mockSendPasswordReset = vi.fn();
 const mockUseAuth = vi.fn();
 const mockTrackAction = vi.fn();
-const { mockToastError, mockToastSuccess } = vi.hoisted(() => ({
+const {
+  mockToastError,
+  mockToastSuccess,
+  mockAdminDashboardImport,
+} = vi.hoisted(() => ({
   mockToastError: vi.fn(),
   mockToastSuccess: vi.fn(),
+  mockAdminDashboardImport: vi.fn(),
 }));
+
+vi.mock('../services/firebaseCore', () => ({
+  auth: {},
+  database: {},
+}));
+
+vi.mock('../services/reportingService', () => ({
+  reportingService: {
+    initCore: vi.fn(),
+    initAuthenticated: vi.fn(),
+  },
+}));
+
+vi.mock('../services/auditService', () => ({
+  logSecurityEvent: { accessDenied: vi.fn() },
+}));
+
+vi.mock('../routes/AuthenticatedChrome.tsx', () => ({
+  default: ({ children }) => children,
+}));
+
+vi.mock('../pages/AdminDashboardPage.tsx', () => {
+  mockAdminDashboardImport();
+  return {
+    default: () => <div>Admin Dashboard Mock</div>,
+  };
+});
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom');
@@ -582,5 +618,233 @@ describe('LoginPage', () => {
       </MemoryRouter>,
     );
     expect(mockNavigate).toHaveBeenCalledWith('/admin/dashboard', { replace: true });
+  });
+
+  it('keeps the login form and "Signing in..." state intact during an active email/password submit transition without flashing "Redirecting..."', async () => {
+    let resolveEmailLogin;
+    mockLoginWithEmail.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveEmailLogin = resolve;
+    }));
+
+    const user = userEvent.setup();
+    const { rerender } = renderPage();
+
+    await user.type(screen.getByLabelText(/email or student id/i), 'student@example.com');
+    await user.type(screen.getByLabelText(/^password$/i), 'password123');
+    await user.click(screen.getByRole('button', { name: /^sign in$/i }));
+
+    expect(screen.getByRole('button', { name: /^signing in\.\.\.$/i })).toBeDisabled();
+    expect(screen.queryByText(/redirecting\.\.\./i)).not.toBeInTheDocument();
+
+    // AuthContext emits user & profile while transitioning (stub non-test mode so navigate waits for preload)
+    vi.stubEnv('MODE', 'development');
+    mockUseAuth.mockReturnValue({
+      ...mockUseAuth(),
+      user: { uid: 'stu-1', email: 'student@example.com' },
+      profile: { role: 'student', status: 'active' },
+      loading: false,
+    });
+    rerender(<BrowserRouter><LoginPage /></BrowserRouter>);
+
+    // Even after the login promise settles in finally, the form stays intact and disabled (no Redirecting... collapse).
+    resolveEmailLogin();
+    await waitFor(() => {
+      expect(screen.getByLabelText(/email or student id/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^signing in\.\.\.$/i })).toBeDisabled();
+      expect(screen.queryByText(/redirecting\.\.\./i)).not.toBeInTheDocument();
+    });
+  });
+
+  it('clears pending submit state and shows an error when email/password login fails', async () => {
+    mockLoginWithEmail.mockRejectedValueOnce({ code: 'auth/invalid-credential' });
+
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.type(screen.getByLabelText(/email or student id/i), 'student@example.com');
+    await user.type(screen.getByLabelText(/^password$/i), 'wrong-pass');
+    await user.click(screen.getByRole('button', { name: /^sign in$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/do not match/i);
+    });
+    expect(screen.getByRole('button', { name: /^sign in$/i })).not.toBeDisabled();
+    expect(screen.queryByText(/redirecting\.\.\./i)).not.toBeInTheDocument();
+  });
+
+  it('shows "Redirecting..." instead of the empty login form for an already-authenticated visitor', () => {
+    mockUseAuth.mockReturnValue({
+      ...mockUseAuth(),
+      user: { uid: 'existing-student', email: 'student@test.com' },
+      profile: { role: 'student', status: 'active' },
+      loading: false,
+    });
+
+    renderPage();
+
+    expect(screen.getByText(/redirecting\.\.\./i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/email or student id/i)).not.toBeInTheDocument();
+  });
+
+  it('preparePostLoginNavigation awaits preload before navigating inside transition', async () => {
+    let resolvePreload;
+    const preload = vi.fn(() => new Promise((resolve) => {
+      resolvePreload = resolve;
+    }));
+    const navigateSpy = vi.fn();
+    const transitionSpy = vi.fn((cb) => cb());
+
+    const task = preparePostLoginNavigation({
+      role: 'student',
+      destination: '/student',
+      navigate: navigateSpy,
+      preload,
+      timeoutMs: 2000,
+      transition: transitionSpy,
+    });
+
+    expect(preload).toHaveBeenCalledWith('student', '/student');
+    expect(navigateSpy).not.toHaveBeenCalled();
+
+    resolvePreload();
+    await expect(task.promise).resolves.toBe(true);
+    expect(transitionSpy).toHaveBeenCalledTimes(1);
+    expect(navigateSpy).toHaveBeenCalledWith('/student', { replace: true });
+  });
+
+  it('preparePostLoginNavigation falls through after timeout on a stalled preload', async () => {
+    vi.useFakeTimers();
+    try {
+      const stalledPreload = vi.fn(() => new Promise(() => {}));
+      const navigateSpy = vi.fn();
+      const transitionSpy = vi.fn((cb) => cb());
+
+      const task = preparePostLoginNavigation({
+        role: 'teacher',
+        destination: '/teacher/home',
+        navigate: navigateSpy,
+        preload: stalledPreload,
+        timeoutMs: 1500,
+        transition: transitionSpy,
+      });
+
+      await vi.advanceTimersByTimeAsync(1499);
+      expect(navigateSpy).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(task.promise).resolves.toBe(true);
+      expect(transitionSpy).toHaveBeenCalledTimes(1);
+      expect(navigateSpy).toHaveBeenCalledWith('/teacher/home', { replace: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('preparePostLoginNavigation navigates gracefully when preload rejects', async () => {
+    const failingPreload = vi.fn().mockRejectedValue(new Error('Chunk fetch failed'));
+    const navigateSpy = vi.fn();
+    const transitionSpy = vi.fn((cb) => cb());
+
+    const task = preparePostLoginNavigation({
+      role: 'student',
+      destination: '/student/courses',
+      navigate: navigateSpy,
+      preload: failingPreload,
+      timeoutMs: 2000,
+      transition: transitionSpy,
+    });
+
+    await expect(task.promise).resolves.toBe(true);
+    expect(transitionSpy).toHaveBeenCalledTimes(1);
+    expect(navigateSpy).toHaveBeenCalledWith('/student/courses', { replace: true });
+  });
+
+  it('preparePostLoginNavigation respects cancellation and skips stale navigation', async () => {
+    let resolvePreload;
+    const preload = vi.fn(() => new Promise((resolve) => {
+      resolvePreload = resolve;
+    }));
+    const navigateSpy = vi.fn();
+    const transitionSpy = vi.fn((cb) => cb());
+
+    const task = preparePostLoginNavigation({
+      role: 'student',
+      destination: '/student',
+      navigate: navigateSpy,
+      preload,
+      timeoutMs: 2000,
+      transition: transitionSpy,
+    });
+
+    task.cancel();
+    resolvePreload();
+
+    await expect(task.promise).resolves.toBe(false);
+    expect(transitionSpy).not.toHaveBeenCalled();
+    expect(navigateSpy).not.toHaveBeenCalled();
+  });
+
+  it('preloads admin routes including AdminDashboardPage for super_admin', async () => {
+    await preloadLoginDestination('super_admin', '/admin/dashboard');
+    expect(mockAdminDashboardImport).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds disabled "Signing in..." state without flashing "Redirecting..." when loginWithEmail resolves before AuthContext delivers user', async () => {
+    mockLoginWithEmail.mockResolvedValueOnce({
+      user: { uid: 'stu-race-1', email: 'student@example.com' },
+    });
+
+    const user = userEvent.setup();
+    const { rerender } = renderPage();
+
+    await user.type(screen.getByLabelText(/email or student id/i), 'student@example.com');
+    await user.type(screen.getByLabelText(/^password$/i), 'password123');
+    await user.click(screen.getByRole('button', { name: /^sign in$/i }));
+
+    // loginWithEmail already resolved with { user }, while AuthContext user is still null:
+    // the button must remain disabled ("Signing in...") instead of flickering back to "Sign in".
+    await waitFor(() => {
+      expect(mockLoginWithEmail).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByRole('button', { name: /^signing in\.\.\.$/i })).toBeDisabled();
+    expect(screen.queryByText(/redirecting\.\.\./i)).not.toBeInTheDocument();
+
+    // When AuthContext subsequently emits user & profile, the form still must NOT collapse to "Redirecting...".
+    vi.stubEnv('MODE', 'development');
+    mockUseAuth.mockReturnValue({
+      ...mockUseAuth(),
+      user: { uid: 'stu-race-1', email: 'student@example.com' },
+      profile: { role: 'student', status: 'active' },
+      loading: false,
+    });
+    rerender(<BrowserRouter><LoginPage /></BrowserRouter>);
+
+    expect(screen.getByLabelText(/email or student id/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^signing in\.\.\.$/i })).toBeDisabled();
+    expect(screen.queryByText(/redirecting\.\.\./i)).not.toBeInTheDocument();
+  });
+
+  it('does not re-trigger post-login navigation when profile emits a fresh object reference with the same role (e.g. lastLoginAt update)', () => {
+    mockUseAuth.mockReturnValue({
+      ...mockUseAuth(),
+      user: { uid: 'teacher-1', email: 'teacher@test.com' },
+      profile: { role: 'teacher', status: 'active', lastLoginAt: 1000 },
+      loading: false,
+    });
+
+    const { rerender } = renderPage();
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith('/teacher/home', { replace: true });
+
+    // Simulate RTDB onValue firing a new profile object when lastLoginAt updates
+    mockUseAuth.mockReturnValue({
+      ...mockUseAuth(),
+      user: { uid: 'teacher-1', email: 'teacher@test.com' },
+      profile: { role: 'teacher', status: 'active', lastLoginAt: 2000 },
+      loading: false,
+    });
+    rerender(<BrowserRouter><LoginPage /></BrowserRouter>);
+
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
   });
 });

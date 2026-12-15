@@ -41,6 +41,57 @@ const WritingGradingPage = lazyWithRetry(() => import('../pages/WritingGradingPa
 const TeacherStudentsPage = lazyWithRetry(() => import('../pages/TeacherStudentsPage.tsx'));
 export const TEACHER_MATERIALS_BOOK_EDITOR_DISABLED_NOTICE = 'book-editor-disabled';
 
+function normalizeTeacherPathname(raw?: string | null): string {
+  if (!raw) return '';
+  const withoutHash = raw.split('#')[0] ?? '';
+  const withoutQuery = withoutHash.split('?')[0] ?? '';
+  if (withoutQuery.length > 1) {
+    return withoutQuery.replace(/\/+$/, '');
+  }
+  return withoutQuery;
+}
+
+export async function preloadTeacherRoute(pathname?: string): Promise<void> {
+  const normalized = normalizeTeacherPathname(pathname);
+  let target: { preload?: () => Promise<unknown> } = TeacherHomePage;
+
+  if (!normalized || normalized === ROUTES.TEACHER_HOME) {
+    target = TeacherHomePage;
+  } else if (normalized === '/lobby' || /^\/teacher-lobby\/[^/]+$/.test(normalized)) {
+    target = TeacherLobbyPage;
+  } else if (normalized === '/teacher/classes') {
+    target = TeacherClassesPage;
+  } else if (/^\/teacher\/classes\/[^/]+$/.test(normalized)) {
+    target = TeacherClassDetailPage;
+  } else if (normalized === '/teacher/courses') {
+    target = TeacherCoursesPage;
+  } else if (/^\/teacher\/courses\/[^/]+$/.test(normalized)) {
+    target = TeacherCourseProfilePage;
+  } else if (normalized === '/teacher/homework') {
+    target = TeacherHomeworkListPage;
+  } else if (/^\/teacher\/homework\/student\/[^/]+$/.test(normalized)) {
+    target = StudentHomeworkProfile;
+  } else if (/^\/teacher\/homework\/[^/]+$/.test(normalized)) {
+    target = TeacherHomeworkDetailPage;
+  } else if (normalized === '/teacher/students') {
+    target = TeacherStudentsPage;
+  } else if (normalized === ROUTES.TEACHER_SCHEDULE) {
+    target = TeacherSchedulePage;
+  } else if (normalized === ROUTES.TEACHER_SEARCH) {
+    target = TeacherSearchPage;
+  } else if (normalized === '/teacher/grading' || normalized === '/teacher/grading/writing') {
+    target = TeacherGradingPage;
+  } else if (/^\/teacher\/grading\/writing\/[^/]+$/.test(normalized)) {
+    target = WritingGradingPage;
+  } else if (normalized === ROUTES.TEACHER_RESULTS_DASHBOARD) {
+    target = TeacherResultsDashboard;
+  } else if (normalized === '/sessions') {
+    target = SessionManagementPage;
+  }
+
+  await Promise.resolve(target.preload?.()).catch(() => {});
+}
+
 function asTeacherPage(
   children: React.ReactNode,
   featureName?: string,

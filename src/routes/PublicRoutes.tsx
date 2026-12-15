@@ -10,6 +10,8 @@ const AccessDeniedPage = lazyWithRetry(() => import('../pages/AccessDeniedPage')
 const BlockedUserPage = lazyWithRetry(() => import('../pages/BlockedUserPage'));
 const TeacherInvitePage = lazyWithRetry(() => import('../pages/TeacherInvitePage.jsx'));
 const AuthenticatedRoutes = lazyWithRetry(() => import('./AuthenticatedRoutes'));
+
+export const preloadAuthenticatedRoutes = () => AuthenticatedRoutes.preload?.();
 const BookEditorSmokePage = lazyWithRetry(() => import('../pages/BookEditorSmokePage'));
 const BookAssemblyWorkspaceSmokePage = lazyWithRetry(() => import('../pages/BookAssemblyWorkspaceSmokePage'));
 const BookAssemblySourceStrategySuccessorSmokePage = lazyWithRetry(() => import('../pages/BookAssemblySourceStrategySuccessorSmokePage'));
