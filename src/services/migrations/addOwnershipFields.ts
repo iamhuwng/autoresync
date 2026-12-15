@@ -225,6 +225,6 @@ export async function dryRunOwnershipMigration(): Promise<{ testsToMigrate: numb
     return { testsToMigrate, classesToMigrate };
   } catch (error) {
     console.error('❌ Dry run failed:', error);
-    return { testsToMigrate: 0, classesToMigrate: 0 };
+    throw error;
   }
 }
