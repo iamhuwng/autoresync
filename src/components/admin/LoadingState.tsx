@@ -1,43 +1,38 @@
 /**
  * LoadingState Component
- * 
- * Displays a loading spinner with a message.
- * Uses a clean, modern spinner design with animation.
- * 
- * @example
- * <LoadingState message="Synchronizing data..." />
+ *
+ * Displays a Warm-Matte loading spinner with an accessible status message.
  */
 
-import { Group, Stack, Text } from '@mantine/core';
+import './admin-warm-matte.css';
 
-interface LoadingStateProps {
+export interface LoadingStateProps {
     message?: string;
 }
 
 export function LoadingState({ message = 'Loading...' }: LoadingStateProps) {
     return (
-        <Group justify="center" py="xl" style={{ animation: 'fadeIn 0.3s ease-out' }}>
-            <Stack align="center" gap="xs">
-                {/* Spinner */}
-                <div style={{
-                    width: '48px',
-                    height: '48px',
-                    borderRadius: '50%',
-                    border: '4px solid rgba(99, 102, 241, 0.1)',
-                    borderTopColor: '#6366f1',
-                    animation: 'spin 1s linear infinite'
-                }}></div>
-
-                {/* Message */}
-                <Text size="sm" fw={600} c="dimmed">{message}</Text>
-            </Stack>
-
-            {/* Keyframe Animation */}
-            <style>{`
-        @keyframes spin {
-          to { transform: rotate(360deg); }
-        }
-      `}</style>
-        </Group>
+        <div
+            className="admin-wm-root"
+            role="status"
+            aria-live="polite"
+            style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '10px',
+                padding: '3rem 1.5rem',
+            }}
+        >
+            <span
+                className="admin-wm-spinner"
+                aria-hidden="true"
+                style={{ width: '36px', height: '36px', borderWidth: '3px' }}
+            />
+            <span className="admin-wm-muted" style={{ fontWeight: 600 }}>
+                {message}
+            </span>
+        </div>
     );
 }

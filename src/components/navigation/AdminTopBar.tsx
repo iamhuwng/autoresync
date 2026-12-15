@@ -1,20 +1,20 @@
 import React from 'react';
+import { IconShield } from '@tabler/icons-react';
 import { useDocumentTitle } from '../../core/platform';
+import '../admin/admin-warm-matte.css';
 
-interface AdminTopBarProps {
+export interface AdminTopBarProps {
     pageTitle: string;
     userRole?: string;
 }
 
 /**
  * AdminTopBar - Top bar for admin pages
- * 
- * Features:
- * - Page title display
- * - Breadcrumbs navigation
- * - Notifications (future: NotificationBell)
- * - User profile dropdown (future)
- * - No navigation buttons (handled by AdminSidebar)
+ *
+ * Warm-Matte Teacher-View-aligned header bar:
+ * - Georgia serif page title in Botanical Charcoal
+ * - Accessible role badge with SVG icon (no emoji, no glassmorphism)
+ * - Syncs browser document title via platform hook
  */
 export const AdminTopBar: React.FC<AdminTopBarProps> = ({
     pageTitle,
@@ -24,51 +24,36 @@ export const AdminTopBar: React.FC<AdminTopBarProps> = ({
 
     return (
         <div
+            className="admin-wm-root"
             style={{
-                height: '70px',
-                background: 'rgba(255, 255, 255, 0.8)',
-                backdropFilter: 'blur(12px)',
-                WebkitBackdropFilter: 'blur(12px)',
-                borderBottom: '1px solid rgba(203, 213, 225, 0.3)',
+                minHeight: '48px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                padding: '0 2rem',
-                position: 'sticky',
-                top: 0,
-                zIndex: 100,
+                gap: '1rem',
+                flexWrap: 'wrap',
             }}
         >
-            {/* Left Section: Page Title */}
-            <div>
+            <div style={{ minWidth: 0 }}>
                 <h2
+                    className="admin-wm-heading"
                     style={{
-                        fontSize: '1.5rem',
-                        fontWeight: '700',
-                        color: '#1e293b',
-                        margin: 0,
+                        fontSize: '1.375rem',
+                        lineHeight: 1.25,
                     }}
                 >
                     {pageTitle}
                 </h2>
             </div>
 
-            {/* Right Section: Future - Notifications, Profile */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                {/* Placeholder for future NotificationBell */}
-                {/* Placeholder for future user profile dropdown */}
-                <div
-                    style={{
-                        fontSize: '0.875rem',
-                        color: '#64748b',
-                        padding: '0.5rem 1rem',
-                        background: 'rgba(99, 102, 241, 0.1)',
-                        borderRadius: '0.5rem',
-                    }}
-                >
-                    {userRole === 'super_admin' && '👑 Super Admin'}
+            {userRole === 'super_admin' && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <span className="admin-wm-badge admin-wm-badge--sage">
+                        <IconShield size={14} stroke={1.9} aria-hidden="true" />
+                        <span>Super Admin</span>
+                    </span>
                 </div>
-            </div>
+            )}
         </div>
     );
 };

@@ -9,9 +9,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { MantineProvider } from '@mantine/core';
 import { BrowserRouter } from 'react-router-dom';
 import AdminUserManagementPage from './AdminUserManagementPage';
+import { ToastContainer, toast } from '../components/modern/ToastNotification';
 import * as userService from '../services/userService';
 import * as assignmentManager from '../services/assignmentManager';
 import * as invitationService from '../services/invitationService';
@@ -31,6 +31,9 @@ const mockAuthState = {
 const mockNavigationState = {
     navigateTo: vi.fn(),
 };
+
+// jsdom's cssstyle parser throws on `border: 1px solid var(--...)` shorthand in admin-warm-matte.css
+vi.mock('../components/admin/admin-warm-matte.css', () => ({}));
 
 // Mock the auth hook
 vi.mock('../hooks/useAuth', () => ({
@@ -67,6 +70,7 @@ vi.mock('../services/assignmentManager', () => ({
     getAssignmentsByStudent: vi.fn(),
     createAssignment: vi.fn(),
     removeAssignment: vi.fn(),
+    removeAssignments: vi.fn(),
 }));
 
 // Mock invitation service
@@ -168,7 +172,8 @@ const mockClasses = [
 const renderWithProviders = (ui) => {
     return render(
         <BrowserRouter>
-            <MantineProvider>{ui}</MantineProvider>
+            {ui}
+            <ToastContainer />
         </BrowserRouter>
     );
 };
@@ -211,8 +216,13 @@ const setAssignmentBatch = (assignments = mockAssignments) => {
 const getStudentScopeRoot = () => screen.getByTestId('student-scope-filter');
 
 const selectStudentScope = async (label) => {
-    const [option] = await screen.findAllByRole('option', { name: label, hidden: true });
-    fireEvent.click(option);
+    const select = screen.getByRole('combobox', { name: /Student Scope/i });
+    const options = Array.from(select.querySelectorAll('option'));
+    const match = options.find((opt) => opt.textContent?.trim() === label);
+    if (!match) {
+        throw new Error(`Student scope option not found: ${label}`);
+    }
+    fireEvent.change(select, { target: { value: match.value } });
 };
 
 const getResultsSummary = () =>
@@ -228,6 +238,7 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
     // ... existing beforeEach ...
     beforeEach(() => {
         vi.clearAllMocks();
+        toast.clear();
         resetAuthState();
 
         // Setup default mock implementations
@@ -247,6 +258,7 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
     });
 
     afterEach(() => {
+        toast.clear();
         vi.restoreAllMocks();
     });
 
@@ -267,8 +279,8 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
             const studentsTab = screen.getByRole('tab', { name: /students/i });
             fireEvent.click(studentsTab);
 
-            // Check if "Assign to Teacher" buttons are present
-            const assignButtons = screen.getAllByLabelText(/Assign to Teacher/i);
+            // Check if "Assign ... to teacher" buttons are present
+            const assignButtons = screen.getAllByLabelText(/Assign .+ to teacher/i);
             expect(assignButtons.length).toBeGreaterThan(0);
         });
 
@@ -280,8 +292,8 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
                 expect(screen.getByText('Alice Johnson')).toBeInTheDocument();
             });
 
-            // Find and click the "Assign to Teacher" button for Alice
-            const assignButtons = screen.getAllByLabelText(/Assign to Teacher/i);
+            // Find and click the "Assign ... to teacher" button for Alice
+            const assignButtons = screen.getAllByLabelText(/Assign .+ to teacher/i);
             fireEvent.click(assignButtons[0]);
 
             // Modal should open with correct title
@@ -301,7 +313,7 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
             });
 
             // Click assign button for Alice
-            const assignButtons = screen.getAllByLabelText(/Assign to Teacher/i);
+            const assignButtons = screen.getAllByLabelText(/Assign .+ to teacher/i);
             fireEvent.click(assignButtons[0]);
 
             // Wait for modal
@@ -322,7 +334,7 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
             });
 
             // Open modal
-            const assignButtons = screen.getAllByLabelText(/Assign to Teacher/i);
+            const assignButtons = screen.getAllByLabelText(/Assign .+ to teacher/i);
             fireEvent.click(assignButtons[0]);
 
             await waitFor(() => {
@@ -354,8 +366,8 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
                 expect(screen.getByText(/John Doe/i)).toBeInTheDocument();
             });
 
-            // "Assign to Teacher" buttons should not be present
-            const assignToTeacherButtons = screen.queryAllByLabelText(/Assign to Teacher/i);
+            // "Assign ... to teacher" buttons should not be present
+            const assignToTeacherButtons = screen.queryAllByLabelText(/Assign .+ to teacher/i);
             expect(assignToTeacherButtons.length).toBe(0);
         });
     });
@@ -473,7 +485,7 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
             });
 
             // Open modal for student
-            const assignButtons = screen.getAllByLabelText(/Assign to Teacher/i);
+            const assignButtons = screen.getAllByLabelText(/Assign .+ to teacher/i);
             fireEvent.click(assignButtons[0]);
 
             await waitFor(() => {
@@ -524,14 +536,14 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
             });
 
             // Open modal
-            const assignButtons = screen.getAllByLabelText(/Assign to Teacher/i);
+            const assignButtons = screen.getAllByLabelText(/Assign .+ to teacher/i);
             fireEvent.click(assignButtons[0]);
 
             await waitFor(() => {
                 expect(screen.getByText('Assign Student to Teacher')).toBeInTheDocument();
             });
 
-            // Select a teacher (simplified - actual Mantine interaction is more complex)
+            // Select a teacher via native <select>
             const teacherSelects = screen.getAllByLabelText(/Select Teacher/i);
             fireEvent.change(teacherSelects[0], { target: { value: 'teacher-1' } });
 
@@ -636,7 +648,7 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
             renderWithProviders(<AdminUserManagementPage />);
 
             await waitFor(() => {
-                expect(screen.getByText('noname@test.com')).toBeInTheDocument();
+                expect(screen.getAllByText('noname@test.com').length).toBeGreaterThan(0);
             });
         });
     });
@@ -884,7 +896,7 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
                 expect(screen.getByText('Alice Johnson')).toBeInTheDocument();
             });
 
-            expect(screen.getAllByLabelText(/Release from Teacher\(s\)/i)).toHaveLength(mockStudents.length);
+            expect(screen.getAllByLabelText(/^Release /i)).toHaveLength(mockStudents.length);
         });
 
         it('should open ReleaseStudentModal when clicking release button', async () => {
@@ -894,7 +906,7 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
                 expect(screen.getByText('Alice Johnson')).toBeInTheDocument();
             });
 
-            const releaseButtons = screen.getAllByLabelText(/Release from Teacher\(s\)/i);
+            const releaseButtons = screen.getAllByLabelText(/^Release /i);
             fireEvent.click(releaseButtons[0]);
 
             await waitFor(() => {
@@ -904,9 +916,13 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
             expect(screen.getAllByText(/Alice Johnson/i).length).toBeGreaterThan(0);
         });
 
-        it('should call removeAssignment with correct parameters on confirm', async () => {
-            const mockRemoveAssignment = vi.mocked(assignmentManager.removeAssignment);
-            mockRemoveAssignment.mockResolvedValue({ success: true });
+        it('should call removeAssignments with correct parameters on confirm', async () => {
+            const mockRemoveAssignments = vi.mocked(assignmentManager.removeAssignments);
+            mockRemoveAssignments.mockResolvedValue({
+                success: true,
+                releasedIds: ['assign-1'],
+                failed: [],
+            });
 
             renderWithProviders(<AdminUserManagementPage />);
 
@@ -915,7 +931,7 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
             });
 
             // Open release modal
-            const releaseButtons = screen.getAllByLabelText(/Release from Teacher\(s\)/i);
+            const releaseButtons = screen.getAllByLabelText(/^Release /i);
             fireEvent.click(releaseButtons[0]);
 
             await waitFor(() => {
@@ -927,12 +943,16 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
             fireEvent.click(confirmButton);
 
             await waitFor(() => {
-                expect(mockRemoveAssignment).toHaveBeenCalledWith('assign-1', expect.any(String), expect.any(Array));
+                expect(mockRemoveAssignments).toHaveBeenCalledWith(['assign-1'], expect.any(String));
             });
         });
 
         it('should reload data and show success message after successful release', async () => {
-            vi.mocked(assignmentManager.removeAssignment).mockResolvedValue({ success: true });
+            vi.mocked(assignmentManager.removeAssignments).mockResolvedValue({
+                success: true,
+                releasedIds: ['assign-1'],
+                failed: [],
+            });
 
             renderWithProviders(<AdminUserManagementPage />);
 
@@ -940,7 +960,7 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
                 expect(screen.getByText('Alice Johnson')).toBeInTheDocument();
             });
 
-            const releaseButtons = screen.getAllByLabelText(/Release from Teacher\(s\)/i);
+            const releaseButtons = screen.getAllByLabelText(/^Release /i);
             fireEvent.click(releaseButtons[0]);
 
             await waitFor(() => {
@@ -950,7 +970,7 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
             fireEvent.click(screen.getByRole('button', { name: /Confirm Release/i }));
 
             await waitFor(() => {
-                expect(screen.getAllByText(/Successfully released/i).length).toBeGreaterThan(0);
+                expect(screen.getAllByText(/Released Alice Johnson/i).length).toBeGreaterThan(0);
                 expect(userService.getAllUsersSecure).toHaveBeenCalled();
                 expect(assignmentManager.getAllAssignments).toHaveBeenCalled();
             });
@@ -970,7 +990,7 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
             });
 
             // All action buttons should have accessible labels
-            const assignButtons = screen.getAllByLabelText(/Assign to Teacher/i);
+            const assignButtons = screen.getAllByLabelText(/Assign .+ to teacher/i);
             expect(assignButtons.length).toBeGreaterThan(0);
 
             assignButtons.forEach(button => {
@@ -985,7 +1005,7 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
                 expect(screen.getByText('Alice Johnson')).toBeInTheDocument();
             });
 
-            const assignButtons = screen.getAllByLabelText(/Assign to Teacher/i);
+            const assignButtons = screen.getAllByLabelText(/Assign .+ to teacher/i);
             const firstButton = assignButtons[0];
 
             // Should be focusable
@@ -998,6 +1018,7 @@ describe('AdminUserManagementPage - Assignment Flows', () => {
 describe('Teacher Actions - Add to Class', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        toast.clear();
         resetAuthState({
             user: { uid: 'teacher-1', email: 'teacher@test.com' },
             profile: { role: 'teacher', displayName: 'Teacher User' },
@@ -1018,6 +1039,11 @@ describe('Teacher Actions - Add to Class', () => {
         vi.mocked(invitationService.getInvitationsByAdmin).mockResolvedValue([]);
     });
 
+    afterEach(() => {
+        toast.clear();
+        vi.restoreAllMocks();
+    });
+
     it('should display "Add to Class" button and open modal', async () => {
         renderWithProviders(<AdminUserManagementPage />);
 
@@ -1026,8 +1052,8 @@ describe('Teacher Actions - Add to Class', () => {
             expect(screen.getByText('Alice Johnson')).toBeInTheDocument();
         });
 
-        // Find "Add to Class" button
-        const addButtons = screen.getAllByLabelText('Add to Class');
+        // Find "Add ... to class" button
+        const addButtons = screen.getAllByLabelText(/Add .+ to class/i);
         expect(addButtons.length).toBeGreaterThan(0);
 
         fireEvent.click(addButtons[0]);
