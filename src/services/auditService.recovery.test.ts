@@ -18,7 +18,7 @@ vi.mock('firebase/database', () => ({
   serverTimestamp: vi.fn(() => Date.now()),
 }));
 
-vi.mock('./firebase', () => ({ database: {} }));
+vi.mock('./firebaseCore', () => ({ database: {} }));
 
 import { logAuditEvent } from './auditService';
 

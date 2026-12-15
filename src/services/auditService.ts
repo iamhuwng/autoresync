@@ -14,7 +14,7 @@
  */
 
 import { ref, push, serverTimestamp, query, orderByChild, limitToLast, get, startAt, endAt } from 'firebase/database';
-import { database } from './firebase';
+import { database } from './firebaseCore';
 import { AuditAction, AuditLogEntry, UserRole, SecurityAuthContext } from '../types/security.types';
 import {
     isRecoveryEffectSuppressed,
