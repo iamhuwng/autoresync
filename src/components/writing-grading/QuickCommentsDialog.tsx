@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { IconMessagePlus, IconX } from '@tabler/icons-react';
 import type { QuickCommentPreset, CommentCategoryId } from '../../types/ielts-writing.types';
 import { COMMENT_CATEGORIES } from '../../types/ielts-writing.types';
 import './QuickCommentsDialog.css';
@@ -154,14 +155,13 @@ const QuickCommentsDialog: React.FC<QuickCommentsDialogProps> = ({
         <div className="quick-comments-wrapper" id="quick-comments-wrapper">
             <button
                 ref={fabRef}
+                type="button"
                 className="quick-comments-fab"
                 onClick={handleFabClick}
                 title="Quick Comments"
                 id="quick-comments-fab"
             >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                </svg>
+                <IconMessagePlus size={16} stroke={1.9} aria-hidden="true" />
                 <span className="quick-comments-fab-label">Quick Comments</span>
             </button>
 
@@ -196,12 +196,13 @@ const QuickCommentsDialog: React.FC<QuickCommentsDialogProps> = ({
                                     {group.presets.map((preset) => (
                                         <button
                                             key={preset.id}
+                                            type="button"
                                             className="quick-comment-chip"
                                             onClick={() => handlePresetClick(preset)}
                                             title={preset.text}
                                             id={`quick-chip-${preset.id}`}
                                         >
-                                            {preset.text}
+                                            <span>{preset.text}</span>
                                             {!preset.isDefault && (
                                                 <span
                                                     className="chip-delete"
@@ -211,7 +212,7 @@ const QuickCommentsDialog: React.FC<QuickCommentsDialogProps> = ({
                                                     }}
                                                     title="Remove preset"
                                                 >
-                                                    x
+                                                    <IconX size={11} stroke={2} aria-hidden="true" />
                                                 </span>
                                             )}
                                         </button>
@@ -242,6 +243,7 @@ const QuickCommentsDialog: React.FC<QuickCommentsDialogProps> = ({
                                     ))}
                                 </select>
                                 <button
+                                    type="button"
                                     className="quick-comments-add-btn"
                                     onClick={handleAddPreset}
                                     disabled={!newPresetText.trim()}

@@ -968,23 +968,34 @@ export function toBookMaterialListRow(book, options = {}) {
     }));
   }
 
+  const accentKind = broken ? 'incomplete' : (isPdf ? 'peach' : 'indigo');
+  const modeLabel = isPdf ? 'PDF Book' : 'Materials Book';
+  const coverUrl = compactValue(book?.coverUrl || book?.coverImageUrl || book?.thumbnailUrl) || undefined;
+
   return {
     id: bookId,
     source: book,
     title,
     titleTooltip: title,
     iconKind: 'book',
-    accentKind: broken ? 'incomplete' : (isPdf ? 'peach' : 'indigo'),
+    accentKind,
     badges,
     itemLabel: broken
       ? `${brokenRefCount || 1} ref${brokenRefCount === 1 ? '' : 's'} broken`
-      : isPdf
-        ? 'PDF Book'
-        : 'Materials Book',
+      : modeLabel,
     durationLabel: EMPTY_LABEL,
     updatedLabel: getUpdatedLabel(book),
     statusKind: 'book',
     isOwner: Boolean(book?.isOwner),
+    coverPreview: {
+      coverUrl,
+      title,
+      modeLabel,
+      authorLine: authorLine || undefined,
+      testTypeLabel: testTypeLabel || undefined,
+      visibilityLabel: getBookVisibilityLabel(book?.visibility),
+      accentKind,
+    },
     selection: selectable ? {
       checked: Boolean(selected),
       label: `Select ${title}`,

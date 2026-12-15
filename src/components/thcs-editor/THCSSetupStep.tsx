@@ -355,7 +355,7 @@ const THCSSetupStep: React.FC<THCSSetupStepProps> = ({
             <div className="thcs-setup-fields">{primaryFields}</div>
 
             <details
-                className="thcs-details thcs-setup-advanced"
+                className="thcs-details thcs-setup-disclosure thcs-setup-advanced"
                 open={advancedOpen}
                 onToggle={(event) => {
                     const nextOpen = event.currentTarget.open;
@@ -388,11 +388,14 @@ const THCSSetupStep: React.FC<THCSSetupStepProps> = ({
                                     setShowTemplatePicker(true);
                                 }}
                             >
-                                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                    <rect x="5" y="3" width="14" height="18" rx="2" stroke="currentColor" strokeWidth="1.7" />
-                                    <path d="M9 8h6M9 12h6M9 16h4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-                                </svg>
+                                <span className="thcs-setup-start-card__icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                        <rect x="5" y="3" width="14" height="18" rx="2" stroke="currentColor" strokeWidth="1.7" />
+                                        <path d="M9 8h6M9 12h6M9 16h4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                                    </svg>
+                                </span>
                                 <strong>Template</strong>
+                                <span>Reuse a saved exam layout</span>
                             </button>
 
                             <button
@@ -400,10 +403,13 @@ const THCSSetupStep: React.FC<THCSSetupStepProps> = ({
                                 className="thcs-setup-start-card"
                                 onClick={onStartPasteText}
                             >
-                                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                    <path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-                                </svg>
+                                <span className="thcs-setup-start-card__icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                        <path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                                    </svg>
+                                </span>
                                 <strong>Paste Test</strong>
+                                <span>Import &amp; parse raw exam text</span>
                             </button>
 
                             <button
@@ -411,16 +417,19 @@ const THCSSetupStep: React.FC<THCSSetupStepProps> = ({
                                 className="thcs-setup-start-card"
                                 onClick={onStartBlank}
                             >
-                                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                    <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-                                </svg>
+                                <span className="thcs-setup-start-card__icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                        <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                                    </svg>
+                                </span>
                                 <strong>Start Blank</strong>
+                                <span>Build sections from scratch</span>
                             </button>
                         </div>
                     </section>
 
                     {onApplyBlueprint && (
-                        <details className="thcs-details" style={{ borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--thcs-hairline)', borderRadius: 8 }}>
+                        <details className="thcs-details thcs-setup-disclosure thcs-setup-blueprints">
                             <summary>
                                 <span className="thcs-details__title">Exam Blueprints</span>
                                 <span className="thcs-details__preview">Giữa kì · Thi vào 10 · 15 phút</span>

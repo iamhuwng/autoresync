@@ -1,12 +1,12 @@
-/* Soft Iris Paste / Import Flow */
+/* Warm-Matte Forest Sage Paste / Import Flow */
 
 .thcs-import {
   max-width: 820px;
   width: 100%;
   margin: 0 auto;
-  padding: 1.25rem 1.35rem 1.5rem;
+  padding: 20px 22px 24px;
   box-sizing: border-box;
-  color: var(--thcs-ink, #1d2433);
+  color: var(--thcs-ink, #2f3831);
 }
 
 .thcs-import h2 {
@@ -65,19 +65,20 @@
   box-sizing: border-box;
   border-width: 1px;
   border-style: solid;
-  border-color: var(--thcs-control-border, rgba(29, 36, 51, 0.45));
-  border-radius: 6px;
+  border-color: var(--thcs-control-border, #d7d3c6);
+  border-radius: 8px;
   resize: vertical;
   font: 0.84rem/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  color: var(--thcs-ink, #1d2433);
-  background: var(--thcs-iris, #f6f7fc);
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  color: var(--thcs-ink, #2f3831);
+  background: var(--thcs-iris, #faf8f3);
+  transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .thcs-import textarea:focus {
   outline: none;
-  border-color: var(--thcs-indigo, #4d44e3);
-  background: var(--thcs-canvas, #ffffff);
+  border-color: var(--thcs-indigo, #3f6a58);
+  box-shadow: 0 0 0 3px rgba(63, 106, 88, 0.14);
+  background: #ffffff;
 }
 
 .thcs-import textarea:disabled {
@@ -86,7 +87,7 @@
 
 .thcs-import__pending {
   margin-top: 0.65rem;
-  color: var(--thcs-indigo-slate, #393b78);
+  color: var(--thcs-indigo-slate, #2d5344);
   font-size: 0.84rem;
   font-weight: 600;
 }
@@ -127,10 +128,10 @@
   padding: 0.5rem 0.95rem;
   border-width: 1px;
   border-style: solid;
-  border-color: var(--thcs-control-border, rgba(29, 36, 51, 0.45));
-  border-radius: 6px;
-  background: var(--thcs-canvas, #ffffff);
-  color: var(--thcs-ink, #1d2433);
+  border-color: var(--thcs-control-border, #d7d3c6);
+  border-radius: 8px;
+  background: var(--thcs-canvas, #fffefa);
+  color: var(--thcs-ink, #2f3831);
   font: inherit;
   font-size: 0.8125rem;
   font-weight: 600;
@@ -138,9 +139,9 @@
 }
 
 .thcs-import__choices button[aria-pressed='true'] {
-  border-color: var(--thcs-indigo, #4d44e3);
-  background: var(--thcs-wash-active, rgba(77, 68, 227, 0.068));
-  color: var(--thcs-indigo-slate, #393b78);
+  border-color: var(--thcs-indigo, #3f6a58);
+  background: var(--thcs-wash-active, #e7f0e4);
+  color: var(--thcs-indigo-slate, #2d5344);
 }
 
 .thcs-import__choices button:disabled {

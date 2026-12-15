@@ -440,11 +440,12 @@ async function invokeGemini(
       : null;
   const parts = Array.isArray(content?.parts) ? content.parts : [];
   const text = parts
-    .map((part) =>
-      part && typeof part === 'object' && typeof (part as Record<string, unknown>).text === 'string'
-        ? ((part as Record<string, unknown>).text as string)
-        : '',
-    )
+    .map((part) => {
+      if (!part || typeof part !== 'object') return '';
+      const rec = part as Record<string, unknown>;
+      if (rec.thought === true) return '';
+      return typeof rec.text === 'string' ? rec.text : '';
+    })
     .join('');
   const usage = normalizeUsage(parsed?.usageMetadata as Record<string, unknown> | undefined);
 

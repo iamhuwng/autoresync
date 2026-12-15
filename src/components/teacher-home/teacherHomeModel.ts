@@ -1,0 +1,476 @@
+import type { TeacherClassWithMembers } from '../../services/classManager';
+import type { TeacherScheduleEvent, TeacherScheduleOccurrence } from '../../services/teacherSchedule.service';
+import type { TestResultRecord } from '../../services/testResults.service';
+import type { HomeworkAssignment } from '../../types/homework.types';
+import type { WritingSubmission } from '../../types/ielts-writing.types';
+import {
+    formatTimeRange,
+    formatVietnamDate,
+    getTargetLabel,
+    isOccurrencePast,
+    type HomeScheduleDeadline,
+} from '../teacher-schedule/scheduleUtils';
+import type { TeacherOriginState } from '../teacher-ui';
+
+export const TEACHER_HOME_ORIGIN: TeacherOriginState = {
+    originRoute: 'TEACHER_HOME',
+    originLabel: 'Home',
+};
+
+export interface PendingClassJoinRequest {
+    readonly id: string;
+    readonly classId: string;
+    readonly className: string;
+    readonly classCode: string;
+    readonly studentId: string;
+    readonly studentName: string;
+    readonly joinedAt: number;
+    readonly seatsRemaining: number | null;
+}
+
+export type FanScheduleCardAction =
+    | { readonly kind: 'openClass'; readonly label: string; readonly classId: string }
+    | { readonly kind: 'editEvent'; readonly label: string; readonly occurrence: TeacherScheduleOccurrence }
+    | { readonly kind: 'openHomework'; readonly label: string; readonly homeworkId: string };
+
+export interface FanScheduleCard {
+    readonly id: string;
+    readonly kind: 'event' | 'deadline';
+    readonly localDate: string;
+    readonly sortKey: number;
+    readonly eyebrow: string;
+    readonly metaLabel: string;
+    readonly title: string;
+    readonly subtitle: string;
+    readonly tone: 'sage' | 'terra' | 'slate';
+    readonly isPast?: boolean;
+    readonly isRecurring?: boolean;
+    readonly primaryAction: FanScheduleCardAction;
+    readonly secondaryAction?: FanScheduleCardAction;
+}
+
+export type DecisionInboxItem =
+    | {
+        readonly id: string;
+        readonly kind: 'join-request';
+        readonly tone: 'sage';
+        readonly title: string;
+        readonly subtitle: string;
+        readonly classId: string;
+        readonly className: string;
+        readonly studentId: string;
+        readonly studentName: string;
+    }
+    | {
+        readonly id: string;
+        readonly kind: 'join-summary';
+        readonly tone: 'sage';
+        readonly title: string;
+        readonly subtitle: string;
+        readonly classId: string;
+        readonly className: string;
+    }
+    | {
+        readonly id: string;
+        readonly kind: 'writing';
+        readonly tone: 'terra';
+        readonly title: string;
+        readonly subtitle: string;
+        readonly submissionId: string;
+        readonly studentName: string;
+    }
+    | {
+        readonly id: string;
+        readonly kind: 'homework';
+        readonly tone: 'amber';
+        readonly title: string;
+        readonly subtitle: string;
+        readonly homeworkId: string;
+        readonly homeworkTitle: string;
+    };
+
+export function formatRelativeAge(timestampMs: number | undefined, nowMs: number): string {
+    if (!Number.isFinite(timestampMs) || !timestampMs || timestampMs <= 0) {
+        return '';
+    }
+    const diffMs = Math.max(0, nowMs - timestampMs);
+    const mins = Math.floor(diffMs / 60_000);
+    if (mins < 1) return 'just now';
+    if (mins < 60) return `${mins}m ago`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    if (days === 1) return '1 day';
+    return `${days} days`;
+}
+
+function formatDayPrefix(localDate: string, todayKey: string): string {
+    if (localDate === todayKey) return 'Today';
+    return formatVietnamDate(localDate, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+function getHomeworkTargetText(row: HomeworkAssignment): string {
+    const target = row.target;
+    if (!target) return 'Homework';
+    if (target.type === 'class') return target.className?.trim() || 'Class';
+    if (target.type === 'group') return target.groupName?.trim() || 'Saved group';
+    if (target.type === 'course') return target.courseName?.trim() || 'Course';
+    const names = (target.studentNames ?? []).filter(Boolean);
+    if (names.length === 1) return names[0];
+    if (names.length > 1) return `${names[0]} +${names.length - 1}`;
+    const count = target.studentIds?.length ?? 0;
+    return count > 0 ? `${count} ${count === 1 ? 'student' : 'students'}` : 'Students';
+}
+
+export function buildFanScheduleCards(params: {
+    readonly selectedDay: string;
+    readonly todayKey: string;
+    readonly nowMs: number;
+    readonly occurrences: readonly TeacherScheduleOccurrence[];
+    readonly eventsById: ReadonlyMap<string, TeacherScheduleEvent>;
+    readonly deadlines: readonly HomeScheduleDeadline[];
+    readonly homeworkRows: readonly HomeworkAssignment[];
+    readonly classes: readonly TeacherClassWithMembers[];
+    readonly limit?: number;
+}): FanScheduleCard[] {
+    const {
+        selectedDay,
+        todayKey,
+        nowMs,
+        occurrences,
+        eventsById,
+        deadlines,
+        homeworkRows,
+        classes,
+        limit = 3,
+    } = params;
+
+    const classById = new Map(classes.map((cls) => [cls.id, cls]));
+    const homeworkById = new Map(homeworkRows.map((row) => [row.id, row]));
+
+    const toOccurrenceCard = (occ: TeacherScheduleOccurrence, isPrimaryDay: boolean): FanScheduleCard => {
+        const parentEvent = eventsById.get(occ.eventId);
+        const isRecurring = Boolean(parentEvent && parentEvent.recurrence.frequency !== 'none');
+        const isPast = isOccurrencePast(occ, nowMs);
+        const targetLabel = getTargetLabel(occ.target);
+        const classMatch = occ.target.kind === 'class' ? classById.get(occ.target.id) : undefined;
+        const timeRange = formatTimeRange(occ.startMinute, occ.durationMinutes);
+        const dayPrefix = isPrimaryDay && !isPast && occ.localDate >= todayKey
+            ? `Next Up · ${formatVietnamDate(occ.localDate, { weekday: 'short', day: 'numeric' })}`
+            : formatDayPrefix(occ.localDate, todayKey);
+
+        const metaParts: string[] = [targetLabel];
+        if (classMatch) {
+            const count = classMatch.studentIds.length;
+            metaParts.push(`${count} ${count === 1 ? 'seat' : 'seats'}`);
+        } else if (isPast) {
+            metaParts.push('Past');
+        }
+
+        const subParts: string[] = [`${occ.durationMinutes}m`];
+        if (isRecurring) subParts.push('Recurring');
+        if (isPast) subParts.push('Completed');
+        if (occ.target.kind === 'private') subParts.push('Personal schedule');
+        else if (classMatch?.classCode) subParts.push(`Code ${classMatch.classCode}`);
+
+        const editAction: FanScheduleCardAction = {
+            kind: 'editEvent',
+            label: 'Edit event',
+            occurrence: occ,
+        };
+
+        const primaryAction: FanScheduleCardAction = occ.target.kind === 'class'
+            ? { kind: 'openClass', label: 'Open Class →', classId: occ.target.id }
+            : editAction;
+
+        const secondaryAction: FanScheduleCardAction | undefined = occ.target.kind === 'class'
+            ? editAction
+            : undefined;
+
+        return {
+            id: `occ:${occ.occurrenceId}`,
+            kind: 'event',
+            localDate: occ.localDate,
+            sortKey: occ.startAtMs,
+            eyebrow: `${dayPrefix} · ${timeRange}`,
+            metaLabel: metaParts.join(' · '),
+            title: occ.title,
+            subtitle: subParts.join(' · '),
+            tone: isPast ? 'slate' : occ.target.kind === 'class' ? 'sage' : 'slate',
+            isPast,
+            isRecurring,
+            primaryAction,
+            secondaryAction,
+        };
+    };
+
+    const toDeadlineCard = (deadline: HomeScheduleDeadline): FanScheduleCard => {
+        const hw = homeworkById.get(deadline.homeworkId);
+        const submitted = hw?.stats?.submitted ?? 0;
+        const total = hw?.stats?.totalAssigned ?? 0;
+        const hasCounts = Number.isFinite(total) && total > 0;
+        const dayPrefix = deadline.localDate === todayKey
+            ? 'Today'
+            : formatVietnamDate(deadline.localDate, { weekday: 'short', month: 'short', day: 'numeric' });
+        const eyebrow = deadline.isOverdue
+            ? `Overdue · ${dayPrefix}, ${deadline.dueTimeLabel}`
+            : `${dayPrefix} · Due ${deadline.dueTimeLabel}`;
+        const metaLabel = hasCounts ? `${submitted}/${total} done` : 'Deadline';
+        const remaining = hasCounts ? Math.max(0, total - submitted) : 0;
+        const subtitle = hasCounts && remaining > 0
+            ? `${remaining} ${remaining === 1 ? 'student' : 'students'} remaining · ${deadline.targetLabel}`
+            : deadline.targetLabel;
+
+        return {
+            id: `hw:${deadline.homeworkId}`,
+            kind: 'deadline',
+            localDate: deadline.localDate,
+            sortKey: deadline.dueDateMs,
+            eyebrow,
+            metaLabel,
+            title: deadline.title,
+            subtitle,
+            tone: 'terra',
+            primaryAction: {
+                kind: 'openHomework',
+                label: 'Inspect →',
+                homeworkId: deadline.homeworkId,
+            },
+        };
+    };
+
+    const selectedDayCards: FanScheduleCard[] = [
+        ...occurrences
+            .filter((occ) => occ.localDate === selectedDay)
+            .sort((a, b) => a.startMinute - b.startMinute)
+            .map((occ) => toOccurrenceCard(occ, true)),
+        ...deadlines
+            .filter((d) => d.localDate === selectedDay)
+            .map((d) => toDeadlineCard(d)),
+    ];
+
+    const seen = new Set(selectedDayCards.map((c) => c.id));
+    const result: FanScheduleCard[] = selectedDayCards.slice(0, limit);
+
+    if (result.length < limit) {
+        const anchorDate = selectedDay >= todayKey ? selectedDay : todayKey;
+        const upcomingPool: FanScheduleCard[] = [
+            ...occurrences
+                .filter((occ) => !seen.has(`occ:${occ.occurrenceId}`) && occ.localDate >= anchorDate && !isOccurrencePast(occ, nowMs))
+                .map((occ) => toOccurrenceCard(occ, false)),
+            ...deadlines
+                .filter((d) => !seen.has(`hw:${d.homeworkId}`) && d.localDate >= anchorDate)
+                .map((d) => toDeadlineCard(d)),
+        ].sort((a, b) => a.sortKey - b.sortKey);
+
+        for (const card of upcomingPool) {
+            if (result.length >= limit) break;
+            if (seen.has(card.id)) continue;
+            seen.add(card.id);
+            result.push(card);
+        }
+    }
+
+    if (result.length < limit) {
+        const remainingPool: FanScheduleCard[] = [
+            ...occurrences
+                .filter((occ) => !seen.has(`occ:${occ.occurrenceId}`) && occ.localDate >= todayKey)
+                .map((occ) => toOccurrenceCard(occ, false)),
+            ...deadlines
+                .filter((d) => !seen.has(`hw:${d.homeworkId}`))
+                .map((d) => toDeadlineCard(d)),
+        ].sort((a, b) => a.sortKey - b.sortKey);
+
+        for (const card of remainingPool) {
+            if (result.length >= limit) break;
+            if (seen.has(card.id)) continue;
+            seen.add(card.id);
+            result.push(card);
+        }
+    }
+
+    return result;
+}
+
+export function buildDecisionInboxItems(params: {
+    readonly writingRows: readonly WritingSubmission[];
+    readonly homeworkRows: readonly HomeworkAssignment[];
+    readonly classes: readonly TeacherClassWithMembers[];
+    readonly pendingJoinRequests: readonly PendingClassJoinRequest[];
+    readonly pendingRequestsLoaded: boolean;
+    readonly nowMs: number;
+}): DecisionInboxItem[] {
+    const {
+        writingRows,
+        homeworkRows,
+        classes,
+        pendingJoinRequests,
+        pendingRequestsLoaded,
+        nowMs,
+    } = params;
+
+    const items: DecisionInboxItem[] = [];
+    const activeClasses = classes.filter((row) => row.status === 'active');
+    const classById = new Map(classes.map((row) => [row.id, row]));
+
+    // 1. Pending class join requests (up to 2 individual requests, or fallback summary if class detail hasn't resolved)
+    if (pendingJoinRequests.length > 0) {
+        const sortedRequests = [...pendingJoinRequests].sort((a, b) => b.joinedAt - a.joinedAt);
+        for (const req of sortedRequests.slice(0, 2)) {
+            const parts: string[] = ['Join request'];
+            if (req.seatsRemaining !== null) {
+                parts.push(
+                    req.seatsRemaining <= 0
+                        ? 'Class full'
+                        : `${req.seatsRemaining} ${req.seatsRemaining === 1 ? 'seat' : 'seats'} left`,
+                );
+            } else if (req.classCode) {
+                parts.push(req.classCode);
+            }
+            const age = formatRelativeAge(req.joinedAt, nowMs);
+            if (age) parts.push(age);
+
+            items.push({
+                id: `join:${req.classId}:${req.studentId}`,
+                kind: 'join-request',
+                tone: 'sage',
+                title: `${req.studentName} requested to join ${req.className}`,
+                subtitle: parts.join(' · '),
+                classId: req.classId,
+                className: req.className,
+                studentId: req.studentId,
+                studentName: req.studentName,
+            });
+        }
+    } else if (pendingRequestsLoaded) {
+        const classesWithPending = activeClasses
+            .filter((row) => row.pendingRequestCount > 0)
+            .sort((a, b) => b.pendingRequestCount - a.pendingRequestCount);
+        const totalPending = classesWithPending.reduce((sum, row) => sum + row.pendingRequestCount, 0);
+        if (totalPending > 0 && classesWithPending[0]) {
+            const first = classesWithPending[0];
+            items.push({
+                id: `join-summary:${first.id}`,
+                kind: 'join-summary',
+                tone: 'sage',
+                title: `${totalPending} class join ${totalPending === 1 ? 'request' : 'requests'}`,
+                subtitle: [
+                    first.name,
+                    classesWithPending.length > 1 ? `+${classesWithPending.length - 1} more classes` : '',
+                ]
+                    .filter(Boolean)
+                    .join(' · '),
+                classId: first.id,
+                className: first.name,
+            });
+        }
+    }
+
+    // 2. Oldest ungraded Writing submissions (up to 3 when no join/homework items, else 2)
+    const pendingWriting = writingRows
+        .filter((row) => row.markingStatus === 'pending-review')
+        .sort((a, b) => a.submittedAt - b.submittedAt);
+
+    // 3. Overdue / active homework assignments needing follow-up (up to 2)
+    const followUpHomework = homeworkRows
+        .filter(
+            (row) =>
+                !row.archived &&
+                (row.status === 'active' || row.status === 'past_due') &&
+                Number.isFinite(row.stats?.totalAssigned) &&
+                row.stats.totalAssigned > 0 &&
+                Number.isFinite(row.stats?.submitted) &&
+                row.stats.submitted >= 0 &&
+                row.stats.submitted < row.stats.totalAssigned &&
+                Number.isFinite(row.scheduling?.dueDate) &&
+                row.scheduling.dueDate < nowMs,
+        )
+        .sort((a, b) => b.scheduling.dueDate - a.scheduling.dueDate);
+
+    const writingLimit = items.length === 0 && followUpHomework.length === 0 ? 3 : 2;
+    const shownWriting = pendingWriting.slice(0, writingLimit);
+    const remainingWriting = Math.max(0, pendingWriting.length - shownWriting.length);
+
+    shownWriting.forEach((submission, idx) => {
+        const studentName = submission.studentName?.trim() || 'Student';
+        const testTitle = submission.testMeta?.testTitle?.trim() || 'Writing submission';
+        const className = submission.context?.className || classById.get(submission.context?.classId ?? '')?.name;
+        const waitAge = formatRelativeAge(submission.submittedAt, nowMs);
+        const subParts: string[] = [];
+        if (idx === 0 && waitAge) {
+            subParts.push(`Oldest ungraded (${waitAge})`);
+        } else if (waitAge) {
+            subParts.push(`Waiting ${waitAge}`);
+        } else {
+            subParts.push('Pending review');
+        }
+        if (className) subParts.push(className);
+        if (idx === 0 && remainingWriting > 0) {
+            subParts.push(`${remainingWriting} ${remainingWriting === 1 ? 'other' : 'others'} waiting`);
+        }
+
+        items.push({
+            id: `writing:${submission.id}`,
+            kind: 'writing',
+            tone: 'terra',
+            title: `${studentName} · ${testTitle}`,
+            subtitle: subParts.join(' · '),
+            submissionId: submission.id,
+            studentName,
+        });
+    });
+
+    for (const hw of followUpHomework.slice(0, 2)) {
+        const title = hw.title?.trim() || hw.materialTitle?.trim() || 'Homework assignment';
+        const targetLabel = getHomeworkTargetText(hw);
+        const submitted = hw.stats.submitted;
+        const total = hw.stats.totalAssigned;
+        const missing = Math.max(0, total - submitted);
+        const overdueAge = formatRelativeAge(hw.scheduling.dueDate, nowMs);
+        const subParts = [
+            overdueAge ? `Overdue ${overdueAge}` : 'Overdue',
+            `${missing} not submitted`,
+        ];
+
+        items.push({
+            id: `homework:${hw.id}`,
+            kind: 'homework',
+            tone: 'amber',
+            title: `${targetLabel} · ${title} (${submitted}/${total})`,
+            subtitle: subParts.join(' · '),
+            homeworkId: hw.id,
+            homeworkTitle: title,
+        });
+    }
+
+    return items;
+}
+
+export function formatRecentResultScore(result: TestResultRecord): string {
+    if (typeof result.bandScore === 'number' && Number.isFinite(result.bandScore) && result.bandScore > 0) {
+        const normalized = Number.isInteger(result.bandScore)
+            ? result.bandScore.toFixed(1)
+            : String(Math.round(result.bandScore * 10) / 10);
+        return `Band ${normalized}`;
+    }
+    if (
+        typeof result.thcsData?.scaledScore === 'number' &&
+        Number.isFinite(result.thcsData.scaledScore)
+    ) {
+        const scaled = Math.round(result.thcsData.scaledScore * 10) / 10;
+        return `${scaled}/10`;
+    }
+    if (
+        typeof result.totalScore === 'number' &&
+        typeof result.maxScore === 'number' &&
+        Number.isFinite(result.totalScore) &&
+        Number.isFinite(result.maxScore) &&
+        result.maxScore > 0
+    ) {
+        return `${result.totalScore}/${result.maxScore}`;
+    }
+    if (typeof result.percentage === 'number' && Number.isFinite(result.percentage)) {
+        return `${Math.round(result.percentage)}%`;
+    }
+    return 'Graded';
+}

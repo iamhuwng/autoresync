@@ -1,40 +1,55 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-    IconArrowUpRight,
-    IconClipboardList,
-    IconLock,
-    IconPlus,
-    IconRepeat,
-} from '@tabler/icons-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
-import { useTeacherDrafts } from '../hooks/thcs/useTeacherDrafts';
+import { useTeacherDrafts, type LobbyDraft } from '../hooks/thcs/useTeacherDrafts';
 import { useTeacherHomeAttention } from '../hooks/useTeacherHomeAttention';
-import { buildHomeAttentionItems } from '../services/teacherHomeAttention';
-import { OperationalHubLayout, toast } from '../components/teacher-ui';
-import { getTeacherClassesWithMembers, type TeacherClassWithMembers } from '../services/classManager';
+import {
+    OperationalHubLayout,
+    createTeacherOriginState,
+    toast,
+} from '../components/teacher-ui';
+import {
+    approveClassStudent,
+    getTeacherClassesWithMembers,
+    rejectClassStudent,
+    type TeacherClassWithMembers,
+} from '../services/classManager';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import {
     fetchTeacherSchedule,
     type TeacherScheduleEvent,
     type TeacherScheduleOccurrence,
 } from '../services/teacherSchedule.service';
+import type { TestResultRecord } from '../services/testResults.service';
 import type { RouteName, RouteParams } from '../constants/routes';
 import { ScheduleEventModal } from '../components/teacher-schedule/ScheduleEventModal';
 import {
     extractHomeScheduleDeadlines,
-    formatTimeRange,
     formatVietnamDate,
-    getMondayOfVietnamWeek,
-    getTargetLabel,
+    getFirstOfVietnamMonth,
     getTodayVietnamKey,
     getVietnamHour,
-    getVietnamWeekDays,
-    isOccurrencePast,
+    shiftVietnamMonth,
     type HomeScheduleDeadline,
     type TeacherSchedulePayloadWithTargets,
 } from '../components/teacher-schedule/scheduleUtils';
+import { TactileMonthCalendar } from '../components/teacher-home/TactileMonthCalendar';
+import { FanningScheduleDeck } from '../components/teacher-home/FanningScheduleDeck';
+import { DecisionInbox, type DecisionMutationResult } from '../components/teacher-home/DecisionInbox';
+import { PocketFoldersRow } from '../components/teacher-home/PocketFoldersRow';
+import {
+    TEACHER_HOME_ORIGIN,
+    buildDecisionInboxItems,
+    buildFanScheduleCards,
+    type DecisionInboxItem,
+    type FanScheduleCard,
+    type FanScheduleCardAction,
+} from '../components/teacher-home/teacherHomeModel';
+import {
+    usePendingClassJoinRequests,
+    useTeacherRecentResults,
+} from '../components/teacher-home/useTeacherHomeData';
 import '../styles/teacher-workspace.css';
 import './TeacherHomePage.css';
 
@@ -44,20 +59,6 @@ type ModalState =
     | { readonly kind: 'closed' }
     | { readonly kind: 'create'; readonly date: string }
     | { readonly kind: 'edit'; readonly occurrence: TeacherScheduleOccurrence };
-
-function HomeSectionHeading({ children, attention = false }: { children: string; attention?: boolean }) {
-    return (
-        <h2 className={`teacher-home-section-title${attention ? ' is-attention' : ''}`}>
-            <span>
-                {children}
-                <svg className="teacher-home-pencil" viewBox="0 0 300 18" preserveAspectRatio="none" aria-hidden="true">
-                    <path pathLength={1} d="M3 9C54 5 105 8 153 8S248 7 295 3" />
-                    <path pathLength={1} d="M16 14C94 10 188 14 278 10" />
-                </svg>
-            </span>
-        </h2>
-    );
-}
 
 // Account-keyed content prevents a prior account's async results appearing after an auth change.
 export default function TeacherHomePage() {
@@ -69,30 +70,40 @@ function TeacherHomeContent() {
     const { user, profile, logout } = useAuth();
     const { navigateTo } = useNavigation(profile?.role === 'super_admin' ? 'admin' : 'teacher');
     const { trackAction } = useFeatureTracking(FEATURE_IDS.teacherHome);
+
     const [classes, setClasses] = useState<ClassState>({ status: user?.uid ? 'loading' : 'ready', rows: [] });
     const [classRequest, setClassRequest] = useState(0);
     const [attentionRequest, setAttentionRequest] = useState(0);
     const [scheduleRequest, setScheduleRequest] = useState(0);
+    const [resultsRequest, setResultsRequest] = useState(0);
     const [schedule, setSchedule] = useState<ScheduleState>({
         status: user?.uid ? 'loading' : 'ready',
         payload: null,
     });
+
     const nowMs = Date.now();
     const todayKey = getTodayVietnamKey(nowMs);
+    const [monthAnchor, setMonthAnchor] = useState<string>(() => getFirstOfVietnamMonth(todayKey));
     const [selectedScheduleDay, setSelectedScheduleDay] = useState<string>(() => todayKey);
+    const [pinnedCardId, setPinnedCardId] = useState<string | null>(null);
+    const [dismissedDecisionIds, setDismissedDecisionIds] = useState<ReadonlySet<string>>(() => new Set());
     const [modalState, setModalState] = useState<ModalState>({ kind: 'closed' });
-    const attention = useTeacherHomeAttention(user?.uid ?? '', attentionRequest);
     const [homeView, setHomeView] = useState<'overview' | 'work'>('overview');
     const viewport = useRef<HTMLDivElement>(null);
+
+    const attention = useTeacherHomeAttention(user?.uid ?? '', attentionRequest);
     const drafts = useTeacherDrafts({ userId: user?.uid ?? '', enabled: Boolean(user?.uid), scope: 'thcs-writing' });
+    const recentResults = useTeacherRecentResults(user?.uid ?? '', resultsRequest);
+    const pendingJoinRequests = usePendingClassJoinRequests(
+        user?.uid ?? '',
+        classes.status,
+        classes.rows,
+        classRequest,
+    );
+
     const displayName = profile?.displayName || user?.displayName || 'Teacher';
     const vnHour = getVietnamHour(nowMs);
     const greeting = vnHour < 12 ? 'Good morning' : vnHour < 18 ? 'Good afternoon' : 'Good evening';
-
-    const weekDays = useMemo(() => {
-        const monday = getMondayOfVietnamWeek(todayKey);
-        return getVietnamWeekDays(monday);
-    }, [todayKey]);
 
     useEffect(() => {
         let current = true;
@@ -134,10 +145,24 @@ function TeacherHomeContent() {
         };
     }, [user?.uid, scheduleRequest]);
 
-    const go = (destination: RouteName, params?: RouteParams, action = 'openWorkspace') => {
-        trackAction(action, { destination, ...params });
-        navigateTo(destination, params, { reason: 'teacher_home_open' });
-    };
+    const go = useCallback(
+        (
+            destination: RouteName,
+            params?: RouteParams,
+            action = 'openWorkspace',
+            extraState?: Record<string, unknown>,
+        ) => {
+            trackAction(action, { destination, ...params });
+            navigateTo(destination, params, {
+                reason: 'teacher_home_open',
+                state: {
+                    ...createTeacherOriginState(TEACHER_HOME_ORIGIN),
+                    ...(extraState ?? {}),
+                },
+            });
+        },
+        [navigateTo, trackAction],
+    );
 
     const signOut = async () => {
         try {
@@ -148,17 +173,15 @@ function TeacherHomeContent() {
         }
     };
 
-    const activeClasses = classes.rows.filter((row) => row.status === 'active');
-    const recentDrafts = drafts.drafts
-        .filter((draft) => draft.draftKind === 'thcs' || draft.draftKind === 'writing')
-        .slice(0, 2);
-    const attentionItems = buildHomeAttentionItems(attention.writing.rows, attention.homework.rows, classes.rows, nowMs);
-    const attentionLoading = [attention.writing, attention.homework, classes].some((state) => state.status === 'loading');
-    const attentionErrors = [
-        attention.writing.status === 'error' && 'Writing',
-        attention.homework.status === 'error' && 'Homework',
-        classes.status === 'error' && 'Join requests',
-    ].filter(Boolean);
+    const activeClasses = useMemo(
+        () => classes.rows.filter((row) => row.status === 'active'),
+        [classes.rows],
+    );
+
+    const supportedDrafts = useMemo(
+        () => drafts.drafts.filter((draft) => draft.draftKind === 'thcs' || draft.draftKind === 'writing'),
+        [drafts.drafts],
+    );
 
     const scheduleEventsById = useMemo(() => {
         const map = new Map<string, TeacherScheduleEvent>();
@@ -184,22 +207,190 @@ function TeacherHomeContent() {
         return map;
     }, [scheduleOccurrences]);
 
+    const homeDeadlines = useMemo(
+        () => extractHomeScheduleDeadlines(attention.homework.rows, nowMs),
+        [attention.homework.rows, nowMs],
+    );
+
     const deadlinesByDay = useMemo(() => {
-        const deadlines = extractHomeScheduleDeadlines(attention.homework.rows, nowMs);
         const map = new Map<string, HomeScheduleDeadline[]>();
-        for (const item of deadlines) {
+        for (const item of homeDeadlines) {
             const list = map.get(item.localDate) ?? [];
             list.push(item);
             map.set(item.localDate, list);
         }
         return map;
-    }, [attention.homework.rows, nowMs]);
+    }, [homeDeadlines]);
 
-    const selectedScheduleEvents = occurrencesByDay.get(selectedScheduleDay) ?? [];
-    const selectedDayDeadlines = deadlinesByDay.get(selectedScheduleDay) ?? [];
+    const fanCards = useMemo(
+        () =>
+            buildFanScheduleCards({
+                selectedDay: selectedScheduleDay,
+                todayKey,
+                nowMs,
+                occurrences: scheduleOccurrences,
+                eventsById: scheduleEventsById,
+                deadlines: homeDeadlines,
+                homeworkRows: attention.homework.rows,
+                classes: classes.rows,
+                limit: 3,
+            }),
+        [
+            selectedScheduleDay,
+            todayKey,
+            nowMs,
+            scheduleOccurrences,
+            scheduleEventsById,
+            homeDeadlines,
+            attention.homework.rows,
+            classes.rows,
+        ],
+    );
+
+    const decisionItems = useMemo(
+        () =>
+            buildDecisionInboxItems({
+                writingRows: attention.writing.rows,
+                homeworkRows: attention.homework.rows,
+                classes: classes.rows,
+                pendingJoinRequests: pendingJoinRequests.rows,
+                pendingRequestsLoaded: pendingJoinRequests.status === 'ready',
+                nowMs,
+            }),
+        [
+            attention.writing.rows,
+            attention.homework.rows,
+            classes.rows,
+            pendingJoinRequests.rows,
+            pendingJoinRequests.status,
+            nowMs,
+        ],
+    );
+
+    const attentionLoading =
+        [attention.writing, attention.homework, classes].some((state) => state.status === 'loading') ||
+        pendingJoinRequests.status === 'loading';
+
+    const attentionErrors = [
+        attention.writing.status === 'error' ? 'Writing' : null,
+        attention.homework.status === 'error' ? 'Homework' : null,
+        classes.status === 'error' ? 'Join requests' : null,
+    ].filter((entry): entry is string => Boolean(entry));
 
     const activeEditEvent =
         modalState.kind === 'edit' ? (scheduleEventsById.get(modalState.occurrence.eventId) ?? null) : null;
+
+    const handleShiftMonth = (deltaMonths: number) => {
+        const nextAnchor = shiftVietnamMonth(monthAnchor, deltaMonths);
+        trackAction('selectScheduleDay', { action: 'shiftMonth', monthAnchor: nextAnchor });
+        setMonthAnchor(nextAnchor);
+    };
+
+    const handleSelectDay = (dayKey: string) => {
+        trackAction('selectScheduleDay', { date: dayKey });
+        setSelectedScheduleDay(dayKey);
+        setPinnedCardId(null);
+        const dayMonth = getFirstOfVietnamMonth(dayKey);
+        if (dayMonth !== monthAnchor) {
+            setMonthAnchor(dayMonth);
+        }
+    };
+
+    const handleActivateFanCard = (card: FanScheduleCard) => {
+        trackAction('selectScheduleDay', { date: card.localDate, cardId: card.id, source: 'fan_deck' });
+        setPinnedCardId(card.id);
+        setSelectedScheduleDay(card.localDate);
+        const cardMonth = getFirstOfVietnamMonth(card.localDate);
+        if (cardMonth !== monthAnchor) {
+            setMonthAnchor(cardMonth);
+        }
+    };
+
+    const handleRunFanAction = (action: FanScheduleCardAction) => {
+        if (action.kind === 'openClass') {
+            go('TEACHER_CLASS_DETAIL', { classId: action.classId }, 'openClass');
+            return;
+        }
+        if (action.kind === 'openHomework') {
+            go('TEACHER_HOMEWORK_DETAIL', { homeworkId: action.homeworkId }, 'openScheduleDeadline');
+            return;
+        }
+        trackAction('openScheduleEvent', {
+            eventId: action.occurrence.eventId,
+            occurrenceId: action.occurrence.occurrenceId,
+        });
+        setModalState({ kind: 'edit', occurrence: action.occurrence });
+    };
+
+    const handleApproveJoinRequest = async (
+        item: Extract<DecisionInboxItem, { kind: 'join-request' }>,
+    ): Promise<DecisionMutationResult> => {
+        if (!user?.uid) return { ok: false };
+        trackAction('openAttention', {
+            kind: 'approveJoinRequest',
+            classId: item.classId,
+            studentId: item.studentId,
+        });
+        const result = await approveClassStudent(item.classId, item.studentId, user.uid);
+        if (!result.success) {
+            toast.error(result.error || `Could not approve ${item.studentName}.`);
+            return { ok: false };
+        }
+        toast.success(`Approved ${item.studentName} for ${item.className}.`);
+        setClassRequest((n) => n + 1);
+        return { ok: true, confirmedText: `Approved · added to ${item.className}` };
+    };
+
+    const handleDeclineJoinRequest = async (
+        item: Extract<DecisionInboxItem, { kind: 'join-request' }>,
+    ): Promise<DecisionMutationResult> => {
+        trackAction('openAttention', {
+            kind: 'declineJoinRequest',
+            classId: item.classId,
+            studentId: item.studentId,
+        });
+        const result = await rejectClassStudent(item.classId, item.studentId);
+        if (!result.success) {
+            toast.error(result.error || `Could not decline ${item.studentName}'s request.`);
+            return { ok: false };
+        }
+        toast.warning(`Declined ${item.studentName}'s join request for ${item.className}.`);
+        setClassRequest((n) => n + 1);
+        return { ok: true, confirmedText: 'Request declined' };
+    };
+
+    const handleOpenDecisionItem = (item: DecisionInboxItem) => {
+        if (item.kind === 'writing') {
+            go('TEACHER_GRADING_DETAIL', { submissionId: item.submissionId }, 'openAttention');
+            return;
+        }
+        if (item.kind === 'homework') {
+            go('TEACHER_HOMEWORK_DETAIL', { homeworkId: item.homeworkId }, 'openAttention');
+            return;
+        }
+        go('TEACHER_CLASS_DETAIL', { classId: item.classId }, 'openAttention');
+    };
+
+    const handleDismissDecisionLater = (item: DecisionInboxItem) => {
+        trackAction('openAttention', { kind: 'deferLater', itemId: item.id });
+        setDismissedDecisionIds((prev) => {
+            const next = new Set(prev);
+            next.add(item.id);
+            return next;
+        });
+    };
+
+    const handleOpenDraft = (draft: LobbyDraft) => {
+        go(
+            draft.draftKind === 'writing' ? 'TEACHER_WRITING_EDIT' : 'TEACHER_THCS_EDIT',
+            { draftId: draft.id },
+            'resumeDraft',
+        );
+    };
+
+    const handleOpenResult = (result: TestResultRecord) => {
+        go('RESULT_DETAIL', { resultId: result.resultId }, 'openWorkspace');
+    };
 
     const viewSwitch = (
         <nav className="teacher-home-view-switch" aria-label="Home views">
@@ -225,7 +416,7 @@ function TeacherHomeContent() {
             route="TEACHER_HOME"
             pageTitle={`${greeting}, ${displayName}.`}
             documentTitle="Home"
-            dateLabel={formatVietnamDate(todayKey, { weekday: 'long', day: 'numeric', month: 'long' })}
+            dateLabel={formatVietnamDate(todayKey, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
             skipHref="#teacher-home-work"
             skipLabel="Skip to your work"
             viewportClassName="teacher-home"
@@ -238,341 +429,94 @@ function TeacherHomeContent() {
             onLogout={signOut}
             onWorkspaceAction={trackAction}
         >
-            <div className="teacher-home-top-grid">
-                <section className="teacher-home-schedule">
-                    <div className="teacher-home-section-heading">
-                        <HomeSectionHeading>Your teaching schedule</HomeSectionHeading>
-                        <button
-                            type="button"
-                            className="teacher-home-text-link"
-                            onClick={() => go('TEACHER_SCHEDULE', undefined, 'openSchedule')}
-                        >
-                            Open full schedule <IconArrowUpRight size={15} aria-hidden="true" />
-                        </button>
-                    </div>
-                    <ol className="teacher-home-week" role="list" aria-label="Current week">
-                        {weekDays.map((dayKey) => {
-                            const isToday = dayKey === todayKey;
-                            const isSelected = dayKey === selectedScheduleDay;
-                            const eventCount = occurrencesByDay.get(dayKey)?.length ?? 0;
-                            const deadlineCount = deadlinesByDay.get(dayKey)?.length ?? 0;
-                            const fullLabel = formatVietnamDate(dayKey, {
-                                weekday: 'long',
-                                month: 'long',
-                                day: 'numeric',
+            <div className="tactile-top-grid">
+                <div className="tactile-cal-deck-zone">
+                    <TactileMonthCalendar
+                        monthAnchor={monthAnchor}
+                        todayKey={todayKey}
+                        selectedDay={selectedScheduleDay}
+                        occurrencesByDay={occurrencesByDay}
+                        deadlinesByDay={deadlinesByDay}
+                        onShiftMonth={handleShiftMonth}
+                        onSelectDay={handleSelectDay}
+                        onAddEvent={() => {
+                            trackAction('addScheduleEvent', {
+                                date: selectedScheduleDay,
+                                source: 'home_calendar',
                             });
-                            const summaryParts: string[] = [];
-                            if (eventCount > 0) summaryParts.push(`${eventCount} ${eventCount === 1 ? 'event' : 'events'}`);
-                            if (deadlineCount > 0) summaryParts.push(`${deadlineCount} ${deadlineCount === 1 ? 'deadline' : 'deadlines'}`);
-                            const ariaLabel = summaryParts.length > 0
-                                ? `Show schedule for ${fullLabel} (${summaryParts.join(', ')})`
-                                : `Show schedule for ${fullLabel}`;
+                            setModalState({ kind: 'create', date: selectedScheduleDay });
+                        }}
+                        onOpenFullSchedule={() => go('TEACHER_SCHEDULE', undefined, 'openSchedule')}
+                    />
 
-                            return (
-                                <li
-                                    key={dayKey}
-                                    className={[
-                                        isToday ? 'is-today' : '',
-                                        isSelected ? 'is-selected' : '',
-                                    ].filter(Boolean).join(' ') || undefined}
-                                >
-                                    <button
-                                        type="button"
-                                        aria-pressed={isSelected}
-                                        aria-current={isToday ? 'date' : undefined}
-                                        aria-label={ariaLabel}
-                                        onClick={() => {
-                                            trackAction('selectScheduleDay', { date: dayKey });
-                                            setSelectedScheduleDay(dayKey);
-                                        }}
-                                    >
-                                        <span>{formatVietnamDate(dayKey, { weekday: 'short' })}</span>
-                                        <strong>{Number.parseInt(dayKey.slice(8, 10), 10)}</strong>
-                                        {isToday ? (
-                                            <small>Today</small>
-                                        ) : (
-                                            <span className="teacher-home-week-dots" aria-hidden="true">
-                                                {eventCount > 0 && <i className="is-event" />}
-                                                {deadlineCount > 0 && <i className="is-deadline" />}
-                                            </span>
-                                        )}
-                                    </button>
-                                </li>
-                            );
-                        })}
-                    </ol>
-                    <div className="teacher-home-schedule-events" aria-live="polite">
-                        {schedule.status === 'loading' && !schedule.payload && (
-                            <p className="teacher-home-state">Loading scheduled events…</p>
-                        )}
-                        {schedule.status === 'error' && (
-                            <div className="teacher-home-state teacher-home-schedule-error">
-                                <p role="alert">Your schedule could not be loaded.</p>
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        trackAction('retrySchedule');
-                                        setScheduleRequest((n) => n + 1);
-                                    }}
-                                >
-                                    Retry schedule
-                                </button>
-                            </div>
-                        )}
-                        {schedule.status === 'ready' &&
-                            selectedScheduleEvents.length === 0 &&
-                            selectedDayDeadlines.length === 0 && (
-                                <p className="teacher-home-state">Nothing scheduled for this day.</p>
-                            )}
-                        {schedule.status === 'ready' &&
-                            selectedScheduleEvents.map((item) => {
-                                const parentEvent = scheduleEventsById.get(item.eventId);
-                                const recurring = Boolean(parentEvent && parentEvent.recurrence.frequency !== 'none');
-                                const past = isOccurrencePast(item, nowMs);
-                                return (
-                                    <button
-                                        type="button"
-                                        className={`teacher-home-schedule-event${past ? ' is-past' : ''}`}
-                                        key={item.occurrenceId}
-                                        onClick={() => {
-                                            trackAction('openScheduleEvent', {
-                                                eventId: item.eventId,
-                                                occurrenceId: item.occurrenceId,
-                                            });
-                                            setModalState({ kind: 'edit', occurrence: item });
-                                        }}
-                                    >
-                                        <strong className="teacher-home-schedule-time">
-                                            {formatTimeRange(item.startMinute, item.durationMinutes)}
-                                        </strong>
-                                        <span className="teacher-home-schedule-title" title={item.title}>
-                                            {item.title}
-                                        </span>
-                                        <span className="teacher-home-schedule-meta">
-                                            {recurring && (
-                                                <IconRepeat
-                                                    size={13}
-                                                    aria-hidden="true"
-                                                    className="teacher-home-schedule-icon"
-                                                />
-                                            )}
-                                            {past && (
-                                                <span className="teacher-home-schedule-tag is-past">
-                                                    <IconLock size={11} aria-hidden="true" /> Past
-                                                </span>
-                                            )}
-                                            <small>{getTargetLabel(item.target)}</small>
-                                        </span>
-                                    </button>
-                                );
-                            })}
-                        {selectedDayDeadlines.map((deadline) => (
-                            <button
-                                type="button"
-                                className={`teacher-home-schedule-deadline${deadline.isOverdue ? ' is-overdue' : ''}`}
-                                key={`hw-deadline:${deadline.homeworkId}`}
-                                onClick={() =>
-                                    go(
-                                        'TEACHER_HOMEWORK_DETAIL',
-                                        { homeworkId: deadline.homeworkId },
-                                        'openScheduleDeadline',
-                                    )
-                                }
-                            >
-                                <strong className="teacher-home-schedule-time">
-                                    Due {deadline.dueTimeLabel}
-                                </strong>
-                                <span className="teacher-home-schedule-title" title={deadline.title}>
-                                    {deadline.title}
-                                </span>
-                                <span className="teacher-home-schedule-meta">
-                                    <span className="teacher-home-schedule-tag is-deadline">
-                                        <IconClipboardList size={12} aria-hidden="true" />
-                                        Deadline
-                                    </span>
-                                    <small>{deadline.targetLabel}</small>
-                                </span>
-                            </button>
-                        ))}
-                    </div>
-                    <div className="teacher-home-schedule-footer">
-                        <button
-                            type="button"
-                            className="teacher-home-text-link"
-                            onClick={() => {
-                                trackAction('addScheduleEvent', { date: selectedScheduleDay, source: 'home_quick_add' });
-                                setModalState({ kind: 'create', date: selectedScheduleDay });
-                            }}
-                        >
-                            <IconPlus size={14} aria-hidden="true" /> Add event
-                        </button>
-                        <button
-                            type="button"
-                            className="teacher-home-text-link"
-                            onClick={() => go('TEACHER_HOMEWORK')}
-                        >
-                            Homework <IconArrowUpRight size={15} aria-hidden="true" />
-                        </button>
-                    </div>
-                </section>
-                <section className="teacher-home-work">
-                    <div className="teacher-home-attention-heading">
-                        <HomeSectionHeading attention>Needs your attention</HomeSectionHeading>
-                    </div>
-                    <div className="teacher-home-work-links">
-                        {attentionItems.map(({ id, title, context, route, params, action, tone }) => (
-                            <button type="button" key={id} onClick={() => go(route, params, 'openAttention')}>
-                                <span className="teacher-home-attention-copy">
-                                    <strong>{title}</strong>
-                                    <small title={context}>{context}</small>
-                                </span>
-                                <span className={`teacher-home-action-pill is-${tone}`}>{action} →</span>
-                            </button>
-                        ))}
-                    </div>
-                    {attentionLoading && (
-                        <p className="teacher-home-state" role="status">
-                            Loading attention…
-                        </p>
-                    )}
-                    {attentionErrors.length > 0 && (
-                        <div className="teacher-home-attention-error">
-                            <span role="alert">{attentionErrors.join(', ')} unavailable.</span>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    trackAction('retryAttention');
-                                    setAttentionRequest((n) => n + 1);
-                                    if (classes.status === 'error') setClassRequest((n) => n + 1);
-                                }}
-                            >
-                                Retry attention
-                            </button>
-                        </div>
-                    )}
-                    {!attentionLoading && !attentionErrors.length && !attentionItems.length && (
-                        <p className="teacher-home-state">No attention items.</p>
-                    )}
-                    <div className="teacher-home-quick-actions">
-                        <button type="button" onClick={() => go('TEACHER_GRADING')}>
-                            Grading
-                        </button>
-                        <button type="button" onClick={() => go('TEACHER_HOMEWORK')}>
-                            Homework
-                        </button>
-                        <button type="button" className="is-quiet" onClick={() => go('LOBBY')}>
-                            Materials <IconArrowUpRight size={14} aria-hidden="true" />
-                        </button>
-                    </div>
-                </section>
+                    <FanningScheduleDeck
+                        cards={fanCards}
+                        activeCardId={pinnedCardId}
+                        scheduleStatus={schedule.status}
+                        hasSchedulePayload={Boolean(schedule.payload)}
+                        onActivateCard={handleActivateFanCard}
+                        onRunAction={handleRunFanAction}
+                        onAddEvent={() => {
+                            trackAction('addScheduleEvent', {
+                                date: selectedScheduleDay,
+                                source: 'home_empty_deck',
+                            });
+                            setModalState({ kind: 'create', date: selectedScheduleDay });
+                        }}
+                        onRetrySchedule={() => {
+                            trackAction('retrySchedule');
+                            setScheduleRequest((n) => n + 1);
+                        }}
+                    />
+                </div>
+
+                <DecisionInbox
+                    items={decisionItems}
+                    dismissedIds={dismissedDecisionIds}
+                    isLoading={attentionLoading}
+                    errorSources={attentionErrors}
+                    onApproveJoinRequest={handleApproveJoinRequest}
+                    onDeclineJoinRequest={handleDeclineJoinRequest}
+                    onOpenItem={handleOpenDecisionItem}
+                    onDismissLater={handleDismissDecisionLater}
+                    onRetryAttention={() => {
+                        trackAction('retryAttention');
+                        setAttentionRequest((n) => n + 1);
+                        if (classes.status === 'error') setClassRequest((n) => n + 1);
+                    }}
+                />
             </div>
-            <div className="teacher-home-bottom-grid">
-                <section className="teacher-home-list-section" aria-busy={classes.status === 'loading'}>
-                    <div className="teacher-home-section-heading">
-                        <HomeSectionHeading>Active classes</HomeSectionHeading>
-                        <button type="button" className="teacher-home-text-link" onClick={() => go('TEACHER_CLASSES')}>
-                            All classes <IconArrowUpRight size={15} aria-hidden="true" />
-                        </button>
-                    </div>
-                    {classes.status === 'loading' ? (
-                        <p className="teacher-home-state">Loading your classes…</p>
-                    ) : classes.status === 'error' ? (
-                        <div className="teacher-home-state">
-                            <p role="alert">Your classes could not be loaded.</p>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    trackAction('retryClasses');
-                                    setClassRequest((n) => n + 1);
-                                }}
-                            >
-                                Try again
-                            </button>
-                        </div>
-                    ) : activeClasses.length ? (
-                        <ul className="teacher-home-rows" role="list">
-                            {activeClasses.slice(0, 2).map((row) => (
-                                <li key={row.id}>
-                                    <div>
-                                        <strong title={row.name}>{row.name}</strong>
-                                        <small>
-                                            {row.studentIds.length}{' '}
-                                            {row.studentIds.length === 1 ? 'student' : 'students'} · {row.classCode}
-                                        </small>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        className="teacher-home-row-action"
-                                        aria-label={`Open ${row.name}`}
-                                        onClick={() => go('TEACHER_CLASS_DETAIL', { classId: row.id }, 'openClass')}
-                                    >
-                                        Open
-                                    </button>
-                                </li>
-                            ))}
-                        </ul>
-                    ) : (
-                        <p className="teacher-home-state">No active classes yet.</p>
-                    )}
-                </section>
-                <section className="teacher-home-list-section" aria-busy={drafts.loading}>
-                    <div className="teacher-home-section-heading">
-                        <HomeSectionHeading>Recent drafts</HomeSectionHeading>
-                        <button type="button" className="teacher-home-text-link" onClick={() => go('LOBBY')}>
-                            Materials <IconArrowUpRight size={15} aria-hidden="true" />
-                        </button>
-                    </div>
-                    {drafts.loading ? (
-                        <p className="teacher-home-state">Loading your drafts…</p>
-                    ) : drafts.error ? (
-                        <div className="teacher-home-state">
-                            <p role="alert">Your drafts could not be loaded.</p>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    trackAction('retryDrafts');
-                                    void drafts.refreshDrafts();
-                                }}
-                            >
-                                Try again
-                            </button>
-                        </div>
-                    ) : recentDrafts.length ? (
-                        <ul className="teacher-home-rows" role="list">
-                            {recentDrafts.map((draft) => {
-                                const title = draft.metadata?.title || draft.title || 'Untitled draft';
-                                return (
-                                    <li key={`${draft.draftKind}:${draft.id}`}>
-                                        <div>
-                                            <strong title={title}>{title}</strong>
-                                            <small>
-                                                {draft.draftKind === 'writing' ? 'Writing' : 'THCS'} · Draft
-                                            </small>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            className="teacher-home-row-action is-resume"
-                                            aria-label={`Resume ${title}`}
-                                            onClick={() =>
-                                                go(
-                                                    draft.draftKind === 'writing'
-                                                        ? 'TEACHER_WRITING_EDIT'
-                                                        : 'TEACHER_THCS_EDIT',
-                                                    { draftId: draft.id },
-                                                    'resumeDraft',
-                                                )
-                                            }
-                                        >
-                                            Resume
-                                        </button>
-                                    </li>
-                                );
-                            })}
-                        </ul>
-                    ) : (
-                        <p className="teacher-home-state">No recent THCS or Writing drafts.</p>
-                    )}
-                </section>
+
+            <div className="tactile-bottom-zone">
+                <PocketFoldersRow
+                    drafts={supportedDrafts}
+                    draftsTotalCount={supportedDrafts.length}
+                    draftsLoading={drafts.loading}
+                    draftsError={drafts.error}
+                    onOpenDraft={handleOpenDraft}
+                    onOpenAllDrafts={() => go('LOBBY', undefined, 'openWorkspace', { tab: 'drafts' })}
+                    onRetryDrafts={() => {
+                        trackAction('retryDrafts');
+                        void drafts.refreshDrafts();
+                    }}
+                    recentResults={recentResults.rows}
+                    recentResultsTotalCount={recentResults.totalCount}
+                    recentResultsStatus={recentResults.status}
+                    onOpenResult={handleOpenResult}
+                    onOpenGrading={() => go('TEACHER_GRADING', undefined, 'openWorkspace')}
+                    onRetryResults={() => {
+                        trackAction('retryAttention', { scope: 'recentResults' });
+                        setResultsRequest((n) => n + 1);
+                    }}
+                    activeClasses={activeClasses}
+                    classesStatus={classes.status}
+                    onOpenClass={(cls) => go('TEACHER_CLASS_DETAIL', { classId: cls.id }, 'openClass')}
+                    onOpenAllClasses={() => go('TEACHER_CLASSES', undefined, 'openWorkspace')}
+                    onRetryClasses={() => {
+                        trackAction('retryClasses');
+                        setClassRequest((n) => n + 1);
+                    }}
+                />
             </div>
 
             <ScheduleEventModal

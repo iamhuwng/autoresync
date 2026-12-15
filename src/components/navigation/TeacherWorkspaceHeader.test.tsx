@@ -98,4 +98,75 @@ describe('Teacher workspace header routing', () => {
         await screen.findByText(`${ROUTES.PROFILE}#alert-preferences`);
         expect(beforeNavigate).toHaveBeenCalledTimes(2);
     });
+
+    it('places direct-typing search in the left header zone outside the right floating box, centers the heading with dateLabel, and omits Notification history from the account menu', () => {
+        const { container } = render(
+            <MemoryRouter initialEntries={[ROUTES.TEACHER_HOME]}>
+                <TeacherHeader
+                    onLogout={vi.fn()}
+                    pageTitle="Good evening, Teacher Test."
+                    dateLabel="Tuesday, December 15"
+                    presentation="workspace"
+                    workspaceRoute="TEACHER_HOME"
+                    userId="teacher-1"
+                    userDisplayName="Teacher Test"
+                    userEmail="teacher@test.com"
+                />
+            </MemoryRouter>,
+        );
+
+        const header = container.querySelector('header.teacher-workspace-header');
+        const searchZone = container.querySelector('header.teacher-workspace-header > .teacher-workspace-search');
+        const heading = container.querySelector('header.teacher-workspace-header > .teacher-workspace-heading');
+        const floating = container.querySelector('header.teacher-workspace-header > .teacher-workspace-floating');
+        expect(header).not.toBeNull();
+        expect(searchZone).not.toBeNull();
+        expect(heading).not.toBeNull();
+        expect(floating).not.toBeNull();
+
+        // Search zone comes first (left), heading second (center), floating controls third (right)
+        const directChildren = Array.from((header as HTMLElement).children);
+        expect(directChildren.indexOf(searchZone as Element)).toBeLessThan(directChildren.indexOf(heading as Element));
+        expect(directChildren.indexOf(heading as Element)).toBeLessThan(directChildren.indexOf(floating as Element));
+
+        expect(within(searchZone as HTMLElement).getByRole('combobox', { name: 'Search workspace' })).toBeInTheDocument();
+        expect(within(floating as HTMLElement).queryByRole('combobox', { name: 'Search workspace' })).not.toBeInTheDocument();
+
+        expect(within(heading as HTMLElement).getByRole('heading', { level: 1, name: 'Good evening, Teacher Test.' })).toBeInTheDocument();
+        expect(within(heading as HTMLElement).getByText('Tuesday, December 15')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByLabelText('Open teacher account'));
+        expect(screen.getByRole('button', { name: 'Profile' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Notification history' })).not.toBeInTheDocument();
+    });
+
+    it('keeps the header expanded on downward scroll while search is open', () => {
+        const { container } = render(
+            <MemoryRouter initialEntries={[ROUTES.TEACHER_HOME]}>
+                <div className="teacher-workspace-viewport">
+                    <TeacherHeader
+                        onLogout={vi.fn()}
+                        pageTitle="Home"
+                        presentation="workspace"
+                        workspaceRoute="TEACHER_HOME"
+                        userId="teacher-1"
+                    />
+                </div>
+            </MemoryRouter>,
+        );
+
+        const viewport = container.querySelector('.teacher-workspace-viewport') as HTMLElement;
+        const header = container.querySelector('header.teacher-workspace-header') as HTMLElement;
+        Object.defineProperty(viewport, 'scrollHeight', { configurable: true, value: 1200 });
+        Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: 600 });
+
+        const input = screen.getByRole('combobox', { name: 'Search workspace' });
+        fireEvent.focus(input);
+        expect(container.querySelector('[data-search-open="true"]')).not.toBeNull();
+
+        viewport.scrollTop = 180;
+        fireEvent.scroll(viewport);
+        expect(header.dataset.collapsed).not.toBe('true');
+    });
 });

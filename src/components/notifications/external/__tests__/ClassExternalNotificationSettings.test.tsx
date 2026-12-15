@@ -71,8 +71,10 @@ describe('ClassExternalNotificationSettings', () => {
     expect(mocks.saveTeacherPreference).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByLabelText('Default delivery mode')).toHaveValue('both');
-    expect(screen.getByLabelText('Use verified email fallback for individual delivery')).not.toBeChecked();
+    const modeGroup = await screen.findByRole('radiogroup', { name: 'Default delivery mode' });
+    expect(modeGroup).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Both (group + individual)' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: /Use verified email fallback for individual delivery/i })).not.toBeChecked();
   });
 
   it('saves and disconnects class Zalo group connection and default notification preferences', async () => {
@@ -126,7 +128,8 @@ describe('ClassExternalNotificationSettings', () => {
       status: 'verified',
     }));
 
-    await user.selectOptions(screen.getByLabelText('Default delivery mode'), 'both');
+    await user.click(screen.getByRole('radio', { name: 'Both (group + individual)' }));
+    expect(screen.getByRole('radio', { name: 'Both (group + individual)' })).toHaveAttribute('aria-checked', 'true');
     await user.click(screen.getByRole('button', { name: 'Save class defaults' }));
     await waitFor(() => expect(mocks.saveTeacherPreference).toHaveBeenCalledWith(expect.objectContaining({
       teacherId: 't-1',
@@ -140,14 +143,27 @@ describe('ClassExternalNotificationSettings', () => {
     await waitFor(() => expect(screen.getByTestId('class-zalo-status-pill')).toHaveTextContent('Disconnected'));
   });
 
+  it('supports keyboard arrow navigation on the Default delivery mode segmented control', async () => {
+    const user = userEvent.setup();
+    render(<ClassExternalNotificationSettings classId="UVKBXP" className="Test" teacherId="t-1" />);
+    const groupRadio = await screen.findByRole('radio', { name: 'Zalo group' });
+    groupRadio.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('radio', { name: 'Individual students' })).toHaveAttribute('aria-checked', 'true');
+    await user.keyboard('{End}');
+    expect(screen.getByRole('radio', { name: 'Do not send externally' })).toHaveAttribute('aria-checked', 'true');
+    // Hides switch rows when delivery mode is 'none'
+    expect(screen.queryByRole('switch', { name: /Send notification when homework is assigned/i })).not.toBeInTheDocument();
+  });
+
   it('keeps email fallback and automated reminder controls disabled when capabilities are omitted or false', async () => {
     mocks.getTeacherPreferenceResult.mockResolvedValueOnce({ status: 'empty' });
     render(<ClassExternalNotificationSettings classId="UVKBXP" className="Test" teacherId="t-1" />);
-    const reminderBox = await screen.findByLabelText(/Send 24-hour pre-deadline reminder \(not enabled yet\)/i);
-    const emailBox = screen.getByLabelText(/Email fallback unavailable/i);
-    expect(reminderBox).toBeDisabled();
-    expect(reminderBox).not.toBeChecked();
-    expect(emailBox).toBeDisabled();
-    expect(emailBox).not.toBeChecked();
+    const reminderSwitch = await screen.findByRole('switch', { name: /Send 24-hour pre-deadline reminder \(not enabled yet\)/i });
+    const emailSwitch = screen.getByRole('switch', { name: /Email fallback unavailable/i });
+    expect(reminderSwitch).toBeDisabled();
+    expect(reminderSwitch).not.toBeChecked();
+    expect(emailSwitch).toBeDisabled();
+    expect(emailSwitch).not.toBeChecked();
   });
 });

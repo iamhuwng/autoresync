@@ -11,6 +11,7 @@
  */
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { IconArrowBackUp, IconArrowForwardUp } from '@tabler/icons-react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
@@ -201,6 +202,7 @@ const TabbedFeedbackEditor: React.FC<TabbedFeedbackEditorProps> = ({
                 {tabs.map(tab => (
                     <button
                         key={tab.id}
+                        type="button"
                         className={`feedback-tab ${activeTab === tab.id ? 'active' : ''}`}
                         onClick={() => handleTabSwitch(tab.id)}
                         id={`feedback-tab-${tab.id}`}
@@ -268,8 +270,9 @@ const TabbedFeedbackEditor: React.FC<TabbedFeedbackEditorProps> = ({
                     disabled={!editor.can().undo()}
                     type="button"
                     title="Undo (Ctrl+Z)"
+                    aria-label="Undo"
                 >
-                    ↩
+                    <IconArrowBackUp size={15} stroke={1.9} aria-hidden="true" />
                 </button>
                 <button
                     className="feedback-toolbar-btn"
@@ -278,8 +281,9 @@ const TabbedFeedbackEditor: React.FC<TabbedFeedbackEditorProps> = ({
                     disabled={!editor.can().redo()}
                     type="button"
                     title="Redo (Ctrl+Y)"
+                    aria-label="Redo"
                 >
-                    ↪
+                    <IconArrowForwardUp size={15} stroke={1.9} aria-hidden="true" />
                 </button>
             </div>
             <div className="feedback-editor-content">

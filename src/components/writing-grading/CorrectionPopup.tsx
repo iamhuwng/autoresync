@@ -17,6 +17,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { IconX } from '@tabler/icons-react';
 import './CorrectionPopup.css';
 
 export interface CorrectionPopupProps {
@@ -127,12 +128,14 @@ const CorrectionPopup: React.FC<CorrectionPopupProps> = ({
             <div className="correction-popup-header">
                 <span className="correction-popup-label">Correct to:</span>
                 <button
+                    type="button"
                     className="correction-popup-close"
                     onClick={onDismiss}
                     title="Cancel (Esc)"
+                    aria-label="Cancel correction"
                     id="correction-popup-close"
                 >
-                    ✕
+                    <IconX size={14} stroke={1.9} aria-hidden="true" />
                 </button>
             </div>
 
@@ -162,6 +165,7 @@ const CorrectionPopup: React.FC<CorrectionPopupProps> = ({
                     spellCheck={false}
                 />
                 <button
+                    type="button"
                     className="correction-popup-apply"
                     onClick={handleApply}
                     disabled={!correctionText.trim()}

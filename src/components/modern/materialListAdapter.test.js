@@ -782,5 +782,27 @@ describe('materialListAdapter', () => {
       'Change mode',
       'Archive',
     ]);
+    expect(row.coverPreview).toEqual({
+      coverUrl: undefined,
+      title: 'IELTS Trainer PDF',
+      modeLabel: 'PDF Book',
+      authorLine: 'Cambridge',
+      testTypeLabel: 'IELTS',
+      visibilityLabel: 'Private',
+      accentKind: 'incomplete',
+    });
+
+    const withCover = toBookMaterialListRow({
+      ...book,
+      hasBrokenRefs: false,
+      brokenRefCount: 0,
+      status: 'draft-ready',
+      coverUrl: 'https://cdn.example.com/books/trainer-cover.png',
+    });
+    expect(withCover.coverPreview).toMatchObject({
+      coverUrl: 'https://cdn.example.com/books/trainer-cover.png',
+      modeLabel: 'PDF Book',
+      accentKind: 'peach',
+    });
   });
 });

@@ -13,6 +13,7 @@ interface Props {
     track: (action: string) => void;
     defaultOpen?: boolean;
     collapsible?: boolean;
+    onBusyChange?: (busy: boolean) => void;
 }
 
 type Editor =
@@ -28,7 +29,7 @@ export function accountScopeLabel(connection: Pick<ExternalAudioConnection, 'buc
     return connection.prefix ? `${connection.bucketName} / ${connection.prefix}` : connection.bucketName;
 }
 
-export function ExternalAudioStorage({ origin, getIdToken, track, defaultOpen = false, collapsible = true }: Props) {
+export function ExternalAudioStorage({ origin, getIdToken, track, defaultOpen = false, collapsible = true, onBusyChange }: Props) {
     const id = useId();
     const [open, setOpen] = useState(defaultOpen || !collapsible);
     const client = useMemo(() => createExternalAudioClient(origin, getIdToken), [origin, getIdToken]);
@@ -49,19 +50,20 @@ export function ExternalAudioStorage({ origin, getIdToken, track, defaultOpen = 
                         }}>{open ? 'Close storage' : 'Manage audio storage'}</Button>
                     </div>
                     <div id={`${id}-body`} hidden={!open}>
-                        {open && <Workspace client={client} track={track} />}
+                        {open && <Workspace client={client} track={track} onBusyChange={onBusyChange} />}
                     </div>
                 </>
             ) : (
-                <Workspace client={client} track={track} />
+                <Workspace client={client} track={track} onBusyChange={onBusyChange} />
             )}
         </section>
     );
 }
 
-function Workspace({ client, track }: {
+function Workspace({ client, track, onBusyChange }: {
     client: ExternalAudioClient;
     track: Props['track'];
+    onBusyChange?: (busy: boolean) => void;
 }) {
     const request = useRef<AbortController | null>(null);
     const lastRevokeTrigger = useRef<HTMLElement | null>(null);
@@ -69,17 +71,27 @@ function Workspace({ client, track }: {
     const [summary, setSummary] = useState<ExternalAudioSummary | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
+    const [mutating, setMutating] = useState(false);
     const [editor, setEditor] = useState<Editor | null>(null);
     const [revokeTarget, setRevokeTarget] = useState<ExternalAudioConnection | null>(null);
     const [removeTarget, setRemoveTarget] = useState<ExternalAudioConnection | null>(null);
     const [impact, setImpact] = useState<Record<string, ExternalAudioImpact>>({});
 
-    const run = useCallback(async (operation: (signal: AbortSignal) => Promise<void>, announce = true) => {
+    useEffect(() => {
+        onBusyChange?.(mutating);
+    }, [mutating, onBusyChange]);
+
+    useEffect(() => () => {
+        onBusyChange?.(false);
+    }, [onBusyChange]);
+
+    const run = useCallback(async (operation: (signal: AbortSignal) => Promise<void>, announce = true, isMutation = true) => {
         request.current?.abort();
         const controller = new AbortController();
         request.current = controller;
         const { signal } = controller;
         setBusy(true);
+        if (isMutation) setMutating(true);
         setError(null);
         try {
             await operation(signal);
@@ -103,7 +115,10 @@ function Workspace({ client, track }: {
                 if (announce) toast.error(message);
             }
         } finally {
-            if (!signal.aborted) setBusy(false);
+            if (!signal.aborted) {
+                setBusy(false);
+                if (isMutation) setMutating(false);
+            }
         }
     }, [client]);
 
@@ -112,7 +127,7 @@ function Workspace({ client, track }: {
         if (signal.aborted) return;
         setSummary(current);
         if (announce) toast.info('Storage status refreshed.');
-    }, announce), [client, run]);
+    }, announce, false), [client, run]);
 
     useEffect(() => {
         void refresh();

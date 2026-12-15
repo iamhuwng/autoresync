@@ -1,8 +1,77 @@
 import React from 'react';
 import { Input, Button, NativeSelect } from './index';
-import { FileIcon, GlobeIcon, LockIcon, PlusIcon, SearchIcon } from './icons.jsx';
+import {
+  BookOpenIcon,
+  EditIcon,
+  FileIcon,
+  GlobeIcon,
+  GridIcon,
+  HeadphonesIcon,
+  LockIcon,
+  MicIcon,
+  PlusIcon,
+  SchoolIcon,
+  SearchIcon,
+} from './icons.jsx';
 import MaterialViewModeToggle from './MaterialViewModeToggle';
 import './SearchFilterBar.css';
+
+const SKILL_FILTER_OPTIONS = [
+  { value: 'all', label: 'All Skills', icon: GridIcon },
+  { value: 'reading', label: 'Reading', icon: BookOpenIcon },
+  { value: 'listening', label: 'Listening', icon: HeadphonesIcon },
+  { value: 'writing', label: 'Writing', icon: EditIcon },
+  { value: 'speaking', label: 'Speaking', icon: MicIcon },
+];
+
+const VISIBILITY_FILTER_OPTIONS = [
+  { value: 'all', label: 'All Visibility', icon: GridIcon },
+  { value: 'private', label: 'Private', icon: LockIcon },
+  { value: 'public', label: 'Public', icon: GlobeIcon },
+];
+
+const DRAFT_TYPE_FILTER_OPTIONS = [
+  { value: 'all', label: 'All Drafts', icon: GridIcon },
+  { value: 'reading-v2-composition', label: 'IELTS Reading', icon: BookOpenIcon },
+  { value: 'listening', label: 'IELTS Listening', icon: HeadphonesIcon },
+  { value: 'writing', label: 'IELTS Writing', icon: EditIcon },
+  { value: 'thcs', label: 'THCS-THPT', icon: SchoolIcon },
+];
+
+const SCOPE_ICON_BY_VALUE = {
+  private: LockIcon,
+  public: GlobeIcon,
+  archived: FileIcon,
+};
+
+function IconFilterGroup({ label, value, options, onChange }) {
+  return (
+    <div
+      className="search-filter-bar__visibility"
+      role="group"
+      aria-label={label}
+    >
+      {options.map(({ value: optionValue, label: optionLabel, icon }) => {
+        const Icon = icon || SCOPE_ICON_BY_VALUE[optionValue] || FileIcon;
+        const isActive = value === optionValue;
+
+        return (
+          <button
+            key={optionValue}
+            type="button"
+            className={`search-filter-bar__visibility-button${isActive ? ' search-filter-bar__visibility-button--active' : ''}`}
+            aria-label={optionLabel}
+            aria-pressed={isActive}
+            title={optionLabel}
+            onClick={() => onChange(optionValue)}
+          >
+            <Icon size={15} aria-hidden="true" />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 const SearchFilterBar = ({
   searchTerm,
@@ -35,11 +104,6 @@ const SearchFilterBar = ({
     { value: 'private', label: 'Private', icon: LockIcon },
     { value: 'public', label: 'Public', icon: GlobeIcon },
   ];
-  const scopeIconByValue = {
-    private: LockIcon,
-    public: GlobeIcon,
-    archived: FileIcon,
-  };
 
   return (
     <div className="search-filter-bar">
@@ -99,35 +163,30 @@ const SearchFilterBar = ({
               />
             </>
           ) : onSkillFilterChange && (
-            <NativeSelect aria-label="Skill" value={skillFilter} onChange={onSkillFilterChange}
-              options={[
-                { value: 'all', label: 'All Skills' },
-                { value: 'reading', label: 'Reading' },
-                { value: 'listening', label: 'Listening' },
-                { value: 'writing', label: 'Writing' },
-                { value: 'speaking', label: 'Speaking' },
-              ]} />
+            <IconFilterGroup
+              label="Skill"
+              value={skillFilter}
+              options={SKILL_FILTER_OPTIONS}
+              onChange={onSkillFilterChange}
+            />
           )}
           {contentFilter === 'my' && onVisibilityFilterChange && (
-            <NativeSelect aria-label="Visibility" value={visibilityFilter} onChange={onVisibilityFilterChange}
-              options={[{ value: 'all', label: 'All Visibility' }, { value: 'private', label: 'Private' },
-                { value: 'public', label: 'Public' }]} />
+            <IconFilterGroup
+              label="Visibility"
+              value={visibilityFilter}
+              options={VISIBILITY_FILTER_OPTIONS}
+              onChange={onVisibilityFilterChange}
+            />
           )}
         </>
       )}
 
       {contentFilter === 'drafts' && onDraftKindFilterChange && (
-        <NativeSelect
-          aria-label="Draft Type"
+        <IconFilterGroup
+          label="Draft Type"
           value={draftKindFilter}
+          options={DRAFT_TYPE_FILTER_OPTIONS}
           onChange={(value) => onDraftKindFilterChange(value || 'all')}
-          options={[
-            { value: 'all', label: 'All Drafts' },
-            { value: 'reading-v2-composition', label: 'IELTS Reading' },
-            { value: 'listening', label: 'IELTS Listening' },
-            { value: 'writing', label: 'IELTS Writing' },
-            { value: 'thcs', label: 'THCS-THPT' },
-          ]}
         />
       )}
 
@@ -138,30 +197,12 @@ const SearchFilterBar = ({
       )}
 
       {showVisibilityScope && (
-        <div
-          className="search-filter-bar__visibility"
-          role="group"
-          aria-label={visibilityLabel || 'Visibility'}
-        >
-          {scopeOptions.map(({ value, label, icon }) => {
-            const Icon = icon || scopeIconByValue[value] || FileIcon;
-            const isActive = visibilityScope === value;
-
-            return (
-              <button
-                key={value}
-                type="button"
-                className={`search-filter-bar__visibility-button${isActive ? ' search-filter-bar__visibility-button--active' : ''}`}
-                aria-label={label}
-                aria-pressed={isActive}
-                title={label}
-                onClick={() => onVisibilityScopeChange(value)}
-              >
-                <Icon size={15} aria-hidden="true" />
-              </button>
-            );
-          })}
-        </div>
+        <IconFilterGroup
+          label={visibilityLabel || 'Visibility'}
+          value={visibilityScope}
+          options={scopeOptions}
+          onChange={onVisibilityScopeChange}
+        />
       )}
 
       {showCreateButton && (

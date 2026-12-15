@@ -1,12 +1,14 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type UIEvent } from 'react';
 import { toast } from '../modern/ToastNotification';
 import {
+    IconArrowLeft,
     IconInfoCircle,
     IconCheck,
     IconAlertTriangle,
     IconX,
     IconChecklist,
     IconSettings,
+    IconHistory,
     IconMessageCircle,
     IconClock,
     IconChevronRight,
@@ -22,6 +24,7 @@ interface NotificationPanelProps {
     notifications: Notification[];
     title?: string;
     loading?: boolean;
+    loadingMore?: boolean;
     error?: string;
     filterMode?: NotificationInboxFilter;
     onFilterChange?: (filter: NotificationInboxFilter) => void;
@@ -172,6 +175,7 @@ export function NotificationPanel({
     notifications,
     title = 'Notifications',
     loading = false,
+    loadingMore,
     error,
     filterMode,
     onFilterChange,
@@ -200,66 +204,152 @@ export function NotificationPanel({
         ? notifications.filter(n => !n.read)
         : notifications;
     const isUnreadEmpty = activeFilter === 'unread' && notifications.length > 0 && displayList.length === 0;
+    const shouldAutoFetchUnread = isUnreadEmpty && Boolean(onLoadMore) && !error;
+    const isFetchingMore = loadingMore ?? (loading && (displayList.length > 0 || isUnreadEmpty) && Boolean(onLoadMore));
+    const isInitialLoading = loading && !isFetchingMore;
+    const canAutoLoadMore = Boolean(onLoadMore) && displayList.length > 0 && !error;
+    const hasFooterActions = Boolean(onSeeAll || onBack || onClose);
+
+    const listRef = useRef<HTMLDivElement>(null);
+    const sentinelRef = useRef<HTMLDivElement>(null);
+    const onLoadMoreRef = useRef(onLoadMore);
+    onLoadMoreRef.current = onLoadMore;
+    const loadingRef = useRef(loading);
+    loadingRef.current = loading;
+    const requestedLoadCountRef = useRef<number | null>(null);
+    const prevLoadingRef = useRef(loading);
+
+    useEffect(() => {
+        requestedLoadCountRef.current = null;
+    }, [notifications.length, title, activeFilter]);
+
+    useEffect(() => {
+        if (prevLoadingRef.current && !loading) {
+            requestedLoadCountRef.current = null;
+        }
+        prevLoadingRef.current = loading;
+    }, [loading]);
+
+    const triggerLoadMore = useCallback(() => {
+        const loadMore = onLoadMoreRef.current;
+        if (!loadMore || loadingRef.current) return;
+        if (requestedLoadCountRef.current === notifications.length) return;
+        requestedLoadCountRef.current = notifications.length;
+        loadMore();
+    }, [notifications.length]);
+
+    useEffect(() => {
+        if (!shouldAutoFetchUnread || loading) return;
+        triggerLoadMore();
+    }, [shouldAutoFetchUnread, loading, triggerLoadMore]);
+
+    useEffect(() => {
+        if (!canAutoLoadMore || typeof IntersectionObserver === 'undefined') return;
+        const sentinel = sentinelRef.current;
+        const root = listRef.current;
+        if (!sentinel || !root) return;
+
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries.some(entry => entry.isIntersecting)) {
+                    triggerLoadMore();
+                }
+            },
+            {
+                root,
+                rootMargin: '0px 0px 72px 0px',
+            },
+        );
+
+        observer.observe(sentinel);
+        return () => observer.disconnect();
+    }, [canAutoLoadMore, triggerLoadMore]);
+
+    const handleListScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
+        if (!canAutoLoadMore) return;
+        const target = event.currentTarget;
+        if (target.scrollHeight <= target.clientHeight) return;
+        const distanceFromBottom = target.scrollHeight - target.scrollTop - target.clientHeight;
+        if (distanceFromBottom <= 72) {
+            triggerLoadMore();
+        }
+    }, [canAutoLoadMore, triggerLoadMore]);
 
     return (
         <div className="notification-panel-root">
             <div className="notification-panel-header">
                 <div className="notification-panel-header-top">
-                    <div className="notification-panel-title">{title}</div>
-                    <div className="notification-panel-actions">
-                        {unreadCount > 0 && (
-                            <button
-                                type="button"
-                                className="notification-panel-mark-all"
-                                onClick={onMarkAllRead}
-                            >
-                                <IconChecklist size={14} aria-hidden="true" />
-                                <span>Mark displayed read</span>
-                            </button>
-                        )}
-                        {onOpenSettings && (
-                            <button
-                                type="button"
-                                className="notification-panel-settings-btn"
-                                onClick={onOpenSettings}
-                                aria-label="Notification settings"
-                            >
-                                <IconSettings size={16} stroke={1.85} aria-hidden="true" />
-                            </button>
+                    <div className="notification-panel-header-main">
+                        <div className="notification-panel-title">{title}</div>
+                        {notifications.length > 0 && (
+                            <div className="notification-panel-seg" role="tablist" aria-label="Filter notifications">
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={activeFilter === 'all'}
+                                    className={`notification-panel-seg-btn ${activeFilter === 'all' ? 'is-active' : ''}`.trim()}
+                                    onClick={() => setFilter('all')}
+                                >
+                                    All
+                                </button>
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={activeFilter === 'unread'}
+                                    className={`notification-panel-seg-btn ${activeFilter === 'unread' ? 'is-active' : ''}`.trim()}
+                                    onClick={() => setFilter('unread')}
+                                >
+                                    <span>Unread</span>
+                                    {unreadCount > 0 && (
+                                        <span className="notification-panel-seg-count" aria-hidden="true">
+                                            {unreadCount}
+                                        </span>
+                                    )}
+                                </button>
+                            </div>
                         )}
                     </div>
-                </div>
-
-                {notifications.length > 0 && (
-                    <div className="notification-panel-triage">
-                        <div className="notification-panel-seg" role="tablist" aria-label="Filter notifications">
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={activeFilter === 'all'}
-                                className={`notification-panel-seg-btn ${activeFilter === 'all' ? 'is-active' : ''}`.trim()}
-                                onClick={() => setFilter('all')}
-                            >
-                                All
-                            </button>
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={activeFilter === 'unread'}
-                                className={`notification-panel-seg-btn ${activeFilter === 'unread' ? 'is-active' : ''}`.trim()}
-                                onClick={() => setFilter('unread')}
-                            >
-                                <span>Unread</span>
-                                {unreadCount > 0 && (
-                                    <span className="notification-panel-seg-count" aria-hidden="true">
-                                        {unreadCount}
+                    {(unreadCount > 0 || onOpenSettings) && (
+                        <div className="notification-panel-actions">
+                            {unreadCount > 0 && (
+                                <span className="notification-panel-icon-wrap">
+                                    <button
+                                        type="button"
+                                        className="notification-panel-mark-all"
+                                        onClick={onMarkAllRead}
+                                        aria-label="Mark displayed read"
+                                    >
+                                        <IconChecklist size={16} stroke={1.85} aria-hidden="true" />
+                                    </button>
+                                    <span
+                                        className="notification-panel-tooltip notification-panel-tooltip--below-end"
+                                        role="tooltip"
+                                    >
+                                        Mark displayed read
                                     </span>
-                                )}
-                            </button>
+                                </span>
+                            )}
+                            {onOpenSettings && (
+                                <span className="notification-panel-icon-wrap">
+                                    <button
+                                        type="button"
+                                        className="notification-panel-settings-btn"
+                                        onClick={onOpenSettings}
+                                        aria-label="Notification settings"
+                                    >
+                                        <IconSettings size={16} stroke={1.85} aria-hidden="true" />
+                                    </button>
+                                    <span
+                                        className="notification-panel-tooltip notification-panel-tooltip--below-end"
+                                        role="tooltip"
+                                    >
+                                        Notification settings
+                                    </span>
+                                </span>
+                            )}
                         </div>
-                        <span className="notification-panel-tz" aria-hidden="true">GMT+7</span>
-                    </div>
-                )}
+                    )}
+                </div>
             </div>
 
             {error && (
@@ -272,14 +362,18 @@ export function NotificationPanel({
                     )}
                 </div>
             )}
-            {loading && (
+            {isInitialLoading && (
                 <div role="status" className="notification-panel-banner notification-panel-banner--loading">
                     Loading notification history…
                 </div>
             )}
 
-            <div className="notification-panel-list">
-                {displayList.length === 0 && !loading && !error ? (
+            <div
+                ref={listRef}
+                className="notification-panel-list"
+                onScroll={handleListScroll}
+            >
+                {displayList.length === 0 && !loading && !shouldAutoFetchUnread && !error ? (
                     <div className="notification-panel-empty">
                         <div className="notification-panel-empty-icon" aria-hidden="true">
                             <IconCheck size={20} stroke={2} />
@@ -312,50 +406,85 @@ export function NotificationPanel({
                                 onClose={onClose}
                             />
                         ))}
+                        {isFetchingMore && (
+                            <div role="status" className="notification-panel-load-more-status">
+                                <span className="notification-panel-spinner" aria-hidden="true" />
+                                <span>Loading more…</span>
+                            </div>
+                        )}
+                        {canAutoLoadMore && (
+                            <div
+                                ref={sentinelRef}
+                                className="notification-panel-sentinel"
+                                data-testid="notification-load-more-sentinel"
+                                aria-hidden="true"
+                            />
+                        )}
                     </div>
                 )}
             </div>
 
-            <div className="notification-panel-footer">
-                {onLoadMore && (
-                    <button
-                        type="button"
-                        className="notification-panel-footer-btn"
-                        disabled={loading}
-                        onClick={onLoadMore}
-                    >
-                        {title === 'Notification history' ? 'Load 20 more' : 'Load 10 more'}
-                    </button>
-                )}
-                {onSeeAll && (
-                    <button
-                        type="button"
-                        className="notification-panel-footer-btn notification-panel-footer-btn--primary"
-                        disabled={loading}
-                        onClick={onSeeAll}
-                    >
-                        View notification history
-                    </button>
-                )}
-                {onBack && (
-                    <button
-                        type="button"
-                        className="notification-panel-footer-btn notification-panel-footer-btn--primary"
-                        onClick={onBack}
-                    >
-                        Back to latest notifications
-                    </button>
-                )}
-                {onClose && (
-                    <button
-                        type="button"
-                        className="notification-panel-footer-btn notification-panel-footer-btn--quiet"
-                        onClick={onClose}
-                    >
-                        Close notifications
-                    </button>
-                )}
-            </div>
+            {hasFooterActions && (
+                <div className="notification-panel-footer">
+                    <div className="notification-panel-footer-start">
+                        {onSeeAll && (
+                            <span className="notification-panel-icon-wrap">
+                                <button
+                                    type="button"
+                                    className="notification-panel-footer-icon-btn notification-panel-footer-icon-btn--primary"
+                                    disabled={loading}
+                                    onClick={onSeeAll}
+                                    aria-label="View notification history"
+                                >
+                                    <IconHistory size={16} stroke={1.85} aria-hidden="true" />
+                                </button>
+                                <span
+                                    className="notification-panel-tooltip notification-panel-tooltip--above-start"
+                                    role="tooltip"
+                                >
+                                    View notification history
+                                </span>
+                            </span>
+                        )}
+                        {onBack && (
+                            <span className="notification-panel-icon-wrap">
+                                <button
+                                    type="button"
+                                    className="notification-panel-footer-icon-btn notification-panel-footer-icon-btn--primary"
+                                    onClick={onBack}
+                                    aria-label="Back to latest notifications"
+                                >
+                                    <IconArrowLeft size={16} stroke={1.85} aria-hidden="true" />
+                                </button>
+                                <span
+                                    className="notification-panel-tooltip notification-panel-tooltip--above-start"
+                                    role="tooltip"
+                                >
+                                    Back to latest notifications
+                                </span>
+                            </span>
+                        )}
+                    </div>
+                    {onClose && (
+                        <span className="notification-panel-icon-wrap notification-panel-footer-end">
+                            <button
+                                type="button"
+                                className="notification-panel-footer-icon-btn notification-panel-footer-icon-btn--quiet"
+                                onClick={onClose}
+                                aria-label="Close notifications"
+                            >
+                                <IconX size={16} stroke={1.9} aria-hidden="true" />
+                            </button>
+                            <span
+                                className="notification-panel-tooltip notification-panel-tooltip--above-end"
+                                role="tooltip"
+                            >
+                                Close notifications
+                            </span>
+                        </span>
+                    )}
+                </div>
+            )}
         </div>
     );
 }

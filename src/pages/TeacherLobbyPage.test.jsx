@@ -3066,7 +3066,11 @@ describe('TeacherLobbyPage Reading V2 integration', () => {
     await user.click(await screen.findByRole('button', { name: 'Select Bulk Archive Book' }));
     await user.click(screen.getByRole('button', { name: 'Archive selected' }));
 
-    expect(mocks.confirm).toHaveBeenCalledWith('Archive 1 selected Books?');
+    const archiveDialog = await screen.findByRole('dialog', { name: 'Archive selected Books' });
+    expect(archiveDialog).toHaveTextContent('Archive 1 selected Books?');
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    await user.click(within(archiveDialog).getByRole('button', { name: 'Archive' }));
+
     await waitFor(() => {
       expect(mocks.updateBookMetadata).toHaveBeenCalledWith(
         'book-bulk-archive',
