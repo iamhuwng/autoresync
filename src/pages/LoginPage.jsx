@@ -182,6 +182,7 @@ const LoginPage = () => {
     registerWithEmail,
     completeGoogleRegistration,
     sendPasswordReset,
+    logout,
   } = useAuth();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.authentication);
 
@@ -199,6 +200,7 @@ const LoginPage = () => {
   const [formPending, setFormPending] = useState(false);
   const [googleLoginPending, setGoogleLoginPending] = useState(false);
   const [googleRegistration, setGoogleRegistration] = useState(false);
+  const [switchingAccount, setSwitchingAccount] = useState(false);
   const [devLoading, setDevLoading] = useState(null);
   const [submittedAuthMethod, setSubmittedAuthMethod] = useState(null);
   const [awaitingAuthSession, setAwaitingAuthSession] = useState(false);
@@ -226,7 +228,7 @@ const LoginPage = () => {
       ? submittedAuthMethod.slice(4)
       : null
   );
-  const isAnyAuthBusy = isLoginFormBusy || isRegisterBusy || isGoogleBusy || Boolean(activeDevBusyRole);
+  const isAnyAuthBusy = isLoginFormBusy || isRegisterBusy || isGoogleBusy || Boolean(activeDevBusyRole) || switchingAccount;
 
   useEffect(() => {
     if (!awaitingAuthSession) return undefined;
@@ -365,6 +367,38 @@ const LoginPage = () => {
     if (nextView === 'register') trackAction('openRegistration');
     else if (nextView === 'reset') trackAction('openPasswordReset');
     else trackAction('returnToLogin', { from: view });
+  };
+
+  const handleSwitchGoogleAccount = async () => {
+    if (isAnyAuthBusy) return;
+    const uidToClear = userUid;
+    setSwitchingAccount(true);
+    setLoginError(null);
+    trackAction('returnToLogin', { from: 'google_registration' });
+    try {
+      await logout();
+      if (uidToClear) {
+        await sessionStore.remove(`google-registration-draft:${uidToClear}`).catch(() => {});
+      }
+      loadedGoogleDraft.current = '';
+      setGoogleRegistration(false);
+      setAwaitingAuthSession(false);
+      setSubmittedAuthMethod(null);
+      setFirstName('');
+      setFamilyName('');
+      setStudentId('');
+      setEmail('');
+      setPassword('');
+      setConfirmPassword('');
+      setShowPassword(false);
+      setShowConfirmPassword(false);
+      setView('login');
+    } catch (error) {
+      console.error('Switch Google account error:', error);
+      setLoginError(getAuthErrorMessage(error));
+    } finally {
+      setSwitchingAccount(false);
+    }
   };
 
   const handleGoogleSignIn = async () => {
@@ -686,7 +720,25 @@ const LoginPage = () => {
                     {isRegisterBusy ? 'Creating account...' : 'Create student account'}
                   </button>
                   <div style={{ textAlign: 'center', marginTop: '0.8rem' }}>
-                    {!googleRegistration && <button type="button" style={linkButtonStyle} disabled={isAnyAuthBusy} onClick={() => changeView('login')}>Back to sign in</button>}
+                    {googleRegistration ? (
+                      <button
+                        type="button"
+                        style={linkButtonStyle}
+                        disabled={isAnyAuthBusy}
+                        onClick={handleSwitchGoogleAccount}
+                      >
+                        {switchingAccount ? 'Signing out...' : 'Use a different account'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        style={linkButtonStyle}
+                        disabled={isAnyAuthBusy}
+                        onClick={() => changeView('login')}
+                      >
+                        Back to sign in
+                      </button>
+                    )}
                   </div>
                 </form>
               )}
