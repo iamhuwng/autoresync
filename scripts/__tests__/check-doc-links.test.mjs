@@ -10,7 +10,6 @@ test('default checks include both skill roots, living hubs and audit evidence', 
   for (const entry of [
     '.agent/skills/observability-tracking/SKILL.md',
     '.agents/skills/imamanager/SKILL.md',
-    '.agents/skills/mantine-vitest-testing/SKILL.md',
     '.agents/skills/release-safety/SKILL.md',
     'documentation/architecture/ai-gateway-one-port-plan.md',
     'documentation/architecture/ai-gateway-app-wide-implementation-notes.md',

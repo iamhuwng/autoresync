@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { MantineProvider } from '@mantine/core';
 import PrivateRoute from '../../components/PrivateRoute';
 import * as useAuthModule from '../../hooks/useAuth';
 
 // Mock the useAuth hook
-vi.mock('../../hooks/useAuth');
+vi.mock('../../hooks/useAuth', () => ({
+  useAuth: vi.fn(),
+}));
 vi.mock('../../services/auditService', () => ({
   logSecurityEvent: {
     accessDenied: vi.fn()
@@ -15,16 +16,14 @@ vi.mock('../../services/auditService', () => ({
 
 const renderWithRouter = (component: React.ReactElement) => {
   return render(
-    <MantineProvider>
-      <MemoryRouter initialEntries={['/protected']}>
-        <Routes>
-          <Route path="/protected" element={component} />
-          <Route path="/" element={<div>Login Page</div>} />
-          <Route path="/access-denied" element={<div>Access Denied</div>} />
-          <Route path="/blocked" element={<div>Blocked</div>} />
-        </Routes>
-      </MemoryRouter>
-    </MantineProvider>
+    <MemoryRouter initialEntries={['/protected']}>
+      <Routes>
+        <Route path="/protected" element={component} />
+        <Route path="/" element={<div>Login Page</div>} />
+        <Route path="/access-denied" element={<div>Access Denied</div>} />
+        <Route path="/blocked" element={<div>Blocked</div>} />
+      </Routes>
+    </MemoryRouter>
   );
 };
 

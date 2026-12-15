@@ -4,11 +4,17 @@ import './ToastNotification.css';
 
 export type ToastTone = 'success' | 'error' | 'info' | 'warning';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface ToastNotificationProps {
   title: string;
   message: string;
   tone?: ToastTone;
   duration?: number;
+  action?: ToastAction;
   onClose: () => void;
 }
 
@@ -17,10 +23,12 @@ export interface ToastContainerProps {
 }
 
 export interface ToastOptions {
+  id?: string;
   title?: string;
-  message: string;
+  message?: string;
   tone?: ToastTone;
   duration?: number;
+  action?: ToastAction;
 }
 
 interface ToastRecord {
@@ -28,6 +36,7 @@ interface ToastRecord {
   title: string;
   message: string;
   tone: ToastTone;
+  action?: ToastAction;
   leaving?: boolean;
 }
 
@@ -122,6 +131,12 @@ function clearToasts() {
 function dismissToast(id: string) {
   let changed = false;
 
+  const dismissTimeoutId = dismissTimers.get(id);
+  if (dismissTimeoutId) {
+    window.clearTimeout(dismissTimeoutId);
+    dismissTimers.delete(id);
+  }
+
   toastQueue = toastQueue.map((toastRecord) => {
     if (toastRecord.id !== id || toastRecord.leaving) {
       return toastRecord;
@@ -147,18 +162,42 @@ function dismissToast(id: string) {
   exitTimers.set(id, timeoutId);
 }
 
-function pushToast({ message, tone = 'info', title, duration = DEFAULT_DURATION_MS }: ToastOptions) {
-  const id = createToastId();
+function pushToast({
+  id: explicitId,
+  message = '',
+  tone = 'info',
+  title,
+  duration = DEFAULT_DURATION_MS,
+  action,
+}: ToastOptions) {
+  const id = explicitId || createToastId();
 
-  toastQueue = [
-    ...toastQueue,
-    {
-      id,
-      message,
-      tone,
-      title: title || DEFAULT_TITLES[tone],
-    },
-  ];
+  const existingExitTimer = exitTimers.get(id);
+  if (existingExitTimer) {
+    window.clearTimeout(existingExitTimer);
+    exitTimers.delete(id);
+  }
+  const existingDismissTimer = dismissTimers.get(id);
+  if (existingDismissTimer) {
+    window.clearTimeout(existingDismissTimer);
+    dismissTimers.delete(id);
+  }
+
+  const nextRecord: ToastRecord = {
+    id,
+    message,
+    tone,
+    title: title || DEFAULT_TITLES[tone],
+    action,
+    leaving: false,
+  };
+
+  const existingIndex = toastQueue.findIndex((toastRecord) => toastRecord.id === id);
+  if (existingIndex !== -1) {
+    toastQueue = toastQueue.map((toastRecord, index) => (index === existingIndex ? nextRecord : toastRecord));
+  } else {
+    toastQueue = [...toastQueue, nextRecord];
+  }
 
   emitChange();
 
@@ -189,7 +228,20 @@ function ToastCard({
     >
       <div className="toast-card__content">
         <div className="toast-card__title">{toastRecord.title}</div>
-        <div className="toast-card__message">{toastRecord.message}</div>
+        {toastRecord.message ? (
+          <div className="toast-card__message">{toastRecord.message}</div>
+        ) : null}
+        {toastRecord.action ? (
+          <div className="toast-card__actions">
+            <button
+              type="button"
+              className="toast-card__action"
+              onClick={toastRecord.action.onClick}
+            >
+              {toastRecord.action.label}
+            </button>
+          </div>
+        ) : null}
       </div>
       <button
         type="button"
@@ -250,6 +302,7 @@ function ToastNotification({
   message,
   tone = 'info',
   duration = 4000,
+  action,
   onClose,
 }: ToastNotificationProps) {
   useEffect(() => {
@@ -269,6 +322,7 @@ function ToastNotification({
           title,
           message,
           tone,
+          action,
         }}
         onClose={onClose}
       />

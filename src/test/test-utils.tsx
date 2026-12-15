@@ -1,14 +1,11 @@
 /**
- * Test Utilities for Vitest + React Testing Library + Mantine
- * 
+ * Test Utilities for Vitest + React Testing Library
+ *
  * USAGE: Import `render` from this file instead of @testing-library/react
- * 
- * @see documentation/sop/vitest-mantine-testing-guide.md
  */
 
 import { ReactElement, ReactNode } from 'react';
 import { render, RenderOptions } from '@testing-library/react';
-import { MantineProvider } from '@mantine/core';
 import { BrowserRouter } from 'react-router-dom';
 
 // ============================================
@@ -21,16 +18,13 @@ interface AllProvidersProps {
 
 /**
  * Wraps components with all required providers for testing
- * - MantineProvider (required for Mantine components)
  * - BrowserRouter (required for navigation/Links)
  */
 function AllProviders({ children }: AllProvidersProps) {
     return (
-        <MantineProvider>
-            <BrowserRouter>
-                {children}
-            </BrowserRouter>
-        </MantineProvider>
+        <BrowserRouter>
+            {children}
+        </BrowserRouter>
     );
 }
 

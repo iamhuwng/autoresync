@@ -49,10 +49,11 @@ DO NOT import, use, or recommend ANY `@mantine/*` package in new code.
 
 If replacement would expand the task beyond the touched surface, stop and document the deferred Mantine residue with file path, component name, and why it is out of scope. Do not add new Mantine while deferring old Mantine.
 
-**Current enforcement:**
+**Current enforcement (full retirement — repo-wide zero-tolerance):**
+- Mantine (`@mantine/*`, `postcss-preset-mantine`, `postcss-simple-vars`) has been **fully retired and uninstalled** from the repository.
 - `npm run lint` runs `npm run lint:mantine`.
-- `npm run lint:mantine` runs `scripts/check-mantine-boundary.mjs`.
-- `.github/workflows/mantine-boundary.yml` checks changed source on PRs and pushes.
+- `npm run lint:mantine` runs `scripts/check-mantine-boundary.mjs`, which enforces repo-wide zero-tolerance across all `src/**/*.{js,jsx,ts,tsx}` AST imports/exports/requires/dynamic imports, `package.json`, `postcss.config.cjs`, and `src/**/*.css` (`.mantine-` / `--mantine-`).
+- `.github/workflows/mantine-boundary.yml` and `.github/workflows/release-safety.yml` enforce the full-repo zero-tolerance check on PRs and pushes.
 - The old Vite/browser console Rule 15 warning path is obsolete as an
   enforcement boundary. Do not rely on runtime console warnings to catch banned
   imports.

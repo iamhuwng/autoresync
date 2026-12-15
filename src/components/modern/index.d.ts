@@ -121,15 +121,22 @@ export const VanillaLoader: React.FC<VanillaLoaderProps>;
 
 export type ToastTone = 'success' | 'error' | 'info' | 'warning';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface ToastContainerProps {
   className?: string;
 }
 
 export interface ToastOptions {
+  id?: string;
   title?: string;
-  message: string;
+  message?: string;
   tone?: ToastTone;
   duration?: number;
+  action?: ToastAction;
 }
 
 export const ToastContainer: React.FC<ToastContainerProps>;

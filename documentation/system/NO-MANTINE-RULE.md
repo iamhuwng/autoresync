@@ -45,9 +45,10 @@ If replacing encountered Mantine would expand beyond the requested surface, docu
 
 ## Enforcement
 
+- Mantine has been **fully retired and uninstalled** from the repository.
 - `npm run lint` runs `npm run lint:mantine`.
-- `npm run lint:mantine` runs `scripts/check-mantine-boundary.mjs`.
-- `.github/workflows/mantine-boundary.yml` checks changed source in CI.
+- `npm run lint:mantine` runs `scripts/check-mantine-boundary.mjs` in repo-wide zero-tolerance mode across all `src/**/*.{js,jsx,ts,tsx}`, `package.json`, `postcss.config.cjs`, and `src/**/*.css`.
+- `.github/workflows/mantine-boundary.yml` and `.github/workflows/release-safety.yml` enforce the full-repo zero-tolerance check in CI.
 - Runtime/Vite console warnings are obsolete as the enforcement boundary.
 
 ## Why

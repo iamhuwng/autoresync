@@ -1,7 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-import { MantineProvider } from '@mantine/core';
 import { TeacherHeader } from './TeacherHeader';
 
 let mockIsRoot = false;
@@ -10,6 +9,11 @@ let mockBreadcrumbs = [
     { route: 'LOBBY', label: 'Materials', path: '/lobby' },
     { route: 'TEACHER_CLASSES', label: 'Classes', path: '/teacher/classes' },
 ];
+
+vi.mock('../../services/firebase', () => ({
+    database: {},
+    auth: { currentUser: null },
+}));
 
 vi.mock('./TeacherNavigation', () => ({
     TeacherNavigation: ({ userId, onNavigate, onLogout, compact }: any) => (
@@ -81,11 +85,9 @@ describe('TeacherHeader', () => {
 
     const renderComponent = (props = {}) =>
         render(
-            <MantineProvider>
-                <MemoryRouter>
-                    <TeacherHeader pageTitle="Test Page" onLogout={mockOnLogout} {...props} />
-                </MemoryRouter>
-            </MantineProvider>,
+            <MemoryRouter>
+                <TeacherHeader pageTitle="Test Page" onLogout={mockOnLogout} {...props} />
+            </MemoryRouter>,
         );
 
     describe('Header Structure', () => {

@@ -3,11 +3,16 @@
  * PRD-0015: Phase 10 - Error Handling Testing
  */
 
+import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { ToastContainer, toast } from '../components/modern/ToastNotification';
 import {
     classifyError,
     showErrorToast,
     showSuccessToast,
+    showOfflineToast,
+    hideOfflineToast,
     retryWithBackoff,
     cacheData,
     getCachedData,
@@ -16,14 +21,6 @@ import {
     formatErrorForDisplay,
     safeAsync,
 } from './errorHandling';
-
-// Mock Mantine notifications
-vi.mock('@mantine/notifications', () => ({
-    notifications: {
-        show: vi.fn(),
-        hide: vi.fn(),
-    },
-}));
 
 // Mock navigator.onLine
 let isOnline = true;
@@ -38,9 +35,14 @@ describe('Error Handling Utilities', () => {
         localStorage.clear();
         isOnline = true;
         vi.useFakeTimers();
+        toast.clear();
     });
 
     afterEach(() => {
+        act(() => {
+            toast.clear();
+            vi.runOnlyPendingTimers();
+        });
         vi.useRealTimers();
     });
 
@@ -295,6 +297,112 @@ describe('Error Handling Utilities', () => {
         });
     });
 
+    describe('toast notifications', () => {
+        it('should render showErrorToast with alert semantics, retry action, and autoClose', () => {
+            const onRetry = vi.fn();
+            render(React.createElement(ToastContainer));
+
+            act(() => {
+                showErrorToast('Save failed', 'Could not reach the server.', {
+                    severity: 'error',
+                    onRetry,
+                    autoClose: 4000,
+                });
+            });
+
+            const alert = screen.getByRole('alert');
+            expect(alert).toHaveTextContent('Save failed');
+            expect(alert).toHaveTextContent('Could not reach the server.');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+            expect(onRetry).toHaveBeenCalledTimes(1);
+
+            act(() => {
+                vi.advanceTimersByTime(4000);
+            });
+            expect(screen.getByRole('alert')).toHaveClass('toast-card--leaving');
+
+            act(() => {
+                vi.advanceTimersByTime(700);
+            });
+            expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        });
+
+        it('should map warning/info/critical severities and support autoClose: false', () => {
+            render(React.createElement(ToastContainer));
+
+            act(() => {
+                showErrorToast('Notice', 'Heads up', { severity: 'warning', autoClose: false });
+                showErrorToast('Fatal', 'System halted', { severity: 'critical', autoClose: false });
+            });
+
+            expect(screen.getByRole('status')).toHaveTextContent('Notice');
+            expect(screen.getByRole('alert')).toHaveTextContent('Fatal');
+
+            act(() => {
+                vi.advanceTimersByTime(30_000);
+            });
+
+            expect(screen.getByRole('status')).not.toHaveClass('toast-card--leaving');
+            expect(screen.getByRole('alert')).not.toHaveClass('toast-card--leaving');
+        });
+
+        it('should render showSuccessToast with status semantics and auto-dismiss after 3000ms', () => {
+            render(React.createElement(ToastContainer));
+
+            act(() => {
+                showSuccessToast('Saved', 'Changes were stored.');
+            });
+
+            const status = screen.getByRole('status');
+            expect(status).toHaveTextContent('Saved');
+            expect(status).toHaveTextContent('Changes were stored.');
+
+            act(() => {
+                vi.advanceTimersByTime(3000);
+            });
+            expect(screen.getByRole('status')).toHaveClass('toast-card--leaving');
+
+            act(() => {
+                vi.advanceTimersByTime(700);
+            });
+            expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        });
+
+        it('should show persistent offline toast with stable id and dismiss it via hideOfflineToast', () => {
+            const onRetry = vi.fn();
+            render(React.createElement(ToastContainer));
+
+            act(() => {
+                showOfflineToast(onRetry);
+                showOfflineToast(onRetry);
+            });
+
+            const statuses = screen.getAllByRole('status');
+            expect(statuses).toHaveLength(1);
+            expect(statuses[0]).toHaveTextContent('You are offline');
+            expect(statuses[0]).toHaveTextContent('Some features may not be available.');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+            expect(onRetry).toHaveBeenCalledTimes(1);
+
+            act(() => {
+                vi.advanceTimersByTime(60_000);
+            });
+            expect(screen.getByRole('status')).not.toHaveClass('toast-card--leaving');
+
+            act(() => {
+                hideOfflineToast();
+            });
+            expect(screen.getByRole('status')).toHaveClass('toast-card--leaving');
+
+            act(() => {
+                vi.advanceTimersByTime(700);
+            });
+            expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        });
+    });
+
     describe('safeAsync', () => {
         it('should return result on success', async () => {
             const fn = vi.fn().mockResolvedValue('success');
@@ -315,14 +423,19 @@ describe('Error Handling Utilities', () => {
             expect(errorHandler).toHaveBeenCalledWith(expect.any(Error));
         });
 
-        it('should use default error handler if none provided', async () => {
+        it('should use default error handler and show error toast if none provided', async () => {
+            render(React.createElement(ToastContainer));
             const fn = vi.fn().mockRejectedValue(new Error('Failed'));
             const safeFn = safeAsync(fn);
 
-            const result = await safeFn();
+            let result: unknown;
+            await act(async () => {
+                result = await safeFn();
+            });
 
             expect(result).toBeNull();
-            // Would show error toast in real usage
+            expect(screen.getByRole('alert')).toHaveTextContent('Operation failed');
+            expect(screen.getByRole('alert')).toHaveTextContent('Failed');
         });
     });
 });
