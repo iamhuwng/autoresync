@@ -74,6 +74,9 @@ export interface QuestionMarkingResult {
   maxScore: number;
   feedback: string;
   partialCredit?: boolean;
+  modelAnswers?: string[];
+  originalSentence?: string;
+  writingResult?: import('../types/thcs-test.types').WritingGradingResult;
 }
 
 /**

@@ -49,7 +49,7 @@ vi.mock('./thcsAutoMarking.service', () => ({
 // However, `gradeWritingQuestions` needs full RTDB context. So we also
 // create a parallel test by dynamically importing the file.
 
-import { gradeWritingQuestions } from './thcsWritingGrading.service';
+import { gradePendingWritingResultsInMemory, gradeWritingQuestions } from './thcsWritingGrading.service';
 import type { THCSSection, THCSGradingResult, WritingGradingTier } from '../types/thcs-test.types';
 
 // ═══════════════════════════════════════════════════════════════
@@ -481,5 +481,177 @@ describe('gradeWritingQuestions', () => {
         await expect(
             gradeWritingQuestions(result, sections, 'session-1', 'student-1')
         ).resolves.not.toThrow();
+    });
+});
+
+describe('gradePendingWritingResultsInMemory', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('grades Tier 1 and Tier 2 writing questions in memory, recalculates totals/sections, and performs zero RTDB writes', async () => {
+        const { update } = await import('firebase/database');
+        mockGradeWritingAnswer.mockResolvedValue({
+            ok: true,
+            data: { score: 88, feedback: 'Accurate rewrite preserving the original meaning.' },
+            meta: { model: 'groq/qwen3.8-27b', attempts: 1 },
+        });
+
+        const sections: THCSSection[] = [
+            {
+                id: 'section-mcq',
+                name: 'PART A: MCQ',
+                order: 0,
+                totalPoints: 2,
+                pointMode: 'auto',
+                instructionText: 'Choose A, B, C, or D.',
+                isCustomInstruction: false,
+                layout: 'single-column',
+                questions: [{
+                    id: 'q-1',
+                    questionNumber: 1,
+                    type: 'mcq-grammar',
+                    questionText: 'Q1',
+                    options: ['A', 'B', 'C', 'D'],
+                    correctAnswer: 'A',
+                }],
+            },
+            makeWritingSection([
+                {
+                    questionNumber: 2,
+                    type: 'sentence-rewrite',
+                    originalSentence: 'She is very beautiful.',
+                    modelAnswers: ['She is very pretty.'],
+                    autoGradeWriting: true,
+                },
+                {
+                    questionNumber: 3,
+                    type: 'sentence-rewrite-keyword',
+                    originalSentence: 'It is too cold to swim.',
+                    modelAnswers: ['It is not warm enough to swim.'],
+                    autoGradeWriting: true,
+                    keyword: 'enough',
+                },
+            ]),
+        ];
+
+        const initial: THCSGradingResult = {
+            testId: 'thcs-practice-1',
+            studentId: 'student-1',
+            totalPoints: 2,
+            maxPoints: 4,
+            scaledScore: 5,
+            sectionResults: [],
+            questionResults: {
+                1: {
+                    questionNumber: 1,
+                    isCorrect: true,
+                    studentAnswer: 'A',
+                    correctAnswer: 'A',
+                    pointsEarned: 2,
+                    pointsMax: 2,
+                },
+                2: {
+                    questionNumber: 2,
+                    isCorrect: false,
+                    studentAnswer: 'She is very pretty.',
+                    correctAnswer: undefined,
+                    pointsEarned: 0,
+                    pointsMax: 1,
+                    writingResult: {
+                        studentAnswer: 'She is very pretty.',
+                        modelAnswers: ['She is very pretty.'],
+                        gradingTier: 'pending',
+                    },
+                },
+                3: {
+                    questionNumber: 3,
+                    isCorrect: false,
+                    studentAnswer: 'The weather is not warm enough for swimming.',
+                    correctAnswer: undefined,
+                    pointsEarned: 0,
+                    pointsMax: 1,
+                    writingResult: {
+                        studentAnswer: 'The weather is not warm enough for swimming.',
+                        modelAnswers: ['It is not warm enough to swim.'],
+                        gradingTier: 'pending',
+                    },
+                },
+            },
+            gradedAt: 1_700_000_000_000,
+            gradingStatus: 'auto-graded',
+        };
+
+        const graded = await gradePendingWritingResultsInMemory(initial, sections);
+
+        // Zero legacy game_sessions RTDB writes
+        expect(update).not.toHaveBeenCalled();
+        expect(mockCreateTrustedNotification).not.toHaveBeenCalled();
+        expect(mockGradeWritingAnswer).toHaveBeenCalledTimes(1);
+
+        // Both Q2 (Tier 1 auto-correct) and Q3 (Tier 2 ai-correct) earn full marks
+        expect(graded.questionResults[2]!.isCorrect).toBe(true);
+        expect(graded.questionResults[2]!.pointsEarned).toBe(1);
+        expect(graded.questionResults[2]!.writingResult?.gradingTier).toBe('auto-correct');
+        expect('aiFeedback' in (graded.questionResults[2]!.writingResult || {})).toBe(false);
+
+        expect(graded.questionResults[3]!.isCorrect).toBe(true);
+        expect(graded.questionResults[3]!.pointsEarned).toBe(1);
+        expect(graded.questionResults[3]!.writingResult).toEqual({
+            studentAnswer: 'The weather is not warm enough for swimming.',
+            modelAnswers: ['It is not warm enough to swim.'],
+            gradingTier: 'ai-correct',
+            aiScore: 88,
+            aiFeedback: 'Accurate rewrite preserving the original meaning.',
+        });
+
+        // Recalculated totals, section breakdown, and gradingStatus
+        expect(graded.totalPoints).toBe(4);
+        expect(graded.maxPoints).toBe(4);
+        expect(graded.scaledScore).toBe(10);
+        expect(graded.gradingStatus).toBe('fully-graded');
+        expect(graded.sectionResults).toHaveLength(2);
+        expect(graded.sectionResults[1]!.correctCount).toBe(2);
+        expect(graded.sectionResults[1]!.pointsEarned).toBe(2);
+        expect(graded.sectionResults[1]!.intentBreakdown['sentence-rewrite']).toEqual({ correct: 1, total: 1 });
+        expect(graded.sectionResults[1]!.intentBreakdown['sentence-rewrite-keyword']).toEqual({ correct: 1, total: 1 });
+    });
+
+    it('keeps gradingStatus auto-graded when a writing question falls back to teacher-review or has autoGradeWriting disabled', async () => {
+        const { update } = await import('firebase/database');
+        mockGradeWritingAnswer.mockRejectedValue(new Error('gateway timeout'));
+
+        const sections = [makeWritingSection([
+            {
+                questionNumber: 1,
+                type: 'sentence-rewrite',
+                originalSentence: 'She is very beautiful.',
+                modelAnswers: ['She is very pretty indeed.'],
+                autoGradeWriting: true,
+            },
+            {
+                questionNumber: 2,
+                type: 'sentence-rewrite',
+                originalSentence: 'He works hard.',
+                modelAnswers: ['He is a hard worker.'],
+                autoGradeWriting: false,
+            },
+        ])];
+
+        const initial = makeGradingResult({
+            1: 'She is very attractive indeed.',
+            2: 'He is a hard worker.',
+        });
+
+        const graded = await gradePendingWritingResultsInMemory(initial, sections);
+
+        expect(update).not.toHaveBeenCalled();
+        expect(graded.questionResults[1]!.writingResult?.gradingTier).toBe('teacher-review');
+        expect(graded.questionResults[1]!.writingResult?.aiFeedback).toContain('Manual Review Required');
+        expect(graded.questionResults[1]!.pointsEarned).toBe(0);
+        expect(graded.questionResults[2]!.writingResult?.gradingTier).toBe('pending');
+        expect(graded.gradingStatus).toBe('auto-graded');
+        expect(graded.totalPoints).toBe(0);
+        expect(graded.scaledScore).toBe(0);
     });
 });

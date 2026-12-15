@@ -33,8 +33,8 @@ import THCSPassagePanel from '../thcs-student/THCSPassagePanel';
 import THCSSubmitConfirmation from '../thcs-student/THCSSubmitConfirmation';
 
 import { markThcsTest, thcsResultToTestMarkingResult } from '../../services/thcsAutoMarking.service';
-import { gradeWritingQuestions } from '../../services/thcsWritingGrading.service';
-import { saveTestResult } from '../../services/testResults.service';
+import { gradePendingWritingResultsInMemory } from '../../services/thcsWritingGrading.service';
+import { getTestResult, saveTestResult } from '../../services/testResults.service';
 import { notifyCommittedEvent } from '../../services/notificationProducerClient';
 import { getThcsTestFromFirebase } from '../../services/thcsTestStorage';
 import { shuffleTest } from '../../utils/thcsShuffle';
@@ -66,7 +66,7 @@ import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../../config/featureRegistry';
 import { ThcsSectionAudio } from './ThcsSectionAudio';
 
-import type { THCSTest } from '../../types/thcs-test.types';
+import type { SectionResult, THCSGradingStatus, THCSTest } from '../../types/thcs-test.types';
 import type { PracticeContext } from '../../types/practice.types';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -334,6 +334,17 @@ const THCSPracticeInner: React.FC<{
     const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const submissionStartedRef = useRef(false);
+    const committedGradingSnapshotRef = useRef<{
+        resultId: string;
+        totalPoints: number;
+        maxPoints: number;
+        scaledScore: number;
+        percentage: number;
+        pendingWritingCount: number;
+        gradingStatus: THCSGradingStatus;
+        sectionResults: SectionResult[];
+        questionCorrectMap: Record<string, boolean>;
+    } | null>(null);
     const [questionResults, setQuestionResults] = useState<Record<string, boolean>>({});
     const [scoreDisplay, setScoreDisplay] = useState<{
         scaledScore: number;
@@ -620,40 +631,6 @@ const THCSPracticeInner: React.FC<{
         try {
             if (timerRef.current) clearInterval(timerRef.current);
 
-            // Grade the test
-            const gradingResult = markThcsTest(
-                testData.id,
-                user.uid,
-                testData.sections,
-                answers
-            );
-
-            // Build question results map
-            const results: Record<string, boolean> = {};
-            for (const [qNum, qr] of Object.entries(gradingResult.questionResults)) {
-                results[qNum] = qr.isCorrect;
-            }
-            setQuestionResults(results);
-
-            // Convert to TestMarkingResult
-            const { markingResult, thcsData } = thcsResultToTestMarkingResult(
-                gradingResult,
-                testData.metadata,
-                testData.sections
-            );
-
-            const percentage = gradingResult.maxPoints > 0
-                ? Math.round((gradingResult.totalPoints / gradingResult.maxPoints) * 100 * 10) / 10
-                : 0;
-
-            setScoreDisplay({
-                scaledScore: gradingResult.scaledScore,
-                rawScore: gradingResult.totalPoints,
-                maxRaw: gradingResult.maxPoints,
-                percentage,
-                pendingWritingCount: thcsData.pendingWritingCount,
-            });
-
             const { academicContext, resultContext } = buildThcsPracticePersistenceContext({
                 materialId,
                 practiceContext,
@@ -673,8 +650,116 @@ const THCSPracticeInner: React.FC<{
                 })
                 : undefined;
 
-            // Save the canonical result once, using the attempt-scoped identity on homework retries.
+            // Reuse any already-committed canonical grading snapshot on in-session or post-reload retries
+            // so non-deterministic AI writing grading cannot diverge from the immutable RTDB result.
             const submitCourse = Boolean(attemptHandle && audioClient && thcsScope.courseId);
+            const expectedCommittedResultId = savedAudioResult.current ?? homeworkIdentity?.resultId ?? null;
+            let committedSnapshot = (
+                expectedCommittedResultId
+                && committedGradingSnapshotRef.current?.resultId === expectedCommittedResultId
+            )
+                ? committedGradingSnapshotRef.current
+                : null;
+
+            if (!committedSnapshot && !submitCourse && homeworkIdentity?.resultId) {
+                // Fail closed if RTDB lookup rejects so a transient error on a post-reload retry
+                // cannot fall through to non-deterministic AI regrading and diverge from RTDB.
+                const existingResult = await getTestResult(homeworkIdentity.resultId);
+                if (
+                    existingResult
+                    && existingResult.resultId === homeworkIdentity.resultId
+                    && existingResult.studentId === user.uid
+                    && existingResult.testId === testData.id
+                    && existingResult.submissionOperationId === homeworkIdentity.submissionOperationId
+                ) {
+                    const existingTotal = Number(existingResult.totalScore ?? 0);
+                    const existingMax = Number(existingResult.maxScore ?? 0);
+                    const existingScaled = typeof existingResult.thcsData?.scaledScore === 'number'
+                        ? existingResult.thcsData.scaledScore
+                        : (existingMax > 0 ? Math.round((existingTotal / existingMax) * 10 * 10) / 10 : 0);
+                    const existingPct = existingMax > 0
+                        ? Math.round((existingTotal / existingMax) * 100 * 10) / 10
+                        : Number(existingResult.percentage ?? 0);
+                    const existingPending = Number((existingResult.thcsData as { pendingWritingCount?: number } | undefined)?.pendingWritingCount ?? 0);
+                    const existingStatus = (
+                        (existingResult.thcsData as { gradingStatus?: THCSGradingStatus } | undefined)?.gradingStatus
+                        ?? (existingPending > 0 ? 'auto-graded' : 'fully-graded')
+                    );
+                    const existingQuestionMap: Record<string, boolean> = {};
+                    for (const qr of existingResult.questionResults || []) {
+                        existingQuestionMap[String(qr.questionNumber)] = Boolean(qr.isCorrect);
+                    }
+                    committedSnapshot = {
+                        resultId: existingResult.resultId,
+                        totalPoints: existingTotal,
+                        maxPoints: existingMax,
+                        scaledScore: existingScaled,
+                        percentage: existingPct,
+                        pendingWritingCount: existingPending,
+                        gradingStatus: existingStatus,
+                        sectionResults: existingResult.thcsData?.sectionResults ?? [],
+                        questionCorrectMap: existingQuestionMap,
+                    };
+                    committedGradingSnapshotRef.current = committedSnapshot;
+                }
+            }
+
+            let effectiveSnapshot = committedSnapshot;
+            let markingResultForSave: ReturnType<typeof thcsResultToTestMarkingResult>['markingResult'] | null = null;
+            let thcsDataForSave: ReturnType<typeof thcsResultToTestMarkingResult>['thcsData'] | null = null;
+
+            if (!effectiveSnapshot) {
+                // Grade the test (including two-tier AI writing grading before persisting immutable test_results)
+                let gradingResult = markThcsTest(
+                    testData.id,
+                    user.uid,
+                    testData.sections,
+                    answers
+                );
+                if (!submitCourse && gradingResult.gradingStatus === 'auto-graded') {
+                    gradingResult = await gradePendingWritingResultsInMemory(gradingResult, testData.sections);
+                }
+
+                const questionCorrectMap: Record<string, boolean> = {};
+                for (const [qNum, qr] of Object.entries(gradingResult.questionResults)) {
+                    questionCorrectMap[qNum] = qr.isCorrect;
+                }
+
+                const converted = thcsResultToTestMarkingResult(
+                    gradingResult,
+                    testData.metadata,
+                    testData.sections
+                );
+                markingResultForSave = converted.markingResult;
+                thcsDataForSave = converted.thcsData;
+
+                const computedPercentage = gradingResult.maxPoints > 0
+                    ? Math.round((gradingResult.totalPoints / gradingResult.maxPoints) * 100 * 10) / 10
+                    : 0;
+
+                effectiveSnapshot = {
+                    resultId: homeworkIdentity?.resultId ?? '',
+                    totalPoints: gradingResult.totalPoints,
+                    maxPoints: gradingResult.maxPoints,
+                    scaledScore: gradingResult.scaledScore,
+                    percentage: computedPercentage,
+                    pendingWritingCount: converted.thcsData.pendingWritingCount,
+                    gradingStatus: gradingResult.gradingStatus,
+                    sectionResults: gradingResult.sectionResults,
+                    questionCorrectMap,
+                };
+            }
+
+            setQuestionResults(effectiveSnapshot.questionCorrectMap);
+            setScoreDisplay({
+                scaledScore: effectiveSnapshot.scaledScore,
+                rawScore: effectiveSnapshot.totalPoints,
+                maxRaw: effectiveSnapshot.maxPoints,
+                percentage: effectiveSnapshot.percentage,
+                pendingWritingCount: effectiveSnapshot.pendingWritingCount,
+            });
+
+            // Save the canonical result once, using the attempt-scoped identity on homework retries.
             const versionScope = { ...thcsScope, versionId: testData.externalAudioVersionId };
             const resultId = submitCourse
                 ? (await audioClient!.submitThcsCourse(versionScope, attemptHandle!, answers, timeElapsed)).resultId
@@ -685,7 +770,14 @@ const THCSPracticeInner: React.FC<{
                 testData.id,
                 user.uid,
                 user.displayName || 'Student',
-                markingResult,
+                markingResultForSave ?? {
+                    totalScore: effectiveSnapshot.totalPoints,
+                    maxScore: effectiveSnapshot.maxPoints,
+                    percentage: Math.round(effectiveSnapshot.percentage),
+                    completedAt: Date.now(),
+                    questionResults: [],
+                    summary: { correct: 0, incorrect: 0, partialCredit: 0, totalQuestions: 0 },
+                },
                 {
                     title: testData.metadata.title,
                     type: 'THCS-THPT',
@@ -698,7 +790,11 @@ const THCSPracticeInner: React.FC<{
                 undefined,
                 academicContext,
                 resultContext,
-                thcsData,
+                thcsDataForSave ?? {
+                    scaledScore: effectiveSnapshot.scaledScore,
+                    sectionResults: effectiveSnapshot.sectionResults,
+                    intentBreakdown: {},
+                },
                 undefined,
                 homeworkIdentity || attemptHandle ? {
                     ...(homeworkIdentity ? {
@@ -709,6 +805,12 @@ const THCSPracticeInner: React.FC<{
                     ...(attemptHandle ? { thcsMaterialVersionId: testData.externalAudioVersionId } : {}),
                 } : undefined,
             );
+            if (!submitCourse) {
+                committedGradingSnapshotRef.current = {
+                    ...effectiveSnapshot,
+                    resultId,
+                };
+            }
             if (attemptHandle && audioClient && !submitCourse) {
                 savedAudioResult.current = resultId;
                 await audioClient.retainThcsResult(versionScope, resultId, attemptHandle);
@@ -746,10 +848,10 @@ const THCSPracticeInner: React.FC<{
                             await submitHomework(
                                 practiceContext.submissionId,
                                 resultId,
-                                gradingResult.totalPoints,
-                                gradingResult.maxPoints,
-                                percentage,
-                                gradingResult.scaledScore,
+                                effectiveSnapshot.totalPoints,
+                                effectiveSnapshot.maxPoints,
+                                effectiveSnapshot.percentage,
+                                effectiveSnapshot.scaledScore,
                                 timeElapsed,
                                 homeworkIntegrity,
                                 shouldNullify || false,
@@ -823,25 +925,19 @@ const THCSPracticeInner: React.FC<{
             if (timerExpired) toast.warning("Time's up! Your answers have been submitted.");
 
             // Fire-and-forget: academic record
-            if (gradingResult.gradingStatus === 'fully-graded') {
+            if (effectiveSnapshot.gradingStatus === 'fully-graded') {
                 import('../../services/academicRecordService').then(({ updateThcsProgress }) => {
                     updateThcsProgress(user.uid, {
                         resultId,
                         testId: testData.id,
                         testTitle: testData.metadata.title,
-                        scaledScore: gradingResult.scaledScore,
+                        scaledScore: effectiveSnapshot.scaledScore,
                         gradeLevel: testData.metadata.gradeLevel || 9,
                         examType: testData.metadata.examType || 'general',
-                        sectionResults: gradingResult.sectionResults,
+                        sectionResults: effectiveSnapshot.sectionResults,
                     }).catch(err => console.warn('Academic record update failed:', err));
                 }).catch(err => console.warn('Failed to load academicRecordService:', err));
 
-            }
-
-            // Fire-and-forget: writing grading
-            if (gradingResult.gradingStatus === 'auto-graded') {
-                gradeWritingQuestions(gradingResult, testData.sections, `practice_${materialId}`, user.uid, resultId)
-                    .catch(err => console.warn('Background writing grading failed:', err));
             }
 
             // Fire-and-forget: formative feedback generation from the saved result

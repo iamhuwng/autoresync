@@ -1,5 +1,9 @@
 ﻿# Result View Surface Map
 
+## 2026-12-16 THCS Practice Writing-Grade Persistence & Teacher Formative Feedback Write-Back
+
+`THCSPracticeView` (`/student/practice/:materialId` and `/student/homework/:homeworkId/test`) now runs two-tier THCS sentence-rewriting grading (`gradePendingWritingResultsInMemory`) before calling `saveTestResult()` / `submitHomework()`, persisting optional `originalSentence`, `modelAnswers`, `writingResult`, and `feedback` directly onto canonical `test_results/{resultId}/questionResults[]` on initial create and reusing the committed canonical grading snapshot on in-session or post-reload homework retries (eliminating the broken post-submit write to `game_sessions/practice_*`). No new result shell, route, or entry owner is added; `ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`, `ResultDetailPage`, and live-session `THCSTestLayout` keep their existing ownership.
+
 ## 2026-12-16 Teacher Workspace Findings Sweep — Writing Grading Studio Sync (F20)
 
 `WritingGradingPage` (`/teacher/grading/writing/:submissionId`, writing `editor` lifecycle role) retires legacy `TeacherHeader` and aligns onto Teacher View Warm-Matte Focused Studio styling (`.teacher-workspace-viewport`, full-bleed sticky studio bar, `TeacherStateBlock`, `useTeacherNavigationGuard`, `TeacherOriginState` back navigation, shared `toast` announcements, and `NativeDialog` for leave/takeover/regrade/suggestions dialogs) across `WritingGradingPage.tsx` and its mounted `src/components/writing-grading/*` sub-surfaces. No saved-result shell (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), `ResultDetailPage` dispatch, `AcademicRecordPage`, `TeacherStudentHistoryPage`, or `test_results/{resultId}` storage path changes.

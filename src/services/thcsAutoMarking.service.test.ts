@@ -270,6 +270,108 @@ describe('thcsResultToTestMarkingResult', () => {
         // mcq-grammar: Q2 wrong, Q3 correct = 1/2
         expect(thcsData.intentBreakdown['mcq-grammar']).toEqual({ correct: 1, total: 2 });
     });
+
+    it('preserves graded writing feedback, modelAnswers, originalSentence, and excludes resolved writing items from pendingWritingCount', () => {
+        const sections: THCSSection[] = [
+            makeSection({
+                id: 's-writing',
+                name: 'PART E',
+                totalPoints: 2,
+                questions: [
+                    {
+                        id: 'q-1',
+                        questionNumber: 1,
+                        type: 'sentence-rewrite',
+                        questionText: 'Rewrite the sentence.',
+                        originalSentence: 'She started learning English 3 years ago.',
+                        modelAnswers: ['She has learned English for 3 years.'],
+                        options: ['', '', '', ''],
+                        correctAnswer: 'A',
+                        autoGradeWriting: true,
+                    },
+                    {
+                        id: 'q-2',
+                        questionNumber: 2,
+                        type: 'sentence-rewrite-keyword',
+                        questionText: 'Rewrite using the keyword.',
+                        originalSentence: 'The test was too difficult to finish.',
+                        modelAnswers: ['The test was not easy enough to finish.'],
+                        options: ['', '', '', ''],
+                        correctAnswer: 'A',
+                        autoGradeWriting: true,
+                    },
+                ],
+            }),
+        ];
+
+        const gradingResult: THCSGradingResult = {
+            testId: 'test-writing-adapter',
+            studentId: 'student-1',
+            totalPoints: 1,
+            maxPoints: 2,
+            scaledScore: 5,
+            sectionResults: [],
+            questionResults: {
+                1: {
+                    questionNumber: 1,
+                    isCorrect: true,
+                    studentAnswer: 'She has been learning English for 3 years.',
+                    correctAnswer: undefined,
+                    pointsEarned: 1,
+                    pointsMax: 1,
+                    writingResult: {
+                        studentAnswer: 'She has been learning English for 3 years.',
+                        modelAnswers: ['She has learned English for 3 years.'],
+                        gradingTier: 'ai-correct',
+                        aiScore: 95,
+                        aiFeedback: 'Grammatically accurate present perfect rewrite.',
+                    },
+                },
+                2: {
+                    questionNumber: 2,
+                    isCorrect: false,
+                    studentAnswer: 'The test was quite hard.',
+                    correctAnswer: undefined,
+                    pointsEarned: 0,
+                    pointsMax: 1,
+                    writingResult: {
+                        studentAnswer: 'The test was quite hard.',
+                        modelAnswers: ['The test was not easy enough to finish.'],
+                        gradingTier: 'teacher-review',
+                        aiScore: 60,
+                        aiFeedback: 'Missing keyword usage; needs teacher check.',
+                    },
+                },
+            },
+            gradedAt: 1_700_000_000_000,
+            gradingStatus: 'auto-graded',
+        };
+
+        const { markingResult, thcsData } = thcsResultToTestMarkingResult(
+            gradingResult,
+            { title: 'Writing Practice', duration: 30 },
+            sections,
+        );
+
+        expect(thcsData.pendingWritingCount).toBe(1);
+        expect(markingResult.questionResults[0]).toMatchObject({
+            questionNumber: 1,
+            questionType: 'writing',
+            isCorrect: true,
+            score: 1,
+            maxScore: 1,
+            feedback: 'Grammatically accurate present perfect rewrite.',
+            originalSentence: 'She started learning English 3 years ago.',
+            modelAnswers: ['She has learned English for 3 years.'],
+            writingResult: expect.objectContaining({ gradingTier: 'ai-correct', aiScore: 95 }),
+        });
+        expect(markingResult.questionResults[1]).toMatchObject({
+            questionNumber: 2,
+            isCorrect: false,
+            score: 0,
+            feedback: 'Missing keyword usage; needs teacher check.',
+        });
+    });
 });
 
 describe('checkRawTextAnswer', () => {

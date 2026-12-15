@@ -207,7 +207,21 @@ describe('student-private THCS homework result against the exact current RTDB ru
             await assertFails(actor.ref().update({ [authorityPath]: receipt }));
         }
         await assertFails(teacherDb.ref(resultPath).update({ overallFeedback: 'Unauthorized teacher feedback' }));
+        await assertFails(teacherDb.ref(resultPath).update({ studentName: 'Tampered Name' }));
         await assertFails(teacherDb.ref(resultPath).remove());
+        // Receipt-bound assigning teacher may persist AI formative feedback fields only (no deletions or unrelated fields)
+        await assertSucceeds(teacherDb.ref(resultPath).update({
+            formativeFeedback: { resultId: absentResultId, generatedAt: result.createdAt + 2, aiSummary: 'Good job.' },
+            feedbackGenerationMeta: { kind: 'thcs', lastAttemptAt: result.createdAt + 2, lastOutcome: 'saved-ai', lastError: null },
+        }));
+        await assertFails(environment.authenticatedContext('foreign-teacher').database().ref(resultPath).update({
+            feedbackGenerationMeta: { kind: 'thcs', lastAttemptAt: result.createdAt + 3 },
+        }));
+        await assertFails(teacherDb.ref(`${resultPath}/formativeFeedback`).remove());
+        await assertFails(teacherDb.ref().update({
+            [`${resultPath}/formativeFeedback`]: { resultId: absentResultId, generatedAt: result.createdAt + 4 },
+            [`${resultPath}/overallFeedback`]: 'Sneaky teacher note',
+        }));
         for (const mutation of [
             { studentId: foreignStudentId }, { testId: 'foreign-test' }, { sessionCode: 'foreign-session' },
             { submittedAt: result.submittedAt + 1 }, { createdAt: result.createdAt + 1 },

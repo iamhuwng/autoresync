@@ -8,8 +8,9 @@ const {
     mockShuffleTest,
     mockMarkThcsTest,
     mockThcsResultToTestMarkingResult,
+    mockGetTestResult,
     mockSaveTestResult,
-    mockGradeWritingQuestions,
+    mockGradePendingWritingResultsInMemory,
     mockNotifyCommittedEvent,
     mockGetSubmissionById,
     mockSubmitHomework,
@@ -31,8 +32,9 @@ const {
     mockShuffleTest: vi.fn(),
     mockMarkThcsTest: vi.fn(),
     mockThcsResultToTestMarkingResult: vi.fn(),
+    mockGetTestResult: vi.fn(),
     mockSaveTestResult: vi.fn(),
-    mockGradeWritingQuestions: vi.fn(),
+    mockGradePendingWritingResultsInMemory: vi.fn(),
     mockNotifyCommittedEvent: vi.fn(),
     mockGetSubmissionById: vi.fn(),
     mockSubmitHomework: vi.fn(),
@@ -137,10 +139,11 @@ vi.mock('../../services/thcsAutoMarking.service', () => ({
 }));
 
 vi.mock('../../services/thcsWritingGrading.service', () => ({
-    gradeWritingQuestions: (...args: unknown[]) => mockGradeWritingQuestions(...args),
+    gradePendingWritingResultsInMemory: (...args: unknown[]) => mockGradePendingWritingResultsInMemory(...args),
 }));
 
 vi.mock('../../services/testResults.service', () => ({
+    getTestResult: (...args: unknown[]) => mockGetTestResult(...args),
     saveTestResult: (...args: unknown[]) => mockSaveTestResult(...args),
 }));
 
@@ -263,8 +266,9 @@ describe('THCSPracticeView', () => {
                 pendingWritingCount: 0,
             },
         });
+        mockGetTestResult.mockResolvedValue(null);
         mockSaveTestResult.mockResolvedValue('result-1');
-        mockGradeWritingQuestions.mockResolvedValue(undefined);
+        mockGradePendingWritingResultsInMemory.mockImplementation(async (result) => result);
         mockNotifyCommittedEvent.mockResolvedValue({ success: true });
         mockTriggerFormativeFeedbackForSavedResult.mockResolvedValue(undefined);
         mockUpdateThcsProgress.mockResolvedValue(undefined);
@@ -498,5 +502,306 @@ describe('THCSPracticeView', () => {
                 visibilityOwnerTeacherId: 'teacher-99',
             }),
         );
+    }, 15000);
+
+    it('grades pending writing questions in memory BEFORE saveTestResult and submitHomework so AI scores persist cleanly', async () => {
+        const callOrder: string[] = [];
+        const initialAutoGraded = {
+            totalPoints: 0,
+            maxPoints: 2,
+            scaledScore: 0,
+            gradingStatus: 'auto-graded',
+            sectionResults: [],
+            questionResults: {
+                '1': {
+                    questionNumber: 1,
+                    isCorrect: false,
+                    pointsEarned: 0,
+                    pointsMax: 2,
+                    writingResult: { gradingTier: 'pending' },
+                },
+            },
+        };
+        const aiGraded = {
+            totalPoints: 2,
+            maxPoints: 2,
+            scaledScore: 10,
+            gradingStatus: 'fully-graded',
+            sectionResults: [],
+            questionResults: {
+                '1': {
+                    questionNumber: 1,
+                    isCorrect: true,
+                    pointsEarned: 2,
+                    pointsMax: 2,
+                    writingResult: {
+                        gradingTier: 'ai-correct',
+                        aiScore: 92,
+                        aiFeedback: 'Natural and accurate sentence rewrite.',
+                    },
+                },
+            },
+        };
+
+        mockMarkThcsTest.mockReturnValueOnce(initialAutoGraded);
+        mockGradePendingWritingResultsInMemory.mockImplementationOnce(async (result, sections) => {
+            callOrder.push('gradePendingWritingResultsInMemory');
+            expect(result).toBe(initialAutoGraded);
+            expect(sections).toEqual(thcsTestFixture.sections);
+            return aiGraded;
+        });
+        mockThcsResultToTestMarkingResult.mockImplementationOnce((result) => {
+            callOrder.push('thcsResultToTestMarkingResult');
+            expect(result).toBe(aiGraded);
+            return {
+                markingResult: {
+                    totalScore: 2,
+                    maxScore: 2,
+                    percentage: 100,
+                    completedAt: 1_700_000_000_000,
+                    questionResults: [],
+                    summary: { correct: 1, incorrect: 0, partialCredit: 0, totalQuestions: 1 },
+                },
+                thcsData: { pendingWritingCount: 0, scaledScore: 10, sectionResults: [], intentBreakdown: {} },
+            };
+        });
+        mockSaveTestResult.mockImplementationOnce(async () => {
+            callOrder.push('saveTestResult');
+            return '-P2vOtvgXx1Vn6A5Ueku';
+        });
+        mockSubmitHomework.mockImplementationOnce(async () => {
+            callOrder.push('submitHomework');
+        });
+
+        await submitPracticeAttempt({
+            type: 'homework',
+            homeworkId: 'homework-1',
+            submissionId: 'submission-1',
+        } as any);
+
+        await waitFor(() => expect(mockSubmitHomework).toHaveBeenCalledTimes(1));
+
+        expect(callOrder).toEqual([
+            'gradePendingWritingResultsInMemory',
+            'thcsResultToTestMarkingResult',
+            'saveTestResult',
+            'submitHomework',
+        ]);
+        expect(mockSubmitHomework).toHaveBeenCalledWith(
+            'submission-1',
+            '-P2vOtvgXx1Vn6A5Ueku',
+            2,
+            2,
+            100,
+            10,
+            expect.any(Number),
+            undefined,
+            false,
+        );
+        await waitFor(() => expect(mockUpdateThcsProgress).toHaveBeenCalledTimes(1));
+    }, 15000);
+
+    it('reuses committed canonical grading snapshot on homework retry and post-reload retry without rerunning AI grading', async () => {
+        const initialAutoGraded = {
+            totalPoints: 0,
+            maxPoints: 2,
+            scaledScore: 0,
+            gradingStatus: 'auto-graded',
+            sectionResults: [],
+            questionResults: {
+                '1': { questionNumber: 1, isCorrect: false, pointsEarned: 0, pointsMax: 2, writingResult: { gradingTier: 'pending' } },
+            },
+        };
+        const firstAiVerdict = {
+            totalPoints: 2,
+            maxPoints: 2,
+            scaledScore: 10,
+            gradingStatus: 'fully-graded',
+            sectionResults: [],
+            questionResults: {
+                '1': { questionNumber: 1, isCorrect: true, pointsEarned: 2, pointsMax: 2, writingResult: { gradingTier: 'ai-correct', aiScore: 94 } },
+            },
+        };
+        const conflictingSecondAiVerdict = {
+            totalPoints: 0,
+            maxPoints: 2,
+            scaledScore: 0,
+            gradingStatus: 'auto-graded',
+            sectionResults: [],
+            questionResults: {
+                '1': { questionNumber: 1, isCorrect: false, pointsEarned: 0, pointsMax: 2, writingResult: { gradingTier: 'teacher-review' } },
+            },
+        };
+
+        mockMarkThcsTest.mockReturnValue(initialAutoGraded);
+        mockGradePendingWritingResultsInMemory
+            .mockResolvedValueOnce(firstAiVerdict)
+            .mockResolvedValueOnce(conflictingSecondAiVerdict);
+        mockThcsResultToTestMarkingResult.mockImplementation((res) => ({
+            markingResult: {
+                totalScore: res.totalPoints,
+                maxScore: res.maxPoints,
+                percentage: res.maxPoints > 0 ? Math.round((res.totalPoints / res.maxPoints) * 100) : 0,
+                completedAt: 1_700_000_000_000,
+                questionResults: [],
+                summary: { correct: res.totalPoints > 0 ? 1 : 0, incorrect: res.totalPoints > 0 ? 0 : 1, partialCredit: 0, totalQuestions: 1 },
+            },
+            thcsData: {
+                pendingWritingCount: res.gradingStatus === 'fully-graded' ? 0 : 1,
+                scaledScore: res.scaledScore,
+                sectionResults: [],
+                intentBreakdown: {},
+                gradingStatus: res.gradingStatus,
+            },
+        }));
+
+        // First attempt: saveTestResult commits -P2vOtvgXx1Vn6A5Ueku, then submitHomework fails transiently
+        mockGetSubmissionById.mockResolvedValue({
+            id: 'submission-1', homeworkId: 'homework-1', studentId: 'student-1', status: 'in_progress',
+        });
+        mockSaveTestResult.mockResolvedValue('-P2vOtvgXx1Vn6A5Ueku');
+        mockSubmitHomework.mockRejectedValueOnce(new Error('Firestore transient failure')).mockResolvedValueOnce(undefined);
+
+        // Prepare soloProgress to return the persisted stableResultId on the in-session retry
+        mockReadSoloProgress
+            .mockResolvedValueOnce({ progress: null, matchedKey: null })
+            .mockResolvedValueOnce({
+                matchedKey: 'solo-progress-homework-key',
+                progress: {
+                    acceptedResultId: '-P2vOtvgXx1Vn6A5Ueku',
+                    submissionOperationId: 'submission-1__submit',
+                    attemptId: 'submission-1',
+                    answers: {},
+                    currentQuestion: 0,
+                    timeElapsed: 0,
+                },
+            });
+
+        await submitPracticeAttempt(
+            { type: 'homework', homeworkId: 'homework-1', submissionId: 'submission-1' } as any,
+            undefined,
+            false,
+        );
+        // Wait for attempt 1's catch/finally cleanup to re-enable Submit
+        await waitFor(() => expect(mockSubmitHomework).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(mockGetSubmissionById).toHaveBeenCalledTimes(3));
+        await waitFor(() => expect(screen.getByRole('button', { name: /submit/i })).not.toBeDisabled());
+
+        // Retry in same session: must NOT rerun AI grading, must submit the exact committed 2/2 (100%, 10) score
+        fireEvent.click(screen.getByRole('button', { name: /submit/i }));
+        fireEvent.click(await screen.findByRole('button', { name: /confirm submit/i }));
+
+        await waitFor(() => expect(mockSubmitHomework).toHaveBeenCalledTimes(2));
+        expect(mockGradePendingWritingResultsInMemory).toHaveBeenCalledTimes(1);
+        expect(mockSubmitHomework).toHaveBeenNthCalledWith(
+            2,
+            'submission-1',
+            '-P2vOtvgXx1Vn6A5Ueku',
+            2,
+            2,
+            100,
+            10,
+            expect.any(Number),
+            undefined,
+            false,
+        );
+
+        // Post-reload retry: fresh component instance with empty ref reads committed canonical result from RTDB
+        mockReadSoloProgress.mockResolvedValue({
+            matchedKey: 'solo-progress-homework-key',
+            progress: {
+                acceptedResultId: '-P2vOtvgXx1Vn6A5Ueku',
+                submissionOperationId: 'submission-1__submit',
+                attemptId: 'submission-1',
+                answers: {},
+                currentQuestion: 0,
+                timeElapsed: 0,
+            },
+        });
+        mockGetTestResult.mockResolvedValueOnce({
+            resultId: '-P2vOtvgXx1Vn6A5Ueku',
+            studentId: 'student-1',
+            testId: 'thcs-test-1',
+            submissionOperationId: 'submission-1__submit',
+            totalScore: 2,
+            maxScore: 2,
+            percentage: 100,
+            questionResults: [{ questionNumber: 1, isCorrect: true, score: 2, maxScore: 2 }],
+            thcsData: { scaledScore: 10, sectionResults: [], pendingWritingCount: 0, gradingStatus: 'fully-graded' },
+        });
+        mockSubmitHomework.mockResolvedValueOnce(undefined);
+
+        render(
+            <THCSPracticeView
+                materialId="material-1"
+                practiceContext={{ type: 'homework', homeworkId: 'homework-1', submissionId: 'submission-1' } as any}
+            />,
+        );
+
+        const submitButtons = await screen.findAllByRole('button', { name: /submit/i });
+        fireEvent.click(submitButtons[submitButtons.length - 1]!);
+        const confirmButtons = await screen.findAllByRole('button', { name: /confirm submit/i });
+        fireEvent.click(confirmButtons[confirmButtons.length - 1]!);
+
+        await waitFor(() => expect(mockSubmitHomework).toHaveBeenCalledTimes(3));
+        // Still only called once total across initial + in-session retry + post-reload retry!
+        expect(mockGradePendingWritingResultsInMemory).toHaveBeenCalledTimes(1);
+        expect(mockSubmitHomework).toHaveBeenNthCalledWith(
+            3,
+            'submission-1',
+            '-P2vOtvgXx1Vn6A5Ueku',
+            2,
+            2,
+            100,
+            10,
+            expect.any(Number),
+            undefined,
+            false,
+        );
+    }, 20000);
+
+    it('fails closed without regrading or submitting homework when canonical result lookup rejects on retry', async () => {
+        mockReadSoloProgress.mockResolvedValue({
+            matchedKey: 'solo-progress-homework-key',
+            progress: {
+                acceptedResultId: '-P2vOtvgXx1Vn6A5Ueku',
+                submissionOperationId: 'submission-1__submit',
+                attemptId: 'submission-1',
+                answers: {},
+                currentQuestion: 0,
+                timeElapsed: 0,
+            },
+        });
+        mockGetSubmissionById.mockResolvedValue({
+            id: 'submission-1', homeworkId: 'homework-1', studentId: 'student-1', status: 'in_progress',
+        });
+        mockMarkThcsTest.mockReturnValue({
+            totalPoints: 0,
+            maxPoints: 2,
+            scaledScore: 0,
+            gradingStatus: 'auto-graded',
+            sectionResults: [],
+            questionResults: {
+                '1': { questionNumber: 1, isCorrect: false, pointsEarned: 0, pointsMax: 2, writingResult: { gradingTier: 'pending' } },
+            },
+        });
+        mockGetTestResult.mockRejectedValueOnce(new Error('RTDB lookup unavailable'));
+
+        render(
+            <THCSPracticeView
+                materialId="material-1"
+                practiceContext={{ type: 'homework', homeworkId: 'homework-1', submissionId: 'submission-1' } as any}
+            />,
+        );
+
+        fireEvent.click(await screen.findByRole('button', { name: /submit/i }));
+        fireEvent.click(await screen.findByRole('button', { name: /confirm submit/i }));
+
+        await waitFor(() => expect(mockGetTestResult).toHaveBeenCalledWith('-P2vOtvgXx1Vn6A5Ueku'));
+        await waitFor(() => expect(screen.getByRole('button', { name: /submit/i })).not.toBeDisabled());
+
+        expect(mockGradePendingWritingResultsInMemory).not.toHaveBeenCalled();
+        expect(mockSaveTestResult).not.toHaveBeenCalled();
+        expect(mockSubmitHomework).not.toHaveBeenCalled();
     }, 15000);
 });

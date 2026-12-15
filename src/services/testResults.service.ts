@@ -28,7 +28,7 @@ import {
 } from '../types/results.types';
 import type { ResultContext } from '../types/solo.types';
 import { saveGuestResult } from './guestResultsService';
-import type { SectionResult } from '../types/thcs-test.types';
+import type { SectionResult, WritingGradingResult } from '../types/thcs-test.types';
 import type { FormativeFeedback } from '../types/thcs-test.types';
 import { resolveResultOwnership } from './resultOwnershipResolver';
 import {
@@ -76,6 +76,10 @@ export interface TestResultRecord {
     feedback: string;
     // Teacher feedback (PRD-0015: Phase 5)
     teacherFeedback?: string;
+    // THCS sentence-rewrite context & AI/Tier-1 grading snapshot
+    modelAnswers?: string[];
+    originalSentence?: string;
+    writingResult?: WritingGradingResult;
   }>;
 
   // Summary
@@ -701,6 +705,9 @@ export async function saveTestResult(
         studentAnswer: qr.studentAnswer ?? '',
         correctAnswer: qr.correctAnswer ?? '',
         feedback: qr.feedback ?? '',
+        ...(qr.originalSentence ? { originalSentence: qr.originalSentence } : {}),
+        ...(qr.modelAnswers && qr.modelAnswers.length > 0 ? { modelAnswers: qr.modelAnswers } : {}),
+        ...(qr.writingResult ? { writingResult: qr.writingResult } : {}),
       })),
 
       correct: markingResult.summary.correct,
