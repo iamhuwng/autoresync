@@ -11,7 +11,7 @@
 - `CONTEXT.md`
 - `docs/adr/0001-retired-material-purge-boundary.md`
 - `documentation/architecture/upload-storage-authority.md`
-- `documentation/rules/temporary-prd0055-authority-sync-closure-lessons.md`
+- `documentation/rules/infrastructure.md#rule-19`
 
 ---
 
