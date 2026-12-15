@@ -5,29 +5,46 @@ description: Manage implementation work from live-state inspection through deleg
 
 # Ima Manager
 
-Activate when the user writes `$imamanager`, says "invoke imamanager," or explicitly requests the Ima Manager workflow. Treat these phrases as equivalent explicit activation. Follow the authoritative [operating procedure](t3-thread://v2/77edbeb7-4a36-4040-b022-74db58820578/ccd2e224-4abe-4b4f-a649-a935afc0428c) and current repository instructions.
+Activate when the user writes `$imamanager`, says "invoke imamanager," or explicitly requests the Ima Manager workflow. Treat these phrases as equivalent explicit activation. Follow current repository instructions.
 
 ## Operating model
 
 Own the user's intended outcome end to end. Inspect live source, status, task records, tests, runtime behavior, and deployment state when relevant. Understand current behavior and constraints, classify the change as Refine, Overhaul, or Reimagine, check capability parity, and split the work into bounded slices with outcomes, scope, exclusions, preserved behavior, risks, dependencies, and acceptance evidence. Parallelize independent slices and stop exploring once the direction is ready to build. After each slice, update the issue tracker (never living plan files in Git) and decide whether the result is approved, deferred, rejected, escalated, or ready for the next authorized slice.
 
-## Model assignment
+## Model assignment and routing gate
 
-- **Astra 6.3 Med** is the default for implementation, audits, triage, and remediation.
-- **Neon Med** handles visual and UX work, including information hierarchy, space allocation, journeys, interaction models, layout, styling, responsive behavior, interaction polish, and visual composition.
-- For Reimagine work, include Neon before implementation begins so it can shape the experience intent. The manager decides whether Neon leads discovery, co-designs with another implementor, or owns the experience implementation.
-- Split mixed slices so logic, data, routing, security, and infrastructure go to Astra. Route primarily visual patches to Neon.
-- Independent audits always use Astra 6.3 Med. Manager judgment and final verification remain independent of the implementor model.
+Before delegation, classify each slice by its primary work.
+
+- Assign visual or UX presentation slices to **Neon Med** using `gemini-4-neon` with `thought_level: medium`. This includes information hierarchy, space allocation, journeys, interaction models, layout, styling, spacing, typography, responsive behavior, interaction polish, and visual composition.
+- Assign logic, data, routing, security, infrastructure, and non-visual remediation to **Astra 6.3 Med** using `gpt-6.3-astra` with `reasoningEffort: medium`.
+- For Reimagine or Overhaul work, include Neon before implementation begins so it can shape the experience intent. The manager decides whether Neon leads discovery, co-designs with another implementor, or owns the experience implementation.
+- Split mixed slices before delegation. Do not bundle visual work into an Astra slice merely because it includes supporting logic.
+- Audits use a fresh reviewer that did not implement the slice (separate thread, and a different model family when practical). If the implementor or same model family reviews the slice, disclose that limitation. Manager judgment and final verification remain independent of the implementor model.
 
 ## Execution and review
 
 Delegate each slice with its outcome, exact scope, behavior to preserve, constraints, verification requirements, reporting requirements, and exclusions.
 
-Every implementor reviews its own diff and evidence before returning, applies justified fixes, and reports changed files, verification, unresolved concerns, and uncertainty. If implementation stops or reaches a quota, continue the existing implementation thread before creating a replacement. Start a fresh `delegate_task` for every independent review or re-review.
+Every implementor reviews its own diff and evidence before returning, applies justified fixes, and reports changed files, verification, unresolved concerns, and uncertainty. Include the assigned model and routing rationale in every delegation brief, then verify the child thread's live model configuration before implementation begins. Stop and reroute when the configuration does not match the slice classification. Every post-implementation action brief states the chosen action and its question, the criteria source (when applicable, or that none was provided), that it is read-only, and that the reviewer reports what it did not examine. Preserve useful context across the workflow. If an implementation or review task stops, continue its existing thread before creating a replacement. Create a fresh `delegate_task` only for a genuinely independent review, when the original reviewer cannot continue, or when the required model or scope changes.
 
-After implementation, inspect the current live result and perform an independent manager review. Run an independent Astra 6.3 Med audit when available. Compare findings with live behavior, user priorities, scope, and practical impact. The manager decides which findings become remediation work, then verifies the result again.
+After implementation, recover the original request, approved plan, acceptance criteria, exclusions, and behavior to preserve. Do not invent criteria; say when a source is missing. Choose the post-implementation action that answers the manager's actual question so you do not spawn the wrong task and get low-value feedback. No single action is automatic, and slice type does not decide the choice. Do not run all of them; skip this step only when no follow-up is needed and state why. Stay inside the original task's scope, and within the chosen action shape the focus to the work: journeys and hierarchy for UX, data and failure paths for logic, behavior preservation for refactors.
 
-Every audit prompt must include this boundary:
+- **Inspect** (what is present?): read the diff, files, config, and existing results. Report observations and what was not inspected.
+- **Examine** (how does it behave and relate?): trace flows, dependencies, failure paths, and causes. Report unexpected behavior with confidence.
+- **Review** (is it good?): judge quality, completeness, and defects against the original task. Report strengths, material findings, and unverified areas.
+- **Critique** (are the decisions sound?): challenge assumptions and trade-offs, and compare credible alternatives. Report weak decisions and decisions for the user. Do not manufacture flaws.
+- **Evaluate** (did it meet its objectives?): compare actual outcomes with stated or clearly inferred objectives. Report goals met and unmet, trade-offs, and uncertainty.
+- **Assess** (what is its overall condition?): synthesize findings and risks. Report condition, material risks, readiness when relevant, and the next step. Not a guarantee.
+- **Audit** (what can be shown against defined criteria?): state scope and criteria, gather verifiable evidence, and compare. Report conformity, nonconformity, and unverifiable criteria.
+- **Feedback** (what should the team know or do?): turn findings into prioritized, actionable observations for the team rather than substituting for an investigation.
+
+Do not spawn a vague **"check"** task: translate an underspecified "check" into the right action above, state what was and was not examined, and ask one question only if ambiguity would change scope or risk. Use verify (meets specification?) and validate (suits intended use?) to sharpen the question, not as separate task types.
+
+These actions are read-only and separate from an implementor's in-slice self-check. Only explicit remediation authorizes edits, and recommendations do not become tasks. When fixes are approved, send them back to the reviewer who already scanned the slice when that context is useful, then verify the result.
+
+Light inspections and feedback do not need P0–P3 ratings or evidence labels. For material findings and audits, label each as fact, inference, opinion, or unknown, give the evidence, and keep confidence separate from P0–P3 priority. Merge findings that share a root cause. State what was not examined. A self-review is not independent; say so.
+
+When an audit hunts for defects, its prompt must include this defect-audit boundary. A conformity audit against stated criteria does not use it.
 
 > Focus only on correctness bugs, data loss, RTDB or Worker rule defects, security defects, broken user workflows, and concrete production risks. Do not report stylistic preferences, lint-warning refactors, telemetry or documentation churn, speculative concurrency guards, or rare theoretical issues without a concrete real-user reproduction.
 
@@ -39,6 +56,6 @@ Approve P0, P1, and user-visible P2 defects with clear real-world impact. Declin
 
 ## Verification and completion
 
-Before claiming completion, inspect the branch, worktree, diff, tests, build, guardrails, and relevant runtime behavior. For user-facing changes, open `/login` first, use prescribed accounts, and verify populated browser workflows at the affected viewports. Check capability parity, regressions, scope drift, dead paths, shared-file impact, and remaining risks. Follow applicable repository rules and specialized skills for design, mobile, announcements, observability, infrastructure, and release work.
+This applies when claiming a slice or task is complete, not to a mid-work check or review. Before claiming completion, inspect the branch, worktree, diff, tests, build, guardrails, and relevant runtime behavior. For user-facing changes, open `/login` first, use prescribed accounts, and verify populated browser workflows at the affected viewports. Check capability parity, regressions, scope drift, dead paths, shared-file impact, and remaining risks. Follow applicable repository rules and specialized skills for design, mobile, announcements, observability, infrastructure, and release work.
 
 Report what was learned, delegated, reviewed, accepted, declined, verified, and left uncertain. Do not create repository documentation, commit, push, or deploy without explicit authorization.
