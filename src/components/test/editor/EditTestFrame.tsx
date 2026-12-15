@@ -1,7 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { Text, Group, ActionIcon, Badge } from '@mantine/core';
-import { Button, Card } from '../../modern';
-import { IconDeviceFloppy, IconX, IconSettings, IconList, IconFiles, IconKey } from '@tabler/icons-react';
+import React, { useState, useEffect, useId } from 'react';
+import { IconDeviceFloppy, IconX, IconSettings, IconList, IconFiles, IconKey, IconLock } from '@tabler/icons-react';
+import './classic-editor-warm-matte.css';
 
 export type EditorTab = 'questions' | 'context' | 'answerKey' | 'settings';
 
@@ -68,6 +67,9 @@ export const EditTestFrame: React.FC<EditTestFrameProps> = ({
     const [tempTitle, setTempTitle] = useState(title);
     const [tempDuration, setTempDuration] = useState(duration);
     const [bulkTimerValue, setBulkTimerValue] = useState(30);
+    const durationInputId = useId();
+    const bulkTimerInputId = useId();
+    const publicCheckboxId = useId();
 
     useEffect(() => {
         setTempTitle(title);
@@ -103,259 +105,202 @@ export const EditTestFrame: React.FC<EditTestFrameProps> = ({
     };
 
     const renderSettingsTab = () => (
-        <div style={{ padding: '2rem', maxWidth: '600px', margin: '0 auto' }}>
-            <Text size="xl" fw={700} mb="lg">Test Settings</Text>
+        <div className="ce-settings">
+            <h2 className="ce-settings-title">Test Settings</h2>
 
-            <div style={{ marginBottom: '2rem' }}>
-                <Text fw={600} mb="xs">Visibility</Text>
-                <div style={{
-                    padding: '1rem',
-                    background: 'rgba(255,255,255,0.5)',
-                    borderRadius: '0.5rem',
-                    border: '1px solid rgba(0,0,0,0.1)',
-                    marginBottom: '1rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    opacity: readOnly ? 0.65 : 1,
-                }}>
+            <div className="ce-settings-section">
+                <h3 className="ce-settings-heading">Visibility</h3>
+                <div className={`ce-settings-card ce-settings-card--row${readOnly ? ' ce-settings-card--readonly' : ''}`}>
                     <div>
-                        <Text size="sm" fw={600}>Public Test</Text>
-                        <Text size="xs" c="dimmed">
+                        <label htmlFor={publicCheckboxId} className="ce-label">
+                            Public Test
+                        </label>
+                        <p className="ce-hint">
                             {readOnly
                                 ? 'Only the test owner can change this setting'
                                 : 'Allow other teachers to see and use this test'}
-                        </Text>
+                        </p>
                     </div>
-                    <label style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        cursor: readOnly ? 'not-allowed' : 'pointer',
-                    }}>
-                        <input
-                            type="checkbox"
-                            checked={isPublic}
-                            onChange={(e) => !readOnly && onIsPublicChange && onIsPublicChange(e.target.checked)}
-                            disabled={readOnly}
-                            style={{
-                                width: '1.25rem',
-                                height: '1.25rem',
-                                cursor: readOnly ? 'not-allowed' : 'pointer',
-                                accentColor: '#8b5cf6',
-                            }}
-                        />
-                    </label>
+                    <input
+                        id={publicCheckboxId}
+                        type="checkbox"
+                        className="ce-checkbox-solo"
+                        checked={isPublic}
+                        onChange={(e) => !readOnly && onIsPublicChange && onIsPublicChange(e.target.checked)}
+                        disabled={readOnly}
+                    />
                 </div>
+            </div>
 
-                <Text fw={600} mb="xs">Bulk Actions</Text>
-                <div style={{
-                    padding: '1rem',
-                    background: 'rgba(255,255,255,0.5)',
-                    borderRadius: '0.5rem',
-                    border: '1px solid rgba(0,0,0,0.1)',
-                    marginBottom: '1rem',
-                    opacity: readOnly ? 0.65 : 1,
-                }}>
-                    <Text size="sm" mb="xs">Set timer for all questions</Text>
-                    <div style={{ display: 'flex', gap: '1rem' }}>
-                        <input
-                            type="number"
-                            value={bulkTimerValue || 30}
-                            onChange={(e) => setBulkTimerValue(parseInt(e.target.value) || 0)}
-                            disabled={readOnly}
-                            style={{ padding: '0.5rem', borderRadius: '0.25rem', border: '1px solid #ccc', width: '100px', cursor: readOnly ? 'not-allowed' : undefined }}
-                        />
-                        <Button
-                            variant="glass"
+            <div className="ce-settings-section">
+                <h3 className="ce-settings-heading">Bulk Actions</h3>
+                <div className={`ce-settings-card${readOnly ? ' ce-settings-card--readonly' : ''}`}>
+                    <label htmlFor={bulkTimerInputId} className="ce-label">
+                        Set timer for all questions
+                    </label>
+                    <div className="ce-row ce-row--wrap">
+                        <div className="ce-number-suffix-wrap">
+                            <input
+                                id={bulkTimerInputId}
+                                type="number"
+                                min={0}
+                                className="ce-input ce-frame-duration-input"
+                                value={bulkTimerValue || 30}
+                                onChange={(e) => setBulkTimerValue(parseInt(e.target.value, 10) || 0)}
+                                disabled={readOnly}
+                                style={{ width: '100px' }}
+                            />
+                            <span className="ce-unit">sec</span>
+                        </div>
+                        <button
+                            type="button"
+                            className="ce-btn ce-btn--secondary"
                             disabled={readOnly || !onBulkSetTimer}
                             onClick={() => !readOnly && onBulkSetTimer && onBulkSetTimer(bulkTimerValue || 30)}
                         >
                             Apply to All
-                        </Button>
+                        </button>
                     </div>
                 </div>
+            </div>
 
-                <Text fw={600} mb="xs">Solo Practice Options (PRD-0025)</Text>
-                <div style={{
-                    padding: '1rem',
-                    background: 'rgba(255,255,255,0.5)',
-                    borderRadius: '0.5rem',
-                    border: '1px solid rgba(0,0,0,0.1)',
-                    opacity: readOnly ? 0.65 : 1,
-                }}>
-                    <Text size="sm" mb="xs">Configure how this test behaves when students take it solo.</Text>
-                    <Button
-                        variant="glass"
-                        disabled={readOnly || !onOpenPracticeSettings}
-                        onClick={() => !readOnly && onOpenPracticeSettings && onOpenPracticeSettings()}
-                    >
-                        Configure Solo Practice Rules...
-                    </Button>
+            <div className="ce-settings-section">
+                <h3 className="ce-settings-heading">Solo Practice Options (PRD-0025)</h3>
+                <div className={`ce-settings-card${readOnly ? ' ce-settings-card--readonly' : ''}`}>
+                    <p className="ce-hint">Configure how this test behaves when students take it solo.</p>
+                    <div>
+                        <button
+                            type="button"
+                            className="ce-btn ce-btn--secondary"
+                            disabled={readOnly || !onOpenPracticeSettings}
+                            onClick={() => !readOnly && onOpenPracticeSettings && onOpenPracticeSettings()}
+                        >
+                            Configure Solo Practice Rules...
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
     );
 
     return (
-        <Card
-            variant="glass"
-            style={{
-                width: '75vw',     // Proportional to screen — stable across tabs
-                maxWidth: '1200px', // Cap for ultra-wide monitors
-                height: '85vh',
-                display: 'flex',
-                flexDirection: 'column',
-                overflow: 'hidden',
-                background: 'linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(240, 253, 250, 0.95) 100%)',
-                border: '1px solid rgba(16, 185, 129, 0.2)',
-                boxShadow: '0 8px 32px rgba(16, 185, 129, 0.15)'
-            }}
-        >
+        <div className="ce-frame">
             {/* Read-Only Banner */}
             {readOnly && (
-                <div style={{
-                    padding: '0.6rem 1.5rem',
-                    background: 'linear-gradient(90deg, rgba(245,158,11,0.12) 0%, rgba(251,191,36,0.08) 100%)',
-                    borderBottom: '1px solid rgba(245,158,11,0.3)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.5rem',
-                    flexShrink: 0,
-                }}>
-                    <span style={{ fontSize: '1rem' }}>🔒</span>
-                    <Text size="sm" fw={600} style={{ color: '#92400e' }}>
-                        View Only — This test belongs to another teacher. You can browse but not edit.
-                    </Text>
+                <div className="ce-banner ce-banner--warn" role="status">
+                    <IconLock size={16} aria-hidden="true" />
+                    <span>View Only — This test belongs to another teacher. You can browse but not edit.</span>
                 </div>
             )}
 
             {/* Header Section */}
-            <div style={{
-                padding: '1rem 1.5rem',
-                background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.08) 0%, rgba(59, 130, 246, 0.08) 100%)',
-                borderBottom: '1px solid rgba(139, 92, 246, 0.15)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexShrink: 0,
-            }}>
+            <div className="ce-frame-header">
                 {/* Left: Title */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flex: 1 }}>
+                <div className="ce-frame-title-area">
                     {isEditingTitle && !readOnly ? (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <div className="ce-frame-title-edit">
                             <input
+                                type="text"
+                                className="ce-input"
                                 value={tempTitle}
                                 onChange={(e) => setTempTitle(e.target.value)}
                                 onKeyDown={handleKeyDown}
+                                aria-label="Test title"
                                 autoFocus
-                                style={{
-                                    fontSize: '1.25rem',
-                                    fontWeight: 700,
-                                    padding: '0.25rem 0.5rem',
-                                    borderRadius: '0.375rem',
-                                    border: '1px solid #8b5cf6',
-                                    outline: 'none',
-                                    color: '#1e293b'
-                                }}
                             />
-                            <ActionIcon size="sm" variant="filled" color="violet" onClick={handleTitleSave}>
-                                <IconDeviceFloppy size={16} />
-                            </ActionIcon>
+                            <button
+                                type="button"
+                                className="ce-icon-btn ce-icon-btn--primary"
+                                onClick={handleTitleSave}
+                                aria-label="Save title"
+                            >
+                                <IconDeviceFloppy size={16} aria-hidden="true" />
+                            </button>
                         </div>
                     ) : (
-                        <div
+                        <button
+                            type="button"
+                            className="ce-frame-title-trigger"
                             onClick={() => !readOnly && setIsEditingTitle(true)}
-                            style={{
-                                cursor: readOnly ? 'default' : 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '0.5rem'
-                            }}
+                            disabled={readOnly}
+                            title={readOnly ? title : 'Click to edit test title'}
                         >
-                            <Text size="xl" fw={700} style={{ color: '#1e293b' }}>{title}</Text>
+                            <span className="ce-frame-title">{title}</span>
                             {!readOnly && (
-                                <Badge variant="light" color="gray" size="sm">Click to edit</Badge>
+                                <span className="ce-badge ce-badge--neutral">Click to edit</span>
                             )}
-                        </div>
+                        </button>
                     )}
                 </div>
 
                 {/* Center: Duration */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginRight: '2rem' }}>
-                    <Text size="sm" fw={600} c="dimmed">Duration:</Text>
-                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                        <input
-                            type="number"
-                            value={tempDuration}
-                            onChange={(e) => setTempDuration(parseInt(e.target.value) || 0)}
-                            onBlur={handleDurationBlur}
-                            disabled={readOnly}
-                            style={{
-                                width: '60px',
-                                padding: '0.25rem 0.5rem',
-                                borderRadius: '0.375rem',
-                                border: '1px solid rgba(139, 92, 246, 0.3)',
-                                textAlign: 'center',
-                                fontWeight: 600,
-                                backgroundColor: 'rgba(255,255,255,0.5)',
-                                cursor: readOnly ? 'not-allowed' : undefined,
-                            }}
-                        />
-                        <Text size="xs" c="dimmed" style={{ marginLeft: '0.25rem' }}>min</Text>
-                    </div>
+                <div className="ce-frame-duration">
+                    <label htmlFor={durationInputId} className="ce-frame-duration-label">
+                        Duration:
+                    </label>
+                    <input
+                        id={durationInputId}
+                        type="number"
+                        min={0}
+                        className="ce-input ce-input--sm ce-frame-duration-input"
+                        value={tempDuration}
+                        onChange={(e) => setTempDuration(parseInt(e.target.value, 10) || 0)}
+                        onBlur={handleDurationBlur}
+                        disabled={readOnly}
+                    />
+                    <span className="ce-unit">min</span>
                 </div>
 
                 {/* Right: Actions */}
-                <Group>
+                <div className="ce-frame-actions">
                     {extraActions}
                     {readOnly ? (
-                        <Button
-                            variant="glass"
+                        <button
+                            type="button"
+                            className="ce-btn ce-btn--secondary"
                             disabled
-                            style={{ opacity: 0.5, cursor: 'not-allowed' }}
                         >
                             View Only
-                        </Button>
+                        </button>
                     ) : (
-                        <Button
-                            variant="primary"
-                            icon={<IconDeviceFloppy size={18} />}
-                            loading={isSaving}
+                        <button
+                            type="button"
+                            className="ce-btn ce-btn--primary"
+                            disabled={isSaving}
                             onClick={onSave}
                         >
-                            {saveLabel}
-                        </Button>
+                            {isSaving ? (
+                                <span className="ce-spinner ce-spinner--sm ce-spinner--on-primary" aria-hidden="true" />
+                            ) : (
+                                <IconDeviceFloppy size={16} aria-hidden="true" />
+                            )}
+                            <span>{saveLabel}</span>
+                        </button>
                     )}
-                    <ActionIcon
-                        variant="subtle"
-                        color="gray"
-                        size="lg"
+                    <button
+                        type="button"
+                        className="ce-icon-btn"
                         onClick={onCancel}
+                        aria-label="Close test editor"
                     >
-                        <IconX size={24} />
-                    </ActionIcon>
-                </Group>
+                        <IconX size={18} aria-hidden="true" />
+                    </button>
+                </div>
             </div>
 
             {/* Tabs / Toolbar */}
-            <div style={{
-                padding: '0.5rem 1.5rem',
-                borderBottom: '1px solid rgba(0,0,0,0.05)',
-                background: 'rgba(255,255,255,0.5)',
-                display: 'flex',
-                gap: '2rem'
-            }}>
+            <div className="ce-tabs" role="tablist" aria-label="Test editor sections">
                 <TabButton
                     active={activeTab === 'questions'}
                     onClick={() => onTabChange('questions')}
-                    icon={<IconList size={18} />}
+                    icon={<IconList size={16} aria-hidden="true" />}
                     label="Questions"
                     badge={questionCount}
                 />
                 <TabButton
                     active={activeTab === 'context'}
                     onClick={() => onTabChange('context')}
-                    icon={<IconFiles size={18} />}
+                    icon={<IconFiles size={16} aria-hidden="true" />}
                     label="Context & Resources"
                     badge={resourceCount}
                 />
@@ -363,32 +308,29 @@ export const EditTestFrame: React.FC<EditTestFrameProps> = ({
                     <TabButton
                         active={activeTab === 'answerKey'}
                         onClick={() => onTabChange('answerKey')}
-                        icon={<IconKey size={18} />}
+                        icon={<IconKey size={16} aria-hidden="true" />}
                         label="Answer Key"
                     />
                 )}
-                {/* Spacer */}
-                <div style={{ flex: 1 }} />
-
+                <div className="ce-tabs-spacer" />
                 {!hiddenTabs.includes('settings') && (
                     <TabButton
                         active={activeTab === 'settings'}
                         onClick={() => onTabChange('settings')}
-                        icon={<IconSettings size={18} />}
+                        icon={<IconSettings size={16} aria-hidden="true" />}
                         label="Settings"
                     />
                 )}
             </div>
 
             {/* Main Content Area */}
-            <div style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
+            <div className="ce-frame-main">
                 {activeTab === 'settings' && !hiddenTabs.includes('settings') ? renderSettingsTab() : children}
             </div>
-        </Card>
+        </div>
     );
 };
 
-// Helper Subfolder
 interface TabButtonProps {
     active: boolean;
     onClick: () => void;
@@ -399,27 +341,18 @@ interface TabButtonProps {
 
 const TabButton: React.FC<TabButtonProps> = ({ active, onClick, icon, label, badge }) => (
     <button
+        type="button"
+        role="tab"
+        aria-selected={active}
+        className={`ce-tab${active ? ' ce-tab--active' : ''}`}
         onClick={onClick}
-        style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.5rem',
-            padding: '0.5rem 0',
-            background: 'transparent',
-            border: 'none',
-            borderBottom: active ? '2px solid #8b5cf6' : '2px solid transparent',
-            color: active ? '#8b5cf6' : '#64748b',
-            fontWeight: active ? 600 : 500,
-            cursor: 'pointer',
-            transition: 'all 0.2s ease'
-        }}
     >
         {icon}
         <span>{label}</span>
         {badge !== undefined && (
-            <Badge size="xs" variant={active ? "filled" : "light"} color={active ? "violet" : "gray"}>
+            <span className={`ce-badge ${active ? 'ce-badge--sage-solid' : 'ce-badge--neutral'}`}>
                 {badge}
-            </Badge>
+            </span>
         )}
     </button>
 );

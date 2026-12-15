@@ -15,10 +15,6 @@ const { mockUseAuth, mockListeningSave, mockMove, mockUploadAudio, mockResourceM
   })),
 }));
 
-vi.mock('@mantine/core', () => ({
-  Modal: ({ opened, children }: any) => (opened ? <div>{children}</div> : null),
-}));
-
 vi.mock('./QuestionEditorPanel', () => ({
   default: ({ isImagePassage }: any) => <div data-testid="flat-question-editor">{isImagePassage ? 'Image question answer editor' : 'Flat Question Editor'}</div>,
 }));
