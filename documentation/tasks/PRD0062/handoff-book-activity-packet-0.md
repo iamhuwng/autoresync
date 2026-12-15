@@ -57,7 +57,7 @@ Start Packet 1 only after reading:
 - `documentation/tasks/PRD0062/storage-design-book-activity-packet-0.md`
 - `documentation/tasks/PRD0062/findings-book-activity-baseline.md`
 - `documentation/tasks/PRD0062/traceability-book-activity-v1.md`
-- `documentation/rules/temporary-prd0055-authority-sync-closure-lessons.md`
+- `documentation/rules/infrastructure.md#rule-19`
 - `documentation/rules/infrastructure.md` before DB path/rules/index writes
 
 ## Current State
@@ -68,7 +68,7 @@ Source docs read:
 - `C:\Users\The Lord\.codex\RTK.md`
 - `C:\Users\The Lord\.agents\skills\caveman\SKILL.md`
 - `.agents/skills/handoff-writer/SKILL.md`
-- `documentation/rules/temporary-prd0055-authority-sync-closure-lessons.md`
+- PRD-0055 temporary closure lessons (retired; current authority: `documentation/rules/infrastructure.md#rule-19`)
 - `documentation/rules/infrastructure.md`
 - `documentation/tasks/generate-tasks.md`
 - PRD, architecture, master orchestration, all eight component task lists, template, findings, traceability.
@@ -156,7 +156,7 @@ C:\Users\The Lord\Desktop\luyentap-writing-import-rebased
 
 Follow:
 - AGENTS.md
-- documentation/rules/temporary-prd0055-authority-sync-closure-lessons.md
+- documentation/rules/infrastructure.md#rule-19
 - documentation/rules/infrastructure.md before DB path/rules/index writes
 - documentation/tasks/PRD0062/tasks-book-activity-01-domain-security-foundation.md
 - documentation/tasks/PRD0062/contracts-book-activity-packet-1.md

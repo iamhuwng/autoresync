@@ -49,7 +49,7 @@ Packet contract template:
 - [ ] Use one packet-scoped implementation branch or worktree at a time. A separate integration branch may collect completed packet commits only after packet exit criteria pass; do not implement all phases directly in one long-lived branch.
 - [ ] Implement one packet per conversation by default.
 - [ ] A conversation may stop mid-packet only with a handoff note that records exact remaining subtasks.
-- [ ] Each new conversation must start by reading this master task list, the relevant component task list, the PRD requirement body, accepted current PRD0062 amendments (including `PRD0062-architecture-and-delivery-amendment-2026-08-15.md`), AGENTS.md, `documentation/rules/temporary-prd0055-authority-sync-closure-lessons.md`, and the latest findings/handoff notes.
+- [ ] Each new conversation must start by reading this master task list, the relevant component task list, the PRD requirement body, accepted current PRD0062 amendments (including `PRD0062-architecture-and-delivery-amendment-2026-08-15.md`), AGENTS.md, `documentation/rules/infrastructure.md#rule-19`, and the latest findings/handoff notes.
 - [ ] Each implementation conversation must also read `documentation/architecture/book-activity-runtime-and-assembly.md` before changing PRD0062 code or architecture docs.
 - [ ] Keep findings append-only. Do not rewrite old implementation narrative as if it was always current.
 - [ ] Label evidence as `Historical evidence`, `Current live contract`, `Superseded claim`, or `Open blocker` when updating findings, handoffs, traceability, or architecture notes.
@@ -112,7 +112,7 @@ Packet 0 must also create a storage-design packet covering Activity materials, d
 ## Global Stop Conditions
 
 - [ ] Stop if the PRD, this master task list, a required component task list, or `AGENTS.md` is missing or unreadable.
-- [ ] Stop if `documentation/rules/temporary-prd0055-authority-sync-closure-lessons.md` is unread or contradicted by the packet plan.
+- [ ] Stop if `documentation/rules/infrastructure.md#rule-19` is unread or contradicted by the packet plan.
 - [ ] Stop if a triggered rule document conflicts with this task list. Record the conflict and ask for direction.
 - [ ] Stop if implementation would create a parallel Book product instead of extending the existing Book system.
 - [ ] Stop if implementation would import, call, extend, or depend on the obsolete PDF parser path:
@@ -215,7 +215,7 @@ C:\Users\The Lord\Desktop\luyentap-writing-import-rebased
 
 Follow:
 - AGENTS.md
-- documentation/rules/temporary-prd0055-authority-sync-closure-lessons.md
+- documentation/rules/infrastructure.md#rule-19
 - the packet entry criteria
 - mapped PRD0062 component task list
 - existing findings/handoff notes

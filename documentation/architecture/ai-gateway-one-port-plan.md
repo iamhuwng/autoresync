@@ -4,6 +4,8 @@
 >
 > **Scope:** Every current LuyenTap AI workflow, including Reading V2 auto-import, THCS import and editor tools, answer-key tools, grading, writing suggestions, formative feedback, progressive feedback, AI status, and Listening V2 AI calls. The migration ends when feature code no longer selects providers, models, keys, browser-side cooldowns, or raw provider routes.
 
+See the [app-wide implementation notes](./ai-gateway-app-wide-implementation-notes.md) for implementation details.
+
 ## 1. Purpose
 
 LuyenTap uses several free-tier AI providers: Gemini, Groq and Cloudflare Workers AI. Free tiers shrink, models get deprecated, and new providers appear. Today each feature is wired to providers in its own way, so every provider change means editing feature code.

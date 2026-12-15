@@ -3,7 +3,25 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { checkDocumentLinks, stripFencedCodeBlocks } from '../check-doc-links.mjs';
+import { checkDocumentLinks, collectMarkdownFiles, stripFencedCodeBlocks } from '../check-doc-links.mjs';
+
+test('default checks include both skill roots, living hubs and audit evidence', () => {
+  const files = new Set(collectMarkdownFiles());
+  for (const entry of [
+    '.agent/skills/observability-tracking/SKILL.md',
+    '.agents/skills/imamanager/SKILL.md',
+    '.agents/skills/mantine-vitest-testing/SKILL.md',
+    '.agents/skills/release-safety/SKILL.md',
+    'documentation/architecture/ai-gateway-one-port-plan.md',
+    'documentation/architecture/ai-gateway-app-wide-implementation-notes.md',
+    'documentation/architecture/result-view/README.md',
+    'documentation/architecture/ielts-writing/README.md',
+    'documentation/audits/repo-systemization-ledger.md',
+    'documentation/release-audits/2026-12-15-teacher-overhaul-and-ai-gateway-production-rollout.md',
+  ]) {
+    assert.ok(files.has(path.resolve(import.meta.dirname, '../..', entry)), entry);
+  }
+});
 
 function fixture(t, files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-links-'));

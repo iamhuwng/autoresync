@@ -58,7 +58,7 @@ Dirty path classification:
 ## Source Documents Read
 
 - [x] `AGENTS.md`
-- [x] `documentation/rules/temporary-prd0055-authority-sync-closure-lessons.md`
+- [x] PRD-0055 temporary closure lessons (retired; current authority: `documentation/rules/infrastructure.md#rule-19`)
 - [x] `documentation/tasks/generate-tasks.md`
 - [x] `documentation/tasks/prd-book-based-interactive-activity-runtime-and-assembly.md`
 - [x] `documentation/architecture/book-activity-runtime-and-assembly.md`

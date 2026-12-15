@@ -9,7 +9,7 @@ Master orchestration:
 - `documentation/tasks/PRD0062/tasks-book-activity-master-orchestration.md`
 
 Required process rule:
-- `documentation/rules/temporary-prd0055-authority-sync-closure-lessons.md`
+- `documentation/rules/infrastructure.md#rule-19`
 
 ## Mission Ledger
 
