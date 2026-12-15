@@ -264,4 +264,177 @@ describe('writingSuggestionService', () => {
         expect(result.success && result.data.perTask[1]?.grammar.corrections[0]?.reviewStatus).toBe('approved');
         expect(setDoc).toHaveBeenCalled();
     });
+
+    it('preserves valid cross-focus and comment findings during split-scope fallback without corrupting focus or kind', async () => {
+        vi.mocked(getDoc).mockResolvedValue({
+            exists: () => false,
+            data: () => undefined,
+        } as any);
+
+        // 1. Combined attempt fails, triggering the 4 split scopes
+        vi.mocked(runWritingSuggestions)
+            .mockResolvedValueOnce({
+                ok: false,
+                error: 'invalid_output',
+                message: 'Combined failed',
+                meta: { attempts: [] },
+            } as any)
+            // 2. grammar-correction returns a spelling finding (vocabulary-expression) + a comment lacking replacementText
+            .mockResolvedValueOnce({
+                ok: true,
+                data: {
+                    findings: [
+                        {
+                            focus: 'vocabulary-expression',
+                            kind: 'correction',
+                            sentenceIndex: 0,
+                            anchorText: 'rise',
+                            issueFamily: 'spelling',
+                            title: 'Spelling fix',
+                            reason: 'Use the intended word.',
+                            replacementText: 'surge',
+                            confidence: 90,
+                        },
+                        {
+                            focus: 'grammar',
+                            kind: 'comment',
+                            sentenceIndex: 0,
+                            anchorText: 'The chart show a rise.',
+                            issueFamily: 'sentence-structure',
+                            title: 'Combine short clauses',
+                            reason: 'Join these short sentences for better flow.',
+                            confidence: 82,
+                        },
+                    ],
+                    hasMorePotential: false,
+                },
+                meta: { provider: 'groq', model: 'groq/qwen3.8-27b', attempts: [], taskVersion: 2 },
+                text: 'grammar-correction',
+            } as any)
+            // 3. grammar-improvement returns a correction with replacementText -> forced to comment with replacementText stripped
+            .mockResolvedValueOnce({
+                ok: true,
+                data: {
+                    findings: [
+                        {
+                            focus: 'grammar',
+                            kind: 'correction',
+                            sentenceIndex: 0,
+                            anchorText: 'show',
+                            issueFamily: 'agreement',
+                            title: 'Verb agreement habit',
+                            reason: 'Check singular subject-verb agreement throughout Task 1.',
+                            replacementText: 'shows',
+                            confidence: 88,
+                        },
+                    ],
+                    hasMorePotential: false,
+                },
+                meta: { provider: 'groq', model: 'groq/qwen3.8-27b', attempts: [], taskVersion: 2 },
+                text: 'grammar-improvement',
+            } as any)
+            // 4. vocabulary-correction returns empty
+            .mockResolvedValueOnce({
+                ok: true,
+                data: { findings: [], hasMorePotential: false },
+                meta: { provider: 'groq', model: 'groq/qwen3.8-27b', attempts: [], taskVersion: 2 },
+                text: 'vocabulary-correction',
+            } as any)
+            // 5. vocabulary-improvement returns a mismatched grammar issueFamily -> auto-aligned to grammar comment
+            .mockResolvedValueOnce({
+                ok: true,
+                data: {
+                    findings: [
+                        {
+                            focus: 'vocabulary-expression',
+                            kind: 'comment',
+                            sentenceIndex: 1,
+                            anchorText: 'increase',
+                            issueFamily: 'tense',
+                            title: 'Consistent tense',
+                            reason: 'Keep verb tense consistent with the time period.',
+                            replacementText: '',
+                            confidence: 84,
+                        },
+                    ],
+                    hasMorePotential: false,
+                },
+                meta: { provider: 'workers-ai', model: 'cf/gemma-4-26b-a4b-it', attempts: [], taskVersion: 2 },
+                text: 'vocabulary-improvement',
+            } as any);
+
+        const result = await getOrCreateWritingSuggestionCache(createSubmission([createTask()]), {
+            taskNumber: 1,
+            force: true,
+            source: 'force',
+            sessionId: 'session-split',
+        });
+
+        expect(result.success).toBe(true);
+        if (!result.success) throw new Error('expected cache result');
+        const task1 = result.data.perTask[1]!;
+
+        // Spelling finding from grammar-correction was NOT corrupted to focus='grammar' and dropped
+        expect(task1.vocabularyExpression.corrections).toHaveLength(1);
+        expect(task1.vocabularyExpression.corrections[0]).toMatchObject({
+            focus: 'vocabulary-expression',
+            kind: 'correction',
+            issueFamily: 'spelling',
+            anchorText: 'rise',
+            replacementText: 'surge',
+        });
+
+        // Comment without replacementText from grammar-correction was NOT forced into correction
+        // Forced comment from grammar-improvement has replacementText stripped and uses reason as suggestedCommentText
+        // Mismatched grammar tense finding from vocabulary-improvement was preserved under grammar.comments
+        expect(task1.grammar.corrections).toHaveLength(0);
+        expect(task1.grammar.comments).toHaveLength(3);
+        const agreementComment = task1.grammar.comments.find((item) => item.issueFamily === 'agreement');
+        expect(agreementComment).toMatchObject({
+            focus: 'grammar',
+            kind: 'comment',
+            replacementText: undefined,
+            suggestedCommentText: 'Check singular subject-verb agreement throughout Task 1.',
+        });
+        expect(task1.grammar.comments.some((item) => item.issueFamily === 'sentence-structure')).toBe(true);
+        expect(task1.grammar.comments.some((item) => item.issueFamily === 'tense')).toBe(true);
+    });
+
+    it('auto-aligns focus from issueFamily and strips empty replacementText in normalizeSuggestionTaskResult', () => {
+        const normalized = normalizeSuggestionTaskResult(createTask(), {
+            combined: [
+                {
+                    sentenceIndex: 0,
+                    anchorText: 'rise',
+                    title: 'Spelling',
+                    reason: 'Fix spelling.',
+                    focus: 'grammar',
+                    kind: 'correction',
+                    issueFamily: 'spelling',
+                    replacementText: 'surge',
+                    confidence: 90,
+                },
+                {
+                    sentenceIndex: 1,
+                    anchorText: 'increase',
+                    title: 'Verb tense',
+                    reason: 'Use past tense when describing historical data.',
+                    focus: 'vocabulary-expression',
+                    kind: 'comment',
+                    issueFamily: 'tense',
+                    replacementText: '',
+                    confidence: 85,
+                },
+            ],
+        });
+
+        expect(normalized.taskResult.vocabularyExpression.corrections).toHaveLength(1);
+        expect(normalized.taskResult.vocabularyExpression.corrections[0]?.focus).toBe('vocabulary-expression');
+        expect(normalized.taskResult.grammar.comments).toHaveLength(1);
+        expect(normalized.taskResult.grammar.comments[0]).toMatchObject({
+            focus: 'grammar',
+            kind: 'comment',
+            replacementText: undefined,
+        });
+    });
 });

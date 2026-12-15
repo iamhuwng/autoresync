@@ -63,6 +63,15 @@ function normalizeParsedAnswerValue(raw: unknown): string | string[] | null {
   return raw.map((answer) => answer.trim());
 }
 
+function parseQuestionNumberKey(rawKey: string): number | null {
+  const match = /^(?:q\.?\s*)?(\d+)$/i.exec(rawKey.trim());
+  if (!match) {
+    return null;
+  }
+  const questionNumber = Number(match[1]);
+  return Number.isSafeInteger(questionNumber) && questionNumber >= 1 ? questionNumber : null;
+}
+
 export function validateParsedAnswerKey(
   parsed: unknown,
   bounds: { readonly startQuestion: number; readonly endQuestion: number },
@@ -89,11 +98,10 @@ export function validateParsedAnswerKey(
     if (normalizedVal === null) {
       return { ok: false, message: `Invalid answer value for key "${rawKey}"` };
     }
-    const trimmedKey = rawKey.trim();
-    if (!/^\d+$/.test(trimmedKey)) {
+    const questionNumber = parseQuestionNumberKey(rawKey);
+    if (questionNumber === null) {
       continue;
     }
-    const questionNumber = Number(trimmedKey);
     if (
       questionNumber >= bounds.startQuestion
       && questionNumber <= bounds.endQuestion
@@ -146,12 +154,8 @@ export function validateInferredAnswerKey(
     if (normalizedVal === null) {
       return { ok: false, message: `Invalid inferred answer value for key "${rawKey}"` };
     }
-    const trimmedKey = rawKey.trim();
-    if (!/^\d+$/.test(trimmedKey)) {
-      continue;
-    }
-    const questionNumber = Number(trimmedKey);
-    if (questionNumber < 1) {
+    const questionNumber = parseQuestionNumberKey(rawKey);
+    if (questionNumber === null) {
       continue;
     }
     if (allowedNumbers && !allowedNumbers.has(questionNumber)) {

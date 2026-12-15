@@ -408,6 +408,11 @@ function resolveWeakExplanationContextKind(context?: WeakExplanationContext): Sa
         } as any);
     }
 
+    const candidate = context as any;
+    if (candidate.testType || candidate.testSkill || candidate.ieltsData || candidate.thcsData) {
+        return classifySavedResultFeedbackKind(candidate);
+    }
+
     return context.kind ?? null;
 }
 
@@ -1039,19 +1044,22 @@ export function isWeakQuestionExplanation(
         : inferredFormatKind;
 
     return formatKind
-        ? isWeakIeltsQuestionExplanation(normalized, formatKind)
+        ? isWeakIeltsQuestionExplanation(normalized.toLowerCase(), formatKind)
         : false;
 }
 
+const UNANSWERED_STATE_PATTERNS = [
+    /\bleft\s+(?:(?:it|the|this)\s+)?(?:(?:question|item)\s+)?blank\b/,
+    /\bleft\s+(?:(?:it|the|this)\s+)?(?:(?:question|item)\s+)?unanswered\b/,
+    /\bdid(?:\s+not|n['’]t)\s+(?:answer|provide\s+an?\s+answer|give\s+an?\s+answer|submit\s+an?\s+answer|attempt)\b/,
+    /\bno\s+answer\s+(?:was\s+)?(?:provided|submitted|given)\b/,
+    /\b(?:was(?:\s+not|n['’]t)|not)\s+answered\b/,
+    /\bunanswered\b/,
+];
+
 function explanationMentionsUnansweredState(text: string | null | undefined): boolean {
     const normalized = normalizeExplanationText(text || '').toLowerCase();
-    return normalized.includes('left it blank')
-        || normalized.includes('left this question unanswered')
-        || normalized.includes('did not answer')
-        || normalized.includes("didn't answer")
-        || normalized.includes('no answer provided')
-        || normalized.includes('no answer submitted')
-        || normalized.includes('unanswered');
+    return UNANSWERED_STATE_PATTERNS.some((pattern) => pattern.test(normalized));
 }
 
 function explanationMentionsChosenState(text: string | null | undefined): boolean {
@@ -1613,40 +1621,231 @@ function isIeltsPromptMetadata(testMetadata: FeedbackPromptMetadata): boolean {
     return type.includes('ielts');
 }
 
+const MAX_PROMPT_QUESTIONS = 25;
+const MAX_PROMPT_SECTIONS = 100;
+const MAX_PROMPT_SEGMENTS = 100;
+const MAX_PROMPT_TYPES = 200;
+const MAX_TITLE_LENGTH = 500;
+const MAX_PERFORMANCE_NAME_LENGTH = 300;
+const MAX_SECTION_NAME_LENGTH = 500;
+const MAX_SECTION_CONTEXT_LENGTH = 12000;
+const MAX_TOTAL_CONTEXT_BUDGET = 36000;
+const MAX_QUESTION_TYPE_LENGTH = 150;
+const MAX_QUESTION_TEXT_LENGTH = 1200;
+const MAX_OPTIONS_COUNT = 50;
+const MAX_OPTION_LENGTH = 300;
+const MAX_TOTAL_OPTIONS_TEXT_PER_QUESTION = 2000;
+const MAX_ANSWER_LENGTH = 500;
+const MAX_ORIGINAL_LENGTH = 1000;
+const MAX_EXPLANATION_LENGTH = 600;
+const TARGET_PROMPT_JSON_BYTES = 140_000;
+const STRICT_EXPLANATION_COMPLETENESS_LIMIT = 10;
+
+function truncatePromptText(value: unknown, maxLength: number): string {
+    const text = String(value ?? '').trim();
+    if (text.length <= maxLength) {
+        return text;
+    }
+    if (maxLength <= 3) {
+        return text.slice(0, maxLength);
+    }
+    return `${text.slice(0, maxLength - 3).trimEnd()}...`;
+}
+
+function clampNumber(value: unknown, min: number, max: number): number {
+    const num = Number(value);
+    if (!Number.isFinite(num)) {
+        return min;
+    }
+    return Math.min(max, Math.max(min, num));
+}
+
+function clampInt(value: unknown, min: number, max: number): number {
+    return Math.round(clampNumber(value, min, max));
+}
+
+function utf8ByteLength(text: string): number {
+    return new TextEncoder().encode(text).byteLength;
+}
+
+function estimateFormativeRequestBytes(input: FormativeInput): number {
+    return utf8ByteLength(JSON.stringify({ taskId: 'feedback.formative', input }));
+}
+
+function shrinkInputToByteBudget(input: FormativeInput): FormativeInput {
+    if (estimateFormativeRequestBytes(input) <= TARGET_PROMPT_JSON_BYTES) {
+        return input;
+    }
+
+    const contextCaps = [1200, 400, 0];
+    for (const cap of contextCaps) {
+        for (const section of input.sections) {
+            section.context = cap === 0 ? '' : truncatePromptText(section.context, cap);
+        }
+        if (estimateFormativeRequestBytes(input) <= TARGET_PROMPT_JSON_BYTES) {
+            return input;
+        }
+    }
+
+    for (const section of input.sections) {
+        section.name = truncatePromptText(section.name, 200);
+        for (const q of section.questions) {
+            q.text = truncatePromptText(q.text, 300);
+            q.options = q.options.slice(0, 8).map((opt) => truncatePromptText(opt, 80));
+            q.answer = q.answer === null ? null : truncatePromptText(q.answer, 150);
+            q.expected = truncatePromptText(q.expected, 150);
+            q.original = truncatePromptText(q.original, 200);
+            q.explanation = truncatePromptText(q.explanation, 150);
+        }
+    }
+
+    return input;
+}
+
 export function buildFeedbackInput(
     result: THCSGradingResult, sections: THCSSection[], meta: FeedbackPromptMetadata,
 ): FormativeInput {
     const listening = meta.formatKind === 'ielts-listening' || meta.kind === 'ielts-listening' || meta.segmentLabel === 'Part';
-    const merged = mergeIntentBreakdowns(result.sectionResults);
+    const merged = mergeIntentBreakdowns(result.sectionResults || []);
     const types = meta.questionTypeBreakdown?.length ? meta.questionTypeBreakdown :
         Object.entries(merged).map(([questionType, { correct, total }]) => ({
             questionType, correct, total, percentage: total ? 100 * correct / total : 0,
         }));
     const segments = meta.segmentBreakdown?.length ? meta.segmentBreakdown : meta.passageResults || [];
-    return {
-        title: meta.title, gradeLevel: meta.gradeLevel ?? 0,
-        formatKind: isIeltsPromptMetadata(meta) ? (listening ? 'ielts-listening' : 'ielts-reading') : 'thcs',
-        totalPoints: result.totalPoints, maxPoints: result.maxPoints, scaledScore: result.scaledScore,
-        bandScore: meta.bandScore, timeSpent: meta.timeSpent, totalQuestions: meta.totalQuestions,
-        segments: segments.map(({ segmentName, correct, total, percentage }, i) => ({
-            name: segmentName || `${listening ? 'Part' : 'Passage'} ${i + 1}`, correct, total, percentage,
-        })),
-        types: types.map(({ questionType, correct, total, percentage }) => ({ name: questionType, correct, total, percentage })),
-        sections: sections.map(section => ({
-            name: section.name || '',
-            context: section.passage?.content || section.passageContent || '',
-            questions: section.questions.map(q => {
-                const answer = result.questionResults[q.questionNumber];
+
+    const allMappedSections = (sections || []).map((section) => {
+        const rawQuestions = Array.isArray((section as any)?.questions) ? (section as any).questions : [];
+        return {
+            name: truncatePromptText(section?.name || (section as any)?.sectionName || '', MAX_SECTION_NAME_LENGTH),
+            context: String(section?.passage?.content || (section as any)?.passageContent || '').trim(),
+            questions: rawQuestions.map((q: any) => {
+                const answer = result.questionResults?.[q.questionNumber];
+                const rawOptions = Array.isArray(q.options) ? q.options.slice(0, MAX_OPTIONS_COUNT) : [];
+                const perOptionCap = Math.min(
+                    MAX_OPTION_LENGTH,
+                    Math.max(80, Math.floor(MAX_TOTAL_OPTIONS_TEXT_PER_QUESTION / Math.max(1, rawOptions.length))),
+                );
                 return {
-                    number: q.questionNumber, type: q.intent || q.type || 'question', text: q.questionText || '',
-                    correct: answer?.isCorrect ?? false, options: q.options || [],
-                    answer: isBlankAnswerValue(answer?.studentAnswer) ? null : formatLabeledAnswer(answer.studentAnswer, q.options),
-                    expected: formatLabeledAnswer(q.correctAnswer || answer?.correctAnswer || '', q.options),
-                    original: q.originalSentence || '', explanation: q.explanation?.text || '',
+                    number: clampInt(q.questionNumber, 0, 10000),
+                    type: truncatePromptText(q.intent || q.type || 'question', MAX_QUESTION_TYPE_LENGTH) || 'question',
+                    text: truncatePromptText(q.questionText || '', MAX_QUESTION_TEXT_LENGTH),
+                    correct: answer?.isCorrect ?? false,
+                    options: rawOptions.map((opt: unknown) => truncatePromptText(opt, perOptionCap)),
+                    answer: isBlankAnswerValue(answer?.studentAnswer)
+                        ? null
+                        : truncatePromptText(formatLabeledAnswer(answer.studentAnswer, rawOptions), MAX_ANSWER_LENGTH),
+                    expected: truncatePromptText(
+                        formatLabeledAnswer(q.correctAnswer || answer?.correctAnswer || '', rawOptions),
+                        MAX_ANSWER_LENGTH,
+                    ),
+                    original: truncatePromptText(q.originalSentence || '', MAX_ORIGINAL_LENGTH),
+                    explanation: truncatePromptText(q.explanation?.text || '', MAX_EXPLANATION_LENGTH),
                 };
             }),
+        };
+    });
+
+    const totalMappedQuestions = allMappedSections.reduce((sum, section) => sum + section.questions.length, 0);
+    let selectedSections = allMappedSections;
+
+    if (totalMappedQuestions > MAX_PROMPT_QUESTIONS) {
+        const wrongQueues = allMappedSections.map((section) =>
+            section.questions
+                .map((q, qIdx) => (!q.correct ? qIdx : -1))
+                .filter((qIdx) => qIdx >= 0),
+        );
+        const correctQueues = allMappedSections.map((section) =>
+            section.questions
+                .map((q, qIdx) => (q.correct ? qIdx : -1))
+                .filter((qIdx) => qIdx >= 0),
+        );
+        const selectedIndicesBySection = allMappedSections.map(() => new Set<number>());
+        let selectedCount = 0;
+
+        // Round-robin wrong questions across sections first so all sections are represented.
+        let madeProgress = true;
+        while (selectedCount < MAX_PROMPT_QUESTIONS && madeProgress) {
+            madeProgress = false;
+            for (let sIdx = 0; sIdx < allMappedSections.length && selectedCount < MAX_PROMPT_QUESTIONS; sIdx += 1) {
+                const nextQIdx = wrongQueues[sIdx].shift();
+                if (nextQIdx !== undefined) {
+                    selectedIndicesBySection[sIdx].add(nextQIdx);
+                    selectedCount += 1;
+                    madeProgress = true;
+                }
+            }
+        }
+
+        // Fill remaining prompt slots round-robin with correct questions across sections.
+        madeProgress = true;
+        while (selectedCount < MAX_PROMPT_QUESTIONS && madeProgress) {
+            madeProgress = false;
+            for (let sIdx = 0; sIdx < allMappedSections.length && selectedCount < MAX_PROMPT_QUESTIONS; sIdx += 1) {
+                const nextQIdx = correctQueues[sIdx].shift();
+                if (nextQIdx !== undefined) {
+                    selectedIndicesBySection[sIdx].add(nextQIdx);
+                    selectedCount += 1;
+                    madeProgress = true;
+                }
+            }
+        }
+
+        selectedSections = allMappedSections
+            .map((section, sIdx) => ({
+                ...section,
+                questions: section.questions.filter((_, qIdx) => selectedIndicesBySection[sIdx].has(qIdx)),
+            }))
+            .filter((section) => section.questions.length > 0);
+    }
+
+    selectedSections = selectedSections.slice(0, MAX_PROMPT_SECTIONS);
+    const contextCapPerSection = Math.min(
+        MAX_SECTION_CONTEXT_LENGTH,
+        Math.max(1500, Math.floor(MAX_TOTAL_CONTEXT_BUDGET / Math.max(1, selectedSections.length))),
+    );
+    const boundedSections = selectedSections.map((section) => ({
+        name: section.name,
+        context: truncatePromptText(section.context, contextCapPerSection),
+        questions: section.questions,
+    }));
+
+    const derivedTotalQuestions = Math.max(
+        totalMappedQuestions,
+        Object.keys(result.questionResults || {}).length,
+    );
+    const totalQuestions = meta.totalQuestions !== undefined
+        ? clampInt(meta.totalQuestions, 0, 10000)
+        : (derivedTotalQuestions > 0 ? clampInt(derivedTotalQuestions, 0, 10000) : undefined);
+
+    const input: FormativeInput = {
+        title: truncatePromptText(meta.title, MAX_TITLE_LENGTH),
+        gradeLevel: clampNumber(meta.gradeLevel ?? 0, 0, 20),
+        formatKind: isIeltsPromptMetadata(meta) ? (listening ? 'ielts-listening' : 'ielts-reading') : 'thcs',
+        totalPoints: Math.max(0, Number(result.totalPoints) || 0),
+        maxPoints: Math.max(0, Number(result.maxPoints) || 0),
+        scaledScore: Math.max(0, Number(result.scaledScore) || 0),
+        bandScore: meta.bandScore !== undefined ? clampNumber(meta.bandScore, 0, 9) : undefined,
+        timeSpent: meta.timeSpent !== undefined ? Math.max(0, Number(meta.timeSpent) || 0) : undefined,
+        totalQuestions,
+        segments: segments.slice(0, MAX_PROMPT_SEGMENTS).map((segment, i) => ({
+            name: truncatePromptText(
+                (segment as any).segmentName || (segment as any).passageName || `${listening ? 'Part' : 'Passage'} ${i + 1}`,
+                MAX_PERFORMANCE_NAME_LENGTH,
+            ),
+            correct: clampInt(segment.correct, 0, 10000),
+            total: clampInt(segment.total, 0, 10000),
+            percentage: clampNumber(segment.percentage, 0, 100),
         })),
+        types: types.slice(0, MAX_PROMPT_TYPES).map(({ questionType, correct, total, percentage }) => ({
+            name: truncatePromptText(questionType, MAX_PERFORMANCE_NAME_LENGTH),
+            correct: clampInt(correct, 0, 10000),
+            total: clampInt(total, 0, 10000),
+            percentage: clampNumber(percentage, 0, 100),
+        })),
+        sections: boundedSections,
     };
+
+    return shrinkInputToByteBudget(input);
 }
 
 export function validateAIFeedbackResponse(
@@ -1665,6 +1864,7 @@ export function validateAIFeedbackResponse(
     const topics: Record<string, { topic: string; category: string }> = {};
     for (const [key, val] of Object.entries(obj.questionTopics as Record<string, unknown>)) {
         const normalizedKey = normalizeQuestionMappingKey(key);
+        if (!normalizedKey) continue;
         if (val && typeof val === 'object') {
             const v = val as Record<string, unknown>;
             if (typeof v.topic === 'string' && typeof v.category === 'string') {
@@ -1674,13 +1874,12 @@ export function validateAIFeedbackResponse(
     }
 
     // Validate questionExplanations
-    const explanations: Record<string, string> = {};
-    if (obj.questionExplanations && typeof obj.questionExplanations === 'object') {
-        for (const [key, val] of Object.entries(obj.questionExplanations as Record<string, unknown>)) {
-            const normalizedKey = normalizeQuestionMappingKey(key);
-            if (typeof val === 'string' && val.trim().length > 0) {
-                explanations[normalizedKey] = val.trim();
-            }
+    const rawExplanations: Record<string, string> = {};
+    for (const [key, val] of Object.entries(obj.questionExplanations as Record<string, unknown>)) {
+        const normalizedKey = normalizeQuestionMappingKey(key);
+        if (!normalizedKey) continue;
+        if (typeof val === 'string' && val.trim().length > 0) {
+            rawExplanations[normalizedKey] = val.trim();
         }
     }
 
@@ -1691,9 +1890,32 @@ export function validateAIFeedbackResponse(
                 .filter(Boolean),
         ),
     );
-    for (const requiredKey of normalizedRequiredKeys) {
-        const explanation = getExplanationForQuestion(explanations, requiredKey);
-        if (!explanation || isWeakQuestionExplanation(explanation, context)) {
+
+    let explanations: Record<string, string>;
+    if (normalizedRequiredKeys.length === 0) {
+        // When called with default requiredExplanationKeys = [], preserve all non-empty explanations.
+        explanations = rawExplanations;
+    } else {
+        // Filter out extra explanations for correct questions and drop individually weak entries
+        // instead of failing the whole batch.
+        const requiredKeySet = new Set(normalizedRequiredKeys);
+        explanations = {};
+        for (const [key, explanation] of Object.entries(rawExplanations)) {
+            if (!requiredKeySet.has(key)) {
+                continue;
+            }
+            if (isWeakQuestionExplanation(explanation, context)) {
+                continue;
+            }
+            explanations[key] = explanation;
+        }
+
+        const survivingCount = Object.keys(explanations).length;
+        if (normalizedRequiredKeys.length <= STRICT_EXPLANATION_COMPLETENESS_LIMIT) {
+            if (survivingCount < normalizedRequiredKeys.length) {
+                return null;
+            }
+        } else if (survivingCount < 1) {
             return null;
         }
     }
@@ -1786,6 +2008,17 @@ export function validateAIFeedbackResponse(
 // AI Provider Calls
 // ═══════════════════════════════════════════════════════════════
 
+function isExplanationAnswerStateValid(
+    explanation: string,
+    isUnanswered: boolean,
+): boolean {
+    const mentionsUnanswered = explanationMentionsUnansweredState(explanation);
+    const mentionsChosen = explanationMentionsChosenState(explanation);
+    return isUnanswered
+        ? mentionsUnanswered && !mentionsChosen
+        : !mentionsUnanswered;
+}
+
 async function generateAIFeedbackViaGateway(
     gradingResult: THCSGradingResult,
     sections: THCSSection[],
@@ -1795,19 +2028,61 @@ async function generateAIFeedbackViaGateway(
         gradingResult, sections, testMetadata
     );
     const questions = input.sections.flatMap(section => section.questions);
-    const requiredExplanationKeys = questions.filter(q => !q.correct).map(q => String(q.number));
+    const wrongQuestions = questions.filter(q => !q.correct);
+    const requiredExplanationKeys = wrongQuestions.map(q => String(q.number));
+    const questionByKey = new Map(questions.map(q => [String(q.number), q]));
 
     const result = await runFormativeFeedback(
         input,
         (value) => {
             const validated = validateAIFeedbackResponse(value, requiredExplanationKeys, testMetadata);
-            return validated && questions.every(q => validated.questionTopics[q.number]?.topic.trim())
-                && questions.every(q => q.correct || q.answer !== null ||
-                    (explanationMentionsUnansweredState(validated.questionExplanations[q.number])
-                        && !explanationMentionsChosenState(validated.questionExplanations[q.number])))
-                && Object.keys(validated.questionExplanations).every(key => requiredExplanationKeys.includes(key))
-                ? { ok: true, value: validated }
-                : { ok: false, message: 'Formative feedback response failed validation' };
+            if (!validated) {
+                return { ok: false, message: 'Formative feedback response failed validation' };
+            }
+
+            // Validate questionTopics against the prompted bounded questions.
+            const coveredTopicCount = questions.filter(
+                q => Boolean(validated.questionTopics[String(q.number)]?.topic.trim()),
+            ).length;
+            const requiredTopicCount = questions.length <= STRICT_EXPLANATION_COMPLETENESS_LIMIT
+                ? questions.length
+                : Math.ceil(questions.length * 0.8);
+            if (coveredTopicCount < requiredTopicCount) {
+                return { ok: false, message: 'Formative feedback response missing required question topics' };
+            }
+
+            // Drop explanations for correct questions (including perfect scores) and drop
+            // individually answer-state-mismatched explanations instead of discarding valid batches.
+            const sanitizedExplanations: Record<string, string> = {};
+            if (requiredExplanationKeys.length > 0) {
+                for (const [key, explanation] of Object.entries(validated.questionExplanations)) {
+                    const q = questionByKey.get(key);
+                    if (!q || q.correct) {
+                        continue;
+                    }
+                    if (!isExplanationAnswerStateValid(explanation, q.answer === null)) {
+                        continue;
+                    }
+                    sanitizedExplanations[key] = explanation;
+                }
+
+                const survivingCount = Object.keys(sanitizedExplanations).length;
+                if (requiredExplanationKeys.length <= STRICT_EXPLANATION_COMPLETENESS_LIMIT) {
+                    if (survivingCount < requiredExplanationKeys.length) {
+                        return { ok: false, message: 'Formative feedback response failed explanation completeness check' };
+                    }
+                } else if (survivingCount < 1) {
+                    return { ok: false, message: 'Formative feedback response had no valid wrong-answer explanations' };
+                }
+            }
+
+            return {
+                ok: true,
+                value: {
+                    ...validated,
+                    questionExplanations: sanitizedExplanations,
+                },
+            };
         },
     );
 

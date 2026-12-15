@@ -97,6 +97,69 @@ describe('answer-key output validators', () => {
     expect(validateInferredAnswerKey({ confidence: 80 }).ok).toBe(false);
   });
 
+  it('accepts Q-prefixed keys in validateInferredAnswerKey and validateParsedAnswerKey while ignoring unrelated keys', () => {
+    expect(
+      validateInferredAnswerKey(
+        {
+          answerKey: {
+            Q1: 'photovoltaic cells',
+            'q. 2': 'FALSE',
+            'Q 3': 'B',
+            q99: 'out-of-scope',
+            Q0: 'invalid-zero',
+            Q1a: 'unrelated',
+            notes: 'ignored metadata',
+          },
+        },
+        [1, 2, 3],
+      ),
+    ).toEqual({
+      ok: true,
+      value: {
+        answerKey: {
+          1: 'photovoltaic cells',
+          2: 'FALSE',
+          3: 'B',
+        },
+        confidence: 80,
+      },
+    });
+
+    expect(
+      validateInferredAnswerKey({ answerKey: { Q9: 'A', notes: 'none' } }, [1, 2]).ok,
+    ).toBe(false);
+
+    expect(
+      validateParsedAnswerKey(
+        {
+          answerKey: {
+            Q1: ' TRUE ',
+            'q. 2': [' B ', 'D'],
+            'Q 3': 1998,
+            Q4: 'out-of-bounds',
+            summary: 'ignored',
+          },
+          confidence: 95,
+        },
+        { startQuestion: 1, endQuestion: 3 },
+      ),
+    ).toEqual({
+      ok: true,
+      value: {
+        answerKey: {
+          1: 'TRUE',
+          2: ['B', 'D'],
+          3: '1998',
+        },
+        confidence: 95,
+      },
+    });
+
+    expect(
+      validateParsedAnswerKey({ answerKey: { Q10: 'A' } }, { startQuestion: 1, endQuestion: 5 }).ok,
+    ).toBe(false);
+  });
+
   it.each([{ answers: [] }, { answers: ['B', ' '] }, { answers: ['B', 4] }])('rejects malformed multi-select answer $answers', ({ answers }) => {
     expect(
       validateParsedAnswerKey({ answerKey: { '1': 'TRUE', '2': answers } }, { startQuestion: 1, endQuestion: 2 }),
@@ -211,6 +274,39 @@ describe('answer-key port helpers (single-shot, no automatic retry loop per §6)
     expect(result).toMatchObject({
       ok: true,
       data: { answerKey: { 1: 'B' }, confidence: 87 },
+    });
+  });
+
+  it('accepts Gemini Q1/Q2/Q3 keys end-to-end in inferAnswerKeyViaPort', async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        text: JSON.stringify({
+          answerKey: { Q1: 'photovoltaic cells', Q2: 'FALSE', Q3: 'B' },
+        }),
+        meta: {
+          provider: 'gemini',
+          model: 'gemini/gemini-3.5-flash-lite',
+          taskVersion: 1,
+          attempts: [{ model: 'gemini/gemini-3.5-flash-lite', outcome: 'ok' }],
+        },
+      }),
+    );
+
+    const result = await inferAnswerKeyViaPort({
+      passagesText: 'Solar panels use photovoltaic cells.',
+      questions: [
+        { number: 1, questionText: 'What do solar panels use?' },
+        { number: 2, questionText: 'Solar panels only work at night.' },
+        { number: 3, questionText: 'Choose the best title.' },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        answerKey: { 1: 'photovoltaic cells', 2: 'FALSE', 3: 'B' },
+        confidence: 80,
+      },
     });
   });
 

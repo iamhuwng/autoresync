@@ -347,10 +347,14 @@ function normalizeIssueFamily(value: unknown): WritingSuggestionIssueFamily | nu
         return null;
     }
 
-    const normalized = value.trim() as WritingSuggestionIssueFamily;
-    return [...VALID_GRAMMAR_FAMILIES, ...VALID_VOCABULARY_FAMILIES].includes(normalized)
+    const normalized = value.trim().toLowerCase() as WritingSuggestionIssueFamily;
+    return VALID_GRAMMAR_FAMILIES.has(normalized) || VALID_VOCABULARY_FAMILIES.has(normalized)
         ? normalized
         : null;
+}
+
+function resolveFocusFromIssueFamily(family: WritingSuggestionIssueFamily): WritingSuggestionFocus {
+    return VALID_GRAMMAR_FAMILIES.has(family) ? 'grammar' : 'vocabulary-expression';
 }
 
 function isIssueFamilyValidForFocus(focus: WritingSuggestionFocus, family: WritingSuggestionIssueFamily) {
@@ -709,9 +713,11 @@ function normalizeFindingsForTask(
 
     for (const rawFinding of findings) {
         const candidate = rawFinding as Partial<WritingSuggestionFinding>;
-        const focus = candidate.focus;
-        const kind = candidate.kind;
         const issueFamily = normalizeIssueFamily(candidate.issueFamily);
+        const focus = issueFamily
+            ? resolveFocusFromIssueFamily(issueFamily)
+            : candidate.focus;
+        const kind = candidate.kind;
 
         if (focus !== 'grammar' && focus !== 'vocabulary-expression') {
             incrementDroppedReason(diagnosticsByBucket['grammar-comments']!, droppedByReason, 'invalid-focus');
@@ -734,9 +740,13 @@ function normalizeFindingsForTask(
 
         if (
             typeof candidate.sentenceIndex !== 'number'
+            || !Number.isInteger(candidate.sentenceIndex)
             || typeof candidate.anchorText !== 'string'
+            || !candidate.anchorText.trim()
             || typeof candidate.title !== 'string'
+            || !candidate.title.trim()
             || typeof candidate.reason !== 'string'
+            || !candidate.reason.trim()
         ) {
             incrementDroppedReason(bucketDiagnostics, droppedByReason, 'missing-required-fields');
             continue;
@@ -758,6 +768,9 @@ function normalizeFindingsForTask(
             continue;
         }
 
+        const normalizedReplacement = typeof candidate.replacementText === 'string' && candidate.replacementText.trim()
+            ? candidate.replacementText.trim()
+            : undefined;
         const suggestion = createSuggestionItem(context.task.taskNumber, {
             focus,
             kind,
@@ -766,7 +779,7 @@ function normalizeFindingsForTask(
             issueFamily,
             title: candidate.title,
             reason: candidate.reason,
-            replacementText: typeof candidate.replacementText === 'string' ? candidate.replacementText : undefined,
+            replacementText: kind === 'comment' ? undefined : normalizedReplacement,
             confidence: typeof candidate.confidence === 'number' ? candidate.confidence : 50,
         }, range);
 
@@ -1043,6 +1056,50 @@ async function buildSplitAttemptPlans(): Promise<WritingSuggestionAttemptPlan[]>
     }));
 }
 
+function alignFindingToScope(
+    finding: WritingSuggestionFinding,
+    scope: WritingSuggestionScope,
+): WritingSuggestionFinding {
+    const scopeFocus = parseScopeFocus(scope);
+    const scopeKind = parseScopeKind(scope);
+    const normalizedFamily = normalizeIssueFamily(finding.issueFamily);
+    const focus: WritingSuggestionFocus = normalizedFamily
+        ? resolveFocusFromIssueFamily(normalizedFamily)
+        : (finding.focus || scopeFocus || 'grammar');
+
+    const trimmedReplacement = typeof finding.replacementText === 'string' && finding.replacementText.trim()
+        ? finding.replacementText.trim()
+        : undefined;
+
+    let kind: WritingSuggestionKind = finding.kind;
+    let replacementText: string | undefined = trimmedReplacement;
+
+    if (scopeKind === 'comment') {
+        kind = 'comment';
+        replacementText = undefined;
+    } else if (scopeKind === 'correction') {
+        if (trimmedReplacement) {
+            kind = 'correction';
+        } else {
+            kind = 'comment';
+            replacementText = undefined;
+        }
+    } else if (kind === 'correction' && !trimmedReplacement) {
+        kind = 'comment';
+        replacementText = undefined;
+    } else if (kind === 'comment') {
+        replacementText = undefined;
+    }
+
+    return {
+        ...finding,
+        focus,
+        kind,
+        issueFamily: normalizedFamily || finding.issueFamily,
+        replacementText,
+    };
+}
+
 async function runSuggestionAttempt(
     submissionId: string,
     task: WritingSubmissionTask,
@@ -1087,13 +1144,7 @@ async function runSuggestionAttempt(
         usageMetadata: result.meta.usage,
     };
 
-    const scopeFocus = parseScopeFocus(plan.scope);
-    const scopeKind = parseScopeKind(plan.scope);
-    const findings = (resultData.findings || []).map((finding) => ({
-        ...finding,
-        focus: scopeFocus || finding.focus,
-        kind: scopeKind || finding.kind,
-    }));
+    const findings = (resultData.findings || []).map((finding) => alignFindingToScope(finding, plan.scope));
 
     return {
         success: true,

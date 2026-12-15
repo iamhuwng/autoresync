@@ -64,17 +64,27 @@ const BOOKS: Record<string, ApprovedStudyBook> = {
 
 export const APPROVED_STUDY_BOOKS: readonly ApprovedStudyBook[] = Object.freeze(Object.values(BOOKS));
 
+function normalizeStudyResourceText(value: string): string {
+  return String(value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
 export function findApprovedStudyBook(bookTitle: string, author: string): ApprovedStudyBook | null {
-  const normalizedTitle = String(bookTitle || '').trim();
-  const normalizedAuthor = String(author || '').trim();
+  const normalizedTitle = normalizeStudyResourceText(bookTitle);
+  const normalizedAuthor = normalizeStudyResourceText(author);
 
   if (!normalizedTitle || !normalizedAuthor) {
     return null;
   }
 
-  return APPROVED_STUDY_BOOKS.find(
-    (book) => book.title === normalizedTitle && book.author === normalizedAuthor,
-  ) || null;
+  return APPROVED_STUDY_BOOKS.find((book) => {
+    if (normalizeStudyResourceText(book.title) !== normalizedTitle) {
+      return false;
+    }
+
+    const canonicalAuthor = normalizeStudyResourceText(book.author);
+    const authorWithPublisher = normalizeStudyResourceText(`${book.author} (${book.publisher})`);
+    return normalizedAuthor === canonicalAuthor || normalizedAuthor === authorWithPublisher;
+  }) || null;
 }
 
 export function formatApprovedStudyBooksForPrompt(): string {

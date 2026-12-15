@@ -12,14 +12,19 @@ const gradeInput = z.strictObject({
 export type GradeInput = z.infer<typeof gradeInput>;
 export const gradeOutput = z.strictObject({ score: percent, confidence: percent.optional(), feedback: text(2000) });
 
-const grammar = ['tense', 'agreement', 'article', 'plural', 'preposition', 'punctuation',
-  'sentence-structure', 'capitalization', 'pronoun'] as const;
-const vocabulary = ['word-choice', 'collocation', 'word-form', 'spelling', 'register',
-  'awkward-phrase', 'task1-reporting'] as const;
+export const WRITING_SUGGESTION_GRAMMAR_FAMILIES = [
+  'tense', 'agreement', 'article', 'plural', 'preposition', 'punctuation',
+  'sentence-structure', 'capitalization', 'pronoun',
+] as const;
+export const WRITING_SUGGESTION_VOCABULARY_FAMILIES = [
+  'word-choice', 'collocation', 'word-form', 'spelling', 'register',
+  'awkward-phrase', 'task1-reporting',
+] as const;
 const ledgerItem = z.strictObject({
   focus: z.enum(['grammar', 'vocabulary-expression']), kind: z.enum(['comment', 'correction']),
   sentenceIndex: index, anchorText: text(2000), title: text(300),
-  issueFamily: z.enum([...grammar, ...vocabulary]), replacementText: text(1000).optional(),
+  issueFamily: z.enum([...WRITING_SUGGESTION_GRAMMAR_FAMILIES, ...WRITING_SUGGESTION_VOCABULARY_FAMILIES]),
+  replacementText: text(1000).optional(),
 });
 const suggestionInput = z.strictObject({
   taskPrompt: z.string().max(12000),
@@ -36,7 +41,7 @@ const suggestionInput = z.strictObject({
 export type SuggestionInput = z.infer<typeof suggestionInput>;
 export const suggestionOutput = z.strictObject({
   findings: z.array(ledgerItem.extend({ reason: text(2000), confidence: z.int().min(0).max(100) })
-    .refine(v => (v.focus === 'grammar') === grammar.some(family => family === v.issueFamily))
+    .refine(v => (v.focus === 'grammar') === WRITING_SUGGESTION_GRAMMAR_FAMILIES.some(family => family === v.issueFamily))
     .refine(v => v.kind !== 'correction' || Boolean(v.replacementText))).max(64),
   hasMorePotential: z.boolean(),
 });
@@ -111,23 +116,35 @@ function suggestionInstructions(request: SuggestionInput) {
       'If there are clearly more worthwhile new findings after this batch, set hasMorePotential to true. Otherwise set it to false.',
       'anchorText must exactly match the provided sentence text.',
       'confidence must be an integer from 0 to 100.',
-      'replacementText is optional and should be omitted for comment-style findings.',
-      'Use only these issueFamily values:',
-      'tense, agreement, article, plural, preposition, punctuation, sentence-structure, capitalization, pronoun, word-choice, collocation, word-form, spelling, register, awkward-phrase, task1-reporting.',
+      'For kind "correction", replacementText is required and must be a non-empty replacement string.',
+      'For kind "comment", omit replacementText completely (do not include an empty string or null).',
+      'Use only these issueFamily values, strictly grouped by focus:',
+      `- grammar: ${WRITING_SUGGESTION_GRAMMAR_FAMILIES.join(', ')}.`,
+      `- vocabulary-expression: ${WRITING_SUGGESTION_VOCABULARY_FAMILIES.join(', ')}.`,
       '',
       'Return exactly this JSON shape:',
       '{',
       '  "findings": [',
       '    {',
-      '      "focus": "grammar" | "vocabulary-expression",',
-      '      "kind": "comment" | "correction",',
+      '      "focus": "grammar",',
+      '      "kind": "correction",',
       '      "sentenceIndex": 0,',
-      '      "anchorText": "",',
-      '      "issueFamily": "",',
-      '      "title": "",',
-      '      "reason": "",',
-      '      "replacementText": "",',
-      '      "confidence": 0',
+      '      "anchorText": "exact text from sentence",',
+      '      "issueFamily": "agreement",',
+      '      "title": "Short issue title",',
+      '      "reason": "Brief explanation",',
+      '      "replacementText": "concise replacement",',
+      '      "confidence": 85',
+      '    },',
+      '    {',
+      '      "focus": "vocabulary-expression",',
+      '      "kind": "comment",',
+      '      "sentenceIndex": 0,',
+      '      "anchorText": "exact text from sentence",',
+      '      "issueFamily": "word-choice",',
+      '      "title": "Short issue title",',
+      '      "reason": "Brief improvement guidance",',
+      '      "confidence": 80',
       '    }',
       '  ],',
       '  "hasMorePotential": false',
