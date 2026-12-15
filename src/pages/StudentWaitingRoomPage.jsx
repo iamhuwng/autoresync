@@ -1,21 +1,10 @@
 /**
- * ╔══════════════════════════════════════════════════════════════════╗
- * ║  ⚠️  STUDENT VIEW DESIGN STANDARD v1.0 — ACTIVE               ║
- * ║                                                                 ║
- * ║  This file uses LEGACY styling (glassmorphism, #667eea, etc.)  ║
- * ║  that is DEPRECATED and scheduled for migration.                ║
- * ║                                                                 ║
- * ║  🚫 DO NOT copy styles from this file for new student pages.   ║
- * ║  ✅ Reference: src/pages/StudentDashboardPage.jsx               ║
- * ║  📖 Spec: documentation/design/student-view-design-standard.md ║
- * ║                                                                 ║
- * ║  BANNED patterns in this file (to be removed during migration): ║
- * ║  - #667eea / #764ba2 (purple gradients)                        ║
- * ║  - linear-gradient backgrounds                                  ║
- * ║  - .glass / .glass-card classes                                 ║
- * ║  - AppShell from @mantine/core                                  ║
- * ║  - Emoji navigation icons                                       ║
- * ╚══════════════════════════════════════════════════════════════════╝
+ * Student Waiting Room Page
+ *
+ * Live-session student lobby rendered on /student-wait/:gameSessionId.
+ * Uses scoped Warm-Matte / Warm-Editorial native HTML/CSS (zero Mantine)
+ * while preserving live Firebase RTDB session listeners, presence,
+ * submission-reset re-entry, and PRD-0040 result release governance.
  */
 
 import React, { useState, useEffect } from 'react';
@@ -27,15 +16,30 @@ import { database } from '../services/firebase';
 import { sessionService } from '../services/sessionService';
 import { deriveSessionReleaseState, getEffectiveReleaseState } from '../types/releaseState.types';
 import CustomAvatar from '../components/CustomAvatar.jsx';
-import { AppShell, Title, Text, Paper, SimpleGrid, Center, Loader, Group, Divider, Button } from '@mantine/core';
 import { TestResultsModal } from '../components/test/TestResultsModal';
+import '../components/test/live-session-surfaces.css';
 
+const ArrowLeftIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M19 12H5" />
+    <path d="M12 19l-7-7 7-7" />
+  </svg>
+);
+
+const ResultsChartIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3 3v18h18" />
+    <path d="M18 17V9" />
+    <path d="M13 17V5" />
+    <path d="M8 17v-3" />
+  </svg>
+);
 
 const StudentWaitingRoomPage = () => {
   const [gameSession, setGameSession] = useState(null);
   const [players, setPlayers] = useState([]);
   const [test, setTest] = useState(null);
-  const [isJoining, setIsJoining] = useState(false);
+  const [, setIsJoining] = useState(false);
   const { gameSessionId } = useParams();
   const { navigateTo } = useNavigation('student');
   const { user } = useAuth(); // Get Firebase Auth user
@@ -191,13 +195,13 @@ const StudentWaitingRoomPage = () => {
           sessionData.status === 'in-progress'
         ) {
           console.log('🔄 [WaitingRoom] Teacher reset submission, resuming active test');
-          navigateTo('STUDENT_TEST',
+          navigateTo(
+            'STUDENT_TEST',
             { sessionCode: gameSessionId },
             { reason: 'submission_reset_resume' }
           );
           return;
         }
-
       }
 
       const hasPersistentResultTrail = Boolean(
@@ -248,7 +252,8 @@ const StudentWaitingRoomPage = () => {
         setShowResultsModal(false);
         recentResultsAutoOpenedRef.current = false;
 
-        navigateTo('STUDENT_TEST',
+        navigateTo(
+          'STUDENT_TEST',
           { sessionCode: gameSessionId },
           { reason: 'test_started' }
         );
@@ -291,7 +296,10 @@ const StudentWaitingRoomPage = () => {
       }
 
       if (gameSession.players) {
-        const playerList = Object.keys(gameSession.players).map(key => ({ id: key, ...gameSession.players[key] }));
+        const playerList = Object.keys(gameSession.players).map((key) => ({
+          id: key,
+          ...gameSession.players[key],
+        }));
         setPlayers(playerList);
       } else {
         setPlayers([]);
@@ -307,50 +315,55 @@ const StudentWaitingRoomPage = () => {
     navigateTo('STUDENT_DASHBOARD', {}, { reason: 'leave_session', replace: true });
   };
 
+  const renderHeader = () => (
+    <header className="ls-wr-header">
+      <div className="ls-wr-header-brand">
+        <h1 className="ls-wr-header-title">Waiting Room</h1>
+        {gameSessionId && (
+          <span className="ls-wr-session-pill" aria-label={`Session code ${gameSessionId}`}>
+            {gameSessionId}
+          </span>
+        )}
+      </div>
+      <button
+        type="button"
+        className="ls-wr-leave-btn"
+        onClick={handleLeaveSession}
+      >
+        <ArrowLeftIcon />
+        <span>Leave Session</span>
+      </button>
+    </header>
+  );
+
   // Show waiting screen if no test is selected yet
   if (!gameSession?.testId) {
     return (
-      <Center style={{ height: '100vh', flexDirection: 'column', background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', position: 'relative' }}>
-        {/* Leave Session Button - Top Right */}
-        <Button
-          variant="subtle"
-          color="white"
-          size="sm"
-          onClick={handleLeaveSession}
-          leftSection={<span style={{ fontSize: '1rem' }}>←</span>}
-          style={{
-            position: 'absolute',
-            top: '1rem',
-            right: '1rem',
-            fontWeight: 500,
-            color: 'rgba(255, 255, 255, 0.9)',
-          }}
-        >
-          Leave Session
-        </Button>
-        <Loader size="xl" color="white" />
-        <Text mt="md" c="white" fw={600} size="lg">
-          Waiting for teacher to select a test...
-        </Text>
+      <div className="ls-waiting-room">
+        {renderHeader()}
+        <main className="ls-wr-state-main">
+          <section className="ls-wr-state-card" aria-live="polite">
+            <span className="ls-spinner ls-spinner--lg" role="status" aria-label="Waiting for teacher" />
+            <h2 className="ls-wr-state-title">
+              Waiting for teacher to select a test...
+            </h2>
+            <p className="ls-wr-state-subtitle">
+              Stay on this page — your session will begin automatically as soon as your teacher starts the test.
+            </p>
 
-        {/* PRD-TEST-END-FLOW: View Last Results button */}
-        {hasRecentResults && (
-          <Button
-            variant="white"
-            color="dark"
-            size="md"
-            mt="xl"
-            onClick={() => setShowResultsModal(true)}
-            leftSection={<span style={{ fontSize: '1.1rem' }}>📊</span>}
-            style={{
-              fontWeight: 600,
-              borderRadius: '0.75rem',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-            }}
-          >
-            View Last Results
-          </Button>
-        )}
+            {/* PRD-TEST-END-FLOW: View Last Results button */}
+            {hasRecentResults && (
+              <button
+                type="button"
+                className="ls-wr-results-btn"
+                onClick={() => setShowResultsModal(true)}
+              >
+                <ResultsChartIcon />
+                <span>View Last Results</span>
+              </button>
+            )}
+          </section>
+        </main>
 
         {/* PRD-TEST-END-FLOW: Results Modal */}
         <TestResultsModal
@@ -359,36 +372,25 @@ const StudentWaitingRoomPage = () => {
           sessionCode={gameSessionId}
           reviewReleaseState={reviewReleaseState}
         />
-      </Center>
+      </div>
     );
   }
 
   // Show loading screen while content is being loaded
   if (gameSession?.testId && !test) {
     return (
-      <Center style={{ height: '100vh', flexDirection: 'column', background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', position: 'relative' }}>
-        {/* Leave Session Button - Top Right */}
-        <Button
-          variant="subtle"
-          color="white"
-          size="sm"
-          onClick={handleLeaveSession}
-          leftSection={<span style={{ fontSize: '1rem' }}>←</span>}
-          style={{
-            position: 'absolute',
-            top: '1rem',
-            right: '1rem',
-            fontWeight: 500,
-            color: 'rgba(255, 255, 255, 0.9)',
-          }}
-        >
-          Leave Session
-        </Button>
-        <Loader size="xl" color="white" />
-        <Text mt="md" c="white" fw={600} size="lg">
-          Loading test...
-        </Text>
-      </Center>
+      <div className="ls-waiting-room">
+        {renderHeader()}
+        <main className="ls-wr-state-main">
+          <section className="ls-wr-state-card" aria-live="polite">
+            <span className="ls-spinner ls-spinner--lg" role="status" aria-label="Loading test" />
+            <h2 className="ls-wr-state-title">Loading test...</h2>
+            <p className="ls-wr-state-subtitle">
+              Preparing your session materials.
+            </p>
+          </section>
+        </main>
+      </div>
     );
   }
 
@@ -397,90 +399,40 @@ const StudentWaitingRoomPage = () => {
   const contentType = 'test';
 
   return (
-    <AppShell
-      header={{ height: 60 }}
-      padding="md"
-      style={{
-        background: 'linear-gradient(135deg, #fafbfc 0%, #f0f4f8 50%, #fafbfc 100%)',
-        backgroundAttachment: 'fixed',
-        minHeight: '100vh'
-      }}
-    >
-      <AppShell.Header style={{
-        background: 'rgba(255, 255, 255, 0.15)',
-        backdropFilter: 'blur(20px) saturate(180%)',
-        WebkitBackdropFilter: 'blur(20px) saturate(180%)',
-        borderBottom: '1px solid rgba(203, 213, 225, 0.3)',
-        color: '#1e293b'
-      }}>
-        <Group h="100%" px="md" justify="space-between">
-          <Title order={3}>Waiting Room</Title>
-          <Button
-            variant="subtle"
-            color="gray"
-            size="sm"
-            onClick={handleLeaveSession}
-            leftSection={<span style={{ fontSize: '1rem' }}>←</span>}
-            style={{
-              fontWeight: 500,
-              color: '#64748b',
-            }}
-          >
-            Leave Session
-          </Button>
-        </Group>
-      </AppShell.Header>
-      <AppShell.Main>
-        <Paper
-          withBorder
-          shadow="md"
-          p={30}
-          mt={30}
-          radius="xl"
-          style={{
-            background: 'rgba(255, 255, 255, 0.15)',
-            backdropFilter: 'blur(20px) saturate(180%)',
-            WebkitBackdropFilter: 'blur(20px) saturate(180%)',
-            border: '1px solid rgba(255, 255, 255, 0.2)',
-            boxShadow: '0 8px 32px 0 rgba(31, 38, 135, 0.15), inset 0 1px 0 0 rgba(255, 255, 255, 0.1)'
-          }}
-        >
-          <Title order={2} ta="center" style={{ color: '#1e293b', fontWeight: 700 }}>{content.title}</Title>
-          <Text ta="center" mt="sm" style={{ color: '#475569', fontWeight: 600, fontSize: '1.1rem' }}>
-            {gameSession?.status === 'completed'
-              ? `The session has been completed. Thank you for participating!`
-              : gameSession?.lastTestCompletedAt
-                ? `The ${contentType} has finished. Waiting for the teacher to select a new ${contentType}...`
-                : `Waiting for the teacher to start the ${contentType}...`
-            }
-          </Text>
+    <div className="ls-waiting-room">
+      {renderHeader()}
 
-          <Divider my="xl" label={`Players Joined (${players.length})`} labelPosition="center" />
+      <main className="ls-wr-main">
+        <section className="ls-wr-sheet">
+          <div className="ls-wr-test-header">
+            <span className="ls-wr-status-chip">
+              <span className="ls-wr-status-dot" aria-hidden="true" />
+              <span>Live Session Ready</span>
+            </span>
+            <h2 className="ls-wr-test-title">{content.title}</h2>
+            <p className="ls-wr-test-status">
+              {gameSession?.status === 'completed'
+                ? 'The session has been completed. Thank you for participating!'
+                : gameSession?.lastTestCompletedAt
+                  ? `The ${contentType} has finished. Waiting for the teacher to select a new ${contentType}...`
+                  : `Waiting for the teacher to start the ${contentType}...`}
+            </p>
+          </div>
 
-          <SimpleGrid cols={{ base: 2, sm: 3, md: 4, lg: 5 }} spacing="lg">
+          <div className="ls-wr-divider" role="separator">
+            <span>Players Joined ({players.length})</span>
+          </div>
+
+          <div className="ls-wr-players-grid">
             {players.map((player) => (
-              <Paper
-                key={player.id}
-                withBorder
-                p="xs"
-                radius="lg"
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  background: 'rgba(255, 255, 255, 0.25)',
-                  backdropFilter: 'blur(12px)',
-                  WebkitBackdropFilter: 'blur(12px)',
-                  border: '1px solid rgba(255, 255, 255, 0.3)'
-                }}
-              >
+              <div key={player.id} className="ls-wr-player-card">
                 <CustomAvatar name={player.name || 'Player'} />
-                <Text mt="sm" size="sm" ta="center" style={{ color: '#1e293b', fontWeight: 600 }}>{player.name || 'Player'}</Text>
-              </Paper>
+                <p className="ls-wr-player-name">{player.name || 'Player'}</p>
+              </div>
             ))}
-          </SimpleGrid>
-        </Paper>
-      </AppShell.Main>
+          </div>
+        </section>
+      </main>
 
       {/* PRD-TEST-END-FLOW: Results Modal (also available in full layout) */}
       <TestResultsModal
@@ -489,7 +441,7 @@ const StudentWaitingRoomPage = () => {
         sessionCode={gameSessionId}
         reviewReleaseState={reviewReleaseState}
       />
-    </AppShell>
+    </div>
   );
 };
 
