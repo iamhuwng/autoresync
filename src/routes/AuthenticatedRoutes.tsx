@@ -6,6 +6,7 @@ import { auth, database } from '../services/firebaseCore';
 import { reportingService } from '../services/reportingService';
 import { useDeferredIdleTask } from '../core/platform/hooks/useDeferredIdleTask.ts';
 import PrivateRoute from '../components/PrivateRoute.jsx';
+import type { FeatureId } from '../config/featureRegistry.ts';
 import AuthenticatedChrome from './AuthenticatedChrome.tsx';
 import { withTrackedRoute } from './routeHelpers.tsx';
 
@@ -109,7 +110,7 @@ function RoleAwareProfileRoute() {
 
 function asProtectedPage(
   children: React.ReactNode,
-  featureName?: string,
+  featureName?: FeatureId,
   allowedRoles: string[] = []
 ) {
   return (

@@ -13,7 +13,7 @@ import { ROUTES } from '../constants/routes';
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 export interface FeatureDefinition {
-  id: string;
+  id: FeatureId;
   name: string;
   routes: string[];
   actions: string[];
@@ -22,6 +22,8 @@ export interface FeatureDefinition {
 
 export const FEATURE_IDS = {
   authentication: 'authentication',
+  aiOperations: 'aiOperations',
+  feedback: 'feedback',
   notifications: 'notifications',
   profile: 'profile',
   adminPanel: 'adminPanel',
@@ -29,6 +31,7 @@ export const FEATURE_IDS = {
   classes: 'classes',
   courses: 'courses',
   liveSessions: 'liveSessions',
+  sessions: 'sessions',
   grading: 'grading',
   homework: 'homework',
   materials: 'materials',
@@ -47,6 +50,8 @@ export const FEATURE_IDS = {
   testTaking: 'testTaking',
   testCreation: 'testCreation',
 } as const;
+
+export type FeatureId = (typeof FEATURE_IDS)[keyof typeof FEATURE_IDS];
 
 // ─── Registry ───────────────────────────────────────────────────────────────
 
@@ -1112,7 +1117,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
     description: 'Teacher grading workflows',
   },
   {
-    id: 'aiOperations',
+    id: FEATURE_IDS.aiOperations,
     name: 'AI Operations',
     routes: [],
     actions: [
@@ -1375,7 +1380,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
     description: 'Test result viewing',
   },
   {
-    id: 'feedback',
+    id: FEATURE_IDS.feedback,
     name: 'Feedback',
     routes: [],
     actions: [
@@ -1475,7 +1480,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
     description: 'Material browsing and library access',
   },
   {
-    id: 'sessions',
+    id: FEATURE_IDS.sessions,
     name: 'Session Management',
     routes: ['/sessions'],
     actions: [
@@ -1485,11 +1490,10 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
     ],
     description: 'Teacher session management',
   },
-  // DEVELOPER NOTE: When adding a new feature, also:
-  // 1. Add a new entry here with id, name, routes, actions, description
-  // 2. Add the useFeatureTracking hook call in the page component
+  // DEVELOPER NOTE: When adding a new feature:
+  // 1. Add its key to FEATURE_IDS and matching entry in FEATURE_REGISTRY (enforced by FeatureId type + repo-policy-guardrails test)
+  // 2. Call useFeatureTracking(FEATURE_IDS.<id>) in the page component (enforced by ESLint luyentap/no-hardcoded-feature-id)
   // 3. Add trackAction calls for user-facing actions
-  // 4. Update documentation/rules/observability.md if needed
 ];
 
 // ─── Route Resolution ─────────────────────────────────────────────────────

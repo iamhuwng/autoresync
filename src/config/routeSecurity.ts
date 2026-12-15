@@ -549,6 +549,54 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
         requiresOwnership: true,
         ownershipField: 'resultId',
         description: 'Result detail (needs ownership check)'
+    },
+    '/login': {
+        path: '/login',
+        accessLevel: 'public',
+        allowedRoles: ['guest', 'student', 'teacher', 'super_admin'],
+        description: 'Canonical login route'
+    },
+    '/submission-complete': {
+        path: '/submission-complete',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['student'],
+        description: 'Post-submission confirmation screen'
+    },
+    '/teacher/test/create': {
+        path: '/teacher/test/create',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['teacher', 'super_admin'],
+        description: 'Teacher test creation redirect/builder entry'
+    },
+    '/teacher/reading-v2/create': {
+        path: '/teacher/reading-v2/create',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['teacher', 'super_admin'],
+        description: 'Reading V2 Studio create route'
+    },
+    '/teacher/reading-v2/import': {
+        path: '/teacher/reading-v2/import',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['teacher', 'super_admin'],
+        description: 'Reading V2 Studio import route'
+    },
+    '/teacher/reading-v2/drafts/:draftId': {
+        path: '/teacher/reading-v2/drafts/:draftId',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['teacher', 'super_admin'],
+        description: 'Reading V2 Studio draft editor'
+    },
+    '/teacher/reading-v2/materials/:materialId/revise': {
+        path: '/teacher/reading-v2/materials/:materialId/revise',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['teacher', 'super_admin'],
+        description: 'Reading V2 Studio material revision editor'
+    },
+    '/material-unavailable/:materialId': {
+        path: '/material-unavailable/:materialId',
+        accessLevel: 'authenticated',
+        allowedRoles: ['student', 'teacher', 'super_admin'],
+        description: 'Retired or purged material unavailable notice'
     }
 };
 

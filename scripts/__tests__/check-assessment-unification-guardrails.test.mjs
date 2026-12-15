@@ -330,18 +330,8 @@ test('evaluateLineBudget requires exact current structured approval for each ove
   const root = makeFixture('line-budget');
   const relativePath = 'src/features/assessment/shared/components/Huge.tsx';
   write(root, relativePath, `${Array.from({ length: 401 }, (_, index) => `export const n${index} = ${index};`).join('\n')}\n`);
-  const findingsPath = 'documentation/architecture/ielts-reading-v2-listening-unification.md';
-  write(
-    root,
-    findingsPath,
-    [
-      '# Findings',
-      '',
-      'approval justification line budget',
-      `${relativePath}: approval and justification recorded at 400 lines.`,
-      '',
-    ].join('\n'),
-  );
+  const exceptionsPath = 'config/assessment-line-budget-exceptions.json';
+  write(root, exceptionsPath, JSON.stringify({ schemaVersion: 1, exceptions: [] }, null, 2));
 
   const blocked = evaluateLineBudget(root, [relativePath]);
 
@@ -350,89 +340,76 @@ test('evaluateLineBudget requires exact current structured approval for each ove
 
   write(
     root,
-    findingsPath,
-    [
-      '# Findings',
-      '',
-      '<!-- assessment-line-budget-exception',
-      `path: ${relativePath}`,
-      'line-count: 401',
-      'responsibilities: schema normalization',
-      'split-alternatives: schema walker helper; validation mapper',
-      'rejection-reason: schema walker helper => duplicates same traversal state; validation mapper => fragments one exported adapter contract',
-      'approver: Jane Reviewer',
-      'approver-role: Assessment Architecture Reviewer',
-      'status: approved',
-      '-->',
-      '',
-    ].join('\n'),
+    exceptionsPath,
+    JSON.stringify({
+      schemaVersion: 1,
+      exceptions: [{
+        path: relativePath,
+        lineCount: 401,
+        responsibilities: ['schema normalization'],
+        splitAlternatives: ['schema walker helper', 'validation mapper'],
+        rejectionReasons: [
+          { alternative: 'schema walker helper', reason: 'duplicates same traversal state' },
+          { alternative: 'validation mapper', reason: 'fragments one exported adapter contract' },
+        ],
+        approver: 'Jane Reviewer',
+        approverRole: 'Assessment Architecture Reviewer',
+        status: 'approved',
+      }],
+    }, null, 2),
   );
 
   assert.deepEqual(evaluateLineBudget(root, [relativePath]), []);
 
   write(
     root,
-    findingsPath,
-    [
-      '# Findings',
-      '',
-      '<!-- assessment-line-budget-exception',
-      `path: ${relativePath}`,
-      'line-count: 402',
-      'responsibilities: schema normalization; validation ordering',
-      'split-alternatives: schema walker helper; validation mapper',
-      'rejection-reason: schema walker helper => duplicates same traversal state; validation mapper => fragments one exported adapter contract',
-      'approver: Jane Reviewer',
-      'approver-role: Assessment Architecture Reviewer',
-      'status: approved',
-      '-->',
-      '',
-    ].join('\n'),
+    exceptionsPath,
+    JSON.stringify({
+      schemaVersion: 1,
+      exceptions: [{
+        path: relativePath,
+        lineCount: 402,
+        responsibilities: ['schema normalization', 'validation ordering'],
+        splitAlternatives: ['schema walker helper', 'validation mapper'],
+        rejectionReasons: [
+          { alternative: 'schema walker helper', reason: 'duplicates same traversal state' },
+          { alternative: 'validation mapper', reason: 'fragments one exported adapter contract' },
+        ],
+        approver: 'Jane Reviewer',
+        approverRole: 'Assessment Architecture Reviewer',
+        status: 'approved',
+      }],
+    }, null, 2),
   );
 
   assert.equal(evaluateLineBudget(root, [relativePath]).length, 1);
 });
 
-test('evaluateLineBudget rejects duplicate same-path exception blocks even when one block is valid', () => {
+test('evaluateLineBudget rejects duplicate same-path exception entries even when one entry is valid', () => {
   const root = makeFixture('line-budget-duplicate-path');
   const relativePath = 'src/features/assessment/shared/components/DuplicatePath.tsx';
-  const findingsPath = 'documentation/architecture/ielts-reading-v2-listening-unification.md';
+  const exceptionsPath = 'config/assessment-line-budget-exceptions.json';
   const baseFile = `${Array.from({ length: 401 }, (_, index) => `export const n${index} = ${index};`).join('\n')}\n`;
-  const validBlock = [
-    '<!-- assessment-line-budget-exception',
-    `path: ${relativePath}`,
-    'line-count: 401',
-    'responsibilities: schema normalization; validation ordering',
-    'split-alternatives: schema walker helper; validation mapper',
-    'rejection-reason: schema walker helper => duplicates same traversal state; validation mapper => fragments one exported adapter contract',
-    'approver: Jane Reviewer',
-    'approver-role: Assessment Architecture Reviewer',
-    'status: approved',
-    '-->',
-  ].join('\n');
-  const staleCountBlock = validBlock.replace('line-count: 401', 'line-count: 402');
-  const partialPathOnlyBlock = [
-    '<!-- assessment-line-budget-exception',
-    `path: ${relativePath}`,
-    '-->',
-  ].join('\n');
+  const validEntry = {
+    path: relativePath,
+    lineCount: 401,
+    responsibilities: ['schema normalization', 'validation ordering'],
+    splitAlternatives: ['schema walker helper', 'validation mapper'],
+    rejectionReasons: [
+      { alternative: 'schema walker helper', reason: 'duplicates same traversal state' },
+      { alternative: 'validation mapper', reason: 'fragments one exported adapter contract' },
+    ],
+    approver: 'Jane Reviewer',
+    approverRole: 'Assessment Architecture Reviewer',
+    status: 'approved',
+  };
+  const staleCountEntry = { ...validEntry, lineCount: 402 };
+  const partialEntry = { path: relativePath };
 
   write(root, relativePath, baseFile);
 
-  for (const duplicateBlock of [validBlock, staleCountBlock, partialPathOnlyBlock]) {
-    write(
-      root,
-      findingsPath,
-      [
-        '# Findings',
-        '',
-        validBlock,
-        '',
-        duplicateBlock,
-        '',
-      ].join('\n'),
-    );
-
+  for (const duplicateEntry of [validEntry, staleCountEntry, partialEntry]) {
+    write(root, exceptionsPath, JSON.stringify({ schemaVersion: 1, exceptions: [validEntry, duplicateEntry] }, null, 2));
     assert.equal(evaluateLineBudget(root, [relativePath]).length, 1);
   }
 });
@@ -443,22 +420,23 @@ test('evaluateLineBudget accepts structured reviewer evidence without a closed r
   write(root, relativePath, `${Array.from({ length: 401 }, (_, index) => `export const openRole${index} = ${index};`).join('\n')}\n`);
   write(
     root,
-    'documentation/architecture/ielts-reading-v2-listening-unification.md',
-    [
-      '# Findings',
-      '',
-      '<!-- assessment-line-budget-exception',
-      `path: ${relativePath}`,
-      'line-count: 401',
-      'responsibilities: authoring-state projection',
-      'split-alternatives: projection helper file; summary mapper wrapper',
-      'rejection-reason: projection helper file => duplicates same derived-state traversal; summary mapper wrapper => hides one reviewer-facing contract behind two partial exports',
-      'approver: Cher',
-      'approver-role: Independent Architecture Reviewer',
-      'status: approved',
-      '-->',
-      '',
-    ].join('\n'),
+    'config/assessment-line-budget-exceptions.json',
+    JSON.stringify({
+      schemaVersion: 1,
+      exceptions: [{
+        path: relativePath,
+        lineCount: 401,
+        responsibilities: ['authoring-state projection'],
+        splitAlternatives: ['projection helper file', 'summary mapper wrapper'],
+        rejectionReasons: [
+          { alternative: 'projection helper file', reason: 'duplicates same derived-state traversal' },
+          { alternative: 'summary mapper wrapper', reason: 'hides one reviewer-facing contract behind two partial exports' },
+        ],
+        approver: 'Cher',
+        approverRole: 'Independent Architecture Reviewer',
+        status: 'approved',
+      }],
+    }, null, 2),
   );
 
   assert.deepEqual(evaluateLineBudget(root, [relativePath]), []);
@@ -483,7 +461,7 @@ test('evaluateLineBudget excludes fixture paths and generated headers from 400-l
       '',
     ].join('\n'),
   );
-  write(root, 'documentation/architecture/ielts-reading-v2-listening-unification.md', '# Findings\n');
+  write(root, 'config/assessment-line-budget-exceptions.json', JSON.stringify({ schemaVersion: 1, exceptions: [] }));
 
   assert.deepEqual(evaluateLineBudget(root, [fixturePath, generatedPath]), []);
 });
@@ -498,7 +476,7 @@ test('evaluateLineBudget ignores generated markers outside the header window', (
     return `export const deep${index} = ${index};`;
   });
   write(root, relativePath, `${lines.join('\n')}\n`);
-  write(root, 'documentation/architecture/ielts-reading-v2-listening-unification.md', '# Findings\n');
+  write(root, 'config/assessment-line-budget-exceptions.json', JSON.stringify({ schemaVersion: 1, exceptions: [] }));
 
   assert.equal(evaluateLineBudget(root, [relativePath]).length, 1);
 });
@@ -509,20 +487,23 @@ test('evaluateLineBudget rejects generic justification and weak approver evidenc
   write(root, relativePath, `${Array.from({ length: 401 }, (_, index) => `export const item${index} = ${index};`).join('\n')}\n`);
   write(
     root,
-    'documentation/architecture/ielts-reading-v2-listening-unification.md',
-    [
-      '# Findings',
-      '',
-      '<!-- assessment-line-budget-exception',
-      `path: ${relativePath}`,
-      'line-count: 401',
-      'justification: Responsibility reviewed carefully and split options were considered, but current shape stays as-is for now.',
-      'approver: xx',
-      'approver-role: yy',
-      'status: approved',
-      '-->',
-      '',
-    ].join('\n'),
+    'config/assessment-line-budget-exceptions.json',
+    JSON.stringify({
+      schemaVersion: 1,
+      exceptions: [{
+        path: relativePath,
+        lineCount: 401,
+        responsibilities: ['as-is for now'],
+        splitAlternatives: ['helper one', 'helper two'],
+        rejectionReasons: [
+          { alternative: 'helper one', reason: 'not good enough' },
+          { alternative: 'helper two', reason: 'also not good enough' },
+        ],
+        approver: 'xx',
+        approverRole: 'yy',
+        status: 'approved',
+      }],
+    }, null, 2),
   );
 
   assert.equal(evaluateLineBudget(root, [relativePath]).length, 1);
@@ -532,7 +513,7 @@ test('evaluateLineBudget allows exactly 400 logical lines with a trailing newlin
   const root = makeFixture('line-budget-boundary');
   const relativePath = 'src/features/assessment/shared/components/ExactBudget.tsx';
   write(root, relativePath, `${Array.from({ length: 400 }, (_, index) => `export const n${index} = ${index};`).join('\n')}\n`);
-  write(root, 'documentation/architecture/ielts-reading-v2-listening-unification.md', '# Findings\n');
+  write(root, 'config/assessment-line-budget-exceptions.json', JSON.stringify({ schemaVersion: 1, exceptions: [] }));
 
   assert.deepEqual(evaluateLineBudget(root, [relativePath]), []);
 });
@@ -672,7 +653,7 @@ test('runAssessmentGuardrails passes clean neutral fixtures and reports protecte
   write(root, 'src/features/assessment/shared/components/Neutral.tsx', 'export const Neutral = () => null;\n');
   write(root, 'src/features/assessment/listening/adapter.ts', "import { Neutral } from '../shared/components/Neutral';\n");
   write(root, 'cloudflare/worker.js', 'export default {};\n');
-  write(root, 'documentation/architecture/ielts-reading-v2-listening-unification.md', '# Findings\n');
+  write(root, 'config/assessment-line-budget-exceptions.json', JSON.stringify({ schemaVersion: 1, exceptions: [] }));
 
   const result = runAssessmentGuardrails(root, {
     changedFiles: [

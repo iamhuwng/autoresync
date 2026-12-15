@@ -6,6 +6,7 @@
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ROUTES, buildRoute, type RouteName, type RouteParams } from '../constants/routes';
+import { FEATURE_IDS } from '../config/featureRegistry';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { Card, CardBody, Button } from '../components/modern';
 
@@ -74,7 +75,7 @@ function resolveReturnTarget(returnContext?: SubmissionReturnContext): string {
 export const SubmissionCompletePage: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { trackAction } = useFeatureTracking('results');
+  const { trackAction } = useFeatureTracking(FEATURE_IDS.results);
   const state = (location.state as SubmissionCompleteState) || {};
   const { sessionCode, testId, studentName, returnContext } = state;
 
