@@ -237,6 +237,8 @@ describe('data backup RTDB step', () => {
         });
       }
 
+      if (path === 'teacher_schedules') return json(null);
+
       throw new Error(`Unexpected fetch ${url.toString()}`);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -348,6 +350,7 @@ describe('data backup RTDB step', () => {
           version: 2,
         }),
       },
+      teacher_schedules: {},
       teacher_student_done: {
         'teacher-1': {
           'student-1': 1_700_000_000_000,
@@ -440,6 +443,8 @@ describe('data backup RTDB step', () => {
           },
         });
       }
+
+      if (path === 'teacher_schedules') return json(null);
 
       throw new Error(`Unexpected fetch ${url.toString()}`);
     });

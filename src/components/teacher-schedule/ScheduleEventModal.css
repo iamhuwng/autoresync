@@ -1,0 +1,499 @@
+.assignment-dialog.teacher-schedule-modal {
+    width: min(580px, calc(100vw - 1.5rem));
+}
+
+.teacher-schedule-modal__form,
+.teacher-schedule-modal__confirm,
+.teacher-schedule-modal__readonly {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    color: var(--teacher-ink, #2f3831);
+}
+
+.teacher-schedule-modal__fixed-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.teacher-schedule-modal__fixed-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border, #e7e3d8);
+    background: var(--teacher-subtle, #f3f1ea);
+    color: var(--teacher-muted, #63685e);
+    font-size: 0.8125rem;
+}
+
+.teacher-schedule-modal__fixed-chip strong {
+    color: var(--teacher-ink, #2f3831);
+    font-weight: 600;
+}
+
+.teacher-schedule-modal__row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.teacher-schedule-modal__row--two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.teacher-schedule-modal__field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-inline-size: 0;
+}
+
+.teacher-schedule-modal__field label {
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--teacher-muted, #63685e);
+}
+
+.teacher-schedule-modal__field input,
+.teacher-schedule-modal__field select {
+    inline-size: 100%;
+    min-block-size: 40px;
+    padding: 8px 11px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border-strong, #d7d3c6);
+    border-radius: 10px;
+    background: var(--teacher-surface, #fffefa);
+    color: var(--teacher-ink, #2f3831);
+    font: inherit;
+}
+
+.teacher-schedule-modal__field input:hover:not(:disabled),
+.teacher-schedule-modal__field select:hover:not(:disabled) {
+    border-color: #bfb9aa;
+}
+
+.teacher-schedule-modal__field input:focus-visible,
+.teacher-schedule-modal__field select:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 2px;
+    border-color: var(--teacher-accent, #3f6a58);
+}
+
+.teacher-schedule-modal__weekdays,
+.teacher-schedule-modal__scope-group {
+    margin: 0;
+    padding: 12px 14px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border, #e7e3d8);
+    border-radius: 12px;
+    background: var(--teacher-canvas, #faf8f3);
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+
+.teacher-schedule-modal__weekdays legend,
+.teacher-schedule-modal__scope-group legend {
+    padding: 0 4px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--teacher-muted, #63685e);
+}
+
+.teacher-schedule-modal__weekday-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.teacher-schedule-modal__weekday-btn {
+    min-inline-size: 44px;
+    min-block-size: 36px;
+    padding: 4px 10px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border-strong, #d7d3c6);
+    border-radius: 8px;
+    background: var(--teacher-surface, #fffefa);
+    color: var(--teacher-ink, #2f3831);
+    font: 500 0.8125rem/1 var(--teacher-sans, system-ui, sans-serif);
+    cursor: pointer;
+}
+
+.teacher-schedule-modal__weekday-btn.is-active {
+    border-color: var(--teacher-accent, #3f6a58);
+    background: var(--teacher-accent-soft, #e7f0e4);
+    color: var(--teacher-accent, #3f6a58);
+}
+
+.teacher-schedule-modal__recurrence-end {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border, #e7e3d8);
+    border-radius: 12px;
+    background: var(--teacher-canvas, #faf8f3);
+}
+
+.teacher-schedule-modal__preview-pill {
+    margin: 0;
+    padding: 7px 11px;
+    border-radius: 9px;
+    background: var(--teacher-accent-soft, #e7f0e4);
+    color: var(--teacher-accent, #3f6a58);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+.teacher-schedule-modal__scope-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border, #e7e3d8);
+    background: var(--teacher-surface, #fffefa);
+    cursor: pointer;
+}
+
+.teacher-schedule-modal__scope-option:hover {
+    border-color: #b8cbb1;
+    background: #fafcf7;
+}
+
+.teacher-schedule-modal__scope-option:has(input:checked) {
+    border-color: var(--teacher-accent, #3f6a58);
+    background: #f5f9f3;
+}
+
+.teacher-schedule-modal__scope-option:has(input:focus-visible) {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 2px;
+}
+
+.teacher-schedule-modal__scope-option input {
+    margin-block-start: 2px;
+    accent-color: var(--teacher-accent, #3f6a58);
+}
+
+.teacher-schedule-modal__scope-option span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.teacher-schedule-modal__scope-option strong {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--teacher-ink, #2f3831);
+}
+
+.teacher-schedule-modal__scope-option small {
+    font-size: 0.78rem;
+    color: var(--teacher-muted, #63685e);
+}
+
+.teacher-schedule-modal__checkbox {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.875rem;
+    color: var(--teacher-ink, #2f3831);
+    cursor: pointer;
+    min-block-size: 32px;
+}
+
+.teacher-schedule-modal__checkbox input {
+    inline-size: 16px;
+    block-size: 16px;
+    accent-color: var(--teacher-accent, #3f6a58);
+}
+
+.teacher-schedule-modal__checkbox input:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 2px;
+}
+
+.teacher-schedule-modal__confirm-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.teacher-schedule-modal__confirm-lead {
+    margin: 0;
+    font-size: 0.875rem;
+    color: var(--teacher-ink, #2f3831);
+}
+
+.teacher-schedule-modal__affected-dates {
+    list-style: none;
+    margin: 0;
+    padding: 9px;
+    max-block-size: 210px;
+    overflow: auto;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border, #e7e3d8);
+    border-radius: 12px;
+    background: var(--teacher-canvas, #faf8f3);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.teacher-schedule-modal__affected-dates li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 9px;
+    border-radius: 7px;
+    background: var(--teacher-surface, #fffefa);
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border-soft, #efece3);
+    font-size: 0.825rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.teacher-schedule-modal__affected-time {
+    color: var(--teacher-muted, #63685e);
+    white-space: nowrap;
+}
+
+.teacher-schedule-modal__frozen-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    align-self: flex-start;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border-strong, #d7d3c6);
+    background: var(--teacher-subtle, #f3f1ea);
+    color: var(--teacher-muted, #63685e);
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.teacher-schedule-modal__frozen-inline {
+    margin: 2px 0 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.78rem;
+    color: var(--teacher-muted, #63685e);
+}
+
+.teacher-schedule-modal__frozen-note {
+    margin: 0;
+    font-size: 0.825rem;
+    color: var(--teacher-muted, #63685e);
+}
+
+.teacher-schedule-modal__meta-list {
+    margin: 0;
+    display: grid;
+    gap: 10px;
+    padding: 14px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border, #e7e3d8);
+    background: var(--teacher-canvas, #faf8f3);
+}
+
+.teacher-schedule-modal__meta-list > div {
+    display: grid;
+    grid-template-columns: minmax(110px, auto) 1fr;
+    gap: 8px;
+    align-items: baseline;
+}
+
+.teacher-schedule-modal__meta-list dt {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.8rem;
+    color: var(--teacher-muted, #63685e);
+}
+
+.teacher-schedule-modal__meta-list dd {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--teacher-ink, #2f3831);
+}
+
+.teacher-schedule-modal__conflict {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 11px 12px;
+    border-radius: 10px;
+    border: 1px solid #d9b498;
+    background: var(--teacher-warm, #f4e4d8);
+    color: var(--teacher-warm-ink, #8c4a2f);
+    font-size: 0.85rem;
+}
+
+.teacher-schedule-modal__conflict p {
+    margin: 0 0 8px;
+}
+
+.teacher-schedule-modal__conflict-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.teacher-schedule-modal__error {
+    margin: 0;
+    padding: 9px 11px;
+    border-radius: 8px;
+    border: 1px solid #dfb6b2;
+    background: var(--teacher-red, #f5e2df);
+    color: var(--teacher-red-ink, #9a3d34);
+    font-size: 0.84rem;
+}
+
+.teacher-schedule-modal__footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-block-start: 2px;
+    padding-block-start: 14px;
+    border-block-start: 1px solid var(--teacher-border-soft, #efece3);
+}
+
+.teacher-schedule-modal__footer--split {
+    justify-content: space-between;
+}
+
+.teacher-schedule-modal__footer-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.teacher-schedule-modal__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-block-size: 40px;
+    padding: 0 15px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border-strong, #d7d3c6);
+    background: var(--teacher-surface, #fffefa);
+    color: var(--teacher-ink, #2f3831);
+    font: 500 0.84rem/1 var(--teacher-sans, system-ui, sans-serif);
+    cursor: pointer;
+}
+
+.teacher-schedule-modal__btn:hover:not(:disabled) {
+    background: var(--teacher-subtle, #f3f1ea);
+}
+
+.teacher-schedule-modal__btn.is-primary {
+    border-color: var(--teacher-accent, #3f6a58);
+    background: var(--teacher-accent, #3f6a58);
+    color: #fffefa;
+}
+
+.teacher-schedule-modal__btn.is-primary:hover:not(:disabled) {
+    background: #335748;
+}
+
+.teacher-schedule-modal__btn.is-warning {
+    border-color: var(--teacher-warm-ink, #8c4a2f);
+    background: var(--teacher-warm-ink, #8c4a2f);
+    color: #fffefa;
+}
+
+.teacher-schedule-modal__btn.is-danger {
+    border-color: var(--teacher-red-ink, #9a3d34);
+    background: var(--teacher-red-ink, #9a3d34);
+    color: #fffefa;
+}
+
+.teacher-schedule-modal__btn.is-danger-ghost {
+    border-color: #dfb6b2;
+    background: transparent;
+    color: var(--teacher-red-ink, #9a3d34);
+}
+
+.teacher-schedule-modal__btn.is-danger-ghost:hover:not(:disabled) {
+    background: var(--teacher-red, #f5e2df);
+}
+
+.teacher-schedule-modal__btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.teacher-schedule-modal__btn:focus-visible,
+.teacher-schedule-modal__weekday-btn:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .teacher-schedule-modal__btn,
+    .teacher-schedule-modal__weekday-btn,
+    .teacher-schedule-modal__scope-option,
+    .teacher-schedule-modal__field input,
+    .teacher-schedule-modal__field select {
+        transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+}
+
+@media (max-width: 560px) {
+    .teacher-schedule-modal__row,
+    .teacher-schedule-modal__row--two {
+        grid-template-columns: 1fr;
+    }
+
+    .teacher-schedule-modal__meta-list > div {
+        grid-template-columns: 1fr;
+        gap: 3px;
+    }
+
+    .teacher-schedule-modal__btn,
+    .teacher-schedule-modal__field input,
+    .teacher-schedule-modal__field select,
+    .teacher-schedule-modal__weekday-btn,
+    .teacher-schedule-modal__checkbox {
+        min-block-size: 44px;
+    }
+}
+
+@media (pointer: coarse) {
+    .teacher-schedule-modal__btn,
+    .teacher-schedule-modal__field input,
+    .teacher-schedule-modal__field select,
+    .teacher-schedule-modal__weekday-btn,
+    .teacher-schedule-modal__checkbox {
+        min-block-size: 44px;
+    }
+}

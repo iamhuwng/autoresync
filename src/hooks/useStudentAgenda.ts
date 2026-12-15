@@ -10,6 +10,7 @@ import {
   type AgendaCapabilityState,
   type StudentAgendaPayload,
 } from '../services/studentAgenda.service';
+import { fetchAssignedSchedule } from '../services/teacherSchedule.service';
 
 export interface UseStudentAgendaResult {
   capability: AgendaCapabilityState;
@@ -38,6 +39,7 @@ export function useStudentAgenda(studentId: string): UseStudentAgendaResult {
   const trimmedId = studentId.trim();
   const [capability, setCapability] = useState<AgendaCapabilityState>(DEFAULT_CAPABILITY);
   const [capabilityChecked, setCapabilityChecked] = useState(false);
+  const [projection, setProjection] = useState<{uid:string; rows:StudentAgendaPayload['assignedOccurrences']; error?:string}>({uid:'',rows:[]});
   const [agenda, setAgenda] = useState<StudentAgendaPayload>(() =>
     getCachedStudentAgenda(trimmedId) ?? createEmptyStudentAgendaPayload(trimmedId),
   );
@@ -64,25 +66,46 @@ export function useStudentAgenda(studentId: string): UseStudentAgendaResult {
       setError(null);
 
       try {
+        // Assigned teacher events are an independent read-time projection. They must
+        // continue to load when the student's personal agenda capability is off.
+        const assignedRequest = fetchAssignedSchedule(trimmedId).then(result => {
+          if (seq !== requestSeqRef.current || result.studentId !== trimmedId) return;
+          const rows = result.occurrences.flatMap(occ => occ.target.kind === 'private' ? [] : [{
+            ...occ, audienceLabel: occ.target.label || 'Assigned event',
+            reminderLeadMinutes: occ.reminderLeadMinutes === undefined ? 15 : occ.reminderLeadMinutes,
+            canceled: false,
+          }]);
+          setProjection({uid:trimmedId,rows});
+        }).catch(err => {
+          if (seq !== requestSeqRef.current) return;
+          const denied = [401,403].includes(err?.status);
+          setProjection(prev => ({uid:trimmedId, rows: !denied && prev.uid === trimmedId ? prev.rows : [],
+            error:'Could not load teacher events. Please retry.'}));
+        });
+        await assignedRequest;
         const cap = await checkAgendaCapability({ forceRefresh: options?.forceCapability });
         if (seq !== requestSeqRef.current) return;
         setCapability(cap);
         setCapabilityChecked(true);
 
         if (!cap.agendaAvailable) {
-          setAgenda(createEmptyStudentAgendaPayload(trimmedId));
+          const empty = createEmptyStudentAgendaPayload(trimmedId);
+          setAccessRevoked(false);
+          setAgenda(empty);
           setIsLoading(false);
           return;
         }
 
         const data = await fetchAgenda(trimmedId, { allowRtdbFallback: true });
         if (seq !== requestSeqRef.current) return;
+
         setAgenda(data);
         setAccessRevoked(false);
         setError(null);
       } catch (err) {
         if (seq !== requestSeqRef.current) return;
         if (err instanceof AgendaApiError && err.isPermissionDenied) {
+          setProjection({uid:trimmedId,rows:[]});
           clearStudentAgendaCache(trimmedId);
           setAgenda(createEmptyStudentAgendaPayload(trimmedId));
           setCapability(DEFAULT_CAPABILITY);
@@ -141,9 +164,15 @@ export function useStudentAgenda(studentId: string): UseStudentAgendaResult {
   return {
     capability,
     capabilityChecked,
-    agenda,
+    agenda: {
+      ...(agenda.studentId === trimmedId ? agenda : createEmptyStudentAgendaPayload(trimmedId)),
+      assignedOccurrences: projection.uid === trimmedId && !accessRevoked ? projection.rows.map(row => ({
+        ...row, conflictTeacherName: row.conflictTeacherName ?? (agenda.studentId === trimmedId && agenda.occurrences.some(personal =>
+          personal.startAtMs < row.endAtMs && row.startAtMs < personal.endAtMs) ? 'your study block' : undefined),
+      })) : [],
+    },
     isLoading,
-    error,
+    error: error ?? (projection.uid === trimmedId ? projection.error ?? null : null),
     accessRevoked,
     refresh: loadAgenda,
   };

@@ -465,6 +465,7 @@ const StudentDashboardPage = () => {
       error={homeworkError}
       markers={agendaMarkers}
       personalOccurrences={personalAgenda.occurrences}
+      assignedOccurrences={personalAgenda.assignedOccurrences}
       agendaAvailable={agendaCapability.agendaAvailable}
       remindersEnabled={agendaCapability.remindersEnabled}
       onRetry={() => {

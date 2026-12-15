@@ -282,3 +282,7 @@ The session result cleanup keeps `classifyTeacherResultVisibility` as the sole t
 
 ## Teacher global search boundary
 Search result navigation preserves the destination surface's existing ownership and visibility checks. The search index contains metadata only and does not expose result bodies.
+
+## Teacher schedule and result visibility
+
+Class, group or individual targeting determines which assigned events a student sees. It grants no access to submissions, scores or feedback. The `teacher_schedules` rules govern schedule data only. Homework detail continues to enforce the existing result ownership and feedback release checks independently of event membership.

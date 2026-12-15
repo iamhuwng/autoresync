@@ -12,15 +12,48 @@
 .teacher-home-view-switch button { border-width: 1px; border-style: solid; border-color: var(--teacher-border); border-radius: 8px; min-block-size: var(--teacher-control-size); padding: 5px 14px; background: var(--teacher-surface); color: var(--teacher-ink); font: inherit; cursor: pointer; }
 .teacher-home-view-switch button[aria-pressed="true"] { background: var(--teacher-accent-soft); color: var(--teacher-accent); border-color: #b8cbb1; }
 .teacher-home-top-grid { display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(0, .9fr); gap: var(--teacher-gap); min-inline-size: 0; }
-.teacher-home-schedule { min-inline-size: 0; background: var(--teacher-surface); border-width: 1px; border-style: solid; border-color: var(--teacher-border); border-radius: 18px; padding: var(--teacher-panel-padding); box-shadow: 0 4px 20px #384a3b08; display: flex; flex-direction: column; }
-.teacher-home-section-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.teacher-home-schedule { min-inline-size: 0; background: var(--teacher-surface); border-width: 1px; border-style: solid; border-color: var(--teacher-border); border-radius: 18px; padding: var(--teacher-panel-padding); box-shadow: 0 2px 14px rgba(56, 74, 59, 0.045); display: flex; flex-direction: column; }
+.teacher-home-section-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; }
 .teacher-home-later { padding: 4px 10px; color: var(--teacher-dim); background: var(--teacher-subtle); border-width: 1px; border-style: solid; border-color: var(--teacher-border); border-radius: 999px; font-size: var(--teacher-meta-size); white-space: nowrap; }
-.teacher-home-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; list-style: none; margin: var(--teacher-gap) 0; padding: 0; }
-.teacher-home-week li { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 7px 2px; border-radius: 12px; color: var(--teacher-muted); min-block-size: 58px; }
-.teacher-home-week li.is-today { background: var(--teacher-accent-soft); color: var(--teacher-accent); }
+.teacher-home-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; list-style: none; margin: var(--teacher-gap) 0; padding: 0; }
+.teacher-home-week li { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0; border-radius: 12px; color: var(--teacher-muted); min-block-size: 60px; min-inline-size: 0; border-width: 1px; border-style: solid; border-color: transparent; }
+.teacher-home-week li button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; inline-size: 100%; min-inline-size: 0; min-block-size: 60px; padding: 8px 2px; border: 0; border-radius: 11px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.teacher-home-week li button:hover { background: var(--teacher-subtle); color: var(--teacher-ink); }
+.teacher-home-week li.is-today { border-color: #b8cbb1; background: #fafcf7; color: var(--teacher-accent); }
+.teacher-home-week li.is-selected { background: var(--teacher-accent-soft); border-color: var(--teacher-accent); color: var(--teacher-accent); }
+.teacher-home-week li.is-selected button:hover { background: transparent; color: var(--teacher-accent); }
+.teacher-home-week li small { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.02em; }
+.teacher-home-week-dots { display: inline-flex; align-items: center; gap: 4px; min-block-size: 8px; }
+.teacher-home-week-dots i { display: inline-block; inline-size: 5px; block-size: 5px; border-radius: 999px; }
+.teacher-home-week-dots i.is-event { background: var(--teacher-accent); }
+.teacher-home-week-dots i.is-deadline { background: var(--teacher-warm-ink); }
+.teacher-home-schedule-events { display: flex; flex-direction: column; gap: 8px; min-block-size: 62px; max-block-size: 228px; overflow-y: auto; padding: 3px 4px 3px 3px; margin-inline: -3px; }
+.teacher-home-schedule-event,
+.teacher-home-schedule-deadline { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; inline-size: 100%; min-block-size: var(--teacher-control-size); padding: 10px 12px; border-radius: 10px; text-align: start; font: inherit; cursor: pointer; }
+.teacher-home-schedule-event { border-width: 1px; border-style: solid; border-color: #d4e1cf; border-inline-start-width: 3px; border-inline-start-color: var(--teacher-accent); background: #f5f9f3; color: var(--teacher-ink); }
+.teacher-home-schedule-event:hover { background: #eaf3e6; border-color: #b8cbb1; }
+.teacher-home-schedule-event.is-past { border-color: var(--teacher-border); border-inline-start-color: #8a8c82; background: #f6f4ee; color: var(--teacher-muted); }
+.teacher-home-schedule-event.is-past:hover { background: #efede5; border-color: var(--teacher-border-strong); }
+.teacher-home-schedule-deadline { border-width: 1px; border-style: solid; border-color: #e7d2c2; border-inline-start-width: 3px; border-inline-start-color: var(--teacher-warm-ink); background: #fcf6f0; color: var(--teacher-ink); }
+.teacher-home-schedule-deadline:hover { background: var(--teacher-warm); border-color: #d9b498; }
+.teacher-home-schedule-deadline.is-overdue { border-color: #e3c2be; border-inline-start-color: var(--teacher-red-ink); background: #fbf2f0; }
+.teacher-home-schedule-deadline.is-overdue:hover { background: var(--teacher-red); border-color: #d5a39e; }
+.teacher-home-schedule-time { color: var(--teacher-accent); font-size: var(--teacher-meta-size); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.teacher-home-schedule-event.is-past .teacher-home-schedule-time { color: var(--teacher-muted); }
+.teacher-home-schedule-deadline .teacher-home-schedule-time { color: var(--teacher-warm-ink); }
+.teacher-home-schedule-deadline.is-overdue .teacher-home-schedule-time { color: var(--teacher-red-ink); }
+.teacher-home-schedule-title { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.teacher-home-schedule-meta { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.teacher-home-schedule-meta small { color: var(--teacher-muted); font-size: var(--teacher-meta-size); max-inline-size: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.teacher-home-schedule-icon { color: var(--teacher-accent); flex-shrink: 0; }
+.teacher-home-schedule-tag { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 999px; font-size: 0.7rem; font-weight: 600; white-space: nowrap; }
+.teacher-home-schedule-tag.is-deadline { background: var(--teacher-warm); color: var(--teacher-warm-ink); }
+.teacher-home-schedule-tag.is-past { background: var(--teacher-border-soft); color: var(--teacher-muted); }
+.teacher-home-schedule-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-block-start: 0; }
+.teacher-home-schedule-error p { margin: 0; }
 .teacher-home-week span, .teacher-home-week small { font-size: var(--teacher-meta-size); }
-.teacher-home-week strong { font-size: calc(var(--teacher-body-size) * 1.12); font-weight: 550; font-variant-numeric: tabular-nums; }
-.teacher-home-schedule-footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-block-start: auto; padding-block-start: 8px; border-block-start: 1px solid var(--teacher-border); font-size: var(--teacher-meta-size); color: var(--teacher-dim); }
+.teacher-home-week strong { font-size: calc(var(--teacher-body-size) * 1.12); font-weight: 600; font-variant-numeric: tabular-nums; }
+.teacher-home-schedule-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-block-start: auto; padding-block-start: 12px; border-block-start-width: 1px; border-block-start-style: solid; border-block-start-color: var(--teacher-border); font-size: var(--teacher-meta-size); color: var(--teacher-dim); }
 .teacher-home-work { padding: 7px 3px; min-inline-size: 0; }
 .teacher-home-attention-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-block-end: var(--teacher-gap); }
 .teacher-home-attention-heading > span { font-size: var(--teacher-meta-size); color: var(--teacher-dim); }
@@ -31,7 +64,7 @@
 .teacher-home-attention-copy { min-inline-size: 0; }
 .teacher-home-attention-copy small { display: block; margin-block-start: 3px; font-size: var(--teacher-meta-size); color: var(--teacher-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .teacher-home-attention-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-start: 8px; font-size: var(--teacher-meta-size); }
-.teacher-home-attention-error button { font: inherit; color: var(--teacher-accent); background: var(--teacher-surface); border: 1px solid var(--teacher-border); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+.teacher-home-attention-error button { font: inherit; color: var(--teacher-accent); background: var(--teacher-surface); border-width: 1px; border-style: solid; border-color: var(--teacher-border); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
 .teacher-home-rows small { display: block; color: var(--teacher-dim); font-size: var(--teacher-meta-size); margin-block-start: 3px; }
 .teacher-home-action-pill { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px; font-size: var(--teacher-meta-size); white-space: nowrap; }
 .teacher-home-action-pill.is-red { color: var(--teacher-red-ink); background: var(--teacher-red); }
@@ -41,7 +74,7 @@
 .teacher-home-quick-actions button { display: inline-flex; align-items: center; gap: 6px; min-block-size: var(--teacher-control-size); padding: 5px 13px; border-width: 1px; border-style: solid; border-color: var(--teacher-border-strong); border-radius: 8px; background: var(--teacher-surface); color: var(--teacher-ink); font: inherit; cursor: pointer; }
 .teacher-home-quick-actions button.is-quiet { border-color: transparent; background: transparent; color: var(--teacher-accent); }
 .teacher-home-quick-actions button:hover { background: var(--teacher-subtle); }
-.teacher-home-bottom-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--teacher-gap); padding-block-start: var(--teacher-gap); border-block-start: 1px solid var(--teacher-border); }
+.teacher-home-bottom-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--teacher-gap); padding-block-start: var(--teacher-gap); border-block-start-width: 1px; border-block-start-style: solid; border-block-start-color: var(--teacher-border); }
 /* Ink trail sits over the original separator space. */
 .teacher-home-schedule-footer, .teacher-home-bottom-grid { position: relative; border-block-start-color: transparent; }
 .teacher-home-schedule-footer::before, .teacher-home-bottom-grid::before {
@@ -64,7 +97,7 @@
 .teacher-home-text-link { display: inline-flex; align-items: center; gap: 5px; padding: 3px 5px; min-block-size: var(--teacher-control-size); flex-shrink: 0; background: transparent; border: 0; border-radius: 6px; color: var(--teacher-accent); font: inherit; cursor: pointer; white-space: nowrap; }
 .teacher-home-text-link:hover { background: var(--teacher-accent-soft); }
 .teacher-home-rows { list-style: none; padding: 0; margin: 7px 0 0; }
-.teacher-home-rows li { display: flex; gap: 10px; align-items: center; justify-content: space-between; border-block-end: 1px solid var(--teacher-border); padding-block: 3px; }
+.teacher-home-rows li { display: flex; gap: 10px; align-items: center; justify-content: space-between; border-block-end-width: 1px; border-block-end-style: solid; border-block-end-color: var(--teacher-border); padding-block: 3px; }
 .teacher-home-rows li:last-child { border-block-end: 0; }
 .teacher-home-rows li > div { min-inline-size: 0; }
 .teacher-home-rows strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
@@ -80,7 +113,8 @@
 @container teacher-workspace (max-width: 999px) { .teacher-home-attention-heading > span { display: none; } }
 @container teacher-workspace (min-width: 700px) and (max-height: 679px) {
     .teacher-home-week { margin-block: 8px; }
-    .teacher-home-week li { min-block-size: 48px; padding-block: 4px; }
+    .teacher-home-week li { min-block-size: 48px; }
+    .teacher-home-week li button { min-block-size: 48px; padding-block: 4px; }
     .teacher-home-work-links { gap: 6px; }
     .teacher-home-work-links button { padding: 8px 12px; }
     .teacher-home-attention-heading { margin-block-end: 8px; }
@@ -97,6 +131,11 @@
     .teacher-home-work-links { gap: 7px; }
     .teacher-home-work-links button { padding: 8px 12px; }
     .teacher-home-attention-heading { margin-block-end: 8px; }
+    .teacher-home-week { gap: 3px; }
+    .teacher-home-schedule-event,
+    .teacher-home-schedule-deadline { grid-template-columns: auto minmax(0, 1fr); }
+    .teacher-home-schedule-meta { grid-column: 1 / -1; justify-content: flex-start; flex-wrap: wrap; }
+    .teacher-home-schedule-meta small { max-inline-size: none; }
 }
 @container teacher-workspace (max-height: 559px) {
     .teacher-home-bottom-grid::before { display: none; }
@@ -105,7 +144,8 @@
     .teacher-home-main { grid-template-rows: minmax(min-content, 1fr); }
     [data-home-view="overview"] .teacher-home-bottom-grid, [data-home-view="work"] .teacher-home-top-grid { display: none; }
     .teacher-home-bottom-grid { align-content: start; border: 0; padding-block-start: 0; }
-    .teacher-home-week { display: none; }
+    .teacher-home-week { margin-block: 6px; }
+    .teacher-home-week li, .teacher-home-week li button { min-block-size: 44px; padding-block: 3px; }
     .teacher-home-week small { display: none; }
     .teacher-home-work-links { gap: 6px; }
     .teacher-home-work-links button { padding: 6px 12px; }
@@ -114,7 +154,6 @@
     .teacher-home-quick-actions { margin-block-start: 8px; }
 }
 @container teacher-workspace (max-width: 699px) and (max-height: 699px) {
-    .teacher-home-week, .teacher-home-schedule-footer { display: none; }
     .teacher-home-schedule { padding: 12px; }
     .teacher-home-section-heading { gap: 4px; }
     .teacher-home-later { font-size: var(--teacher-meta-size); padding: 3px 7px; }
@@ -131,7 +170,6 @@
     .teacher-home-work-links button { padding-block: 4px; }
     .teacher-home-quick-actions { grid-column: 2; grid-row: 1; margin: 0; }
     .teacher-home-quick-actions button:not(.is-quiet) { display: none; }
-    .teacher-home-schedule-footer { display: none; }
     .teacher-home-attention-error, .teacher-home-work > .teacher-home-state { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: no-preference) { .teacher-home button { transition: background-color 140ms ease, border-color 140ms ease; } }

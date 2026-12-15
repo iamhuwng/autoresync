@@ -17,6 +17,9 @@ import { fileURLToPath } from 'node:url';
 export const MIGRATED_TEACHER_TARGETS = [
     'src/pages/TeacherHomePage.tsx',
     'src/pages/TeacherHomePage.css',
+    'src/pages/TeacherSchedulePage.tsx',
+    'src/pages/TeacherSchedulePage.css',
+    'src/components/teacher-schedule',
     'src/pages/TeacherLobbyPage.jsx',
     'src/pages/teacher-materials',
     'src/pages/TeacherStudentsPage.tsx',

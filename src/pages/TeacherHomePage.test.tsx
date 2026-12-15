@@ -1,13 +1,21 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TeacherHomePage from './TeacherHomePage';
+import { getTodayVietnamKey } from '../components/teacher-schedule/scheduleUtils';
 
 const mocks = vi.hoisted(() => ({
     auth: { user: { uid: 'teacher-a', displayName: 'Teacher A' }, profile: { role: 'teacher', displayName: 'Teacher A' }, logout: vi.fn() },
     navigate: vi.fn(), track: vi.fn(), classes: vi.fn(), writing: vi.fn(), homework: vi.fn(),
     drafts: { drafts: [] as any[], loading: false, error: null as string | null, refreshDrafts: vi.fn() },
     draftsReader: vi.fn(),
+    schedule: vi.fn(),
+    createSchedule: vi.fn(),
+    updateSchedule: vi.fn(),
+    toastSuccess: vi.fn(),
+    toastWarning: vi.fn(),
+    toastError: vi.fn(),
 }));
+
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => mocks.auth }));
 vi.mock('../hooks/useNavigation', () => ({ useNavigation: () => ({ navigateTo: mocks.navigate }) }));
 vi.mock('../hooks/useFeatureTracking', () => ({ useFeatureTracking: () => ({ trackAction: mocks.track }) }));
@@ -15,8 +23,28 @@ vi.mock('../hooks/thcs/useTeacherDrafts', () => ({ useTeacherDrafts: mocks.draft
 vi.mock('../services/classManager', () => ({ getTeacherClassesWithMembers: mocks.classes }));
 vi.mock('../services/writingSubmissionService', () => ({ getPendingSubmissions: mocks.writing }));
 vi.mock('../services/homeworkManager', () => ({ getHomeworkByTeacher: mocks.homework }));
-vi.mock('../components/navigation/TeacherHeader', () => ({ TeacherHeader: ({ pageTitle }: any) => <header><h1>{pageTitle}</h1></header> }));
-vi.mock('../components/modern/ToastNotification', () => ({ toast: { error: vi.fn() } }));
+vi.mock('../services/teacherSchedule.service', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../services/teacherSchedule.service')>();
+    return {
+        ...actual,
+        fetchTeacherSchedule: mocks.schedule,
+        createTeacherScheduleEvent: mocks.createSchedule,
+        updateTeacherScheduleEvent: mocks.updateSchedule,
+    };
+});
+vi.mock('../components/navigation', () => ({
+    TeacherHeader: ({ pageTitle }: any) => <header><h1>{pageTitle}</h1></header>,
+}));
+vi.mock('../components/navigation/TeacherHeader', () => ({
+    TeacherHeader: ({ pageTitle }: any) => <header><h1>{pageTitle}</h1></header>,
+}));
+vi.mock('../components/modern/ToastNotification', () => ({
+    toast: {
+        success: mocks.toastSuccess,
+        warning: mocks.toastWarning,
+        error: mocks.toastError,
+    },
+}));
 
 describe('Teacher Home data and destinations', () => {
     beforeEach(() => {
@@ -30,6 +58,13 @@ describe('Teacher Home data and destinations', () => {
         mocks.drafts.loading = false;
         mocks.drafts.error = null;
         mocks.draftsReader.mockReturnValue(mocks.drafts);
+        mocks.schedule.mockResolvedValue({
+            teacherId: 'teacher-a',
+            events: [],
+            occurrences: [],
+            targets: [{ kind: 'private' }, { kind: 'class', id: 'cls-1', label: 'Class 8A' }],
+            updatedAtMs: 0,
+        });
     });
 
     it('uses scoped classes, excludes inactive rows and opens matching class and draft owners', async () => {
@@ -53,7 +88,7 @@ describe('Teacher Home data and destinations', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Resume THCS draft' }));
         expect(mocks.navigate).toHaveBeenLastCalledWith('TEACHER_THCS_EDIT', { draftId: 'same-id' }, expect.anything());
         expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: /add event/i })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /add event/i })).toBeInTheDocument();
     });
 
     it('shows the two most recent supported drafts in a mixed list', async () => {
@@ -154,5 +189,130 @@ describe('Teacher Home data and destinations', () => {
         await screen.findByText(/No attention items/);
         await act(async () => resolveOld({ success: true, data: [{ id: 'old', markingStatus: 'pending-review', testMeta: { testTitle: 'Private work' }, context: {} }] }));
         expect(screen.queryByText('Private work')).not.toBeInTheDocument();
+    });
+
+    it('renders Monday-first Vietnam week with homework deadlines from existing rows and opens shared quick Add directly', async () => {
+        const todayKey = getTodayVietnamKey();
+        const dueTodayMs = new Date(`${todayKey}T18:30:00+07:00`).getTime();
+        mocks.homework.mockResolvedValue([
+            {
+                id: 'hw-due-today',
+                createdBy: 'teacher-a',
+                title: 'Essay Draft 1',
+                materialTitle: 'Essay Draft 1',
+                status: 'active',
+                archived: false,
+                target: { type: 'class', classId: 'cls-1', className: 'Class 8A' },
+                scheduling: { dueDate: dueTodayMs },
+                stats: { totalAssigned: 5, submitted: 2 },
+            },
+        ]);
+        mocks.createSchedule.mockResolvedValue({
+            event: {
+                eventId: 'ev-new',
+                teacherId: 'teacher-a',
+                title: 'Speaking Review',
+                localDate: todayKey,
+                startMinute: 540,
+                durationMinutes: 60,
+                target: { kind: 'class', id: 'cls-1', label: 'Class 8A' },
+                recurrence: { frequency: 'none' },
+                canceled: false,
+                notifyStudents: true,
+                createdAtMs: 1,
+                updatedAtMs: 1,
+            },
+        });
+
+        render(<TeacherHomePage />);
+
+        // Monday is the first day in the Vietnam week strip.
+        const weekList = screen.getByRole('list', { name: 'Current week' });
+        const dayButtons = weekList.querySelectorAll('li button');
+        expect(dayButtons).toHaveLength(7);
+        expect(dayButtons[0]).toHaveTextContent('Mon');
+        expect(dayButtons[6]).toHaveTextContent('Sun');
+
+        // Homework deadline from existing homework rows renders directly in the schedule module.
+        await screen.findByText('Essay Draft 1');
+        const deadlineButton = screen.getByRole('button', { name: /Essay Draft 1/i });
+        expect(deadlineButton).toHaveTextContent('Due 18:30');
+        expect(deadlineButton).toHaveTextContent('Deadline');
+        expect(mocks.homework).toHaveBeenCalledTimes(1);
+
+        fireEvent.click(deadlineButton);
+        expect(mocks.navigate).toHaveBeenLastCalledWith('TEACHER_HOMEWORK_DETAIL', { homeworkId: 'hw-due-today' }, expect.anything());
+        expect(mocks.track).toHaveBeenCalledWith('openScheduleDeadline', { destination: 'TEACHER_HOMEWORK_DETAIL', homeworkId: 'hw-due-today' });
+
+        // Quick Add opens shared ScheduleEventModal directly on Home (does not navigate away).
+        mocks.navigate.mockClear();
+        fireEvent.click(screen.getByRole('button', { name: /add event/i }));
+        expect(mocks.navigate).not.toHaveBeenCalled();
+        expect(screen.getByRole('heading', { name: 'New scheduled event' })).toBeInTheDocument();
+
+        fireEvent.change(screen.getByLabelText('Event title'), { target: { value: 'Speaking Review' } });
+        fireEvent.change(screen.getByLabelText('Audience'), { target: { value: 'class:cls-1' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
+
+        await waitFor(() => {
+            expect(mocks.createSchedule).toHaveBeenCalledWith(expect.objectContaining({
+                title: 'Speaking Review',
+                localDate: todayKey,
+                target: { kind: 'class', id: 'cls-1', label: 'Class 8A' },
+                notifyStudents: true,
+            }));
+            expect(mocks.schedule).toHaveBeenCalledTimes(2);
+        });
+    });
+
+    it('opens shared edit modal when clicking a scheduled event on Home and retries failed schedule reads independently', async () => {
+        const todayKey = getTodayVietnamKey();
+        const futureStartMs = Date.now() + 3_600_000;
+        const event = {
+            eventId: 'ev-1',
+            teacherId: 'teacher-a',
+            title: 'Listening Club',
+            localDate: todayKey,
+            startMinute: 600,
+            durationMinutes: 60,
+            target: { kind: 'private' as const },
+            recurrence: { frequency: 'none' as const },
+            canceled: false,
+            notifyStudents: false,
+            createdAtMs: 1,
+            updatedAtMs: 222,
+        };
+        mocks.schedule
+            .mockRejectedValueOnce(new Error('offline'))
+            .mockResolvedValueOnce({
+                teacherId: 'teacher-a',
+                events: [event],
+                occurrences: [
+                    {
+                        occurrenceId: `ev-1__${todayKey}`,
+                        eventId: 'ev-1',
+                        teacherId: 'teacher-a',
+                        title: 'Listening Club',
+                        localDate: todayKey,
+                        startMinute: 600,
+                        durationMinutes: 60,
+                        startAtMs: futureStartMs,
+                        endAtMs: futureStartMs + 3_600_000,
+                        target: { kind: 'private' },
+                        isPast: false,
+                    },
+                ],
+                targets: [{ kind: 'private' }],
+                updatedAtMs: 222,
+            });
+
+        render(<TeacherHomePage />);
+        await screen.findByText('Your schedule could not be loaded.');
+        fireEvent.click(screen.getByRole('button', { name: 'Retry schedule' }));
+
+        const eventButton = await screen.findByRole('button', { name: /Listening Club/i });
+        fireEvent.click(eventButton);
+        expect(screen.getByRole('heading', { name: 'Edit scheduled event' })).toBeInTheDocument();
+        expect(screen.getByLabelText('Event title')).toHaveValue('Listening Club');
     });
 });

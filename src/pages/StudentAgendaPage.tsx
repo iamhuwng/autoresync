@@ -26,6 +26,7 @@ import {
   type AgendaEventType,
   type PersonalAgendaEvent,
   type PersonalAgendaOccurrence,
+  type AssignedAgendaOccurrence,
 } from '../services/studentAgenda.service';
 import type { StudentMaterialSearchItem } from '../services/studentMaterialSearch.service';
 import {
@@ -35,6 +36,9 @@ import {
 } from '../components/student/agenda';
 import '../components/student/home/studentHome.css';
 import '../components/student/agenda/studentAgenda.css';
+import { StudentOverlaySurface } from '../components/student/ui';
+import { saveAssignedReminder } from '../services/teacherSchedule.service';
+import { toast } from '../components/modern/ToastNotification';
 
 interface AgendaDeadlineEntry {
   kind: 'deadline';
@@ -62,7 +66,19 @@ interface AgendaPersonalEntry {
   dateKey: string;
 }
 
-type AgendaTimelineEntry = AgendaDeadlineEntry | AgendaPersonalEntry;
+interface AgendaAssignedEntry {
+  kind: 'assigned';
+  segmentStartMinute: number;
+  segmentEndMinute: number;
+  id: string;
+  occurrence: AssignedAgendaOccurrence;
+  startTimeLabel: string;
+  endTimeLabel: string;
+  sortMs: number;
+  dateKey: string;
+}
+
+type AgendaTimelineEntry = AgendaDeadlineEntry | AgendaPersonalEntry | AgendaAssignedEntry;
 
 const DESKTOP_DEFAULT_START_HOUR = 7;
 const DESKTOP_DEFAULT_END_HOUR = 22;
@@ -70,7 +86,7 @@ const DESKTOP_HOUR_ROW_PX = 48;
 const DESKTOP_MIN_BLOCK_PX = 24;
 
 interface BlockLanePlacement {
-  entry: AgendaPersonalEntry;
+  entry: AgendaPersonalEntry | AgendaAssignedEntry;
   topPx: number;
   heightPx: number;
   lane: number;
@@ -82,7 +98,7 @@ interface BlockLanePlacement {
  * (after minimum readable height) would collide — e.g. adjacent 15-minute blocks.
  */
 function layoutPersonalBlockLanes(
-  entries: AgendaPersonalEntry[],
+  entries: (AgendaPersonalEntry | AgendaAssignedEntry)[],
   gridStartMinute: number,
   gridEndMinute: number,
   gridTrackHeightPx: number,
@@ -264,6 +280,13 @@ export default function StudentAgendaPage() {
     getVietnamMinuteFromUtcMs(Date.now()),
   );
   const [hoverSlot, setHoverSlot] = useState<{ dateKey: string; minute: number } | null>(null);
+  const [assignedId, setAssignedId] = useState<string | null>(null);
+  const selectedAssigned = agenda.assignedOccurrences?.find(item => item.occurrenceId === assignedId);
+  const [savingReminder, setSavingReminder] = useState(false);
+  const openAssigned = (item: AssignedAgendaOccurrence) => {
+    trackAction('openAssignedEventDetail');
+    setAssignedId(item.occurrenceId);
+  };
   const todayKeyRef = useRef(todayKey);
   todayKeyRef.current = todayKey;
 
@@ -415,19 +438,33 @@ export default function StudentAgendaPage() {
       }
     }
 
+    for (const occ of agenda.assignedOccurrences ?? []) {
+      if (occ.canceled) continue;
+      pushEntry(occ.localDate, {
+        kind: 'assigned',
+        segmentStartMinute: occ.startMinute, segmentEndMinute: occ.startMinute + occ.durationMinutes,
+        id: occ.occurrenceId,
+        occurrence: occ,
+        startTimeLabel: formatMinuteAs24h(occ.startMinute),
+        endTimeLabel: formatMinuteAs24h(Math.min(1440, occ.startMinute + occ.durationMinutes)),
+        sortMs: occ.startAtMs,
+        dateKey: occ.localDate,
+      });
+    }
+
     for (const list of map.values()) {
       list.sort((a, b) => {
-        const timeA = a.kind === 'personal' ? a.sortMs : a.dueMs;
-        const timeB = b.kind === 'personal' ? b.sortMs : b.dueMs;
+        const timeA = a.kind === 'deadline' ? a.dueMs : a.sortMs;
+        const timeB = b.kind === 'deadline' ? b.dueMs : b.sortMs;
         if (timeA !== timeB) return timeA - timeB;
-        if (a.kind !== b.kind) return a.kind === 'personal' ? -1 : 1;
+        if (a.kind !== b.kind) return a.kind === 'deadline' ? 1 : -1;
         return a.id.localeCompare(b.id);
       });
     }
 
     past.sort((a, b) => b.dueMs - a.dueMs);
     return { entriesByDateKey: map, pastDeadlines: past };
-  }, [agenda.occurrences, eventsById, sortedAssignments, studentUid, todayKey]);
+  }, [agenda.assignedOccurrences, agenda.occurrences, eventsById, sortedAssignments, studentUid, todayKey]);
 
   const selectedDay = weekDays.find((d) => d.dateKey === selectedDayKey) ?? weekDays[0];
   const selectedDayEntries = entriesByDateKey.get(selectedDay.dateKey) ?? [];
@@ -558,6 +595,15 @@ export default function StudentAgendaPage() {
       );
     }
 
+    if (entry.kind === 'assigned') {
+      return <button key={`assigned-${entry.id}`} type="button" onClick={() => openAssigned(entry.occurrence)} className="student-agenda-page__card student-agenda-page__card--personal" data-testid={`agenda-assigned-card-${entry.id}`}>
+        <span className="student-agenda-page__card-time"><strong>{entry.startTimeLabel}</strong><small>{entry.endTimeLabel}</small></span>
+        <span className="student-agenda-page__card-icon" aria-hidden="true">▣</span>
+        <span className="student-agenda-page__card-body"><strong>{entry.occurrence.title}</strong><small>Teacher event · {entry.occurrence.teacherName ?? 'Teacher'}{entry.occurrence.conflictTeacherName ? ` · Overlap with ${entry.occurrence.conflictTeacherName}` : ''}</small></span>
+        <span className="student-agenda-page__card-chev" aria-hidden="true">›</span>
+      </button>;
+    }
+
     const typeMeta = getEventTypeMeta(entry.occurrence.eventType);
     const subtitle = buildPersonalSubtitle(entry.occurrence, capability.remindersEnabled);
     const statusClass =
@@ -603,9 +649,11 @@ export default function StudentAgendaPage() {
     for (const day of daysToScan) {
       const entries = entriesByDateKey.get(day.dateKey) ?? [];
       for (const entry of entries) {
-        if (entry.kind === 'personal') {
-          const startH = Math.floor(entry.segmentStartMinute / 60);
-          const endH = Math.ceil(entry.segmentEndMinute / 60);
+        if (entry.kind === 'personal' || entry.kind === 'assigned') {
+          const startMinute = entry.kind === 'assigned' ? entry.occurrence.startMinute : entry.segmentStartMinute;
+          const endMinute = entry.kind === 'assigned' ? entry.occurrence.startMinute + entry.occurrence.durationMinutes : entry.segmentEndMinute;
+          const startH = Math.floor(startMinute / 60);
+          const endH = Math.ceil(endMinute / 60);
           if (startH < minHour) minHour = Math.max(0, startH);
           if (endH > maxHour) maxHour = Math.min(24, endH);
         }
@@ -637,6 +685,7 @@ export default function StudentAgendaPage() {
     mode: 'week' | 'day',
   ) => {
     const personalEntries = entries.filter((e): e is AgendaPersonalEntry => e.kind === 'personal');
+    const assignedEntries = entries.filter((e): e is AgendaAssignedEntry => e.kind === 'assigned');
     const deadlineEntries = entries.filter((e): e is AgendaDeadlineEntry => e.kind === 'deadline');
     const showNowLine =
       day.isToday && vietnamNowMinute >= gridStartMinute && vietnamNowMinute <= gridEndMinute;
@@ -671,7 +720,7 @@ export default function StudentAgendaPage() {
 
     // Assign non-overlapping horizontal lanes for visually colliding short blocks
     const placedBlocks = layoutPersonalBlockLanes(
-      personalEntries,
+      [...personalEntries, ...assignedEntries],
       gridStartMinute,
       gridEndMinute,
       gridTrackHeightPx,
@@ -770,15 +819,6 @@ export default function StudentAgendaPage() {
 
         {/* Proportional student-owned personal event blocks with non-overlapping visual lanes */}
         {placedBlocks.map(({ entry, topPx, heightPx, lane, laneCount }) => {
-          const isClass = entry.occurrence.eventType === 'class';
-          const segmentMinutes = entry.segmentEndMinute - entry.segmentStartMinute;
-          const isCompact = segmentMinutes <= 45 || heightPx < 44;
-          const subtitle = buildPersonalSubtitle(entry.occurrence, capability.remindersEnabled);
-          const timeText = entry.isOvernightContinuation
-            ? `cont. 00:00–${entry.endTimeLabel}`
-            : entry.continuesNextDay
-              ? `${entry.startTimeLabel}–24:00 →`
-              : `${entry.startTimeLabel}–${entry.endTimeLabel}`;
           const laneStyle: React.CSSProperties =
             laneCount > 1
               ? {
@@ -793,6 +833,20 @@ export default function StudentAgendaPage() {
                   height: `${heightPx}px`,
                 };
 
+          if (entry.kind === 'assigned') {
+          return <button key={`assigned-${entry.id}`} type="button" onClick={() => openAssigned(entry.occurrence)} className="student-agenda-grid__block student-agenda-grid__block--class" style={laneStyle} aria-label={`${entry.occurrence.title}, ${entry.startTimeLabel} to ${entry.endTimeLabel}, teacher event`} data-testid={`agenda-assigned-block-${entry.id}`}>
+            <span className="student-agenda-grid__block-time">{entry.startTimeLabel}–{entry.endTimeLabel}</span><span className="student-agenda-grid__block-title">{entry.occurrence.title}</span><span className="student-agenda-grid__block-meta">Teacher event · {entry.occurrence.teacherName ?? 'Teacher'}{entry.occurrence.conflictTeacherName ? ` · Overlap with ${entry.occurrence.conflictTeacherName}` : ''}</span>
+          </button>;
+          }
+          const isClass = entry.occurrence.eventType === 'class';
+          const segmentMinutes = entry.segmentEndMinute - entry.segmentStartMinute;
+          const isCompact = segmentMinutes <= 45 || heightPx < 44;
+          const subtitle = buildPersonalSubtitle(entry.occurrence, capability.remindersEnabled);
+          const timeText = entry.isOvernightContinuation
+            ? `cont. 00:00–${entry.endTimeLabel}`
+            : entry.continuesNextDay
+              ? `${entry.startTimeLabel}–24:00 →`
+              : `${entry.startTimeLabel}–${entry.endTimeLabel}`;
           return (
             <button
               key={`blk-${entry.id}`}
@@ -1014,7 +1068,7 @@ export default function StudentAgendaPage() {
               <p className="student-agenda-page__action-caption">
                 {capability.agendaAvailable
                   ? 'Homework deadlines + your events'
-                  : 'Read-only homework deadlines'}
+                  : 'Homework deadlines are view-only'}
               </p>
               {capability.agendaAvailable && (
                 <button
@@ -1034,7 +1088,7 @@ export default function StudentAgendaPage() {
         {agendaError && (
           <StudentSectionState
             kind="error"
-            title="Could not sync personal events"
+            title="Could not sync agenda"
             message={agendaError}
             onRetry={() => {
               void refreshAgenda({ forceCapability: true });
@@ -1169,7 +1223,7 @@ export default function StudentAgendaPage() {
               <span className="student-agenda-calendar__hint">
                 {capability.agendaAvailable
                   ? 'Click any open time slot to plan a block · Click a day header for Day view'
-                  : 'Read-only homework deadlines'}
+                  : 'Homework deadlines are view-only'}
               </span>
             </div>
           </section>
@@ -1461,6 +1515,44 @@ export default function StudentAgendaPage() {
         onOpenLinkedMaterial={handleOpenLinkedMaterial}
         onTrackAction={(action, metadata) => trackAction(action, metadata)}
       />
+      <StudentOverlaySurface
+        open={Boolean(selectedAssigned)}
+        onClose={() => setAssignedId(null)}
+        variant="bottom-sheet"
+        title={selectedAssigned?.title ?? 'Scheduled event'}
+        description="Assigned by your teacher"
+        testId="assigned-event-detail-sheet"
+      >
+        {selectedAssigned && (
+          <div className="student-agenda-assigned-detail">
+            <p>{formatMinuteAs24h(selectedAssigned.startMinute)} · {selectedAssigned.durationMinutes} minutes</p>
+            <p>{selectedAssigned.teacherName ?? 'Teacher'} · {selectedAssigned.audienceLabel}</p>
+            {selectedAssigned.conflictTeacherName && <p role="status">Overlaps with {selectedAssigned.conflictTeacherName}</p>}
+            <label>
+              Reminder
+              <select
+                value={selectedAssigned.reminderLeadMinutes == null ? '' : String(selectedAssigned.reminderLeadMinutes)}
+                onChange={async (event) => {
+                  const value = event.target.value === '' ? null : Number(event.target.value);
+                  try {
+                    setSavingReminder(true);
+                    trackAction('updateAssignedReminder');
+                    await saveAssignedReminder(studentUid, selectedAssigned.occurrenceId, value);
+                    await refreshAgenda();
+                    toast.success('Reminder updated.');
+                  } catch (error) {
+                    toast.error(error instanceof Error ? error.message : 'Could not update reminder.');
+                  } finally { setSavingReminder(false); }
+                }}
+                disabled={savingReminder || selectedAssigned.startAtMs < Date.now()}
+                aria-label="Reminder for assigned event"
+              >
+                <option value="">Off</option><option value="5">5 minutes before</option><option value="15">15 minutes before</option><option value="30">30 minutes before</option>
+              </select>
+            </label>
+          </div>
+        )}
+      </StudentOverlaySurface>
     </StudentLayout>
   );
 }

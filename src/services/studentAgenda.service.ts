@@ -14,6 +14,7 @@
  * - Immediately clears cached agenda state on `401`/`403`/`PERMISSION_DENIED` or auth loss (`CJ-5`).
  */
 
+
 // Firebase auth/database are dynamically imported when needed so pure calendar/validation helpers
 // and fail-closed capability probes work without requiring eagerly initialized Firebase config.
 
@@ -126,6 +127,24 @@ export interface PersonalAgendaOccurrence {
   updatedAtMs: number;
 }
 
+export interface AssignedAgendaOccurrence {
+  occurrenceId: string;
+  eventId: string;
+  teacherId: string;
+  teacherName?: string;
+  title: string;
+  localDate: string;
+  startMinute: number;
+  durationMinutes: number;
+  startAtMs: number;
+  endAtMs: number;
+  audienceLabel: string;
+  conflictTeacherName?: string;
+  conflictTitle?: string;
+  reminderLeadMinutes: number | null;
+  canceled: boolean;
+}
+
 export interface AcademicObligationReminder {
   homeworkId: string;
   enabled: boolean;
@@ -166,6 +185,7 @@ export interface StudentAgendaPayload {
   reminderPreferences: ReminderPreferences;
   version: number;
   updatedAtMs: number;
+  assignedOccurrences: AssignedAgendaOccurrence[];
 }
 
 export interface AgendaCapabilityState {
@@ -673,6 +693,7 @@ export function createEmptyStudentAgendaPayload(studentId: string): StudentAgend
     reminderPreferences: createEmptyReminderPreferences(),
     version: 0,
     updatedAtMs: 0,
+    assignedOccurrences: [],
   };
 }
 
@@ -864,6 +885,7 @@ function normalizeAgendaPayload(studentId: string, raw: Record<string, unknown>)
     : rawObligations && typeof rawObligations === 'object'
       ? Object.values(rawObligations as Record<string, AcademicObligationReminder>)
       : [];
+  const assignedOccurrences: AssignedAgendaOccurrence[] = [];
 
   const rawPrefs = raw.reminderPreferences as Partial<ReminderPreferences> | undefined;
   const reminderPreferences: ReminderPreferences = {
@@ -897,6 +919,7 @@ function normalizeAgendaPayload(studentId: string, raw: Record<string, unknown>)
     reminderPreferences,
     version: typeof raw.version === 'number' ? raw.version : 0,
     updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : 0,
+    assignedOccurrences,
   };
 }
 
