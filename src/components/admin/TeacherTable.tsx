@@ -1,9 +1,9 @@
-import React from 'react';
-import { Group, Avatar, Text, Badge, Tooltip, ActionIcon } from '@mantine/core';
+import React, { useState } from 'react';
 import { IconEdit, IconUserPlus, IconTrash } from '@tabler/icons-react';
 import { User, Assignment } from './admin.types';
+import './admin-warm-matte.css';
 
-interface TeacherTableProps {
+export interface TeacherTableProps {
     teachers: User[];
     assignmentsByTeacher: Record<string, Assignment[]>;
     onEdit: (user: User) => void;
@@ -12,6 +12,28 @@ interface TeacherTableProps {
     isSuperAdmin: boolean;
     activeTab: string;
 }
+
+const TeacherAvatar: React.FC<{ teacher: User }> = ({ teacher }) => {
+    const [failed, setFailed] = useState(false);
+    const initial =
+        teacher.displayName?.trim().charAt(0).toUpperCase() ||
+        teacher.email?.trim().charAt(0).toUpperCase() ||
+        '?';
+
+    return (
+        <span className="admin-wm-avatar" aria-hidden="true">
+            {teacher.photoURL && !failed ? (
+                <img
+                    src={teacher.photoURL}
+                    alt=""
+                    onError={() => setFailed(true)}
+                />
+            ) : (
+                initial
+            )}
+        </span>
+    );
+};
 
 export const TeacherTable: React.FC<TeacherTableProps> = ({
     teachers,
@@ -23,8 +45,8 @@ export const TeacherTable: React.FC<TeacherTableProps> = ({
     activeTab,
 }) => {
     return (
-        <div style={{ overflowX: 'auto' }}>
-            <table className="glass-table">
+        <div className="admin-wm-root admin-wm-table-wrap">
+            <table className="admin-wm-table">
                 <thead>
                     <tr>
                         <th>Identification</th>
@@ -35,94 +57,103 @@ export const TeacherTable: React.FC<TeacherTableProps> = ({
                     </tr>
                 </thead>
                 <tbody>
-                    {teachers.map((teacher, index) => (
-                        <tr
-                            key={teacher.uid}
-                            className="glass-row staggered-item"
-                            style={{ animationDelay: `${index * 0.05}s` }}
-                        >
-                            {/* Identification */}
-                            <td>
-                                <Group gap="sm">
-                                    <Avatar src={teacher.photoURL} radius="xl" size="md">
-                                        {teacher.displayName?.charAt(0).toUpperCase() || teacher.email?.charAt(0).toUpperCase()}
-                                    </Avatar>
-                                    <div>
-                                        <Text size="sm" fw={800} c="dark">
-                                            {teacher.displayName || 'Unnamed User'}
-                                        </Text>
-                                        <Text size="xs" c="dimmed">
-                                            {teacher.email}
-                                        </Text>
-                                    </div>
-                                </Group>
-                            </td>
+                    {teachers.map((teacher) => {
+                        const assignedCount = (assignmentsByTeacher[teacher.uid] || []).length;
+                        const isBlocked = teacher.status === 'blocked';
+                        const isAdmin = teacher.role === 'super_admin';
 
-                            {/* Role Path */}
-                            <td>
-                                <Badge
-                                    variant="gradient"
-                                    gradient={
-                                        teacher.role === 'super_admin'
-                                            ? { from: 'violet', to: 'indigo' }
-                                            : { from: 'blue', to: 'cyan' }
-                                    }
-                                    style={{ fontWeight: 800 }}
-                                >
-                                    {teacher.role === 'super_admin' ? 'SYSTEM ADMIN' : 'TEACHER'}
-                                </Badge>
-                            </td>
-
-                            {/* Managed Student Count */}
-                            {activeTab === 'teachers' && (
+                        return (
+                            <tr key={teacher.uid}>
+                                {/* Identification */}
                                 <td>
-                                    {(() => {
-                                        const count = (assignmentsByTeacher[teacher.uid] || []).length;
-                                        return (
-                                            <Badge color="indigo" variant="glass" size="sm">
-                                                {count} Assigned Students
-                                            </Badge>
-                                        );
-                                    })()}
+                                    <div className="admin-wm-group admin-wm-group--nowrap" style={{ gap: '10px' }}>
+                                        <TeacherAvatar teacher={teacher} />
+                                        <div style={{ minWidth: 0 }}>
+                                            <div
+                                                style={{
+                                                    fontSize: '0.875rem',
+                                                    fontWeight: 600,
+                                                    color: 'var(--admin-heading)',
+                                                }}
+                                            >
+                                                {teacher.displayName || 'Unnamed User'}
+                                            </div>
+                                            <div className="admin-wm-dim">{teacher.email}</div>
+                                        </div>
+                                    </div>
                                 </td>
-                            )}
 
-                            {/* Activity Status */}
-                            <td>
-                                <Badge color={teacher.status === 'blocked' ? 'red' : 'green'} variant="light">
-                                    {teacher.status?.toUpperCase() || 'ACTIVE'}
-                                </Badge>
-                            </td>
+                                {/* Role Path */}
+                                <td>
+                                    <span
+                                        className={`admin-wm-badge ${
+                                            isAdmin ? 'admin-wm-badge--warm' : 'admin-wm-badge--sage'
+                                        }`}
+                                    >
+                                        {isAdmin ? 'SYSTEM ADMIN' : 'TEACHER'}
+                                    </span>
+                                </td>
 
-                            {/* Admin Controls */}
-                            <td>
-                                <Group justify="flex-end" gap="xs">
-                                    <Tooltip label="Edit Profile">
-                                        <ActionIcon variant="glass" color="blue" onClick={() => onEdit(teacher)}>
-                                            <IconEdit size={18} />
-                                        </ActionIcon>
-                                    </Tooltip>
-                                    <Tooltip label="Assign Students">
-                                        <ActionIcon
-                                            variant="glass"
-                                            color="indigo"
+                                {/* Managed Student Count */}
+                                {activeTab === 'teachers' && (
+                                    <td>
+                                        <span className="admin-wm-badge admin-wm-badge--blue">
+                                            {assignedCount} Assigned Students
+                                        </span>
+                                    </td>
+                                )}
+
+                                {/* Activity Status */}
+                                <td>
+                                    <span
+                                        className={`admin-wm-badge ${
+                                            isBlocked ? 'admin-wm-badge--danger' : 'admin-wm-badge--sage'
+                                        }`}
+                                    >
+                                        {teacher.status?.toUpperCase() || 'ACTIVE'}
+                                    </span>
+                                </td>
+
+                                {/* Admin Controls */}
+                                <td>
+                                    <div
+                                        className="admin-wm-group admin-wm-group--end admin-wm-group--nowrap"
+                                        style={{ gap: '6px' }}
+                                    >
+                                        <button
+                                            type="button"
+                                            className="admin-wm-icon-btn"
+                                            onClick={() => onEdit(teacher)}
+                                            aria-label="Edit Profile"
+                                            title="Edit Profile"
+                                        >
+                                            <IconEdit size={18} aria-hidden="true" />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="admin-wm-icon-btn admin-wm-icon-btn--accent"
                                             onClick={() => onAssignStudents(teacher, 'assign-students')}
                                             aria-label="Assign Students"
+                                            title="Assign Students"
                                         >
-                                            <IconUserPlus size={18} />
-                                        </ActionIcon>
-                                    </Tooltip>
-                                    {isSuperAdmin && (
-                                        <Tooltip label="Delete Access">
-                                            <ActionIcon variant="glass" color="red" onClick={() => onDelete(teacher)}>
-                                                <IconTrash size={18} />
-                                            </ActionIcon>
-                                        </Tooltip>
-                                    )}
-                                </Group>
-                            </td>
-                        </tr>
-                    ))}
+                                            <IconUserPlus size={18} aria-hidden="true" />
+                                        </button>
+                                        {isSuperAdmin && (
+                                            <button
+                                                type="button"
+                                                className="admin-wm-icon-btn admin-wm-icon-btn--danger"
+                                                onClick={() => onDelete(teacher)}
+                                                aria-label="Delete Access"
+                                                title="Delete Access"
+                                            >
+                                                <IconTrash size={18} aria-hidden="true" />
+                                            </button>
+                                        )}
+                                    </div>
+                                </td>
+                            </tr>
+                        );
+                    })}
                 </tbody>
             </table>
         </div>

@@ -1,63 +1,80 @@
 /**
  * AlertMessages Component
- * 
- * Displays error and success messages with dismissible alerts.
- * Auto-clears after 5 seconds.
- * 
- * @example
- * <AlertMessages
- *   error={error}
- *   successMessage={successMessage}
- *   onClearError={() => setError(null)}
- *   onClearSuccess={() => setSuccessMessage(null)}
- * />
+ *
+ * Displays dismissible Warm-Matte error and success alerts.
+ * Supports both onClear* and onDismiss* callbacks for full caller compatibility.
  */
 
-import { Alert } from '@mantine/core';
-import { IconBan, IconCheck } from '@tabler/icons-react';
+import { IconBan, IconCheck, IconX } from '@tabler/icons-react';
+import './admin-warm-matte.css';
 
-interface AlertMessagesProps {
+export interface AlertMessagesProps {
     error: string | null;
     successMessage: string | null;
-    onClearError: () => void;
-    onClearSuccess: () => void;
+    onClearError?: () => void;
+    onClearSuccess?: () => void;
+    onDismissError?: () => void;
+    onDismissSuccess?: () => void;
 }
 
 export function AlertMessages({
     error,
     successMessage,
     onClearError,
-    onClearSuccess
+    onClearSuccess,
+    onDismissError,
+    onDismissSuccess,
 }: AlertMessagesProps) {
     if (!error && !successMessage) {
         return null;
     }
 
+    const handleClearError = onClearError ?? onDismissError;
+    const handleClearSuccess = onClearSuccess ?? onDismissSuccess;
+
     return (
-        <div style={{ marginBottom: '1rem' }}>
+        <div className="admin-wm-root admin-wm-stack" style={{ marginBottom: '1rem' }}>
             {error && (
-                <Alert
-                    color="red"
-                    title="Error"
-                    onClose={onClearError}
-                    withCloseButton
-                    icon={<IconBan size={16} />}
-                    mb="md"
-                >
-                    {error}
-                </Alert>
+                <div className="admin-wm-alert admin-wm-alert--error" role="alert">
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', minWidth: 0 }}>
+                        <IconBan size={18} style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
+                        <div style={{ minWidth: 0 }}>
+                            <div className="admin-wm-alert-title">Error</div>
+                            <div>{error}</div>
+                        </div>
+                    </div>
+                    {handleClearError && (
+                        <button
+                            type="button"
+                            className="admin-wm-icon-btn admin-wm-icon-btn--danger"
+                            onClick={handleClearError}
+                            aria-label="Dismiss error"
+                        >
+                            <IconX size={16} aria-hidden="true" />
+                        </button>
+                    )}
+                </div>
             )}
             {successMessage && (
-                <Alert
-                    color="green"
-                    title="Success"
-                    onClose={onClearSuccess}
-                    withCloseButton
-                    icon={<IconCheck size={16} />}
-                    mb="md"
-                >
-                    {successMessage}
-                </Alert>
+                <div className="admin-wm-alert admin-wm-alert--success" role="status">
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', minWidth: 0 }}>
+                        <IconCheck size={18} style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
+                        <div style={{ minWidth: 0 }}>
+                            <div className="admin-wm-alert-title">Success</div>
+                            <div>{successMessage}</div>
+                        </div>
+                    </div>
+                    {handleClearSuccess && (
+                        <button
+                            type="button"
+                            className="admin-wm-icon-btn admin-wm-icon-btn--accent"
+                            onClick={handleClearSuccess}
+                            aria-label="Dismiss success"
+                        >
+                            <IconX size={16} aria-hidden="true" />
+                        </button>
+                    )}
+                </div>
             )}
         </div>
     );

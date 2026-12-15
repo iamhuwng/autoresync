@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
-import { Table, Button, Group, Badge, Text } from '@mantine/core';
 import { User } from './admin.types';
+import './admin-warm-matte.css';
 
 export interface StudentRequest {
     id: string;
@@ -14,13 +14,26 @@ export interface StudentRequest {
     deniedBy?: string;
 }
 
-interface RequestsPanelProps {
+export interface RequestsPanelProps {
     requests: StudentRequest[];
     users: User[];
     loading?: boolean;
     onApprove: (requestId: string) => void;
     onDeny: (requestId: string) => void;
 }
+
+const getStatusBadgeClass = (status: StudentRequest['status']) => {
+    switch (status) {
+        case 'pending':
+            return 'admin-wm-badge admin-wm-badge--warm';
+        case 'approved':
+            return 'admin-wm-badge admin-wm-badge--sage';
+        case 'denied':
+            return 'admin-wm-badge admin-wm-badge--danger';
+        default:
+            return 'admin-wm-badge';
+    }
+};
 
 export const RequestsPanel: React.FC<RequestsPanelProps> = ({
     requests,
@@ -29,10 +42,9 @@ export const RequestsPanel: React.FC<RequestsPanelProps> = ({
     onApprove,
     onDeny,
 }) => {
-    // Create a map for faster teacher lookups
     const teacherMap = useMemo(() => {
         const map = new Map<string, User>();
-        users.forEach(user => {
+        users.forEach((user) => {
             if (user.role === 'teacher' || user.role === 'super_admin') {
                 map.set(user.uid, user);
             }
@@ -40,89 +52,69 @@ export const RequestsPanel: React.FC<RequestsPanelProps> = ({
         return map;
     }, [users]);
 
-    const getStatusColor = (status: StudentRequest['status']) => {
-        switch (status) {
-            case 'pending':
-                return 'orange';
-            case 'approved':
-                return 'green';
-            case 'denied':
-                return 'red';
-            default:
-                return 'gray';
-        }
-    };
-
     return (
-        <Table striped highlightOnHover>
-            <thead>
-                <tr>
-                    <th>Teacher</th>
-                    <th>Student Email</th>
-                    <th>Status</th>
-                    <th>Date</th>
-                    <th>Actions</th>
-                </tr>
-            </thead>
-            <tbody>
-                {requests.length === 0 ? (
+        <div className="admin-wm-root admin-wm-table-wrap">
+            <table className="admin-wm-table">
+                <thead>
                     <tr>
-                        <td colSpan={5} style={{ textAlign: 'center', padding: '2rem' }}>
-                            <Text c="dimmed">No student requests yet.</Text>
-                        </td>
+                        <th>Teacher</th>
+                        <th>Student Email</th>
+                        <th>Status</th>
+                        <th>Date</th>
+                        <th>Actions</th>
                     </tr>
-                ) : (
-                    requests.map((request) => {
-                        const teacher = teacherMap.get(request.teacherId);
-                        const teacherDisplay = teacher?.displayName || teacher?.email || request.teacherId;
+                </thead>
+                <tbody>
+                    {requests.length === 0 ? (
+                        <tr>
+                            <td colSpan={5} style={{ textAlign: 'center', padding: '2rem' }}>
+                                <span className="admin-wm-muted">No student requests yet.</span>
+                            </td>
+                        </tr>
+                    ) : (
+                        requests.map((request) => {
+                            const teacher = teacherMap.get(request.teacherId);
+                            const teacherDisplay =
+                                teacher?.displayName || teacher?.email || request.teacherId;
 
-                        return (
-                            <tr key={request.id}>
-                                {/* Teacher */}
-                                <td>{teacherDisplay}</td>
-
-                                {/* Student Email */}
-                                <td>{request.studentEmail}</td>
-
-                                {/* Status */}
-                                <td>
-                                    <Badge color={getStatusColor(request.status)}>
-                                        {request.status.toUpperCase()}
-                                    </Badge>
-                                </td>
-
-                                {/* Date */}
-                                <td>{new Date(request.createdAt).toLocaleDateString()}</td>
-
-                                {/* Actions */}
-                                <td>
-                                    {request.status === 'pending' && (
-                                        <Group gap="xs">
-                                            <Button
-                                                size="xs"
-                                                color="green"
-                                                onClick={() => onApprove(request.id)}
-                                                loading={loading}
-                                            >
-                                                Approve
-                                            </Button>
-                                            <Button
-                                                size="xs"
-                                                color="red"
-                                                variant="outline"
-                                                onClick={() => onDeny(request.id)}
-                                                loading={loading}
-                                            >
-                                                Deny
-                                            </Button>
-                                        </Group>
-                                    )}
-                                </td>
-                            </tr>
-                        );
-                    })
-                )}
-            </tbody>
-        </Table>
+                            return (
+                                <tr key={request.id}>
+                                    <td>{teacherDisplay}</td>
+                                    <td>{request.studentEmail}</td>
+                                    <td>
+                                        <span className={getStatusBadgeClass(request.status)}>
+                                            {request.status.toUpperCase()}
+                                        </span>
+                                    </td>
+                                    <td>{new Date(request.createdAt).toLocaleDateString()}</td>
+                                    <td>
+                                        {request.status === 'pending' && (
+                                            <div className="admin-wm-group" style={{ gap: '8px' }}>
+                                                <button
+                                                    type="button"
+                                                    className="admin-wm-btn admin-wm-btn--primary admin-wm-btn--sm"
+                                                    onClick={() => onApprove(request.id)}
+                                                    disabled={loading}
+                                                >
+                                                    Approve
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="admin-wm-btn admin-wm-btn--danger admin-wm-btn--sm"
+                                                    onClick={() => onDeny(request.id)}
+                                                    disabled={loading}
+                                                >
+                                                    Deny
+                                                </button>
+                                            </div>
+                                        )}
+                                    </td>
+                                </tr>
+                            );
+                        })
+                    )}
+                </tbody>
+            </table>
+        </div>
     );
 };

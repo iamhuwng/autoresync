@@ -1,10 +1,12 @@
-import React from 'react';
-import { Tabs, Badge, Text } from '@mantine/core';
+import React, { useId, useRef } from 'react';
 import {
-    IconUsers, IconUser, IconUserPlus,
-    IconChartBar, IconCopy, IconSchool
+    IconUsers,
+    IconUser,
+    IconUserPlus,
+    IconChartBar,
+    IconCopy,
+    IconSchool,
 } from '@tabler/icons-react';
-import { Card, CardBody } from '../modern';
 import type { AdminTab, AssignmentFilter } from '../../types/admin.types';
 import { AdminToolbar } from './AdminToolbar';
 import { StudentGrid } from './StudentGrid';
@@ -15,32 +17,7 @@ import { InvitationsPanel } from './InvitationsPanel';
 import { RequestsPanel } from './RequestsPanel';
 import { CourseTypesPanel } from './CourseTypesPanel';
 import { AdminCourseManagement } from './AdminCourseManagement';
-
-// Premium tabs styles - Active state uses Mantine's internal styling
-const tabsStyles = () => ({
-    root: { background: 'transparent' },
-    list: {
-        gap: '0.5rem',
-        padding: '0.6rem',
-        background: 'rgba(255, 255, 255, 0.25)',
-        backdropFilter: 'blur(12px)',
-        borderRadius: '999px',
-        border: '1px solid rgba(255, 255, 255, 0.4)',
-        marginBottom: '1.5rem',
-        width: 'fit-content',
-        boxShadow: '0 4px 15px rgba(0,0,0,0.03)'
-    },
-    tab: {
-        fontWeight: 750,
-        fontSize: '0.85rem',
-        color: '#64748b',
-        padding: '0.6rem 1.25rem',
-        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-        // Active state styling via CSS variable override
-        '--tab-active-bg': 'linear-gradient(135deg, #6366f1 0%, #a855f7 100%)',
-        '--tab-active-color': 'white',
-    }
-});
+import './admin-warm-matte.css';
 
 export interface AdminTabsContainerProps {
     // State
@@ -103,6 +80,19 @@ export interface AdminTabsContainerProps {
     onAddStudent: () => void;
 }
 
+const SUPER_ADMIN_TABS: Array<{
+    value: string;
+    label: string;
+    icon: React.ReactNode;
+}> = [
+    { value: 'students', label: 'Students', icon: <IconUsers size={16} aria-hidden="true" /> },
+    { value: 'teachers', label: 'Teachers', icon: <IconUser size={16} aria-hidden="true" /> },
+    { value: 'requests', label: 'Requests', icon: <IconUserPlus size={16} aria-hidden="true" /> },
+    { value: 'course-types', label: 'Course Types', icon: <IconChartBar size={16} aria-hidden="true" /> },
+    { value: 'invites', label: 'Invites', icon: <IconCopy size={16} aria-hidden="true" /> },
+    { value: 'courses', label: 'Courses', icon: <IconSchool size={16} aria-hidden="true" /> },
+];
+
 export const AdminTabsContainer: React.FC<AdminTabsContainerProps> = ({
     activeTab,
     onTabChange,
@@ -133,24 +123,74 @@ export const AdminTabsContainer: React.FC<AdminTabsContainerProps> = ({
     onAssignStudents,
     onAddStudent,
 }) => {
-    const teachers = userManagement.users.filter(u => u.role === 'teacher' || u.role === 'super_admin');
+    const baseId = useId();
+    const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+    const teachers = userManagement.users.filter(
+        (u) => u.role === 'teacher' || u.role === 'super_admin'
+    );
+
+    const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+        const count = SUPER_ADMIN_TABS.length;
+        let nextIndex: number | null = null;
+
+        if (event.key === 'ArrowRight') {
+            nextIndex = (index + 1) % count;
+        } else if (event.key === 'ArrowLeft') {
+            nextIndex = (index - 1 + count) % count;
+        } else if (event.key === 'Home') {
+            nextIndex = 0;
+        } else if (event.key === 'End') {
+            nextIndex = count - 1;
+        }
+
+        if (nextIndex !== null) {
+            event.preventDefault();
+            const nextTab = SUPER_ADMIN_TABS[nextIndex];
+            onTabChange(nextTab.value);
+            tabRefs.current[nextIndex]?.focus();
+        }
+    };
+
+    const activeTabId = `${baseId}-tab-${activeTab}`;
+    const activePanelId = `${baseId}-panel-${activeTab}`;
 
     return (
-        <Tabs value={activeTab} onChange={onTabChange} variant="pills" radius="xl" styles={tabsStyles}>
+        <div className="admin-wm-root admin-wm-stack admin-wm-stack--lg">
             {isSuperAdmin && (
-                <Tabs.List className="staggered-item" style={{ animationDelay: '0.2s' }}>
-                    <Tabs.Tab value="students" leftSection={<IconUsers size={16} />}>Students</Tabs.Tab>
-                    <Tabs.Tab value="teachers" leftSection={<IconUser size={16} />}>Teachers</Tabs.Tab>
-                    <Tabs.Tab value="requests" leftSection={<IconUserPlus size={16} />}>
-                        Requests
-                        {pendingRequestCount > 0 && (
-                            <Badge size="xs" color="red" circle ml={5}>{pendingRequestCount}</Badge>
-                        )}
-                    </Tabs.Tab>
-                    <Tabs.Tab value="course-types" leftSection={<IconChartBar size={16} />}>Course Types</Tabs.Tab>
-                    <Tabs.Tab value="invites" leftSection={<IconCopy size={16} />}>Invites</Tabs.Tab>
-                    <Tabs.Tab value="courses" leftSection={<IconSchool size={16} />}>Courses</Tabs.Tab>
-                </Tabs.List>
+                <div
+                    role="tablist"
+                    aria-label="User management sections"
+                    className="admin-wm-tablist"
+                >
+                    {SUPER_ADMIN_TABS.map((tab, index) => {
+                        const isSelected = activeTab === tab.value;
+                        return (
+                            <button
+                                key={tab.value}
+                                ref={(el) => {
+                                    tabRefs.current[index] = el;
+                                }}
+                                id={`${baseId}-tab-${tab.value}`}
+                                type="button"
+                                role="tab"
+                                aria-selected={isSelected}
+                                aria-controls={`${baseId}-panel-${tab.value}`}
+                                tabIndex={isSelected ? 0 : -1}
+                                className="admin-wm-tab"
+                                onClick={() => onTabChange(tab.value)}
+                                onKeyDown={(e) => handleTabKeyDown(e, index)}
+                            >
+                                {tab.icon}
+                                <span>{tab.label}</span>
+                                {tab.value === 'requests' && pendingRequestCount > 0 && (
+                                    <span className="admin-wm-badge admin-wm-badge--danger">
+                                        {pendingRequestCount}
+                                    </span>
+                                )}
+                            </button>
+                        );
+                    })}
+                </div>
             )}
 
             <AdminToolbar
@@ -160,10 +200,12 @@ export const AdminTabsContainer: React.FC<AdminTabsContainerProps> = ({
                 onAssignmentFilterChange={userManagement.setAssignmentFilter}
                 filterByTeacherId={filterByTeacherId}
                 onTeacherFilterChange={onTeacherFilterChange}
-                teacherOptions={teachers.filter(u => u.role === 'teacher').map(u => ({
-                    value: u.uid,
-                    label: u.displayName || u.email
-                }))}
+                teacherOptions={teachers
+                    .filter((u) => u.role === 'teacher')
+                    .map((u) => ({
+                        value: u.uid,
+                        label: u.displayName || u.email,
+                    }))}
                 onSync={userManagement.loadUsers}
                 onAddStudent={onAddStudent}
                 loading={userManagement.loading}
@@ -172,83 +214,128 @@ export const AdminTabsContainer: React.FC<AdminTabsContainerProps> = ({
                 showAddStudent={!!filterByTeacherId || isTeacher}
             />
 
-            <Card variant="glass" style={{ minHeight: '600px', padding: '1.5rem', background: 'rgba(255,255,255,0.7)' }}>
-                <CardBody>
-                    {/* Students/Teachers Panel */}
-                    {(activeTab === 'students' || activeTab === 'teachers') && (
-                        <Tabs.Panel value={activeTab} pt="xs">
-                            {!userManagement.loading && !assignments.loading && userManagement.filteredUsers.length > 0 && (
-                                <div style={{ marginBottom: '1.5rem' }}>
-                                    <Text size="sm" c="dimmed" fw={600}>
-                                        Showing <b style={{ color: '#1e293b' }}>{userManagement.filteredUsers.length}</b> {activeTab}
-                                        {activeTab === 'students' && userManagement.assignmentFilter !== 'all' && ` (${userManagement.assignmentFilter})`}
-                                    </Text>
-                                </div>
+            <div className="admin-wm-sheet" style={{ minHeight: '520px' }}>
+                {/* Students/Teachers Panel */}
+                {(activeTab === 'students' || activeTab === 'teachers') && (
+                    <div
+                        id={activePanelId}
+                        role="tabpanel"
+                        aria-labelledby={isSuperAdmin ? activeTabId : undefined}
+                    >
+                        {!userManagement.loading &&
+                            !assignments.loading &&
+                            userManagement.filteredUsers.length > 0 && (
+                                <p
+                                    className="admin-wm-muted"
+                                    style={{ margin: '0 0 1.25rem', fontWeight: 600 }}
+                                >
+                                    Showing{' '}
+                                    <strong style={{ color: 'var(--admin-heading)' }}>
+                                        {userManagement.filteredUsers.length}
+                                    </strong>{' '}
+                                    {activeTab}
+                                    {activeTab === 'students' &&
+                                        userManagement.assignmentFilter !== 'all' &&
+                                        ` (${userManagement.assignmentFilter})`}
+                                </p>
                             )}
 
-                            {userManagement.loading || (isTeacher && assignments.loading) ? (
-                                <LoadingState message="Synchronizing data..." />
-                            ) : userManagement.filteredUsers.length === 0 ? (
-                                <EmptyState
-                                    title="No users match your search"
-                                    description="We couldn't find any entries for this filter."
-                                    actionLabel="Add student"
-                                    onAction={onAddStudent}
-                                    showAction={isTeacher}
-                                />
-                            ) : activeTab === 'students' ? (
-                                <StudentGrid
-                                    students={userManagement.filteredUsers}
-                                    assignments={assignments.assignmentsByStudent}
-                                    teachers={teachers}
-                                    onViewAnalytics={onViewAnalytics}
-                                    onEdit={onEdit}
-                                    onAssignToTeacher={onAssignToTeacher}
-                                    onRelease={onRelease}
-                                    onAddToClass={onAddToClass}
-                                    isSuperAdmin={isSuperAdmin}
-                                    isTeacher={isTeacher}
-                                />
-                            ) : (
-                                <TeacherTable
-                                    teachers={userManagement.filteredUsers}
-                                    assignmentsByTeacher={assignments.assignmentsByTeacher}
-                                    onEdit={onEdit}
-                                    onAssignStudents={onAssignStudents}
-                                    onDelete={(user) => onDeleteUser(user.uid)}
-                                    isSuperAdmin={isSuperAdmin}
-                                    activeTab={activeTab}
-                                />
-                            )}
-                        </Tabs.Panel>
-                    )}
+                        {userManagement.loading || (isTeacher && assignments.loading) ? (
+                            <LoadingState message="Synchronizing data..." />
+                        ) : userManagement.filteredUsers.length === 0 ? (
+                            <EmptyState
+                                title="No users match your search"
+                                description="We couldn't find any entries for this filter."
+                                actionLabel="Add student"
+                                onAction={onAddStudent}
+                                showAction={isTeacher}
+                            />
+                        ) : activeTab === 'students' ? (
+                            <StudentGrid
+                                students={userManagement.filteredUsers}
+                                assignments={assignments.assignmentsByStudent}
+                                teachers={teachers}
+                                onViewAnalytics={onViewAnalytics}
+                                onEdit={onEdit}
+                                onAssignToTeacher={onAssignToTeacher}
+                                onRelease={onRelease}
+                                onAddToClass={onAddToClass}
+                                isSuperAdmin={isSuperAdmin}
+                                isTeacher={isTeacher}
+                            />
+                        ) : (
+                            <TeacherTable
+                                teachers={userManagement.filteredUsers}
+                                assignmentsByTeacher={assignments.assignmentsByTeacher}
+                                onEdit={onEdit}
+                                onAssignStudents={onAssignStudents}
+                                onDelete={(user) => onDeleteUser(user.uid)}
+                                isSuperAdmin={isSuperAdmin}
+                                activeTab={activeTab}
+                            />
+                        )}
+                    </div>
+                )}
 
-                    {/* Other Panels */}
-                    {activeTab === 'invites' && (
-                        <Tabs.Panel value="invites" pt="xs">
-                            <InvitationsPanel invitations={invitations} onGenerate={onGenerateInvite} onRevoke={onRevokeInvite} />
-                        </Tabs.Panel>
-                    )}
+                {/* Invites Panel */}
+                {activeTab === 'invites' && (
+                    <div
+                        id={activePanelId}
+                        role="tabpanel"
+                        aria-labelledby={isSuperAdmin ? activeTabId : undefined}
+                    >
+                        <InvitationsPanel
+                            invitations={invitations}
+                            onGenerate={onGenerateInvite}
+                            onRevoke={onRevokeInvite}
+                        />
+                    </div>
+                )}
 
-                    {activeTab === 'requests' && (
-                        <Tabs.Panel value="requests" pt="xs">
-                            <RequestsPanel requests={requests} users={userManagement.users} onApprove={onApproveRequest} onDeny={onDenyRequest} />
-                        </Tabs.Panel>
-                    )}
+                {/* Requests Panel */}
+                {activeTab === 'requests' && (
+                    <div
+                        id={activePanelId}
+                        role="tabpanel"
+                        aria-labelledby={isSuperAdmin ? activeTabId : undefined}
+                    >
+                        <RequestsPanel
+                            requests={requests}
+                            users={userManagement.users}
+                            onApprove={onApproveRequest}
+                            onDeny={onDenyRequest}
+                        />
+                    </div>
+                )}
 
-                    {activeTab === 'course-types' && (
-                        <Tabs.Panel value="course-types" pt="xs">
-                            <CourseTypesPanel courseTypes={courseTypes} pendingRequests={pendingTypeRequests} users={userManagement.users} onApprove={onApproveType} onReject={onRejectType} />
-                        </Tabs.Panel>
-                    )}
+                {/* Course Types Panel */}
+                {activeTab === 'course-types' && (
+                    <div
+                        id={activePanelId}
+                        role="tabpanel"
+                        aria-labelledby={isSuperAdmin ? activeTabId : undefined}
+                    >
+                        <CourseTypesPanel
+                            courseTypes={courseTypes}
+                            pendingRequests={pendingTypeRequests}
+                            users={userManagement.users}
+                            onApprove={onApproveType}
+                            onReject={onRejectType}
+                        />
+                    </div>
+                )}
 
-                    {activeTab === 'courses' && (
-                        <Tabs.Panel value="courses" pt="xs">
-                            <AdminCourseManagement currentUserId={currentUserId} />
-                        </Tabs.Panel>
-                    )}
-                </CardBody>
-            </Card>
-        </Tabs>
+                {/* Courses Panel */}
+                {activeTab === 'courses' && (
+                    <div
+                        id={activePanelId}
+                        role="tabpanel"
+                        aria-labelledby={isSuperAdmin ? activeTabId : undefined}
+                    >
+                        <AdminCourseManagement currentUserId={currentUserId} />
+                    </div>
+                )}
+            </div>
+        </div>
     );
 };
