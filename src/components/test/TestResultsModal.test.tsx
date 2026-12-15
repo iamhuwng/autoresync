@@ -18,21 +18,6 @@ const {
   mockGet: vi.fn(),
 }));
 
-vi.mock('@mantine/core', () => ({
-  Modal: ({ opened, title, children }: any) => (
-    opened ? (
-      <div data-testid="test-results-modal">
-        <div>{title}</div>
-        {children}
-      </div>
-    ) : null
-  ),
-  Center: ({ children }: any) => <div>{children}</div>,
-  Loader: () => <div>Loading...</div>,
-  ScrollArea: ({ children }: any) => <div>{children}</div>,
-  Text: ({ children }: any) => <div>{children}</div>,
-}));
-
 vi.mock('../../services/testResults.service', () => ({
   getStudentSessionResult: (...args: any[]) => mockGetStudentSessionResult(...args),
   getStudentResults: (...args: any[]) => mockGetStudentResults(...args),
@@ -109,7 +94,7 @@ const MOCK_RESULT = {
   },
 };
 
-describe('TestResultsModal release governance', () => {
+describe('TestResultsModal release governance and native dialog behavior', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockGetPlayerId.mockReturnValue('student-1');
@@ -127,6 +112,61 @@ describe('TestResultsModal release governance', () => {
     cleanup();
   });
 
+  it('renders an accessible native dialog when opened and returns null when closed', async () => {
+    const { rerender } = render(
+      <TestResultsModal
+        opened
+        onClose={vi.fn()}
+        sessionCode="SESSION-1"
+        reviewReleaseState="review-released"
+      />,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Test Results Analysis' });
+    expect(dialog).toBeInTheDocument();
+    expect(dialog.tagName).toBe('DIALOG');
+
+    await waitFor(() => {
+      expect(screen.getByText('THCS Grammar Review')).toBeInTheDocument();
+    });
+
+    rerender(
+      <TestResultsModal
+        opened={false}
+        onClose={vi.fn()}
+        sessionCode="SESSION-1"
+        reviewReleaseState="review-released"
+      />,
+    );
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('calls onClose via Escape key, header close button, and footer Close button', async () => {
+    const onClose = vi.fn();
+    render(
+      <TestResultsModal
+        opened
+        onClose={onClose}
+        sessionCode="SESSION-1"
+        reviewReleaseState="review-released"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('THCS Grammar Review')).toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close Test Results Analysis' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Close$/i }));
+    expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
   it('keeps THCS breakdown, correct answers, and feedback hidden in locked review', async () => {
     render(
       <TestResultsModal
@@ -141,7 +181,10 @@ describe('TestResultsModal release governance', () => {
       expect(screen.getByText('THCS Grammar Review')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByText('Question 2'));
+    const q2Button = screen.getByRole('button', { name: /Question 2/i });
+    expect(q2Button).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(q2Button);
+    expect(q2Button).toHaveAttribute('aria-expanded', 'true');
 
     expect(screen.queryByText('Grammar')).not.toBeInTheDocument();
     expect(screen.queryByText('Correct Key')).not.toBeInTheDocument();
@@ -291,5 +334,29 @@ describe('TestResultsModal release governance', () => {
     expect(
       screen.getByText('This writing submission does not include a per-question breakdown. Your writing result is saved, and detailed grading will appear once review is available.')
     ).toBeInTheDocument();
+  });
+
+  it('renders error alert and allows re-fetching when student ID is missing', async () => {
+    mockGetPlayerId.mockReturnValueOnce(null).mockReturnValueOnce('student-1');
+
+    render(
+      <TestResultsModal
+        opened
+        onClose={vi.fn()}
+        sessionCode="SESSION-1"
+        reviewReleaseState="review-released"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+      expect(screen.getByText('Student ID not found')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Re-fetch Results' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('THCS Grammar Review')).toBeInTheDocument();
+    });
   });
 });

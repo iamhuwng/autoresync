@@ -1,9 +1,8 @@
 import React from 'react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MantineProvider } from '@mantine/core';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import StudentWaitingRoomPage from './StudentWaitingRoomPage';
 
@@ -88,20 +87,18 @@ vi.mock('../components/test/TestResultsModal', () => ({
 
 function renderPage(state = { showResults: true, testId: 'test-1' }) {
   return render(
-    <MantineProvider>
-      <MemoryRouter
-        initialEntries={[
-          {
-            pathname: '/student-wait/ABC123',
-            state,
-          },
-        ]}
-      >
-        <Routes>
-          <Route path="/student-wait/:gameSessionId" element={<StudentWaitingRoomPage />} />
-        </Routes>
-      </MemoryRouter>
-    </MantineProvider>,
+    <MemoryRouter
+      initialEntries={[
+        {
+          pathname: '/student-wait/ABC123',
+          state,
+        },
+      ]}
+    >
+      <Routes>
+        <Route path="/student-wait/:gameSessionId" element={<StudentWaitingRoomPage />} />
+      </Routes>
+    </MemoryRouter>,
   );
 }
 
@@ -302,5 +299,50 @@ describe('StudentWaitingRoomPage', () => {
       expect(screen.getByTestId('results-modal')).toHaveAttribute('data-opened', 'true');
       expect(screen.getByTestId('results-modal')).toHaveAttribute('data-review-state', 'review-released');
     });
+  });
+
+  it('renders test title and joined players in native Warm-Matte waiting room layout', async () => {
+    renderPage({});
+
+    await waitFor(() => {
+      expect(listenerRegistry.has('game_sessions/ABC123')).toBe(true);
+    });
+
+    emitSnapshot('game_sessions/ABC123', {
+      status: 'waiting',
+      mode: 'test',
+      testId: 'test-1',
+      players: {
+        'player-123': { name: 'Alice Nguyen' },
+        'player-456': { name: 'Minh Tran' },
+      },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Active Test')).toBeInTheDocument();
+    });
+
+    expect(screen.getByText('Waiting for the teacher to start the test...')).toBeInTheDocument();
+    expect(screen.getByText('Players Joined (2)')).toBeInTheDocument();
+    expect(screen.getAllByTestId('avatar')).toHaveLength(2);
+    expect(screen.getAllByText('Alice Nguyen').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Minh Tran').length).toBeGreaterThan(0);
+  });
+
+  it('clears session and navigates to dashboard when Leave Session is clicked', async () => {
+    renderPage({});
+
+    await waitFor(() => {
+      expect(listenerRegistry.has('game_sessions/ABC123')).toBe(true);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Leave Session/i }));
+
+    expect(mockSessionService.clearSession).toHaveBeenCalledTimes(1);
+    expect(mockNavigateTo).toHaveBeenCalledWith(
+      'STUDENT_DASHBOARD',
+      {},
+      { reason: 'leave_session', replace: true },
+    );
   });
 });

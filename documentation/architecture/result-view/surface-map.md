@@ -283,3 +283,7 @@ Teacher Home (`/teacher/home`) opens homework deadlines in `/teacher/homework/:h
 ## 2026-12-16 Mantine Full-Retirement — M0 Dead Result/Guest Component Cleanup
 
 PR #437 (`refactor/mantine-m0-dead-retirement`) retires two unreachable, zero-caller legacy Mantine components — `src/components/results/StudentFeedbackViewer.tsx` (removing its barrel export from `src/components/results/index.ts`) and `src/components/guest/ClaimResultsModal.tsx` — after Gate 0 static caller verification and SHA-256 backup. Live `FeedbackDisplay` (`StudentTestResultsPage`), all three canonical saved-result shells (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), result routes, entry owners, and `test_results/{resultId}` storage paths remain unchanged.
+
+## 2026-12-16 Mantine Full-Retirement — M3b Waiting Room & Live-Session Result Modal Migration
+
+PR #442 (`refactor/mantine-m3b-live-sessions`) migrates `StudentWaitingRoomPage.jsx` (`/student-wait/:gameSessionId`) and `TestResultsModal.tsx` off `@mantine/core` onto Warm-Matte native HTML/CSS and `NativeDialog` (`src/components/test/live-session-surfaces.css`). Waiting-room route ownership, live session listeners, result-lookup fallbacks, all three canonical saved-result shells (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), and `test_results/{resultId}` storage paths remain unchanged.
