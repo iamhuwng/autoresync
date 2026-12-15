@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { linkMaterialToModule, copyMaterialToModule } from './materialLinkManager';
-import { set, update } from 'firebase/database';
+import { linkMaterialToModule, copyMaterialToModule, getMaterialUsageCount } from './materialLinkManager';
+import { set, update, get, orderByChild, equalTo, type DataSnapshot } from 'firebase/database';
+import { rules } from '../../database.rules.json';
 import { getTestFromFirebase } from './testStorage';
 
 vi.mock('./firebase', () => ({
@@ -26,6 +27,21 @@ vi.mock('./testStorage', () => ({
 describe('materialLinkManager', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+    });
+
+    it('indexes course, module, linked material and original material queries', () => {
+        expect(rules.course_materials['.indexOn']).toEqual(expect.arrayContaining([
+            'courseId', 'moduleId', 'materialId', 'originalMaterialId',
+        ]));
+    });
+
+    it('counts linked and copied usages of the same material', async () => {
+        const snapshot = (rows: object) => ({ exists: () => true, val: () => rows } as DataSnapshot);
+        vi.mocked(get).mockResolvedValueOnce(snapshot({ link1: {}, link2: {} }))
+            .mockResolvedValueOnce(snapshot({ copy1: {} }));
+        expect(await getMaterialUsageCount('t1')).toBe(3);
+        expect(vi.mocked(orderByChild).mock.calls).toEqual([['materialId'], ['originalMaterialId']]);
+        expect(vi.mocked(equalTo).mock.calls).toEqual([['t1'], ['t1']]);
     });
 
     it('links material to module correctly', async () => {

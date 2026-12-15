@@ -342,38 +342,23 @@ export async function restoreCourse(courseId: string): Promise<{ success: boolea
  */
 export async function hardDeleteCourse(courseId: string): Promise<{ success: boolean; error?: string }> {
     try {
-        // 1. Remove course record
-        await remove(ref(database, `${COURSES_REF}/${courseId}`));
+        const [modulesSnapshot, materialsSnapshot] = await Promise.all([
+            get(query(ref(database, MODULES_REF), orderByChild('courseId'), equalTo(courseId))),
+            get(query(ref(database, COURSE_MATERIALS_REF), orderByChild('courseId'), equalTo(courseId))),
+        ]);
+        const moduleIds = Object.keys(modulesSnapshot.val() ?? {});
+        const materialIds = Object.keys(materialsSnapshot.val() ?? {});
 
-        // 2. Remove modules
-        const modulesRef = ref(database, MODULES_REF);
-        const modulesQuery = query(modulesRef, orderByChild('courseId'), equalTo(courseId));
-        const modulesSnapshot = await get(modulesQuery);
-        if (modulesSnapshot.exists()) {
-            const updates: Record<string, null> = {};
-            Object.keys(modulesSnapshot.val()).forEach(id => {
-                updates[`${MODULES_REF}/${id}`] = null;
-            });
-            await update(ref(database), updates);
-        }
+        // Protected links need the existing course owner when RTDB evaluates the delete.
+        const updates: Record<string, null> = { [`${COURSES_REF}/${courseId}`]: null };
+        for (const id of moduleIds) updates[`${MODULES_REF}/${id}`] = null;
+        for (const id of materialIds) updates[`${COURSE_MATERIALS_REF}/${id}`] = null;
+        await update(ref(database), updates);
 
-        // 3. Remove material links
-        const materialsRef = ref(database, COURSE_MATERIALS_REF);
-        const materialsQuery = query(materialsRef, orderByChild('courseId'), equalTo(courseId));
-        const materialsSnapshot = await get(materialsQuery);
-        if (materialsSnapshot.exists()) {
-            const updates: Record<string, null> = {};
-            Object.keys(materialsSnapshot.val()).forEach(id => {
-                updates[`${COURSE_MATERIALS_REF}/${id}`] = null;
-            });
-            await update(ref(database), updates);
-        }
-
-        // Log audit event (Task 6.7)
         logDelete(null, 'course', courseId, {
             action: 'hard_delete',
-            modulesDeleted: modulesSnapshot.exists() ? Object.keys(modulesSnapshot.val()).length : 0,
-            materialsDeleted: materialsSnapshot.exists() ? Object.keys(materialsSnapshot.val()).length : 0
+            modulesDeleted: moduleIds.length,
+            materialsDeleted: materialIds.length,
         });
 
         return { success: true };
