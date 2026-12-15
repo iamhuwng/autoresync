@@ -2,9 +2,8 @@
 
 This document describes the active LuyenTap release-safety workflow. The executable
 scripts and workflows are authoritative. The root [AGENTS.md](../../AGENTS.md) is
-the single canonical instruction file for every agent. Dated evidence and historical
-measurements live in [`documentation/release-audits/`](../release-audits/), and do not
-replace current provider readback.
+the single canonical instruction file for every agent. Point-in-time measurements live
+in PR/workflow outputs and never replace current provider readback.
 
 ## Operating rules
 
@@ -190,9 +189,8 @@ headless browser, record an explicit operator-confirmed verification note. Make 
 explicit self-judgment or peer-agent judgment pass comparing actual behavior and
 presentation with user expectations. Fix any mismatch and repeat verification before
 deployment. Retain the source, manifest, environment fingerprint, test output, and
-browser evidence with the review record. Check the same candidate again if source,
-configuration, or live state changes. Dated evidence belongs in
-`documentation/release-audits/`.
+browser evidence with the PR or workflow review record. Check the same candidate again if source,
+configuration, or live state changes.
 
 A release check can return `PASS`, `NOT_APPLICABLE`, `REVIEW_REQUIRED`, `UNVERIFIED`,
 or `BLOCKED`. The latter three require the missing evidence or preparation to be

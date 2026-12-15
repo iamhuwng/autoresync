@@ -93,7 +93,6 @@ npm.cmd run dev:emulators
 | Release architecture & Hosting/Worker/Rules publication | [`documentation/architecture/luyentap-release-architecture-plan.md`](./documentation/architecture/luyentap-release-architecture-plan.md) |
 | Release safety & integration procedures | [`documentation/system/release-safety.md`](./documentation/system/release-safety.md) · [`documentation/system/integration-releases.md`](./documentation/system/integration-releases.md) |
 | Native Windows x64 dev & Spare QA | [`documentation/system/native-development.md`](./documentation/system/native-development.md) |
-| Dated release proofs & provider readbacks | [`documentation/release-audits/2026-12-15-teacher-overhaul-and-ai-gateway-production-rollout.md`](./documentation/release-audits/2026-12-15-teacher-overhaul-and-ai-gateway-production-rollout.md) |
 
 ---
 

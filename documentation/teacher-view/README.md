@@ -1,89 +1,47 @@
 # Teacher View Documentation Hub
 
-Canonical living hub for the overhauled **LuyenTap Teacher Workspace** (PRs `#405`–`#426`, `#443` Mantine full retirement, and `#447` findings sweep F01–F23: persistent `TeacherShellRoute`, Warm-Matte UI Kit & `NativeDialog`, 4 Page Archetypes, Teacher Schedule, Global Workspace Search, and full surface migration).
-
-> **Scope boundary:** This hub governs all **Teacher Workspace** pages, persistent shell chrome, warm-matte UI primitives, native dialogs/inspectors, teacher schedule & global search, and teacher-owned result/history/profile views. It does **not** govern Student Workspace ([`documentation/student-view/README.md`](../student-view/README.md)), Admin panels, live student exam/test-taking runtimes, or locked Live Delivery sessions (`/sessions`, `/teacher-test/:sessionCode`, `/teacher-test-results/:sessionCode`, `/teacher/results`).
+Canonical, intent-driven source of truth for the **LuyenTap Teacher Workspace**, written solely for future AI agents. Rather than walking through code line by line, these guides define **what the user expects on every page, why rejected designs failed, how interactions and features connect across pages and roles, and which invariants must never be broken** — so future agents can confidently evolve or rewrite code, backend, or infrastructure toward a better outcome.
 
 ---
 
-## Reading Order (Entry → Architecture → Rules → Verification)
+## The 6 Universal Product & UX Design Principles
 
-| # | Document | What it owns |
-|---|---|---|
-| 1 | [`DESIGN.md`](../../DESIGN.md) & [Unified Design System](../design/luyentap-unified-design-system.md) | App-level design authority, conflict hierarchy, and Warm-Matte palette/typography foundations |
-| 2 | [Teacher View Overhaul Playbook](../design/teacher-overhaul-playbook.md) | 1 Persistent Shell (`TeacherShellRoute`), 4 Page Archetypes, Transformation Tiers, Shared Primitive Kit, and 6-Gate Overhaul SOP |
-| 3 | [UI Design Standards](../architecture/ui-design-standards.md) & [Teacher Lobby Authoring & Navigation](../architecture/teacher-lobby-authoring-and-navigation.md) | Global UI safety rules, `TeacherHeader` top-edge boundary, Lobby creation, and Reading/Listening V2 master contracts |
-| 4 | [Announcements Rule](../rules/announcements.md) & [Codebase Hygiene (Rule 15)](../rules/codebase-hygiene.md) | Shared `toast` announcements (`role="status"` / `role="alert"`), zero-tolerance No-Mantine rule, and zero-legacy discipline |
+Every change in Teacher View (and any new feature or rewrite) must satisfy these six principles:
 
----
-
-## Architecture: 1 Persistent Shell + 4 Page Archetypes + Warm-Matte Kit
-
-### Persistent Shell & Tokens
-- **Shell & Context:** `src/routes/TeacherShellRoute.tsx`, `src/context/TeacherShellContext.tsx`, `src/components/teacher-ui/TeacherWorkspaceShell.tsx`, `src/components/navigation/TeacherWorkspaceHeader.tsx` (preserving the top-edge `TeacherHeader` shell boundary — page padding/max-width live strictly inside `main`).
-- **Tokens (`src/styles/teacher-workspace.css`):** Warm luminous canvas (`#FAF8F3`), crisp matte sheets (`#FFFEFA`), Forest Sage accent (`#3F6A58`), Botanical Charcoal Georgia headings (`#384A3B`), natural `75%` desktop density (`zoom: 1`, never CSS `zoom:`), and `>= 44px` touch targets.
-- **Navigation & Origin Transport:** `useTeacherShellHeader()`, `useTeacherNavigationGuard()` (unsaved-work protection), and `TeacherOriginState` (`src/utils/teacherOriginState.ts`) for deterministic back-navigation restoring tab, search, filters, and scroll position.
-
-### 4 Page Archetypes (`src/components/teacher-ui/TeacherPageArchetypes.tsx`)
-1. **`OperationalHubLayout`** — Daily triage & overview (Teacher Home).
-2. **`WorkspaceLedgerLayout`** — Catalogs, rosters, queues, schedule, and search (Materials, Schedule, Global Search, Students, Homework List, Classes, Courses, Grading Queue).
-3. **`RecordDetailLayout`** — Single-entity management, history, settings, and full report (Homework Detail, Class Detail, Course Profile, Material Profile, Student History, Student HW Profile, Teacher Profile & Settings, Teacher `/result/:resultId`).
-4. **`FocusedStudioLayout`** — Full-bleed authoring and grading desks omitting the floating shell (Reading V2 Studio, Listening V2 Studio, THCS Test Editor, Writing Test Builder, Writing Grading Desk).
-
-### Shared Teacher UI Kit & Native Dialogs
-- **Barrel (`src/components/teacher-ui/index.ts`):** `TeacherWorkspaceShell`, `TeacherPageArchetypes`, `TeacherMetricStrip`, `TeacherUnderlineTabs`, `TeacherEditorialTabs`, `TeacherFilterBar`, `TeacherEditorialLedger`, `TeacherBulkDock`, `TeacherSelectionDock`, `TeacherFloatingAction`, `TeacherContextualInspector`, `TeacherStateBlock`, `TeacherConfirmDialog`, `toast`.
-- **Warm-Matte Native Dialogs (`src/components/assignment/NativeDialog.tsx`):** Shared `<dialog>` foundation unifying Materials creation, Books, session launch, quick-edit, student/global, and homework action modals — zero `window.alert/confirm/prompt` and zero legacy glass cards.
+1. **Start From User Intent, Not Legacy Structure** — Design around what the teacher came to understand, decide, or act on *first*, not around database schemas or old tab layouts. A fresh coat of paint on a poor workflow is not a redesign.
+2. **Simple at First Glance, Comprehensive on Demand** — Keep the primary view calm, obvious, and immediately readable while delivering full analytical depth and power through progressive disclosure (`<details>`, anchored popovers, inline inspectors, native dialogs).
+3. **Surface Key Signals Early & Eliminate Unnecessary Hops** — Show high-value decision metrics upfront without forcing extra clicks. When a teacher narrows scope (by class, group, or student), the view must immediately respond with data and actions specific to that choice.
+4. **Intentional Position, Size, Form, and Format** — Every element must earn its space and visual weight. Protect breathing room for primary work; never crush content into cramped columns, waste canvas on 1-item placeholder cards, hide controls behind overlapping chrome, or expose raw internal IDs/enums and wrong-audience copy.
+5. **Complete the Whole Journey, Not Just the Entry Screen** — Every drawer, modal, empty/error state, detail page, and cross-page return must meet the same design standard, role perspective, and functional completeness.
+6. **Verify Real User Journeys With Realistic Data** — Unit tests and top-level screenshots never prove a good experience. Walk multi-step journeys end-to-end with populated data across desktop, tablet, and phone viewports.
 
 ---
 
-## Surface-to-Code Ownership Map
+## Teacher View Guide Index
 
-| Surface | Route(s) | Archetype | Primary Page / Modules |
-|---|---|---|---|
-| **Home** | `/teacher/home` | `OperationalHubLayout` | `src/pages/TeacherHomePage.tsx` |
-| **Schedule** | `/teacher/schedule` | `WorkspaceLedgerLayout` | `src/pages/TeacherSchedulePage.tsx`, `src/components/teacher-schedule/*`, `cloudflare/teacher-schedule-worker.ts`, `cloudflare/wrangler.teacher-schedule.jsonc` (`luyentap-teacher-schedule` Worker projecting read-only events to Student Agenda) |
-| **Global Search** | `/teacher/search` | `WorkspaceLedgerLayout` | `src/pages/TeacherSearchPage.tsx`, `src/components/navigation/TeacherGlobalSearch.tsx`, `TeacherQuickFinder.tsx`, `TeacherSearchResults.tsx` |
-| **Materials (Lobby)** | `/lobby`, `/teacher-lobby/:sessionCode`, `/material/:materialId` | `WorkspaceLedgerLayout` / `RecordDetailLayout` | `src/pages/TeacherLobbyPage.jsx`, `src/pages/teacher-materials/*`, `src/pages/MaterialProfilePage.tsx`, `src/components/test-creation/TestCreationModal.tsx` |
-| **Homework** | `/teacher/homework`, `/teacher/homework/:homeworkId`, `/teacher/homework/student/:studentId` | `WorkspaceLedgerLayout` / `RecordDetailLayout` | `src/pages/TeacherHomeworkListPage.tsx`, `src/pages/TeacherHomeworkDetailPage.tsx`, `src/pages/StudentHomeworkProfile.tsx`, `src/pages/teacher-homework/*`, `src/components/results/ResultDetailModal.tsx` |
-| **Courses** | `/teacher/courses`, `/teacher/courses/:courseId` | `WorkspaceLedgerLayout` / `RecordDetailLayout` | `src/pages/TeacherCoursesPage.tsx`, `src/pages/TeacherCourseProfilePage.tsx`, `src/pages/teacher-courses/*`, `src/components/course/*` |
-| **Classes** | `/teacher/classes`, `/teacher/classes/:classId` | `WorkspaceLedgerLayout` / `RecordDetailLayout` | `src/pages/TeacherClassesPage.tsx`, `src/pages/TeacherClassDetailPage.tsx`, `src/pages/teacher-classes/*` |
-| **Students & My Requests** | `/teacher/students` | `WorkspaceLedgerLayout` + Inspector | `src/pages/TeacherStudentsPage.tsx`, `src/pages/teacher-students/*`; Done classification isolated in teacher-private RTDB node `teacher_student_done/{teacherId}` with strict rules & `r2-backup-worker` coverage |
-| **Grading Queue** | `/teacher/grading`, `/teacher/grading/writing`, `/teacher/grading/writing/:submissionId` | `WorkspaceLedgerLayout` / `FocusedStudioLayout` | `src/pages/TeacherGradingPage.tsx`, `src/pages/teacher-grading/*`, `src/pages/WritingGradingPage.tsx` |
-| **Student History & Full Report** | `/teacher/student/:studentId/history`, `/result/:resultId` | `RecordDetailLayout` | `src/pages/TeacherStudentHistoryPage.tsx`, `src/pages/teacher-student-history/*`, `src/pages/ResultDetailPage.tsx`, `src/components/results/LegacyResultDetailView.tsx` |
-| **Notifications** | Shell `NotificationBell` + Profile handoff | Persistent Shell | `src/components/notifications/*` (warm-matte LisV2 palette & Profile Settings handoff) |
-| **Profile & Settings** | `/profile` (teacher / admin) | `RecordDetailLayout` | `src/components/profile/ProfilePage.tsx`, `src/components/profile/TeacherProfileView.tsx`, `src/components/profile/teacher-profile/*` |
-| **Focused Studios** | `/teacher/reading-v2/*`, `/teacher/listening-v2/*`, `/teacher/thcs-test/*`, `/teacher/writing-test/*` | `FocusedStudioLayout` | `ReadingV2StudioPage.tsx`, `ListeningV2StudioPage.tsx`, `THCSTestEditorPage.tsx`, `WritingTestBuilder.tsx` |
-| **Live Delivery (Locked)** | `/sessions`, `/teacher-test/:sessionCode`, `/teacher-test-results/:sessionCode`, `/teacher/results` | Locked (Excluded) | `SessionManagementPage.tsx`, `TeacherTestMonitorPage.tsx`, `TeacherTestResultsPage.tsx`, `TeacherResultsDashboard.jsx` |
+| Guide | What It Governs |
+|---|---|
+| [Design System & Principles](./design-system-and-principles.md) | Brighter Warm Sage-Eucalyptus aesthetic, natural `75%` compact density (`zoom: 1`), taste guardrails, anti-slop standard, rejected anti-patterns, Transformation Tiers, 6-Gate SOP, and self-correction checklist. |
+| [Shell, Navigation, Search & Notifications](./shell-navigation-search-and-notifications.md) | Persistent `TeacherShellRoute`, symmetric 3-zone header (`F01`), scroll-collapse rules, 4 Page Archetypes, `TeacherOriginState` return transport, inline `Ctrl+K` Global Search (`F02`–`F03`), Warm-Matte Notifications (`F04`–`F08`, `F22`), and top-layer `toast` portaling. |
+| [Home, Schedule, Students & History](./home-schedule-and-students.md) | Tactile Desk Teacher Home (`F23`: Calendar + Fanning Deck + Self-Folding Decision Inbox + Pocket Folders), Authoritative Teaching Schedule & live Student Agenda Projection, Students Roster & Requests (`teacher_student_done`), Student History progressive depth, Student Homework Profile, and Teacher Full Report (`/result/:resultId`). |
+| [Materials, Courses & Classes](./materials-courses-and-classes.md) | 6-tab Materials Workspace (1-to-2-column browsing, visual taxonomy, meaningful tags, bulk selection matrix, Listening Parts, Book workflow `F11`–`F16`, authoring/removal/listing contracts), Courses & Option 2 Inline Material Inspector (`/material/:materialId`), and Urgency-First Classes (`F21`–`F22`). |
+| [Homework, Grading & Test Results](./homework-grading-and-results.md) | UX-First Homework (`Today & This Week`, `All Homework`, `By Class` + 1-click student inspector, `F17`–`F19`), modular Detail, in-place PRD-0040 `ResultDetailModal` (`schemaVersion: 5` + Class/Group Writing authority), Grading Queue (Writing + unlocked THCS `T-Q36`, `F20`), and Session/Class Test Results & Re-marking. |
+| [Modals, Dialogs & Profile](./modals-dialogs-and-profile.md) | Unified Warm-Matte `NativeDialog` foundation (`sm|md|lg|xl`, Safari `closedby` fallback, LIFO `toastTargetStack`, dirty-close guards), all Student/Homework/Materials/Creation/Books/Course/Class modal families, and Tier 3 Teacher Profile & Settings (`F10` menu-to-modal, `#alert-preferences` handoff). |
+| [Data Visibility & Cross-Feature Contracts](./data-visibility-and-cross-feature-contracts.md) | PRD-0016 ownership containment, PRD-0040/0041 visibility classifier, `schemaVersion` authority receipts, `formativeFeedback` write-back, `teacher_student_done` & `teacher_schedules` confidentiality + backup/restore order, Teacher ↔ Student cross-role connections, route runtime resilience, and verification gates. |
 
 ---
 
-## Verification, Guardrails & Release Journey
+## Scope Boundaries (What Teacher Workspace Connects To vs. Owns)
 
-Every change to a migrated Teacher Workspace surface must pass these gates before handoff:
+- **Owned here:** All Teacher Workspace pages mounted inside `TeacherShellRoute`, Teacher cross-role views (`/profile`, `/result/:resultId`, `/material/:materialId`), shared Teacher UI primitives (`src/components/teacher-ui/*`), unified Warm-Matte native dialogs, Teacher Schedule, and Teacher Global Search.
+- **Adjacent domains (keep boundaries crisp — do NOT blur shells or internals):**
+  - **Student Workspace:** [`documentation/student-view/README.md`](../student-view/README.md) (receives live read-time Teacher Schedule projections, homework assignments, course enrollments, and notifications).
+  - **Focused Authoring & Grading Studios:** Reading V2 Studio, Listening V2 Studio, Writing Grading Desk (`FocusedStudioLayout`), THCS Editor, and Book Editor — see [`documentation/architecture/`](../architecture/ielts-reading-v2-listening-unification.md).
+  - **Locked Live Delivery Sessions:** `/sessions` and `/teacher-test/:sessionCode` remain visibly present in navigation as a single **Locked** `Sessions` entry (do not silently hide or break them).
+  - **Student Test-Taking Runtime & Admin View:** Governed by their own runtime/admin contracts outside Teacher Workspace.
 
-1. **Zero-Legacy Residue Guardrail ([`scripts/check-teacher-legacy-residue.mjs`](../../scripts/check-teacher-legacy-residue.mjs)):**
-   ```powershell
-   npm.cmd run check:teacher-legacy
-   ```
-   Enforces zero direct legacy `<TeacherHeader>` usage, zero `variant="glass"` cards, zero `window.alert/confirm/prompt`, zero CSS `zoom:`, and zero UTF-8 mojibake across all `MIGRATED_TEACHER_TARGETS`. Register every newly migrated page or subfolder in `MIGRATED_TEACHER_TARGETS`.
-2. **Lint, Unit Tests & Bundle Budget:**
-   ```powershell
-   npm.cmd run lint
-   npm.cmd test
-   npm.cmd run build
-   ```
-3. **Live Populated Browser QA (Spare):**
-   - Start Spare Vite with `npm.cmd run dev` (teacher default: `http://localhost:5173/login`).
-   - Sign in via the localhost **Teacher** Dev Quick Login button (`teacher@test.com`) and verify populated data, zero console/page errors, zero horizontal overflow, and keyboard/Escape/focus-return behavior across desktop, tablet, and phone viewports.
-4. **Release Gates (When Backend/Rules/Workers Change):**
-   - Teacher Schedule Worker: `npm.cmd run deploy:worker -- luyentap-teacher-schedule` (or `luyentap-teacher-schedule-spare` for Spare QA).
-   - RTDB rules (e.g., `teacher_student_done`): `npm.cmd run deploy:rules`.
-   - Frontend Hosting: promoted from protected `main` per [`documentation/architecture/luyentap-release-architecture-plan.md`](../architecture/luyentap-release-architecture-plan.md) and [`documentation/system/release-safety.md`](../system/release-safety.md).
+## Cross-Workspace Authorities
 
----
-
-## Companion Active Rules & Architecture Docs
-
-- **Teacher Material & Route Architecture:** [Materials Listing & Diagnostics](../architecture/teacher-materials-listing-and-diagnostics.md) · [Materials List View Contract](../architecture/teacher-materials-list-view-contract.md) · [Bulk Selection Actions](../architecture/teacher-materials-bulk-selection-actions.md) · [Material Visual Taxonomy](../architecture/teacher-material-visual-taxonomy.md) · [Teacher Route Runtime Resilience](../architecture/teacher-route-runtime-resilience.md) · [Teacher Class Management Lifecycle](../architecture/teacher-class-management-lifecycle.md)
-- **Cross-Cutting Rules:** [Navigation](../rules/navigation.md) · [Observability](../rules/observability.md) · [Announcements](../rules/announcements.md) · [Mobile Portability](../rules/mobile-portability.md) · [React Patterns](../rules/react-patterns.md) · [Shared Feature Integration](../rules/shared-feature-integration.md) · [Infrastructure](../rules/infrastructure.md)
-- **Results Governance:** [Result View Reuse](../rules/result-view-reuse.md) · [Result Visibility Review Checklist](../rules/result-visibility-review-checklist.md) · [Result Surface Map](../architecture/result-view/surface-map.md) · [Result Visibility Policy](../architecture/result-view/visibility-policy.md)
+- App-wide design hierarchy: [`DESIGN.md`](../../DESIGN.md) · [`documentation/design/luyentap-unified-design-system.md`](../design/luyentap-unified-design-system.md) · [`documentation/architecture/ui-design-standards.md`](../architecture/ui-design-standards.md)
+- Shared governance & rules: [`AGENTS.md`](../../AGENTS.md) · [Announcements](../rules/announcements.md) · [Codebase Hygiene (Rule 15)](../rules/codebase-hygiene.md) · [Result View Reuse](../rules/result-view-reuse.md) · [Result Visibility Checklist](../rules/result-visibility-review-checklist.md) · [Infrastructure](../rules/infrastructure.md)
+- Cross-surface backend authorities: [`teacher-class-management-lifecycle.md`](../architecture/teacher-class-management-lifecycle.md) · [`universal-material-summary-integration.md`](../architecture/universal-material-summary-integration.md) · [`book-editor-authoring-modal-architecture.md`](../architecture/book-editor-authoring-modal-architecture.md) · [`retired-features-current-state.md`](../architecture/retired-features-current-state.md)

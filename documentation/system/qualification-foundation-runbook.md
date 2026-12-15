@@ -7,8 +7,8 @@ references to existing R2 or B2 objects. A refresh may copy RTDB, Firestore, and
 optionally Auth records, but it must never copy R2 or B2 objects.
 
 The root [AGENTS.md](../../AGENTS.md) is the single canonical instruction file for
-every agent. Keep dated setup and verification evidence in
-[`documentation/release-audits/`](../release-audits/).
+every agent. Record run-specific qualification evidence in PR or workflow outputs and
+verify active spare state directly against the live project.
 
 ## Routine localhost qualification
 

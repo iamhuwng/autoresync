@@ -15,18 +15,16 @@ this pause is an instruction lookup, not a request for user confirmation.
 For multi-topic rule files, read the relevant sections and their required
 dependencies. Preserve every applicable safeguard without loading unrelated workflows.
 
-## Pre-launch Evolution
+## Living Architecture & Cleanup Discipline
 
-This repository has no production users or production data. Revisit this policy before the first production deployment.
+Production is live at `https://kahut1.web.app` (`temp-a1437`), with Spare QA on `luyentap-pdf-qa-20261021`. Keep the codebase small, coherent, and free of obsolete residue while protecting production data, security rules, and live user workflows.
 
 - Optimize for the smallest coherent design that represents the product today.
-- Remove obsolete code, schemas, APIs, configuration, aliases, and transitional paths directly.
-- Do not add backward-compatibility shims, legacy aliases, dual-read or dual-write paths, or data-preserving backfills unless the user explicitly asks for them.
-- Internal interfaces are not public compatibility contracts. Update their callers and tests atomically when they change.
-- Development and test data are disposable. Prefer recreating those databases over complicating the product to preserve local data.
-- Treat migration history as a replaceable development baseline, but keep the checked-in migration chain and setup workflow coherent. Do not rewrite an already-applied migration without also resetting affected development and test databases.
-- Preserve database invariants, transactional safety, migration idempotence, and deterministic setup. These are correctness properties, not backward-compatibility requirements.
-- Consolidate the migration baseline only as an explicit, coordinated change rather than as incidental work in a feature branch.
+- Remove obsolete code, dead views, unused configuration, and retired transitional paths once their live callers and migrations are verified clean.
+- Do not add speculative backward-compatibility shims, legacy aliases, or dual-read/dual-write paths unless live production data or an explicit rollout contract requires them.
+- Internal UI/service interfaces are not public compatibility contracts; update their callers and tests atomically when they change.
+- Local emulator and spare QA data are disposable; never test destructive or speculative mutations against production `temp-a1437`.
+- Preserve database invariants, transactional safety, restore-guard safety, migration idempotence, and deterministic setup.
 
 ## Implementor Escalation Protocol
 
@@ -53,7 +51,7 @@ If source, tests, browser behavior, task docs, findings, traceability, or handof
 
 ## Design Gate (MANDATORY)
 
-Before any UI or UX work, read [`documentation/architecture/ui-design-standards.md`](documentation/architecture/ui-design-standards.md) plus the matching rule-linked architecture doc for the surface being edited. For student workspace surfaces, read [`documentation/student-view/README.md`](documentation/student-view/README.md) first alongside root [`DESIGN.md`](DESIGN.md). If root [`DESIGN.md`](DESIGN.md) exists, read it first; if it is absent, do not block on it.
+Before any UI or UX work, read [`DESIGN.md`](DESIGN.md) and [`documentation/architecture/ui-design-standards.md`](documentation/architecture/ui-design-standards.md) plus the matching rule-linked architecture doc for the surface being edited. For teacher workspace surfaces, read [`documentation/teacher-view/README.md`](documentation/teacher-view/README.md) and its relevant domain guide first. For student workspace surfaces, read [`documentation/student-view/README.md`](documentation/student-view/README.md) first alongside root [`DESIGN.md`](DESIGN.md).
 
 ## Implementation & Verification Procedure (MANDATORY — 5-Stage Zero-Backtrack Slice Protocol)
 
@@ -68,9 +66,9 @@ Every implementation slice (direct or delegated) MUST execute these 5 sequential
 4. **Stage 4 — Live Browser Visual & Geometry Gate:** Start spare Vite via `node scripts/spare-dev.mjs dev --port <port>` (`http://localhost:<port>/login`, Dev Quick Login, never `127.0.0.1`), run a `.mjs` Playwright check (never inline PowerShell `node -e`) waiting past spinners and animations to verify **0px overflow**, **0px floating-box bounding-box collision**, and **0 page errors** across `1440×900`, `1366×768`, `1366×650`, `1024×768`, `768×1024`, `375×812`, `320×812` plus slice interactions, capture every slice state, open EVERY live PNG side-by-side against its exact mockup PNG to fix any craft/legacy-style leaks before handback, and stop Vite afterward.
 5. **Stage 5 — Single-Pass Manager & Independent Audit Sign-Off:** Manager independently inspects every live PNG, verifies full build/test/collision proof, and runs one read-only traceability audit against the slice's `Q#` contract before marking taskboxes complete.
 
-## Teacher Header Shell Boundary (MANDATORY)
+## Teacher Workspace Shell Boundary (MANDATORY)
 
-For teacher pages, `TeacherHeader` owns shared header design and must stay attached to the top page/shell edge. Put page padding, max-width, and content spacing inside `main` or a content wrapper, never around `TeacherHeader`.
+All migrated teacher workspace pages mount inside `TeacherShellRoute` (`TeacherWorkspaceShell` + `TeacherWorkspaceHeader`), never direct legacy `<TeacherHeader>`. Shared header/shell chrome stays attached to the top page/shell edge with `ResizeObserver`-measured clearance; put page padding, max-width, and content spacing inside `main` or a content wrapper, never around `TeacherWorkspaceHeader` (or `TeacherHeader` on legacy/admin surfaces). See [`documentation/teacher-view/shell-navigation-search-and-notifications.md`](documentation/teacher-view/shell-navigation-search-and-notifications.md).
 
 ## User Action Announcements (MANDATORY)
 
@@ -139,7 +137,7 @@ this pause is an instruction lookup, not a request for user confirmation.
 | Writing data to a path where existing code reads | [`rules/codebase-hygiene.md`](documentation/rules/codebase-hygiene.md) |
 | Changing any teacher workspace surface or journey | [Teacher View](documentation/teacher-view/README.md) |
 | Changing teacher shell, Teacher Lobby, or teacher result/history/detail pages | [`architecture/ui-design-standards.md`](documentation/architecture/ui-design-standards.md) |
-| Changing `TeacherHeader` placement or teacher page shell spacing | [`architecture/teacher-lobby-authoring-and-navigation.md`](documentation/architecture/teacher-lobby-authoring-and-navigation.md) |
+| Changing `TeacherWorkspaceHeader`, `TeacherShellRoute`, `TeacherHeader` placement, or teacher page shell spacing | [`teacher-view/shell-navigation-search-and-notifications.md`](documentation/teacher-view/shell-navigation-search-and-notifications.md) |
 | Creating a new page component or route | [`rules/observability.md`](documentation/rules/observability.md) |
 | Adding or modifying user-facing actions (buttons, forms, workflows) | [`rules/observability.md`](documentation/rules/observability.md) |
 | Adding or modifying create/save/update/publish/assign/enroll/restore/archive/remove/delete announcements | [`rules/announcements.md`](documentation/rules/announcements.md) |
@@ -165,7 +163,7 @@ this pause is an instruction lookup, not a request for user confirmation.
 
 ## Repo Skills
 
-- Canonical LuyenTap release architecture plan: [`documentation/architecture/luyentap-release-architecture-plan.md`](documentation/architecture/luyentap-release-architecture-plan.md). Read it before release-architecture implementation, qualification or handoff work; keep dated evidence in release-audit records rather than extending the active plan.
+- Canonical LuyenTap release architecture plan: [`documentation/architecture/luyentap-release-architecture-plan.md`](documentation/architecture/luyentap-release-architecture-plan.md). Read it before release-architecture implementation, qualification, or handoff work; verify live state via direct provider readbacks and keep deployment evidence in PR/workflow outputs rather than appending dated logs to the active plan.
 - Observability/page-action work: load `.agent/skills/observability-tracking/SKILL.md` so feature registry and tracking stay synchronized.
 - Local development and testing use native Node and the active checkout's own lockfile and dependencies. See [native development](documentation/system/native-development.md) for commands.
 - With the DevSpace plugin, open the canonical checkout using `mode="checkout"` and reuse the returned `workspaceId`. Use `mode="worktree"` only when the user explicitly needs parallel isolation.

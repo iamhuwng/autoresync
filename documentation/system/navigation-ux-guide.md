@@ -342,7 +342,7 @@ const AdminUserPage = () => {
 | **Breadcrumbs** | Full hierarchy | Condensed (last 2 levels) |
 | **Content Padding** | 2rem | 1rem |
 
-Teacher Lobby authoring and compact-header polish are documented in `documentation/architecture/teacher-lobby-authoring-and-navigation.md`.
+Current Teacher Workspace shell (`TeacherShellRoute` / `TeacherWorkspaceHeader`), Global Search, and responsive navigation contracts are documented in [`documentation/teacher-view/shell-navigation-search-and-notifications.md`](../teacher-view/shell-navigation-search-and-notifications.md).
 
 ### Testing Mobile
 

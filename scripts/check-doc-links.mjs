@@ -14,11 +14,8 @@ const DEFAULT_ENTRIES = [
   'documentation/teacher-view/*.md',
   'documentation/student-view/*.md',
   'documentation/architecture',
-  'documentation/audits/*.md',
   'documentation/prd/*.md',
-  'documentation/research/*.md',
   'documentation/SOP/*.md',
-  'documentation/release-audits/2026-12-15-teacher-overhaul-and-ai-gateway-production-rollout.md',
   'documentation/system/*.md',
 ];
 

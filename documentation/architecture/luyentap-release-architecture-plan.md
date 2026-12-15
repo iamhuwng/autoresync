@@ -2,8 +2,9 @@
 
 This plan is the concise source of truth for the active LuyenTap release architecture.
 Executable workflows and scripts define behavior. The root [AGENTS.md](../../AGENTS.md)
-is the single canonical instruction file for every agent. Dated measurements and
-release records remain in [`documentation/release-audits/`](../release-audits/).
+is the single canonical instruction file for every agent. Verify live state via direct
+provider readbacks and keep deployment evidence in PR/workflow outputs rather than
+appending historical logs to this active plan.
 
 ## Objectives
 
@@ -126,7 +127,7 @@ Hosting checks probe only backend services whose files changed in `live_sha..HEA
 A local test, build, screenshot, or dry-run cannot establish deployed state. Each
 mutating service release records its prior state and independently reads back the
 published version. Production authorization remains the repository owner's boundary.
-Dated evidence belongs in `documentation/release-audits/`, not in this active plan.
+Published state must be verified by direct provider readback and captured in PR/workflow outputs rather than appended as dated logs to this active plan.
 
 For the operating recipes, see [release safety](../system/release-safety.md) and
 [integration and normal release selection](../system/integration-releases.md).

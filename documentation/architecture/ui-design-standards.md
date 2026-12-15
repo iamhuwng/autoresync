@@ -36,7 +36,7 @@ Forbidden patterns:
 
 ## Teacher Workspace Shell And Material Card Standard
 
-Teacher Workspace pages mount inside `TeacherShellRoute` (`src/routes/TeacherShellRoute.tsx`, `src/styles/teacher-workspace.css`) and keep chrome stable across desktop, tablet landscape/portrait, and phone widths. See [`documentation/teacher-view/README.md`](../teacher-view/README.md) and [`documentation/design/teacher-overhaul-playbook.md`](../design/teacher-overhaul-playbook.md) for the full shell, 4 Page Archetypes, and Warm-Matte primitive kit.
+Teacher Workspace pages mount inside `TeacherShellRoute` (`src/routes/TeacherShellRoute.tsx`, `src/styles/teacher-workspace.css`) and keep chrome stable across desktop, tablet landscape/portrait, and phone widths. See [`documentation/teacher-view/README.md`](../teacher-view/README.md) and [`documentation/teacher-view/design-system-and-principles.md`](../teacher-view/design-system-and-principles.md) for the full shell, 4 Page Archetypes, and Warm-Matte primitive kit.
 
 Required behavior:
 
@@ -44,7 +44,7 @@ Required behavior:
 - no direct legacy `<TeacherHeader>` usage, no `variant="glass"` cards, no CSS `zoom:`, and no `window.alert/confirm/prompt` on migrated teacher surfaces (enforced by `npm run check:teacher-legacy`)
 - `SearchFilterBar` search inputs use the shared SVG `SearchIcon`
 - long material-card titles clamp to two visible lines and expose the full title through tooltip/title text
-- leading material icons and accents use the semantic taxonomy in `documentation/architecture/teacher-material-visual-taxonomy.md`
+- leading material icons and accents use the semantic taxonomy in [`documentation/teacher-view/materials-courses-and-classes.md`](../teacher-view/materials-courses-and-classes.md)
 - Teacher Lobby card chrome remains summary-level and does not hydrate canonical Reading V2 drafts or student-safe/runtime payloads just to render cards
 
 Forbidden patterns:
@@ -54,7 +54,7 @@ Forbidden patterns:
 - card titles expanding past two lines and pushing action controls down
 - nested modal/card chrome inside the shared `TestCreationModal` setup step
 
-Current Teacher Lobby authoring and responsive navigation details live in `documentation/architecture/teacher-lobby-authoring-and-navigation.md`.
+Current Teacher Lobby authoring, materials contracts, and responsive navigation details live in [`documentation/teacher-view/materials-courses-and-classes.md`](../teacher-view/materials-courses-and-classes.md) and [`documentation/teacher-view/shell-navigation-search-and-notifications.md`](../teacher-view/shell-navigation-search-and-notifications.md).
 
 ## Student Workspace Design Standard (PRD 0064)
 

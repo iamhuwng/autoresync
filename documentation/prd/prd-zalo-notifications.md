@@ -13,7 +13,7 @@ tags:
 
 # Shared Zalo Notification PRD
 
-> **Status:** Product decisions revised after multi-model review. Public Zalo Bot Platform documentation was verified on 2026-11-26, and live Bot Basic account validation + delayed 24h+ proactive sends passed on 2026-12-06/2026-12-07 (see [zalo-capability-spike-2026-11-26.md](../research/zalo-capability-spike-2026-11-26.md)).
+> **Status:** Product decisions revised after multi-model review. Public Zalo Bot Platform documentation (Bot Basic plan, Bot group interaction, and `sendMessage` delivery by conversation ID) and live Bot Basic account validation + delayed >24h proactive sends (`getMe`, `getUpdates` private/group `chat.id` capture, immediate and >24h unprompted `ACCEPTED` sends) are verified; refresh live checks via `npm run zalo:capability-spike` / `npm run zalo:pilot`.
 >
 > **Post-PRD-0064 Student Surface Integration (2026-12-09):**
 > - **Student Settings host:** The live student private-Zalo consent, disconnect, and opt-out/mute card (`StudentExternalNotificationCard`) is now hosted at `/student/settings#external-notifications` (`src/pages/StudentSettingsPage.tsx`, Section 3 *Notifications & reminders*). Legacy `/profile#external-notifications` links redirect automatically (`src/components/profile/ProfilePage.tsx`), and teacher setup links resolve to `/student/settings#external-notifications` (`resolveSafeStudentSetupUrl()`).
@@ -225,8 +225,8 @@ Numeric targets and the acceptable rate of unresolved destinations remain open u
 
 These are not product decisions. They must be verified before any production rollout.
 
-- **Public documentation evidence completed 2026-11-26:** Zalo documents the Bot Basic plan, Bot group interaction, and `sendMessage` delivery by conversation ID. The evidence and source links are recorded in [zalo-capability-spike-2026-11-26.md](../research/zalo-capability-spike-2026-11-26.md), and `npm run zalo:capability-spike` refreshes the check.
-- **Live Bot Basic account & delayed 24h+ proactive send validation completed 2026-12-06/2026-12-07:** Confirmed `getMe`, `getUpdates` private/group `chat.id` capture, immediate sends, and >24h unprompted proactive sends (`ACCEPTED`) for the pilot private chat and ordinary group; see [zalo-capability-spike-2026-11-26.md](../research/zalo-capability-spike-2026-11-26.md).
+- **Public documentation evidence verified:** Zalo documents the Bot Basic plan, Bot group interaction, and `sendMessage` delivery by conversation ID; `npm run zalo:capability-spike` refreshes the check.
+- **Live Bot Basic account & delayed 24h+ proactive send validation verified:** Confirmed `getMe`, `getUpdates` private/group `chat.id` capture, immediate sends, and >24h unprompted proactive sends (`ACCEPTED`) for the pilot private chat and ordinary group; `npm run zalo:pilot` re-verifies the pilot path.
 - Confirm that a second pilot student account (`sky5`) and any minor-account constraints behave cleanly before expanding beyond the controlled pilot.
 - **Local preparation completed 2026-11-26:** Three pilot student fixtures and a deny-by-default spare-project destination allowlist are checked in. Zalo user and group entries remain empty until the intended account and controlled group are verified. Run `npm run spare:provision-dev-accounts` only against the spare project, then add the consented destination identifiers to `config/pilot-destination-allowlist.json`.
 - Confirm that the local pilot can link the teacher dev account, the Zalo-linked student dev accounts, and the teacher-controlled Zalo group.
