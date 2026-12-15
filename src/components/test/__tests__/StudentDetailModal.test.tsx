@@ -4,7 +4,16 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MantineProvider } from '@mantine/core';
+
+vi.mock('../../../services/firebase', () => ({
+  database: {},
+}));
+
+vi.mock('firebase/database', () => ({
+  ref: vi.fn((_db: unknown, path: string) => path),
+  update: vi.fn().mockResolvedValue(undefined),
+}));
+
 import { StudentDetailModal } from '../StudentDetailModal';
 
 // Mock data
@@ -31,10 +40,6 @@ const defaultProps = {
   timeElapsed: 60000, // 1 minute
 };
 
-const renderWithProvider = (ui: React.ReactElement) => {
-  return render(<MantineProvider>{ui}</MantineProvider>);
-};
-
 const getStatusBadge = () => {
   const statusLabel = screen.getByText('Status');
   return statusLabel.nextElementSibling as HTMLElement;
@@ -52,52 +57,55 @@ describe('StudentDetailModal Component', () => {
 
   describe('Basic Rendering', () => {
     it('should render modal when opened is true', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} />);
-      
+      render(<StudentDetailModal {...defaultProps} />);
+
       expect(screen.getByText(/Student Details: Test Student/i)).toBeInTheDocument();
     });
 
     it('should not render when opened is false', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} opened={false} />);
-      
+      render(<StudentDetailModal {...defaultProps} opened={false} />);
+
       expect(screen.queryByText(/Student Details: Test Student/i)).not.toBeInTheDocument();
     });
 
     it('should display student name in title', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} studentName="Alice Smith" />);
-      
+      render(<StudentDetailModal {...defaultProps} studentName="Alice Smith" />);
+
       expect(screen.getByText(/Student Details: Alice Smith/i)).toBeInTheDocument();
     });
   });
 
   describe('Status Display', () => {
-    it('should show "Working" status with blue color', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} status="working" />);
-      
+    it('should show "Working" status with working semantic tone', () => {
+      render(<StudentDetailModal {...defaultProps} status="working" />);
+
       const statusBadge = getStatusBadge();
       expect(statusBadge).toHaveTextContent('Working');
-      expect(statusBadge).toHaveStyle({ color: '#3b82f6' });
+      expect(statusBadge).toHaveAttribute('data-status', 'working');
+      expect(statusBadge).toHaveClass('ls-sd-status-badge--working');
     });
 
-    it('should show "Submitted" status with green color', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} status="submitted" />);
-      
+    it('should show "Submitted" status with submitted semantic tone', () => {
+      render(<StudentDetailModal {...defaultProps} status="submitted" />);
+
       const statusBadge = getStatusBadge();
       expect(statusBadge).toHaveTextContent('Submitted');
-      expect(statusBadge).toHaveStyle({ color: '#10b981' });
+      expect(statusBadge).toHaveAttribute('data-status', 'submitted');
+      expect(statusBadge).toHaveClass('ls-sd-status-badge--submitted');
     });
 
-    it('should show "Disconnected" status with red color', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} status="disconnected" />);
-      
+    it('should show "Disconnected" status with disconnected semantic tone', () => {
+      render(<StudentDetailModal {...defaultProps} status="disconnected" />);
+
       const statusBadge = getStatusBadge();
       expect(statusBadge).toHaveTextContent('Disconnected');
-      expect(statusBadge).toHaveStyle({ color: '#ef4444' });
+      expect(statusBadge).toHaveAttribute('data-status', 'disconnected');
+      expect(statusBadge).toHaveClass('ls-sd-status-badge--disconnected');
     });
 
     it('should display status icon', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} status="working" />);
-      
+      render(<StudentDetailModal {...defaultProps} status="working" />);
+
       // Working status has ✎ icon
       expect(screen.getByText('✎')).toBeInTheDocument();
     });
@@ -105,16 +113,14 @@ describe('StudentDetailModal Component', () => {
 
   describe('Progress Statistics', () => {
     it('should show 0/40 (0%) when no answers', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} answers={{}} />);
-      
+      render(<StudentDetailModal {...defaultProps} answers={{}} />);
+
       expect(screen.getByText('0/40 (0%)')).toBeInTheDocument();
     });
 
     it('should show 3/40 (8%) when 3 answers provided', () => {
-      renderWithProvider(
-        <StudentDetailModal {...defaultProps} answers={mockStudentAnswers} />
-      );
-      
+      render(<StudentDetailModal {...defaultProps} answers={mockStudentAnswers} />);
+
       // 3/40 = 7.5%, rounded to 8%
       expect(screen.getByText(/3\/40/)).toBeInTheDocument();
       expect(screen.getByText(/8%/)).toBeInTheDocument();
@@ -125,17 +131,15 @@ describe('StudentDetailModal Component', () => {
       for (let i = 1; i <= 40; i++) {
         allAnswers[i] = { questionNumber: i, answer: 'A', timestamp: Date.now() };
       }
-      
-      renderWithProvider(<StudentDetailModal {...defaultProps} answers={allAnswers} />);
-      
+
+      render(<StudentDetailModal {...defaultProps} answers={allAnswers} />);
+
       expect(screen.getByText('40/40 (100%)')).toBeInTheDocument();
     });
 
     it('should display progress bar with correct width', () => {
-      renderWithProvider(
-        <StudentDetailModal {...defaultProps} answers={mockStudentAnswers} />
-      );
-      
+      render(<StudentDetailModal {...defaultProps} answers={mockStudentAnswers} />);
+
       const progressBar = screen.getByRole('progressbar', { name: /student progress/i });
       expect(progressBar).toHaveStyle({ width: '8%' });
     });
@@ -143,21 +147,21 @@ describe('StudentDetailModal Component', () => {
 
   describe('Time Display', () => {
     it('should format seconds correctly', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} timeElapsed={45000} />);
-      
+      render(<StudentDetailModal {...defaultProps} timeElapsed={45000} />);
+
       expect(screen.getByText('45s')).toBeInTheDocument();
     });
 
     it('should format minutes and seconds correctly', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} timeElapsed={135000} />);
-      
+      render(<StudentDetailModal {...defaultProps} timeElapsed={135000} />);
+
       // 135s = 2m 15s
       expect(screen.getByText('2m 15s')).toBeInTheDocument();
     });
 
     it('should format hours correctly', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} timeElapsed={7335000} />);
-      
+      render(<StudentDetailModal {...defaultProps} timeElapsed={7335000} />);
+
       // 7335s = 2h 2m
       expect(screen.getByText('2h 2m')).toBeInTheDocument();
     });
@@ -165,16 +169,16 @@ describe('StudentDetailModal Component', () => {
 
   describe('Question List', () => {
     it('should render all 40 question slots', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} status="submitted" />);
-      
+      render(<StudentDetailModal {...defaultProps} status="submitted" />);
+
       // Check for question numbers 1-40
       for (let i = 1; i <= 40; i++) {
         expect(screen.getByText(new RegExp(`^Question ${i}$`))).toBeInTheDocument();
       }
     });
 
-    it('should show green styling for answered questions', () => {
-      renderWithProvider(
+    it('should show correct styling for correctly answered questions', () => {
+      render(
         <StudentDetailModal
           {...defaultProps}
           answers={mockStudentAnswers}
@@ -182,33 +186,36 @@ describe('StudentDetailModal Component', () => {
           testQuestions={mockTestQuestions}
         />
       );
-      
+
       const q1Bubble = getQuestionBubble(1);
-      expect(q1Bubble.getAttribute('style')).toContain('rgb(16, 185, 129)');
+      expect(q1Bubble).toHaveAttribute('data-question-state', 'correct');
+      expect(q1Bubble).toHaveClass('ls-sd-q-bubble--correct');
     });
 
-    it('should show gray styling for unanswered questions', () => {
-      renderWithProvider(
+    it('should show unanswered styling for unanswered questions', () => {
+      render(
         <StudentDetailModal {...defaultProps} answers={mockStudentAnswers} status="submitted" />
       );
-      
+
       const q4Bubble = getQuestionBubble(4);
-      expect(q4Bubble.getAttribute('style')).toContain('rgb(148, 163, 184)');
+      expect(q4Bubble).toHaveAttribute('data-question-state', 'unanswered');
+      expect(q4Bubble).toHaveClass('ls-sd-q-bubble');
+      expect(q4Bubble).not.toHaveClass('ls-sd-q-bubble--correct');
     });
 
     it('should display student answers correctly', () => {
-      renderWithProvider(
-        <StudentDetailModal {...defaultProps} answers={mockStudentAnswers} />
-      );
-      
+      render(<StudentDetailModal {...defaultProps} answers={mockStudentAnswers} />);
+
       expect(screen.getByText('B')).toBeInTheDocument();
       expect(screen.getByText('rivers')).toBeInTheDocument();
       expect(screen.getByText('True')).toBeInTheDocument();
     });
 
     it('should show "No answer submitted" for unanswered questions', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} answers={mockStudentAnswers} status="submitted" />);
-      
+      render(
+        <StudentDetailModal {...defaultProps} answers={mockStudentAnswers} status="submitted" />
+      );
+
       // Questions 4-40 should show "No answer submitted"
       const noAnswerTexts = screen.getAllByText('No answer submitted');
       expect(noAnswerTexts.length).toBe(37); // 40 - 3 = 37
@@ -218,35 +225,82 @@ describe('StudentDetailModal Component', () => {
       const answersWithArray = {
         1: { questionNumber: 1, answer: ['A', 'C', 'D'], timestamp: Date.now() },
       };
-      
-      renderWithProvider(
-        <StudentDetailModal {...defaultProps} answers={answersWithArray} />
-      );
-      
+
+      render(<StudentDetailModal {...defaultProps} answers={answersWithArray} />);
+
       expect(screen.getByText('A, C, D')).toBeInTheDocument();
     });
 
     it('should display time spent per question', () => {
-      renderWithProvider(
-        <StudentDetailModal {...defaultProps} answers={mockStudentAnswers} />
-      );
-      
+      render(<StudentDetailModal {...defaultProps} answers={mockStudentAnswers} />);
+
       // Question 1: 12000ms = 12s
       expect(screen.getByText('Time: 12s')).toBeInTheDocument();
-      
+
       // Question 2: 18000ms = 18s
       expect(screen.getByText('Time: 18s')).toBeInTheDocument();
     });
   });
 
+  describe('Listening Accommodations', () => {
+    it('renders accommodation configuration and calls onSetAccommodation', async () => {
+      const onSetAccommodation = vi.fn().mockResolvedValue(undefined);
+      render(
+        <StudentDetailModal
+          {...defaultProps}
+          testSkill="Listening"
+          onSetAccommodation={onSetAccommodation}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
+      fireEvent.change(screen.getByLabelText('Extra Time (minutes)'), { target: { value: '10' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save Accommodation' }));
+
+      await waitFor(() => {
+        expect(onSetAccommodation).toHaveBeenCalledWith(
+          'student-123',
+          expect.objectContaining({ extraTime: 600 })
+        );
+      });
+    });
+
+    it('shows exam mode warning when examMode is true', () => {
+      render(
+        <StudentDetailModal
+          {...defaultProps}
+          testSkill="Listening"
+          examMode={true}
+          onSetAccommodation={vi.fn()}
+        />
+      );
+
+      expect(
+        screen.getByText(/Exam Mode Active — Accommodations will not apply to this session/i)
+      ).toBeInTheDocument();
+    });
+  });
+
   describe('User Interactions', () => {
-    it('should call onClose when close button clicked', async () => {
+    it('should call onClose when footer close button clicked', async () => {
       const onClose = vi.fn();
-      renderWithProvider(<StudentDetailModal {...defaultProps} onClose={onClose} />);
-      
-      const closeButton = screen.getByRole('button', { name: /close/i });
+      render(<StudentDetailModal {...defaultProps} onClose={onClose} />);
+
+      const closeButton = screen.getByRole('button', { name: /^Close$/i });
       fireEvent.click(closeButton);
-      
+
+      await waitFor(() => {
+        expect(onClose).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('should call onClose when header dismiss button clicked', async () => {
+      const onClose = vi.fn();
+      render(<StudentDetailModal {...defaultProps} onClose={onClose} />);
+
+      const dismissButton = screen.getByRole('button', { name: /Close Student Details: Test Student/i });
+      fireEvent.click(dismissButton);
+
       await waitFor(() => {
         expect(onClose).toHaveBeenCalledTimes(1);
       });
@@ -254,94 +308,100 @@ describe('StudentDetailModal Component', () => {
 
     it('should call onClose when ESC key pressed', async () => {
       const onClose = vi.fn();
-      renderWithProvider(<StudentDetailModal {...defaultProps} onClose={onClose} />);
-      
+      render(<StudentDetailModal {...defaultProps} onClose={onClose} />);
+
       fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' });
-      
+
       await waitFor(() => {
-        expect(onClose).toHaveBeenCalled();
+        expect(onClose).toHaveBeenCalledTimes(1);
       });
     });
 
-    it('should handle backdrop click to close', async () => {
+    it('should handle backdrop click outside native dialog to close', async () => {
       const onClose = vi.fn();
-      renderWithProvider(<StudentDetailModal {...defaultProps} onClose={onClose} />);
-      
-      // Click on backdrop (overlay)
-      const backdrop = document.querySelector('[data-testid="modal-backdrop"]');
-      if (backdrop) {
-        fireEvent.click(backdrop);
-        
-        await waitFor(() => {
-          expect(onClose).toHaveBeenCalled();
-        });
-      }
+      const { container } = render(<StudentDetailModal {...defaultProps} onClose={onClose} />);
+
+      const dialog = container.querySelector('dialog')!;
+      vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue({
+        left: 100,
+        right: 500,
+        top: 100,
+        bottom: 400,
+        width: 400,
+        height: 300,
+        x: 100,
+        y: 100,
+        toJSON: () => ({}),
+      });
+
+      fireEvent.pointerDown(dialog, { clientX: 20, clientY: 20 });
+      fireEvent.pointerUp(dialog, { clientX: 20, clientY: 20 });
+
+      await waitFor(() => {
+        expect(onClose).toHaveBeenCalledTimes(1);
+      });
     });
   });
 
   describe('Edge Cases', () => {
     it('should handle empty student name', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} studentName="" />);
-      
+      render(<StudentDetailModal {...defaultProps} studentName="" />);
+
       expect(screen.getByText(/Student Details:/i)).toBeInTheDocument();
     });
 
     it('should handle 0 total questions', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} totalQuestions={0} />);
-      
+      render(<StudentDetailModal {...defaultProps} totalQuestions={0} />);
+
       expect(screen.getByText('0/0 (0%)')).toBeInTheDocument();
     });
 
     it('should handle negative time elapsed', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} timeElapsed={-1000} />);
-      
-      // Should handle gracefully, showing 0 or positive time
-      const timeDisplay = screen.getByText(/[0-9]+[ms]/);
-      expect(timeDisplay).toBeInTheDocument();
+      render(<StudentDetailModal {...defaultProps} timeElapsed={-1000} />);
+
+      expect(screen.getByText('0s')).toBeInTheDocument();
     });
 
     it('should handle null answers', () => {
       const answersWithNull = {
         1: { questionNumber: 1, answer: null, timestamp: Date.now() },
       };
-      
-      renderWithProvider(
-        <StudentDetailModal {...defaultProps} answers={answersWithNull as any} />
-      );
-      
-      // Should show "N/A" or handle gracefully
+
+      render(<StudentDetailModal {...defaultProps} answers={answersWithNull as any} />);
+
       expect(screen.queryByText('null')).not.toBeInTheDocument();
+      expect(screen.getByText('N/A')).toBeInTheDocument();
     });
 
     it('should handle very large question numbers', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} totalQuestions={100} status="submitted" />);
-      
-      // Should render 100 questions
+      render(<StudentDetailModal {...defaultProps} totalQuestions={100} status="submitted" />);
+
       const questionElements = screen.getAllByText(/Question \d+/);
       expect(questionElements.length).toBeGreaterThanOrEqual(100);
     });
   });
 
   describe('Accessibility', () => {
-    it('should have proper ARIA labels', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} />);
-      
-      const modal = screen.getByRole('dialog', { hidden: true });
-      expect(modal).toBeInTheDocument();
+    it('should expose native dialog role and accessible title', () => {
+      render(<StudentDetailModal {...defaultProps} />);
+
+      const dialog = screen.getByRole('dialog', { name: /Student Details: Test Student/i });
+      expect(dialog).toBeInTheDocument();
+      expect(dialog.tagName).toBe('DIALOG');
     });
 
     it('should be keyboard navigable', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} />);
-      
-      const closeButton = screen.getByRole('button', { name: /close/i });
+      render(<StudentDetailModal {...defaultProps} />);
+
+      const closeButton = screen.getByRole('button', { name: /^Close$/i });
       closeButton.focus();
-      
+
       expect(document.activeElement).toBe(closeButton);
     });
 
     it('should have proper heading hierarchy', () => {
-      renderWithProvider(<StudentDetailModal {...defaultProps} />);
-      
+      render(<StudentDetailModal {...defaultProps} />);
+
       const heading = screen.getByRole('heading', { level: 3 });
       expect(heading).toHaveTextContent('Answers');
     });
@@ -357,76 +417,51 @@ describe('StudentDetailModal Component', () => {
           timestamp: Date.now(),
         };
       }
-      
+
       const startTime = performance.now();
-      renderWithProvider(<StudentDetailModal {...defaultProps} answers={manyAnswers} />);
+      render(<StudentDetailModal {...defaultProps} answers={manyAnswers} />);
       const endTime = performance.now();
-      
+
       const renderTime = endTime - startTime;
-      console.log(`Render time with 40 answers: ${renderTime.toFixed(2)}ms`);
-      
-      // Keep this threshold realistic for jsdom + Mantine modal rendering under full-suite load.
       expect(renderTime).toBeLessThan(2000);
     });
 
     it('should not re-render unnecessarily', () => {
       const renderSpy = vi.fn();
-      
-      const { rerender } = renderWithProvider(
-        <StudentDetailModal {...defaultProps} />
-      );
-      
-      // Rerender with same props
-      rerender(
-        <MantineProvider>
-          <StudentDetailModal {...defaultProps} />
-        </MantineProvider>
-      );
-      
-      // Should use memoization/optimization
+
+      const { rerender } = render(<StudentDetailModal {...defaultProps} />);
+
+      rerender(<StudentDetailModal {...defaultProps} />);
+
       expect(renderSpy).not.toHaveBeenCalled();
     });
   });
 
   describe('Real-time Updates Simulation', () => {
     it('should update when answers prop changes', async () => {
-      const { rerender } = renderWithProvider(
-        <StudentDetailModal {...defaultProps} answers={{}} />
-      );
-      
-      // Initially no answers
+      const { rerender } = render(<StudentDetailModal {...defaultProps} answers={{}} />);
+
       expect(screen.getByText('0/40 (0%)')).toBeInTheDocument();
-      
-      // Add new answer
+
       rerender(
-        <MantineProvider>
-          <StudentDetailModal
-            {...defaultProps}
-            answers={{ 1: { questionNumber: 1, answer: 'B', timestamp: Date.now() } }}
-          />
-        </MantineProvider>
+        <StudentDetailModal
+          {...defaultProps}
+          answers={{ 1: { questionNumber: 1, answer: 'B', timestamp: Date.now() } }}
+        />
       );
-      
-      // Should update to show 1 answer
+
       await waitFor(() => {
         expect(screen.getByText(/1\/40/)).toBeInTheDocument();
       });
     });
 
     it('should update status dynamically', async () => {
-      const { rerender } = renderWithProvider(
-        <StudentDetailModal {...defaultProps} status="working" />
-      );
-      
+      const { rerender } = render(<StudentDetailModal {...defaultProps} status="working" />);
+
       expect(getStatusBadge()).toHaveTextContent('Working');
-      
-      // Change to submitted
-      rerender(
-        <MantineProvider>
-          <StudentDetailModal {...defaultProps} status="submitted" />
-        </MantineProvider>
-      );
-      
+
+      rerender(<StudentDetailModal {...defaultProps} status="submitted" />);
+
       await waitFor(() => {
         expect(getStatusBadge()).toHaveTextContent('Submitted');
       });

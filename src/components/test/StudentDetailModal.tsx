@@ -1,23 +1,23 @@
 /**
  * Student Detail Modal Component
  * Displays detailed view of individual student's test progress
- * 
+ *
  * Features:
  * - Student information and status
- * - Question-by-question answer review
- * - Time spent per question
- * - Overall progress statistics
- * - Answer status indicators
+ * - Question-by-question answer review (IELTS & THCS grouped sections)
+ * - Listening test accommodations & Exam Mode guard
+ * - Auto-marking summary & teacher manual re-marking
+ * - Time spent per question & overall progress statistics
  */
 
 import React, { useState, useEffect } from 'react';
-import { Modal } from '@mantine/core';
-import { Button } from '../modern';
+import { NativeDialog } from '../assignment/NativeDialog';
 // @ts-ignore - Firebase is a .js file
 import { database } from '../../services/firebase';
 // @ts-ignore - Firebase is a .js file
 import { ref, update } from 'firebase/database';
 import { calculateBandScoreFromConfig } from '../../config/scoring.config';
+import './live-session-surfaces.css';
 
 interface StudentAnswer {
   questionNumber: number;
@@ -182,6 +182,24 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
   });
   const [isSavingAccommodation, setIsSavingAccommodation] = useState(false);
 
+  // Fallback Escape handler for environments without native HTMLDialogElement.showModal() (e.g., jsdom)
+  useEffect(() => {
+    if (!opened) return;
+    const supportsShowModal =
+      typeof HTMLDialogElement !== 'undefined' &&
+      typeof HTMLDialogElement.prototype.showModal === 'function';
+    if (supportsShowModal) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isSubmittingRemarks) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [opened, isSubmittingRemarks, onClose]);
+
   // Update form when currentAccommodation changes
   useEffect(() => {
     if (currentAccommodation) {
@@ -238,18 +256,25 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
     if (!testQuestions) return;
 
     const initialMarks: Record<number, boolean> = {};
-    testQuestions.forEach(question => {
+    testQuestions.forEach((question) => {
       const studentAnswer = answers[question.number]?.answer;
       if (studentAnswer !== undefined) {
         // Auto-mark based on correct answer
         let isCorrect = false;
         if (Array.isArray(question.answer) && Array.isArray(studentAnswer)) {
-          isCorrect = JSON.stringify(question.answer.sort()) === JSON.stringify(studentAnswer.sort());
-        } else if (typeof question.answer === 'object' && typeof studentAnswer === 'object' && !Array.isArray(question.answer) && !Array.isArray(studentAnswer)) {
+          isCorrect =
+            JSON.stringify([...question.answer].sort()) ===
+            JSON.stringify([...studentAnswer].sort());
+        } else if (
+          typeof question.answer === 'object' &&
+          typeof studentAnswer === 'object' &&
+          !Array.isArray(question.answer) &&
+          !Array.isArray(studentAnswer)
+        ) {
           const correctAnswers = question.answer as Record<string, string>;
           const studentAnswers = studentAnswer as Record<string, string>;
-          isCorrect = Object.keys(correctAnswers).every(key =>
-            correctAnswers[key] === studentAnswers[key]
+          isCorrect = Object.keys(correctAnswers).every(
+            (key) => correctAnswers[key] === studentAnswers[key]
           );
         } else {
           const normalize = (text: string) => text.toLowerCase().trim().replace(/\s+/g, ' ');
@@ -264,9 +289,9 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
 
   // Toggle mark for a question
   const toggleMark = (questionNumber: number) => {
-    setManualMarks(prev => ({
+    setManualMarks((prev) => ({
       ...prev,
-      [questionNumber]: !prev[questionNumber]
+      [questionNumber]: !prev[questionNumber],
     }));
   };
 
@@ -311,7 +336,6 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
 
       alert('Re-marking submitted successfully! The student will be notified.');
       setIsReMarking(false);
-
     } catch (error) {
       console.error('Error submitting re-marks:', error);
       alert('Failed to submit re-marks. Please try again.');
@@ -326,11 +350,11 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
   const getStatusDisplay = () => {
     switch (status) {
       case 'submitted':
-        return { label: 'Submitted', color: '#10b981', icon: '✓', bg: 'rgba(16, 185, 129, 0.1)' };
+        return { label: 'Submitted', icon: '✓', modifier: 'submitted' as const };
       case 'disconnected':
-        return { label: 'Disconnected', color: '#ef4444', icon: '⚠', bg: 'rgba(239, 68, 68, 0.1)' };
+        return { label: 'Disconnected', icon: '⚠', modifier: 'disconnected' as const };
       default:
-        return { label: 'Working', color: '#3b82f6', icon: '✎', bg: 'rgba(59, 130, 246, 0.1)' };
+        return { label: 'Working', icon: '✎', modifier: 'working' as const };
     }
   };
 
@@ -340,7 +364,8 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
    * Format time
    */
   const formatTime = (ms: number): string => {
-    const seconds = Math.floor(ms / 1000);
+    const safeMs = Math.max(0, Number.isFinite(ms) ? ms : 0);
+    const seconds = Math.floor(safeMs / 1000);
     const minutes = Math.floor(seconds / 60);
     const hours = Math.floor(minutes / 60);
 
@@ -383,7 +408,7 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
   const checkAnswerCorrectness = React.useCallback((questionNumber: number, studentAnswer: any): boolean => {
     if (!testQuestions || !studentAnswer) return false;
 
-    const question = testQuestions.find(q => q.number === questionNumber);
+    const question = testQuestions.find((q) => q.number === questionNumber);
     if (!question || !question.answer) return false;
 
     const correctAnswer = question.answer;
@@ -391,14 +416,21 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
     // Handle different answer types
     if (Array.isArray(correctAnswer) && Array.isArray(studentAnswer)) {
       // Multiple select - arrays must match
-      return JSON.stringify(correctAnswer.sort()) === JSON.stringify(studentAnswer.sort());
-    } else if (typeof correctAnswer === 'object' && typeof studentAnswer === 'object' &&
-      !Array.isArray(correctAnswer) && !Array.isArray(studentAnswer)) {
+      return (
+        JSON.stringify([...correctAnswer].sort()) ===
+        JSON.stringify([...studentAnswer].sort())
+      );
+    } else if (
+      typeof correctAnswer === 'object' &&
+      typeof studentAnswer === 'object' &&
+      !Array.isArray(correctAnswer) &&
+      !Array.isArray(studentAnswer)
+    ) {
       // Dropdown matching - object comparison
       const correctAnswers = correctAnswer as Record<string, string>;
       const studentAnswers = studentAnswer as Record<string, string>;
-      return Object.keys(correctAnswers).every(key =>
-        correctAnswers[key] === studentAnswers[key]
+      return Object.keys(correctAnswers).every(
+        (key) => correctAnswers[key] === studentAnswers[key]
       );
     } else {
       // Simple text/choice comparison
@@ -452,560 +484,507 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
         hasAnswer: !!answer,
         answer: answer?.answer,
         timeSpent: answer?.timeSpent,
-        isCorrect: isCorrect, // null if no answer, true/false if answered
+        isCorrect, // null if no answer, true/false if answered
       };
     });
 
     // If student hasn't submitted yet, only show answered questions
     if (status !== 'submitted') {
-      return allQuestions.filter(q => q.hasAnswer);
+      return allQuestions.filter((q) => q.hasAnswer);
     }
 
     // After submission, show all questions
     return allQuestions;
   }, [answers, totalQuestions, status, checkAnswerCorrectness]);
 
+  const footerContent = (
+    <>
+      <div className="ls-sd-footer-left">
+        {status === 'submitted' && testQuestions && sessionCode && (
+          !isReMarking ? (
+            <button
+              type="button"
+              className="assignment-dialog__btn assignment-dialog__btn--warning"
+              onClick={initializeReMarking}
+            >
+              Re-mark Test
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="assignment-dialog__btn assignment-dialog__btn--primary"
+                onClick={handleSubmitRemarks}
+                disabled={isSubmittingRemarks}
+              >
+                {isSubmittingRemarks ? 'Submitting...' : '✓ Submit Re-marks'}
+              </button>
+              <button
+                type="button"
+                className="assignment-dialog__btn assignment-dialog__btn--secondary"
+                onClick={() => {
+                  setIsReMarking(false);
+                  setManualMarks({});
+                }}
+                disabled={isSubmittingRemarks}
+              >
+                Cancel
+              </button>
+              <div className="ls-sd-remark-count">
+                Correct: {Object.values(manualMarks).filter(Boolean).length}/{Object.keys(manualMarks).length}
+              </div>
+            </>
+          )
+        )}
+      </div>
+
+      <button
+        type="button"
+        className="assignment-dialog__btn assignment-dialog__btn--primary"
+        onClick={onClose}
+        disabled={isSubmittingRemarks}
+      >
+        Close
+      </button>
+    </>
+  );
+
   return (
-    <Modal
+    <NativeDialog
       opened={opened}
       onClose={onClose}
       title={`Student Details: ${studentName}`}
       size="lg"
-      padding={0}
-      styles={{
-        title: {
-          fontSize: '1.5rem',
-          fontWeight: 700,
-          background: 'linear-gradient(135deg, #8b5cf6 0%, #06b6d4 100%)',
-          WebkitBackgroundClip: 'text',
-          WebkitTextFillColor: 'transparent',
-          backgroundClip: 'text',
-        },
-        header: {
-          padding: '1.5rem',
-          background: 'rgba(139, 92, 246, 0.05)',
-          borderBottom: '1px solid rgba(139, 92, 246, 0.2)',
-        },
-        body: {
-          padding: 0,
-          maxHeight: 'calc(90vh - 120px)',
-          overflowY: 'auto',
-        },
-        content: {
-          borderRadius: '1rem',
-          overflow: 'visible',
-          maxHeight: '90vh',
-        },
-      }}
+      flushBody
+      busy={isSubmittingRemarks}
+      className="ls-student-detail-dialog"
+      footer={footerContent}
     >
-      {/* Always show listing format - removed tiny boxes grid */}
-      <>
-        {/* Student Info Section */}
-        <div style={{ padding: '1.5rem', borderBottom: '1px solid #e2e8f0' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
-            {/* Status */}
-            <div>
-              <div style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: '0.5rem', textTransform: 'uppercase', fontWeight: 600 }}>
-                Status
-              </div>
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  padding: '0.5rem 1rem',
-                  background: statusDisplay.bg,
-                  border: `2px solid ${statusDisplay.color}`,
-                  borderRadius: '0.5rem',
-                  color: statusDisplay.color,
-                  fontWeight: 600,
-                }}
-              >
-                <span>{statusDisplay.icon}</span>
-                <span>{statusDisplay.label}</span>
-              </div>
-            </div>
-
-            {/* Time Elapsed */}
-            <div>
-              <div style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: '0.5rem', textTransform: 'uppercase', fontWeight: 600 }}>
-                Time Elapsed
-              </div>
-              <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#1e293b' }}>
-                {formatTime(timeElapsed)}
-              </div>
+      {/* Student Info Section */}
+      <div className="ls-sd-summary">
+        <div className="ls-sd-metrics-grid">
+          {/* Status */}
+          <div>
+            <div className="ls-sd-metric-label">Status</div>
+            <div
+              className={`ls-sd-status-badge ls-sd-status-badge--${statusDisplay.modifier}`}
+              data-status={statusDisplay.modifier}
+            >
+              <span aria-hidden="true">{statusDisplay.icon}</span>
+              <span>{statusDisplay.label}</span>
             </div>
           </div>
 
-          {/* Progress Bar */}
+          {/* Time Elapsed */}
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>
-                Progress
-              </span>
-              <span style={{ fontSize: '1rem', fontWeight: 700, color: '#1e293b' }}>
-                {answeredCount}/{totalQuestions} ({progress}%)
-              </span>
-            </div>
-
-            <div
-              style={{
-                width: '100%',
-                height: '0.75rem',
-                background: '#e2e8f0',
-                borderRadius: '9999px',
-                overflow: 'hidden',
-              }}
-            >
-              <div
-                style={{
-                  width: `${progress}%`,
-                  height: '100%',
-                  background: status === 'submitted'
-                    ? 'linear-gradient(135deg, #10b981 0%, #059669 100%)'
-                    : 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
-                  transition: 'width 0.3s ease',
-                }}
-                role="progressbar"
-                aria-label="Student progress"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={progress}
-              />
-            </div>
+            <div className="ls-sd-metric-label">Time Elapsed</div>
+            <div className="ls-sd-elapsed-value">{formatTime(timeElapsed)}</div>
           </div>
         </div>
 
-        {/* Listening Test Accommodations */}
-        {testSkill === 'Listening' && onSetAccommodation && (
-          <div
-            style={{
-              margin: '1.5rem',
-              marginBottom: 0,
-              padding: '1rem',
-              background: examMode
-                ? 'linear-gradient(135deg, rgba(239, 68, 68, 0.1) 0%, rgba(220, 38, 38, 0.1) 100%)'
-                : 'linear-gradient(135deg, rgba(251, 191, 36, 0.1) 0%, rgba(245, 158, 11, 0.1) 100%)',
-              borderRadius: '0.75rem',
-              border: examMode
-                ? '1px solid rgba(239, 68, 68, 0.3)'
-                : '1px solid rgba(245, 158, 11, 0.3)',
-            }}
-          >
-            {/* PRD-0018 Task 10.6: Exam Mode Warning */}
-            {examMode && (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  marginBottom: '0.75rem',
-                  padding: '0.5rem 0.75rem',
-                  background: 'rgba(239, 68, 68, 0.15)',
-                  borderRadius: '0.375rem',
-                  color: '#dc2626',
-                  fontSize: '0.8125rem',
-                  fontWeight: 600,
-                }}
-              >
-                <span>🎓</span>
-                <span>Exam Mode Active — Accommodations will not apply to this session</span>
-              </div>
-            )}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-              <div style={{ fontSize: '0.875rem', fontWeight: 600, color: examMode ? '#dc2626' : '#92400e' }}>
-                ♿ Student Accommodations {examMode && '(Disabled)'}
-              </div>
-              <button
-                onClick={() => setShowAccommodationPanel(!showAccommodationPanel)}
-                style={{
-                  padding: '0.25rem 0.75rem',
-                  background: showAccommodationPanel ? '#f59e0b' : 'transparent',
-                  color: showAccommodationPanel ? 'white' : '#92400e',
-                  border: '1px solid #f59e0b',
-                  borderRadius: '0.375rem',
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                {showAccommodationPanel ? 'Hide' : 'Configure'}
-              </button>
+        {/* Progress Bar */}
+        <div>
+          <div className="ls-sd-progress-header">
+            <span className="ls-sd-metric-label" style={{ marginBottom: 0 }}>Progress</span>
+            <span className="ls-sd-progress-value">
+              {answeredCount}/{totalQuestions} ({progress}%)
+            </span>
+          </div>
+
+          <div className="ls-sd-progress-track">
+            <div
+              className={`ls-sd-progress-fill ${
+                status === 'submitted'
+                  ? 'ls-sd-progress-fill--submitted'
+                  : 'ls-sd-progress-fill--working'
+              }`}
+              style={{ width: `${progress}%` }}
+              role="progressbar"
+              aria-label="Student progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progress}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Listening Test Accommodations */}
+      {testSkill === 'Listening' && onSetAccommodation && (
+        <div
+          className={`ls-sd-accommodations${examMode ? ' ls-sd-accommodations--exam' : ''}`}
+        >
+          {/* PRD-0018 Task 10.6: Exam Mode Warning */}
+          {examMode && (
+            <div className="ls-sd-exam-warning">
+              <span aria-hidden="true">⚠</span>
+              <span>Exam Mode Active — Accommodations will not apply to this session</span>
             </div>
+          )}
+          <div className="ls-sd-accommodations-header">
+            <div className="ls-sd-accommodations-title">
+              Student Accommodations {examMode && '(Disabled)'}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAccommodationPanel(!showAccommodationPanel)}
+              className={`ls-sd-accommodations-toggle${
+                showAccommodationPanel ? ' ls-sd-accommodations-toggle--active' : ''
+              }`}
+            >
+              {showAccommodationPanel ? 'Hide' : 'Configure'}
+            </button>
+          </div>
 
-            {/* Current accommodation status */}
-            {currentAccommodation && !showAccommodationPanel && (
-              <div style={{ fontSize: '0.75rem', color: '#78350f' }}>
-                <strong>Active:</strong>
-                {currentAccommodation.extraTime ? ` +${Math.round(currentAccommodation.extraTime / 60)}min time` : ''}
-                {currentAccommodation.unlimitedReplays ? ' • Unlimited replays' : currentAccommodation.maxReplays ? ` • ${currentAccommodation.maxReplays} replays` : ''}
-                {currentAccommodation.fullAudioControls ? ' • Full controls' : ''}
+          {/* Current accommodation status */}
+          {currentAccommodation && !showAccommodationPanel && (
+            <div className="ls-sd-accommodations-active">
+              <strong>Active:</strong>
+              {currentAccommodation.extraTime ? ` +${Math.round(currentAccommodation.extraTime / 60)}min time` : ''}
+              {currentAccommodation.unlimitedReplays
+                ? ' • Unlimited replays'
+                : currentAccommodation.maxReplays
+                  ? ` • ${currentAccommodation.maxReplays} replays`
+                  : ''}
+              {currentAccommodation.fullAudioControls ? ' • Full controls' : ''}
+            </div>
+          )}
+
+          {/* Accommodation configuration panel */}
+          {showAccommodationPanel && (
+            <div className="ls-sd-accommodations-form">
+              {/* Extra Time */}
+              <div>
+                <label className="ls-sd-field-label" htmlFor={`extra-time-${studentId}`}>
+                  Extra Time (minutes)
+                </label>
+                <select
+                  id={`extra-time-${studentId}`}
+                  className="assignment-dialog__select"
+                  value={accommodationForm.extraTime ? accommodationForm.extraTime / 60 : 0}
+                  onChange={(e) =>
+                    setAccommodationForm((prev) => ({
+                      ...prev,
+                      extraTime: Number(e.target.value) * 60,
+                    }))
+                  }
+                >
+                  <option value={0}>No extra time</option>
+                  <option value={5}>+5 minutes</option>
+                  <option value={10}>+10 minutes</option>
+                  <option value={15}>+15 minutes</option>
+                  <option value={30}>+30 minutes</option>
+                </select>
               </div>
-            )}
 
-            {/* Accommodation configuration panel */}
-            {showAccommodationPanel && (
-              <div style={{ marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid rgba(245, 158, 11, 0.2)' }}>
-                {/* Extra Time */}
-                <div style={{ marginBottom: '0.75rem' }}>
-                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#78350f', marginBottom: '0.25rem' }}>
-                    Extra Time (minutes)
+              {/* Replay Settings */}
+              <div>
+                <label className="ls-sd-checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={accommodationForm.unlimitedReplays || false}
+                    onChange={(e) =>
+                      setAccommodationForm((prev) => ({
+                        ...prev,
+                        unlimitedReplays: e.target.checked,
+                      }))
+                    }
+                  />
+                  Unlimited Audio Replays
+                </label>
+              </div>
+
+              {!accommodationForm.unlimitedReplays && (
+                <div>
+                  <label className="ls-sd-field-label" htmlFor={`max-replays-${studentId}`}>
+                    Max Replays (override)
                   </label>
                   <select
-                    value={accommodationForm.extraTime ? accommodationForm.extraTime / 60 : 0}
-                    onChange={(e) => setAccommodationForm(prev => ({ ...prev, extraTime: Number(e.target.value) * 60 }))}
-                    style={{
-                      width: '100%',
-                      padding: '0.5rem',
-                      borderRadius: '0.375rem',
-                      border: '1px solid #d97706',
-                      background: 'white',
-                      fontSize: '0.875rem',
-                    }}
+                    id={`max-replays-${studentId}`}
+                    className="assignment-dialog__select"
+                    value={accommodationForm.maxReplays || 2}
+                    onChange={(e) =>
+                      setAccommodationForm((prev) => ({
+                        ...prev,
+                        maxReplays: Number(e.target.value),
+                      }))
+                    }
                   >
-                    <option value={0}>No extra time</option>
-                    <option value={5}>+5 minutes</option>
-                    <option value={10}>+10 minutes</option>
-                    <option value={15}>+15 minutes</option>
-                    <option value={30}>+30 minutes</option>
+                    <option value={1}>1 replay</option>
+                    <option value={2}>2 replays</option>
+                    <option value={3}>3 replays</option>
+                    <option value={5}>5 replays</option>
                   </select>
                 </div>
+              )}
 
-                {/* Replay Settings */}
-                <div style={{ marginBottom: '0.75rem' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.75rem', fontWeight: 600, color: '#78350f', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={accommodationForm.unlimitedReplays || false}
-                      onChange={(e) => setAccommodationForm(prev => ({ ...prev, unlimitedReplays: e.target.checked }))}
-                      style={{ width: '1rem', height: '1rem' }}
-                    />
-                    Unlimited Audio Replays
-                  </label>
-                </div>
+              {/* Full Audio Controls */}
+              <div>
+                <label className="ls-sd-checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={accommodationForm.fullAudioControls || false}
+                    onChange={(e) =>
+                      setAccommodationForm((prev) => ({
+                        ...prev,
+                        fullAudioControls: e.target.checked,
+                      }))
+                    }
+                  />
+                  Enable All Audio Controls (pause, seek, speed)
+                </label>
+              </div>
 
-                {!accommodationForm.unlimitedReplays && (
-                  <div style={{ marginBottom: '0.75rem' }}>
-                    <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#78350f', marginBottom: '0.25rem' }}>
-                      Max Replays (override)
-                    </label>
-                    <select
-                      value={accommodationForm.maxReplays || 2}
-                      onChange={(e) => setAccommodationForm(prev => ({ ...prev, maxReplays: Number(e.target.value) }))}
-                      style={{
-                        width: '100%',
-                        padding: '0.5rem',
-                        borderRadius: '0.375rem',
-                        border: '1px solid #d97706',
-                        background: 'white',
-                        fontSize: '0.875rem',
-                      }}
-                    >
-                      <option value={1}>1 replay</option>
-                      <option value={2}>2 replays</option>
-                      <option value={3}>3 replays</option>
-                      <option value={5}>5 replays</option>
-                    </select>
-                  </div>
-                )}
-
-                {/* Full Audio Controls */}
-                <div style={{ marginBottom: '1rem' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.75rem', fontWeight: 600, color: '#78350f', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={accommodationForm.fullAudioControls || false}
-                      onChange={(e) => setAccommodationForm(prev => ({ ...prev, fullAudioControls: e.target.checked }))}
-                      style={{ width: '1rem', height: '1rem' }}
-                    />
-                    Enable All Audio Controls (pause, seek, speed)
-                  </label>
-                </div>
-
-                {/* Action Buttons */}
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={handleSaveAccommodation}
+              {/* Action Buttons */}
+              <div className="ls-sd-accommodations-actions">
+                <button
+                  type="button"
+                  className="assignment-dialog__btn assignment-dialog__btn--warning"
+                  onClick={handleSaveAccommodation}
+                  disabled={isSavingAccommodation}
+                  style={{ flex: 1 }}
+                >
+                  {isSavingAccommodation ? 'Saving...' : 'Save Accommodation'}
+                </button>
+                {currentAccommodation && (
+                  <button
+                    type="button"
+                    className="assignment-dialog__btn assignment-dialog__btn--danger"
+                    onClick={handleClearAccommodation}
                     disabled={isSavingAccommodation}
-                    style={{ flex: 1, background: '#f59e0b', borderColor: '#f59e0b' }}
                   >
-                    {isSavingAccommodation ? 'Saving...' : 'Save Accommodation'}
-                  </Button>
-                  {currentAccommodation && (
-                    <Button
-                      variant="glass"
-                      size="sm"
-                      onClick={handleClearAccommodation}
-                      disabled={isSavingAccommodation}
-                      style={{ color: '#dc2626' }}
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Auto-Marking Summary */}
+      {testQuestions && answeredCount > 0 && (
+        <div className="ls-sd-automark">
+          <div className="ls-sd-automark-title">Auto-Marking Results</div>
+          <div className="ls-sd-automark-grid">
+            <div className="ls-sd-automark-cell">
+              <div className="ls-sd-automark-count ls-sd-automark-count--correct">
+                {autoMarkingStats.correct}
+              </div>
+              <div className="ls-sd-automark-caption">Correct</div>
+            </div>
+            <div className="ls-sd-automark-cell">
+              <div className="ls-sd-automark-count ls-sd-automark-count--incorrect">
+                {autoMarkingStats.incorrect}
+              </div>
+              <div className="ls-sd-automark-caption">Incorrect</div>
+            </div>
+            <div className="ls-sd-automark-cell">
+              <div className="ls-sd-automark-count ls-sd-automark-count--unanswered">
+                {autoMarkingStats.unanswered}
+              </div>
+              <div className="ls-sd-automark-caption">Unanswered</div>
+            </div>
+          </div>
+          {autoMarkingStats.correct + autoMarkingStats.incorrect > 0 && (
+            <div className="ls-sd-automark-score">
+              Score: {autoMarkingStats.correct}/{autoMarkingStats.correct + autoMarkingStats.incorrect}
+              {' '}({Math.round((autoMarkingStats.correct / (autoMarkingStats.correct + autoMarkingStats.incorrect)) * 100) || 0}%)
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Questions List */}
+      <div className="ls-sd-answers-section">
+        <h3 className="ls-sd-answers-heading">
+          {status === 'submitted'
+            ? `Answers (${answeredCount}/${totalQuestions} answered)`
+            : `Answers (${answeredCount} answered so far)`}
+        </h3>
+
+        <div className="ls-sd-question-list">
+          {/* PRD-0028: THCS grouped section view */}
+          {thcsSections && thcsSections.length > 0 ? (
+            thcsSections.map((section) => (
+              <div key={section.id} className="ls-sd-thcs-section">
+                {/* Section header */}
+                <div className="ls-sd-thcs-section-header">{section.name}</div>
+                {section.questions.map((sq) => {
+                  const studentAnswer = answers?.[sq.questionNumber];
+                  const hasAnswer = !!studentAnswer;
+                  const result = thcsResults?.[sq.questionNumber];
+                  const isMCQ =
+                    sq.type.includes('mcq') ||
+                    sq.type.includes('pronunciation') ||
+                    sq.type.includes('word-stress') ||
+                    sq.type.includes('dialogue') ||
+                    sq.type.includes('reading-comprehension') ||
+                    sq.type.includes('reading-announcement') ||
+                    sq.type.includes('sentence-arrangement') ||
+                    sq.type.includes('closest-meaning') ||
+                    sq.type.includes('error-identification') ||
+                    sq.type.includes('synonym') ||
+                    sq.type.includes('antonym') ||
+                    sq.type.includes('word-reference') ||
+                    sq.type.includes('reading-cloze-mcq') ||
+                    sq.type.includes('sign-notice');
+                  const isWriting =
+                    sq.type === 'sentence-rewrite' || sq.type === 'sentence-rewrite-keyword';
+                  const isFillIn = sq.type === 'verb-form' || sq.type === 'word-form';
+                  const isCorrect =
+                    result?.isCorrect ??
+                    (hasAnswer && isMCQ && sq.correctAnswer
+                      ? String(studentAnswer?.answer) === sq.correctAnswer
+                      : null);
+
+                  const cardModifier =
+                    isCorrect === true
+                      ? ' ls-sd-thcs-card--correct'
+                      : isCorrect === false
+                        ? ' ls-sd-thcs-card--incorrect'
+                        : '';
+                  const qNumModifier =
+                    isCorrect === true
+                      ? ' ls-sd-thcs-qnum--correct'
+                      : isCorrect === false
+                        ? ' ls-sd-thcs-qnum--incorrect'
+                        : '';
+
+                  return (
+                    <div
+                      key={sq.questionNumber}
+                      className={`ls-sd-thcs-card${cardModifier}`}
                     >
-                      Clear
-                    </Button>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Auto-Marking Summary */}
-        {testQuestions && answeredCount > 0 && (
-          <div
-            style={{
-              margin: '1.5rem',
-              marginBottom: 0,
-              padding: '1rem',
-              background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.05) 0%, rgba(6, 182, 212, 0.05) 100%)',
-              borderRadius: '0.75rem',
-              border: '1px solid rgba(139, 92, 246, 0.2)',
-            }}
-          >
-            <div style={{ fontSize: '0.875rem', fontWeight: 600, color: '#64748b', marginBottom: '0.75rem' }}>
-              Auto-Marking Results
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1rem' }}>
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#059669' }}>
-                  {autoMarkingStats.correct}
-                </div>
-                <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Correct</div>
-              </div>
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#dc2626' }}>
-                  {autoMarkingStats.incorrect}
-                </div>
-                <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Incorrect</div>
-              </div>
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#94a3b8' }}>
-                  {autoMarkingStats.unanswered}
-                </div>
-                <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Unanswered</div>
-              </div>
-            </div>
-            {autoMarkingStats.correct + autoMarkingStats.incorrect > 0 && (
-              <div style={{ marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid rgba(139, 92, 246, 0.1)' }}>
-                <div style={{ fontSize: '0.875rem', fontWeight: 600, color: '#1e293b' }}>
-                  Score: {autoMarkingStats.correct}/{autoMarkingStats.correct + autoMarkingStats.incorrect}
-                  {' '}({Math.round((autoMarkingStats.correct / (autoMarkingStats.correct + autoMarkingStats.incorrect)) * 100) || 0}%)
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Questions List */}
-        <div
-          style={{
-            padding: '1.5rem',
-          }}
-        >
-          <h3
-            style={{
-              fontSize: '1.125rem',
-              fontWeight: 700,
-              color: '#1e293b',
-              marginBottom: '1rem',
-            }}
-          >
-            {status === 'submitted'
-              ? `Answers (${answeredCount}/${totalQuestions} answered)`
-              : `Answers (${answeredCount} answered so far)`
-            }
-          </h3>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {/* PRD-0028: THCS grouped section view */}
-            {thcsSections && thcsSections.length > 0 ? (
-              thcsSections.map(section => (
-                <div key={section.id} style={{ marginBottom: '1.5rem' }}>
-                  {/* Section header */}
-                  <div style={{
-                    padding: '0.5rem 0.75rem',
-                    background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.1), rgba(139, 92, 246, 0.1))',
-                    borderRadius: '8px',
-                    marginBottom: '0.5rem',
-                    fontWeight: 700,
-                    fontSize: '0.85rem',
-                    color: '#4338ca',
-                  }}>
-                    {section.name}
-                  </div>
-                  {section.questions.map(sq => {
-                    const studentAnswer = answers?.[sq.questionNumber];
-                    const hasAnswer = !!studentAnswer;
-                    const result = thcsResults?.[sq.questionNumber];
-                    const isMCQ = sq.type.includes('mcq') || sq.type.includes('pronunciation') || sq.type.includes('word-stress') ||
-                      sq.type.includes('dialogue') || sq.type.includes('reading-comprehension') ||
-                      sq.type.includes('reading-announcement') || sq.type.includes('sentence-arrangement') ||
-                      sq.type.includes('closest-meaning') || sq.type.includes('error-identification') ||
-                      sq.type.includes('synonym') || sq.type.includes('antonym') || sq.type.includes('word-reference') ||
-                      sq.type.includes('reading-cloze-mcq') || sq.type.includes('sign-notice');
-                    const isWriting = sq.type === 'sentence-rewrite' || sq.type === 'sentence-rewrite-keyword';
-                    const isFillIn = sq.type === 'verb-form' || sq.type === 'word-form';
-                    const isCorrect = result?.isCorrect ?? (hasAnswer && isMCQ && sq.correctAnswer ? String(studentAnswer?.answer) === sq.correctAnswer : null);
-
-                    return (
-                      <div
-                        key={sq.questionNumber}
-                        style={{
-                          padding: '0.75rem',
-                          marginBottom: '0.4rem',
-                          borderRadius: '8px',
-                          border: `1px solid ${isCorrect === true ? 'rgba(16,185,129,0.3)' : isCorrect === false ? 'rgba(239,68,68,0.3)' : '#e2e8f0'}`,
-                          background: isCorrect === true ? 'rgba(16,185,129,0.05)' : isCorrect === false ? 'rgba(239,68,68,0.05)' : '#fafafa',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
-                          <span style={{
-                            fontWeight: 700,
-                            fontSize: '0.8rem',
-                            color: isCorrect === true ? '#059669' : isCorrect === false ? '#dc2626' : '#64748b',
-                          }}>
-                            Q{sq.questionNumber}
-                          </span>
-                          {isMCQ && hasAnswer && (
-                            <span style={{ fontSize: '0.9rem' }}>{isCorrect ? '✓' : '✕'}</span>
-                          )}
-                          {isWriting && (
-                            <span style={{ fontSize: '0.65rem', padding: '0.1rem 0.3rem', borderRadius: '4px', background: '#f5f3ff', color: '#7c3aed', fontWeight: 600 }}>Writing</span>
-                          )}
-                          {isFillIn && (
-                            <span style={{ fontSize: '0.65rem', padding: '0.1rem 0.3rem', borderRadius: '4px', background: '#fffbeb', color: '#d97706', fontWeight: 600 }}>Fill-in</span>
-                          )}
-                        </div>
-
-                        {/* MCQ answer display */}
-                        {isMCQ && (
-                          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', fontSize: '0.8rem' }}>
-                            <span style={{ color: '#64748b' }}>Answer:</span>
-                            <span style={{ fontWeight: 600, color: isCorrect ? '#059669' : '#dc2626' }}>{hasAnswer ? String(studentAnswer?.answer) : '—'}</span>
-                            {!isCorrect && sq.correctAnswer && (
-                              <span style={{ color: '#059669', fontStyle: 'italic' }}>({sq.correctAnswer})</span>
-                            )}
-                          </div>
+                      <div className="ls-sd-thcs-card-head">
+                        <span className={`ls-sd-thcs-qnum${qNumModifier}`}>
+                          Q{sq.questionNumber}
+                        </span>
+                        {isMCQ && hasAnswer && (
+                          <span aria-hidden="true">{isCorrect ? '✓' : '✕'}</span>
                         )}
-
-                        {/* Fill-in side-by-side */}
-                        {isFillIn && (
-                          <div style={{ fontSize: '0.8rem' }}>
-                            <div style={{ display: 'flex', gap: '0.5rem' }}>
-                              <span style={{ color: '#64748b' }}>Student:</span>
-                              <span style={{ fontWeight: 600, color: '#1e293b' }}>{hasAnswer ? String(studentAnswer?.answer) : '—'}</span>
-                            </div>
-                            {sq.blankAnswers && sq.blankAnswers[0] && (
-                              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                                <span style={{ color: '#64748b' }}>Correct:</span>
-                                <span style={{ fontWeight: 600, color: '#059669' }}>{sq.blankAnswers[0].answer}</span>
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        {/* Writing answer with grade */}
                         {isWriting && (
-                          <div style={{ fontSize: '0.8rem' }}>
-                            <div style={{ color: '#334155', marginBottom: '0.25rem' }}>
-                              <strong>Student:</strong> {hasAnswer ? String(studentAnswer?.answer) : <em style={{ color: '#94a3b8' }}>No answer</em>}
-                            </div>
-                            {sq.modelAnswers && sq.modelAnswers.length > 0 && (
-                              <div style={{ color: '#059669', marginBottom: '0.25rem' }}>
-                                <strong>Model:</strong> {sq.modelAnswers[0]}
-                              </div>
-                            )}
-                            {result?.writingResult?.gradingTier === 'teacher-graded' && (
-                              <div style={{ padding: '0.3rem 0.5rem', borderRadius: '6px', background: '#f0fdf4', border: '1px solid #bbf7d0', marginTop: '0.25rem' }}>
-                                <span style={{ fontWeight: 700, color: '#166534' }}>Score: {result.writingResult.teacherScore}</span>
-                                {result.writingResult.teacherFeedback && (
-                                  <p style={{ margin: '0.25rem 0 0', fontSize: '0.75rem', color: '#166534', fontStyle: 'italic' }}>{result.writingResult.teacherFeedback}</p>
-                                )}
-                              </div>
-                            )}
-                          </div>
+                          <span className="ls-sd-tag ls-sd-tag--writing">Writing</span>
+                        )}
+                        {isFillIn && (
+                          <span className="ls-sd-tag ls-sd-tag--fillin">Fill-in</span>
                         )}
                       </div>
-                    );
-                  })}
 
-                  {/* Section score */}
-                  {thcsResults && (
-                    <div style={{ textAlign: 'right', fontSize: '0.75rem', color: '#64748b', fontWeight: 600, marginTop: '0.25rem' }}>
-                      Section: {section.questions.reduce((sum, q) => sum + (thcsResults[q.questionNumber]?.pointsEarned || 0), 0).toFixed(1)} pts
+                      {/* MCQ answer display */}
+                      {isMCQ && (
+                        <div className="ls-sd-thcs-row">
+                          <span className="ls-sd-thcs-meta">Answer:</span>
+                          <span className={isCorrect ? 'ls-sd-text-correct' : 'ls-sd-text-incorrect'}>
+                            {hasAnswer ? String(studentAnswer?.answer) : '—'}
+                          </span>
+                          {!isCorrect && sq.correctAnswer && (
+                            <span className="ls-sd-text-correct" style={{ fontStyle: 'italic' }}>
+                              ({sq.correctAnswer})
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Fill-in side-by-side */}
+                      {isFillIn && (
+                        <div className="ls-sd-thcs-row" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '0.2rem' }}>
+                          <div className="ls-sd-thcs-row">
+                            <span className="ls-sd-thcs-meta">Student:</span>
+                            <span style={{ fontWeight: 600 }}>
+                              {hasAnswer ? String(studentAnswer?.answer) : '—'}
+                            </span>
+                          </div>
+                          {sq.blankAnswers && sq.blankAnswers[0] && (
+                            <div className="ls-sd-thcs-row">
+                              <span className="ls-sd-thcs-meta">Correct:</span>
+                              <span className="ls-sd-text-correct">
+                                {sq.blankAnswers[0].answer}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Writing answer with grade */}
+                      {isWriting && (
+                        <div style={{ fontSize: '0.82rem' }}>
+                          <div style={{ marginBottom: '0.25rem' }}>
+                            <strong>Student:</strong>{' '}
+                            {hasAnswer ? (
+                              String(studentAnswer?.answer)
+                            ) : (
+                              <em className="ls-sd-unanswered-text">No answer</em>
+                            )}
+                          </div>
+                          {sq.modelAnswers && sq.modelAnswers.length > 0 && (
+                            <div className="ls-sd-text-correct" style={{ marginBottom: '0.25rem' }}>
+                              <strong>Model:</strong> {sq.modelAnswers[0]}
+                            </div>
+                          )}
+                          {result?.writingResult?.gradingTier === 'teacher-graded' && (
+                            <div className="ls-sd-thcs-graded-box">
+                              <span style={{ fontWeight: 700 }}>
+                                Score: {result.writingResult.teacherScore}
+                              </span>
+                              {result.writingResult.teacherFeedback && (
+                                <p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem', fontStyle: 'italic' }}>
+                                  {result.writingResult.teacherFeedback}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              ))
-            ) : (
-              questionList.map((q) => (
-                <div
-                  key={q.number}
-                  style={{
-                    padding: '1rem',
-                    background: q.hasAnswer
-                      ? (testQuestions // Only show color if we can check correctness
-                        ? (q.isCorrect
-                          ? 'rgba(16, 185, 129, 0.05)' // Green for correct
-                          : 'rgba(239, 68, 68, 0.05)') // Red for incorrect
-                        : 'rgba(59, 130, 246, 0.05)') // Blue if no answer key available
-                      : 'rgba(100, 116, 139, 0.05)', // Gray for no answer
-                    border: q.hasAnswer
-                      ? (testQuestions
-                        ? (q.isCorrect
-                          ? '1px solid rgba(16, 185, 129, 0.3)' // Green border for correct
-                          : '1px solid rgba(239, 68, 68, 0.3)') // Red border for incorrect
-                        : '1px solid rgba(59, 130, 246, 0.2)') // Blue if no answer key
-                      : '1px solid rgba(100, 116, 139, 0.2)', // Gray for no answer
-                    borderRadius: '0.5rem',
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '1rem',
-                    transition: 'all 0.2s ease',
-                  }}
-                >
+                  );
+                })}
+
+                {/* Section score */}
+                {thcsResults && (
+                  <div className="ls-sd-thcs-section-score">
+                    Section:{' '}
+                    {section.questions
+                      .reduce((sum, q) => sum + (thcsResults[q.questionNumber]?.pointsEarned || 0), 0)
+                      .toFixed(1)}{' '}
+                    pts
+                  </div>
+                )}
+              </div>
+            ))
+          ) : (
+            questionList.map((q) => {
+              const questionState = q.hasAnswer
+                ? testQuestions
+                  ? q.isCorrect
+                    ? 'correct'
+                    : 'incorrect'
+                  : 'answered'
+                : 'unanswered';
+
+              const cardClass =
+                questionState === 'unanswered'
+                  ? 'ls-sd-question-card'
+                  : `ls-sd-question-card ls-sd-question-card--${questionState}`;
+
+              const bubbleClass =
+                questionState === 'unanswered'
+                  ? 'ls-sd-q-bubble'
+                  : `ls-sd-q-bubble ls-sd-q-bubble--${questionState}`;
+
+              return (
+                <div key={q.number} className={cardClass}>
                   {/* Question Number with Correctness Indicator */}
-                  <div
-                    style={{
-                      width: '2.5rem',
-                      height: '2.5rem',
-                      borderRadius: '50%',
-                      background: q.hasAnswer
-                        ? (testQuestions
-                          ? (q.isCorrect
-                            ? 'linear-gradient(135deg, #10b981 0%, #059669 100%)' // Green for correct
-                            : 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)') // Red for incorrect
-                          : 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)') // Blue if no answer key
-                        : '#94a3b8', // Gray for no answer
-                      color: 'white',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontWeight: 700,
-                      fontSize: '1rem',
-                      flexShrink: 0,
-                      position: 'relative',
-                    }}
-                  >
+                  <div className={bubbleClass} data-question-state={questionState}>
                     {q.number}
-                    {/* Correctness Icon Overlay */}
                     {q.hasAnswer && testQuestions && (
                       <div
-                        style={{
-                          position: 'absolute',
-                          top: '-4px',
-                          right: '-4px',
-                          width: '16px',
-                          height: '16px',
-                          borderRadius: '50%',
-                          background: q.isCorrect ? '#10b981' : '#ef4444',
-                          border: '2px solid white',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: '10px',
-                          fontWeight: 'bold',
-                        }}
+                        className={`ls-sd-q-bubble-mark ${
+                          q.isCorrect
+                            ? 'ls-sd-q-bubble-mark--correct'
+                            : 'ls-sd-q-bubble-mark--incorrect'
+                        }`}
+                        aria-hidden="true"
                       >
                         {q.isCorrect ? '✓' : '✗'}
                       </div>
@@ -1013,41 +992,24 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                   </div>
 
                   {/* Answer Details */}
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: '0.25rem' }}>
-                      Question {q.number}
-                    </div>
+                  <div className="ls-sd-q-body">
+                    <div className="ls-sd-q-label">Question {q.number}</div>
 
                     {q.hasAnswer ? (
                       <>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem' }}>
-                          <div
-                            style={{
-                              fontSize: '0.9375rem',
-                              fontWeight: 600,
-                              color: '#1e293b',
-                              wordBreak: 'break-word',
-                            }}
-                          >
+                        <div className="ls-sd-q-answer-row">
+                          <div className="ls-sd-q-answer-text">
                             {q.answer ? formatAnswer(q.answer) : 'N/A'}
                           </div>
 
                           {/* Correctness Label */}
                           {testQuestions && (
                             <span
-                              style={{
-                                fontSize: '0.75rem',
-                                fontWeight: 600,
-                                padding: '0.125rem 0.5rem',
-                                borderRadius: '0.25rem',
-                                background: q.isCorrect
-                                  ? 'rgba(16, 185, 129, 0.15)'
-                                  : 'rgba(239, 68, 68, 0.15)',
-                                color: q.isCorrect ? '#059669' : '#dc2626',
-                                border: q.isCorrect
-                                  ? '1px solid rgba(16, 185, 129, 0.3)'
-                                  : '1px solid rgba(239, 68, 68, 0.3)',
-                              }}
+                              className={`ls-sd-correctness-pill ${
+                                q.isCorrect
+                                  ? 'ls-sd-correctness-pill--correct'
+                                  : 'ls-sd-correctness-pill--incorrect'
+                              }`}
                             >
                               {q.isCorrect ? 'Correct' : 'Incorrect'}
                             </span>
@@ -1056,15 +1018,10 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
 
                         {/* Show correct answer if incorrect */}
                         {testQuestions && !q.isCorrect && (() => {
-                          const correctQuestion = testQuestions.find(tq => tq.number === q.number);
+                          const correctQuestion = testQuestions.find((tq) => tq.number === q.number);
                           if (correctQuestion?.answer) {
                             return (
-                              <div style={{
-                                fontSize: '0.8125rem',
-                                color: '#059669',
-                                marginBottom: '0.25rem',
-                                fontStyle: 'italic',
-                              }}>
+                              <div className="ls-sd-correct-hint">
                                 Correct answer: {formatAnswer(correctQuestion.answer)}
                               </div>
                             );
@@ -1073,15 +1030,13 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                         })()}
 
                         {q.timeSpent && (
-                          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                          <div className="ls-sd-time-spent">
                             Time: {formatTime(q.timeSpent)}
                           </div>
                         )}
                       </>
                     ) : (
-                      <div style={{ fontSize: '0.875rem', color: '#94a3b8', fontStyle: 'italic' }}>
-                        No answer submitted
-                      </div>
+                      <div className="ls-sd-unanswered-text">No answer submitted</div>
                     )}
                   </div>
 
@@ -1089,98 +1044,30 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                   {isReMarking && q.hasAnswer && (
                     <div style={{ flexShrink: 0 }}>
                       <button
+                        type="button"
                         onClick={() => toggleMark(q.number)}
-                        style={{
-                          width: '3rem',
-                          height: '3rem',
-                          borderRadius: '0.5rem',
-                          border: 'none',
-                          background: manualMarks[q.number]
-                            ? 'linear-gradient(135deg, #10b981 0%, #059669 100%)'
-                            : 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
-                          color: 'white',
-                          fontSize: '1.5rem',
-                          cursor: 'pointer',
-                          transition: 'all 0.2s ease',
-                          boxShadow: '0 2px 8px rgba(0, 0, 0, 0.15)',
-                        }}
+                        className={`ls-sd-remark-toggle ${
+                          manualMarks[q.number]
+                            ? 'ls-sd-remark-toggle--correct'
+                            : 'ls-sd-remark-toggle--incorrect'
+                        }`}
                         title={manualMarks[q.number] ? 'Mark as Incorrect' : 'Mark as Correct'}
+                        aria-label={
+                          manualMarks[q.number]
+                            ? `Mark Question ${q.number} as Incorrect`
+                            : `Mark Question ${q.number} as Correct`
+                        }
                       >
                         {manualMarks[q.number] ? '✓' : '✗'}
                       </button>
                     </div>
                   )}
                 </div>
-              ))
-            )}
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div
-          style={{
-            padding: '1.5rem',
-            borderTop: '1px solid rgba(139, 92, 246, 0.2)',
-            background: 'rgba(139, 92, 246, 0.05)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '1rem',
-          }}
-        >
-          {/* Re-marking Controls */}
-          {status === 'submitted' && testQuestions && sessionCode && (
-            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-              {!isReMarking ? (
-                <Button
-                  variant="secondary"
-                  onClick={initializeReMarking}
-                  style={{
-                    background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
-                    color: 'white',
-                    border: 'none',
-                  }}
-                >
-                  📝 Re-mark Test
-                </Button>
-              ) : (
-                <>
-                  <Button
-                    variant="primary"
-                    onClick={handleSubmitRemarks}
-                    disabled={isSubmittingRemarks}
-                    style={{
-                      background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-                      color: 'white',
-                      border: 'none',
-                    }}
-                  >
-                    {isSubmittingRemarks ? 'Submitting...' : '✓ Submit Re-marks'}
-                  </Button>
-                  <Button
-                    variant="glass"
-                    onClick={() => {
-                      setIsReMarking(false);
-                      setManualMarks({});
-                    }}
-                    disabled={isSubmittingRemarks}
-                  >
-                    Cancel
-                  </Button>
-                  <div style={{ fontSize: '0.875rem', color: '#64748b', fontWeight: 600 }}>
-                    Correct: {Object.values(manualMarks).filter(Boolean).length}/{Object.keys(manualMarks).length}
-                  </div>
-                </>
-              )}
-            </div>
+              );
+            })
           )}
-
-          {/* Close Button */}
-          <Button variant="primary" onClick={onClose} disabled={isSubmittingRemarks}>
-            Close
-          </Button>
         </div>
-      </>
-    </Modal>
+      </div>
+    </NativeDialog>
   );
 };

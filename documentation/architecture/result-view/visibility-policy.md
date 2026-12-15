@@ -290,3 +290,7 @@ Class, group or individual targeting determines which assigned events a student 
 ## 2026-12-16 Mantine Full-Retirement — M0 Dead Result/Guest Component Cleanup
 
 PR #437 (`refactor/mantine-m0-dead-retirement`) removes only zero-caller dead Mantine components (`src/components/results/StudentFeedbackViewer.tsx`, `src/components/guest/ClaimResultsModal.tsx`, and the unused `StudentFeedbackViewer` barrel export in `src/components/results/index.ts`). Saved-result reads/writes, `test_results/{resultId}` RTDB rules, the two-step teacher visibility gate, homework/session release gating, guest result visibility, and student/teacher result ownership rules remain unchanged.
+
+## 2026-12-16 Mantine Full-Retirement — M3b Waiting Room & Live-Session Result Modal Migration
+
+PR #442 (`refactor/mantine-m3b-live-sessions`) replaces Mantine UI chrome in `StudentWaitingRoomPage.jsx` and `TestResultsModal.tsx` with native `NativeDialog` and scoped Warm-Matte CSS only. Fail-closed live-session `reviewReleaseState` gating (`locked-review` / `review-released` / `feedback-released`, defaulting to `locked-review` on listener error), retry timer cleanup on close, `test_results/{resultId}` RTDB rules, and all student/teacher result ownership policies remain unchanged.
