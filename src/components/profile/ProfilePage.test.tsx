@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { act, fireEvent, render, screen, waitFor, cleanup, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProfilePage } from './ProfilePage';
 import { BadgeType } from '@/types/badge.types';
+import { externalNotificationClient } from '@/services/externalNotifications';
 import { createTeacherOriginState } from '@/utils/teacherOriginState';
 
 vi.mock('@/services/firebase', () => ({ database: {} }));
@@ -164,6 +165,16 @@ function installDialogPolyfill() {
   };
 }
 
+function dismissDialogWithEscape(dialog: HTMLElement) {
+  act(() => {
+    const cancelEvent = new Event('cancel', { cancelable: true });
+    dialog.dispatchEvent(cancelEvent);
+    if (!cancelEvent.defaultPrevented && dialog instanceof HTMLDialogElement) {
+      dialog.close();
+    }
+  });
+}
+
 describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
   afterEach(() => {
     cleanup();
@@ -190,6 +201,7 @@ describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
     mocks.getProfile.mockImplementation(async () => mocks.profileData);
     mocks.hasPendingDeletion.mockImplementation(async () => false);
     mocks.getDaysUntilDeletion.mockImplementation(async () => null);
+    vi.restoreAllMocks();
     vi.clearAllMocks();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
@@ -252,18 +264,29 @@ describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
     expect(settingsTab).toHaveAttribute('aria-selected', 'false');
     expect(request).not.toHaveBeenCalled();
 
+    // Switching to Settings shows compact menu rows — no eager B2 fetch or inline expanded panels
     fireEvent.click(settingsTab);
     expect(settingsTab).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('Settings', { selector: '[aria-current="page"]' })).toBeInTheDocument();
-    expect(await screen.findByText(/No Backblaze B2 account connected/i)).toBeInTheDocument();
+    expect(request).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText(/Weekly summary report/i)).not.toBeInTheDocument();
+
+    const audioRow = screen.getByRole('button', { name: /External audio storage/i });
+    fireEvent.click(audioRow);
+    const audioDialog = await screen.findByRole('dialog', { name: /External audio storage/i });
+    expect(await within(audioDialog).findByText(/No Backblaze B2 account connected/i)).toBeInTheDocument();
     expect(request).toHaveBeenCalledTimes(1);
     expect(mocks.track).toHaveBeenCalledWith('externalAudioOpen');
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Profile' }));
+    dismissDialogWithEscape(audioDialog);
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /External audio storage/i })).not.toBeInTheDocument(),
+    );
     expect(mocks.track).toHaveBeenCalledWith('externalAudioClose');
+    expect(audioRow).toHaveFocus();
   });
 
-  it('opens Settings and External audio storage directly when navigated with router state, hash, or query', async () => {
+  it('opens Settings and External audio storage modal directly when navigated with router state, hash, or query', async () => {
     installDialogPolyfill();
     vi.stubEnv('DEV', true);
     vi.stubEnv('VITE_EXTERNAL_AUDIO_LOCAL_QA', 'enabled');
@@ -285,8 +308,21 @@ describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
     );
     expect(screen.getByTestId('profile-teacher-shell')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByRole('button', { name: 'Add B2 account' })).toBeInTheDocument();
+    const audioDialog = await screen.findByRole('dialog', { name: /External audio storage/i });
+    expect(await within(audioDialog).findByRole('button', { name: 'Add B2 account' })).toBeInTheDocument();
     expect(request).toHaveBeenCalledTimes(1);
+    expect(mocks.track).toHaveBeenCalledWith('externalAudioOpen');
+
+    // Dismissing restores focus and switching tabs later does not auto-reopen the modal
+    fireEvent.click(within(audioDialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /External audio storage/i })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('button', { name: /External audio storage/i })).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Profile' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect(screen.queryByRole('dialog', { name: /External audio storage/i })).not.toBeInTheDocument();
   });
 
   it('renders contextual TeacherOriginState back button and restores origin state', async () => {
@@ -534,8 +570,9 @@ describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
     await waitFor(() => expect(mocks.navigateTo).toHaveBeenCalledWith('TEACHER_HOME'));
   });
 
-  it('manages Personal Alert Preferences, Pinned Test Types, and Account Deletion from Settings tab', async () => {
+  it('renders compact Settings menu options and opens modals for Alerts, Zalo, Pinned Test Types, and Account Deletion with focus restoration', async () => {
     installDialogPolyfill();
+    vi.spyOn(externalNotificationClient, 'isEnabled').mockReturnValue(true);
     mocks.authProfile = { uid: mocks.user.uid, role: 'teacher' };
     mocks.profileData = { ...mocks.profileData, role: 'teacher' };
 
@@ -547,8 +584,19 @@ describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
 
     fireEvent.click(await screen.findByRole('tab', { name: 'Settings' }));
 
-    // Personal alert preferences: toggle + persist, then failure rollback
-    const weeklyCheckbox = screen.getByLabelText(/Weekly summary report/i) as HTMLInputElement;
+    // Compact menu renders options instead of stacked inline forms
+    const alertsRow = screen.getByRole('button', { name: /Notification & alert preferences/i });
+    const zaloRow = screen.getByRole('button', { name: /Zalo & external notifications/i });
+    const pinsRow = screen.getByRole('button', { name: /Pinned Test Types/i });
+    const deleteRow = screen.getByRole('button', { name: /Delete account/i });
+    expect(within(alertsRow).getByText('3 of 3 enabled')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Weekly summary report/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('external-connection-manage-panel')).not.toBeInTheDocument();
+
+    // 1. Notification & alert preferences modal: toggle + persist, failure rollback, close + focus return
+    fireEvent.click(alertsRow);
+    const alertsDialog = await screen.findByRole('dialog', { name: /Notification & alert preferences/i });
+    const weeklyCheckbox = within(alertsDialog).getByLabelText(/Weekly summary report/i) as HTMLInputElement;
     expect(weeklyCheckbox.checked).toBe(true);
     fireEvent.click(weeklyCheckbox);
     await waitFor(() =>
@@ -571,8 +619,25 @@ describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
     );
     expect(weeklyCheckbox.checked).toBe(false);
 
-    // Pinned Test Types modal
-    fireEvent.click(screen.getByRole('button', { name: 'Edit pinned Test Types' }));
+    dismissDialogWithEscape(alertsDialog);
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /Notification & alert preferences/i })).not.toBeInTheDocument(),
+    );
+    expect(alertsRow).toHaveFocus();
+    expect(within(alertsRow).getByText('2 of 3 enabled')).toBeInTheDocument();
+
+    // 2. Zalo & external notifications modal
+    fireEvent.click(zaloRow);
+    const zaloDialog = await screen.findByRole('dialog', { name: /Zalo & external notifications/i });
+    expect(within(zaloDialog).getByTestId('external-connection-manage-panel')).toBeInTheDocument();
+    dismissDialogWithEscape(zaloDialog);
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /Zalo & external notifications/i })).not.toBeInTheDocument(),
+    );
+    expect(zaloRow).toHaveFocus();
+
+    // 3. Pinned Test Types modal
+    fireEvent.click(pinsRow);
     expect(await screen.findByRole('dialog', { name: 'Test Type preferences' })).toBeInTheDocument();
     expect(mocks.track).toHaveBeenCalledWith('openTestTypePreferences', { source: 'teacher_profile' });
     const savePinsBtn = screen.getByRole('button', { name: 'Save preferences' });
@@ -587,11 +652,12 @@ describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
       ),
     );
     expect(mocks.success).toHaveBeenCalledWith('Saved Test Type preferences.');
+    await waitFor(() => expect(pinsRow).toHaveFocus());
 
-    // Account deletion confirmation dialog -> schedule deletion -> pending state -> cancel deletion
+    // 4. Account deletion danger row -> TeacherConfirmDialog -> pending state -> status modal -> cancel deletion
     mocks.hasPendingDeletion.mockResolvedValueOnce(true);
     mocks.getDaysUntilDeletion.mockResolvedValueOnce(29);
-    fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+    fireEvent.click(deleteRow);
     expect(await screen.findByText('Schedule account deletion?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Schedule deletion' }));
     await waitFor(() =>
@@ -600,12 +666,40 @@ describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
         'User requested via profile page',
       ),
     );
-    expect(await screen.findByText('29 days remaining')).toBeInTheDocument();
+    const scheduledRow = await screen.findByRole('button', { name: /Account deletion scheduled/i });
+    expect(within(scheduledRow).getByText('29 days remaining')).toBeInTheDocument();
+    expect(scheduledRow).toHaveFocus();
 
     mocks.hasPendingDeletion.mockResolvedValueOnce(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel deletion' }));
+    fireEvent.click(scheduledRow);
+    const deletionStatusDialog = await screen.findByRole('dialog', { name: /Account deletion scheduled/i });
+    fireEvent.click(within(deletionStatusDialog).getByRole('button', { name: 'Cancel deletion' }));
     await waitFor(() => expect(mocks.cancelDeletion).toHaveBeenCalledWith(mocks.user.uid));
-    expect(await screen.findByRole('button', { name: 'Delete account' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /Account deletion scheduled/i })).not.toBeInTheDocument(),
+    );
+    const restoredDeleteRow = await screen.findByRole('button', { name: /Delete account/i });
+    expect(restoredDeleteRow).toHaveFocus();
+  });
+
+  it('hides Zalo and External audio storage menu rows when disabled or unavailable', async () => {
+    installDialogPolyfill();
+    vi.spyOn(externalNotificationClient, 'isEnabled').mockReturnValue(false);
+    mocks.authProfile = { uid: mocks.user.uid, role: 'teacher' };
+    mocks.profileData = { ...mocks.profileData, role: 'teacher' };
+
+    render(
+      <MemoryRouter>
+        <ProfilePage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Settings' }));
+    expect(screen.queryByRole('button', { name: /Zalo & external notifications/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /External audio storage/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Notification & alert preferences/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pinned Test Types/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Delete account/i })).toBeInTheDocument();
   });
 
   it('renders TeacherStateBlock error state with Retry when teacher profile load fails', async () => {
@@ -693,7 +787,7 @@ describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
     };
   });
 
-  it('scrolls to #external-audio after Settings panel renders on deep-link navigation', async () => {
+  it('auto-opens External audio storage modal on ?tab=external-audio deep-link navigation', async () => {
     installDialogPolyfill();
     vi.stubEnv('DEV', true);
     vi.stubEnv('VITE_EXTERNAL_AUDIO_LOCAL_QA', 'enabled');
@@ -706,23 +800,16 @@ describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
       vi.fn(async () => Response.json({ generation: 0, activeConnectionId: null, connections: [] })),
     );
 
-    const scrollSpy = vi.fn();
-    const originalScrollIntoView = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = scrollSpy;
-    try {
-      mocks.authProfile = { uid: mocks.user.uid, role: 'teacher' };
-      mocks.profileData = { ...mocks.profileData, role: 'teacher' };
-      render(
-        <MemoryRouter initialEntries={['/profile?tab=external-audio']}>
-          <ProfilePage />
-        </MemoryRouter>,
-      );
+    mocks.authProfile = { uid: mocks.user.uid, role: 'teacher' };
+    mocks.profileData = { ...mocks.profileData, role: 'teacher' };
+    render(
+      <MemoryRouter initialEntries={['/profile?tab=external-audio']}>
+        <ProfilePage />
+      </MemoryRouter>,
+    );
 
-      await waitFor(() => expect(scrollSpy).toHaveBeenCalledWith({ block: 'start' }));
-      expect(await screen.findByRole('button', { name: 'Add B2 account' }, { timeout: 5000 })).toBeInTheDocument();
-    } finally {
-      Element.prototype.scrollIntoView = originalScrollIntoView;
-    }
+    const audioDialog = await screen.findByRole('dialog', { name: /External audio storage/i });
+    expect(await within(audioDialog).findByRole('button', { name: 'Add B2 account' }, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it('reuses already-uploaded R2 avatar URL on retry instead of uploading a duplicate object when RTDB save fails', async () => {
@@ -1009,7 +1096,8 @@ describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
     );
   });
 
-  it('lands directly on Settings -> Personal alert preferences and re-focuses on repeat notification settings intent', async () => {
+  it('auto-opens Notification & alert preferences modal on deep-link and re-opens on repeat notification settings intent', async () => {
+    installDialogPolyfill();
     mocks.user.uid = 'teacher-alert-1';
     mocks.authProfile = { uid: 'teacher-alert-1', role: 'teacher' };
     mocks.profileData = {
@@ -1027,6 +1115,25 @@ describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
       },
     };
 
+    function RepeatTriggerHarness() {
+      const navigate = useNavigate();
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() =>
+              navigate('/profile', {
+                state: { section: 'alert-preferences', focusRequestId: 1002 },
+              })
+            }
+          >
+            Repeat notification settings
+          </button>
+          <ProfilePage />
+        </>
+      );
+    }
+
     render(
       <MemoryRouter
         initialEntries={[
@@ -1036,17 +1143,17 @@ describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
           },
         ]}
       >
-        <ProfilePage />
+        <RepeatTriggerHarness />
       </MemoryRouter>,
     );
 
-    const heading = await screen.findByRole('heading', { name: 'Personal alert preferences' });
-    const alertsSection = heading.closest('section');
-    expect(alertsSection).toHaveAttribute('id', 'alert-preferences');
-    await waitFor(() => expect(alertsSection).toHaveFocus());
+    const alertsDialog = await screen.findByRole('dialog', {
+      name: /Notification & alert preferences/i,
+    });
+    expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true');
 
     // Toggling an alert preference must invalidate the localStorage profile cache to prevent stale reversion
-    const weeklySwitch = screen.getByLabelText(/Weekly summary report/i);
+    const weeklySwitch = within(alertsDialog).getByLabelText(/Weekly summary report/i);
     fireEvent.click(weeklySwitch);
     await waitFor(() => {
       expect(mocks.updateProfile).toHaveBeenCalledWith(
@@ -1063,5 +1170,20 @@ describe('ProfilePage (Teacher Tier 3 Reimagine & Student Isolation)', () => {
       );
       expect(mocks.clearCache).toHaveBeenCalledWith('profile-teacher-alert-1');
     });
+
+    // Dismissing via Escape restores focus to the Notification & alert preferences menu row
+    dismissDialogWithEscape(alertsDialog);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: /Notification & alert preferences/i }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('button', { name: /Notification & alert preferences/i })).toHaveFocus();
+
+    // Repeat notification bell settings trigger with a new focusRequestId re-opens the modal
+    fireEvent.click(screen.getByRole('button', { name: 'Repeat notification settings' }));
+    expect(
+      await screen.findByRole('dialog', { name: /Notification & alert preferences/i }),
+    ).toBeInTheDocument();
   });
 });

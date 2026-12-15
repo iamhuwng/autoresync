@@ -25,6 +25,7 @@ const {
     updateWritingSuggestionReviewStatusMock,
     essayEditorPropsRef,
     commentSidebarPropsRef,
+    locationStateRef,
 } = vi.hoisted(() => ({
     trackActionMock: vi.fn(),
     navigateToMock: vi.fn(),
@@ -47,8 +48,10 @@ const {
     updateWritingSuggestionReviewStatusMock: vi.fn(),
     essayEditorPropsRef: { current: null as any },
     commentSidebarPropsRef: { current: null as any },
+    locationStateRef: { current: null as unknown },
 }));
 
+vi.mock('../styles/teacher-workspace.css', () => ({}));
 vi.mock('./WritingGradingPage.css', () => ({}));
 
 vi.mock('react-router-dom', async () => {
@@ -57,6 +60,7 @@ vi.mock('react-router-dom', async () => {
     return {
         ...actual,
         useParams: () => ({ submissionId: 'submission-1' }),
+        useLocation: () => ({ state: locationStateRef.current }),
     };
 });
 
@@ -92,10 +96,6 @@ vi.mock('../core/platform', () => ({
         set: storageSetMock,
         remove: storageRemoveMock,
     },
-}));
-
-vi.mock('../components/navigation', () => ({
-    TeacherHeader: () => <div>Teacher Header</div>,
 }));
 
 vi.mock('../components/ai/AIMaintenanceBanner', () => ({
@@ -342,6 +342,7 @@ describe('WritingGradingPage', () => {
         vi.clearAllMocks();
         essayEditorPropsRef.current = null;
         commentSidebarPropsRef.current = null;
+        locationStateRef.current = null;
         storageGetMock.mockResolvedValue(null);
         storageSetMock.mockResolvedValue(undefined);
         storageRemoveMock.mockResolvedValue(undefined);
@@ -564,5 +565,96 @@ describe('WritingGradingPage', () => {
         await waitFor(() => {
             expect(screen.getByTestId('comment-sidebar-props')).toHaveTextContent('focused:comment-1;anchor:222;request:2');
         });
+    });
+
+    it('renders on the Warm-Matte Focused Studio shell without legacy TeacherHeader and restores TeacherOriginState on back', async () => {
+        locationStateRef.current = {
+            teacherOrigin: {
+                originRoute: 'TEACHER_GRADING_QUEUE',
+                originLabel: 'Grading',
+                tab: 'writing',
+                search: 'Student One',
+                scrollTop: 120,
+            },
+        };
+        getWritingSubmissionForGradingMock.mockResolvedValue(createSubmissionForGrading({}));
+
+        const { container } = render(<WritingGradingPage />);
+
+        await waitFor(() => {
+            expect(screen.getByRole('heading', { level: 1, name: 'Student One' })).toBeInTheDocument();
+        });
+
+        expect(container.querySelector('.teacher-workspace-viewport.wgp-shell')).toBeTruthy();
+        expect(container.querySelector('.wgp-studio-bar')).toBeTruthy();
+        expect(screen.queryByText('Teacher Header')).toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Back to Grading' }));
+
+        await waitFor(() => {
+            expect(navigateToMock).toHaveBeenCalledWith(
+                'TEACHER_GRADING_QUEUE',
+                {},
+                expect.objectContaining({
+                    reason: 'teacher_grading_back_to_queue',
+                    state: {
+                        teacherOrigin: expect.objectContaining({
+                            originRoute: 'TEACHER_GRADING_QUEUE',
+                            originLabel: 'Grading',
+                            tab: 'writing',
+                            search: 'Student One',
+                            scrollTop: 120,
+                        }),
+                    },
+                }),
+            );
+        });
+    });
+
+    it('opens the native leave dialog when navigating back with unsaved edits and releases lock on discard', async () => {
+        getWritingSubmissionForGradingMock.mockResolvedValue(createSubmissionForGrading({}));
+
+        await openEditingMode();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Mock Open Correction' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Mock Apply Correction' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Back to Grading' }));
+
+        expect(await screen.findByText('Leave grading page?')).toBeInTheDocument();
+        expect(navigateToMock).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Discard and Leave' }));
+
+        await waitFor(() => {
+            expect(releaseWritingGradingLockMock).toHaveBeenCalled();
+            expect(navigateToMock).toHaveBeenCalledWith(
+                'TEACHER_GRADING_QUEUE',
+                {},
+                { reason: 'teacher_grading_back_to_queue' },
+            );
+        });
+    });
+
+    it('renders load errors inside the Warm-Matte studio shell with recovery back action', async () => {
+        getWritingSubmissionForGradingMock.mockResolvedValue({
+            success: false,
+            error: 'Permission denied',
+        });
+
+        const { container } = render(<WritingGradingPage />);
+
+        expect(await screen.findByText('Unable to open grading page')).toBeInTheDocument();
+        expect(screen.getByText('Permission denied')).toBeInTheDocument();
+        expect(container.querySelector('.teacher-workspace-viewport.wgp-shell')).toBeTruthy();
+        expect(container.querySelector('.teacher-state-block--error')).toBeTruthy();
+
+        const backButtons = screen.getAllByRole('button', { name: 'Back to Grading' });
+        fireEvent.click(backButtons[backButtons.length - 1]);
+
+        expect(navigateToMock).toHaveBeenCalledWith(
+            'TEACHER_GRADING_QUEUE',
+            {},
+            { reason: 'teacher_grading_load_error' },
+        );
     });
 });

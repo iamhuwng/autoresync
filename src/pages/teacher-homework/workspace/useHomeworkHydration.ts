@@ -29,6 +29,7 @@ const MAX_CLASS_HOMEWORK_HYDRATION = 12;
 const MAX_BOOK_INSPECTOR_HYDRATION = 6;
 const HYDRATION_CONCURRENCY = 4;
 const MAX_DIRECT_STUDENT_NAME_LOOKUPS = 20;
+const MAX_CLASS_ROSTER_SEARCH_CLASSES = 25;
 
 async function runWithConcurrency<T, R>(
     items: readonly T[],
@@ -307,8 +308,141 @@ export interface UseClassRosterHealthReturn {
     readonly refetch: () => Promise<void>;
 }
 
+export interface DirectoryRosterStudent {
+    readonly studentId: string;
+    readonly studentName: string;
+    readonly studentEmail?: string;
+    readonly classId: string;
+}
+
+export interface UseClassDirectoryRosterSearchReturn {
+    readonly studentsByClassId: ReadonlyMap<string, readonly DirectoryRosterStudent[]>;
+    readonly loading: boolean;
+    readonly failedCount: number;
+    readonly retry: () => void;
+}
+
+type RosterFetchOutcome =
+    | { readonly ok: true; readonly students: DirectoryRosterStudent[] }
+    | { readonly ok: false };
+
+async function fetchClassRosterStudents(classId: string): Promise<RosterFetchOutcome> {
+    try {
+        const snapshot = await get(ref(database, `classes/${classId}/students`));
+        if (!snapshot.exists()) return { ok: true, students: [] };
+        const raw = snapshot.val() as Record<string, {
+            uid?: string;
+            id?: string;
+            name?: string;
+            displayName?: string;
+            email?: string;
+        }>;
+        return {
+            ok: true,
+            students: Object.entries(raw).map(([key, value]) => {
+                const studentId = value?.uid || value?.id || key;
+                return {
+                    studentId,
+                    studentName: resolveReadableStudentName(studentId, [value?.name, value?.displayName, value?.email]),
+                    studentEmail: value?.email,
+                    classId,
+                };
+            }),
+        };
+    } catch {
+        return { ok: false };
+    }
+}
+
 /**
- * Bounded per-class student health summary for `By Class / Student`.
+ * Lazily hydrates class rosters ONLY when a teacher types a search query in the By Class view,
+ * allowing student search-to-inspect without cluttering the default view or making idle reads.
+ */
+export function useClassDirectoryRosterSearch(
+    classIds: readonly string[],
+    enabled: boolean,
+): UseClassDirectoryRosterSearchReturn {
+    const [studentsByClassId, setStudentsByClassId] = useState<Map<string, readonly DirectoryRosterStudent[]>>(
+        () => new Map(),
+    );
+    const [loading, setLoading] = useState(false);
+    const [failedCount, setFailedCount] = useState(0);
+    const [retryNonce, setRetryNonce] = useState(0);
+    const loadedClassIdsRef = useRef<Set<string>>(new Set());
+    const failedClassIdsRef = useRef<Set<string>>(new Set());
+    const inFlightClassIdsRef = useRef<Set<string>>(new Set());
+
+    const boundedClassIds = useMemo(
+        () => Array.from(new Set(classIds)).slice(0, MAX_CLASS_ROSTER_SEARCH_CLASSES),
+        [classIds],
+    );
+    const boundedClassKey = useMemo(() => boundedClassIds.join('|'), [boundedClassIds]);
+
+    const retry = useCallback(() => {
+        failedClassIdsRef.current.clear();
+        setFailedCount(0);
+        setRetryNonce((value) => value + 1);
+    }, []);
+
+    useEffect(() => {
+        if (!enabled || boundedClassIds.length === 0) {
+            failedClassIdsRef.current.clear();
+            setFailedCount(0);
+            setLoading(false);
+            return;
+        }
+
+        const missing = boundedClassIds.filter(
+            (id) =>
+                !loadedClassIdsRef.current.has(id)
+                && !failedClassIdsRef.current.has(id)
+                && !inFlightClassIdsRef.current.has(id),
+        );
+        if (missing.length === 0) {
+            setLoading(false);
+            return;
+        }
+
+        let cancelled = false;
+        missing.forEach((id) => inFlightClassIdsRef.current.add(id));
+        setLoading(true);
+
+        void runWithConcurrency(missing, HYDRATION_CONCURRENCY, async (classId) => {
+            const outcome = await fetchClassRosterStudents(classId);
+            return { classId, outcome };
+        }).then((results) => {
+            missing.forEach((id) => inFlightClassIdsRef.current.delete(id));
+            if (cancelled) return;
+            setStudentsByClassId((prev) => {
+                const next = new Map(prev);
+                results.forEach(({ classId, outcome }) => {
+                    if (outcome.ok) {
+                        loadedClassIdsRef.current.add(classId);
+                        failedClassIdsRef.current.delete(classId);
+                        next.set(classId, outcome.students);
+                    } else {
+                        failedClassIdsRef.current.add(classId);
+                    }
+                });
+                return next;
+            });
+            setFailedCount(
+                boundedClassIds.filter((id) => failedClassIdsRef.current.has(id)).length,
+            );
+            setLoading(false);
+        });
+
+        return () => {
+            cancelled = true;
+            missing.forEach((id) => inFlightClassIdsRef.current.delete(id));
+        };
+    }, [boundedClassIds, boundedClassKey, enabled, retryNonce]);
+
+    return { studentsByClassId, loading, failedCount, retry };
+}
+
+/**
+ * Bounded per-class student health summary for `By Class`.
  * Hydrates at most `MAX_CLASS_HOMEWORK_HYDRATION` recent/active non-Book assignments with concurrency 4,
  * excludes exempted assignments, honors personal deadlines, and returns `null` (honest `—`) when unscored.
  */

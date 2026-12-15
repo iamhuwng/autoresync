@@ -27,6 +27,7 @@ import {
     syncCourseWithOriginal,
 } from '../services/enrollmentManager';
 import { getCourse } from '../services/courseManager';
+import { getUserById } from '../services/userService';
 import {
     detectSyncUpdates,
     applySyncMaterials,
@@ -94,8 +95,11 @@ const TeacherClassDetailPage: React.FC = () => {
 
     const classReqIdRef = useRef(0);
     const coursesReqIdRef = useRef(0);
+    const avatarGenRef = useRef(0);
+    const fetchedAvatarUidsRef = useRef<Set<string>>(new Set());
 
     const [classData, setClassData] = useState<ClassSession | null>(null);
+    const [studentAvatarUrls, setStudentAvatarUrls] = useState<Record<string, string | null>>({});
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [notFound, setNotFound] = useState(false);
@@ -228,7 +232,10 @@ const TeacherClassDetailPage: React.FC = () => {
     useEffect(() => {
         classReqIdRef.current += 1;
         coursesReqIdRef.current += 1;
+        avatarGenRef.current += 1;
+        fetchedAvatarUidsRef.current.clear();
         setClassData(null);
+        setStudentAvatarUrls({});
         setLinkedCourses([]);
         setExpandedCourseId(null);
         setCoursesError(null);
@@ -575,6 +582,58 @@ const TeacherClassDetailPage: React.FC = () => {
         () => Object.values(classData?.students || {}),
         [classData?.students],
     );
+    const studentAvatarLookupUids = useMemo(
+        () =>
+            Array.from(
+                new Set(
+                    studentsList
+                        .map((student) => (student.uid || student.id || '').trim())
+                        .filter(Boolean),
+                ),
+            ),
+        [studentsList],
+    );
+
+    // Hydrate student profile avatar URLs (custom avatarUrl overrides photoURL)
+    useEffect(() => {
+        if (!classId || !user?.uid || studentAvatarLookupUids.length === 0) return;
+
+        const missingUids = studentAvatarLookupUids.filter(
+            (uid) => !fetchedAvatarUidsRef.current.has(uid),
+        );
+        if (missingUids.length === 0) return;
+
+        missingUids.forEach((uid) => fetchedAvatarUidsRef.current.add(uid));
+        const gen = avatarGenRef.current;
+
+        void Promise.all(
+            missingUids.map(async (uid) => {
+                try {
+                    const userProfile = await getUserById(uid);
+                    const rawAvatarUrl =
+                        (typeof userProfile?.avatarUrl === 'string' && userProfile.avatarUrl.trim()) ||
+                        (typeof userProfile?.photoURL === 'string' && userProfile.photoURL.trim()) ||
+                        null;
+                    return [uid, rawAvatarUrl] as const;
+                } catch {
+                    return [uid, null] as const;
+                }
+            }),
+        ).then((entries) => {
+            if (gen !== avatarGenRef.current) return;
+            setStudentAvatarUrls((prev) => {
+                let changed = false;
+                const next = { ...prev };
+                for (const [uid, url] of entries) {
+                    if (next[uid] !== url) {
+                        next[uid] = url;
+                        changed = true;
+                    }
+                }
+                return changed ? next : prev;
+            });
+        });
+    }, [classId, studentAvatarLookupUids, user?.uid]);
     const pendingStudents = useMemo(
         () => studentsList.filter((student) => student.status === 'pending_approval'),
         [studentsList],
@@ -883,6 +942,7 @@ const TeacherClassDetailPage: React.FC = () => {
                         classCode={classData.classCode}
                         pendingStudents={pendingStudents}
                         activeStudents={activeStudents}
+                        studentAvatarUrls={studentAvatarUrls}
                         readOnly={isArchived}
                         canDecidePending={isClassOwner}
                         approvingStudentId={approvingStudentId}

@@ -44,6 +44,7 @@ import { ReportingService, reportingService } from './reportingService';
 
 function resetReportingServiceState() {
   const service = ReportingService.getInstance() as unknown as {
+    auth: unknown;
     database: unknown;
     runtime: unknown;
     runtimePromise: Promise<unknown> | null;
@@ -84,6 +85,7 @@ function resetReportingServiceState() {
     clearInterval(service._flushIntervalId);
   }
 
+  service.auth = null;
   service.database = null;
   service.runtime = null;
   service.runtimePromise = null;
@@ -400,5 +402,86 @@ describe('ReportingService', () => {
         data: expect.objectContaining({ type: 'pageView' }),
       }),
     ]);
+  });
+
+  it('never flushes to RTDB or attaches config listeners while unauthenticated or after logout, and flushes once signed in', async () => {
+    const service = ReportingService.getInstance();
+    let authStateCallback: ((user: unknown) => void) | null = null;
+    const unsubRole = vi.fn();
+    const unsubMode = vi.fn();
+    const unsubCategories = vi.fn();
+    mockOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authStateCallback = cb;
+      return () => {};
+    });
+    mockOnValue.mockImplementation((target: { path?: string }) => {
+      if (target.path?.includes('/role')) return unsubRole;
+      if (target.path === '/reports/config/mode') return unsubMode;
+      if (target.path === '/reports/config/categories') return unsubCategories;
+      return () => {};
+    });
+
+    const fakeAuth = { currentUser: null as { uid: string; displayName?: string } | null };
+    const fakeDb = { app: 'mock-db' };
+
+    service.trackAction('teacherHome', 'openWorkspace');
+    await service.initAuthenticated(fakeAuth as never, fakeDb as never);
+    await Promise.resolve();
+
+    // Pre-auth: no RTDB update, no canary write, no /reports/config listeners attached yet.
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(mockSet).not.toHaveBeenCalled();
+    expect(mockOnValue).not.toHaveBeenCalled();
+
+    // Sign in: listeners attach, canary runs, queued event flushes.
+    const signedInUser = { uid: 'teacher-1', displayName: 'Teacher One' };
+    fakeAuth.currentUser = signedInUser;
+    authStateCallback?.(signedInUser);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(mockOnValue).toHaveBeenCalledTimes(3);
+    expect(mockSet).toHaveBeenCalledTimes(1);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+
+    // Sign out: config/role listeners detach and subsequent queued events do NOT hit RTDB.
+    mockUpdate.mockClear();
+    fakeAuth.currentUser = null;
+    authStateCallback?.(null);
+
+    expect(unsubRole).toHaveBeenCalledTimes(1);
+    expect(unsubMode).toHaveBeenCalledTimes(1);
+    expect(unsubCategories).toHaveBeenCalledTimes(1);
+
+    service.trackAction('login', 'viewLoginPage');
+    service.flush();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('skips RTDB flush for guest role so RTDB rules never reject guest telemetry', async () => {
+    const service = ReportingService.getInstance() as unknown as {
+      auth: unknown;
+      database: unknown;
+      currentUser: unknown;
+      currentUserRole: string;
+      trackAction: (feature: string, action: string) => void;
+      flush: () => void;
+    };
+
+    const guestUser = { uid: 'guest-1' };
+    service.auth = { currentUser: guestUser };
+    service.database = { app: 'mock-db' };
+    service.currentUser = guestUser;
+    service.currentUserRole = 'guest';
+
+    service.trackAction('testTaking', 'submitAnswer');
+    service.flush();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(mockUpdate).not.toHaveBeenCalled();
   });
 });

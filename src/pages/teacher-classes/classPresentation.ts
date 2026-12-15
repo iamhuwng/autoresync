@@ -56,6 +56,9 @@ export function classStatusTone(status: ClassStatus): string {
     }
 }
 
+const AVATAR_TONES = ['sage', 'peach', 'blue', 'lilac'] as const;
+export type RosterAvatarTone = (typeof AVATAR_TONES)[number];
+
 export function classInitials(name?: string | null): string {
     const parts = (name || '')
         .trim()
@@ -65,6 +68,44 @@ export function classInitials(name?: string | null): string {
     if (parts.length === 0) return 'CL';
     if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
     return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase() || 'CL';
+}
+
+export function studentRosterInitials(name?: string | null, email?: string | null): string {
+    const cleanedName = (name || '').trim();
+    if (cleanedName) {
+        const parts = cleanedName
+            .split(/\s+/)
+            .map((part) => part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
+            .filter(Boolean);
+        if (parts.length >= 2) {
+            return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase() || 'ST';
+        }
+        if (parts.length === 1) {
+            return parts[0].slice(0, 2).toUpperCase();
+        }
+    }
+
+    const cleanedEmail = (email || '').trim();
+    if (cleanedEmail) {
+        const local = cleanedEmail.split('@')[0] || cleanedEmail;
+        const parts = local.split(/[._-]+/).filter(Boolean);
+        if (parts.length >= 2) {
+            return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase() || 'ST';
+        }
+        return local.slice(0, 2).toUpperCase();
+    }
+
+    return 'ST';
+}
+
+export function studentAvatarTone(seed?: string | null): RosterAvatarTone {
+    const value = (seed || '').trim();
+    if (!value) return 'sage';
+    let hash = 0;
+    for (let i = 0; i < value.length; i += 1) {
+        hash = (hash * 31 + value.charCodeAt(i)) >>> 0;
+    }
+    return AVATAR_TONES[hash % AVATAR_TONES.length];
 }
 
 export function homeworkStatusLabel(status: HomeworkStatus): string {

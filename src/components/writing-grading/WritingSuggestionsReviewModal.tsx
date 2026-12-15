@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { NativeDialog } from '../assignment/NativeDialog';
 import type {
     WritingSuggestionCacheDoc,
     WritingSuggestionFocus,
@@ -154,44 +155,43 @@ export default function WritingSuggestionsReviewModal({
         setKindFilter('all');
     }, [open, taskNumber]);
 
-    if (!open) {
-        return null;
-    }
-
     const reloadLabel = reloading ? 'Regenerating...' : 'Force Regenerate';
     const isGenerating = loading || reloading || runState?.status === 'generating';
 
     return (
-        <div className="wsm-backdrop" onClick={onClose}>
-            <div
-                className="wsm-modal"
-                onClick={(event) => event.stopPropagation()}
-                role="dialog"
-                aria-modal="true"
-                aria-label={`Task ${taskNumber} suggestion review`}
-            >
-                <div className="wsm-header">
-                    <div>
-                        <h2>Task {taskNumber} Suggestion Review</h2>
-                        <p>Review, approve, dismiss, or restore grammar and lexical suggestions.</p>
-                    </div>
-                    <div className="wsm-header-actions">
-                        <button type="button" className="wsp-secondary-btn" onClick={onReload} disabled={reloading || isGenerating}>
-                            {reloadLabel}
+        <NativeDialog
+            opened={open}
+            onClose={onClose}
+            title={`Task ${taskNumber} Suggestion Review`}
+            ariaLabel={`Task ${taskNumber} suggestion review`}
+            size="xl"
+            className="teacher-modal-dialog wsm-dialog"
+            headerSlot={(
+                <div className="wsm-header-actions">
+                    <button
+                        type="button"
+                        className="wsp-secondary-btn"
+                        onClick={onReload}
+                        disabled={reloading || isGenerating}
+                    >
+                        {reloadLabel}
+                    </button>
+                    {canGenerateMore && (
+                        <button
+                            type="button"
+                            className="wsp-secondary-btn"
+                            onClick={onGenerateMore}
+                            disabled={reloading || isGenerating}
+                        >
+                            Generate More
                         </button>
-                        {canGenerateMore && (
-                            <button type="button" className="wsp-secondary-btn" onClick={onGenerateMore} disabled={reloading || isGenerating}>
-                                Generate More
-                            </button>
-                        )}
-                        <button type="button" className="wsp-secondary-btn" onClick={onClose}>
-                            Close
-                        </button>
-                    </div>
+                    )}
                 </div>
-
+            )}
+        >
+            <div className="wsm-body">
                 {isGenerating && (
-                    <div className="wsm-state-card">
+                    <div className="wsm-state-card" role="status">
                         <p>Scanning Task {taskNumber} suggestions in this browser.</p>
                         <p>Safe: keep grading on this page. Avoid refreshing, closing the tab, navigating away, signing out, or starting another suggestion run until this finishes.</p>
                         {runState?.phase && (
@@ -201,7 +201,7 @@ export default function WritingSuggestionsReviewModal({
                 )}
 
                 {!isGenerating && cache?.status === 'failed' && (
-                    <div className="wsm-state-card">
+                    <div className="wsm-state-card wsm-state-card-warning" role="alert">
                         <p>{cache.error || 'Suggestions could not be generated.'}</p>
                     </div>
                 )}
@@ -209,7 +209,7 @@ export default function WritingSuggestionsReviewModal({
                 {!isGenerating && cache?.status !== 'failed' && (
                     <>
                         {runState?.status === 'incomplete' && (
-                            <div className="wsm-state-card wsm-state-card-warning">
+                            <div className="wsm-state-card wsm-state-card-warning" role="status">
                                 <p>The latest run completed with partial failures. The findings below were kept, and you can generate more later.</p>
                             </div>
                         )}
@@ -265,7 +265,7 @@ export default function WritingSuggestionsReviewModal({
                         </div>
 
                         {approvalBlockedReason && (
-                            <div className="wsm-state-card wsm-state-card-warning">
+                            <div className="wsm-state-card wsm-state-card-warning" role="status">
                                 <p>{canApprove ? approvalBlockedReason : 'Open the grading session to approve suggestions into comments or corrections.'}</p>
                             </div>
                         )}
@@ -298,7 +298,7 @@ export default function WritingSuggestionsReviewModal({
                                                     </div>
                                                 </div>
 
-                                                <div className="wsm-anchor">"{suggestion.anchorText}"</div>
+                                                <div className="wsm-anchor">&ldquo;{suggestion.anchorText}&rdquo;</div>
                                                 <p className="wsm-reason">{suggestion.reason}</p>
                                                 <div className="wsm-proposal">{getProposalText(suggestion)}</div>
 
@@ -340,6 +340,6 @@ export default function WritingSuggestionsReviewModal({
                     </>
                 )}
             </div>
-        </div>
+        </NativeDialog>
     );
 }

@@ -435,7 +435,7 @@ describe('TeacherHomeworkListPage — UX-First Reimagination', () => {
         });
     });
 
-    it('opens By Class / Student roster, loads student-truthful inspector (zero raw past_due, hides FAB), and launches ResultDetailModal', async () => {
+    it('opens By Class roster, loads student-truthful inspector (zero raw past_due, hides FAB), and launches ResultDetailModal', async () => {
         const pastDueHw = makeHomework({
             id: 'hw-overdue',
             title: 'Midterm Grammar Check',
@@ -474,7 +474,12 @@ describe('TeacherHomeworkListPage — UX-First Reimagination', () => {
         // FAB is visible before inspector opens
         expect(screen.getByRole('button', { name: /Assign Homework/i })).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('tab', { name: /By Class \/ Student/i }));
+        // Third tab reads "By Class" (never "By Class / Student")
+        expect(screen.queryByRole('tab', { name: /By Class \/ Student/i })).not.toBeInTheDocument();
+        const byClassTab = screen.getByRole('tab', { name: /^By Class\b/i });
+        expect(byClassTab).toHaveTextContent('By Class');
+
+        fireEvent.click(byClassTab);
         fireEvent.click(screen.getByTestId('hw-class-card-class-70'));
 
         // Multi-student full-width roster renders
@@ -584,5 +589,168 @@ describe('TeacherHomeworkListPage — UX-First Reimagination', () => {
         const tooltip = screen.getByRole('tooltip');
         expect(tooltip).toHaveTextContent('IELTS 7.0 Evening');
         expect(tooltip).toHaveTextContent('Student view: answers hidden');
+    });
+
+    it('hides default Direct Student Assignments list in By Class tab but surfaces matching students on search to inspect', async () => {
+        const classHw = makeHomework({
+            id: 'hw-class-1',
+            title: 'Class Reading Drill',
+            target: { type: 'class', classId: 'class-70', className: 'IELTS 7.0 Evening' },
+        });
+        const directHw = makeHomework({
+            id: 'hw-direct-1',
+            title: 'Direct Writing Task 2',
+            status: 'past_due',
+            scheduling: { dueDate: Date.now() - 2 * 24 * 60 * 60 * 1000 },
+            target: {
+                type: 'students',
+                studentIds: ['stu-direct-9'],
+                studentNames: ['Yen Chi'],
+            },
+        });
+        mockListHook([classHw, directHw]);
+        mockGetStudentSubmissions.mockResolvedValue([]);
+
+        render(
+            <MemoryRouter>
+                <TeacherHomeworkListPage />
+            </MemoryRouter>,
+        );
+
+        // Tab label is "By Class" and does NOT include "/ Student"
+        const byClassTab = screen.getByRole('tab', { name: /^By Class\b/i });
+        expect(byClassTab.textContent).not.toContain('Student');
+        fireEvent.click(byClassTab);
+
+        // Default view (empty search): Classes shown, Direct Student Assignments / Individual students NOT rendered
+        expect(screen.getByRole('region', { name: 'Classes' })).toBeInTheDocument();
+        expect(screen.queryByText('Direct Student Assignments')).not.toBeInTheDocument();
+        expect(screen.queryByRole('region', { name: 'Individual students' })).not.toBeInTheDocument();
+        expect(screen.queryByText('Yen Chi')).not.toBeInTheDocument();
+
+        // Typing a direct student's name surfaces them under Matching Students and opens StudentHomeworkInspector
+        const searchInput = screen.getByPlaceholderText('Search classes or students...');
+        fireEvent.change(searchInput, { target: { value: 'Yen Chi' } });
+
+        const directMatch = await screen.findByTestId('hw-search-student-stu-direct-9');
+        expect(within(directMatch).getByText('Yen Chi')).toBeInTheDocument();
+        expect(within(directMatch).getByText('Inspect')).toBeInTheDocument();
+
+        fireEvent.click(directMatch);
+        await waitFor(() => {
+            expect(screen.getByTestId('hw-student-inspector-body')).toBeInTheDocument();
+        });
+        expect(screen.getByText('Direct Writing Task 2')).toBeInTheDocument();
+
+        // Searching for an enrolled class roster student also finds them and allows inspecting their work
+        fireEvent.change(searchInput, { target: { value: 'Nguyen Minh Anh' } });
+        const rosterMatch = await screen.findByTestId('hw-search-student-stu-1');
+        expect(within(rosterMatch).getByText('Nguyen Minh Anh')).toBeInTheDocument();
+        expect(within(rosterMatch).getByText(/IELTS 7\.0 Evening/)).toBeInTheDocument();
+
+        // Clearing search removes the Matching Students section again
+        fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+        expect(screen.queryByRole('region', { name: 'Matching students' })).not.toBeInTheDocument();
+        expect(screen.queryByText('Direct Student Assignments')).not.toBeInTheDocument();
+    });
+
+    it('renders distinct Due Today vs Overdue sections, recipient/status cues, progressbar, and working Remind/Extend/Open actions in Focus sheet', async () => {
+        const now = Date.now();
+        const dueTodayHw = makeHomework({
+            id: 'hw-due-today',
+            title: 'Reading Passage 3 — Urban Forests',
+            materialType: 'reading-passage',
+            target: { type: 'class', classId: 'class-70', className: 'DD-IELTS-1' },
+            stats: { totalAssigned: 3, started: 2, submitted: 1, lateSubmissions: 0, completionRate: 33 },
+        });
+        const overdueStudentHw = makeHomework({
+            id: 'hw-overdue-student',
+            title: '[THCS] Test 9',
+            materialType: 'thcs-test',
+            status: 'past_due',
+            scheduling: { dueDate: now - 3 * 24 * 60 * 60 * 1000 },
+            target: { type: 'students', studentIds: ['stu-9'], studentNames: ['Nhi Yenn'] },
+            stats: { totalAssigned: 1, started: 1, submitted: 0, lateSubmissions: 0, completionRate: 0 },
+        });
+        mockListHook([dueTodayHw, overdueStudentHw]);
+        mockGetHomeworkSubmissions.mockImplementation(async (homeworkId: string) => {
+            if (homeworkId === 'hw-due-today') {
+                return [
+                    {
+                        id: 'sub-t1',
+                        homeworkId: 'hw-due-today',
+                        studentId: 'stu-1',
+                        attemptNumber: 1,
+                        startedAt: now - 3000,
+                        submittedAt: now - 1000,
+                        isLate: false,
+                        status: 'submitted',
+                        percentage: 90,
+                    },
+                ];
+            }
+            return [
+                {
+                    id: 'sub-o1',
+                    homeworkId: 'hw-overdue-student',
+                    studentId: 'stu-9',
+                    attemptNumber: 1,
+                    startedAt: now - 5000,
+                    isLate: false,
+                    status: 'in_progress',
+                },
+            ];
+        });
+
+        render(
+            <MemoryRouter>
+                <TeacherHomeworkListPage />
+            </MemoryRouter>,
+        );
+
+        const focusSheet = screen.getByRole('region', { name: 'Selected day homework focus' });
+        expect(within(focusSheet).getByTestId('hw-day-due-summary')).toHaveTextContent('1due today');
+        expect(within(focusSheet).getByTestId('hw-day-overdue-summary')).toHaveTextContent('1overdue');
+
+        const dueSection = within(focusSheet).getByTestId('hw-agenda-section-due');
+        const overdueSection = within(focusSheet).getByTestId('hw-agenda-section-overdue');
+        expect(within(dueSection).getByText('Due today')).toBeInTheDocument();
+        expect(within(overdueSection).getByText('Carrying overdue work')).toBeInTheDocument();
+
+        const dueRow = within(dueSection).getByTestId('hw-day-row-hw-due-today');
+        const overdueRow = within(overdueSection).getByTestId('hw-day-row-hw-overdue-student');
+        expect(dueRow.className).toContain('hw-agenda-item--soon');
+        expect(overdueRow.className).toContain('hw-agenda-item--overdue');
+
+        // Distinct class vs student recipient badges & material tags
+        expect(within(dueRow).getByText('DD-IELTS-1')).toBeInTheDocument();
+        expect(within(dueRow).getByText('Reading Passage')).toBeInTheDocument();
+        expect(within(overdueRow).getByText('Nhi Yenn')).toBeInTheDocument();
+        expect(within(overdueRow).getByText('THCS Test')).toBeInTheDocument();
+
+        // Accessible progressbar reflects hydrated metrics
+        await waitFor(() => {
+            const bar = within(dueRow).getByRole('progressbar');
+            expect(bar).toHaveAttribute('aria-valuenow', '1');
+            expect(bar).toHaveAttribute('aria-valuemax', '3');
+        });
+
+        // Remind action invokes reminder handler (shows unavailability toast when env URL unset)
+        fireEvent.click(within(overdueRow).getByRole('button', { name: /Remind \(1\)/i }));
+        expect(mockToast.error).toHaveBeenCalledWith(
+            'Reminder delivery is unavailable. No reminder requests were recorded.',
+        );
+
+        // Extend action opens the deadline extend dialog
+        fireEvent.click(within(overdueRow).getByRole('button', { name: 'Extend' }));
+        expect(screen.getByText('Extend homework deadline')).toBeInTheDocument();
+
+        // Open action navigates to homework detail
+        fireEvent.click(within(dueRow).getByRole('button', { name: 'Open' }));
+        expect(mockNavigateTo).toHaveBeenCalledWith(
+            'TEACHER_HOMEWORK_DETAIL',
+            { homeworkId: 'hw-due-today' },
+            expect.objectContaining({ reason: 'teacher_open_homework_detail' }),
+        );
     });
 });

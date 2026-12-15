@@ -1,8 +1,8 @@
 /**
- * TabbedFeedbackEditor Styles — Matched to IELTS Scoring Teacher Native View
+ * TabbedFeedbackEditor Styles — Synced with Teacher View Warm-Matte Tokens
  *
- * Underline-style tabs with uppercase tracking-wider text,
- * tonal surface backgrounds, and Work Sans typography.
+ * Underline-style tabs with Forest Sage accent, matte `#FFFEFA` sheet,
+ * and clean editorial prose.
  *
  * @module components/writing-grading/TabbedFeedbackEditor.css
  */
@@ -12,96 +12,117 @@
    ═══════════════════════════════════════════════════════════════ */
 
 .tabbed-feedback-editor {
-    border: 1px solid rgba(169, 180, 185, 0.10);
-    border-radius: 0.75rem;
-    background: #ffffff;
+    border: 1px solid var(--teacher-border, #e7e3d8);
+    border-radius: 12px;
+    background: var(--teacher-surface, #fffefa);
     overflow: hidden;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+    box-shadow: 0 2px 10px rgba(56, 74, 59, 0.045);
+    font-family: var(--teacher-sans, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif);
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   TAB PILLS — underline style per mockup
+   UNDERLINE TABS
    ═══════════════════════════════════════════════════════════════ */
 
 .feedback-tabs {
     display: flex;
     gap: 0;
-    padding: 0;
-    background: transparent;
-    border-bottom: 1px solid rgba(169, 180, 185, 0.10);
+    padding: 0 4px;
+    background: var(--teacher-surface, #fffefa);
+    border-bottom: 1px solid var(--teacher-border, #e7e3d8);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.feedback-tabs::-webkit-scrollbar {
+    display: none;
 }
 
 .feedback-tab {
-    padding: 0.75rem 0.875rem;
+    flex: 0 0 auto;
+    min-height: 36px;
+    padding: 0 12px;
     border: none;
     border-bottom: 2px solid transparent;
     border-radius: 0;
     background: transparent;
-    color: #566166;
-    font-size: 0.625rem;
+    color: var(--teacher-muted, #63685e);
+    font-size: 0.72rem;
     font-weight: 700;
-    font-family: 'Work Sans', sans-serif;
+    font-family: inherit;
     text-transform: uppercase;
-    letter-spacing: -0.025em;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
 }
 
 .feedback-tab:hover {
-    color: #595e6c;
-    background: transparent;
+    color: var(--teacher-ink, #2f3831);
 }
 
 .feedback-tab.active {
-    background: rgba(222, 226, 242, 0.2);
-    border-bottom-color: #595e6c;
-    color: #595e6c;
+    background: rgba(231, 240, 228, 0.42);
+    border-bottom-color: var(--teacher-accent, #3f6a58);
+    color: var(--teacher-section-ink, #263d31);
+}
+
+.feedback-tab:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: -2px;
 }
 
 .feedback-toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 2px;
-    padding: 4px 8px;
-    border-bottom: 1px solid rgba(169, 180, 185, 0.10);
-    background: #fafbfd;
+    gap: 3px;
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--teacher-border-soft, #efece3);
+    background: var(--teacher-canvas, #faf8f3);
 }
 
 .feedback-toolbar-btn {
-    width: 28px;
-    height: 28px;
-    display: flex;
+    width: 30px;
+    height: 30px;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    border: none;
+    border: 1px solid transparent;
     background: transparent;
-    border-radius: 0.375rem;
+    border-radius: 6px;
     cursor: pointer;
-    font-size: 13px;
-    color: #566166;
-    transition: all 0.1s ease;
+    font-size: 0.8125rem;
+    color: var(--teacher-muted, #63685e);
+    transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
 .feedback-toolbar-btn:hover:not(:disabled) {
-    background: #e9edf2;
-    color: #2a3439;
+    background: var(--teacher-subtle, #f3f1ea);
+    color: var(--teacher-ink, #2f3831);
 }
 
 .feedback-toolbar-btn.active {
-    background: #dee2f2;
-    color: #2a3439;
+    background: var(--teacher-accent-soft, #e7f0e4);
+    border-color: rgba(63, 106, 88, 0.34);
+    color: var(--teacher-section-ink, #263d31);
+}
+
+.feedback-toolbar-btn:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 1px;
 }
 
 .feedback-toolbar-btn:disabled {
-    opacity: 0.3;
+    opacity: 0.32;
     cursor: not-allowed;
 }
 
 .feedback-toolbar-sep {
     width: 1px;
     height: 18px;
-    background: rgba(169, 180, 185, 0.20);
-    margin: 0 4px;
+    background: var(--teacher-border, #e7e3d8);
+    margin: 0 3px;
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -111,25 +132,26 @@
 .feedback-editor-content {
     min-height: 180px;
     padding: 12px 14px;
+    background: var(--teacher-surface, #fffefa);
 }
 
 .feedback-editor-content .tiptap {
     min-height: 160px;
     outline: none;
-    font-size: 0.8125rem;
+    font-size: 0.9rem;
     line-height: 1.7;
-    color: #2a3439;
-    font-family: 'Newsreader', serif;
+    color: var(--teacher-ink, #2f3831);
+    font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
 }
 
 .feedback-editor-content .tiptap p {
-    margin: 0 0 0.5em;
+    margin: 0 0 0.55em;
 }
 
 .feedback-editor-content .tiptap ul,
 .feedback-editor-content .tiptap ol {
     padding-left: 1.6em;
-    margin: 0 0 0.5em;
+    margin: 0 0 0.55em;
 }
 
 .feedback-editor-content .tiptap ul {
@@ -152,7 +174,7 @@
 /* Placeholder */
 .feedback-editor-content .tiptap p.is-editor-empty:first-child::before {
     content: attr(data-placeholder);
-    color: #94a3b8;
+    color: var(--teacher-dim, #77786d);
     pointer-events: none;
     float: left;
     height: 0;
@@ -162,4 +184,15 @@
 /* Override placeholder from data attribute on editor element */
 .feedback-editor-content .tiptap[data-placeholder-text]>p.is-editor-empty:first-child::before {
     content: attr(data-placeholder-text) !important;
+}
+
+@media (max-width: 699px), (pointer: coarse) {
+    .feedback-tab {
+        min-height: 44px;
+    }
+
+    .feedback-toolbar-btn {
+        width: 38px;
+        height: 38px;
+    }
 }

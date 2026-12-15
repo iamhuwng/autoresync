@@ -2,10 +2,11 @@
  * GradingAuditTrail — PRD-0030 Task 5.8
  * Collapsible section showing grading history entries.
  * Newest first, table of previous scores per entry.
- * NO MANTINE.
+ * Synced with Teacher View Warm-Matte tokens; zero Mantine, zero emojis.
  */
 
 import { useState } from 'react';
+import { IconBan, IconChevronDown, IconChevronRight, IconHistory } from '@tabler/icons-react';
 import type { WritingGradingAudit } from '../../types/ielts-writing.types';
 
 interface GradingAuditTrailProps {
@@ -27,87 +28,62 @@ export default function GradingAuditTrail({ entries }: GradingAuditTrailProps) {
     };
 
     return (
-        <div style={{
-            borderRadius: '8px',
-            border: '1px solid #e2e8f0',
-            overflow: 'hidden',
-        }}>
+        <div className="wgp-audit-trail">
             <button
+                type="button"
+                className="wgp-audit-toggle"
                 onClick={() => setCollapsed(!collapsed)}
-                style={{
-                    width: '100%',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    padding: '10px 14px',
-                    background: '#f8fafc',
-                    border: 'none',
-                    cursor: 'pointer',
-                    fontSize: '0.8rem',
-                    fontWeight: 600,
-                    color: '#475569',
-                }}
+                aria-expanded={!collapsed}
             >
-                <span>📋 Grading History ({entries.length})</span>
-                <span>{collapsed ? '▶' : '▼'}</span>
+                <span className="wgp-audit-toggle-label">
+                    <IconHistory size={15} stroke={1.9} aria-hidden="true" />
+                    <span>Grading History ({entries.length})</span>
+                </span>
+                {collapsed
+                    ? <IconChevronRight size={15} stroke={1.9} aria-hidden="true" />
+                    : <IconChevronDown size={15} stroke={1.9} aria-hidden="true" />}
             </button>
 
             {!collapsed && (
-                <div style={{ padding: '10px 14px' }}>
+                <div className="wgp-audit-list">
                     {sorted.map((entry, i) => (
-                        <div key={i} style={{
-                            padding: '10px 0',
-                            borderBottom: i < sorted.length - 1 ? '1px solid #f1f5f9' : 'none',
-                        }}>
-                            <div style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                marginBottom: '6px',
-                                fontSize: '0.75rem',
-                            }}>
-                                <span style={{ color: '#64748b' }}>{formatTime(entry.gradedAt)}</span>
-                                <span style={{ color: '#94a3b8' }}>v{entry.version} • {entry.teacherId?.slice(0, 8) || 'Teacher'}</span>
+                        <div key={i} className="wgp-audit-entry">
+                            <div className="wgp-audit-meta">
+                                <span className="wgp-audit-time">{formatTime(entry.gradedAt)}</span>
+                                <span className="wgp-audit-version">
+                                    v{entry.version} · {entry.teacherId?.slice(0, 8) || 'Teacher'}
+                                </span>
                             </div>
                             {entry.reason && (
-                                <div style={{
-                                    fontSize: '0.75rem',
-                                    color: '#64748b',
-                                    background: '#f8fafc',
-                                    padding: '6px 10px',
-                                    borderRadius: '6px',
-                                    marginBottom: '6px',
-                                    fontStyle: 'italic',
-                                }}>
-                                    "{entry.reason}"
+                                <div className="wgp-audit-reason">
+                                    &ldquo;{entry.reason}&rdquo;
                                 </div>
                             )}
                             {entry.previousScores && (
-                                <table style={{
-                                    width: '100%',
-                                    fontSize: '0.7rem',
-                                    borderCollapse: 'collapse',
-                                }}>
+                                <table className="wgp-audit-table">
                                     <thead>
                                         <tr>
-                                            <th style={{ textAlign: 'left', padding: '2px 4px', color: '#94a3b8' }}>Task</th>
-                                            <th style={{ textAlign: 'center', padding: '2px 4px', color: '#94a3b8' }}>Band</th>
+                                            <th>Task</th>
+                                            <th>Band</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         <tr>
-                                            <td style={{ padding: '2px 4px', color: '#475569' }}>Overall</td>
-                                            <td style={{ textAlign: 'center', padding: '2px 4px', color: '#0f172a', fontWeight: 600 }}>
-                                                {entry.previousScores.overallBand ?? '—'}
-                                            </td>
+                                            <td>Overall</td>
+                                            <td>{entry.previousScores.overallBand ?? '—'}</td>
                                         </tr>
                                         {entry.previousScores.perTask?.map((task) => (
                                             <tr key={task.taskNumber}>
-                                                <td style={{ padding: '2px 4px', color: '#475569' }}>
-                                                    Task {task.taskNumber}{task.isVoided ? ' 🚫' : ''}
+                                                <td>
+                                                    Task {task.taskNumber}
+                                                    {task.isVoided && (
+                                                        <span className="wgp-audit-void-tag">
+                                                            <IconBan size={11} stroke={2} aria-hidden="true" />
+                                                            Voided
+                                                        </span>
+                                                    )}
                                                 </td>
-                                                <td style={{ textAlign: 'center', padding: '2px 4px', color: '#0f172a', fontWeight: 600 }}>
-                                                    {task.isVoided ? 'Voided' : task.taskBand}
-                                                </td>
+                                                <td>{task.isVoided ? 'Voided' : task.taskBand}</td>
                                             </tr>
                                         ))}
                                     </tbody>

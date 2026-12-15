@@ -61,6 +61,7 @@ export function NotificationBell({
     const [cursor, setCursor] = useState<NotificationCursor>();
     const [historyHasMore, setHistoryHasMore] = useState(false);
     const [loadingHistory, setLoadingHistory] = useState(false);
+    const [loadingMoreInbox, setLoadingMoreInbox] = useState(false);
     const [inboxError, setInboxError] = useState(false);
     const [retryNonce, setRetryNonce] = useState(0);
     const [filterMode, setFilterMode] = useState<NotificationInboxFilter>('all');
@@ -77,6 +78,7 @@ export function NotificationBell({
         setCursor(undefined);
         setHistoryHasMore(false);
         setLoadingHistory(false);
+        setLoadingMoreInbox(false);
         setInboxError(false);
         setSettingsOpened(false);
         setFilterMode('all');
@@ -92,14 +94,20 @@ export function NotificationBell({
             setNotifications(records.slice(0, limit));
             setHasMore(records.length > limit);
             setInboxError(false);
-        }, limit, () => setInboxError(true));
+            setLoadingMoreInbox(false);
+        }, limit, () => {
+            setInboxError(true);
+            setLoadingMoreInbox(false);
+        });
     }, [userId, limit, retryNonce]);
 
     const loadHistory = async (append = false) => {
         if (loadingHistory) return;
         const request = ++historyRequest.current;
-        if (append) panelRef.current?.focus();
-        if (!append) setFilterMode('all');
+        if (!append) {
+            setFilterMode('all');
+            setLoadingMoreInbox(false);
+        }
         trackAction(append ? 'loadMoreHistory' : 'openHistory', { role });
         setLoadingHistory(true);
         try {
@@ -113,6 +121,13 @@ export function NotificationBell({
         } finally {
             if (request === historyRequest.current) setLoadingHistory(false);
         }
+    };
+
+    const handleLoadMoreInbox = () => {
+        if (loadingMoreInbox || !hasMore || limit >= 30) return;
+        trackAction('loadMoreBell', { limit });
+        setLoadingMoreInbox(true);
+        setLimit(value => Math.min(30, value + 10));
     };
 
     useEffect(() => {
@@ -293,14 +308,21 @@ export function NotificationBell({
                 >
                     <NotificationPanel
                         title={history ? 'Notification history' : 'Notifications'}
-                        loading={loadingHistory}
+                        loading={loadingHistory || loadingMoreInbox}
+                        loadingMore={history ? loadingHistory : loadingMoreInbox}
                         error={inboxError && !history ? 'Could not load notifications.' : undefined}
                         notifications={history ?? notifications}
                         filterMode={filterMode}
                         onFilterChange={handleFilterChange}
                         onRetry={inboxError && !history ? () => setRetryNonce(n => n + 1) : undefined}
-                        onLoadMore={history ? (historyHasMore ? () => { void loadHistory(true); } : undefined) : (hasMore && limit < 30 ? () => { trackAction('loadMoreBell', { limit }); panelRef.current?.focus(); setLimit(value => Math.min(30, value + 10)); } : undefined)}
-                        onBack={history ? () => { trackAction('closeHistory'); setFilterMode('all'); setHistory(null); } : undefined}
+                        onLoadMore={history ? (historyHasMore ? () => { void loadHistory(true); } : undefined) : (hasMore && limit < 30 ? handleLoadMoreInbox : undefined)}
+                        onBack={history ? () => {
+                            historyRequest.current += 1;
+                            setLoadingHistory(false);
+                            trackAction('closeHistory');
+                            setFilterMode('all');
+                            setHistory(null);
+                        } : undefined}
                         onMarkAsRead={handleMarkAsRead}
                         onMarkAllRead={handleMarkAllRead}
                         onOpenNotification={handleOpenNotification}

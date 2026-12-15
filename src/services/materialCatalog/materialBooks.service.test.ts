@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
   materialCatalogIds,
@@ -1397,5 +1398,150 @@ describe('materialBooks.service', () => {
       reviewedAt: NOW,
     });
     expect(repo.removals.filter((path) => path === 'material_catalog/public_book_projections/book-1')).toHaveLength(2);
+  });
+
+  it('archives an unactivated private PDF draft-empty Book with 0/0 revisions and matches RTDB validation/cleanup rules', async () => {
+    const draftPdfBook = metadata({
+      bookId: materialCatalogIds.bookId('book-pdf-draft'),
+      bookMode: 'pdf',
+      title: 'Collins English for Life - Upper-intermediate B2+: Listening',
+      authors: ['Ian Badger'],
+      primaryTestTypeId: materialCatalogIds.testTypeId('ielts'),
+      testTypeIds: [
+        materialCatalogIds.testTypeId('ielts'),
+        materialCatalogIds.testTypeId('cefr'),
+      ],
+      visibility: 'private',
+      status: 'draft-empty',
+      bookRevision: 0,
+      sourceSetRevision: 0,
+    });
+    const repo = createRepo([draftPdfBook]);
+
+    const archived = await updateBookMetadata('book-pdf-draft', { status: 'archived' }, repo, {
+      actorId: 'teacher-1',
+      actorRole: 'teacher',
+      testTypeConfigs: DEFAULT_MATERIAL_TEST_TYPES,
+      now: () => NOW,
+    });
+
+    expect(archived).toMatchObject({
+      bookId: 'book-pdf-draft',
+      bookMode: 'pdf',
+      status: 'archived',
+      visibility: 'private',
+      bookRevision: 0,
+      sourceSetRevision: 0,
+    });
+    expect(archived.sourceSet).toBeUndefined();
+    expect(archived.setupActivations).toBeUndefined();
+    expect(repo.updates).toHaveLength(1);
+    expect(repo.updates[0]).toMatchObject({
+      'material_catalog/books/book-pdf-draft': expect.objectContaining({
+        bookMode: 'pdf',
+        status: 'archived',
+        bookRevision: 0,
+        sourceSetRevision: 0,
+      }),
+      'material_catalog/material_summary_indexes/v1/by_id/book-pdf-draft': expect.objectContaining({
+        lifecycleState: 'archived',
+        bookStatus: 'archived',
+        bookMode: 'pdf',
+      }),
+      'material_catalog/material_summary_indexes/v1/by_owner/teacher-1/book-pdf-draft': null,
+      'material_catalog/material_summary_indexes/v1/by_visibility/private/book-pdf-draft': null,
+      'material_catalog/material_summary_indexes/v1/by_material_kind/book/book-pdf-draft': null,
+      'material_catalog/material_summary_indexes/v1/by_owner_family/teacher-1/book/book-pdf-draft': null,
+      'material_catalog/material_summary_indexes/v1/by_visibility_family/private/book/book-pdf-draft': null,
+      'material_catalog/material_summary_indexes/v1/by_owner_family_type/teacher-1/book/ielts/book-pdf-draft': null,
+      'material_catalog/material_summary_indexes/v1/by_owner_family_type/teacher-1/book/cefr/book-pdf-draft': null,
+      'material_catalog/material_summary_indexes/v1/by_visibility_family_type/private/book/ielts/book-pdf-draft': null,
+      'material_catalog/material_summary_indexes/v1/by_visibility_family_type/private/book/cefr/book-pdf-draft': null,
+      'material_catalog/material_summary_indexes/v1/by_test_type/ielts/book-pdf-draft': null,
+      'material_catalog/material_summary_indexes/v1/by_test_type/cefr/book-pdf-draft': null,
+    });
+
+    const rules = JSON.parse(readFileSync('database.rules.json', 'utf8')) as {
+      rules: {
+        material_catalog: {
+          books: { $bookId: { bookRevision: { '.validate': string }; sourceSetRevision: { '.validate': string } } };
+          material_summary_indexes: { v1: Record<string, unknown> };
+        };
+      };
+    };
+    const bookRules = rules.rules.material_catalog.books.$bookId;
+    expect(bookRules.bookRevision['.validate']).toContain("newData.parent().child('status').val() == 'archived'");
+    expect(bookRules.sourceSetRevision['.validate']).toContain("newData.parent().child('status').val() == 'archived'");
+    expect(bookRules.bookRevision['.validate']).not.toContain("newData.parent().child('status').val() == 'ready'");
+    expect(bookRules.sourceSetRevision['.validate']).not.toContain("newData.parent().child('status').val() == 'ready'");
+
+    const summaryV1 = rules.rules.material_catalog.material_summary_indexes.v1 as Record<string, any>;
+    const summaryCleanupRules = [
+      summaryV1.by_owner.$ownerId.$materialId['.write'],
+      summaryV1.by_visibility.$visibility.$materialId['.write'],
+      summaryV1.by_owner_family.$ownerId.$surfaceFamily.$materialId['.write'],
+      summaryV1.by_visibility_family.$visibility.$surfaceFamily.$materialId['.write'],
+      summaryV1.by_owner_family_type.$ownerId.$surfaceFamily.$testTypeId.$materialId['.write'],
+      summaryV1.by_visibility_family_type.$visibility.$surfaceFamily.$testTypeId.$materialId['.write'],
+      summaryV1.by_material_kind.$materialKind.$materialId['.write'],
+      summaryV1.by_test_type.$testTypeId.$materialId['.write'],
+    ];
+    for (const writeRule of summaryCleanupRules) {
+      expect(writeRule).toContain(
+        "root.child('material_catalog').child('books').child($materialId).child('ownerId').val() === auth.uid",
+      );
+    }
+  });
+
+  it('allows archiving a private Materials Book even when existing nodes have broken refs', async () => {
+    const brokenNode = node({
+      materialRefs: [
+        {
+          refId: materialCatalogIds.refId('ref-archived'),
+          materialId: 'passage-archived',
+          materialKind: 'reading-passage',
+          snapshotVersionId: 'ver-1',
+          titleSnapshot: 'Archived Passage',
+          testTypeIdsSnapshot: [materialCatalogIds.testTypeId('ielts')],
+          visibilitySnapshot: 'private',
+          availability: 'archived',
+          updateState: 'current',
+          ownerIdSnapshot: 'teacher-1',
+          order: 1,
+          addedAt: NOW,
+          addedBy: 'teacher-1',
+        },
+      ],
+    });
+    const repo = createRepo([
+      metadata({
+        bookMode: 'materials',
+        visibility: 'private',
+        status: 'needs-repair',
+        hasBrokenRefs: true,
+        brokenRefCount: 1,
+      }),
+    ], {
+      'book-1': [brokenNode],
+    });
+
+    const archived = await updateBookMetadata('book-1', { status: 'archived' }, repo, {
+      actorId: 'teacher-1',
+      actorRole: 'teacher',
+      testTypeConfigs: DEFAULT_MATERIAL_TEST_TYPES,
+      now: () => NOW,
+    });
+
+    expect(archived).toMatchObject({
+      bookId: 'book-1',
+      bookMode: 'materials',
+      status: 'archived',
+      visibility: 'private',
+    });
+    expect(repo.updates).toHaveLength(1);
+    expect(repo.updates[0]).toMatchObject({
+      'material_catalog/books/book-1': expect.objectContaining({ status: 'archived' }),
+      'material_catalog/material_summary_indexes/v1/by_owner/teacher-1/book-1': null,
+    });
   });
 });

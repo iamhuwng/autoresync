@@ -60,7 +60,8 @@ export class GoogleGenerativeAI {
           response: {
             ...result,
             text: () => result.candidates?.[0]?.content?.parts
-              ?.map((part: { text?: string }) => part.text ?? '').join('') ?? '',
+              ?.filter((part: { text?: string; thought?: boolean }) => part?.thought !== true)
+              .map((part: { text?: string }) => part.text ?? '').join('') ?? '',
           },
         };
       },

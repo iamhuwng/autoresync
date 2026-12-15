@@ -114,6 +114,7 @@ const sanitizeFirebaseValue = (value: unknown): unknown => {
 export class ReportingService {
   private static instance: ReportingService;
 
+  private auth: Auth | null = null;
   private database: Database | null = null;
   private runtime: ReportingRuntime | null = null;
   private runtimePromise: Promise<ReportingRuntime> | null = null;
@@ -188,6 +189,26 @@ export class ReportingService {
     );
   }
 
+  private hasAuthenticatedRtdbSession(): boolean {
+    if (this.currentUserRole === 'guest') {
+      return false;
+    }
+    if (this.auth !== null) {
+      return Boolean(this.currentUser && this.auth.currentUser);
+    }
+    if (this.isInitialized) {
+      return Boolean(this.currentUser);
+    }
+    return true;
+  }
+
+  private detachConfigListeners(): void {
+    this.modeUnsubscribe?.();
+    this.modeUnsubscribe = null;
+    this.categoriesUnsubscribe?.();
+    this.categoriesUnsubscribe = null;
+  }
+
   private syncErrorRecord(
     errorId: string,
     recordPath: string | undefined,
@@ -200,7 +221,13 @@ export class ReportingService {
       return;
     }
 
-    if (!this.runtime || !this.database || !recordPath || !this.persistedErrorPaths.has(recordPath)) {
+    if (
+      !this.runtime
+      || !this.database
+      || !recordPath
+      || !this.persistedErrorPaths.has(recordPath)
+      || !this.hasAuthenticatedRtdbSession()
+    ) {
       return;
     }
 
@@ -252,59 +279,82 @@ export class ReportingService {
       this.initCore();
 
       const runtime = await this.getRuntime();
+      this.auth = auth;
       this.database = database;
+      this.currentUser = auth?.currentUser ?? null;
 
       this.authUnsubscribe?.();
       this.roleUnsubscribe?.();
-      this.modeUnsubscribe?.();
-      this.categoriesUnsubscribe?.();
+      this.roleUnsubscribe = null;
+      this.detachConfigListeners();
+
+      const attachAuthenticatedListeners = (user: User) => {
+        const roleRef = runtime.ref(database, `users/${user.uid}/role`);
+        this.roleUnsubscribe = runtime.onValue(
+          roleRef,
+          (snapshot) => {
+            this.currentUserRole = snapshot.val() || 'unknown';
+          },
+          () => {
+            this.currentUserRole = 'unknown';
+          }
+        );
+
+        const modeRef = runtime.ref(database, '/reports/config/mode');
+        this.modeUnsubscribe = runtime.onValue(
+          modeRef,
+          (snapshot) => {
+            const value = snapshot.val();
+            if (value === 'full' || value === 'errors-only' || value === 'off') {
+              const previousMode = this.currentMode;
+              this.currentMode = value;
+              if (value === 'off' && previousMode !== 'off') {
+                this.eventQueue = [];
+              }
+            }
+          },
+          () => {}
+        );
+
+        const categoriesRef = runtime.ref(database, '/reports/config/categories');
+        this.categoriesUnsubscribe = runtime.onValue(
+          categoriesRef,
+          (snapshot) => {
+            const value = snapshot.val();
+            if (value && typeof value === 'object') {
+              this.categories = {
+                errors: value.errors !== false,
+                events: value.events !== false,
+                performance: value.performance !== false,
+                diagnostics: value.diagnostics !== false,
+              };
+            }
+          },
+          () => {}
+        );
+      };
 
       this.authUnsubscribe = runtime.onAuthStateChanged(auth, (user) => {
         try {
           this.currentUser = user;
           this.roleUnsubscribe?.();
           this.roleUnsubscribe = null;
+          this.detachConfigListeners();
 
           if (user) {
-            const roleRef = runtime.ref(database, `users/${user.uid}/role`);
-            this.roleUnsubscribe = runtime.onValue(roleRef, (snapshot) => {
-              this.currentUserRole = snapshot.val() || 'unknown';
-            });
+            attachAuthenticatedListeners(user);
 
             if (!this.canarySent) {
               this.canarySent = true;
               void this.sendCanaryEvent();
             }
+
+            this.flush();
           } else {
             this.currentUserRole = 'unknown';
           }
         } catch (e) {
           console.warn('[ReportingService] Auth state handler error:', e);
-        }
-      });
-
-      const modeRef = runtime.ref(database, '/reports/config/mode');
-      this.modeUnsubscribe = runtime.onValue(modeRef, (snapshot) => {
-        const value = snapshot.val();
-        if (value === 'full' || value === 'errors-only' || value === 'off') {
-          const previousMode = this.currentMode;
-          this.currentMode = value;
-          if (value === 'off' && previousMode !== 'off') {
-            this.eventQueue = [];
-          }
-        }
-      });
-
-      const categoriesRef = runtime.ref(database, '/reports/config/categories');
-      this.categoriesUnsubscribe = runtime.onValue(categoriesRef, (snapshot) => {
-        const value = snapshot.val();
-        if (value && typeof value === 'object') {
-          this.categories = {
-            errors: value.errors !== false,
-            events: value.events !== false,
-            performance: value.performance !== false,
-            diagnostics: value.diagnostics !== false,
-          };
         }
       });
 
@@ -315,7 +365,9 @@ export class ReportingService {
       }
 
       this.isInitialized = true;
-      this.flush();
+      if (this.hasAuthenticatedRtdbSession()) {
+        this.flush();
+      }
       console.log('[ReportingService] Authenticated reporting initialized');
     } catch (e) {
       console.warn('[ReportingService] Authenticated init error:', e);
@@ -362,7 +414,7 @@ export class ReportingService {
 
   private async sendCanaryEvent(): Promise<void> {
     try {
-      if (!this.runtime || !this.database) return;
+      if (!this.runtime || !this.database || !this.hasAuthenticatedRtdbSession()) return;
 
       const todayDate = new Date().toISOString().split('T')[0];
       const canaryRef = this.runtime.ref(
@@ -679,6 +731,10 @@ export class ReportingService {
       }
 
       this.eventQueue.push(event);
+      if (this.eventQueue.length > 100) {
+        const dropIndex = this.eventQueue.findIndex((queued) => queued.type !== 'error');
+        this.eventQueue.splice(dropIndex >= 0 ? dropIndex : 0, 1);
+      }
 
       if (this.eventQueue.length >= 10) {
         this.flush();
@@ -702,6 +758,10 @@ export class ReportingService {
 
       if (this.currentMode === 'off') {
         this.eventQueue = [];
+        return;
+      }
+
+      if (!this.hasAuthenticatedRtdbSession()) {
         return;
       }
 

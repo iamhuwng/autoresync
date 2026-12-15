@@ -121,6 +121,11 @@
   color: var(--teacher-muted, #63685e);
 }
 
+.teacher-profile-pill--danger {
+  background: var(--teacher-red, #f5e2df);
+  color: var(--teacher-red-ink, #9a3d34);
+}
+
 /* Buttons */
 .teacher-profile-btn {
   display: inline-flex;
@@ -262,14 +267,171 @@
   flex-shrink: 0;
 }
 
-/* Settings Tab Sheets */
+/* Settings Tab Menu List */
 .teacher-settings-panels {
   display: grid;
-  gap: 18px;
+  gap: 1rem;
   min-inline-size: 0;
 }
 
-/* Personal Alert Preferences */
+.teacher-settings-menu-panel {
+  padding: 0;
+  overflow: hidden;
+}
+
+.teacher-settings-menu {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  min-inline-size: 0;
+}
+
+.teacher-settings-menu-item {
+  min-inline-size: 0;
+  border-top: 1px solid var(--teacher-border-soft, #efece3);
+}
+
+.teacher-settings-menu-item:first-child {
+  border-top: 0;
+}
+
+.teacher-settings-menu-item--danger {
+  border-top: 1px solid var(--teacher-border, #e7e3d8);
+}
+
+.teacher-settings-menu-row {
+  inline-size: 100%;
+  min-block-size: max(4rem, 44px);
+  padding: 0.95rem 1.35rem;
+  border: 0;
+  background: transparent;
+  color: var(--teacher-ink, #2f3831);
+  font: inherit;
+  text-align: left;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.9rem;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.teacher-settings-menu-row:hover:not(:disabled) {
+  background: var(--teacher-subtle, #f3f1ea);
+}
+
+.teacher-settings-menu-row:focus-visible {
+  outline: 2px solid var(--teacher-accent, #3f6a58);
+  outline-offset: -2px;
+}
+
+.teacher-settings-menu-row:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
+.teacher-settings-menu-row--danger:hover:not(:disabled) {
+  background: #fdf4f2;
+}
+
+.teacher-settings-menu-row--danger .teacher-settings-menu-title {
+  color: var(--teacher-red-ink, #9a3d34);
+}
+
+.teacher-settings-menu-icon {
+  inline-size: 2.35rem;
+  block-size: 2.35rem;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.teacher-settings-menu-icon--sage {
+  background: var(--teacher-accent-soft, #e7f0e4);
+  color: var(--teacher-accent, #3f6a58);
+}
+
+.teacher-settings-menu-icon--warm {
+  background: var(--teacher-warm, #f4e4d8);
+  color: var(--teacher-warm-ink, #8c4a2f);
+}
+
+.teacher-settings-menu-icon--danger {
+  background: var(--teacher-red, #f5e2df);
+  color: var(--teacher-red-ink, #9a3d34);
+}
+
+.teacher-settings-menu-copy {
+  display: grid;
+  gap: 0.25rem;
+  min-inline-size: 0;
+}
+
+.teacher-settings-menu-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
+  min-inline-size: 0;
+}
+
+.teacher-settings-menu-title {
+  font-size: 0.95rem;
+  font-weight: 550;
+  color: var(--teacher-heading, #384a3b);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.teacher-settings-menu-summary {
+  font-size: var(--teacher-meta-size, 0.8125rem);
+  color: var(--teacher-muted, #63685e);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.teacher-settings-menu-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.1rem;
+}
+
+.teacher-settings-menu-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.16rem 0.55rem;
+  border-radius: 999px;
+  background: var(--teacher-accent-soft, #e7f0e4);
+  border: 1px solid rgba(63, 106, 88, 0.2);
+  color: var(--teacher-accent, #3f6a58);
+  font-size: 0.75rem;
+  font-weight: 550;
+  line-height: 1.3;
+}
+
+.teacher-settings-menu-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--teacher-dim, #77786d);
+  flex-shrink: 0;
+  transition: transform 140ms ease, color 140ms ease;
+}
+
+.teacher-settings-menu-row:hover:not(:disabled) .teacher-settings-menu-chevron {
+  color: var(--teacher-accent, #3f6a58);
+  transform: translateX(2px);
+}
+
+.teacher-settings-menu-row--danger:hover:not(:disabled) .teacher-settings-menu-chevron {
+  color: var(--teacher-red-ink, #9a3d34);
+}
+
+/* Personal Alert Preferences (Modal Body) */
 .teacher-toggle-list {
   display: grid;
   min-inline-size: 0;
@@ -279,20 +441,20 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 1rem;
   min-block-size: 44px;
-  padding: 13px 0;
+  padding: 0.8rem 0;
   border-top: 1px solid var(--teacher-border-soft, #efece3);
   cursor: pointer;
 }
 
 .teacher-toggle-row:first-child {
   border-top: 0;
-  padding-top: 2px;
+  padding-top: 0.15rem;
 }
 
 .teacher-toggle-row:last-child {
-  padding-bottom: 2px;
+  padding-bottom: 0.15rem;
 }
 
 .teacher-toggle-row:has(.teacher-toggle-switch:disabled) {
@@ -302,20 +464,20 @@
 
 .teacher-toggle-copy {
   display: grid;
-  gap: 2px;
+  gap: 0.15rem;
   min-inline-size: 0;
   flex: 1 1 auto;
 }
 
 .teacher-toggle-title {
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 0.875rem;
+  font-weight: 550;
   color: var(--teacher-ink, #2f3831);
   line-height: 1.4;
 }
 
 .teacher-toggle-detail {
-  font-size: 12.5px;
+  font-size: 0.78rem;
   color: var(--teacher-muted, #63685e);
   line-height: 1.45;
 }
@@ -387,28 +549,23 @@
   }
 }
 
-/* Pinned Test Types */
-.teacher-profile-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+/* Settings Modal Surfaces (External Audio, Zalo & Deletion Status) */
+@media (min-width: 769px) {
+  .teacher-settings-dialog--zalo {
+    width: min(640px, calc(100vw - 2rem));
+  }
 }
 
-.teacher-profile-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: var(--teacher-accent-soft, #e7f0e4);
-  border: 1px solid rgba(63, 106, 88, 0.22);
-  color: var(--teacher-accent, #3f6a58);
-  font-size: 13px;
-  font-weight: 550;
-  line-height: 1.3;
-}
-
-/* Embedded External Audio Storage & Zalo Connections */
-#external-audio .external-audio {
+.teacher-settings-audio-body .external-audio {
+  --ea-text: var(--teacher-ink, #2f3831);
+  --ea-muted: var(--teacher-muted, #63685e);
+  --ea-accent: var(--teacher-accent, #3f6a58);
+  --ea-accent-ink: #345849;
+  --ea-accent-soft: var(--teacher-accent-soft, #e7f0e4);
+  --ea-edge: var(--teacher-border, #e7e3d8);
+  --ea-soft: var(--teacher-subtle, #f3f1ea);
+  --ea-danger-bg: var(--teacher-red, #f5e2df);
+  --ea-danger-ink: var(--teacher-red-ink, #9a3d34);
   margin: 0;
   padding: 0;
   border: 0;
@@ -416,37 +573,37 @@
   background: transparent;
 }
 
-#external-audio .external-audio-header {
+.teacher-settings-audio-body .external-audio-header {
   padding-bottom: 12px;
   border-bottom: 1px solid var(--teacher-border-soft, #efece3);
 }
 
-#external-audio .external-audio-card {
+.teacher-settings-audio-body .external-audio-card {
   border: 1px solid var(--teacher-border, #e7e3d8);
   border-radius: 12px;
   background: #ffffff;
 }
 
-#external-audio .external-audio-card-current {
+.teacher-settings-audio-body .external-audio-card-current {
   border: 1px solid var(--teacher-border, #e7e3d8);
   border-left: 3px solid var(--teacher-accent, #3f6a58);
   background: #f6f9f4;
   box-shadow: none;
 }
 
-#external-audio .btn-primary {
+.teacher-settings-audio-body .btn-primary {
   background: var(--teacher-accent, #3f6a58);
   border: 1px solid var(--teacher-accent, #3f6a58);
   color: #fffefa;
   box-shadow: none;
 }
 
-#external-audio .btn-primary:hover:not(:disabled) {
+.teacher-settings-audio-body .btn-primary:hover:not(:disabled) {
   background: #345849;
   border: 1px solid #345849;
 }
 
-.teacher-profile-panel--embedded .ext-notif-panel {
+.teacher-settings-zalo-body .ext-notif-panel {
   margin-top: 0;
   border: 0;
   padding: 0;
@@ -455,44 +612,26 @@
   box-shadow: none;
 }
 
-#alert-preferences:focus {
-  outline: none;
-  box-shadow:
-    0 0 0 2px rgba(63, 106, 88, 0.28),
-    0 4px 20px rgba(56, 74, 59, 0.035);
-}
-
-/* Account Deletion Danger Panel */
-.teacher-profile-danger {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 16px;
-  padding: 18px 22px;
-  border-radius: 16px;
-  border: 1px solid #ead4d0;
-  background: #fdf8f7;
-}
-
-.teacher-profile-danger-copy {
+.teacher-settings-deletion-status {
   display: grid;
-  gap: 3px;
-  min-inline-size: 0;
-  flex: 1 1 260px;
+  gap: 0.75rem;
 }
 
-.teacher-profile-danger-copy h3 {
-  margin: 0;
-  color: var(--teacher-red-ink, #9a3d34);
-  font: 600 14.5px/1.35 var(--teacher-sans, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, 'Segoe UI', sans-serif);
-}
-
-.teacher-profile-danger-copy p {
-  margin: 0;
-  color: var(--teacher-muted, #63685e);
-  font-size: 12.5px;
+.teacher-settings-deletion-banner {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  border: 1px solid #e4c7c3;
+  background: #fdf6f5;
+  color: var(--teacher-ink, #2f3831);
+  font-size: 0.84rem;
   line-height: 1.45;
+}
+
+.teacher-settings-deletion-banner strong {
+  color: var(--teacher-red-ink, #9a3d34);
+  font-size: 0.9rem;
 }
 
 /* Dialogs: Edit Details & Avatar
@@ -745,6 +884,15 @@
     border-radius: 14px;
   }
 
+  .teacher-settings-menu-panel {
+    padding: 0;
+  }
+
+  .teacher-settings-menu-row {
+    padding: 0.9rem 1rem;
+    gap: 0.75rem;
+  }
+
   .teacher-profile-panel-head h2,
   .teacher-profile-panel-head h3 {
     font-size: 19px;
@@ -758,12 +906,6 @@
   .teacher-profile-kv-label {
     grid-column: 1 / -1;
     margin-bottom: -8px;
-  }
-
-  .teacher-profile-danger {
-    flex-direction: column;
-    align-items: flex-start;
-    padding: 16px;
   }
 }
 
@@ -783,6 +925,8 @@
 @media (prefers-reduced-motion: reduce) {
   .teacher-profile-avatar,
   .teacher-profile-btn,
+  .teacher-settings-menu-row,
+  .teacher-settings-menu-chevron,
   .teacher-toggle-switch,
   .teacher-toggle-switch::before,
   .teacher-profile-field input,

@@ -75,7 +75,6 @@ export function TeacherWorkspaceHeader({
 }: TeacherHeaderProps) {
     const { navigateTo } = useNavigation(userRole === 'super_admin' ? 'admin' : 'teacher');
     const bell = useRef<NotificationBellHandle>(null);
-    const accountTrigger = useRef<HTMLDivElement>(null);
     const header = useRef<HTMLElement>(null);
 
     // Component-local counterpart of the approved HTML's scroll-collapse behavior.
@@ -89,7 +88,8 @@ export function TeacherWorkspaceHeader({
             const page = viewport ?? document.documentElement;
             const y = Math.max(0, Math.min(viewport?.scrollTop ?? window.scrollY, Math.max(0, page.scrollHeight - page.clientHeight)));
             if (Math.abs(y - lastY) < 12) return;
-            const open = root.querySelector('[role="dialog"], details[open]')
+            const open = root.matches(':focus-within')
+                || root.querySelector('[role="dialog"], details[open], [data-search-open="true"]')
                 || [...root.querySelectorAll('[popover]')].some(panel => panel.matches(':popover-open'));
             if (!open) root.dataset.collapsed = String(y > lastY && y > 64);
             lastY = y;
@@ -181,11 +181,18 @@ export function TeacherWorkspaceHeader({
     };
 
     return <header className="teacher-workspace-header" data-workspace-route={workspaceRoute} ref={header}>
+        {userRole !== 'super_admin' && (
+            <div className="teacher-workspace-search">
+                <TeacherGlobalSearch
+                    key={userId}
+                    pageTitle={pageTitle}
+                    beforeNavigate={beforeNavigate}
+                    workspaceRoute={workspaceRoute}
+                />
+            </div>
+        )}
         <div className="teacher-workspace-heading">
             <h1>{pageTitle}</h1>
-        </div>
-        <div className="teacher-workspace-search">
-            {userRole !== 'super_admin' && <TeacherGlobalSearch key={userId} pageTitle={pageTitle} beforeNavigate={beforeNavigate} workspaceRoute={workspaceRoute} />}
             {dateLabel && <p className="teacher-workspace-date">{dateLabel}</p>}
         </div>
         <div className="teacher-workspace-floating">
@@ -211,30 +218,28 @@ export function TeacherWorkspaceHeader({
                         <span><IconLock size={13} aria-hidden="true" /> Locked</span>
                     </button>
                 </Disclosure>
-                <span className="teacher-workspace-split" aria-hidden="true" />
                 {userId && (
-                    <div className="teacher-workspace-secondary">
-                        <NotificationBell
-                            ref={bell}
-                            userId={userId}
-                            compact
-                            role={userRole === 'super_admin' ? 'admin' : 'teacher'}
-                            onNavigateToSettings={() => void handleOpenNotificationSettings()}
-                        />
-                    </div>
+                    <>
+                        <span className="teacher-workspace-split" aria-hidden="true" />
+                        <div className="teacher-workspace-secondary">
+                            <NotificationBell
+                                ref={bell}
+                                userId={userId}
+                                compact
+                                role={userRole === 'super_admin' ? 'admin' : 'teacher'}
+                                onNavigateToSettings={() => void handleOpenNotificationSettings()}
+                            />
+                        </div>
+                    </>
                 )}
                 <span className="teacher-workspace-split" aria-hidden="true" />
-                <div ref={accountTrigger} className="teacher-workspace-secondary">
+                <div className="teacher-workspace-secondary">
                     <Disclosure label="Open teacher account" trigger={<span className="teacher-workspace-account-trigger"><span className="teacher-workspace-avatar">{userAvatarUrl
                         ? <img src={userAvatarUrl} alt="" /> : displayName.slice(0, 1).toUpperCase()}</span><span className="teacher-workspace-name" title={displayName}>{displayName}</span><IconChevronDown size={12} stroke={1.9} aria-hidden="true" /></span>}
                         onToggle={open => onWorkspaceAction('toggleAccount', { open })}>
                         <p className="teacher-workspace-account-name">{displayName}</p>
                         {userEmail && <p className="teacher-workspace-account-email">{userEmail}</p>}
                         <button type="button" onClick={() => void go('PROFILE', 'openProfile')}>Profile</button>
-                        {userId && <button type="button" onClick={() => {
-                            onWorkspaceAction('openNotificationHistory');
-                            bell.current?.openHistory(accountTrigger.current?.querySelector<HTMLElement>('button, summary') ?? undefined);
-                        }}>Notification history</button>}
                         <button type="button" onClick={() => void handleLogoutClick()}>Sign out</button>
                     </Disclosure>
                 </div>

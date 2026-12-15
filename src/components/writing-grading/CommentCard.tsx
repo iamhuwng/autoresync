@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { IconDotsVertical, IconX } from '@tabler/icons-react';
 import { RichContent } from '../../core/components/RichContent';
 import type { CommentCategoryId, GradingComment } from '../../types/ielts-writing.types';
 import { COMMENT_CATEGORIES } from '../../types/ielts-writing.types';
@@ -148,10 +149,11 @@ const CommentCard: React.FC<CommentCardProps> = ({
                                     setShowMenu((current) => !current);
                                 }}
                                 title="More actions"
+                                aria-label="More actions"
                                 id={`comment-menu-btn-${comment.id}`}
                                 type="button"
                             >
-                                ⋮
+                                <IconDotsVertical size={15} stroke={1.9} aria-hidden="true" />
                             </button>
                             {showMenu && (
                                 <div className="comment-card-menu" id={`comment-menu-${comment.id}`}>
@@ -218,10 +220,11 @@ const CommentCard: React.FC<CommentCardProps> = ({
                                 onDelete(comment.id);
                             }}
                             title="Delete comment"
+                            aria-label="Delete comment"
                             id={`comment-close-btn-${comment.id}`}
                             type="button"
                         >
-                            ×
+                            <IconX size={14} stroke={1.9} aria-hidden="true" />
                         </button>
                     ) : null}
                 </div>

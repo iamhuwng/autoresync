@@ -1236,6 +1236,45 @@ describe('TestCreationModal', () => {
             expect(screen.queryByText('Discard Changes?')).not.toBeInTheDocument();
             expect(screen.getByLabelText(/Test Title/i)).toHaveValue('Unsaved Writing Draft');
         });
+
+        it('renders polished THCS-THPT setup controls, step indicator, duration pills, and quick-start cards', async () => {
+            const user = userEvent.setup();
+            renderModal();
+
+            await user.click(screen.getByText('THCS-THPT'));
+
+            await waitFor(() => {
+                expect(screen.getByText('THCS-THPT Test')).toBeInTheDocument();
+                expect(screen.getByText('Test Setup · Step 1 of 4')).toBeInTheDocument();
+            });
+
+            // Semantic step indicator with active current step
+            const stepsList = screen.getByRole('list', { name: 'Creation steps' });
+            expect(stepsList.querySelector('[aria-current="step"]')).toHaveTextContent('Test Setup');
+
+            // Setup form controls + segmented duration pills
+            expect(screen.getByLabelText('Grade Level')).toBeInTheDocument();
+            expect(screen.getByLabelText('Exam Type')).toBeInTheDocument();
+            expect(screen.getByLabelText('Custom duration in minutes')).toBeInTheDocument();
+
+            const preset45 = screen.getByRole('button', { name: '45m' });
+            const preset60 = screen.getByRole('button', { name: '60m' });
+            expect(preset45).toHaveAttribute('aria-pressed', 'true');
+            await user.click(preset60);
+            expect(preset60).toHaveAttribute('aria-pressed', 'true');
+            expect(preset45).toHaveAttribute('aria-pressed', 'false');
+
+            // Quick-start cards with descriptive subtitles and collapsible disclosures
+            expect(screen.getByRole('button', { name: /Template.*Reuse a saved exam layout/i })).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /Paste Test.*Import & parse raw exam text/i })).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /Start Blank.*Build sections from scratch/i })).toBeInTheDocument();
+            expect(screen.getByText('Advanced Settings')).toBeInTheDocument();
+            expect(screen.getByText('Exam Blueprints')).toBeInTheDocument();
+
+            // Shared footer actions
+            expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /Next: Build Test/i })).toBeInTheDocument();
+        });
     });
 
 

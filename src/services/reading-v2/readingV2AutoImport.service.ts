@@ -3322,6 +3322,14 @@ const generateReadingV2AutoImportCandidateV4 = async (input: {
   const passagesResult = await input.extractor.parsePassagesOnly(input.sourceLedger.normalizedText);
   if (!passagesResult.ok) {
     const error = readingStageFailureMessage(passagesResult);
+    emitReadingV2AutoImportDiag(input.options, 'auto_v4_provider_stage_failed', compactDiagnosticPayload({
+      stage: 'auto-v4-passages',
+      gatewayError: passagesResult.error,
+      httpStatus: passagesResult.status,
+      retryAfter: passagesResult.retryAfter,
+      truncatedJson: passagesResult.truncatedJson,
+      attempts: passagesResult.meta.attempts,
+    }));
     emitReadingV2AutoRawDebug(input.options, 'auto_v4_passages_debug_capture', {
       stage: 'auto-v4-passages',
       providerResult: 'failure',
@@ -3336,6 +3344,7 @@ const generateReadingV2AutoImportCandidateV4 = async (input: {
           code: 'gemini-request-failed',
           severity: 'error',
           message: error,
+          stage: 'auto-v4-passages',
           providerResult: 'failure',
         },
       ],
@@ -3352,6 +3361,15 @@ const generateReadingV2AutoImportCandidateV4 = async (input: {
   });
   if (!questionsResult.success) {
     const error = questionsResult.error ?? 'Auto V4 question parser failed.';
+    emitReadingV2AutoImportDiag(input.options, 'auto_v4_provider_stage_failed', compactDiagnosticPayload({
+      stage: 'auto-v4-questions',
+      gatewayError: questionsResult.failure?.error,
+      httpStatus: questionsResult.failure?.status,
+      retryAfter: questionsResult.failure?.retryAfter,
+      truncatedJson: questionsResult.failure?.truncatedJson,
+      attempts: questionsResult.failure?.meta?.attempts,
+      passageNumber: questionsResult.passageNumber,
+    }));
     emitReadingV2AutoRawDebug(input.options, 'auto_v4_questions_debug_capture', {
       stage: 'auto-v4-questions',
       providerResult: 'failure',
@@ -3366,6 +3384,7 @@ const generateReadingV2AutoImportCandidateV4 = async (input: {
           code: 'gemini-request-failed',
           severity: 'error',
           message: error,
+          stage: 'auto-v4-questions',
           passageNumber: questionsResult.passageNumber,
           providerResult: 'failure',
         },

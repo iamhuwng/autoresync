@@ -9,12 +9,90 @@ import {
 } from '@tabler/icons-react';
 import { TeacherStateBlock } from '../../components/teacher-ui';
 import type { ClassStudent } from '../../types/class.types';
-import { formatVietnamDate, formatVietnamDateTime } from './classPresentation';
+import {
+    formatVietnamDate,
+    formatVietnamDateTime,
+    studentAvatarTone,
+    studentRosterInitials,
+} from './classPresentation';
+
+type ClassStudentWithOptionalAvatar = ClassStudent & {
+    readonly avatarUrl?: string | null;
+    readonly photoURL?: string | null;
+};
+
+function resolveStudentAvatarSrc(
+    student: ClassStudentWithOptionalAvatar,
+    studentAvatarUrls?: Readonly<Record<string, string | null | undefined>>,
+): string | undefined {
+    const uidKey = (student.uid || '').trim();
+    const idKey = (student.id || '').trim();
+    const hydrated =
+        (uidKey ? studentAvatarUrls?.[uidKey] : undefined) ||
+        (idKey ? studentAvatarUrls?.[idKey] : undefined);
+    const candidate = hydrated || student.avatarUrl || student.photoURL;
+    if (typeof candidate !== 'string') return undefined;
+    const trimmed = candidate.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+}
+
+interface StudentRosterAvatarProps {
+    readonly name?: string | null;
+    readonly email?: string | null;
+    readonly seed: string;
+    readonly src?: string;
+}
+
+const StudentRosterAvatar: React.FC<StudentRosterAvatarProps> = ({
+    name,
+    email,
+    seed,
+    src,
+}) => {
+    const [failedSrc, setFailedSrc] = useState<string | null>(null);
+    const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+
+    const initials = studentRosterInitials(name, email);
+    const tone = studentAvatarTone(seed || name || email);
+    const showImage = Boolean(src && failedSrc !== src);
+    const ready = Boolean(showImage && loadedSrc === src);
+
+    return (
+        <span
+            className={`tc-roster-avatar tc-roster-avatar--${tone}`}
+            data-ready={ready ? '' : undefined}
+            data-testid="roster-student-avatar"
+            aria-hidden="true"
+        >
+            <span className="tc-roster-avatar__face">
+                <span className="tc-roster-avatar__initials">{initials}</span>
+                {showImage && src && (
+                    <img
+                        className="tc-roster-avatar__img"
+                        src={src}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        draggable={false}
+                        onLoad={() => setLoadedSrc(src)}
+                        onError={() => setFailedSrc(src)}
+                        ref={(el) => {
+                            if (el?.complete && el.naturalWidth > 0 && loadedSrc !== src) {
+                                setLoadedSrc(src);
+                            }
+                        }}
+                    />
+                )}
+            </span>
+        </span>
+    );
+};
 
 export interface ClassRosterTabProps {
     readonly classCode: string;
     readonly pendingStudents: readonly ClassStudent[];
     readonly activeStudents: readonly ClassStudent[];
+    readonly studentAvatarUrls?: Readonly<Record<string, string | null | undefined>>;
     readonly readOnly?: boolean;
     readonly canDecidePending?: boolean;
     readonly approvingStudentId: string | null;
@@ -31,6 +109,7 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
     classCode,
     pendingStudents,
     activeStudents,
+    studentAvatarUrls,
     readOnly = false,
     canDecidePending = true,
     approvingStudentId,
@@ -92,20 +171,29 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
                                 : !canDecidePending
                                     ? 'Only the class owner can approve or reject join requests'
                                     : undefined;
+                            const avatarSrc = resolveStudentAvatarSrc(student, studentAvatarUrls);
 
                             return (
                                 <div key={student.id} className="tc-pending-row">
-                                    <div className="tc-pending-row__info">
-                                        <strong className="tc-row-title">{student.name}</strong>
-                                        <span className="tc-row-meta">
-                                            {student.email && (
-                                                <>
-                                                    <span>{student.email}</span>
-                                                    <span aria-hidden="true">&middot;</span>
-                                                </>
-                                            )}
-                                            <span>Requested {formatVietnamDate(student.joinedAt)}</span>
-                                        </span>
+                                    <div className="tc-pending-row__identity">
+                                        <StudentRosterAvatar
+                                            name={student.name}
+                                            email={student.email}
+                                            seed={student.uid || student.id}
+                                            src={avatarSrc}
+                                        />
+                                        <div className="tc-pending-row__info">
+                                            <strong className="tc-row-title">{student.name}</strong>
+                                            <span className="tc-row-meta">
+                                                {student.email && (
+                                                    <>
+                                                        <span>{student.email}</span>
+                                                        <span aria-hidden="true">&middot;</span>
+                                                    </>
+                                                )}
+                                                <span>Requested {formatVietnamDate(student.joinedAt)}</span>
+                                            </span>
+                                        </div>
                                     </div>
                                     <div className="tc-btn-group">
                                         <button
@@ -204,12 +292,21 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
                                 {filteredActive.map((student) => {
                                     const isRemoving = removingStudentId === student.id;
                                     const historyTargetId = student.uid || student.id;
+                                    const avatarSrc = resolveStudentAvatarSrc(student, studentAvatarUrls);
                                     return (
                                         <tr key={student.id}>
                                             <td className="tc-td--primary">
-                                                <div className="tc-cell-primary">
-                                                    <strong>{student.name}</strong>
-                                                    {student.email && <small>{student.email}</small>}
+                                                <div className="tc-roster-identity">
+                                                    <StudentRosterAvatar
+                                                        name={student.name}
+                                                        email={student.email}
+                                                        seed={historyTargetId}
+                                                        src={avatarSrc}
+                                                    />
+                                                    <div className="tc-cell-primary">
+                                                        <strong>{student.name}</strong>
+                                                        {student.email && <small>{student.email}</small>}
+                                                    </div>
                                                 </div>
                                             </td>
                                             <td data-label="Presence">

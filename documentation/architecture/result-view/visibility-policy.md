@@ -1,5 +1,9 @@
 ﻿# Result View Visibility Policy
 
+## 2026-12-16 Teacher Workspace Findings Sweep — Writing Grading Studio Sync (F20)
+
+The `WritingGradingPage` Focused Studio design sync (`src/pages/WritingGradingPage.tsx` and `src/components/writing-grading/*`) preserves all existing Firestore `writing_submissions` access checks, grading lock acquisition/takeover/release lifecycle, and completion/regrade boundaries. Saved-result reads/writes, `test_results/{resultId}` RTDB rules, the two-step teacher visibility gate, homework feedback release gating, and student/teacher result ownership rules remain unchanged; companion `database.rules.json` updates in this sweep scope strictly to teacher book archiving under `material_catalog/books` and `material_summary_indexes/v1/*`.
+
 ## 2026-12-14 Teacher Classes & Class Detail Tier 2 Overhaul
 
 The Teacher Classes & Class Detail overhaul (`TeacherClassesPage.tsx`, `TeacherClassDetailPage.tsx`, `src/pages/teacher-classes/*`, `LinkCourseModal.tsx`, `ExtendCourseModal.tsx`, and `FEATURE_IDS.classes` telemetry entries in `src/config/featureRegistry.ts`) enforces owner/super-admin access checks on both initial class loads and live `subscribeToClass` updates, enforces read-only archived class controls, and disables owner-only join approvals for non-owner super-admins. Saved-result reads/writes, `test_results/{resultId}` RTDB rules, the two-step teacher visibility gate, homework feedback release gating, and student/teacher result ownership rules remain unchanged.
