@@ -82,3 +82,20 @@ work/
 trace-read/
 *.pyc
 sub2api-account-*.cliproxyapi.json
+
+# Track B local scratch & credential hygiene
+/mcp.json
+/output-tests.json
+/output-student-safe-tests.json
+/admin-vitest.json
+/build_error.txt
+/build_log.txt
+/build_output.txt
+/eslint_output.txt
+/test_out.txt
+/test_results.txt
+/test_results_utf8.txt
+/test_results.json
+/log.txt
+/log_utf8.txt
+/commit_msg.txt
