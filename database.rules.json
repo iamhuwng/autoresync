@@ -540,7 +540,9 @@
       },
       ".indexOn": [
         "courseId",
-        "moduleId"
+        "moduleId",
+        "materialId",
+        "originalMaterialId"
       ]
     },
     "course_enrollments": {

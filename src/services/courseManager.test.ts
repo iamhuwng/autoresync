@@ -1,8 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { getCourseByCode } from './courseManager';
-import { get, query, ref, orderByChild, equalTo } from 'firebase/database';
+import { getCourseByCode, hardDeleteCourse } from './courseManager';
+import { get, query, ref, orderByChild, equalTo, remove, update, set, type DataSnapshot } from 'firebase/database';
+import { logDelete } from './auditService';
 
 vi.mock('firebase/database');
+vi.mock('./firebase', () => ({ database: {} }));
+vi.mock('./auditService', () => ({ logCreate: vi.fn(), logUpdate: vi.fn(), logDelete: vi.fn() }));
+vi.mock('./notificationProducerClient', () => ({
+    notifyCommittedEvent: vi.fn(), createTrustedBulkNotifications: vi.fn(), createTrustedNotification: vi.fn(),
+}));
 
 describe('courseManager - getCourseByCode', () => {
     beforeEach(() => {
@@ -80,17 +86,68 @@ describe('courseManager - Archival & Deletion', () => {
         expect(lastCall![1]).toHaveProperty('hardDeleteAt', null);
     });
 
-    it('hardDeleteCourse: should remove course and associated records', async () => {
-        const { hardDeleteCourse } = await import('./courseManager');
-        const { remove, get: mockGet, update: mockUpdate } = await import('firebase/database');
+});
 
-        // Mock modules and materials check
-        (mockGet as any).mockResolvedValue({
-            exists: () => false
+describe('hardDeleteCourse', () => {
+    const snapshot = (value: object | null) => ({ val: () => value } as DataSnapshot);
+    const deletions = {
+        'courses/c1': null,
+        'course_modules/m1': null,
+        'course_modules/m2': null,
+        'course_materials/link1': null,
+    };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.mocked(ref).mockImplementation((_, path) => ({ path: path ?? '/' } as unknown as ReturnType<typeof ref>));
+    });
+
+    function populatedCourse() {
+        vi.mocked(get).mockResolvedValueOnce(snapshot({ m1: {}, m2: {} }))
+            .mockResolvedValueOnce(snapshot({ link1: {} }));
+    }
+
+    it('deletes the course, modules and links in one root update', async () => {
+        populatedCourse();
+        expect(await hardDeleteCourse('c1')).toEqual({ success: true });
+        expect(vi.mocked(query).mock.calls.map(([source]) => source)).toEqual([
+            { path: 'course_modules' }, { path: 'course_materials' },
+        ]);
+        expect(vi.mocked(orderByChild).mock.calls).toEqual([['courseId'], ['courseId']]);
+        expect(vi.mocked(equalTo).mock.calls).toEqual([['c1'], ['c1']]);
+        expect(vi.mocked(update).mock.calls).toEqual([[{ path: '/' }, deletions]]);
+        expect(remove).not.toHaveBeenCalled();
+        expect(logDelete).toHaveBeenCalledWith(null, 'course', 'c1', {
+            action: 'hard_delete', modulesDeleted: 2, materialsDeleted: 1,
         });
+    });
 
-        const result = await hardDeleteCourse('c1');
-        expect(result.success).toBe(true);
-        expect(remove).toHaveBeenCalled();
+    it('deletes only the course when both queries are empty', async () => {
+        vi.mocked(get).mockResolvedValueOnce(snapshot(null)).mockResolvedValueOnce(snapshot(null));
+        expect(await hardDeleteCourse('c1')).toEqual({ success: true });
+        expect(vi.mocked(update).mock.calls).toEqual([[{ path: '/' }, { 'courses/c1': null }]]);
+        expect(remove).not.toHaveBeenCalled();
+    });
+
+    it.each(['modules', 'materials'])('writes nothing if %s discovery fails', async (failed) => {
+        for (const dependency of ['modules', 'materials']) {
+            if (dependency === failed) vi.mocked(get).mockRejectedValueOnce(new Error('read denied'));
+            else vi.mocked(get).mockResolvedValueOnce(snapshot({ child: {} }));
+        }
+        expect(await hardDeleteCourse('c1')).toEqual({ success: false, error: 'read denied' });
+        expect(update).not.toHaveBeenCalled();
+        expect(remove).not.toHaveBeenCalled();
+        expect(set).not.toHaveBeenCalled();
+        expect(logDelete).not.toHaveBeenCalled();
+    });
+
+    it('reports a denied update without retrying individual deletes or recording success', async () => {
+        populatedCourse();
+        vi.mocked(update).mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+        expect(await hardDeleteCourse('c1')).toEqual({ success: false, error: 'PERMISSION_DENIED' });
+        expect(vi.mocked(update).mock.calls).toEqual([[{ path: '/' }, deletions]]);
+        expect(remove).not.toHaveBeenCalled();
+        expect(set).not.toHaveBeenCalled();
+        expect(logDelete).not.toHaveBeenCalled();
     });
 });
