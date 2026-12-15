@@ -39,4 +39,4 @@ feature-specific architecture rules remain in force.
 The current notification producer migration is incomplete; its existing
 per-feature host overrides and unavailable producer families are drift to
 repair, not examples for new features. See
-[`notification-producer-inventory.md`](../tasks/PRD0062/evidence/notification-producer-inventory.md).
+[`notification-producer-inventory.md`](../architecture/notification-producer-inventory.md).

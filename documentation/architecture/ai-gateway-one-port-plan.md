@@ -1,8 +1,8 @@
 # AI gateway ("one port") plan
 
-> **Status (2026-12-12): app-wide migration target.** The owner has expanded this plan from a scoped migration to the current app-wide AI boundary. The implementation is staged so existing workflows remain available while each caller moves behind the same named-task port.
+> **Status (2026-12-16): Shipped to production (`POST /ai/run`, `AiQuotaLedger`, `cloudflare/src/ai-gateway/tasks/`, and `src/services/ai-port/` landed in PRs `#382`–`#404` and rolled out on 2026-12-15; Track A bake gates #6–#7 remain tracked in [`2026-12-15-teacher-overhaul-and-ai-gateway-production-rollout.md`](../release-audits/2026-12-15-teacher-overhaul-and-ai-gateway-production-rollout.md) before retiring legacy direct-provider callers).**
 >
-> **Scope:** Every current LuyenTap AI workflow, including Reading V2 auto-import, THCS import and editor tools, answer-key tools, grading, writing suggestions, formative feedback, progressive feedback, AI status, and Listening V2 AI calls. The migration ends when feature code no longer selects providers, models, keys, browser-side cooldowns, or raw provider routes.
+> **Scope:** Every current LuyenTap AI workflow, including Reading V2 auto-import, THCS import and editor tools, answer-key tools, grading, writing suggestions, formative feedback, progressive feedback, AI status, and Listening V2 AI calls. The final cleanup completes when legacy compatibility routes and direct browser provider callers are retired after production bake verification.
 
 See the [app-wide implementation notes](./ai-gateway-app-wide-implementation-notes.md) for implementation details.
 
@@ -36,7 +36,9 @@ These are settled. Do not reopen them without the owner.
 | Gemini relay | The Deno relay exists for geo-location and stays in the Gemini path. Deno Deploy shuts down around April 2027, so replacing it is a **required** step (§8, step 9). |
 | Heavy model | `gemini-3.5-flash-lite` (PR #373), chosen for the most generous free tier among large-context models. |
 
-## 3. Current state
+## 3. Pre-migration baseline (historical context)
+
+> The items below describe the pre-migration direct-provider paths that `POST /ai/run`, `AiQuotaLedger`, `cloudflare/src/ai-gateway/tasks/`, and `src/services/ai-port/` replaced in PRs `#382`–`#404`. Legacy compatibility routes remain only until Track A bake checks (`#6`–`#7`) complete.
 
 ### 3.1 What exists
 
@@ -67,9 +69,9 @@ These are settled. Do not reopen them without the owner.
 3. Errors are classified by searching message text.
 4. Model IDs are hardcoded across many files. The December 2026 deprecation of `gemini-2.5-flash` needed a 15-file change (PR #373).
 
-### 3.4 Dead code
+### 3.4 Dead code (Removed)
 
-`src/services/ai/section-extractor.service.ts`, `src/services/ai/providers/hybrid.gemini.provider.ts`, and `src/services/ai/providers/hybrid.gemini.provider.test.ts` have no callers outside this 3-file cleanup group (`section-extractor.service.ts` and the test import `hybrid.gemini.provider.ts`).
+`src/services/ai/section-extractor.service.ts`, `src/services/ai/providers/hybrid.gemini.provider.ts`, and `src/services/ai/providers/hybrid.gemini.provider.test.ts` have been removed from the repository.
 
 ## 4. Constraints
 

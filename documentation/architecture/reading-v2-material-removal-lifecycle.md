@@ -1,7 +1,6 @@
 # Reading V2 Material Removal Lifecycle
 
-Status: current removal lifecycle contract. Detailed history lives in
-[`documentation/architecture/changelog/reading-v2-material-removal-lifecycle.md`](changelog/reading-v2-material-removal-lifecycle.md).
+Status: Active Reading V2 removal lifecycle contract.
 
 ## Contract
 

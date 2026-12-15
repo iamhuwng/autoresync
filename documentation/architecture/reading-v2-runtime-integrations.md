@@ -1,7 +1,6 @@
 # Reading V2 Runtime Integrations
 
-Status: current runtime integration contract. Detailed history lives in
-[`documentation/architecture/changelog/reading-v2-runtime-integrations.md`](changelog/reading-v2-runtime-integrations.md).
+Status: Active Reading V2 runtime integration contract.
 
 ## Runtime Authority
 

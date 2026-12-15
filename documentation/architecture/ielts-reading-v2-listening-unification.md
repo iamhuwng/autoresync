@@ -284,43 +284,58 @@ Treat these as obsolete:
 - "Legacy Mantine `AppShell` in `ListeningTestBuilder` means Mantine is approved shared architecture."
 - "Google Drive remains a supported upload, import, playback, validation, streaming, or compatibility feature."
 
-## Historical Artifact Authority Map
-
-Use historical docs for bounded purpose only:
-
-- `documentation/legacy-reference/loose-historical-docs/ielts-reading-v2-listening-unification-strategy.md`
-  - historical strategy rationale and protected-domain evidence; its phase sequencing is no longer an active work queue
-- `documentation/legacy-reference/loose-historical-docs/ielts-reading-v2-listening-unification-research.md`
-  - research snapshot and earlier reasoning context
-- `documentation/legacy-reference/loose-historical-docs/ielts-reading-v2-listening-unification-audit.md`
-  - corrected repo-state map, risk list, and protected-path evidence
-- `documentation/ielts-reading-v2-listening-unification-implementation-log.md`
-  - actual adoption evidence for shared primitives
-
-When one of these historical artifacts conflicts with current repo truth or this file, prefer this file plus current canonical architecture docs.
-
-## Verification Anchors
-
-Current verification anchors:
-
-- `src/features/assessment/shared/components/AssessmentAuthoringSection.tsx`
-- `src/features/assessment/shared/components/AssessmentAuthoringSection.test.tsx`
-- `src/features/assessment/shared/components/AssessmentStatusState.tsx`
-- `src/features/assessment/shared/components/AssessmentStatusState.test.tsx`
-- `src/features/assessment/shared/components/AssessmentValidationSummary.tsx`
-- `src/features/assessment/shared/components/AssessmentValidationSummary.test.tsx`
-- `src/pages/ReadingV2StudioPage.tsx`
-- `src/components/reading-v2/studio/ReadingV2SettingsPanel.tsx`
-- `src/skills/listening/builders/ListeningTestBuilder.tsx`
-- `src/__tests__/integration/ListeningTestPage.test.tsx`
-- `src/skills/listening/components/AudioPlayer.test.tsx`
-- `src/components/practice/ListeningPracticeView.test.tsx`
-
 ## Related Canonical Docs
 
 - `documentation/architecture/reading-v2-runtime-integrations.md`
 - `documentation/architecture/mobile-ielts-listening-audio-navigation.md`
 - `documentation/rules/mobile-ielts-listening-runtime-diagnostics.md`
 - `documentation/architecture/reading-v2-studio-review-issues-contract.md`
-- `documentation/architecture/reading-v2-runtime-integrations.md`
 - `documentation/architecture/ui-design-standards.md`
+
+## Approved Assessment Line-Budget Exceptions
+
+The following approved soft-budget exception records are validated by `scripts/check-assessment-unification-guardrails.mjs` when touched assessment production files exceed 400 logical lines:
+
+<!-- assessment-line-budget-exception
+path: src/components/reading-v2/studio/ReadingV2StimulusEditor.tsx
+line-count: 538
+responsibilities: passage table flowchart and diagram stimulus content editing; anchor creation label edits removal and linked-reference validation; latest-document-safe diagram upload completion and linked task-group summary
+split-alternatives: extract table and flowchart shell content editors into a bounded structured stimulus editor; extract canonical anchor mutation operations into a Reading V2 stimulus editing service
+rejection-reason: extract table and flowchart shell content editors into a bounded structured stimulus editor => this is a practical future seam but introduces new callback and content-narrowing boundaries unrelated to correcting diagram file persistence during baseline reconstruction; extract canonical anchor mutation operations into a Reading V2 stimulus editing service => this would relocate document-wide anchor deletion and publish-blocking reference issue construction even though this reconstruction changes image upload only
+approver: The Lord
+approver-role: Human Scope Reviewer
+status: approved
+-->
+
+<!-- assessment-line-budget-exception
+path: src/features/assessment/listening/storage/listeningAssetDelivery.service.ts
+line-count: 446
+responsibilities: canonical asset graph validation and retained-access authorization; byte range proof and signed delivery issuance refresh; distinction between retained assignment versions and active catalog versions
+split-alternatives: extract retained result solo and live authorization into a Listening delivery authorization module; extract byte range response validation into a Listening delivery range probe module
+rejection-reason: extract retained result solo and live authorization into a Listening delivery authorization module => moving every authorization branch would obscure review of the small retained homework policy correction; extract byte range response validation into a Listening delivery range probe module => changes exports imports and focused tests without helping validate the changed retention boundary
+approver: Codex ci_budget_review
+approver-role: Independent Architecture Reviewer
+status: approved
+-->
+
+<!-- assessment-line-budget-exception
+path: src/skills/listening/builders/ListeningTestBuilder.tsx
+line-count: 4421
+responsibilities: legacy Image-Mode Listening wizard step composition and question image editing; strict native question serialization preserving context image explanation acceptable answers timer and option labels; shared BYO Backblaze B2 DraftAudioChooser and legacy R2 audio preview coordination; trusted draft publish conflict-token discard restore archive and recovery orchestration
+split-alternatives: extract remaining Image-Mode wizard steps into separate route-local builder components during Listening V2 release; rewrite legacy Image-Mode builder onto the Listening V2 Studio shell
+rejection-reason: extract remaining Image-Mode wizard steps into separate route-local builder components during Listening V2 release => this change only retired legacy text-mode and shrank the file by 358 lines while preserving Image-Mode Listening untouched to avoid regressing existing Image-Mode authoring; rewrite legacy Image-Mode builder onto the Listening V2 Studio shell => Image-Mode Listening is an explicitly preserved legacy boundary outside Listening V2 Studio scope
+approver: iamhuwng
+approver-role: Human Architecture Reviewer
+status: approved
+-->
+
+<!-- assessment-line-budget-exception
+path: src/components/reading-v2/studio/ReadingV2StudioShell.tsx
+line-count: 1229
+responsibilities: Reading V2 Studio Ambient Editorial shell orchestration and workflow callbacks; keyboard J next-issue navigation and exact option focus routing; save publish conflict-recovery preview 40-step undo/redo tab-lease lock/banner in-Studio import modal 1-click source resolution and Slice E word-limit repair instruction-edit recording coordination
+split-alternatives: extract save publish and conflict-recovery workflow controller hook into Slice B3; extract keyboard J navigation and DOM focus resolver into a separate hook during Slice B3
+rejection-reason: extract save publish and conflict-recovery workflow controller hook into Slice B3 => Slice B3 focused on bounded hook extraction (useReadingV2StudioAutosave, useReadingV2UndoHistory, useReadingV2TabLease, ReadingV2ImportModal all strictly <= 400 lines) while keeping save/publish/conflict wiring in the shell to avoid destabilizing active publish/conflict contracts; extract keyboard J navigation and DOM focus resolver into a separate hook during Slice B3 => focus routing depends directly on passage expansion and accordion state transitions owned by the shell
+approver: GPT 6.2 Sol (High) Manager Audit / Track B Slice B3
+approver-role: Technical Architecture Reviewer
+status: approved
+-->

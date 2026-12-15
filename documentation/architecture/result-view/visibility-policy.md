@@ -26,13 +26,6 @@ its super-admin checks. These controls manage the AI gateway's model and key
 metadata. Saved-result access continues to use the ownership and release rules
 below.
 
-## 2026-12-10 AI Gateway admin controls
-
-The Worker authorizes gateway switches, health, and key reconciliation through
-its super-admin checks. These controls manage the AI gateway's model and key
-metadata. Saved-result access continues to use the ownership and release rules
-below.
-
 ## 2026-12-07 IELTS Listening V2 Master-as-Collection Editor
 
 The Listening V2 Master Editor saves pending visibility with the owner draft. Publishing applies it to the catalog and Master metadata using the existing Worker rules. `listeningV2M4Rules.emulator.test.ts` exercises collection draft writes and verifies pending visibility leaves catalog metadata private. Saved-result visibility continues to use the result ownership and release rules below.
@@ -76,10 +69,9 @@ denied.
 The separately scoped operator repair for the two owner-reported records is an
 administrative permission correction, recorded with exact identities and an
 intent/outcome audit. It is not a general teacher issuance path, a historical
-authorship claim, or a Firebase rule relaxation. Its limitations are recorded in
-the [change record](../changelog/teacher-writing-homework-access-2026-11-04.md).
+authorship claim, or a Firebase rule relaxation.
 
-The exact repair completed on 2026-11-04: live rule evaluation allowed both owner reads and denied both unrelated-user reads. The [release evidence](../../release-audits/2026-11-04-teacher-writing-homework-access.md) distinguishes this permission proof from the waived browser flow.
+The exact repair completed on 2026-11-04: live rule evaluation allowed both owner reads and denied both unrelated-user reads (browser flow waived).
 
 ## 2026-10-30 Listening Classic observability
 
@@ -188,9 +180,7 @@ Removing `/profile/complete` from route security does not change result visibili
 
 ## 2026-10-18 Reading backend source reconciliation
 
-Reading homework ownership is derived from the saved assignment createdBy field after assignment ID and material binding checks, including public material authored by another teacher. Teacher discovery uses teacher_result_keys/{teacherId}/{resultId}: true. This reconciles source with the active Worker; it grants no new browser permissions.
-
-See [the dated remaining-work record](../../release-audits/2026-10-18-remaining-nonbook-work.md).
+Reading homework ownership is derived from the saved assignment `createdBy` field after assignment ID and material binding checks, including public material authored by another teacher. Teacher discovery uses `teacher_result_keys/{teacherId}/{resultId}: true`. This reconciles source with the active Worker; it grants no new browser permissions.
 
 ## 2026-10-20 Reading V2 multiple-slot review
 

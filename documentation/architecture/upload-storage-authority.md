@@ -1,12 +1,12 @@
 # Upload And Storage Authority
 
 Status: Active
-Last Updated: 2026-07-07
+Last Updated: 2026-12-16
 Owner: Frontend Platform
 
 ## Decision
 
-All active user-facing file uploads use Cloudflare R2.
+All active user-facing platform uploads use Cloudflare R2 (`R2_BUCKET=kahoot-media` for general media and private `LISTENING_AUDIO_BUCKET=luyentap-listening-audio-private` for Listening audio), alongside BYO Backblaze B2 external audio credentials and `luyentap-book-pdf-prod` for Book PDF delivery.
 
 Google Drive is obsolete across all product features. It is not an approved upload, import, streaming, playback, validation, or compatibility path.
 
@@ -101,38 +101,9 @@ Listening authoring uploads audio through `r2StorageService.uploadAudioReplaceme
 
 No active UI import of `src/services/googleDrive.js` was found during the 2026-06-19 source audit.
 
-### Deployed Upload Worker Truth
+### Deployed Upload Worker & Spark-Tier Backend Routing
 
-PRD-0055 Task 2.11 deployed the hardened S0 upload Worker to production, Task 2.12 proved the current post-migration rollback/version-pin path, and Task 2.15 completed parent acceptance.
-
-Current read-only production truth verified on 2026-06-25:
-
-- Worker: `r2-upload-signer`.
-- Active version: `11af545a-479b-4063-a899-d475dd57d2b5` at `100%`.
-- Active deployment message: `PRD-0055 Task 2.12 restore hardened production version`.
-- Hardened version message: `PRD-0055 Task 2.11 Phase C production Worker deploy`.
-- Recovery version proven compatible during Task 2.12: `959065cd-8399-4000-b479-d8303a2f18ad`.
-- Pre-S0 version `20dd8429-5be1-4105-baed-f6dc5af68098` is historical evidence only and is not a valid current Worker rollback target after Durable Object migration `v1-upload-grant-replay-ledger`.
-- Required active bindings are present by name and shape: `UPLOAD_GRANT_SECRET`, `UPLOAD_GRANT_REPLAY_LEDGER`, `R2_BUCKET=kahoot-media`, `UPLOAD_RATE_LIMITER` at 30 requests / 60 seconds, `FIREBASE_PROJECT_ID=temp-a1437`, and `PUBLIC_URL`.
-- The deployed S0 contract requires Firebase-authenticated upload/move authorization, verified owner identity, exact CORS origins, canonical prefix/path authority, opaque HMAC grants, replay protection, rate limiting, and the 50 MB per-request/per-file ceiling.
-
-Task 2.15 parent acceptance re-ran local proof, read-only deployed Worker version/binding checks, deployed negative probes, one unique authorized upload/move/content proof, cleanup, and 404/API absence checks. It did not change lifecycle behavior, Worker code, Worker traffic, secrets, Firebase Hosting, Firebase auth, existing R2 objects, or Task 3 state.
-
-### PRD-0056A Deployed Worker Bridge
-
-PRD-0056A now has a deployed Spark-safe Worker-only bridge for Worker-local Listening upload-session and asset identity, owner-scoped `media_asset_upload_sessions/{ownerId}/{uploadSessionId}` bootstrap records written through Firebase RTDB REST, Worker-issued bridge upload grants, Worker-side `assetGrant` verification for canonical `temp/listening/{ownerId}/{uploadSessionId}/{assetId}-{sanitizedFileName}` keys, and compatibility retention for non-bridge S0 callers under `temp/listening-audio/{uid}/...`.
-
-Current local proof includes functions compile, facade tests, executable RTDB emulator rules proof, focused Worker bridge tests, existing S0 Worker/security suites, immutable insecure-baseline RED proof, app build, and local Wrangler dry-run. The emulator RED cycle found and fixed an RTDB ancestor-rule inheritance issue that allowed root super-admin browser writes to mutate the bridge subtree, so `database.rules.json` now includes the minimal root `.write` narrowing required to keep `media_asset_upload_sessions/**` browser write-denied. Follow-up local hardening rejects browser-supplied lifecycle/session-record fields and zero-byte media contracts, preserves the Worker bridge `missing_size` 411 path when `Content-Length` is absent, keeps exact approved Worker bridge origins at `https://kahut1.web.app`, `http://localhost:5173`, and `http://localhost:5174`, and preserves an existing owner/idempotency-HMAC session if a concurrent create wins between query and write. Independent review on 2026-06-27 found three real blockers in the then-current candidate: dead `VITE_LISTENING_UPLOAD_SESSION_FUNCTIONS_URL` fallback in `src/services/r2Storage.ts`, dead focused Worker bridge coverage because `cloudflare/vitest.config.mjs` excluded `cloudflare/test/**/*.test.ts`, and stale authority wording around the root `.write` narrowing. Those blockers are corrected, focused reruns are green, and two corrective independent re-reviews on 2026-06-27 passed: spec/doc/rules boundary PASS and runtime/test-discovery PASS.
-
-Current deployed/current truth recorded on 2026-06-27:
-
-- Worker `r2-upload-signer` is active at version `3687d2e0-4718-4c0b-9c84-7f81749c31fb`, deployment `b0bb984c-e666-4535-9af0-85c354d75993`, at 100%.
-- Version detail confirms `FIREBASE_DB_URL`, `FIREBASE_PROJECT_ID=temp-a1437`, `R2_BUCKET=kahoot-media`, Durable Object migration `v1-upload-grant-replay-ledger`, rate namespace `205512`, and secret bindings by name for `GOOGLE_SA_KEY`, `LISTENING_UPLOAD_SESSION_GRANT_SECRET`, and `UPLOAD_GRANT_SECRET`.
-- Firebase RTDB rules are deployed for `media_asset_upload_sessions/**` owner-read/browser-write-denial plus the minimal root `.write` narrowing required to prevent ancestor-rule bypass.
-- Deployed proof passed create-session, issue-asset, cross-owner issue denial, cross-owner upload denial, owner upload, owner RTDB read, browser RTDB mutation denial, public R2 content read with SHA-256 `8cb78897dbf5328c6a78c31684ac7c097aa4f7afd6707be70d659fce7cb29015`, and proof-object cleanup to 404.
-- Recovery rehearsal passed by activating S0 recovery version `959065cd-8399-4000-b479-d8303a2f18ad` at 100% and restoring split bridge version `3687d2e0-4718-4c0b-9c84-7f81749c31fb` at 100%; post-restore create-session smoke returned 200.
-
-### Spark-Tier Backend Routing
+Live production Worker deployment versions and active bindings are tracked in the current production rollout audit ([`documentation/release-audits/2026-12-15-teacher-overhaul-and-ai-gateway-production-rollout.md`](../release-audits/2026-12-15-teacher-overhaul-and-ai-gateway-production-rollout.md)) rather than hardcoded as point-in-time UUIDs here.
 
 Firebase project `temp-a1437` intentionally remains Spark-tier. When a Listening storage or authoring capability needs trusted backend authority that Spark-tier Firebase cannot provide, the approved production alternative is Cloudflare Worker + Firebase RTDB REST + Cloudflare Worker secrets.
 
@@ -142,34 +113,16 @@ Firebase project `temp-a1437` intentionally remains Spark-tier. When a Listening
 | RTDB browser access | Browser reads/writes only where RTDB rules explicitly permit owner-scoped access. |
 | Trusted canonical mutation | Cloudflare Worker writes through Firebase RTDB REST using Worker-held service credentials. |
 | Backend secrets | Cloudflare Worker secrets/bindings, not Firebase Secret Manager. |
-| Object storage | Cloudflare R2. |
+| Object storage | Cloudflare R2 (`R2_BUCKET=kahoot-media`, private `LISTENING_AUDIO_BUCKET=luyentap-listening-audio-private`) and BYO Backblaze B2 external audio. |
 | Scheduled/reconciliation work | Cloudflare Worker scheduled/cron-style owner or approved local planner until separately deployed. |
 
-Firebase Functions, Cloud Functions, Firebase Secret Manager, and Blaze-only scheduled backend paths are not production targets for PRD-0057 authoring, PRD-0058 lifecycle/reconciliation, or related Listening trusted mutations unless the product owner explicitly reverses the Spark-tier constraint. Existing `functions/src/listening-authoring/**` work, if retained, is reusable local/shared core and test evidence only, not production deploy authority. As of the 2026-06-29 selected-teacher proof, PRD-0057 authoring mutations have deployed/current Worker proof on `r2-upload-signer` version `34970bd6-feb7-4520-87f1-fa6341dc0ba0`; single selected-teacher Worker HTTP proof passed with artifact `output/prd0055-task5-selected-teacher-worker-proof/selected-teacher-worker-proof.json`; the authoring write flag was verified `false` afterward. Natural browser UI write proof, cleanup/deletion, private delivery, and reconciliation execution remain separate gates.
+Firebase Functions, Cloud Functions, Firebase Secret Manager, and Blaze-only scheduled backend paths are not production targets unless the product owner explicitly reverses the Spark-tier constraint. Retained `functions/src/**` modules are shared TypeScript core imported by Cloudflare Workers and tests, not Firebase Functions deployment targets.
 
-> Historical local-status snapshot before the 2026-06-29 authority-unblock gate:
+### Lifecycle Security Invariants
 
-- At that historical snapshot, Task 4.2 through Task 4.19 and parent Task 4.0 were complete locally after corrective unblock fixes. The then-current source included the bounded registry, commit, reference, lifecycle-intent, metrics, and rollback foundations described below. Task 5.1 through Task 5.15 were complete locally; Task 5.16 and later were still pending at that point. This paragraph is historical and is superseded by current status item 5 below.
+Before adding any durable cleanup or standalone delete capability:
 
-Historical authority correction, 2026-06-29, later superseded by the Batch D closure packet: the A-C gate was blocked at that time because real Database Emulator startup rejected the legacy frozen-row rule at `database.rules.json:649:28` with `! only operates on booleans.` Frontend proof timed out once at `ListeningTestBuilder.test.tsx:187` during concurrent proof, then passed 14/14 standalone; timing sensitivity remains a proof-risk note for broader concurrent runs.
-
-### Remaining Lifecycle Gaps
-
-Current code does not yet satisfy the retention contract below:
-
-- current authoring UI has not yet been rewired to expose the new replacement-safe helper; Task 5 must consume it before user-facing replacement is enabled;
-- legacy temp-to-permanent movement can leave a saved record using an expiring temp URL when canonical bridge metadata/committer is absent;
-- Listening test deletion removes the RTDB record but does not remove its R2 audio;
-- abandoned/cancelled upload cleanup now has local intent helpers, but no deployed trusted cleanup executor or authoring event wiring exists yet;
-- no deployed Listening-specific trusted delete endpoint, durable cleanup runner, or replacement/cleanup-specific authoring UI controls currently exist; Task 6 Batch A adds local deletion-governance planning/tests for a separate audited administrative operation, Task 6 Batch C adds local dry-run historical inventory plus local backup-governance tests, Task 6 Batch D adds local authorized-delivery/result-review client and Worker route proof, Task 6 Batch E adds local rollout/metrics/rollback proof without cleanup execution or remote mutation, Task 6 Batch F records independent verification plus parent acceptance after owner acceptance and read-only Firebase shallow proof for the no-op selected-teacher media reconciliation sample, and PRD-0055 Task 8/9 closure work now has deployed Worker/Hosting proof for live private delivery issuer routes without final selected/percentage/full rollout acceptance;
-- the one-day `temp/` lifecycle rule is represented in checked-in R2 configuration and local verification, but it has not been deployed in this no-deploy packet;
-- durable cleanup execution, rollback-grace execution, and replacement/cleanup-specific authoring UI consumption remain unimplemented. Task 5 Batch C now consumes the trusted authoring workflow for Save draft and Publish UI locally, without selected-teacher rollout or deployment. Task 4.15 local code added metrics sink wiring, threshold metadata, and product-owner accepted-risk approval for known untracked permanent audio as legacy-only risk. Task 4.16 local code added rollback controls, but no rollout switch was deployed. The corrective Task 4 foundation patch added fail-closed temp URL persistence, committed retry reverify, and reconciliation queueing without deploying cleanup execution. Task 6 Batch A local code adds deletion-governance tests/planning for pending-delete-to-deleted, immediate reference recheck, 90-day metadata-only tombstones, and separate audited admin deletion; it still does not delete objects or run cleanup. Task 6.3 local code adds bounded repository-backed dry-run hourly-temp and daily-pending-delete reconciliation with injected report/checkpoint persistence, selected-teacher proof gating, object/R2/Firebase/wall-clock/cost budgets, capacity-stop aborts, no continuation after abort, same-tick pending-delete reference recheck, and fail-closed owner/reference/rollback/backup guards. Task 6.4 local code adds dry-run/report-only historical orphan inventory with retained-reference exclusion and accepted-risk records but no production inventory or deletion. Task 6.5 local `r2-backup-worker/` code adds audio-object backup governance, restore authority checks, GDPR/permanent-delete filtering, backup-copy live-reference exclusion, and a local drill while preserving Task 4 registry backup/restore acceptance. Task 6 Batch D local code adds trusted-server authorized delivery issuance, result-review resolver proof, default saved-result client/Worker route authority, saved-result core consumption, and browser range proof for result review only. Task 6 Batch E local code adds a rollout evaluator for accepted selected-teacher/result-review proof, Task 6 lifecycle metrics, and rollback result-review public fallback. Task 6 Batch F records independent verification, owner acceptance, read-only Firebase shallow proof, Task 6.13 parent acceptance, and parent Task 6.0 closure. PRD-0055 Task 8/9 closure work now adds deployed private delivery route/readback proof for live sessions (`/listening-delivery/live`, `/solo`, `/content`) and internal fixture API proof, but it still does not delete objects, mutate cleanup state, deploy a scheduled runner, complete selected/percentage/full rollout, prove final deployed/private browser role behavior, or rehearse controlled recovery/version pinning.
-
-Treat these as implementation gaps for a later storage workstream, not as approved behavior.
-
-Before adding any cleanup or standalone delete capability:
-
-1. preserve the deployed S0 upload/move security contract;
+1. preserve the deployed S0 upload/move security contract (Firebase ID token auth, exact CORS origins, opaque HMAC grants, replay ledger, rate limiting, and 50 MB per-file ceiling);
 2. require authenticated teacher/service identity for lifecycle operations;
 3. validate owner, upload session, asset ID, retained references, allowed prefix, and operation;
 4. reject arbitrary client-provided destination/delete keys;
@@ -324,8 +277,7 @@ Abandoned, cancelled or late-finishing uploads therefore expire asynchronously;
 immediate server-side cancellation/deletion is not a completion guarantee.
 Do not port PR #151's writer reservations, restore fencing or scheduled sweep
 to provide that optimization. This decision does not enable durable-asset
-garbage collection. See the
-[Listening cleanup closure](../legacy-reference/retired-system-docs/listening-cleanup-reconciliation-20261017.md#2026-10-27-closure-decision).
+garbage collection.
 
 - upload abandoned without save -> temp lifecycle expiry;
 - Listening upload cancelled -> temp lifecycle expiry; immediate deletion is not guaranteed;

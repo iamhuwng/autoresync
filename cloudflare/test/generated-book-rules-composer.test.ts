@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import generatedRules from '../../database.rules.json';
-import databaseRules from '../../firebase.prd0062-118-rules.rollback.json';
+import databaseRules from './fixtures/firebase.prd0062-118-rules.rollback.json';
 import trustedReportSource from '../../src/services/book-activity/bookIntegrityReport.service.ts?raw';
 import trustedPreviewSource from '../src/upload-worker/book-activity-integrity/ticket91-preview-rtdb.ts?raw';
 import fragment04 from '../src/upload-worker/book-rules/fragments/04.json';

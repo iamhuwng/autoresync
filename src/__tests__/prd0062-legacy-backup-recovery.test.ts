@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { expect, describe, it } from 'vitest';
 import { createBookRuntimeRecoveryAdapter, createBookRuntimeRecoveryProjection, InMemoryBookRuntimeRecoveryProjectionStore } from '../services/book-activity/bookRuntime.recovery';
@@ -257,7 +258,7 @@ describe('PRD0062 AC-LR-001 legacy, metadata-only, and deterministic recovery', 
       .resolves.toMatchObject({ report: { rebuilt: 0, skippedIdempotent: 1 } });
 
     const executionId = process.env.PRD0062_EXECUTION_ID ?? 'local';
-    const artifactDirectory = path.resolve(`artifacts/prd0062-acceptance/AC-LR-001/${executionId}`);
+    const artifactDirectory = path.join(os.tmpdir(), 'luyentap-prd0062-acceptance', 'AC-LR-001', executionId);
     await mkdir(artifactDirectory, { recursive: true });
     await writeFile(path.join(artifactDirectory, 'result.json'), JSON.stringify({
       caseId: 'AC-LR-001',

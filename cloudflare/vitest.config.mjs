@@ -17,9 +17,10 @@ export default defineConfig({
     }),
   ],
   test: {
-    include: ['__tests__/**/*.test.js', 'test/**/*.test.ts'],
+    include: ['__tests__/**/*.test.js', 'test/**/*.test.ts', 'src/upload-worker/**/*.test.ts'],
     exclude: [
       ...configDefaults.exclude,
+      'test/**/*.emulator.test.ts',
       'test/thcs-gemma-worker.test.ts',
       'test/ai-gateway-*.test.ts',
       'test/ai-quota-ledger*.test.ts',

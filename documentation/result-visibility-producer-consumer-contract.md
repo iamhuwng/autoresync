@@ -8,7 +8,6 @@ Qualify replacement Rules/ancestors and coherent App/Worker callers before paren
 
 Companion docs:
 - `documentation/architecture/result-visibility-ownership-governance.md`
-- `documentation/architecture/changelog/homework-result-visibility-repair.md`
 - `documentation/rules/result-visibility-review-checklist.md`
 - `documentation/architecture/result-view/visibility-policy.md`
 
@@ -109,10 +108,6 @@ Minimum fields:
 - local page-level visibility filtering once the shared services exist
 - solo-practice teacher index writes
 - generic homework `context.source.submissionId` treated as `writing_submission`
-
-## Canonical integration status — 2026-10-03
-
-The notification amendments above are integrated documentation from the completed owner release. Canonical integration and its local commit remain pending; local activation/verification limits are recorded in the [canonical integration checkpoint](tasks/notification-system-upgrade-plan.md#canonical-integration-checkpoint--2026-10-03). No current remote-state or new release claim is made here.
 
 ## 2026-12-14 Private Solo Homework Receipt & Class/Group Writing Authority
 

@@ -4,39 +4,29 @@
 
 Reading V2 Studio omits the shared teacher top navigation. Its own workspace toolbar provides Exit, Save Draft, Preview and Publish. Teacher Lobby and other teacher pages retain their shared header.
 
-## Teacher Mantine Replacement Standard
+## Zero-Mantine Standard (Rule 15)
 
-Teacher-facing UI follows the same no-Mantine rule as student-facing UI.
+`@mantine/*`, `postcss-preset-mantine`, and `postcss-simple-vars` are **fully retired and uninstalled** repo-wide (PR `#443`) and enforced with zero tolerance by `npm run lint:mantine` (`scripts/check-mantine-boundary.mjs`).
 
 Required behavior:
 
-- do not add new `@mantine/*` imports in teacher pages, shells, modals, forms, or cards
-- when editing a teacher component or route region that already uses Mantine, replace the Mantine component/hook in the touched area with native HTML/CSS, shared repo primitives, or approved platform helpers
-- treat remaining Mantine on teacher routes as transitional residue, not a design-system option
-- if replacement would expand beyond the touched teacher surface, document the deferred residue with file path, component name, and reason
-
-Forbidden patterns:
-
-- using Mantine as the default implementation for new teacher UI
-- adding nested Mantine providers to make a teacher surface work
-- preserving touched Mantine wrappers in a teacher UI rewrite without a documented deferral
+- never import or install any `@mantine/*` package in Teacher, Student, Admin, or runtime UI
+- use native semantic HTML/CSS, shared workspace primitives (`src/components/teacher-ui/`, `src/components/student/ui/`, `src/components/assignment/NativeDialog.tsx`), and shared `toast` announcements
 
 ## Teacher Full-Page Result Standard
 
-Teacher-facing result history and result detail pages opened from Teacher view must render as teacher pages, not detached standalone screens.
+Teacher-facing result history and result detail pages opened from Teacher view must render inside the shared Teacher Workspace shell, not detached standalone screens.
 
 Required layout:
 
-- teacher shell wrapper or native AppShell-equivalent container; legacy Mantine `AppShell` is transitional only
-- `TeacherHeader`
-- teacher page title/introduction block
-- teacher page content container for analytics, filters, history, and detail content
+- `TeacherShellRoute` / `TeacherWorkspaceShell` (`RecordDetailLayout` archetype) with `TeacherWorkspaceHeader`
+- page content container inside `main` for analytics, filters, history, and detail content
 
 Required behavior:
 
 - access-lost states render inside the teacher shell
 - loading and error states render inside the teacher shell
-- detail pages opened from teacher history keep teacher navigation chrome
+- detail pages opened from teacher history keep teacher navigation chrome and `TeacherOriginState` back-navigation
 
 Forbidden patterns:
 
@@ -44,23 +34,14 @@ Forbidden patterns:
 - standalone generic result screens opened from teacher workflows
 - detached access-denied replacements that throw the user out of the teacher surface when mid-view access is revoked
 
-## Teacher Lobby Shell And Material Card Standard
+## Teacher Workspace Shell And Material Card Standard
 
-Teacher Lobby pages must keep teacher chrome stable across desktop, narrow desktop/tablet, and phone widths.
-
-Required layout:
-
-- `TeacherHeader`
-- full inline teacher navigation only when there is room for the tab row
-- compact teacher-navigation hamburger dropdown before tab text collides with notification/profile controls
-- mobile drawer only for phone-sized layouts
-- summary material cards in the existing lobby grid/list pattern
+Teacher Workspace pages mount inside `TeacherShellRoute` (`src/routes/TeacherShellRoute.tsx`, `src/styles/teacher-workspace.css`) and keep chrome stable across desktop, tablet landscape/portrait, and phone widths. See [`documentation/teacher-view/README.md`](../teacher-view/README.md) and [`documentation/design/teacher-overhaul-playbook.md`](../design/teacher-overhaul-playbook.md) for the full shell, 4 Page Archetypes, and Warm-Matte primitive kit.
 
 Required behavior:
 
-- the compact teacher-navigation hamburger is valid for narrow desktop/tablet overflow, not only mobile
-- compacting `TeacherHeader` is a density change only: preserve the existing white/glass header chrome, navigation order, active/inactive variants, and profile/notification placement
-- header tab corners may be sharper, around the 3px-5px range, but must remain recognizably the same shared header buttons
+- `TeacherWorkspaceHeader` stays attached to the top page/shell edge; page padding and max-width live strictly inside `main`
+- no direct legacy `<TeacherHeader>` usage, no `variant="glass"` cards, no CSS `zoom:`, and no `window.alert/confirm/prompt` on migrated teacher surfaces (enforced by `npm run check:teacher-legacy`)
 - `SearchFilterBar` search inputs use the shared SVG `SearchIcon`
 - long material-card titles clamp to two visible lines and expose the full title through tooltip/title text
 - leading material icons and accents use the semantic taxonomy in `documentation/architecture/teacher-material-visual-taxonomy.md`
@@ -68,9 +49,8 @@ Required behavior:
 
 Forbidden patterns:
 
-- full teacher tab rows that wrap, squeeze, or overlap user controls on narrow screens
-- shared `TeacherHeader` visual redesigns bundled into page-tab, search-bar, or content-area polish without an explicit header-branding request
-- emoji-only input icons where a shared SVG icon exists
+- wrapping shared teacher headers in outer page padding or letting floating header controls overlap page headings/actions
+- emoji-only input or primary nav icons where shared SVG/Tabler icons exist
 - card titles expanding past two lines and pushing action controls down
 - nested modal/card chrome inside the shared `TestCreationModal` setup step
 

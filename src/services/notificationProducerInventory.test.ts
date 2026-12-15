@@ -7,9 +7,7 @@ const sourceRoot = join(root, 'src');
 const inventoryPath = join(
     root,
     'documentation',
-    'tasks',
-    'PRD0062',
-    'evidence',
+    'architecture',
     'notification-producer-inventory.md',
 );
 const sourceExtensions = /\.(?:js|jsx|ts|tsx)$/u;

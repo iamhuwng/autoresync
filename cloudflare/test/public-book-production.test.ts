@@ -6,7 +6,7 @@ import { makeBookAssemblyPublicationScope } from './book-delivery.fixture';
 import { resolveBookResultVisibility } from '../src/upload-worker/book-results/authorization';
 import { bookResultGroupsPath } from '../src/upload-worker/book-results/repository';
 import { composeGeneratedBookRules, FINAL_BOOK_RULE_FRAGMENT_IDS } from '../src/upload-worker/book-rules/generated-fragment-composer';
-import rollbackRules from '../../firebase.prd0062-118-rules.rollback.json';
+import rollbackRules from './fixtures/firebase.prd0062-118-rules.rollback.json';
 
 const fragments = import.meta.glob('../src/upload-worker/book-rules/fragments/*.json', { eager: true, import: 'default' });
 

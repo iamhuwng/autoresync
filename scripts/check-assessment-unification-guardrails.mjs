@@ -12,7 +12,7 @@ import ts from 'typescript';
 
 const SOURCE_FILE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs']);
 const ASSESSMENT_PRODUCTION_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.css']);
-const FINDINGS_PATH = 'tasks/findings-of-tasks-0055-prd-ielts-reading-v2-listening-unified-assessment-platform.md';
+const FINDINGS_PATH = 'documentation/architecture/ielts-reading-v2-listening-unification.md';
 
 const SHARED_BOUNDARY_ROOTS = 'components\\/reading-v2|services\\/reading-v2|skills\\/listening|services\\/listeningTestStorage|services\\/r2Storage|hooks\\/audio|hooks\\/monitor';
 const LISTENING_READING_ROOTS = 'components\\/reading-v2|services\\/reading-v2|reading-v2';

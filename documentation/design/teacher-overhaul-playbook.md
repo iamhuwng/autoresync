@@ -12,14 +12,9 @@ labels:
 
 # Teacher View Overhaul Playbook — Shell, Page Archetypes & Standard Procedure
 
-**Authority:** This playbook is the single operational standard for every remaining Teacher View slice. It pairs with [LuyenTap Unified Product Design System](luyentap-unified-design-system.md), [Active Teacher Experience Checkpoint](teacher-experience.md), and [DESIGN.md](../../DESIGN.md).
+**Authority:** This playbook is the operational standard for all Teacher Workspace architecture, archetypes, shared primitives, and verification gates. It pairs with [LuyenTap Unified Product Design System](luyentap-unified-design-system.md), [Teacher View Hub](../teacher-view/README.md), and [DESIGN.md](../../DESIGN.md).
 
-**Why this document exists:** Our first three slices exposed predictable failure modes when pages were handed off as generic "redesigns":
-1. **Timid legacy patching ("redesign" trap):** On `/teacher/students`, the implementor shipped strong backend callables but left `TeacherStudentsPage.tsx` mounted on legacy `<TeacherHeader>` (without workspace chrome), a duplicate `<h1>`, a banned explanatory subtitle, legacy stat badges, and `<Card variant="glass">`.
-2. **No shared shell or page templates in code:** `TeacherWorkspaceHeader.tsx` is still an opt-in 128-line branch inside legacy `TeacherHeader.tsx` with hardcoded 2-level breadcrumbs, manually wrapped per page, and diverged across two unmerged worktrees (`C:\repos\hocthem` vs. `C:\repos\hocthem-wt-teacher-materials`).
-3. **Mixed mega-turns & unverified visual completion:** Bundling backend state machines with UI reimagination and accepting unit tests without populated live-browser sign-off allowed visual regressions and legacy residue to pass as "done."
-
-Every future Teacher View implementation and review agent **must** follow the contracts and 6-gate SOP below.
+**Background & Current State (reconciled 2026-12-16):** The initial overhaul wave (PRs `#405`–`#426`, `#443`, `#447`) shipped the unified persistent `TeacherShellRoute`, all 4 Page Archetypes, the Warm-Matte UI Kit & `NativeDialog`, Teacher Schedule, Global Workspace Search, full `@mantine/*` retirement, and the `check:teacher-legacy` guardrail. Every future Teacher View change **must** preserve these contracts and follow the 6-gate SOP below.
 
 ---
 
@@ -35,23 +30,24 @@ Every teacher surface is assigned one explicit tier before work begins. The tier
 
 ### Complete Teacher Surface Map (All Live Routes)
 
-| Surface | Route(s) | Tier | Archetype | Current Status (2026-12-13) |
+| Surface | Route(s) | Tier | Archetype | Current Status (2026-12-16) |
 |---|---|---|---|---|
-| **Teacher Home** | `/teacher/home` | Tier 2 — Overhaul | **1. Operational Hub** | Implemented locally in root checkout; needs alignment onto unified `TeacherShellRoute`. |
-| **Materials (Lobby)** | `/lobby`, `/teacher-lobby/:sessionCode` | Tier 1 — Refine | **2. Workspace Ledger** | Almost done in `hocthem-wt-teacher-materials` (`TeacherLobbyPage` 832 lines, 6 unified ledger tabs, Cover Flow, Layered Paper Stack); needs clean shell unification & PR scoping. |
-| **Students & My Requests** | `/teacher/students` | **Tier 3 — Reimagine** | **2. Workspace Ledger + Inspector** | Discovery settled (`T-Q125`); backend callables exist in root checkout; **UI view layer must be reimagined cleanly** onto Archetype 2 + `teacher-students-design-lab.html`. |
-| **Homework List** | `/teacher/homework` | **Tier 3 — Reimagine** | **2. Workspace Ledger** | Approved prototype (`teacher-homework-exploration.html`); keep `HomeworkAssignmentFlow` wizard logic (restyle only). |
-| **Homework Detail** | `/teacher/homework/:homeworkId` | **Tier 3 — Reimagine** | **3. Record Detail + Inspector** | Approved prototype (`teacher-homework-exploration.html`); add direct lifecycle toolbar + slide-over student inspector. |
-| **Teacher Profile & Settings** | `/profile` (teacher role in `AuthenticatedRoutes`) | **Tier 3 — Reimagine** | **3. Record Detail (2-Tab Settings)** | Approved prototype (`teacher-profile-exploration.html`); decouple from Student `ProfilePage` and Mantine onboarding form. |
-| **Classes & Class Detail** | `/teacher/classes`, `/teacher/classes/:classId` | Tier 2 — Overhaul | **2. Ledger** / **3. Record Detail** | Queued after Foundation + Tier 3 priorities. |
-| **Courses & Course Profile** | `/teacher/courses`, `/teacher/courses/:courseId` | Tier 2 — Overhaul | **2. Ledger** / **3. Record Detail** | Queued; retire `@mantine/notifications` & native dialogs. |
-| **Grading Queue** | `/teacher/grading` | Tier 2 — Overhaul | **2. Workspace Ledger** | Queued; keep THCS grading decoupled from locked Live Sessions (`T-Q36`). |
-| **Student History & HW Profile** | `/teacher/student/:studentId/history`, `/teacher/homework/student/:studentId`, `/result/:resultId` (teacher role) | Tier 2 — Overhaul | **3. Record Detail** | Queued; enforce exact origin-state restoration (`T-Q37`) and Teacher Full-Page Result Standard. |
-| **Material Profile** | `/material/:materialId` | Tier 2 — Overhaul | **3. Record Detail** | Queued. |
-| **Reading V2 & Listening V2 Studios** | `/teacher/reading-v2/*`, Listening V2 Studio routes | Tier 1 — Refine (North Stars) | **4. Focused Studio Desk** | Existing visual north stars; preserve studio chrome and explicit return contract. |
-| **THCS / Writing / Book Editors & Writing Grading Desk** | `/teacher/thcs-test/*`, `/teacher/writing-test/*`, `/teacher/writing-grading/*`, `/teacher/materials/books/:bookId` | Tier 2 — Overhaul | **4. Focused Studio Desk** | Keep full-bleed split-desk ergonomics; harmonize tokens and wire `UnsavedChangesGuard`. |
-| **Live Delivery (Locked)** | `/sessions`, `/teacher-test/:sessionCode`, `/teacher-test-results/:sessionCode`, `/teacher/results` | **Locked (Excluded)** | N/A | Single visible `Sessions · Locked` entry in nav popover (`T-Q9`); do not redesign or silently delete. |
-| **Test-Taking Runtime** | Student exam/practice runtime | **Out of Scope** | N/A | Never modified by Teacher View overhaul. |
+| **Teacher Home** | `/teacher/home` | Tier 2 — Overhaul | **1. Operational Hub** | Live on `TeacherShellRoute`. |
+| **Teacher Schedule** | `/teacher/schedule` | Tier 2 — Overhaul | **2. Workspace Ledger** | Live on `TeacherShellRoute` (`luyentap-teacher-schedule` Worker, `#426`). |
+| **Global Workspace Search** | `/teacher/search` | Tier 2 — Overhaul | **2. Workspace Ledger** | Live on `TeacherShellRoute` (`TeacherGlobalSearch` + `TeacherQuickFinder`, `#425`). |
+| **Materials (Lobby)** | `/lobby`, `/teacher-lobby/:sessionCode` | Tier 1 — Refine | **2. Workspace Ledger** | Live on `TeacherShellRoute` with unified tabs, Cover Flow, and `NativeDialog` flows. |
+| **Students & My Requests** | `/teacher/students` | **Tier 3 — Reimagine** | **2. Workspace Ledger + Inspector** | Live on `TeacherShellRoute` with `teacher_student_done` isolation. |
+| **Homework List & Detail** | `/teacher/homework`, `/teacher/homework/:homeworkId` | **Tier 3 — Reimagine** | **2. Ledger** / **3. Record Detail + Inspector** | Live on `TeacherShellRoute` with slide-over inspector and `NativeDialog` modals. |
+| **Teacher Profile & Settings** | `/profile` (teacher role) | **Tier 3 — Reimagine** | **3. Record Detail** | Live on `TeacherWorkspaceShell` (`TeacherProfileView`). |
+| **Classes & Class Detail** | `/teacher/classes`, `/teacher/classes/:classId` | Tier 2 — Overhaul | **2. Ledger** / **3. Record Detail** | Live on `TeacherShellRoute`. |
+| **Courses & Course Profile** | `/teacher/courses`, `/teacher/courses/:courseId` | Tier 2 — Overhaul | **2. Ledger** / **3. Record Detail** | Live on `TeacherShellRoute` with Option 2 Material Inspector. |
+| **Grading Queue** | `/teacher/grading` | Tier 2 — Overhaul | **2. Workspace Ledger** | Live on `TeacherShellRoute`; THCS grading stays decoupled from locked Live Sessions. |
+| **Student History, HW Profile & Full Report** | `/teacher/student/:studentId/history`, `/teacher/homework/student/:studentId`, `/result/:resultId` | Tier 2 — Overhaul | **3. Record Detail** | Live on `TeacherShellRoute` / `TeacherWorkspaceShell` with `TeacherOriginState` restoration. |
+| **Material Profile** | `/material/:materialId` | Tier 2 — Overhaul | **3. Record Detail** | Live on `TeacherShellRoute`. |
+| **Reading V2 & Listening V2 Studios** | `/teacher/reading-v2/*`, `/teacher/listening-v2/*` | Tier 1 — Refine (North Stars) | **4. Focused Studio Desk** | Existing visual north stars; preserve studio chrome and explicit return contract. |
+| **THCS / Writing / Book Editors & Writing Grading Desk** | `/teacher/thcs-test/*`, `/teacher/writing-test/*`, `/teacher/writing-grading/*`, `/teacher/materials/books/:bookId` | Tier 2 — Overhaul | **4. Focused Studio Desk** | Full-bleed split-desk ergonomics with zero Mantine (`#443`) and `UnsavedChangesGuard`. |
+| **Live Delivery (Locked)** | `/sessions`, `/teacher-test/:sessionCode`, `/teacher-test-results/:sessionCode`, `/teacher/results` | **Locked (Excluded)** | N/A | Visible `Sessions · Locked` entry in nav popover; excluded from workspace shell. |
+| **Test-Taking Runtime** | Student exam/practice runtime | **Out of Scope** | N/A | Never modified by Teacher View changes. |
 
 ---
 
@@ -69,7 +65,7 @@ No individual page may re-implement header layout, floating controls, scroll-col
    - Touch/coarse-pointer controls keep a `44px` minimum hit target.
 2. **Locked 3-Zone Top Band (`TeacherWorkspaceHeader`, attached directly to top edge — zero outer page padding):**
    - **Left Zone:** Single editorial regular-weight (`font-weight: 400`) `Georgia` `<h1>`. Pages **never** render a second `<h1>` or an explanatory subtitle underneath.
-   - **Center Zone:** Translucent global Search pill reservation (`Coming later` until the Global Search slice) + optional short contextual line (e.g., Home date).
+   - **Center Zone:** Translucent global Search pill (`TeacherGlobalSearch` / `TeacherQuickFinder`, `Ctrl/Cmd+K`) + optional short contextual line (e.g., Home date).
    - **Right Zone:** Persistent frosted Floating Control Box (`Menu` popover with `Your workspace` links + `Sessions · Locked` | persistent `NotificationBell` | `Avatar ▾` account menu with `Profile`, `Notification history`, `Sign out`) + Row 2 centered **Breadcrumb** supporting 2+ levels with automatic middle-folding (`…`) and resolved human-readable entity labels (never raw Firebase IDs).
    - **Scroll-Collapse:** Collapses smoothly on downward scroll past `64px`, expands on upward scroll, and stays locked open whenever `:focus-within`, `:popover-open`, `[role="dialog"]`, or `details[open]` is active.
 3. **Responsive Shell Breakpoints (Desktop & Tablet First-Class, Phone Minimal-Safe):**
@@ -184,7 +180,7 @@ Before editing or deleting legacy UI code, declare in the slice brief:
 3. **Explicit Out-of-Scope & Locked Boundaries** (test runtime untouched; `Sessions` stays locked; no speculative global search/schedule writes).
 
 ### Gate 2 — Visual Reference Lock
-- For **Tier 2 (Overhaul)** and **Tier 3 (Reimagine)**, confirm an approved HTML/visual reference exists (e.g., `teacher-students-design-lab.html`, `teacher-homework-exploration.html`, `teacher-profile-exploration.html`) *before* writing production TSX/CSS.
+- For **Tier 2 (Overhaul)** and **Tier 3 (Reimagine)**, verify against [`DESIGN.md`](../../DESIGN.md), [LuyenTap Unified Product Design System](luyentap-unified-design-system.md), and [Teacher View Hub](../teacher-view/README.md) *before* writing production TSX/CSS.
 - Do not invent a disconnected visual style or regress to pre-overhaul card/toolbar styling.
 
 ### Gate 3 — Clean Implementation on Shell & Primitives
@@ -211,31 +207,17 @@ Run focused Vitest, ESLint, `npm run lint:mantine`, `npm run check:teacher-legac
   - Minimal-safe Phone (`390×844`, zero horizontal overflow, `44px` touch targets)
 - Exercise real interactions (tab switches, search/filter clear, row selection + floating dock `Clear`, inspector open/Escape/focus-return, deep navigation + origin restoration) and confirm visually with the user. **If browser automation is unavailable, explicitly mark Gate 5 as `PENDING` — never claim visual completion.**
 
-### Gate 6 — Clean Scoped Diff & Checkpoint Update
+### Gate 6 — Clean Scoped Diff & Hub Reconciliation
 - Diff contains strictly files belonging to the slice (zero unrelated Cloudflare, admin, or cross-feature spillover).
-- Update [teacher-experience.md](teacher-experience.md) only after Gates 4 & 5 pass. Never commit, push, or deploy without explicit user authorization.
+- Update [Teacher View Hub](../teacher-view/README.md) and [`DESIGN.md`](../../DESIGN.md) when surface ownership, routes, or shared shell invariants change. Never commit, push, or deploy without explicit user authorization.
 
 ---
 
-## 6. Foundation-First Execution Roadmap
+## 6. Post-Overhaul Maintenance Rules
 
-To eliminate current worktree fragmentation before tackling more pages, execute in this exact order:
+All slices in the initial overhaul wave (Foundation Shell + Home + Materials + Students + Homework + Profile + Classes + Courses + Grading + Student History + Full Report + Global Search + Teacher Schedule + Mantine Full Retirement) are merged on `main`. Future Teacher Workspace work must:
 
-1. **Foundation Consolidation & Shared Shell Build (Next Slice — High Leverage):**
-   - Start one clean integration worktree branched from current `origin/main` (`ee16fc54`).
-   - Bring over cleanly (scoped, zero unrelated spillover):
-     - Completed **Teacher Home** (`/teacher/home` + attention readers + Ink Trail assets) from root checkout.
-     - Completed **Materials** (`/lobby` 832-line refactor + Layered Paper Stack + Cover Flow + 6 unified Editorial Ledger tabs) from `hocthem-wt-teacher-materials` (excluding unrelated Cloudflare/DB/book files unless separately scoped).
-   - Upgrade `TeacherWorkspaceHeader` into the real persistent **`TeacherShellRoute` + `TeacherWorkspaceShell`** (multi-level folding breadcrumbs, `useTeacherShellHeader`, `useTeacherNavigationGuard`, `TeacherOriginState`) and extract the **`teacher-ui` Primitive Kit** (`Archetype` wrappers, `TeacherEditorialTabs`, `TeacherFilterBar`, `TeacherEditorialLedger`, `TeacherSelectionDock`, `TeacherContextualInspector`, `TeacherStateBlock`, `TeacherConfirmDialog`).
-   - Verify **Home** and **Materials** running together on that single unified Shell (Gates 4 & 5).
-2. **Tier 3 Reimagination #1 — Students & My Requests (`/teacher/students`):**
-   - Port the verified server-authoritative request/inspector backend from root checkout cleanly onto the Foundation branch.
-   - **Retire legacy `TeacherStudentsPage.tsx` / `TeacherStudentsPage.css` UI** and rebuild cleanly onto **Archetype 2 (`WorkspaceLedgerLayout`) + `TeacherContextualInspector`** matching `teacher-students-design-lab.html` (`T-Q125`), passing all 6 gates.
-3. **Tier 3 Reimagination #2 — Homework (List + Detail):**
-   - Rebuild `/teacher/homework` (Archetype 2) and `/teacher/homework/:homeworkId` (Archetype 3 + slide-over student inspector) from `teacher-homework-exploration.html`; restyle `HomeworkAssignmentFlow` without changing wizard logic.
-4. **Tier 3 Reimagination #3 — Teacher Profile & Settings (`/profile`):**
-   - Decouple teacher `/profile` from Student `ProfilePage`, rebuild onto Archetype 3 (2-tab Profile / Settings) from `teacher-profile-exploration.html` with staged avatar upload, Pinned Test Types, teacher-accurate alert preferences, and native account-deletion dialog.
-5. **Tier 2 Overhauls (One Bounded Slice Each):**
-   - Grading Queue → Classes & Class Detail → Courses & Course Profile → Student History & Result Detail → Material Profile → Studio desk token/guard alignment.
-6. **Deferred Capabilities (Last, Only When Prioritized):**
-   - Global Workspace Search (`T-Q40`–`T-Q45`) and Teacher-to-Student Schedule Projection (`ADR 0002`).
+1. Mount new workspace pages inside `TeacherShellRoute` using the assigned Page Archetype (`OperationalHubLayout`, `WorkspaceLedgerLayout`, `RecordDetailLayout`, or `FocusedStudioLayout`).
+2. Reuse `src/components/teacher-ui/*` and `src/components/assignment/NativeDialog.tsx`; register every new or touched teacher target in `MIGRATED_TEACHER_TARGETS` (`scripts/check-teacher-legacy-residue.mjs`).
+3. Keep `Sessions` and live-delivery routes isolated unless explicitly authorized to redesign them.
+4. Keep `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, and live browser checks green before handoff.

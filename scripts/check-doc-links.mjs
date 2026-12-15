@@ -5,15 +5,21 @@ import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_ENTRIES = [
-  'README.md', 'AGENTS.md', '.agents/skills/*/SKILL.md', '.agent/skills/*/SKILL.md',
-  'documentation/README.md', 'documentation/rules/*.md',
-  'documentation/teacher-view/README.md', 'documentation/student-view/README.md',
-  'documentation/architecture/ai-gateway-one-port-plan.md',
-  'documentation/architecture/ai-gateway-app-wide-implementation-notes.md',
-  'documentation/architecture/result-view/README.md', 'documentation/architecture/ielts-writing/README.md',
+  'README.md', 'AGENTS.md', 'DESIGN.md', 'GLOSSARY.md',
+  '.agents/skills/*/SKILL.md', '.agent/skills/*/SKILL.md',
+  'documentation/README.md',
+  'documentation/result-visibility-producer-consumer-contract.md',
+  'documentation/rules/*.md',
+  'documentation/design/*.md',
+  'documentation/teacher-view/*.md',
+  'documentation/student-view/*.md',
+  'documentation/architecture',
   'documentation/audits/*.md',
+  'documentation/prd/*.md',
+  'documentation/research/*.md',
+  'documentation/SOP/*.md',
   'documentation/release-audits/2026-12-15-teacher-overhaul-and-ai-gateway-production-rollout.md',
-  'documentation/architecture/luyentap-release-architecture-plan.md', 'documentation/system/*.md',
+  'documentation/system/*.md',
 ];
 
 export function stripFencedCodeBlocks(markdown) {

@@ -23,8 +23,8 @@ import {
   FirebaseRestExactPublishedActivityVersionReader,
   hydrateCanonicalActivityVersionFromRtdb,
 } from '../src/upload-worker/book-assembly/canonical-activity-version-repository';
-import committedProductionState from '../../tmp/prd0062-bridge-m1-committed-state-fixture.json';
-import productionPublicationState from '../../tmp/prd0062-converged-publication.json';
+import committedProductionState from './fixtures/prd0062-bridge-m1-committed-state-fixture.json';
+import productionPublicationState from './fixtures/prd0062-converged-publication.json';
 
 const dbUrl = 'https://firebase.test';
 const writerIdentity = 'canonical-writer@example.iam.gserviceaccount.com';

@@ -48,7 +48,7 @@ const RESULT_RELATED_PATH_PATTERNS = [
   /^src\/components\/writing-results\/(WritingResultDetailModal|WritingResultView|WritingTestResultsSection)\.(ts|tsx|js|jsx)$/,
   /^src\/hooks\/test\/useTestSubmission\.(ts|tsx)$/,
   /^src\/pages\/StudentClassDetailPage\.(ts|tsx|js|jsx)$/,
-  /^src\/pages\/(AcademicRecordPage|GuestResultsPage|ProfileCompletionPage|ResultDetailPage|StudentDashboardPage(?:\.teachers)?|StudentHomeworkDetailPage|StudentHomeworkListPage|StudentTestResultsPage|StudentWaitingRoomPage|SubmissionCompletePage|TeacherGradingPage|TeacherResultsDashboard|TeacherTestMonitorPage|TeacherTestResultsPage|WritingGradingPage|WritingGradingQueuePage)\.(ts|tsx|js|jsx)$/,
+  /^src\/pages\/(AcademicRecordPage|GuestResultsPage|ResultDetailPage|StudentDashboardPage(?:\.teachers)?|StudentHomeworkDetailPage|StudentHomeworkListPage|StudentTestResultsPage|StudentWaitingRoomPage|SubmissionCompletePage|TeacherGradingPage|TeacherResultsDashboard|TeacherTestMonitorPage|TeacherTestResultsPage|WritingGradingPage)\.(ts|tsx|js|jsx)$/,
   /^src\/services\/(guestResultsService|resultFeedbackGeneration\.service|testResults\.service)\.(ts|js)$/,
   /^src\/App\.jsx$/,
   /^src\/config\/featureRegistry\.ts$/,
@@ -58,7 +58,6 @@ const RESULT_RELATED_PATH_PATTERNS = [
   /^src\/types\/releaseState\.types\.ts$/,
   /^src\/config\/routeSecurity\.ts$/,
   /^documentation\/architecture\/result-view\/(surface-map|visibility-policy)\.md$/,
-  /^documentation\/tasks\/(0040-prd-unified-result-view-architecture-and-governance|tasks-0040-prd-unified-result-view-architecture-and-governance|findings-of-tasks-0040-prd-unified-result-view-architecture-and-governance)\.md$/,
   /^documentation\/rules\/result-view-reuse\.md$/,
 ];
 

@@ -16,7 +16,7 @@ Canonical visibility governance for homework and solo-practice results lives in:
 
 - Solo practice is student-owned, not teacher-owned.
 - Solo-practice rows are visible to teachers only after the outer assignment gate passes.
-- Solo-practice rows are never written to `test_results_by_teacher/*`.
+- Solo-practice rows are never written to `teacher_result_keys/*` (or retired `test_results_by_teacher/*`).
 - Solo-practice rows are always excluded from teacher-owned analytics.
 - Teacher detail view for solo practice is view-only.
 
@@ -30,7 +30,7 @@ Canonical visibility governance for homework and solo-practice results lives in:
 
 Teacher homework detail access failures with `permission_denied` at `/test_results/{resultId}` are governed by:
 - `documentation/architecture/result-visibility-ownership-governance.md`
-- `documentation/architecture/changelog/homework-result-visibility-repair.md`
+- `documentation/architecture/result-view/visibility-policy.md`
 
 Rules:
 - `ResultDetailModal` is a consumer shell and must not invent fallback ownership.

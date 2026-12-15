@@ -15,10 +15,8 @@ tags:
 
 # LuyenTap Unified Product Design System
 
-> Delivery scope: [the active incremental index](teacher-experience.md) owns the short queue. Schedule/global Search are deferred; accepted future requirements do not require implementation during reskinning.
-
-> **Status: Approved product design direction (2026-12-09); implementation and component qualification remain separate.**
-> Unifies the approved **Student Experience Design System** (`student-experience-design-system.md`, approved 2026-12-08), the **Teacher Workspace Baseline** (`teacher-experience-discovery.md`, `T-Q1`–`T-Q35`), and the pinned **Listening V2 & Reading V2 Studio source** (`9de3488d`). **Test-taking runtime remains explicitly out of scope.** Read the [discovery review](teacher-experience-discovery-review.md) for coverage and evidence limits. Teacher approval does not redesign the studios or broaden student scope beyond the explicitly accepted schedule projection.
+> **Status: Active product design foundations (reconciled 2026-12-16).**
+> Unifies **Student Workspace** ([`documentation/student-view/design-system-and-tokens.md`](../student-view/design-system-and-tokens.md)), **Teacher Workspace** ([`documentation/teacher-view/README.md`](../teacher-view/README.md) & [`teacher-overhaul-playbook.md`](teacher-overhaul-playbook.md)), and the **Listening V2 & Reading V2 Authoring Studios**. Teacher Global Search (`#425`), Teacher Schedule with read-only Student Agenda projection (`#426`), Teacher findings sweep (`#447`), and full `@mantine/*` retirement (`#443`) are all shipped on `main`. **Live exam/test-taking runtimes remain isolated under their own architecture docs.**
 
 ---
 
@@ -61,7 +59,7 @@ All three surfaces share one semantic token vocabulary so switching between Stud
 
 ## 3. Shared Typography Scale
 
-**Approved Home viewport refinement (T-Q48):** migrated teacher workspaces use one density token set chosen from both available dimensions. Spacious / Standard / Compact use title 40 / 36 / 30px, section 26 / 24 / 20px (T-Q50 refinement), body 14.5 / 14 / 13px and metadata 12.5 / 12 / 12px at the default browser font size. Values use rem and respect user text settings. `src/styles/teacher-workspace.css` owns sizing, including 56 / 44 / 28px vertical clearance and safe areas. The [approved viewport reference](../mockups/teacher-home-viewport.html) applies to Home, with Overview / Your work in small or short windows. T-Q50 uses stronger section ink and an aria-hidden loose double pencil underline, sage ordinarily and warm for Attention. Annotation confetti is approved for Home's two separator spaces. [Home checkpoint](teacher-home-slice.md).
+**Teacher density tokens (`src/styles/teacher-workspace.css`):** Migrated teacher workspaces use one container-responsive density token set chosen from available viewport dimensions. Spacious / Standard / Compact use title `40 / 36 / 30px`, section `26 / 24 / 20px`, body `14.5 / 14 / 13px`, and metadata `12.5 / 12 / 12px` at the default browser font size (with natural `75%` desktop root font sizing on fine-pointer desktop viewports; never CSS `zoom:`). Values use `rem`, respect user text settings, and include `56 / 44 / 28px` vertical clearance and safe areas. Home uses Overview / Your work views in compact windows and `src/assets/teacher-ink-trail*.svg` separators.
 
 - **Editorial Display Serif (`Georgia, 'Iowan Old Style', 'New York', serif`):**
   - Always **`font-weight: 400`** (regular weight) on page titles (`clamp(30px, 3.2vw, 40px)`), section titles (`20–24px`), and modal/inspector headings (`22–24px`) — airy, refined, never heavy bold Georgia.
@@ -81,7 +79,7 @@ All three surfaces share one semantic token vocabulary so switching between Stud
 
 ### Zero-Overlap & Scroll-Collapse Contract
 
-**Workspace Search (T-Q40–T-Q42):** the center Search finds permitted Materials, Homework, Classes, Courses and Students, including records beyond the currently loaded page. It opens a compact quick finder above the current work; Enter/View all expands into full results. Matching covers titles, names, codes, email, descriptions, tags and useful summary metadata, not text appearing only inside passages, questions or student submissions. Page-level searches/filters retain their local meaning. See the [shared-workspace decision record](teacher-experience-wayfinder/resolutions/003-shared-workspace-contract.md). Future Search intent also retains T-Q43 (working records first), T-Q44 (exclude archived materials entirely) and T-Q45 (direct record opening). Remaining details are deferred and do not block reskinning; the approved pill geometry is unchanged.
+**Workspace Search (`TeacherGlobalSearch.tsx` / `TeacherSearchPage.tsx`):** The center Search pill finds permitted Materials, Homework, Classes, Courses, and Students across the workspace. Typing opens `TeacherQuickFinder` above the current page; pressing Enter or choosing "View all" opens full results on `/teacher/search`. Matching covers titles, names, codes, email, descriptions, tags, and summary metadata, prioritizing active working records and excluding archived materials. Page-level searches/filters retain their local scope.
 - Floating controls measure their own bounding box (`ResizeObserver`) to reserve explicit local top/side clearance — **the floating box must never obscure page headings, controls, or content**.
 - On downward scroll past threshold (clamping `scrollY` against rubber-band overscroll), the floating box collapses to its corner trigger; **`:focus-within` always keeps it expanded while keyboard-focused**.
 - **Locked feature convention (`T-Q9`):** `Sessions` remains visibly present in the Teacher navigation popover with a quiet `Locked` pill (showing a calm non-blocking status toast on click); Live Monitor and Session Results stay excluded/locked behind it.
@@ -108,15 +106,12 @@ Follow `documentation/architecture/tavrixui.md`: reuse existing shared primitive
 
 ## 6. Authoritative Reference Map
 
-| Surface | Design Authority | Interactive Reference |
+| Surface | Design Authority | Code Ownership |
 |---|---|---|
-| **Student Workspace** | [Student Experience Design System](student-experience-design-system.md) | [Student Design Lab](../mockups/student-design-lab.html) |
-| **Teacher Shell & Home** | [Home brief](teacher-home-slice.md) · [Discovery Record](teacher-experience-discovery.md) | [Approved viewport reference](../mockups/teacher-home-viewport.html) · [Teacher Design Lab](../mockups/teacher-design-lab.html); older shell prototype historical, Schedule feature deferred |
-| **Teacher Homework** | [Discovery Record (T-Q21–T-Q26)](teacher-experience-discovery.md) | [Homework Prototype](../mockups/teacher-homework-exploration.html) |
-| **Teacher Profile & Settings** | [Discovery Record (T-Q27, T-Q32)](teacher-experience-discovery.md) | [Profile & Settings Prototype](../mockups/teacher-profile-exploration.html); approved direction with simulation/coverage limits in the review |
-| **Teacher Architecture & Refactoring** | [Teacher Architecture & Refactoring Blueprint](../architecture/teacher-experience-architecture-and-refactoring-blueprint.md) | Preserves 100% of existing features across all pages |
-| **Authoring Studios (North Stars)** | Listening V2 and Reading V2 source/owning architecture | Pinned local source snapshot `9de3488d`; not a deployment claim |
+| **Student Workspace** | [Student Design System & Tokens](../student-view/design-system-and-tokens.md) · [Student View Hub](../student-view/README.md) | `src/styles/studentWorkspace.css`, `src/styles/studentWorkspaceTokens.ts`, `src/components/layout/StudentLayout.tsx` |
+| **Teacher Workspace & Shell** | [Teacher View Hub](../teacher-view/README.md) · [Teacher Overhaul Playbook](teacher-overhaul-playbook.md) | `src/styles/teacher-workspace.css`, `src/routes/TeacherShellRoute.tsx`, `src/components/teacher-ui/*`, `src/components/assignment/NativeDialog.tsx` |
+| **Authoring Studios (North Stars)** | [Reading V2 & Listening Unification](../architecture/ielts-reading-v2-listening-unification.md) · [Listening V2 Architecture](../architecture/listening-v2-architecture.md) | `src/pages/ReadingV2StudioPage.tsx`, `src/pages/ListeningV2StudioPage.tsx` |
 
-## 7. Approval and verification limits
+## 7. Verification & Authority Index
 
-The semantic palette and interaction direction are accepted. Complete shared component variants, state coverage, contrast measurements, Vietnamese/zoom checks, keyboard/browser behavior and tablet collision evidence are still required. Existing prototype CSS duplication does not constitute a shared production token implementation. Use [DESIGN.md](../../DESIGN.md) as the authority index; current implementation contracts remain evidence until an authorized migration reconciles their owning architecture docs.
+Use [`DESIGN.md`](../../DESIGN.md) as the app-level authority index. Shared tokens, zero-Mantine enforcement (`npm run lint:mantine`), teacher legacy-residue enforcement (`npm run check:teacher-legacy`), and live browser viewport checks govern every visual change.

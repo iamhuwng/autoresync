@@ -83,8 +83,8 @@ _Avoid_: Production rollout, live classroom test
 ## Student workspace
 
 **Agenda**:
-A student's personal schedule combining read-only homework deadline markers with student-created personal events; it never includes teacher timetables or pre-scheduled live sessions.
-_Avoid_: Class schedule, teacher calendar
+A student's personal schedule combining read-only homework deadline markers, read-only assigned teacher schedule events (projected from `luyentap-teacher-schedule`), and student-created personal study events.
+_Avoid_: Editable teacher calendar, assignment list
 
 **Attention item**:
 An urgent or actionable academic obligation or feedback—such as a joinable live session, overdue or due-today homework, or unreviewed feedback—derived from current state and surfaced on Home for immediate action, distinct from a recorded notification event.

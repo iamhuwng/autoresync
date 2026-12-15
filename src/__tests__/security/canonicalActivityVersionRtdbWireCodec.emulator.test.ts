@@ -4,7 +4,7 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 
-import committedProductionState from '../../../tmp/prd0062-bridge-m1-committed-state-fixture.json';
+import committedProductionState from '../../../cloudflare/test/fixtures/prd0062-bridge-m1-committed-state-fixture.json';
 import {
   hydrateCanonicalActivityVersionFromRtdb,
 } from '../../../cloudflare/src/upload-worker/book-assembly/canonical-activity-version-repository';

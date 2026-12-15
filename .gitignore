@@ -73,8 +73,10 @@ cloudflare/.wrangler/
 cloudflare/tmp/
 r2-backup-worker/tmp/
 tmp/*
-!tmp/prd0062-bridge-m1-committed-state-fixture.json
-!tmp/prd0062-converged-publication.json
+functions/lib/
+artifacts/
+.playwright-mcp/
+.superpowers/
 
 # Generated local evidence and credential exports
 output/

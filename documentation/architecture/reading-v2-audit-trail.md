@@ -1,7 +1,6 @@
 # Reading V2 Audit Trail
 
-Status: current Reading V2 audit contract. Detailed history lives in
-[`documentation/architecture/changelog/reading-v2-audit-trail.md`](changelog/reading-v2-audit-trail.md).
+Status: Active Reading V2 audit contract.
 
 ## Authority
 

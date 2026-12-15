@@ -1,7 +1,6 @@
 # Reading V2 Studio Review Issues Contract
 
-Status: current Studio review issue contract. Detailed history lives in
-[`documentation/architecture/changelog/reading-v2-studio-review-issues-contract.md`](changelog/reading-v2-studio-review-issues-contract.md).
+Status: Active Reading V2 Studio review issue contract.
 
 ## Contract
 

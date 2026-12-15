@@ -1,7 +1,6 @@
 # Reading V2 Material Publish And Passage Library
 
-Status: current publish and passage-library contract. Detailed history lives in
-[`documentation/architecture/changelog/reading-v2-material-publish-and-passage-library.md`](changelog/reading-v2-material-publish-and-passage-library.md).
+Status: Active Reading V2 publish and passage-library contract.
 
 ## Publish Contract
 

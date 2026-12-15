@@ -8,9 +8,13 @@ import { checkDocumentLinks, collectMarkdownFiles, stripFencedCodeBlocks } from 
 test('default checks include both skill roots, living hubs and audit evidence', () => {
   const files = new Set(collectMarkdownFiles());
   for (const entry of [
+    'DESIGN.md',
+    'GLOSSARY.md',
     '.agent/skills/observability-tracking/SKILL.md',
     '.agents/skills/imamanager/SKILL.md',
     '.agents/skills/release-safety/SKILL.md',
+    'documentation/design/luyentap-unified-design-system.md',
+    'documentation/design/teacher-overhaul-playbook.md',
     'documentation/architecture/ai-gateway-one-port-plan.md',
     'documentation/architecture/ai-gateway-app-wide-implementation-notes.md',
     'documentation/architecture/result-view/README.md',

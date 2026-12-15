@@ -51,17 +51,13 @@ const plugins = {
 
 export default defineConfig([
   globalIgnores([
-    '.backup/**',
     'artifacts/**',
     'cloudflare/.wrangler/**',
     'coverage/**',
     'dist/**',
-    'documentation/archive/**',
-    'documentation/backup_old_grading/**',
-    'documentation/legacy-reference/**',
+    'functions/lib/**',
     'logs/**',
     'node_modules/**',
-    'old-dashboard.jsx',
     'output/**',
     'tmp/**',
     '**/*.backup.*',

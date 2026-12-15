@@ -1,7 +1,6 @@
 # Reading V2 Auto V4 Provider Review Contract
 
-Status: current Auto V4 provider/review boundary. Detailed history lives in
-[`documentation/architecture/changelog/reading-v2-auto-v4-provider-review-contract.md`](changelog/reading-v2-auto-v4-provider-review-contract.md).
+Status: Active Auto V4 provider/review boundary.
 
 ## Contract
 
@@ -27,5 +26,4 @@ shared publish contract.
 ## Related Docs
 
 - [`documentation/architecture/reading-v2-studio-review-issues-contract.md`](reading-v2-studio-review-issues-contract.md)
-- [`documentation/architecture/changelog/reading-v2-auto-source-ledger-and-repair.md`](changelog/reading-v2-auto-source-ledger-and-repair.md)
 - [`documentation/architecture/reading-v2-material-publish-and-passage-library.md`](reading-v2-material-publish-and-passage-library.md)

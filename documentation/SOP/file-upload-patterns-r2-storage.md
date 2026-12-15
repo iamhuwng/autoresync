@@ -60,7 +60,7 @@ Ask these questions to determine the correct upload pattern:
 
 | Answer | Pattern | Example |
 |--------|---------|---------|
-| **YES** - User is in a creation flow that might be cancelled | Temp → Permanent | Test creation, Quiz builder |
+| **YES** - User is in a creation flow that might be cancelled | Temp → Permanent | Test creation, Listening/Reading authoring |
 | **NO** - Upload is immediately "saved" | Direct Permanent | Avatar upload, Profile image |
 
 ### Question 2: Is there a "Save" action after the upload?
@@ -94,10 +94,9 @@ const moved = await r2StorageService.moveToPermanent(result.key);
 ```
 
 **Use for:**
-- Test creation (audio files)
-- Test creation (question images)
-- Quiz builder media
-- Any multi-step wizard with potential abandonment
+- Test creation (audio files; note Listening audio uses private `LISTENING_AUDIO_BUCKET` and BYO Backblaze B2 external audio — see `documentation/architecture/upload-storage-authority.md`)
+- Test creation (question images and diagrams)
+- Any multi-step authoring flow with potential abandonment
 
 ### For Direct Permanent Upload
 
@@ -217,8 +216,8 @@ Always check the `success` field if you need to ensure the file was moved.
 
 - **Storage Service**: `src/services/r2Storage.ts`
 - **Avatar Uploader**: `src/components/profile/AvatarUploader.tsx`
-- **Profile Form**: `src/components/profile/ProfileCompletionForm.tsx`
-- **Test Editor**: (uses temp → permanent for audio/images)
+- **Profile Surfaces**: `src/components/profile/ProfilePage.tsx`, `src/components/profile/TeacherProfileView.tsx`, `src/components/profile/StudentProfileView.tsx`
+- **Test Editor**: (uses temp → permanent for audio/images; Listening private bucket & BYO B2 documented in `documentation/architecture/upload-storage-authority.md`)
 
 ---
 

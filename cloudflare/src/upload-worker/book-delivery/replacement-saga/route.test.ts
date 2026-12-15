@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import fragmentJson from '../../book-rules/fragments/46A.json';
 import type { ReplacementSagaDependencies } from './contract.ts';
 import { handleReplacementSagaRoute } from './route.ts';
 
-const fragment = JSON.parse(readFileSync(new URL('../../book-rules/fragments/46A.json', import.meta.url), 'utf8')) as {
+const fragment = fragmentJson as {
   readonly operations: readonly { readonly path: string; readonly rule: string; readonly expression: string }[];
 };
 
