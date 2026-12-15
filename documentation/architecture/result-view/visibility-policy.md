@@ -275,3 +275,7 @@ The teacher-only `ResultDetailModal` always renders answers and question review 
 - Extends `cloudflare/homework-result-authority.ts` (`schemaVersion: 2`) to verify `class` and `group` targets in addition to `students` targets for Writing homework.
 - Adds `schemaVersion: 5` server-issued `result_notification_authority` receipts in `cloudflare/homework-notification.ts` and `database.rules.json` for `studentPrivateHomework` non-Writing, non-Listening homework results (IELTS Reading, Quiz, generic Test), and awaits `notifyCommittedEvent({ eventKind: 'homework-submitted' })` inside `submitHomework` so student navigation does not abort receipt issuance.
 - Adds 1-click teacher submission review from `StudentHomeworkInspector` and `HomeworkDetailSubmissions` without altering `ResultDetailModal` ownership or access-loss gates.
+
+## 2026-12-15 Teacher session result cleanup
+
+The session result cleanup keeps `classifyTeacherResultVisibility` as the sole teacher-facing visibility classifier for both `TeacherTestResultsPage` and `TeacherResultsDashboard`. No result ownership field, RTDB rule, index, or release gate changes. Re-marking, feedback, integrity, and export actions operate only on rows that passed the existing visibility classification.

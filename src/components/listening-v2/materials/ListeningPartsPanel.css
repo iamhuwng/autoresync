@@ -1,0 +1,48 @@
+.teacher-listening-search {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--teacher-border-strong, #d7d3c6);
+  border-radius: 8px;
+  background: var(--teacher-surface, #fffefa);
+  color: var(--teacher-ink, #2f3831);
+}
+.teacher-listening-parts .listening-part-filter-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.teacher-listening-parts .listening-part-filter-chip {
+  border: 1px solid var(--teacher-border, #e7e3d8);
+  background: var(--teacher-surface, #fffefa);
+  color: var(--teacher-muted, #63685e);
+  min-height: 32px;
+}
+.teacher-listening-parts .listening-part-filter-chip:hover { background: var(--teacher-subtle, #f3f1ea); }
+.teacher-listening-parts .listening-part-filter-chip[aria-pressed="true"] {
+  background: var(--teacher-accent-soft, #e7f0e4);
+  border-color: var(--teacher-pencil, #68836b);
+  color: var(--teacher-heading, #384a3b);
+}
+.teacher-listening-parts .listening-part-filter-chip:focus-visible,
+.teacher-listening-search:focus-visible { outline: 2px solid var(--teacher-accent, #3f6a58); outline-offset: 2px; }
+.teacher-listening-dialog .assignment-dialog__title { overflow-wrap: anywhere; }
+.teacher-listening-dialog .assignment-dialog__body { overflow-y: auto; max-height: calc(100dvh - 9rem); }
+.listening-part-dialog {
+  display: grid;
+  gap: 14px;
+  font: 400 max(14px, 1rem)/1.5 var(--teacher-sans, system-ui, sans-serif);
+  overflow-wrap: anywhere;
+}
+.listening-part-dialog p { margin: 0; }
+.listening-part-dialog label { display: flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; }
+.listening-part-dialog input { accent-color: var(--teacher-accent, #3f6a58); }
+.listening-part-dialog [role="alert"], .listening-part-usage {
+  padding: 12px;
+  border-radius: 8px;
+  color: var(--teacher-warm-ink, #8c4a2f);
+  background: var(--teacher-warm, #f4e4d8);
+}
+.listening-part-dialog ul { padding-inline-start: 20px; }
+.listening-part-dialog__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.teacher-listening-dialog .teacher-confirm-dialog__btn { min-height: 44px; font-size: max(14px, 1rem); }
+.teacher-listening-dialog .assignment-dialog__close { min-width: 44px; min-height: 44px; }
+@media (pointer: coarse), (max-width: 768px) {
+  .teacher-listening-parts .listening-part-filter-chip { min-height: 44px; }
+}

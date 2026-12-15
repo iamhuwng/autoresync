@@ -1,11 +1,14 @@
 // @ts-nocheck
 import React, { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import { ref, get } from 'firebase/database';
 // @ts-ignore
 import { database } from '../services/firebase';
-import { VanillaLoader } from '../components/modern/VanillaLoader';
-import { Card, CardBody, Button } from '../components/modern';
+import { createTeacherOriginState, readTeacherOriginState } from '../utils/teacherOriginState';
+import { NativeDialog } from '../components/assignment/NativeDialog';
+import { RecordDetailLayout } from '../components/teacher-ui/TeacherPageArchetypes';
+import { TeacherStateBlock } from '../components/teacher-ui/TeacherStateBlock';
+import './TeacherResultsPage.css';
 import { toast } from '../components/modern/ToastNotification';
 import {
   TestResultRecord,
@@ -218,6 +221,9 @@ function buildRemarkQuestions(
 
 export const TeacherTestResultsPage: React.FC = () => {
   const { sessionCode } = useParams<{ sessionCode: string }>();
+  const carrier = readTeacherOriginState(useLocation().state);
+  const restored = carrier?.originRoute === 'TEACHER_TEST_RESULTS' ? carrier : undefined;
+  const origin = restored ? restored.parentOrigin : carrier;
   const { user, profile } = useAuth();
   const viewerRole: ViewerRole = profile?.role === 'super_admin' ? 'super_admin' : 'teacher';
   const viewerTeacherId = user?.uid || '';
@@ -225,6 +231,13 @@ export const TeacherTestResultsPage: React.FC = () => {
   const { navigateTo } = useNavigation(viewerRole);
   const { trackAction } = useFeatureTracking(FEATURE_IDS.results);
 
+  const goBack = () => {
+    trackAction('returnFromSessionResults');
+    navigateTo(origin?.originRoute || 'SESSIONS', origin?.originParams, {
+      reason: 'teacher_results_back', force: true,
+      state: origin ? createTeacherOriginState(origin) : undefined,
+    });
+  };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<TestSession | null>(null);
@@ -232,8 +245,8 @@ export const TeacherTestResultsPage: React.FC = () => {
   const [studentResults, setStudentResults] = useState<StudentResult[]>([]);
   const [analyticsResults, setAnalyticsResults] = useState<StudentResult[]>([]);
   const [questionAnalytics, setQuestionAnalytics] = useState<QuestionAnalyticsData[]>([]);
-  const [sortField, setSortField] = useState<SortField>('score');
-  const [sortAscending, setSortAscending] = useState(false);
+  const [sortField, setSortField] = useState<SortField>((restored?.filters?.sortField as SortField) || 'score');
+  const [sortAscending, setSortAscending] = useState(restored?.filters?.sortAscending === 'true');
   const [remarkModalOpen, setRemarkModalOpen] = useState(false);
   const [selectedStudentForRemark, setSelectedStudentForRemark] = useState<StudentResult | null>(null);
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
@@ -241,6 +254,7 @@ export const TeacherTestResultsPage: React.FC = () => {
   const [selectedStudentForFeedback, setSelectedStudentForFeedback] = useState<StudentResult | null>(null);
   const [integrityMap, setIntegrityMap] = useState<Record<string, IntegrityReport>>({});
   const [selectedIntegrity, setSelectedIntegrity] = useState<{ report: IntegrityReport; studentName: string } | null>(null);
+  const [reviewTarget, setReviewTarget] = useState<StudentResult | null>(null);
 
   useEffect(() => {
     if (!sessionCode) {
@@ -370,6 +384,7 @@ export const TeacherTestResultsPage: React.FC = () => {
   });
 
   const handleSort = (field: SortField) => {
+    trackAction('sortSessionResults', { field });
     if (sortField === field) {
       setSortAscending(!sortAscending);
       return;
@@ -454,6 +469,7 @@ export const TeacherTestResultsPage: React.FC = () => {
       toast.error('Re-marking is only available for saved results.');
       return;
     }
+    trackAction('openResultRemark');
     setSelectedStudentForRemark(student);
     setRemarkModalOpen(true);
   };
@@ -468,6 +484,7 @@ export const TeacherTestResultsPage: React.FC = () => {
     } catch (saveError) {
       console.error('Failed to save remark:', saveError);
       toast.error('Failed to save re-mark. Please try again.');
+      throw saveError;
     }
   };
 
@@ -477,6 +494,7 @@ export const TeacherTestResultsPage: React.FC = () => {
       return;
     }
     setFeedbackTab('overall');
+    trackAction('openResultFeedback');
     setSelectedStudentForFeedback(student);
     setFeedbackModalOpen(true);
   };
@@ -505,18 +523,15 @@ export const TeacherTestResultsPage: React.FC = () => {
       return;
     }
 
-    const confirmed = window.confirm(
-      `Mark ${student.studentName}'s ${testData?.skill || 'test'} submission as reviewed?`,
-    );
-    if (!confirmed) return;
+    setReviewTarget(student);
+  };
 
+  const confirmMarkAsReviewed = async () => {
+    const student = reviewTarget;
+    setReviewTarget(null);
+    if (!student?.resultId) return;
     try {
-      trackAction('markResultReviewed', {
-        source: 'teacher_test_results',
-        sessionCode,
-        resultId: student.resultId,
-        studentId: student.studentId,
-      });
+      trackAction('markResultReviewed', { source: 'teacher_test_results', sessionCode, resultId: student.resultId, studentId: student.studentId });
       await markAsReviewed(student.resultId, viewerTeacherId);
       toast.success(`${student.studentName}'s test marked as reviewed.`);
       await loadAllResults();
@@ -547,46 +562,54 @@ export const TeacherTestResultsPage: React.FC = () => {
 
   if (loading) {
     return (
-      <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <span role="status" aria-label="Loading results"><VanillaLoader size="xl" /></span>
-      </div>
+      <RecordDetailLayout route="TEACHER_TEST_RESULTS" pageTitle="Test Results" documentTitle="Test Results">
+        <TeacherStateBlock variant="loading" title="Loading results" detail="Preparing the latest session results." />
+      </RecordDetailLayout>
     );
   }
 
   if (error || !session || !testData) {
     return (
-      <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: '1rem' }}>
-        <div style={{ fontSize: '1.5rem', fontWeight: 600, color: '#1e293b' }}>
-          {error || 'Failed to load results'}
-        </div>
-        <Button variant="primary" onClick={() => navigateTo('SESSIONS', {}, { reason: 'teacher_results_error_back' })}>
-          Return to Sessions
-        </Button>
-      </div>
+      <RecordDetailLayout route="TEACHER_TEST_RESULTS" pageTitle="Test Results" documentTitle="Test Results">
+        <TeacherStateBlock variant="error" title="Could not load results" detail={error || 'The session result data is unavailable.'} actionLabel="Retry" onAction={() => { trackAction('retrySessionResults'); void loadAllResults(); }} secondaryActionLabel={origin?.originLabel || "Return to Sessions"} onSecondaryAction={goBack} />
+      </RecordDetailLayout>
     );
   }
 
   if (testData.skill === 'Writing') {
-    return <WritingTestResultsSection sessionCode={sessionCode || ''} testTitle={testData.title} />;
+    return (
+      <RecordDetailLayout
+        route="TEACHER_TEST_RESULTS"
+        pageTitle="Test Results"
+        documentTitle={`${testData.title} · Test Results`}
+        backLabel={origin?.originLabel || "Sessions"}
+        onBack={goBack}
+      >
+        <WritingTestResultsSection sessionCode={sessionCode || ''} testTitle={testData.title} />
+      </RecordDetailLayout>
+    );
   }
 
   return (
-    <div style={{ minHeight: '100vh', padding: '2rem', background: '#f8fafc' }}>
-      <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+    <RecordDetailLayout
+      route="TEACHER_TEST_RESULTS"
+      pageTitle="Test Results"
+      documentTitle={`${testData.title} · Test Results`}
+      backLabel={origin?.originLabel || "Sessions"}
+      onBack={goBack}
+    >
+      <div className="teacher-result-surface" style={{ maxWidth: '1400px', margin: '0 auto' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
           <div>
-            <h1 style={{ margin: 0, fontSize: '2rem', color: '#0f172a' }}>Test Results Dashboard</h1>
-            <div style={{ marginTop: '0.5rem', color: '#64748b' }}>{testData.title}</div>
-            <div style={{ fontSize: '0.875rem', color: '#94a3b8' }}>
-              Session: {sessionCode} | {testData.type} | {testData.skill}
+            <h1 style={{ margin: 0, fontSize: '2rem', color: 'var(--teacher-ink, #384a3b)' }}>Test Results Dashboard</h1>
+            <div style={{ marginTop: '0.5rem', color: 'var(--teacher-muted, #66736a)' }}>{testData.title}</div>
+            <div style={{ fontSize: '0.875rem', color: 'var(--teacher-muted, #63685e)' }}>
+              Session {sessionCode} &middot; {[testData.type, testData.skill].filter(value => value && value !== 'unknown').map(value => value.replace(/[-_]/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase())).join(' / ')}
             </div>
           </div>
-          <Button variant="glass" onClick={() => navigateTo('SESSIONS', {}, { reason: 'teacher_results_back' })}>
-            Back to Sessions
-          </Button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(130px, 100%), 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
           {[
             ['Students', classStats.totalStudents.toString()],
             ['Average Score', classStats.averageScore.toFixed(1)],
@@ -595,29 +618,30 @@ export const TeacherTestResultsPage: React.FC = () => {
             ['Pass Rate', `${classStats.passRate.toFixed(0)}%`],
             ['High / Low', `${classStats.highestScore.toFixed(1)} / ${classStats.lowestScore.toFixed(1)}`],
           ].map(([label, value]) => (
-            <Card key={label} variant="glass">
-              <CardBody style={{ padding: '1rem', textAlign: 'center' }}>
-                <div style={{ fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase' }}>{label}</div>
-                <div style={{ fontSize: '2rem', fontWeight: 700, color: '#0f172a' }}>{value}</div>
-              </CardBody>
-            </Card>
+            <div key={label}>
+              <div style={{ padding: '1rem', textAlign: 'center' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--teacher-muted, #66736a)', textTransform: 'uppercase' }}>{label}</div>
+                <div style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--teacher-ink, #384a3b)' }}>{value}</div>
+              </div>
+            </div>
           ))}
         </div>
 
-        <Card variant="glass" style={{ marginBottom: '1.5rem' }}>
-          <CardBody style={{ padding: '1rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+        <div style={{ marginBottom: '1.5rem' }}>
+          <div style={{ padding: '1rem' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
               <h2 style={{ margin: 0 }}>Individual Results</h2>
-              <div style={{ display: 'flex', gap: '0.75rem' }}>
-                <Button variant="secondary" onClick={handleExportPDF}>Export PDF</Button>
-                <Button variant="success" onClick={handleExportCSV}>Download CSV</Button>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <button className="sr-btn" disabled={!analyticsResults.length} onClick={handleExportPDF}>Export PDF</button>
+                <button className="sr-btn is-primary" disabled={!analyticsResults.length} onClick={handleExportCSV}>Download CSV</button>
               </div>
             </div>
 
+            {!sortedStudents.length && <TeacherStateBlock variant="empty" title="No visible submissions yet" />}
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
-                  <tr style={{ borderBottom: '2px solid #e2e8f0' }}>
+                  <tr style={{ borderBottom: '2px solid var(--teacher-border, #e7e3d8)' }}>
                     <th style={{ textAlign: 'left', padding: '0.75rem', cursor: 'pointer' }} onClick={() => handleSort('name')}>Student</th>
                     <th style={{ textAlign: 'center', padding: '0.75rem', cursor: 'pointer' }} onClick={() => handleSort('score')}>Score</th>
                     <th style={{ textAlign: 'center', padding: '0.75rem', cursor: 'pointer' }} onClick={() => handleSort('percentage')}>Percentage</th>
@@ -631,12 +655,12 @@ export const TeacherTestResultsPage: React.FC = () => {
                 </thead>
                 <tbody>
                   {sortedStudents.map((student) => (
-                    <tr key={student.resultId || student.studentId} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                    <tr key={student.resultId || student.studentId} style={{ borderBottom: '1px solid var(--teacher-border, #e7e3d8)' }}>
                       <td style={{ padding: '0.75rem', fontWeight: 600 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                           {student.studentName}
-                          {student.markingStatus === 'pending-review' && <span style={{ fontSize: '0.75rem', padding: '0.2rem 0.4rem', background: '#e2e8f0', borderRadius: '4px' }}>Pending Review</span>}
-                          {student.markingStatus === 'reviewed' && <span style={{ fontSize: '0.75rem', padding: '0.2rem 0.4rem', background: '#e2e8f0', borderRadius: '4px' }}>Reviewed</span>}
+                          {student.markingStatus === 'pending-review' && <span style={{ fontSize: '0.75rem', padding: '0.2rem 0.4rem', background: 'var(--teacher-border, #e7e3d8)', borderRadius: '4px' }}>Pending Review</span>}
+                          {student.markingStatus === 'reviewed' && <span style={{ fontSize: '0.75rem', padding: '0.2rem 0.4rem', background: 'var(--teacher-border, #e7e3d8)', borderRadius: '4px' }}>Reviewed</span>}
                           {(() => {
                             const integrityData = integrityMap[student.studentId];
                             if (!integrityData) return null;
@@ -667,16 +691,15 @@ export const TeacherTestResultsPage: React.FC = () => {
                       <td style={{ padding: '0.75rem', textAlign: 'center' }}>{student.incorrect}</td>
                       <td style={{ padding: '0.75rem', textAlign: 'center' }}>{formatTime(student.timeElapsed)}</td>
                       <td style={{ padding: '0.75rem', textAlign: 'center', display: 'flex', gap: '0.5rem', justifyContent: 'center' }}>
-                        <Button variant="glass" size="sm" onClick={() => openRemarkModal(student)} disabled={!student.resultId}>Re-mark</Button>
-                        <Button variant="glass" size="sm" onClick={() => openFeedbackModal(student)} disabled={!student.resultId}>Feedback</Button>
+                        <button className="sr-btn" onClick={() => openRemarkModal(student)} disabled={!student.resultId}>Re-mark</button>
+                        <button className="sr-btn" onClick={() => openFeedbackModal(student)} disabled={!student.resultId}>Feedback</button>
                         {student.markingStatus === 'pending-review' && (
-                          <Button variant="success" size="sm" onClick={() => void handleMarkAsReviewed(student)} disabled={!student.resultId}>
+                          <button className="sr-btn is-primary" onClick={() => void handleMarkAsReviewed(student)} disabled={!student.resultId}>
                             Mark Reviewed
-                          </Button>
+                          </button>
                         )}
-                        <Button
-                          variant="glass"
-                          size="sm"
+                        <button
+                          className="sr-btn"
                           onClick={() => {
                             trackAction('openStudentHistory', {
                               source: 'teacher_test_results',
@@ -684,26 +707,33 @@ export const TeacherTestResultsPage: React.FC = () => {
                               studentId: student.studentId,
                               resultId: student.resultId || null,
                             });
-                            navigateTo('TEACHER_STUDENT_HISTORY', { studentId: student.studentId }, { reason: 'teacher_test_results_history' });
+                            navigateTo('TEACHER_STUDENT_HISTORY', { studentId: student.studentId }, {
+                              reason: 'teacher_test_results_history', force: true,
+                              state: createTeacherOriginState({
+                                originRoute: 'TEACHER_TEST_RESULTS', originLabel: 'Test Results',
+                                originParams: { sessionCode }, parentOrigin: origin ?? undefined,
+                                filters: { sortField, sortAscending: String(sortAscending) },
+                              }),
+                            });
                           }}
                         >
                           History
-                        </Button>
+                        </button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </CardBody>
-        </Card>
+          </div>
+        </div>
 
         <div>
           <h2 style={{ marginBottom: '1rem' }}>Question Difficulty Analysis ({questionAnalytics.length})</h2>
           {questionAnalytics.length === 0 ? (
-            <Card variant="glass"><CardBody>No analytics available.</CardBody></Card>
+            <div><div>No analytics available.</div></div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))', gap: '1rem' }}>
               {questionAnalytics.map((item) => (
                 <QuestionAnalytics key={item.questionNumber} data={item} />
               ))}
@@ -723,36 +753,34 @@ export const TeacherTestResultsPage: React.FC = () => {
         )}
 
         {selectedStudentForFeedback && feedbackModalOpen && (
-          <dialog
-            ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}
-            onCancel={() => setFeedbackModalOpen(false)}
-            onClose={() => setFeedbackModalOpen(false)}
-            aria-labelledby="result-feedback-title"
-            style={{ width: 'min(900px, calc(100vw - 2rem))', maxHeight: '85vh', overflowY: 'auto', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '1.5rem' }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
-              <h2 id="result-feedback-title">Provide Feedback — {selectedStudentForFeedback.studentName}</h2>
-              <Button variant="secondary" onClick={() => setFeedbackModalOpen(false)} aria-label="Close feedback">Close</Button>
-            </div>
-            <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
-              <Button variant={feedbackTab === 'overall' ? 'primary' : 'secondary'} aria-pressed={feedbackTab === 'overall'} onClick={() => { trackAction('switchResultTab', { tab: 'overall', sessionCode }); setFeedbackTab('overall'); }}>Overall Feedback</Button>
-              <Button variant={feedbackTab === 'questions' ? 'primary' : 'secondary'} aria-pressed={feedbackTab === 'questions'} onClick={() => { trackAction('switchResultTab', { tab: 'questions', sessionCode }); setFeedbackTab('questions'); }}>Per-Question Feedback</Button>
+          <NativeDialog opened title={`Provide Feedback - ${selectedStudentForFeedback.studentName}`} onClose={() => setFeedbackModalOpen(false)} className="sr-feedback">
+            <div className="sr-actions">
+              <button className="sr-btn" aria-pressed={feedbackTab === 'overall'} onClick={() => { trackAction('switchResultTab', { tab: 'overall', sessionCode }); setFeedbackTab('overall'); }}>Overall Feedback</button>
+              <button className="sr-btn" aria-pressed={feedbackTab === 'questions'} onClick={() => { trackAction('switchResultTab', { tab: 'questions', sessionCode }); setFeedbackTab('questions'); }}>Per-Question Feedback</button>
             </div>
             <div hidden={feedbackTab !== 'overall'}>
               <FeedbackEditor initialFeedback="" onSave={handleSaveOverallFeedback} isOverall placeholder="Provide overall feedback on the student's performance..." minRows={4} maxRows={10} />
             </div>
             <div hidden={feedbackTab !== 'questions'} style={{ display: feedbackTab === 'questions' ? 'grid' : 'none', gap: '1rem' }}>
               {selectedStudentForFeedback.questionResults?.map((question) => (
-                <div key={question.questionNumber} style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '1rem' }}>
+                <div key={question.questionNumber} style={{ borderBottom: '1px solid var(--teacher-border, #e7e3d8)', paddingBottom: '1rem' }}>
                   <p><strong>Question {question.questionNumber}</strong> — {question.isCorrect ? 'Correct' : 'Incorrect'}</p>
-                  <p style={{ color: '#64748b', fontSize: '0.875rem' }}>Student: {String(question.studentAnswer)} | Correct: {String(question.correctAnswer)}</p>
+                  <p style={{ color: 'var(--teacher-muted, #66736a)', fontSize: '0.875rem' }}>Student: {String(question.studentAnswer)} | Correct: {String(question.correctAnswer)}</p>
                   <FeedbackEditor questionId={String(question.questionNumber)} initialFeedback={question.teacherFeedback || ''} onSave={(feedback) => handleSaveQuestionFeedback(question.questionNumber, feedback)} placeholder={question.isCorrect ? 'Optionally explain why this answer is correct...' : 'Explain the mistake or provide hints...'} minRows={2} maxRows={6} />
                 </div>
               ))}
             </div>
-          </dialog>
+          </NativeDialog>
         )}
       </div>
+
+      <NativeDialog opened={Boolean(reviewTarget)} onClose={() => setReviewTarget(null)} title="Mark submission as reviewed" size="sm">
+        <p>Mark {reviewTarget?.studentName}&apos;s {testData?.skill || 'test'} submission as reviewed?</p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '0.5rem' }}>
+          <button className="sr-btn" onClick={() => setReviewTarget(null)}>Cancel</button>
+          <button className="sr-btn is-primary" onClick={() => void confirmMarkAsReviewed()}>Mark reviewed</button>
+        </div>
+      </NativeDialog>
 
       {selectedIntegrity && (
         <IntegrityDetailPanel
@@ -762,7 +790,7 @@ export const TeacherTestResultsPage: React.FC = () => {
           onClose={() => setSelectedIntegrity(null)}
         />
       )}
-    </div>
+    </RecordDetailLayout>
   );
 };
 

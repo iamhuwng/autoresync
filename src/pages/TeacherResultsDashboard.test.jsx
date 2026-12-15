@@ -57,17 +57,9 @@ vi.mock('../hooks/useFeatureTracking', () => ({
   }),
 }));
 
-vi.mock('../components/navigation', () => ({
-  TeacherHeader: ({ pageTitle }) => (
-    <div>Teacher Header: {pageTitle}</div>
-  ),
-}));
-
-vi.mock('../components/modern', () => ({
-  Button: ({ children, ...props }) => <button {...props}>{children}</button>,
-  Card: ({ children, ...props }) => <div {...props}>{children}</div>,
-  CardBody: ({ children, ...props }) => <div {...props}>{children}</div>,
-}));
+vi.mock('../components/navigation', () => ({ TeacherHeader: () => null }));
+vi.mock('../components/teacher-ui/TeacherPageArchetypes', () => ({ WorkspaceLedgerLayout: ({ children, topContext, toolbar }) => <main>{topContext}{toolbar}{children}</main> }));
+vi.mock('../components/teacher-ui/TeacherStateBlock', () => ({ TeacherStateBlock: ({ title, actionLabel, onAction }) => <div role="status">{title}{actionLabel && <button onClick={onAction}>{actionLabel}</button>}</div> }));
 
 vi.mock('../services/resultsService', () => ({
   getTeacherResults: getTeacherResultsMock,
@@ -257,7 +249,7 @@ describe('TeacherResultsDashboard', () => {
     expect(navigateToMock).toHaveBeenCalledWith(
       'RESULT_DETAIL',
       { resultId: 'result-visible' },
-      { reason: 'teacher_results_dashboard_result_detail' },
+      { state: expect.objectContaining({ teacherOrigin: expect.objectContaining({ originRoute: 'TEACHER_RESULTS_DASHBOARD' }) }), force: true, reason: 'teacher_results_dashboard_result_detail' },
     );
     expect(trackActionMock).toHaveBeenCalledWith('viewResults', expect.objectContaining({
       source: 'teacher_results_dashboard',
@@ -270,7 +262,7 @@ describe('TeacherResultsDashboard', () => {
     expect(navigateToMock).toHaveBeenCalledWith(
       'TEACHER_STUDENT_HISTORY',
       { studentId: 'student-1' },
-      { reason: 'teacher_results_dashboard_history' },
+      { state: expect.objectContaining({ teacherOrigin: expect.objectContaining({ originRoute: 'TEACHER_RESULTS_DASHBOARD' }) }), force: true, reason: 'teacher_results_dashboard_history' },
     );
     expect(trackActionMock).toHaveBeenCalledWith('openStudentHistory', expect.objectContaining({
       source: 'teacher_results_dashboard',

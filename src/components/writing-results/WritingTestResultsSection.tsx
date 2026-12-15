@@ -72,7 +72,7 @@ function buildRow(
   const taskBands = surfaceData
     ? surfaceData.tasks.map((task) => ({
         label: `Task ${task.taskNumber}`,
-        value: task.isVoided ? 'Voided' : task.taskBand !== null ? task.taskBand.toFixed(1) : 'â€”',
+        value: task.isVoided ? 'Voided' : task.taskBand !== null ? task.taskBand.toFixed(1) : '—',
       }))
     : [];
 
@@ -246,21 +246,16 @@ export default function WritingTestResultsSection({
   }
 
   return (
-    <div style={{ minHeight: '100vh', background: '#f8fafc', padding: '2rem' }}>
+    <div className="sr-writing-section">
       <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
           <div>
-            <h1 style={{ margin: 0, fontSize: '1.8rem', fontWeight: 800, color: '#0f172a' }}>Writing Results</h1>
-            <div style={{ fontSize: '1rem', color: '#64748b', marginTop: '0.25rem' }}>
+            <h1 style={{ margin: 0, fontSize: '1.8rem', fontWeight: 800, color: 'var(--teacher-ink, #2f3831)' }}>Writing Results</h1>
+            <div style={{ fontSize: '1rem', color: 'var(--teacher-muted, #63685e)', marginTop: '0.25rem' }}>
               {testTitle} | Session: {sessionCode}
             </div>
           </div>
-          <button
-            onClick={() => navigateTo('SESSIONS', {}, { reason: 'teacher_writing_results_back' })}
-            style={{ padding: '8px 16px', borderRadius: '8px', border: '1px solid #e2e8f0', background: '#fff', cursor: 'pointer' }}
-          >
-            Back to Sessions
-          </button>
+
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
@@ -270,20 +265,20 @@ export default function WritingTestResultsSection({
             ['Avg Band', avgBand > 0 ? avgBand.toFixed(1) : '-'],
             ['Pending', `${analyticsRows.length - gradedCount}`],
           ].map(([label, value]) => (
-            <div key={label} style={{ padding: '1rem', borderRadius: '12px', background: '#fff', border: '1px solid #e2e8f0', textAlign: 'center' }}>
-              <div style={{ fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase' }}>{label}</div>
-              <div style={{ fontSize: '2rem', fontWeight: 800, color: '#0f172a' }}>{value}</div>
+            <div key={label} style={{ padding: '1rem', borderRadius: '12px', background: 'var(--teacher-surface, #fffefa)', border: '1px solid var(--teacher-border, #e7e3d8)', textAlign: 'center' }}>
+              <div style={{ fontSize: '0.75rem', color: 'var(--teacher-muted, #63685e)', textTransform: 'uppercase' }}>{label}</div>
+              <div style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--teacher-ink, #2f3831)' }}>{value}</div>
             </div>
           ))}
         </div>
 
-        <div style={{ background: '#fff', borderRadius: '12px', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
-          <div style={{ padding: '1rem 1.25rem', borderBottom: '1px solid #e2e8f0', fontWeight: 700 }}>Individual Results</div>
+        <div style={{ background: 'var(--teacher-surface, #fffefa)', borderRadius: '12px', border: '1px solid var(--teacher-border, #e7e3d8)', overflow: 'hidden' }}>
+          <div style={{ padding: '1rem 1.25rem', borderBottom: '1px solid var(--teacher-border, #e7e3d8)', fontWeight: 700 }}>Individual Results</div>
 
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
-                <tr style={{ borderBottom: '2px solid #e2e8f0' }}>
+                <tr style={{ borderBottom: '2px solid var(--teacher-border, #e7e3d8)' }}>
                   <th style={{ padding: '12px 16px', textAlign: 'left', cursor: 'pointer' }} onClick={() => handleSort('name')}>Student</th>
                   <th style={{ padding: '12px 16px', textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSort('band')}>Band Summary</th>
                   <th style={{ padding: '12px 16px', textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSort('status')}>Status</th>
@@ -296,13 +291,13 @@ export default function WritingTestResultsSection({
                   <tr
                     key={row.resultId}
                     onClick={() => openSubmission(row)}
-                    style={{ borderBottom: '1px solid #f1f5f9', cursor: row.submission ? 'pointer' : 'default' }}
+                    style={{ borderBottom: '1px solid var(--teacher-border, #e7e3d8)', cursor: row.submission ? 'pointer' : 'default' }}
                   >
                     <td style={{ padding: '12px 16px', fontWeight: 600 }}>{row.studentName}</td>
                     <td style={{ padding: '12px 16px', textAlign: 'center' }}>
                       <div style={{ display: 'grid', gap: '4px', justifyItems: 'center' }}>
-                        <strong style={{ color: '#0f172a' }}>
-                          {row.overallBand !== null ? row.overallBand.toFixed(1) : 'â€”'}
+                        <strong style={{ color: 'var(--teacher-ink, #2f3831)' }}>
+                          {row.overallBand !== null ? row.overallBand.toFixed(1) : '—'}
                         </strong>
                         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'center' }}>
                           {row.taskBands.map((taskBand) => (
@@ -310,9 +305,9 @@ export default function WritingTestResultsSection({
                               key={`${row.resultId}-${taskBand.label}`}
                               style={{
                                 borderRadius: '999px',
-                                background: '#f8fafc',
-                                border: '1px solid #e2e8f0',
-                                color: '#475569',
+                                background: 'var(--teacher-canvas, #faf8f3)',
+                                border: '1px solid var(--teacher-border, #e7e3d8)',
+                                color: 'var(--teacher-muted, #63685e)',
                                 fontSize: '0.72rem',
                                 fontWeight: 700,
                                 padding: '2px 8px',
@@ -328,17 +323,17 @@ export default function WritingTestResultsSection({
                       <div style={{ display: 'grid', gap: '4px' }}>
                         <span>{row.phase === 'published' ? 'Published' : 'Pending Review'}</span>
                         {row.draftState === 'owned' && (
-                          <span style={{ fontSize: '0.72rem', color: '#4f46e5', fontWeight: 700 }}>draft-in-progress</span>
+                          <span style={{ fontSize: '0.72rem', color: 'var(--teacher-accent, #3f6a58)', fontWeight: 700 }}>Draft in progress</span>
                         )}
                         {row.draftState === 'locked' && (
-                          <span style={{ fontSize: '0.72rem', color: '#b45309', fontWeight: 700 }}>lock conflict</span>
+                          <span style={{ fontSize: '0.72rem', color: 'var(--teacher-warm-ink)', fontWeight: 700 }}>Locked for editing</span>
                         )}
                         {row.viewerMode === 'teacher-read-only' && (
-                          <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700 }}>Read only</span>
+                          <span style={{ fontSize: '0.72rem', color: 'var(--teacher-muted, #63685e)', fontWeight: 700 }}>Read only</span>
                         )}
                       </div>
                     </td>
-                    <td style={{ padding: '12px 16px', textAlign: 'center' }}>{new Date(row.submittedAt).toLocaleDateString()}</td>
+                    <td style={{ padding: '12px 16px', textAlign: 'center' }}>{new Date(row.submittedAt).toLocaleDateString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh' })}</td>
                     <td style={{ padding: '12px 16px', textAlign: 'center' }}>
                       {row.phase === 'pending-review' && row.viewerMode === 'teacher-actionable' && (
                         <button
@@ -346,7 +341,7 @@ export default function WritingTestResultsSection({
                             event.stopPropagation();
                             openGrading(row);
                           }}
-                          style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid #3b82f6', background: '#eff6ff', color: '#1d4ed8', cursor: 'pointer' }}
+                          style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--teacher-accent)', background: 'var(--teacher-accent-soft)', color: 'var(--teacher-accent)', cursor: 'pointer' }}
                         >
                           {row.draftState === 'owned'
                             ? 'Resume Draft'
@@ -363,7 +358,7 @@ export default function WritingTestResultsSection({
           </div>
 
           {rows.length === 0 && (
-            <div style={{ padding: '3rem', textAlign: 'center', color: '#94a3b8' }}>
+            <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--teacher-dim, #77786d)' }}>
               No writing submissions found for this session.
             </div>
           )}

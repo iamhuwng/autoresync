@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   findListeningV2PartWhereUsed,
   type ListeningPartWhereUsedSummary,
 } from '../../../services/listening-v2/listeningV2ArchiveClient';
-import { useFocusTrap } from '../runtime/hooks/useFocusTrap';
-import { Button } from '../../modern';
+import { NativeDialog } from '../../assignment/NativeDialog';
+import '../../teacher-ui/TeacherConfirmDialog.css';
+import './ListeningPartsPanel.css';
 import MaterialSelectionToolbar from '../../modern/MaterialSelectionToolbar';
 
 export function ListeningPartsBulkToolbar(props: {
@@ -105,15 +106,10 @@ export const ListeningPartArchiveModal: React.FC<ListeningPartArchiveModalProps>
   const [loading, setLoading] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const [lookupNonce, setLookupNonce] = useState(0);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const handleTrapClose = useCallback(() => { if (!submitting) onClose(); }, [submitting, onClose]);
-
-  useFocusTrap({ active: open, containerRef: dialogRef, onClose: handleTrapClose });
-
-  const targetIdsKey = targets.map((t) => t.materialId).join(',');
+  const targetIdsKey = JSON.stringify(targets.map((t) => t.materialId));
 
   useEffect(() => {
-    if (!open || targets.length === 0 || !ownerId) {
+    if (!open || !ownerId) {
       setUsage(null);
       setLookupError(null);
       setAcknowledged(false);
@@ -123,7 +119,8 @@ export const ListeningPartArchiveModal: React.FC<ListeningPartArchiveModalProps>
     setLoading(true);
     setLookupError(null);
     setAcknowledged(false);
-    void Promise.all(targets.map((t) => findListeningV2PartWhereUsed(t.materialId, ownerId)))
+    const ids: string[] = JSON.parse(targetIdsKey);
+    void Promise.all(ids.map((id) => findListeningV2PartWhereUsed(id, ownerId)))
       .then((results) => { if (active) setUsage(mergeWhereUsed(results)); })
       .catch(() => {
         if (active) {
@@ -140,85 +137,63 @@ export const ListeningPartArchiveModal: React.FC<ListeningPartArchiveModalProps>
   const isBulk = targets.length > 1;
   const headingLabel = isBulk ? `Archive ${targets.length} Listening Parts` : `Archive ${targets[0].title}`;
   const requiresAck = Boolean(lookupError || (usage && usage.totalCount > 0));
-  const confirmDisabled = submitting || loading || (requiresAck && !acknowledged);
+  const confirmDisabled = !ownerId || (!usage && !lookupError) || submitting || loading || (requiresAck && !acknowledged);
 
   return (
-    <div
-      className="lisv2-studio-backdrop"
-      role="presentation"
-      onClick={submitting ? undefined : onClose}
-      style={{
-        position: 'fixed', inset: 0, zIndex: 1200, background: 'rgba(15, 23, 42, 0.5)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem',
-      }}
-    >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-label={headingLabel}
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          background: '#fff', borderRadius: '10px', padding: '1.25rem',
-          maxWidth: '32rem', width: '100%', boxShadow: '0 20px 40px rgba(15,23,42,0.2)',
-        }}
-      >
-        <h3 style={{ margin: '0 0 0.5rem', fontSize: '1.1rem', color: '#0f172a' }}>
-          {isBulk ? `Archive ${targets.length} Listening Parts` : 'Archive Listening Part'}
-        </h3>
-        <p style={{ margin: '0 0 0.75rem', fontSize: '0.9rem', color: '#334155' }}>
+    <NativeDialog opened={open} onClose={onClose} title={headingLabel} size="md" busy={submitting} className="teacher-modal-dialog teacher-listening-dialog">
+      <div className="listening-part-dialog">
+        <p>
           {isBulk
             ? `Archive ${targets.length} selected Listening Parts? They will move to your Archive and can no longer be added to new assignments, Books, Courses, or Full Tests. Existing pinned versions remain playable.`
             : <>Archive <strong>{targets[0].title}</strong>? It will move to your Archive and can no longer be added to new assignments, Books, Courses, or Full Tests. Existing pinned versions remain playable.</>}
         </p>
 
         {loading && (
-          <p role="status" style={{ fontSize: '0.85rem', color: '#475569', margin: '0.5rem 0' }}>
+          <p role="status">
             Checking where {isBulk ? 'these Listening Parts are' : 'this Listening Part is'} used…
           </p>
         )}
 
         {!loading && lookupError && (
-          <div role="alert" style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', padding: '0.75rem', marginBottom: '0.75rem', fontSize: '0.85rem', color: '#991b1b' }}>
-            <p style={{ margin: '0 0 0.5rem' }}>{lookupError}</p>
-            <Button variant="secondary" size="sm" onClick={() => setLookupNonce((n) => n + 1)}>Retry check</Button>
-            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', marginTop: '0.6rem', cursor: 'pointer' }}>
-              <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
+          <div role="alert">
+            <p>{lookupError}</p>
+            <button type="button" className="teacher-confirm-dialog__btn" onClick={() => setLookupNonce((n) => n + 1)}>Retry check</button>
+            <label>
+              <input disabled={submitting} type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
               <span>I understand usage could not be verified and want to archive anyway.</span>
             </label>
           </div>
         )}
 
         {!loading && !lookupError && usage && usage.totalCount > 0 && (
-          <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', padding: '0.75rem', marginBottom: '0.75rem', fontSize: '0.85rem', color: '#78350f' }}>
+          <div className="listening-part-usage">
             <strong>Used in {usage.totalCount} owned {usage.totalCount === 1 ? 'material' : 'materials'}:</strong>
-            <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.25rem' }}>
+            <ul>
               {usage.masters.length > 0 && <li>Listening Full Tests ({usage.masters.length}): {usage.masters.map((m) => m.title).join(', ')}</li>}
               {usage.books.length > 0 && <li>Books ({usage.books.length}): {usage.books.map((b) => b.title).join(', ')}</li>}
               {usage.courses.length > 0 && <li>Courses ({usage.courses.length}): {usage.courses.map((c) => c.title).join(', ')}</li>}
             </ul>
-            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', marginTop: '0.6rem', cursor: 'pointer' }}>
-              <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
+            <label>
+              <input disabled={submitting} type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
               <span>I understand {isBulk ? 'these Parts are' : 'this Part is'} used elsewhere and want to archive {isBulk ? 'them' : 'it'}.</span>
             </label>
           </div>
         )}
 
         {!loading && !lookupError && usage && usage.totalCount === 0 && (
-          <p style={{ fontSize: '0.85rem', color: '#475569', margin: '0 0 0.75rem' }}>
+          <p>
             Not currently referenced by any of your active Listening Tests, Books, or Courses.
           </p>
         )}
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1rem' }}>
-          <Button variant="secondary" disabled={submitting} onClick={onClose}>Cancel</Button>
-          <Button variant="danger" disabled={confirmDisabled} onClick={onConfirm}>
+        <div className="listening-part-dialog__actions">
+          <button type="button" className="teacher-confirm-dialog__btn" disabled={submitting} onClick={onClose}>Cancel</button>
+          <button type="button" className="teacher-confirm-dialog__btn is-danger" disabled={confirmDisabled} onClick={onConfirm}>
             {submitting ? 'Archiving…' : isBulk ? `Archive ${targets.length} Parts` : 'Archive Part'}
-          </Button>
+          </button>
         </div>
       </div>
-    </div>
+    </NativeDialog>
   );
 };
 
@@ -240,11 +215,6 @@ export const ListeningPartRestoreModal: React.FC<ListeningPartRestoreModalProps>
   onClose,
 }) => {
   const [visibility, setVisibility] = useState<'private' | 'public'>(defaultVisibility);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const handleTrapClose = useCallback(() => { if (!submitting) onClose(); }, [submitting, onClose]);
-
-  useFocusTrap({ active: open, containerRef: dialogRef, onClose: handleTrapClose });
-
   useEffect(() => {
     if (open) setVisibility(defaultVisibility);
   }, [open, defaultVisibility]);
@@ -252,48 +222,28 @@ export const ListeningPartRestoreModal: React.FC<ListeningPartRestoreModalProps>
   if (!open) return null;
 
   return (
-    <div
-      className="lisv2-studio-backdrop"
-      role="presentation"
-      onClick={submitting ? undefined : onClose}
-      style={{
-        position: 'fixed', inset: 0, zIndex: 1200, background: 'rgba(15, 23, 42, 0.5)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem',
-      }}
-    >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Restore ${title}`}
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          background: '#fff', borderRadius: '10px', padding: '1.25rem',
-          maxWidth: '28rem', width: '100%', boxShadow: '0 20px 40px rgba(15,23,42,0.2)',
-        }}
-      >
-        <h3 style={{ margin: '0 0 0.5rem', fontSize: '1.1rem', color: '#0f172a' }}>Restore Listening Part</h3>
-        <p style={{ margin: '0 0 0.75rem', fontSize: '0.9rem', color: '#334155' }}>
+    <NativeDialog opened={open} onClose={onClose} title="Restore Listening Part" size="sm" busy={submitting} className="teacher-modal-dialog teacher-listening-dialog">
+      <div className="listening-part-dialog">
+        <p>
           Choose visibility for <strong>{title}</strong> when restored to your Listening Parts library:
         </p>
-        <div style={{ display: 'grid', gap: '0.5rem', marginBottom: '1rem' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-            <input type="radio" name="restore-visibility" checked={visibility === 'private'} onChange={() => setVisibility('private')} />
-            <span><strong>Private</strong> — Visible only to you in My Parts</span>
+        <div>
+          <label>
+            <input disabled={submitting} type="radio" name="restore-visibility" checked={visibility === 'private'} onChange={() => setVisibility('private')} />
+            <span><strong>Private</strong> ? Visible only to you in My Parts</span>
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-            <input type="radio" name="restore-visibility" checked={visibility === 'public'} onChange={() => setVisibility('public')} />
-            <span><strong>Public</strong> — Visible to all teachers in Public Parts</span>
+          <label>
+            <input disabled={submitting} type="radio" name="restore-visibility" checked={visibility === 'public'} onChange={() => setVisibility('public')} />
+            <span><strong>Public</strong> ? Visible to all teachers in Public Parts</span>
           </label>
         </div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-          <Button variant="secondary" disabled={submitting} onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={submitting} onClick={() => onConfirm(visibility)}>
+        <div className="listening-part-dialog__actions">
+          <button type="button" className="teacher-confirm-dialog__btn" disabled={submitting} onClick={onClose}>Cancel</button>
+          <button type="button" className="teacher-confirm-dialog__btn is-primary" disabled={submitting} onClick={() => onConfirm(visibility)}>
             {submitting ? 'Restoring…' : `Restore as ${visibility === 'public' ? 'Public' : 'Private'}`}
-          </Button>
+          </button>
         </div>
       </div>
-    </div>
+    </NativeDialog>
   );
 };

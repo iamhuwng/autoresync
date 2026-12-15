@@ -976,6 +976,7 @@ const TeacherClassDetailPage: React.FC = () => {
                         onViewResults={() =>
                             navigateTo('TEACHER_TEST_RESULTS', { sessionCode: classData.id }, {
                                 reason: 'view_results_from_class',
+                                state: buildClassOriginState('assignments'),
                             })
                         }
                     />

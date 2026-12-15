@@ -68,7 +68,9 @@ function TeacherHomeworkDetailPage() {
     const classId = homework?.target.type === 'class' ? homework.target.classId : undefined;
     const { students, loading: rosterLoading, error: rosterError } = useClassRoster(classId);
 
-    const [inspectedStudentId, setInspectedStudentId] = useState<string | null>(null);
+    const [inspectedStudentId, setInspectedStudentId] = useState<string | null>(
+        () => typeof location.state?.inspectorStudentId === 'string' ? location.state.inspectorStudentId : null,
+    );
     const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
     const [selectedIntegrity, setSelectedIntegrity] = useState<{ report: HomeworkIntegrity; studentName: string } | null>(null);
     const [remindAllLoading, setRemindAllLoading] = useState(false);
@@ -119,10 +121,10 @@ function TeacherHomeworkDetailPage() {
     );
 
     useEffect(() => {
-        if (inspectedStudentId && !rows.some((row) => row.studentId === inspectedStudentId)) {
+        if (!loading && !rosterLoading && inspectedStudentId && !rows.some((row) => row.studentId === inspectedStudentId)) {
             setInspectedStudentId(null);
         }
-    }, [inspectedStudentId, rows]);
+    }, [inspectedStudentId, loading, rosterLoading, rows]);
 
     const inspectedStudent = useMemo(
         () => (inspectedStudentId ? rows.find((row) => row.studentId === inspectedStudentId) ?? null : null),
@@ -378,7 +380,17 @@ function TeacherHomeworkDetailPage() {
                     resettingStudentId={lifecycle.isResetting ? lifecycle.resetTarget?.studentId ?? null : null}
                     onClose={() => setInspectedStudentId(null)}
                     onOpenStudentProfile={(row) =>
-                        navigateTo('TEACHER_HOMEWORK_STUDENT', { studentId: row.studentId }, { reason: 'teacher_homework_student_profile' })
+                        navigateTo('TEACHER_HOMEWORK_STUDENT', { studentId: row.studentId }, {
+                            reason: 'teacher_homework_student_profile',
+                            force: true,
+                            state: createTeacherOriginState({
+                                originRoute: 'TEACHER_HOMEWORK_DETAIL',
+                                originParams: { homeworkId },
+                                filters: { studentName: row.studentName },
+                                originLabel: resolvedTitle,
+                                parentOrigin: originState ?? undefined,
+                            }),
+                        })
                     }
                     onViewResult={setSelectedResultId}
                     onIntegrityClick={handleIntegrityClick}
