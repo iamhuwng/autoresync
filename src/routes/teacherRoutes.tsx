@@ -15,6 +15,7 @@ import RetiredMaterialNoticePage from '../pages/RetiredMaterialNoticePage';
 
 const TeacherLobbyPage = lazyWithRetry(() => import('../pages/TeacherLobbyPage.jsx'));
 const TeacherHomePage = lazyWithRetry(() => import('../pages/TeacherHomePage'));
+const TeacherSearchPage = lazyWithRetry(() => import('../pages/TeacherSearchPage'));
 const SessionManagementPage = lazyWithRetry(() => import('../pages/SessionManagementPage.tsx'));
 const TeacherResultsDashboard = lazyWithRetry(() => import('../pages/TeacherResultsDashboard.jsx'));
 const TestBuilderRouter = lazyWithRetry(() => import('../pages/TestBuilderRouter'));
@@ -105,6 +106,10 @@ export const createTeacherRoutes = (
   {
     path: ROUTES.TEACHER_HOME,
     element: asTeacherPage(<TeacherHomePage />, FEATURE_IDS.teacherHome),
+  },
+  {
+    path: ROUTES.TEACHER_SEARCH,
+    element: asTeacherPage(<TeacherSearchPage />, FEATURE_IDS.teacherSearch),
   },
   {
     path: '/teacher/students',

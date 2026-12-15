@@ -15,6 +15,7 @@ export const ROUTES = {
 
   // Teacher Routes
   TEACHER_HOME: '/teacher/home',
+  TEACHER_SEARCH: '/teacher/search',
   TEACHER_LOBBY: '/teacher-lobby/:sessionCode',
   TEACHER_TEST_MONITOR: '/teacher-test/:sessionCode',
   TEACHER_TEST_RESULTS: '/teacher-test-results/:sessionCode',

@@ -272,3 +272,6 @@ review, release, or handoff work.
 ## 2026-12-15 Teacher session result cleanup
 
 `TeacherTestResultsPage` (`/teacher-test-results/:sessionCode`) remains the canonical session/post-test teacher result surface opened from Class Tests. It continues to read `game_sessions/{sessionCode}`, canonical `getSessionResults(sessionCode)`, and source test metadata only when retained results require it. `TeacherResultsDashboard` (`/teacher/results`) remains the aggregate direct-entry session analytics surface. This cleanup changes presentation, confirmation UI, and re-marking dialog implementation while preserving route ownership, visibility classification, feedback, integrity review, and export workflows.
+
+## Teacher global search boundary
+Teacher global search may link to existing canonical teacher result and history destinations. It does not introduce a result viewer or duplicate result surface.

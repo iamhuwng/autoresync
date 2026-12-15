@@ -279,3 +279,6 @@ The teacher-only `ResultDetailModal` always renders answers and question review 
 ## 2026-12-15 Teacher session result cleanup
 
 The session result cleanup keeps `classifyTeacherResultVisibility` as the sole teacher-facing visibility classifier for both `TeacherTestResultsPage` and `TeacherResultsDashboard`. No result ownership field, RTDB rule, index, or release gate changes. Re-marking, feedback, integrity, and export actions operate only on rows that passed the existing visibility classification.
+
+## Teacher global search boundary
+Search result navigation preserves the destination surface's existing ownership and visibility checks. The search index contains metadata only and does not expose result bodies.
