@@ -1,7 +1,7 @@
 /**
  * Vitest Unit Tests for AssignmentModal Component
- * 
- * Tests both modes of the AssignmentModal:
+ *
+ * Tests both modes of the native Warm-Matte AssignmentModal:
  * 1. assign-to-teacher: Assign a single student to a teacher
  * 2. assign-students: Assign multiple students to a teacher
  */
@@ -10,7 +10,6 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { MantineProvider } from '@mantine/core';
 import { AssignmentModal } from './AssignmentModal';
 import * as assignmentManager from '../../services/assignmentManager';
 
@@ -18,91 +17,21 @@ import * as assignmentManager from '../../services/assignmentManager';
 // MOCKS
 // ============================================================================
 
-// Mock the assignment manager service
 vi.mock('../../services/assignmentManager', () => ({
     createAssignment: vi.fn(),
 }));
 
-vi.mock('@mantine/core', async () => {
-    const actual = await vi.importActual<typeof import('@mantine/core')>('@mantine/core');
-
-    const MockSelect = ({
-        label,
-        placeholder,
-        value,
-        onChange,
-        data = [],
-        disabled,
-    }: any) => (
-        <div>
-            <label>
-                {label}
-                <input
-                    aria-label={label}
-                    placeholder={placeholder}
-                    disabled={disabled}
-                    value={value ?? ''}
-                    onChange={(event) => onChange?.(event.currentTarget.value || null)}
-                />
-            </label>
-            <ul aria-label={`${label} options`}>
-                {data.map((item: { value: string; label: string }) => (
-                    <li key={item.value}>{item.label}</li>
-                ))}
-            </ul>
-        </div>
-    );
-
-    const MockMultiSelect = ({
-        label,
-        placeholder,
-        value = [],
-        onChange,
-        data = [],
-        disabled,
-        description,
-    }: any) => (
-        <div>
-            <label>
-                {label}
-                <input
-                    aria-label={label}
-                    placeholder={placeholder}
-                    disabled={disabled}
-                    value={value.join(',')}
-                    onChange={(event) => {
-                        const nextValue = event.currentTarget.value
-                            .split(',')
-                            .map((item) => item.trim())
-                            .filter(Boolean);
-                        onChange?.(nextValue);
-                    }}
-                />
-            </label>
-            {description && <div>{description}</div>}
-            <ul aria-label={`${label} options`}>
-                {data.map((item: { value: string; label: string }) => (
-                    <li key={item.value}>{item.label}</li>
-                ))}
-            </ul>
-        </div>
-    );
-
-    return {
-        ...actual,
-        Select: MockSelect,
-        MultiSelect: MockMultiSelect,
-    };
-});
+// jsdom's cssstyle parser throws on `border: 1px solid var(--...)` shorthand in admin-warm-matte.css
+vi.mock('../admin/admin-warm-matte.css', () => ({}));
 
 // ============================================================================
 // TEST DATA
 // ============================================================================
 
 const mockTeachers = [
-    { value: 'teacher-1', label: 'John Doe (john@example.com)' },
-    { value: 'teacher-2', label: 'Jane Smith (jane@example.com)' },
-    { value: 'teacher-3', label: 'Bob Wilson (bob@example.com)' },
+    { value: 'teacher-1', label: 'John Doe (john@example.com)', email: 'john@example.com' },
+    { value: 'teacher-2', label: 'Jane Smith (jane@example.com)', email: 'jane@example.com' },
+    { value: 'teacher-3', label: 'Bob Wilson (bob@example.com)', email: 'bob@example.com' },
 ];
 
 const mockStudents = [
@@ -150,20 +79,24 @@ const defaultPropsAssignStudents = {
 // HELPER FUNCTIONS
 // ============================================================================
 
-const renderWithProvider = (ui: React.ReactElement) => {
-    return render(<MantineProvider>{ui}</MantineProvider>);
-};
+const getTeacherField = () => screen.getByRole('combobox', { name: /Select Teacher/i });
 
-const getTeacherField = () => screen.getByRole('textbox', { name: /Select Teacher/i });
-
-const getStudentsField = () => screen.getByRole('textbox', { name: /Select Students/i });
+const getStudentsSearchField = () => screen.getByRole('searchbox', { name: /Select Students/i });
 
 const selectTeacher = (teacherId: string) => {
     fireEvent.change(getTeacherField(), { target: { value: teacherId } });
 };
 
 const selectStudents = (studentIds: string[]) => {
-    fireEvent.change(getStudentsField(), { target: { value: studentIds.join(',') } });
+    const labelById = new Map(mockStudents.map((s) => [s.value, s.label]));
+    studentIds.forEach((id) => {
+        const label = labelById.get(id);
+        if (!label) {
+            throw new Error(`Unknown test student id: ${id}`);
+        }
+        const checkbox = screen.getByRole('checkbox', { name: label });
+        fireEvent.click(checkbox);
+    });
 };
 
 // ============================================================================
@@ -185,27 +118,25 @@ describe('AssignmentModal Component', () => {
 
     describe('Basic Rendering', () => {
         it('should render modal when opened is true', () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignToTeacher} />);
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} />);
 
             expect(screen.getByText('Assign Student to Teacher')).toBeInTheDocument();
         });
 
         it('should not render when opened is false', () => {
-            renderWithProvider(
-                <AssignmentModal {...defaultPropsAssignToTeacher} opened={false} />
-            );
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} opened={false} />);
 
             expect(screen.queryByText('Assign Student to Teacher')).not.toBeInTheDocument();
         });
 
         it('should display correct title for assign-to-teacher mode', () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignToTeacher} />);
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} />);
 
             expect(screen.getByText('Assign Student to Teacher')).toBeInTheDocument();
         });
 
         it('should display correct title for assign-students mode', () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignStudents} />);
+            render(<AssignmentModal {...defaultPropsAssignStudents} />);
 
             expect(screen.getByText('Assign Students to Teacher')).toBeInTheDocument();
         });
@@ -217,34 +148,48 @@ describe('AssignmentModal Component', () => {
 
     describe('Assign-to-Teacher Mode', () => {
         it('should display student information', () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignToTeacher} />);
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} />);
 
             expect(screen.getByText(/Alice Johnson/i)).toBeInTheDocument();
         });
 
         it('should render teacher selection dropdown', () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignToTeacher} />);
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} />);
 
             expect(getTeacherField()).toBeInTheDocument();
         });
 
-        it('should show all available teachers in dropdown', () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignToTeacher} />);
+        it('should show all available teachers in dropdown and option cards', () => {
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} />);
 
             expect(screen.getByRole('list', { name: /Select Teacher options/i })).toHaveTextContent(
                 'John Doe (john@example.com)'
             );
+            expect(screen.getByRole('option', { name: 'Jane Smith (jane@example.com)' })).toBeInTheDocument();
+        });
+
+        it('should allow selecting a teacher via searchable card list', () => {
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} />);
+
+            const filterInput = screen.getByRole('searchbox', { name: /Filter teachers/i });
+            fireEvent.change(filterInput, { target: { value: 'Jane' } });
+
+            const janeCard = screen.getByRole('button', { name: /Jane Smith/i });
+            fireEvent.click(janeCard);
+
+            expect(getTeacherField()).toHaveValue('teacher-2');
+            expect(screen.getByRole('button', { name: /Assign Student/i })).not.toBeDisabled();
         });
 
         it('should disable submit button when no teacher selected', () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignToTeacher} />);
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} />);
 
             const submitButton = screen.getByRole('button', { name: /Assign Student/i });
             expect(submitButton).toBeDisabled();
         });
 
         it('should enable submit button when teacher is selected', async () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignToTeacher} />);
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} />);
 
             selectTeacher('teacher-1');
 
@@ -258,11 +203,10 @@ describe('AssignmentModal Component', () => {
             const mockCreateAssignment = vi.mocked(assignmentManager.createAssignment);
             mockCreateAssignment.mockResolvedValue({ success: true, assignmentId: 'assign-123' });
 
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignToTeacher} />);
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} />);
 
             selectTeacher('teacher-1');
 
-            // Click submit
             const submitButton = screen.getByRole('button', { name: /Assign Student/i });
             fireEvent.click(submitButton);
 
@@ -283,7 +227,7 @@ describe('AssignmentModal Component', () => {
             const onSuccess = vi.fn();
             const onClose = vi.fn();
 
-            renderWithProvider(
+            render(
                 <AssignmentModal
                     {...defaultPropsAssignToTeacher}
                     onSuccess={onSuccess}
@@ -309,7 +253,7 @@ describe('AssignmentModal Component', () => {
                 error: 'Assignment already exists',
             });
 
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignToTeacher} />);
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} />);
 
             selectTeacher('teacher-1');
 
@@ -328,33 +272,56 @@ describe('AssignmentModal Component', () => {
 
     describe('Assign-Students Mode', () => {
         it('should display teacher information', () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignStudents} />);
+            render(<AssignmentModal {...defaultPropsAssignStudents} />);
 
             expect(screen.getByText(/John Doe/i)).toBeInTheDocument();
         });
 
-        it('should render student multi-selection dropdown', () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignStudents} />);
+        it('should render searchable student checklist', () => {
+            render(<AssignmentModal {...defaultPropsAssignStudents} />);
 
-            expect(getStudentsField()).toBeInTheDocument();
+            expect(getStudentsSearchField()).toBeInTheDocument();
+            expect(screen.getByRole('group', { name: /Select Students options/i })).toBeInTheDocument();
+        });
+
+        it('should filter students by search query and allow removing selected chips', () => {
+            render(<AssignmentModal {...defaultPropsAssignStudents} />);
+
+            const search = getStudentsSearchField();
+            fireEvent.change(search, { target: { value: 'Diana' } });
+
+            expect(
+                screen.getByRole('checkbox', { name: 'Diana Prince (diana@example.com)' })
+            ).toBeInTheDocument();
+            expect(
+                screen.queryByRole('checkbox', { name: 'Alice Johnson (alice@example.com)' })
+            ).not.toBeInTheDocument();
+
+            fireEvent.click(
+                screen.getByRole('checkbox', { name: 'Diana Prince (diana@example.com)' })
+            );
+            expect(screen.getByText(/1 student\(s\) selected/i)).toBeInTheDocument();
+
+            const removeChipBtn = screen.getByRole('button', {
+                name: 'Remove Diana Prince (diana@example.com)',
+            });
+            fireEvent.click(removeChipBtn);
+            expect(screen.getByText(/0 student\(s\) selected/i)).toBeInTheDocument();
         });
 
         it('should disable submit button when no students selected', () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignStudents} />);
+            render(<AssignmentModal {...defaultPropsAssignStudents} />);
 
             const submitButton = screen.getByRole('button', { name: /Assign 0 Student\(s\)/i });
             expect(submitButton).toBeDisabled();
         });
 
         it('should show selected student count', async () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignStudents} />);
+            render(<AssignmentModal {...defaultPropsAssignStudents} />);
 
-            const studentSelect = getStudentsField();
-
-            // Initially 0 students
             expect(screen.getByText(/0 student\(s\) selected/i)).toBeInTheDocument();
 
-            fireEvent.change(studentSelect, { target: { value: 'student-1,student-2' } });
+            selectStudents(['student-1', 'student-2']);
 
             await waitFor(() => {
                 expect(screen.getByText(/2 student\(s\) selected/i)).toBeInTheDocument();
@@ -362,12 +329,14 @@ describe('AssignmentModal Component', () => {
         });
 
         it('should update submit button text with student count', async () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignStudents} />);
+            render(<AssignmentModal {...defaultPropsAssignStudents} />);
 
             selectStudents(['student-1', 'student-2']);
 
             await waitFor(() => {
-                expect(screen.getByRole('button', { name: /Assign 2 Student\(s\)/i })).toBeInTheDocument();
+                expect(
+                    screen.getByRole('button', { name: /Assign 2 Student\(s\)/i })
+                ).toBeInTheDocument();
             });
         });
 
@@ -375,19 +344,33 @@ describe('AssignmentModal Component', () => {
             const mockCreateAssignment = vi.mocked(assignmentManager.createAssignment);
             mockCreateAssignment.mockResolvedValue({ success: true, assignmentId: 'assign-123' });
 
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignStudents} />);
+            render(<AssignmentModal {...defaultPropsAssignStudents} />);
 
             selectStudents(['student-1', 'student-2', 'student-3']);
 
-            // Click submit
             const submitButton = screen.getByRole('button', { name: /Assign 3 Student\(s\)/i });
             fireEvent.click(submitButton);
 
             await waitFor(() => {
                 expect(mockCreateAssignment).toHaveBeenCalledTimes(3);
-                expect(mockCreateAssignment).toHaveBeenCalledWith('student-1', 'teacher-1', 'admin-123', undefined);
-                expect(mockCreateAssignment).toHaveBeenCalledWith('student-2', 'teacher-1', 'admin-123', undefined);
-                expect(mockCreateAssignment).toHaveBeenCalledWith('student-3', 'teacher-1', 'admin-123', undefined);
+                expect(mockCreateAssignment).toHaveBeenCalledWith(
+                    'student-1',
+                    'teacher-1',
+                    'admin-123',
+                    undefined
+                );
+                expect(mockCreateAssignment).toHaveBeenCalledWith(
+                    'student-2',
+                    'teacher-1',
+                    'admin-123',
+                    undefined
+                );
+                expect(mockCreateAssignment).toHaveBeenCalledWith(
+                    'student-3',
+                    'teacher-1',
+                    'admin-123',
+                    undefined
+                );
             });
         });
 
@@ -398,7 +381,7 @@ describe('AssignmentModal Component', () => {
                 .mockResolvedValueOnce({ success: false, error: 'Student already assigned' })
                 .mockResolvedValueOnce({ success: true, assignmentId: 'assign-3' });
 
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignStudents} />);
+            render(<AssignmentModal {...defaultPropsAssignStudents} />);
 
             selectStudents(['student-1', 'student-2', 'student-3']);
 
@@ -416,21 +399,17 @@ describe('AssignmentModal Component', () => {
     // ==========================================================================
 
     describe('Form Validation', () => {
-        it('should show error when submitting without teacher selection (assign-to-teacher mode)', async () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignToTeacher} />);
+        it('should keep submit disabled without teacher selection (assign-to-teacher mode)', () => {
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} />);
 
             const submitButton = screen.getByRole('button', { name: /Assign Student/i });
-
-            // Button should be disabled
             expect(submitButton).toBeDisabled();
         });
 
-        it('should show error when submitting without student selection (assign-students mode)', async () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignStudents} />);
+        it('should keep submit disabled without student selection (assign-students mode)', () => {
+            render(<AssignmentModal {...defaultPropsAssignStudents} />);
 
             const submitButton = screen.getByRole('button', { name: /Assign 0 Student\(s\)/i });
-
-            // Button should be disabled
             expect(submitButton).toBeDisabled();
         });
 
@@ -438,7 +417,7 @@ describe('AssignmentModal Component', () => {
             const mockCreateAssignment = vi.mocked(assignmentManager.createAssignment);
             mockCreateAssignment.mockRejectedValue(new Error('Network error'));
 
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignToTeacher} />);
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} />);
 
             selectTeacher('teacher-1');
 
@@ -458,9 +437,7 @@ describe('AssignmentModal Component', () => {
     describe('User Interactions', () => {
         it('should call onClose when cancel button is clicked', () => {
             const onClose = vi.fn();
-            renderWithProvider(
-                <AssignmentModal {...defaultPropsAssignToTeacher} onClose={onClose} />
-            );
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} onClose={onClose} />);
 
             const cancelButton = screen.getByRole('button', { name: /Cancel/i });
             fireEvent.click(cancelButton);
@@ -468,40 +445,145 @@ describe('AssignmentModal Component', () => {
             expect(onClose).toHaveBeenCalledTimes(1);
         });
 
-        it('should reset form when modal is closed and reopened', async () => {
-            const { rerender } = renderWithProvider(
+        it('should reset form when modal is closed and reopened', () => {
+            const { rerender } = render(
                 <AssignmentModal {...defaultPropsAssignToTeacher} opened={true} />
             );
 
             selectTeacher('teacher-1');
+            expect(getTeacherField()).toHaveValue('teacher-1');
 
-            // Close modal
-            rerender(
-                <MantineProvider>
-                    <AssignmentModal {...defaultPropsAssignToTeacher} opened={false} />
-                </MantineProvider>
-            );
+            rerender(<AssignmentModal {...defaultPropsAssignToTeacher} opened={false} />);
+            rerender(<AssignmentModal {...defaultPropsAssignToTeacher} opened={true} />);
 
-            // Reopen modal
-            rerender(
-                <MantineProvider>
-                    <AssignmentModal {...defaultPropsAssignToTeacher} opened={true} />
-                </MantineProvider>
-            );
-
-            // Form should be reset
             const teacherSelectAfterReopen = getTeacherField();
             expect(teacherSelectAfterReopen).toHaveValue('');
         });
 
-        it('should disable all inputs while submitting', async () => {
+        it('should reset selections, search text, course toggle, and error when student changes while open', async () => {
             const mockCreateAssignment = vi.mocked(assignmentManager.createAssignment);
-            // Simulate slow network
-            mockCreateAssignment.mockImplementation(
-                () => new Promise((resolve) => setTimeout(() => resolve({ success: true }), 1000))
+            mockCreateAssignment.mockResolvedValue({
+                success: false,
+                error: 'Assignment already exists',
+            });
+
+            const courses = [
+                { value: 'course-1', label: 'IELTS Course' },
+                { value: 'course-2', label: 'TOEIC Course' },
+            ];
+
+            const { rerender } = render(
+                <AssignmentModal
+                    {...defaultPropsAssignToTeacher}
+                    courses={courses}
+                />
             );
 
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignToTeacher} />);
+            const teacherFilter = screen.getByRole('searchbox', { name: /Filter teachers/i });
+            fireEvent.change(teacherFilter, { target: { value: 'Jane' } });
+            selectTeacher('teacher-2');
+
+            const enrollCheckbox = screen.getByLabelText(/Also enroll in courses/i);
+            fireEvent.click(enrollCheckbox);
+            fireEvent.click(screen.getByRole('checkbox', { name: 'IELTS Course' }));
+
+            fireEvent.click(screen.getByRole('button', { name: /Assign Student/i }));
+            expect(await screen.findByText(/Assignment already exists/i)).toBeInTheDocument();
+
+            // Rerender while staying open with a different student
+            rerender(
+                <AssignmentModal
+                    {...defaultPropsAssignToTeacher}
+                    courses={courses}
+                    student={{
+                        uid: 'student-2',
+                        displayName: 'Charlie Brown',
+                        email: 'charlie@example.com',
+                    }}
+                />
+            );
+
+            expect(getTeacherField()).toHaveValue('');
+            expect(screen.getByRole('searchbox', { name: /Filter teachers/i })).toHaveValue('');
+            expect(screen.getByLabelText(/Also enroll in courses/i)).not.toBeChecked();
+            expect(screen.queryByRole('checkbox', { name: 'IELTS Course' })).not.toBeInTheDocument();
+            expect(screen.queryByText(/Assignment already exists/i)).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /Assign Student/i })).toBeDisabled();
+        });
+
+        it('should reset student selections, search text, and course toggle when teacher or mode changes while open', () => {
+            const courses = [
+                { value: 'course-1', label: 'IELTS Course' },
+                { value: 'course-2', label: 'TOEIC Course' },
+            ];
+
+            const { rerender } = render(
+                <AssignmentModal
+                    {...defaultPropsAssignStudents}
+                    courses={courses}
+                />
+            );
+
+            const studentSearch = getStudentsSearchField();
+            fireEvent.change(studentSearch, { target: { value: 'Diana' } });
+            fireEvent.click(
+                screen.getByRole('checkbox', { name: 'Diana Prince (diana@example.com)' })
+            );
+            fireEvent.click(screen.getByLabelText(/Also enroll in courses/i));
+            fireEvent.click(screen.getByRole('checkbox', { name: 'IELTS Course' }));
+
+            expect(screen.getByText(/1 student\(s\) selected/i)).toBeInTheDocument();
+
+            // Change teacher while keeping modal open
+            rerender(
+                <AssignmentModal
+                    {...defaultPropsAssignStudents}
+                    courses={courses}
+                    teacher={{
+                        uid: 'teacher-2',
+                        displayName: 'Jane Smith',
+                        email: 'jane@example.com',
+                    }}
+                />
+            );
+
+            expect(getStudentsSearchField()).toHaveValue('');
+            expect(screen.getByText(/0 student\(s\) selected/i)).toBeInTheDocument();
+            expect(screen.getByLabelText(/Also enroll in courses/i)).not.toBeChecked();
+            expect(screen.getByRole('button', { name: /Assign 0 Student\(s\)/i })).toBeDisabled();
+
+            // Select again, then switch mode while remaining open
+            fireEvent.change(getStudentsSearchField(), { target: { value: 'Alice' } });
+            fireEvent.click(
+                screen.getByRole('checkbox', { name: 'Alice Johnson (alice@example.com)' })
+            );
+            fireEvent.click(screen.getByLabelText(/Also enroll in courses/i));
+
+            rerender(
+                <AssignmentModal
+                    {...defaultPropsAssignToTeacher}
+                    courses={courses}
+                    mode="assign-to-teacher"
+                    student={mockStudent}
+                />
+            );
+
+            expect(getTeacherField()).toHaveValue('');
+            expect(screen.getByLabelText(/Also enroll in courses/i)).not.toBeChecked();
+            expect(screen.getByRole('button', { name: /Assign Student/i })).toBeDisabled();
+        });
+
+        it('should disable all inputs while submitting', async () => {
+            const mockCreateAssignment = vi.mocked(assignmentManager.createAssignment);
+            let resolveRequest!: (value: { success: boolean }) => void;
+            mockCreateAssignment.mockImplementation(
+                () =>
+                    new Promise((resolve) => {
+                        resolveRequest = resolve;
+                    })
+            );
+
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} />);
 
             const teacherSelect = getTeacherField();
             fireEvent.change(teacherSelect, { target: { value: 'teacher-1' } });
@@ -509,33 +591,51 @@ describe('AssignmentModal Component', () => {
             const submitButton = screen.getByRole('button', { name: /Assign Student/i });
             fireEvent.click(submitButton);
 
-            // Inputs should be disabled during submission
             await waitFor(() => {
                 expect(teacherSelect).toBeDisabled();
             });
+
+            resolveRequest({ success: true });
         });
     });
 
     // ==========================================================================
-    // COURSE ENROLLMENT TESTS (PLACEHOLDER)
+    // COURSE ENROLLMENT TESTS
     // ==========================================================================
 
-    describe('Course Enrollment (Future Feature)', () => {
-        it('should show course enrollment checkbox when courses are provided', () => {
+    describe('Course Enrollment', () => {
+        it('should show course enrollment checkbox and pass selected courses when enabled', async () => {
+            const mockCreateAssignment = vi.mocked(assignmentManager.createAssignment);
+            mockCreateAssignment.mockResolvedValue({ success: true, assignmentId: 'assign-123' });
+
             const courses = [
                 { value: 'course-1', label: 'IELTS Course' },
                 { value: 'course-2', label: 'TOEIC Course' },
             ];
 
-            renderWithProvider(
-                <AssignmentModal {...defaultPropsAssignToTeacher} courses={courses} />
-            );
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} courses={courses} />);
 
-            expect(screen.getByLabelText(/Also enroll in courses/i)).toBeInTheDocument();
+            selectTeacher('teacher-1');
+
+            const enrollCheckbox = screen.getByLabelText(/Also enroll in courses/i);
+            expect(enrollCheckbox).toBeInTheDocument();
+            fireEvent.click(enrollCheckbox);
+
+            fireEvent.click(screen.getByRole('checkbox', { name: 'IELTS Course' }));
+            fireEvent.click(screen.getByRole('button', { name: /Assign Student/i }));
+
+            await waitFor(() => {
+                expect(mockCreateAssignment).toHaveBeenCalledWith(
+                    'student-1',
+                    'teacher-1',
+                    'admin-123',
+                    ['course-1']
+                );
+            });
         });
 
         it('should not show course enrollment when no courses provided', () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignToTeacher} />);
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} />);
 
             expect(screen.queryByLabelText(/Also enroll in courses/i)).not.toBeInTheDocument();
         });
@@ -552,10 +652,10 @@ describe('AssignmentModal Component', () => {
                 email: 'alice@example.com',
             };
 
-            renderWithProvider(
+            render(
                 <AssignmentModal
                     {...defaultPropsAssignToTeacher}
-                    student={studentWithoutName as any}
+                    student={studentWithoutName}
                 />
             );
 
@@ -568,10 +668,10 @@ describe('AssignmentModal Component', () => {
                 email: 'john@example.com',
             };
 
-            renderWithProvider(
+            render(
                 <AssignmentModal
                     {...defaultPropsAssignStudents}
-                    teacher={teacherWithoutName as any}
+                    teacher={teacherWithoutName}
                 />
             );
 
@@ -579,21 +679,17 @@ describe('AssignmentModal Component', () => {
         });
 
         it('should handle empty teacher list', () => {
-            renderWithProvider(
-                <AssignmentModal {...defaultPropsAssignToTeacher} teachers={[]} />
-            );
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} teachers={[]} />);
 
             const teacherSelect = getTeacherField();
             expect(teacherSelect).toBeInTheDocument();
         });
 
         it('should handle empty student list', () => {
-            renderWithProvider(
-                <AssignmentModal {...defaultPropsAssignStudents} students={[]} />
-            );
+            render(<AssignmentModal {...defaultPropsAssignStudents} students={[]} />);
 
-            const studentSelect = getStudentsField();
-            expect(studentSelect).toBeInTheDocument();
+            const studentSearch = getStudentsSearchField();
+            expect(studentSearch).toBeInTheDocument();
         });
     });
 
@@ -603,20 +699,20 @@ describe('AssignmentModal Component', () => {
 
     describe('Accessibility', () => {
         it('should have proper ARIA labels for form fields', () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignToTeacher} />);
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} />);
 
             expect(getTeacherField()).toBeInTheDocument();
         });
 
         it('should have accessible modal dialog', () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignToTeacher} />);
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} />);
 
             const modal = screen.getByRole('dialog', { hidden: true });
             expect(modal).toBeInTheDocument();
         });
 
         it('should be keyboard navigable', () => {
-            renderWithProvider(<AssignmentModal {...defaultPropsAssignToTeacher} />);
+            render(<AssignmentModal {...defaultPropsAssignToTeacher} />);
 
             const cancelButton = screen.getByRole('button', { name: /Cancel/i });
             cancelButton.focus();

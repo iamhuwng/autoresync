@@ -1,25 +1,15 @@
 /**
  * EmptyState Component
- * 
- * Displays an empty state with emoji, title, description, and optional action button.
- * Used when no data is available or search returns no results.
- * 
- * @example
- * <EmptyState
- *   emoji="📑"
- *   title="No students match your search"
- *   description="We couldn't find any student entries for this filter."
- *   actionLabel="Add your first student"
- *   onAction={() => openModal()}
- * />
+ *
+ * Displays a Warm-Matte empty state with SVG icon (or optional custom emoji),
+ * title, description, and optional action button.
  */
 
-import { Text } from '@mantine/core';
-import { IconUserPlus } from '@tabler/icons-react';
-import { Button } from '../modern';
 import type { ReactNode } from 'react';
+import { IconInbox, IconUserPlus } from '@tabler/icons-react';
+import './admin-warm-matte.css';
 
-interface EmptyStateProps {
+export interface EmptyStateProps {
     emoji?: string;
     title: string;
     description?: string;
@@ -30,61 +20,76 @@ interface EmptyStateProps {
 }
 
 export function EmptyState({
-    emoji = '📑',
+    emoji,
     title,
     description,
     actionLabel,
-    actionIcon = <IconUserPlus size={18} />,
+    actionIcon = <IconUserPlus size={16} aria-hidden="true" />,
     onAction,
-    showAction = false
+    showAction = false,
 }: EmptyStateProps) {
     return (
         <div
+            className="admin-wm-root admin-wm-empty"
             style={{
-                textAlign: 'center',
-                padding: '5rem 3rem',
-                color: '#94a3b8',
-                animation: 'fadeIn 0.5s ease-out'
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '3.5rem 1.5rem',
             }}
         >
-            {/* Emoji */}
-            <div style={{
-                fontSize: '4.5rem',
-                marginBottom: '1.5rem',
-                filter: 'drop-shadow(0 10px 15px rgba(0,0,0,0.1))'
-            }}>
-                {emoji}
+            <div
+                aria-hidden="true"
+                style={{
+                    width: '56px',
+                    height: '56px',
+                    borderRadius: '14px',
+                    background: 'var(--admin-subtle)',
+                    border: '1px solid var(--admin-border)',
+                    color: 'var(--admin-accent)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: '1rem',
+                    fontSize: emoji ? '1.75rem' : undefined,
+                }}
+            >
+                {emoji ?? <IconInbox size={26} stroke={1.6} aria-hidden="true" />}
             </div>
 
-            {/* Title */}
-            <Text fw={900} size="xl" c="dark">
+            <h3
+                className="admin-wm-heading"
+                style={{
+                    fontSize: '1.125rem',
+                    marginBottom: description ? '0.45rem' : '1.25rem',
+                }}
+            >
                 {title}
-            </Text>
+            </h3>
 
-            {/* Description */}
             {description && (
-                <Text
-                    size="sm"
-                    c="dimmed"
+                <p
+                    className="admin-wm-muted"
                     style={{
-                        maxWidth: 450,
-                        margin: '0.75rem auto 2rem'
+                        maxWidth: '420px',
+                        margin: '0 auto 1.25rem',
+                        lineHeight: 1.5,
                     }}
                 >
                     {description}
-                </Text>
+                </p>
             )}
 
-            {/* Action Button */}
             {showAction && actionLabel && onAction && (
-                <Button
-                    variant="primary"
-                    size="lg"
+                <button
+                    type="button"
+                    className="admin-wm-btn admin-wm-btn--primary"
                     onClick={onAction}
-                    leftSection={actionIcon}
                 >
-                    {actionLabel}
-                </Button>
+                    {actionIcon}
+                    <span>{actionLabel}</span>
+                </button>
             )}
         </div>
     );

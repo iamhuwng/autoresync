@@ -1,25 +1,13 @@
 /**
  * AdminToolbar Component
- * 
+ *
  * Search and filter toolbar for admin user management.
- * Provides search input, filter dropdowns, action buttons.
- * 
- * @example
- * <AdminToolbar
- *   searchTerm={searchTerm}
- *   onSearchChange={setSearchTerm}
- *   assignmentFilter={assignmentFilter}
- *   onAssignmentFilterChange={setAssignmentFilter}
- *   onSync={loadUsers}
- *   loading={loading}
- *   activeTab="students"
- * />
+ * Warm-Matte native HTML controls (zero Mantine imports).
  */
 
-import { Select } from '@mantine/core';
-import { Card, CardBody, Button, Input } from '../modern';
+import { IconRefresh, IconSearch, IconUserPlus, IconX } from '@tabler/icons-react';
 import type { AssignmentFilter, AdminTab } from '../../types/admin.types';
-import type { UserProfile } from '../../services/userService';
+import './admin-warm-matte.css';
 
 export interface AdminToolbarProps {
     // Search
@@ -59,118 +47,125 @@ export function AdminToolbar({
     loading,
     activeTab,
     isSuperAdmin = false,
-    showAddStudent = false
+    showAddStudent = false,
 }: AdminToolbarProps) {
     // Only show toolbar for students and teachers tabs
     if (activeTab !== 'students' && activeTab !== 'teachers') {
         return null;
     }
 
-    const searchPlaceholder = activeTab === 'students'
-        ? "Search students by name, email, or class..."
-        : "Search teachers...";
+    const searchPlaceholder =
+        activeTab === 'students'
+            ? 'Search students by name, email, or class...'
+            : 'Search teachers...';
 
     return (
-        <Card
-            variant="glass"
+        <div
+            className="admin-wm-root admin-wm-sheet"
             style={{
-                marginBottom: '2rem',
-                animation: 'slideUp 0.5s ease-out 0.1s backwards',
+                padding: '14px 16px',
             }}
         >
-            <CardBody>
-                <div
-                    style={{
-                        display: 'flex',
-                        gap: '1rem',
-                        alignItems: 'flex-end',
-                        flexWrap: 'wrap',
-                    }}
-                >
-                    {/* Search Input */}
-                    <div style={{ flex: '1 1 300px' }}>
-                        <Input
-                            placeholder={searchPlaceholder}
-                            value={searchTerm}
-                            onChange={(e) => onSearchChange(e.target.value)}
-                            variant="default"
-                        />
-                    </div>
-
-                    {/* Student Scope Filter */}
-                    {activeTab === 'students' && assignmentFilter && onAssignmentFilterChange && (
-                        <div data-testid="student-scope-filter" style={{ flex: '0 0 200px' }}>
-                            <Select
-                                aria-label="Student Scope"
-                                placeholder="Student Scope"
-                                data={[
-                                    { value: 'all', label: 'All Students' },
-                                    { value: 'assigned', label: 'Managed Only' },
-                                    { value: 'unassigned', label: 'Floating (Unlinked)' }
-                                ]}
-                                value={assignmentFilter}
-                                onChange={(val) => onAssignmentFilterChange(val as AssignmentFilter || 'all')}
-                                clearable={false}
-                                styles={{
-                                    input: {
-                                        height: '42px',
-                                        borderRadius: '12px',
-                                        border: '2px solid #e2e8f0',
-                                    }
-                                }}
-                            />
-                        </div>
-                    )}
-
-                    {/* Teacher Filter (Super Admin Only) */}
-                    {activeTab === 'students' && isSuperAdmin && onTeacherFilterChange && (
-                        <div style={{ flex: '0 0 220px' }}>
-                            <Select
-                                aria-label="Teacher Filter"
-                                placeholder="Filter by Teacher"
-                                data={teacherOptions}
-                                value={filterByTeacherId}
-                                onChange={onTeacherFilterChange}
-                                clearable
-                                searchable
-                                styles={{
-                                    input: {
-                                        height: '42px',
-                                        borderRadius: '12px',
-                                        border: '2px solid #e2e8f0',
-                                    }
-                                }}
-                            />
-                        </div>
-                    )}
-
-                    {/* Add Student Button */}
-                    {activeTab === 'students' && showAddStudent && onAddStudent && (
-                        <Button
-                            variant="primary"
-                            onClick={onAddStudent}
-                            style={{ marginRight: '0.5rem' }}
-                        >
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style={{ marginRight: '0.5rem' }}>
-                                <path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
-                            </svg>
-                            Add Student
-                        </Button>
-                    )}
-
-                    {/* Sync Button */}
-                    <Button
-                        variant="glass"
-                        onClick={onSync}
-                        disabled={loading}
-                    >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: '0.5rem' }}>
-                            <path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2" />
-                        </svg>
-                        Sync
-                    </Button>
+            <div
+                className="admin-wm-group"
+                style={{
+                    alignItems: 'center',
+                }}
+            >
+                {/* Search Input */}
+                <div className="admin-wm-input-wrap" style={{ flex: '1 1 260px', minWidth: 0 }}>
+                    <span className="admin-wm-input-icon" aria-hidden="true">
+                        <IconSearch size={16} />
+                    </span>
+                    <input
+                        type="search"
+                        className="admin-wm-input admin-wm-input--with-icon"
+                        placeholder={searchPlaceholder}
+                        aria-label={searchPlaceholder}
+                        value={searchTerm}
+                        onChange={(e) => onSearchChange(e.target.value)}
+                    />
                 </div>
-            </CardBody>
-        </Card>
+
+                {/* Student Scope Filter */}
+                {activeTab === 'students' && assignmentFilter && onAssignmentFilterChange && (
+                    <div data-testid="student-scope-filter" style={{ flex: '0 1 200px', minWidth: '170px' }}>
+                        <select
+                            aria-label="Student Scope"
+                            className="admin-wm-select"
+                            value={assignmentFilter}
+                            onChange={(e) =>
+                                onAssignmentFilterChange((e.target.value as AssignmentFilter) || 'all')
+                            }
+                        >
+                            <option value="all">All Students</option>
+                            <option value="assigned">Managed Only</option>
+                            <option value="unassigned">Floating (Unlinked)</option>
+                        </select>
+                    </div>
+                )}
+
+                {/* Teacher Filter (Super Admin Only) */}
+                {activeTab === 'students' && isSuperAdmin && onTeacherFilterChange && (
+                    <div
+                        style={{
+                            flex: '0 1 230px',
+                            minWidth: '180px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                        }}
+                    >
+                        <select
+                            aria-label="Teacher Filter"
+                            className="admin-wm-select"
+                            value={filterByTeacherId ?? ''}
+                            onChange={(e) => onTeacherFilterChange(e.target.value || null)}
+                        >
+                            <option value="">Filter by Teacher</option>
+                            {teacherOptions.map((option) => (
+                                <option key={option.value} value={option.value}>
+                                    {option.label}
+                                </option>
+                            ))}
+                        </select>
+                        {filterByTeacherId && (
+                            <button
+                                type="button"
+                                className="admin-wm-icon-btn"
+                                onClick={() => onTeacherFilterChange(null)}
+                                aria-label="Clear teacher filter"
+                                title="Clear teacher filter"
+                            >
+                                <IconX size={16} aria-hidden="true" />
+                            </button>
+                        )}
+                    </div>
+                )}
+
+                {/* Add Student Button */}
+                {activeTab === 'students' && showAddStudent && onAddStudent && (
+                    <button
+                        type="button"
+                        className="admin-wm-btn admin-wm-btn--primary"
+                        onClick={onAddStudent}
+                    >
+                        <IconUserPlus size={16} aria-hidden="true" />
+                        <span>Add Student</span>
+                    </button>
+                )}
+
+                {/* Sync Button */}
+                <button
+                    type="button"
+                    className="admin-wm-btn"
+                    onClick={onSync}
+                    disabled={loading}
+                >
+                    <IconRefresh size={16} aria-hidden="true" />
+                    <span>Sync</span>
+                </button>
+            </div>
+        </div>
     );
 }

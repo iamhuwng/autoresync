@@ -1,20 +1,12 @@
 /**
  * AdminStatsHeader Component
- * 
- * Displays key statistics in a visually appealing card format.
+ *
+ * Displays key statistics in compact Warm-Matte cards.
  * Shows user counts, pending requests, and other admin metrics.
- * 
- * @example
- * <AdminStatsHeader
- *   stats={[
- *     { label: 'Total Users', value: 150, icon: <IconUsers /> },
- *     { label: 'Pending Requests', value: 5, icon: <IconUserPlus /> }
- *   ]}
- * />
  */
 
-import { Text } from '@mantine/core';
 import type { ReactNode } from 'react';
+import './admin-warm-matte.css';
 
 export interface StatItem {
     label: string;
@@ -24,57 +16,71 @@ export interface StatItem {
     bg: string;
 }
 
-interface AdminStatsHeaderProps {
+export interface AdminStatsHeaderProps {
     stats: StatItem[];
 }
 
 export function AdminStatsHeader({ stats }: AdminStatsHeaderProps) {
     return (
-        <div style={{
-            display: 'flex',
-            gap: '16px',
-            flexWrap: 'wrap',
-            marginBottom: '24px'
-        }}>
+        <div
+            className="admin-wm-root"
+            style={{
+                display: 'flex',
+                gap: '12px',
+                flexWrap: 'wrap',
+                marginBottom: '16px',
+            }}
+        >
             {stats.map((stat, i) => (
                 <div
-                    key={i}
-                    className="stat-pill staggered-item"
-                    style={{ animationDelay: `${i * 0.1}s` }}
-                >
-                    <div style={{
-                        width: '48px',
-                        height: '48px',
-                        borderRadius: '12px',
-                        backgroundColor: stat.bg,
-                        color: stat.color,
+                    key={`${stat.label}-${i}`}
+                    className="admin-wm-sheet"
+                    style={{
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'center',
-                        boxShadow: 'inset 0 2px 4px rgba(255,255,255,0.5)'
-                    }}>
+                        gap: '12px',
+                        padding: '12px 16px',
+                        minWidth: '170px',
+                    }}
+                >
+                    <div
+                        aria-hidden="true"
+                        style={{
+                            width: '40px',
+                            height: '40px',
+                            borderRadius: '10px',
+                            backgroundColor: stat.bg || 'var(--admin-accent-soft)',
+                            color: stat.color || 'var(--admin-accent)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                        }}
+                    >
                         {stat.icon}
                     </div>
-                    <div>
-                        <Text
-                            size="xs"
-                            fw={700}
-                            c="dimmed"
+                    <div style={{ minWidth: 0 }}>
+                        <div
+                            className="admin-wm-dim"
                             style={{
+                                fontWeight: 600,
                                 textTransform: 'uppercase',
-                                letterSpacing: '0.05em'
+                                letterSpacing: '0.04em',
+                                lineHeight: 1.25,
                             }}
                         >
                             {stat.label}
-                        </Text>
-                        <Text
-                            size="lg"
-                            fw={900}
-                            c="dark"
-                            style={{ lineHeight: 1.1 }}
+                        </div>
+                        <div
+                            className="admin-wm-heading"
+                            style={{
+                                fontSize: '1.375rem',
+                                lineHeight: 1.15,
+                                fontVariantNumeric: 'tabular-nums',
+                            }}
                         >
                             {stat.value}
-                        </Text>
+                        </div>
                     </div>
                 </div>
             ))}
