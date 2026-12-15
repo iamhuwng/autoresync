@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'src/**'
+      - 'package.json'
+      - 'postcss.config.cjs'
       - 'scripts/check-mantine-boundary.mjs'
       - 'scripts/__tests__/check-mantine-boundary.test.mjs'
       - '.github/workflows/mantine-boundary.yml'
@@ -12,6 +14,8 @@ on:
       - main
     paths:
       - 'src/**'
+      - 'package.json'
+      - 'postcss.config.cjs'
       - 'scripts/check-mantine-boundary.mjs'
       - 'scripts/__tests__/check-mantine-boundary.test.mjs'
       - '.github/workflows/mantine-boundary.yml'
@@ -37,10 +41,5 @@ jobs:
       - name: Test Mantine boundary parser
         run: node --test scripts/__tests__/check-mantine-boundary.test.mjs
 
-      - name: Enforce pull-request boundary
-        if: github.event_name == 'pull_request'
-        run: node scripts/check-mantine-boundary.mjs --base "origin/${{ github.base_ref }}"
-
-      - name: Enforce pushed change boundary
-        if: github.event_name == 'push'
-        run: node scripts/check-mantine-boundary.mjs --base "${{ github.event.before }}"
+      - name: Enforce repo-wide Mantine boundary
+        run: node scripts/check-mantine-boundary.mjs

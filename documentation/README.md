@@ -43,7 +43,7 @@ Keep current contracts, policies, ownership rules, and system boundaries in thei
 
 Keep both skill roots in place for Codex, Gemini/Antigravity and Claude. Agent loaders and direct instructions depend on these paths.
 
-- `.agents/skills/` contains [imamanager](../.agents/skills/imamanager/SKILL.md), [mantine-vitest-testing](../.agents/skills/mantine-vitest-testing/SKILL.md) for existing Mantine tests, and [release-safety](../.agents/skills/release-safety/SKILL.md).
+- `.agents/skills/` contains [imamanager](../.agents/skills/imamanager/SKILL.md) and [release-safety](../.agents/skills/release-safety/SKILL.md).
 - `.agent/skills/` contains [observability-tracking](../.agent/skills/observability-tracking/SKILL.md). `AGENTS.md` points here for page and action tracking.
 
 ## 2. Active Integration Safety Rules (`documentation/rules/`)

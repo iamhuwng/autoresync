@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastContainer, toast, useDialogToastTarget } from './ToastNotification';
 
@@ -98,5 +98,55 @@ describe('ToastNotification shared announcement system', () => {
     });
 
     expect(screen.queryByText('Material archived.')).not.toBeInTheDocument();
+  });
+
+  it('supports stable ids, persistent duration: 0, action buttons, and toast.dismiss(id)', () => {
+    const onRetry = vi.fn();
+    render(<ToastContainer />);
+
+    act(() => {
+      const id = toast.show({
+        id: 'offline-notification',
+        title: 'You are offline',
+        message: 'Some features may not be available.',
+        tone: 'warning',
+        duration: 0,
+        action: { label: 'Retry', onClick: onRetry },
+      });
+      expect(id).toBe('offline-notification');
+    });
+
+    // Re-showing with the same stable id updates in place instead of duplicating.
+    act(() => {
+      toast.show({
+        id: 'offline-notification',
+        title: 'You are offline',
+        message: 'Still offline.',
+        tone: 'warning',
+        duration: 0,
+        action: { label: 'Retry', onClick: onRetry },
+      });
+    });
+
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.getByRole('status')).toHaveTextContent('Still offline.');
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByRole('status')).not.toHaveClass('toast-card--leaving');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      toast.dismiss('offline-notification');
+    });
+    expect(screen.getByRole('status')).toHaveClass('toast-card--leaving');
+
+    act(() => {
+      vi.advanceTimersByTime(700);
+    });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });

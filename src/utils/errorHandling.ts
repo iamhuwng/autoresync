@@ -10,7 +10,7 @@
  * - Local caching for offline resilience
  */
 
-import { notifications } from '@mantine/notifications';
+import { toast, type ToastTone } from '../components/modern/ToastNotification';
 
 // ============================================================================
 // Error Types & Classification
@@ -82,6 +82,15 @@ export function classifyError(error: any): AppError {
 // Toast Notifications
 // ============================================================================
 
+const OFFLINE_TOAST_ID = 'offline-notification';
+
+const SEVERITY_TO_TONE: Record<ErrorSeverity, ToastTone> = {
+    info: 'info',
+    warning: 'warning',
+    error: 'error',
+    critical: 'error',
+};
+
 /**
  * Show standardized error toast notification
  */
@@ -95,18 +104,17 @@ export function showErrorToast(
     }
 ) {
     const severity = options?.severity || 'error';
-    const color = {
-        info: 'blue',
-        warning: 'yellow',
-        error: 'red',
-        critical: 'red',
-    }[severity];
+    const duration = options?.autoClose === false
+        ? 0
+        : options?.autoClose !== undefined
+            ? options.autoClose
+            : 5000;
 
-    notifications.show({
+    toast.show({
         title,
-        message: message || undefined,
-        color,
-        autoClose: options?.autoClose !== undefined ? options.autoClose : 5000,
+        message: message ?? '',
+        tone: SEVERITY_TO_TONE[severity],
+        duration,
         ...(options?.onRetry && {
             action: {
                 label: 'Retry',
@@ -120,11 +128,11 @@ export function showErrorToast(
  * Show success toast notification
  */
 export function showSuccessToast(title: string, message?: string) {
-    notifications.show({
+    toast.show({
         title,
-        message: message || undefined,
-        color: 'green',
-        autoClose: 3000,
+        message: message ?? '',
+        tone: 'success',
+        duration: 3000,
     });
 }
 
@@ -132,13 +140,12 @@ export function showSuccessToast(title: string, message?: string) {
  * Show offline notification with retry option
  */
 export function showOfflineToast(onRetry?: () => void) {
-    notifications.show({
-        id: 'offline-notification',
+    toast.show({
+        id: OFFLINE_TOAST_ID,
         title: 'You are offline',
         message: 'Some features may not be available.',
-        color: 'orange',
-        autoClose: false,
-        withCloseButton: true,
+        tone: 'warning',
+        duration: 0,
         ...(onRetry && {
             action: {
                 label: 'Retry',
@@ -152,7 +159,7 @@ export function showOfflineToast(onRetry?: () => void) {
  * Hide offline notification
  */
 export function hideOfflineToast() {
-    notifications.hide('offline-notification');
+    toast.dismiss(OFFLINE_TOAST_ID);
 }
 
 // ============================================================================

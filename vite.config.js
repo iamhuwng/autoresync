@@ -127,11 +127,6 @@ export default defineConfig(({ mode, command, isPreview }) => {
     define: {
       'process.env.NODE_ENV': JSON.stringify('test'),
     },
-    server: {
-      deps: {
-        inline: ['@mantine/hooks', '@mantine/core']
-      }
-    }
   },
   };
 });

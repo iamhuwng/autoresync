@@ -101,7 +101,7 @@ jobs:
           args=()
           for file in "${files[@]}"; do args+=(--changed-file "$file"); done
           node scripts/check-assessment-unification-guardrails.mjs --changed-files '' "${args[@]}"
-          node scripts/check-mantine-boundary.mjs --files "${files[@]}"
+          node scripts/check-mantine-boundary.mjs
           if ((${#files[@]})); then
             node scripts/pre-commit-enforcement.js --check --files "${files[@]}"
           else

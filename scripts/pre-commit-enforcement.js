@@ -43,7 +43,6 @@ const REQUIRED_RESULT_DOCS = [
 
 const RESULT_RELATED_PATH_PATTERNS = [
   /^src\/components\/results\//,
-  /^src\/components\/guest\/ClaimResultsModal\.(ts|tsx|js|jsx)$/,
   /^src\/components\/test\/TestResultsModal\.(ts|tsx|js|jsx)$/,
   /^src\/components\/writing-monitor\/WritingPeekModal\.(ts|tsx|js|jsx)$/,
   /^src\/components\/writing-results\/(WritingResultDetailModal|WritingResultView|WritingTestResultsSection)\.(ts|tsx|js|jsx)$/,

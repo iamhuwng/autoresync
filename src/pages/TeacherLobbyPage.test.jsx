@@ -213,12 +213,6 @@ vi.mock('react-router-dom', async () => {
   };
 });
 
-vi.mock('@mantine/core', () => {
-  const AppShell = ({ children }) => <div data-testid="app-shell">{children}</div>;
-  AppShell.Main = ({ children }) => <main>{children}</main>;
-  return { AppShell };
-});
-
 vi.mock('../utils/lazyWithRetry.ts', () => ({
   lazyWithRetry: () => function MockLazyComponent({ test }) {
     if (test) {

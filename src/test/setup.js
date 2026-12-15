@@ -15,7 +15,7 @@ Object.defineProperty(window, 'matchMedia', {
   })),
 });
 
-// Mock ResizeObserver for Mantine components that use it (e.g., Drawer with ScrollArea)
+// Mock ResizeObserver for components that observe element resizing in JSDOM
 global.ResizeObserver = vi.fn().mockImplementation(() => ({
   observe: vi.fn(),
   unobserve: vi.fn(),
