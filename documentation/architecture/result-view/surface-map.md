@@ -279,3 +279,7 @@ Teacher global search may link to existing canonical teacher result and history 
 ## Teacher schedule and student agenda
 
 Teacher Home (`/teacher/home`) opens homework deadlines in `/teacher/homework/:homeworkId`. Teachers manage scheduled events from Home and `/teacher/schedule`. Student Dashboard and `/student/agenda` show read-only assigned events from the Schedule Worker. These surfaces leave saved results and session reviews with their existing viewers.
+
+## 2026-12-16 Mantine Full-Retirement — M0 Dead Result/Guest Component Cleanup
+
+PR #437 (`refactor/mantine-m0-dead-retirement`) retires two unreachable, zero-caller legacy Mantine components — `src/components/results/StudentFeedbackViewer.tsx` (removing its barrel export from `src/components/results/index.ts`) and `src/components/guest/ClaimResultsModal.tsx` — after Gate 0 static caller verification and SHA-256 backup. Live `FeedbackDisplay` (`StudentTestResultsPage`), all three canonical saved-result shells (`ResultSlidePanel`, `ResultDetailModal`, `LegacyResultDetailView`), result routes, entry owners, and `test_results/{resultId}` storage paths remain unchanged.
