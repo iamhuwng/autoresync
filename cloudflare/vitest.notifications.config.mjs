@@ -20,6 +20,7 @@ export default defineConfig({
       'test/course-enrollment-approval-route.test.ts',
       'test/course-enrollment-authority.test.ts',
       'test/writing-notification-teacher-link.test.ts',
+      'test/notification-retry-family-gate-and-cors.test.ts',
     ],
     fileParallelism: false,
     maxWorkers: 1,

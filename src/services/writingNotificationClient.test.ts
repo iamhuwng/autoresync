@@ -8,7 +8,7 @@ vi.mock('./firebase', () => ({ firestore: {} }));
 vi.mock('./restoreGuard', () => ({
     withRestoreGuard: () => <T extends (...args: never[]) => unknown>(fn: T) => fn,
 }));
-vi.mock('./reportingService', () => ({ reportingService: { reportNotificationFailure: state.report } }));
+vi.mock('./telemetryAdapter', () => ({ telemetryAdapter: { recordNotificationFailure: state.report } }));
 
 beforeEach(() => {
     vi.clearAllMocks();

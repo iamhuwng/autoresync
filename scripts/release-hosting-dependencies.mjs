@@ -28,14 +28,14 @@ export function selectHostingDependencyScope(files) {
     if (scheduleChange && file !== 'cloudflare/wrangler.teacher-schedule-spare.jsonc') workers.add('luyentap-teacher-schedule');
     const agendaChange = /^cloudflare\/(?:wrangler\.student-agenda(?:-spare)?\.jsonc|student-agenda-(?:worker|object|engine)\.ts)$/u.test(file);
     if (agendaChange && file !== 'cloudflare/wrangler.student-agenda-spare.jsonc') workers.add('luyentap-student-agenda');
-    if (/^cloudflare\/(?:wrangler\.jsonc|worker\.js|src\/upload-worker\/|src\/book-rollout-)/u.test(file)) workers.add('r2-upload-signer');
-    if (/^cloudflare\/(?:worker\.js|src\/upload-worker\/)/u.test(file)) workers.add('luyentap-book-pdf-prod');
+    if (/^cloudflare\/(?:wrangler\.jsonc|worker\.js|src\/upload-worker\/|src\/shared\/|src\/book-rollout-)/u.test(file)) workers.add('r2-upload-signer');
+    if (/^cloudflare\/(?:worker\.js|src\/upload-worker\/|src\/shared\/)/u.test(file)) workers.add('luyentap-book-pdf-prod');
     if (/^cloudflare\//u.test(file) && !agendaChange && !scheduleChange && !/^cloudflare\/r2-lifecycle\.listening-private\.json$/u.test(file)
       && !/^cloudflare\/(?:__tests__|test|scripts)\//u.test(file) && !/^cloudflare\/vitest[^/]*\.mjs$/u.test(file)
-      && !/^cloudflare\/wrangler\.(?:qualification|remote-dev|canary|ticket[^/]*|book-source[^/]*)\.jsonc$/u.test(file)
+      && !/^cloudflare\/wrangler\.(?:qualification|notifications-spare|remote-dev|canary|ticket[^/]*|book-source[^/]*)\.jsonc$/u.test(file)
       && !/^cloudflare\/(?:wrangler\.book-pdf\.jsonc|src\/book-source-worker\/)/u.test(file)
       && !/^cloudflare\/(?:wrangler\.external-notifications\.jsonc|external-notifications-worker\.ts|external-notifications\/)/u.test(file)
-      && !/^cloudflare\/(?:wrangler\.notifications\.jsonc|notification-command-worker\.js|notification-release\/notification-command-|homework-notification\.ts|homework-result-authority\.ts|ordinary-rtdb-notifications\.ts|course-enrollment-approval-(?:handler|route)\.ts|wrangler\.notification-firestore-bridge\.jsonc|notification-firestore-(?:bridge|auth)\.ts|notification-release\/notification-firestore-|wrangler\.thcs-gemma\.jsonc|thcs-gemma-worker\.js|src\/ai-gateway\/|wrangler\.jsonc|worker\.js|src\/upload-worker\/|src\/book-rollout-)/u.test(file)) {
+      && !/^cloudflare\/(?:wrangler\.notifications\.jsonc|notification-command-worker\.js|notification-release\/notification-command-|homework-notification\.ts|homework-result-authority\.ts|ordinary-rtdb-notifications\.ts|course-enrollment-approval-(?:handler|route)\.ts|wrangler\.notification-firestore-bridge\.jsonc|notification-firestore-(?:bridge|auth)\.ts|notification-release\/notification-firestore-|wrangler\.thcs-gemma\.jsonc|thcs-gemma-worker\.js|src\/ai-gateway\/|wrangler\.jsonc|worker\.js|src\/upload-worker\/|src\/shared\/|src\/book-rollout-)/u.test(file)) {
       workers.add('luyentap-book-pdf-prod'); workers.add('luyentap-notification-command'); workers.add('luyentap-notification-firestore-qa'); workers.add('r2-upload-signer');
     }
   }

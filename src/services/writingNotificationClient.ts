@@ -1,7 +1,7 @@
 import { getAuth } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { FEATURE_IDS } from '../config/featureRegistry';
-import { reportingService } from './reportingService';
+import { telemetryAdapter } from './telemetryAdapter';
 import { firestore } from './firebase';
 import { withRestoreGuard } from './restoreGuard';
 import { notificationWorkerOrigin } from './notificationCommandClient';
@@ -39,7 +39,7 @@ export const notifyWritingCommitted = withRestoreGuard(
     });
     const report = (outcome: NotificationDeliveryResult): NotificationDeliveryResult => {
         if (outcome.status === 'failed' || outcome.status === 'unknown') {
-            try { reportingService.reportNotificationFailure({
+            try { telemetryAdapter.recordNotificationFailure({
                 eventId, feature: FEATURE_IDS.results, action: 'notification_delivery_failed', route: 'firestore-do',
                 ...outcome, status: outcome.status as 'failed' | 'unknown',
                 code: outcome.code || outcome.status, recipientCount: 1,

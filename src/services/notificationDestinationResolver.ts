@@ -7,7 +7,8 @@ import type {
     LegacyNotificationMetadata,
     Notification,
 } from '../types/notification.types';
-import { reportingService } from './reportingService';
+import { FEATURE_IDS } from '../config/featureRegistry';
+import { telemetryAdapter } from './telemetryAdapter';
 import { parseNotificationMetadata } from './notificationMetadata';
 import { RESULT_ID_PATTERN, SAFE_ID_PATTERN as SAFE_ID } from './notificationTemplates';
 
@@ -368,7 +369,12 @@ const applyStateGate = async (
         if (!state.authorized || state.active === false) return { status: 'blocked', reason: 'unauthorized' };
         return { status: 'allowed', ...target };
     } catch (error) {
-        reportingService.reportError(error instanceof Error ? error : new Error(String(error)), { source: 'notification_destination', destination: target.destination });
+        telemetryAdapter.recordTelemetryError(
+            'notification_dispatch',
+            FEATURE_IDS.notifications,
+            error instanceof Error ? error : new Error(String(error)),
+            { source: 'notification_destination', destination: target.destination },
+        );
         return { status: 'blocked', reason: 'destination-state-unavailable' };
     }
 };
