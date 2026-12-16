@@ -13,7 +13,7 @@ import {
     subscribeToNotifications,
 } from './notificationService';
 import { endBefore, limitToLast, orderByChild } from 'firebase/database';
-import { reportingService } from './reportingService';
+import { telemetryAdapter } from './telemetryAdapter';
 import type { Notification } from '../types/notification.types';
 
 // Mock Firebase
@@ -36,7 +36,7 @@ vi.mock('firebase/database', () => ({
     endBefore: vi.fn(),
 }));
 
-vi.mock('./reportingService', () => ({ reportingService: { reportError: vi.fn() } }));
+vi.mock('./telemetryAdapter', () => ({ telemetryAdapter: { recordTelemetryError: vi.fn() } }));
 
 vi.mock('./firebase', () => ({
     database: {},
@@ -268,8 +268,13 @@ describe('notificationService', () => {
         expect(mockSet).not.toHaveBeenCalled();
         mockGet.mockRejectedValueOnce(new Error('permission-denied'));
         await expect(getPaginatedUserNotifications('user-123')).rejects.toThrow('permission-denied');
-        expect(reportingService.reportError).toHaveBeenCalledTimes(1);
-        expect(reportingService.reportError).toHaveBeenCalledWith(expect.any(Error), { source: 'notification_inbox', operation: 'load_history' });
+        expect(telemetryAdapter.recordTelemetryError).toHaveBeenCalledTimes(1);
+        expect(telemetryAdapter.recordTelemetryError).toHaveBeenCalledWith(
+            'notification_dispatch',
+            'notifications',
+            expect.any(Error),
+            { source: 'notification_inbox', operation: 'load_history' },
+        );
     });
 
     describe('subscriptions', () => {

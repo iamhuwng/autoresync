@@ -42,9 +42,33 @@ export function spareDevelopmentEnv(browserConfig, inherited = process.env) {
   for (const [key, suffix] of Object.entries(firebaseKeys)) {
     env[`VITE_FIREBASE_${suffix}`] = browserConfig[key];
   }
+  const optionalObservabilityEnv = {};
+  const sentryDsn = typeof inherited.VITE_SENTRY_DSN === 'string' ? inherited.VITE_SENTRY_DSN.trim() : '';
+  if (sentryDsn) {
+    let parsedDsn;
+    try {
+      parsedDsn = new URL(sentryDsn);
+    } catch {
+      throw new Error('VITE_SENTRY_DSN must be a valid HTTPS URL.');
+    }
+    if (
+      parsedDsn.protocol !== 'https:'
+      || !parsedDsn.hostname
+      || parsedDsn.hostname.includes('*')
+      || /%2a/iu.test(parsedDsn.hostname)
+    ) {
+      throw new Error('VITE_SENTRY_DSN must be a valid HTTPS URL.');
+    }
+    optionalObservabilityEnv.VITE_SENTRY_DSN = sentryDsn;
+  }
+  const releaseSha = typeof inherited.VITE_RELEASE_SHA === 'string' ? inherited.VITE_RELEASE_SHA.trim() : '';
+  if (releaseSha) {
+    optionalObservabilityEnv.VITE_RELEASE_SHA = releaseSha;
+  }
   return {
     ...env,
     ...spareFeatureFlags,
+    ...optionalObservabilityEnv,
     VITE_SPARE_ENV_VALIDATED: 'true',
     VITE_R2_UPLOAD_WORKER_URL: spareUploadWorker,
     VITE_STUDENT_AGENDA_WORKER_URL: 'https://luyentap-student-agenda-spare.iamhuwng.workers.dev',
@@ -71,8 +95,8 @@ export function spareDevelopmentEnv(browserConfig, inherited = process.env) {
   };
 }
 
-export async function loadSpareDevelopmentEnv() {
+export async function loadSpareDevelopmentEnv(inherited = process.env) {
   const response = await fetch(metadataUrl, { redirect: 'error', signal: AbortSignal.timeout(8000) });
   if (!response.ok) throw new Error(`Could not load spare Firebase configuration (HTTP ${response.status}).`);
-  return spareDevelopmentEnv(await response.json());
+  return spareDevelopmentEnv(await response.json(), inherited);
 }

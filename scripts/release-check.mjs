@@ -146,6 +146,7 @@ const localBackendFiles = new Set([
   'cloudflare/vitest.config.mjs',
   'cloudflare/vitest.security.config.mjs',
   'cloudflare/wrangler.qualification.jsonc',
+  'cloudflare/wrangler.notifications-spare.jsonc',
   'cloudflare/wrangler.student-agenda-spare.jsonc',
   'cloudflare/wrangler.teacher-schedule-spare.jsonc',
 ]);

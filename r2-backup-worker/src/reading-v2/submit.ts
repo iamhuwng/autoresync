@@ -1,6 +1,13 @@
 import type { WorkerEnv } from '../types';
 import { verifyFirebaseToken } from '../auth/firebase-auth';
 import { getFirebaseAccessToken } from '../auth/google-oauth';
+import {
+    computeActorHash,
+    emitWorkerStructuredLog,
+    extractRequestCorrelation,
+    getTelemetryHmacSecret,
+    resolveWorkerEnvironment,
+} from '../utils/structured-logger';
 import type { ReadingV2Document } from '../../../src/types/readingV2.types';
 import { normalizeReadingV2FirebaseDocument } from '../../../src/services/reading-v2/readingV2FirebaseDocument.service';
 import { assertValidReadingV2CanonicalDocument } from '../../../src/services/reading-v2/readingV2ContractGuards.service';
@@ -493,21 +500,53 @@ const loadStandardReadingV2Records = async (input: {
     };
 };
 
+const classifySubmissionErrorCode = (status: number): string => {
+    if (status === 404) return 'submission_resource_not_found';
+    if (status === 409) return 'submission_conflict';
+    if (status === 400) return 'invalid_submission';
+    return 'submission_failed';
+};
+
 export async function handleReadingV2Submit(
     request: Request,
-    env: WorkerEnv
+    env: WorkerEnv,
+    providedCorrelation?: { readonly requestId: string; readonly cfRay?: string }
 ): Promise<Response> {
+    const startedAt = Date.now();
+    const correlation = providedCorrelation ?? extractRequestCorrelation(request);
+    const environment = resolveWorkerEnvironment(env);
+    let actorHash: string | undefined;
+
+    const logOutcome = (status: number, errorCode?: string): void => {
+        emitWorkerStructuredLog({
+            service: 'r2-backup-worker',
+            environment,
+            requestId: correlation.requestId,
+            cfRay: correlation.cfRay,
+            actorHash,
+            action: 'attempt_submit',
+            outcome: status >= 500 ? 'failure' : status >= 400 ? 'rejected' : 'success',
+            status,
+            durationMs: Math.max(0, Date.now() - startedAt),
+            errorCode,
+        });
+    };
+
     const contentLengthHeader = request.headers.get('Content-Length');
     const contentLength = contentLengthHeader ? Number(contentLengthHeader) : 0;
 
     if (Number.isFinite(contentLength) && contentLength > MAX_SUBMISSION_BODY_BYTES) {
+        logOutcome(413, 'payload_too_large');
         return errorResponse('Reading V2 submission payload is too large.', 413);
     }
 
     const auth = await verifyFirebaseToken(request.headers.get('Authorization'), env);
     if (!auth.valid || !auth.uid) {
+        logOutcome(403, 'unauthorized');
         return errorResponse(auth.error ?? 'Unauthorized', 403);
     }
+
+    actorHash = await computeActorHash(auth.uid, getTelemetryHmacSecret(env));
 
     try {
         const body = await request.json();
@@ -515,6 +554,7 @@ export async function handleReadingV2Submit(
         const materialId = getMaterialIdFromRequest(submission);
         const homeworkId = submission.context?.surface === 'homework' ? submission.context.homeworkId : undefined;
         if (submission.context?.surface === 'homework' && (!homeworkId || !/^[A-Za-z0-9_-]{1,128}$/.test(homeworkId))) {
+            logOutcome(400, 'invalid_homework_id');
             return errorResponse('Reading V2 homework submission requires a valid homeworkId.', 400);
         }
         const accessToken = await getFirebaseAccessToken(env.GOOGLE_SA_KEY);
@@ -549,10 +589,12 @@ export async function handleReadingV2Submit(
         ]);
 
         if (!records.snapshot || Object.keys(records.snapshot).length === 0) {
+            logOutcome(404, 'snapshot_not_found');
             return errorResponse('Reading V2 published snapshot was not found.', 404);
         }
 
         if (!records.reviewProjection || Object.keys(records.reviewProjection).length === 0) {
+            logOutcome(404, 'review_projection_not_found');
             return errorResponse('Reading V2 review projection was not found.', 404);
         }
 
@@ -585,11 +627,12 @@ export async function handleReadingV2Submit(
             await updateRtdbRoot(env, accessToken, sanitizeRtdbValue(plan.secondaryUpdates));
         }
 
+        logOutcome(200);
         return jsonResponse(plan.response);
     } catch (err: unknown) {
         const message = err instanceof Error ? err.message : 'Reading V2 trusted submission failed.';
         const status = classifySubmissionError(message);
-        console.error('[ReadingV2Submit] Failed:', message);
+        logOutcome(status, classifySubmissionErrorCode(status));
         return errorResponse(
             status === 500 ? 'Reading V2 trusted submission failed.' : message,
             status

@@ -249,3 +249,81 @@ test('CRITICAL_JOURNEY_ACTION_CATALOG covers all 7 journeys with <= 30 unique ca
     `Expected between 1 and 30 unique critical-journey actions, found ${uniqueActions.size}`,
   );
 });
+
+test('CANONICAL_TELEMETRY_ACTIONS in telemetryAdapter.ts stays <= 30 unique actions covering all 7 journeys', () => {
+  const adapterSource = read('src/services/telemetryAdapter.ts');
+  const actionsMatch = adapterSource.match(
+    /export const CANONICAL_TELEMETRY_ACTIONS\s*=\s*\[([\s\S]*?)\]\s*as const;/,
+  );
+  assert.ok(actionsMatch, 'CANONICAL_TELEMETRY_ACTIONS export missing in src/services/telemetryAdapter.ts');
+
+  const actions = [...actionsMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const uniqueActions = new Set(actions);
+
+  assert.equal(
+    uniqueActions.size,
+    actions.length,
+    'Duplicate action names found in CANONICAL_TELEMETRY_ACTIONS',
+  );
+  assert.ok(
+    actions.length > 0 && actions.length <= 30,
+    `Expected between 1 and 30 canonical telemetry actions, found ${actions.length}`,
+  );
+
+  const requiredJourneys = [
+    'shell_bootstrap',
+    'auth_login',
+    'test_launch',
+    'answer_save',
+    'attempt_submit',
+    'result_readback',
+    'notification_dispatch',
+  ];
+  for (const journey of requiredJourneys) {
+    assert.ok(
+      uniqueActions.has(journey),
+      `CANONICAL_TELEMETRY_ACTIONS missing core journey action: ${journey}`,
+    );
+  }
+});
+
+test('no non-exempt src/ production file calls reportingService.reportError or reportingService.reportNotificationFailure', () => {
+  const srcRoot = path.join(REPO_ROOT, 'src');
+  const exemptFiles = new Set([
+    'src/services/reportingService.ts',
+    'src/main.jsx',
+  ]);
+  const testFilePattern = /\.(test|spec)\.[cm]?[jt]sx?$/u;
+  const codeFilePattern = /\.[cm]?[jt]sx?$/u;
+  const legacyCallPattern = /\breportingService\.(?:reportError|reportNotificationFailure)\s*\(/u;
+
+  const violations = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === '__tests__' || entry.name === 'node_modules') continue;
+        walk(fullPath);
+        continue;
+      }
+      if (!codeFilePattern.test(entry.name) || testFilePattern.test(entry.name)) {
+        continue;
+      }
+      const rel = path.relative(REPO_ROOT, fullPath).replace(/\\/g, '/');
+      if (exemptFiles.has(rel)) {
+        continue;
+      }
+      const content = fs.readFileSync(fullPath, 'utf8');
+      if (legacyCallPattern.test(content)) {
+        violations.push(rel);
+      }
+    }
+  };
+
+  walk(srcRoot);
+  assert.deepEqual(
+    violations,
+    [],
+    `Legacy /reports/errors browser callers must migrate to telemetryAdapter: ${violations.join(', ')}`,
+  );
+});

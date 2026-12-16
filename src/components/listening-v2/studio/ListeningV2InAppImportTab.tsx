@@ -83,11 +83,12 @@ function computeScopedAnswerKeyForCheckpoint(
 
 function buildCheckpointsFromSource(
   rawText: string,
-  defaultPartNumber: ListeningV2PartNumber,
+  targetIntent: ListeningV2ImportTargetIntent,
   sourceChannel: ListeningV2SourceChannel,
   existingAnswerKey: string,
-  scopeSinglePartToPriorRange: boolean,
 ) {
+  const defaultPartNumber: ListeningV2PartNumber = targetIntent.mode === 'slot' ? targetIntent.targetSlot : 1;
+  const scopeSinglePartToPriorRange = targetIntent.mode === 'slot';
   const analysis = analyzeListeningV2Source(rawText, {
     defaultPartNumber,
     sourceChannel,
@@ -101,7 +102,16 @@ function buildCheckpointsFromSource(
     ...(part.expectedRange ? { expectedRange: { start: part.expectedRange.start, end: part.expectedRange.end } } : {}),
     routingHint: part.routingHint,
   }));
-  const defaultSelected = new Set<ListeningV2PartNumber>(checkpoints.filter((c) => c.routingHint?.route !== 'external-ai').map((c) => c.partNumber));
+  const eligible = checkpoints.filter((c) => c.routingHint?.route !== 'external-ai');
+  let defaultSelected: Set<ListeningV2PartNumber>;
+  if (targetIntent.mode === 'slot') {
+    const slotMatch = eligible.find((c) => c.partNumber === targetIntent.targetSlot);
+    defaultSelected = new Set(slotMatch ? [slotMatch.partNumber] : eligible[0] ? [eligible[0].partNumber] : []);
+  } else if (targetIntent.mode === 'standalone-part') {
+    defaultSelected = new Set(eligible[0] ? [eligible[0].partNumber] : []);
+  } else {
+    defaultSelected = new Set(eligible.map((c) => c.partNumber));
+  }
   return {
     checkpoints,
     defaultSelected,
@@ -152,7 +162,9 @@ function resetStaleCheckpointsWithAnswerKey(
 const InAppSourceCard: React.FC<{
   readonly busy: boolean;
   readonly extractingFile: boolean;
+  readonly runningAi: boolean;
   readonly fileOcrProgress: ListeningV2PdfOcrProgress | null;
+  readonly structuringTotal: number;
   readonly uploadedFileName: string | null;
   readonly fileError: string | null;
   readonly rawSourceText: string;
@@ -160,21 +172,25 @@ const InAppSourceCard: React.FC<{
   readonly detectedAudioscript: string | null;
   readonly quotaHalted: boolean;
   readonly readyCount: number;
+  readonly readyQuestionCount: number;
+  readonly canCopyReadyJson: boolean;
   readonly answerKeyText: string;
   readonly answerKeyLabel: string;
   readonly answerKeyPlaceholder: string;
   readonly onFileChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
   readonly onStopFileOcr: () => void;
+  readonly onStopStructuring: () => void;
+  readonly onCopyReadyJson: () => void;
   readonly onSourceChange: (value: string) => void;
   readonly onDetectParts: () => void;
   readonly onAnswerKeyChange: (value: string) => void;
   readonly onQuotaSwitchExternal: () => void;
   readonly onFileErrorSwitchExternal: () => void;
 }> = ({
-  busy, extractingFile, fileOcrProgress, uploadedFileName, fileError, rawSourceText, stagedCount,
-  detectedAudioscript, quotaHalted, readyCount, answerKeyText, answerKeyLabel, answerKeyPlaceholder,
-  onFileChange, onStopFileOcr, onSourceChange, onDetectParts, onAnswerKeyChange, onQuotaSwitchExternal,
-  onFileErrorSwitchExternal,
+  busy, extractingFile, runningAi, fileOcrProgress, structuringTotal, uploadedFileName, fileError, rawSourceText,
+  stagedCount, detectedAudioscript, quotaHalted, readyCount, readyQuestionCount, canCopyReadyJson,
+  answerKeyText, answerKeyLabel, answerKeyPlaceholder, onFileChange, onStopFileOcr, onStopStructuring,
+  onCopyReadyJson, onSourceChange, onDetectParts, onAnswerKeyChange, onQuotaSwitchExternal, onFileErrorSwitchExternal,
 }) => (
   <>
     <div className="lisv2-studio-subcard" style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
@@ -197,7 +213,7 @@ const InAppSourceCard: React.FC<{
             data-disabled={busy ? 'true' : undefined}
           >
             <IconUpload size={15} stroke={1.9} aria-hidden="true" />
-            <span>{extractingFile ? 'Reading file…' : uploadedFileName ? 'Change file' : 'Choose file'}</span>
+            <span>{extractingFile ? 'Reading file…' : runningAi ? 'Structuring…' : uploadedFileName ? 'Change file' : 'Choose file'}</span>
           </label>
         </div>
       </div>
@@ -210,7 +226,7 @@ const InAppSourceCard: React.FC<{
           style={{ justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap', fontSize: '0.75rem', color: 'var(--accent-text)' }}
         >
           <span>
-            Reading scanned PDF with AI (page {fileOcrProgress.currentPage} of {fileOcrProgress.totalPages})…
+            Step 1/2 · Reading scanned PDF with AI (page {fileOcrProgress.currentPage} of {fileOcrProgress.totalPages})…
           </span>
           <button
             type="button"
@@ -219,6 +235,57 @@ const InAppSourceCard: React.FC<{
             onClick={onStopFileOcr}
           >
             Stop
+          </button>
+        </div>
+      )}
+      {!extractingFile && runningAi && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="lisv2-inapp-structuring-progress"
+          className="lisv2-studio-row"
+          style={{ justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap', fontSize: '0.75rem', color: 'var(--accent-text)' }}
+        >
+          <span>
+            Structuring Listening Parts for Studio ({readyCount} of {Math.max(structuringTotal, stagedCount, 1)} ready)…
+          </span>
+          <button
+            type="button"
+            className="lisv2-studio-btn lisv2-studio-btn-compact"
+            data-testid="lisv2-inapp-structuring-stop-btn"
+            onClick={onStopStructuring}
+          >
+            Stop
+          </button>
+        </div>
+      )}
+      {!busy && readyCount > 0 && canCopyReadyJson && (
+        <div
+          role="status"
+          data-testid="lisv2-inapp-ready-banner"
+          className="lisv2-studio-row"
+          style={{
+            justifyContent: 'space-between',
+            gap: '0.5rem',
+            flexWrap: 'wrap',
+            padding: '0.45rem 0.6rem',
+            borderRadius: '6px',
+            background: 'var(--accent-wash)',
+            border: '1px solid var(--hairline)',
+            fontSize: '0.75rem',
+            color: 'var(--accent-text)',
+          }}
+        >
+          <span>
+            <strong>Ready for Studio:</strong> {readyCount} Part(s) ({readyQuestionCount} question{readyQuestionCount === 1 ? '' : 's'}) structured. Click <strong>Apply Ready Parts ({readyCount})</strong> below.
+          </span>
+          <button
+            type="button"
+            className="lisv2-studio-btn lisv2-studio-btn-compact"
+            data-testid="lisv2-inapp-copy-json-btn"
+            onClick={onCopyReadyJson}
+          >
+            Copy JSON
           </button>
         </div>
       )}
@@ -371,6 +438,7 @@ export const ListeningV2InAppImportTab: React.FC<ListeningV2InAppImportTabProps>
   const [extractingFile, setExtractingFile] = useState(false);
   const [fileOcrProgress, setFileOcrProgress] = useState<ListeningV2PdfOcrProgress | null>(null);
   const [runningAi, setRunningAi] = useState(false);
+  const [structuringTotal, setStructuringTotal] = useState(0);
   const [checkpoints, setCheckpoints] = useState<readonly ListeningV2ImportPartCheckpoint[]>([]);
   const [usedExplicitMultiPartHeadings, setUsedExplicitMultiPartHeadings] = useState(false);
   const [selectedParts, setSelectedParts] = useState<ReadonlySet<ListeningV2PartNumber>>(new Set([1, 2, 3, 4]));
@@ -386,6 +454,7 @@ export const ListeningV2InAppImportTab: React.FC<ListeningV2InAppImportTabProps>
   }, []);
 
   const readyCount = checkpoints.filter((c) => c.status === 'ready').length;
+  const readyQuestionCount = checkpoints.reduce((sum, c) => sum + (c.status === 'ready' ? (c.questionCount ?? 0) : 0), 0);
   const failedCount = checkpoints.filter((c) => c.status === 'failed').length;
   const quotaHalted = checkpoints.some((c) => c.status === 'failed' && c.errorCode === 'ai_quota_exhausted');
   const mergedReadyIr = useMemo(() => mergeListeningV2CheckpointsToIR(checkpoints), [checkpoints]);
@@ -398,19 +467,52 @@ export const ListeningV2InAppImportTab: React.FC<ListeningV2InAppImportTabProps>
     if (prevIntentKeyRef.current === intentKey) return;
     prevIntentKeyRef.current = intentKey;
     if (busy || usedExplicitMultiPartHeadings || checkpoints.length === 0 || !rawSourceText.trim()) return;
-    const built = buildCheckpointsFromSource(rawSourceText, defaultPart, sourceChannel, answerKeyOrigin === 'manual' ? answerKeyText : '', scopeSinglePartToPriorRange);
+    const built = buildCheckpointsFromSource(rawSourceText, targetIntent, sourceChannel, answerKeyOrigin === 'manual' ? answerKeyText : '');
     setCheckpoints(built.checkpoints); setSelectedParts(built.defaultSelected); setUsedExplicitMultiPartHeadings(built.usedExplicitMultiPartHeadings);
-  }, [targetIntent.mode, defaultPart, scopeSinglePartToPriorRange, busy, usedExplicitMultiPartHeadings, checkpoints.length, rawSourceText, sourceChannel, answerKeyOrigin, answerKeyText]);
+  }, [targetIntent, defaultPart, busy, usedExplicitMultiPartHeadings, checkpoints.length, rawSourceText, sourceChannel, answerKeyOrigin, answerKeyText]);
 
   const syncDetectedParts = (text: string, channel: ListeningV2SourceChannel, replaceDetectedKey: boolean, trackManual = false) => {
     setFileError(null);
-    const built = buildCheckpointsFromSource(text, defaultPart, channel, answerKeyOrigin === 'manual' ? answerKeyText : '', scopeSinglePartToPriorRange);
+    const built = buildCheckpointsFromSource(text, targetIntent, channel, answerKeyOrigin === 'manual' ? answerKeyText : '');
     setCheckpoints(built.checkpoints); setSelectedParts(built.defaultSelected); setUsedExplicitMultiPartHeadings(built.usedExplicitMultiPartHeadings); setDetectedAudioscript(built.detectedAudioscript ?? null);
     if (replaceDetectedKey && answerKeyOrigin !== 'manual') {
       setAnswerKeyText(built.detectedAnswerKey ?? ''); setAnswerKeyOrigin(built.detectedAnswerKey ? 'detected' : 'none');
     }
     if (trackManual) onTrackAction?.('listeningV2StudioInAppImportDetectParts', { partCount: built.checkpoints.length });
     return built;
+  };
+
+  const runStructuringSequence = async (
+    toRun: readonly ListeningV2ImportPartCheckpoint[],
+    effectiveKey: string | undefined,
+  ) => {
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setStructuringTotal(toRun.length);
+    setRunningAi(true);
+    onBusyChange(true);
+    onTrackAction?.('listeningV2StudioInAppImportRun', { partCount: toRun.length, hasAnswerKey: Boolean(effectiveKey) });
+    try {
+      const updated = await runListeningV2SequentialImport({
+        checkpoints: toRun, answerKeyText: effectiveKey, deps: { signal: controller.signal },
+        onCheckpointUpdate: (nextSel) => {
+          if (mountedRef.current) setCheckpoints((prev) => mergeUpdatedCheckpoints(prev, nextSel));
+        },
+      });
+      if (!mountedRef.current) return;
+      setCheckpoints((prev) => mergeUpdatedCheckpoints(prev, updated));
+      if (controller.signal.aborted) {
+        const okC = updated.filter((c) => c.status === 'ready').length;
+        toast.info(okC > 0 ? `Structuring stopped. ${okC} ready Part(s) preserved.` : 'Structuring stopped.');
+      } else {
+        announceExtractionOutcome(updated, onTrackAction);
+      }
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      if (mountedRef.current) {
+        setRunningAi(false); setStructuringTotal(0); onBusyChange(false);
+      }
+    }
   };
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -421,6 +523,7 @@ export const ListeningV2InAppImportTab: React.FC<ListeningV2InAppImportTabProps>
     const controller = new AbortController();
     fileAbortRef.current = controller;
     setFileError(null); setFileOcrProgress(null); setExtractingFile(true); onBusyChange(true);
+    let handedOffToStructuring = false;
     try {
       const result = await extractListeningSourceFromFile(file, { signal: controller.signal, onOcrProgress: setFileOcrProgress });
       if (!mountedRef.current) return;
@@ -432,13 +535,25 @@ export const ListeningV2InAppImportTab: React.FC<ListeningV2InAppImportTabProps>
         if (result.code === 'aborted') { toast.info('Scanned PDF OCR stopped.'); return; }
         setFileError(result.error); toast.error(result.error); return;
       }
-      setUploadedFileName(file.name); setSourceChannel(result.channel); setRawSourceText(result.text); syncDetectedParts(result.text, result.channel, true);
+      setUploadedFileName(file.name); setSourceChannel(result.channel); setRawSourceText(result.text);
+      const built = syncDetectedParts(result.text, result.channel, true);
+      if (result.channel === 'pdf-ocr') {
+        const effectiveKey = (answerKeyOrigin === 'manual' ? answerKeyText.trim() : '') || built.detectedAnswerKey || undefined;
+        const toRun = built.checkpoints.filter((c) => built.defaultSelected.has(c.partNumber) && c.routingHint?.route !== 'external-ai');
+        if (toRun.length > 0) {
+          handedOffToStructuring = true;
+          if (fileAbortRef.current === controller) fileAbortRef.current = null;
+          setFileOcrProgress(null); setExtractingFile(false);
+          await runStructuringSequence(toRun, effectiveKey);
+          return;
+        }
+      }
       toast.success(result.channel === 'pdf-ocr' && result.ocrPageCount
         ? `Extracted text from "${file.name}" (${result.ocrPageCount} scanned page(s) read with AI).`
         : `Extracted text from "${file.name}".`);
     } finally {
       if (fileAbortRef.current === controller) fileAbortRef.current = null;
-      if (mountedRef.current) {
+      if (mountedRef.current && !handedOffToStructuring) {
         setFileOcrProgress(null); setExtractingFile(false); onBusyChange(false);
       }
       inputEl.value = '';
@@ -454,15 +569,7 @@ export const ListeningV2InAppImportTab: React.FC<ListeningV2InAppImportTabProps>
       : answerKeyText.trim() || undefined;
     const toRun = active.filter((c) => activeSelected.has(c.partNumber) && c.routingHint?.route !== 'external-ai');
     if (toRun.length === 0) { toast.warning('Select at least one in-app Part to extract (or use External AI for routed Parts).'); return; }
-    const controller = new AbortController(); abortRef.current = controller; setRunningAi(true); onBusyChange(true);
-    onTrackAction?.('listeningV2StudioInAppImportRun', { partCount: toRun.length, hasAnswerKey: Boolean(effectiveKey) });
-    try {
-      const updated = await runListeningV2SequentialImport({
-        checkpoints: toRun, answerKeyText: effectiveKey, deps: { signal: controller.signal },
-        onCheckpointUpdate: (nextSel) => setCheckpoints((prev) => mergeUpdatedCheckpoints(prev, nextSel)),
-      });
-      announceExtractionOutcome(updated, onTrackAction);
-    } finally { abortRef.current = null; setRunningAi(false); onBusyChange(false); }
+    await runStructuringSequence(toRun, effectiveKey);
   };
 
   const handleRetryPart = async (partNumber: ListeningV2PartNumber) => {
@@ -498,7 +605,9 @@ export const ListeningV2InAppImportTab: React.FC<ListeningV2InAppImportTabProps>
       <InAppSourceCard
         busy={busy}
         extractingFile={extractingFile}
+        runningAi={runningAi}
         fileOcrProgress={fileOcrProgress}
+        structuringTotal={structuringTotal}
         uploadedFileName={uploadedFileName}
         fileError={fileError}
         rawSourceText={rawSourceText}
@@ -506,11 +615,24 @@ export const ListeningV2InAppImportTab: React.FC<ListeningV2InAppImportTabProps>
         detectedAudioscript={detectedAudioscript}
         quotaHalted={quotaHalted}
         readyCount={readyCount}
+        readyQuestionCount={readyQuestionCount}
+        canCopyReadyJson={Boolean(mergedReadyIr)}
         answerKeyText={answerKeyText}
         answerKeyLabel={answerKeyFieldMeta.label}
         answerKeyPlaceholder={answerKeyFieldMeta.placeholder}
         onFileChange={(e) => void handleFileChange(e)}
         onStopFileOcr={() => fileAbortRef.current?.abort()}
+        onStopStructuring={() => abortRef.current?.abort()}
+        onCopyReadyJson={() => {
+          if (!mergedReadyIr) return;
+          if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+            void navigator.clipboard.writeText(JSON.stringify(mergedReadyIr, null, 2))
+              .then(() => toast.success('Structured Listening V2 JSON copied to clipboard.'))
+              .catch(() => toast.error('Could not copy structured JSON.'));
+          } else {
+            toast.error('Clipboard access is unavailable.');
+          }
+        }}
         onSourceChange={(v) => { setFileError(null); setRawSourceText(v); setSourceChannel('paste'); if (checkpoints.length > 0) setCheckpoints([]); setUsedExplicitMultiPartHeadings(false); setDetectedAudioscript(null); if (answerKeyOrigin === 'detected') { setAnswerKeyText(''); setAnswerKeyOrigin('none'); } }}
         onDetectParts={() => syncDetectedParts(rawSourceText, sourceChannel, answerKeyOrigin !== 'manual', true)}
         onAnswerKeyChange={(v) => { setAnswerKeyText(v); setAnswerKeyOrigin(v.trim() ? 'manual' : 'none'); setCheckpoints((prev) => resetStaleCheckpointsWithAnswerKey(prev, v, scopeSinglePartToPriorRange)); }}

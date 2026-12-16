@@ -11,6 +11,14 @@ import {
   type BookRouteHandler,
   type BookRouteHandlerMap,
 } from './book-route-handlers.ts';
+import {
+  computeActorHash,
+  emitWorkerStructuredLog,
+  extractRequestCorrelation,
+  getTelemetryHmacSecret,
+  resolveWorkerEnvironment,
+  type WorkerLogSink,
+} from '../shared/structuredLogger.ts';
 
 export type BookRouteParams = Readonly<Record<string, string>>;
 
@@ -44,6 +52,7 @@ export interface BookRouterOptions {
   ) => BookRouteHandler | undefined;
   readonly firebaseVerifier?: FirebaseVerifier;
   readonly routeHandlers?: BookRouteHandlersOptions;
+  readonly logSink?: WorkerLogSink;
 }
 
 export interface MatchedBookRoute {
@@ -57,6 +66,7 @@ const ALLOWED_HEADERS = new Set([
   'content-length',
   'idempotency-key',
   'range',
+  'x-request-id',
 ]);
 const SAFE_PARAM = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/u;
 const BOOK_PATH = /^\/(?:v1\/)?book(?:-|\/)/u;
@@ -71,11 +81,15 @@ const corsHeaders = (
   request: Request,
   methods: readonly string[] = [],
   env: BookRouterEnv = {},
+  requestId?: string,
 ): Headers => {
   const headers = new Headers({
     Vary: 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers',
     'Cache-Control': 'no-store',
   });
+  if (requestId) {
+    headers.set('X-Request-Id', requestId);
+  }
   const origin = headerValue(request, 'Origin');
   if (origin && isApprovedOrigin(origin, env)) {
     headers.set('Access-Control-Allow-Origin', origin);
@@ -86,6 +100,7 @@ const corsHeaders = (
       'Content-Length',
       'Idempotency-Key',
       'Range',
+      'X-Request-Id',
     ].join(', '));
   }
   return headers;
@@ -97,8 +112,9 @@ const jsonResponse = (
   status: number,
   methods: readonly string[] = [],
   env: BookRouterEnv = {},
+  requestId?: string,
 ): Response => {
-  const headers = corsHeaders(request, methods, env);
+  const headers = corsHeaders(request, methods, env, requestId);
   headers.set('Content-Type', 'application/json; charset=utf-8');
   return new Response(JSON.stringify(body), { status, headers });
 };
@@ -214,37 +230,38 @@ const preflight = (
   request: Request,
   manifest: readonly CanonicalBookRouteDescriptor[],
   env: BookRouterEnv,
+  requestId?: string,
 ): Response | null => {
   const candidates = routeForPath(request, manifest);
-  if (candidates.length === 0) return jsonResponse(request, { code: 'book_route_not_found' }, 404, [], env);
+  if (candidates.length === 0) return jsonResponse(request, { code: 'book_route_not_found' }, 404, [], env, requestId);
   const origin = headerValue(request, 'Origin');
   if (!origin || !isApprovedOrigin(origin, env)) {
     return corsDeniedJsonResponse({ code: 'cors_origin_denied' }, 403);
   }
   const requestedMethod = headerValue(request, 'Access-Control-Request-Method')?.toUpperCase();
-  if (!requestedMethod) return jsonResponse(request, { code: 'cors_method_required' }, 405, [], env);
+  if (!requestedMethod) return jsonResponse(request, { code: 'cors_method_required' }, 405, [], env, requestId);
   const descriptor = candidates.find((candidate) => methodList(candidate).includes(requestedMethod));
-  if (!descriptor) return jsonResponse(request, { code: 'cors_method_denied' }, 405, [], env);
+  if (!descriptor) return jsonResponse(request, { code: 'cors_method_denied' }, 405, [], env, requestId);
   const sourceOrigin = sourceOriginFailure(request, env, descriptor);
   if (sourceOrigin) {
     return sourceOrigin.code === 'cors_origin_denied'
       ? corsDeniedJsonResponse({ code: sourceOrigin.code }, sourceOrigin.status)
-      : jsonResponse(request, { code: sourceOrigin.code }, sourceOrigin.status, [], env);
+      : jsonResponse(request, { code: sourceOrigin.code }, sourceOrigin.status, [], env, requestId);
   }
   const requestedHeaders = (headerValue(request, 'Access-Control-Request-Headers') ?? '')
     .split(',')
     .map((header) => header.trim().toLowerCase())
     .filter(Boolean);
   if (requestedHeaders.some((header) => !ALLOWED_HEADERS.has(header))) {
-    return jsonResponse(request, { code: 'cors_header_denied' }, 403, methodList(descriptor), env);
+    return jsonResponse(request, { code: 'cors_header_denied' }, 403, methodList(descriptor), env, requestId);
   }
-  return new Response(null, { status: 204, headers: corsHeaders(request, methodList(descriptor), env) });
+  return new Response(null, { status: 204, headers: corsHeaders(request, methodList(descriptor), env, requestId) });
 };
 
-const failCors = (request: Request, env: BookRouterEnv): Response | null => {
+const failCors = (request: Request, env: BookRouterEnv, requestId?: string): Response | null => {
   const origin = headerValue(request, 'Origin');
   if (origin && !isApprovedOrigin(origin, env)) {
-    return jsonResponse(request, { code: 'cors_origin_denied' }, 403, [], env);
+    return jsonResponse(request, { code: 'cors_origin_denied' }, 403, [], env, requestId);
   }
   return null;
 };
@@ -372,15 +389,16 @@ const withResponseHeaders = (
   request: Request,
   descriptor: CanonicalBookRouteDescriptor,
   env: BookRouterEnv,
+  requestId?: string,
 ): Response => {
   const headers = new Headers(response.headers);
   const contentLength = headers.get('content-length');
   if (contentLength !== null
     && (!/^\d+$/u.test(contentLength)
       || Number(contentLength) > descriptor.responseLimitBytes)) {
-    return jsonResponse(request, { code: 'book_response_too_large' }, 502, methodList(descriptor), env);
+    return jsonResponse(request, { code: 'book_response_too_large' }, 502, methodList(descriptor), env, requestId);
   }
-  const cors = corsHeaders(request, methodList(descriptor), env);
+  const cors = corsHeaders(request, methodList(descriptor), env, requestId);
   cors.forEach((value, key) => headers.set(key, value));
   headers.set('Cache-Control', 'no-store');
   const body = response.body
@@ -425,18 +443,19 @@ const handleResult = async (
   request: Request,
   descriptor: CanonicalBookRouteDescriptor,
   env: BookRouterEnv,
+  requestId?: string,
 ): Promise<Response> => {
-  if (value instanceof Response) return withResponseHeaders(value, request, descriptor, env);
+  if (value instanceof Response) return withResponseHeaders(value, request, descriptor, env, requestId);
   const result = value && typeof value === 'object' && 'body' in value
     ? value as { body: unknown; init?: ResponseInit }
     : { body: value, init: undefined };
   const init = result.init ?? {};
   const serialized = JSON.stringify(result.body);
   if (new TextEncoder().encode(serialized).byteLength > descriptor.responseLimitBytes) {
-    return jsonResponse(request, { code: 'book_response_too_large' }, 502, methodList(descriptor), env);
+    return jsonResponse(request, { code: 'book_response_too_large' }, 502, methodList(descriptor), env, requestId);
   }
   const headers = new Headers(init.headers);
-  const cors = corsHeaders(request, methodList(descriptor), env);
+  const cors = corsHeaders(request, methodList(descriptor), env, requestId);
   cors.forEach((headerValue, key) => headers.set(key, headerValue));
   headers.set('Cache-Control', 'no-store');
   headers.set('Content-Type', 'application/json; charset=utf-8');
@@ -448,10 +467,21 @@ export type BookRouter = ((request: Request, env: BookRouterEnv, executionContex
   route: (request: Request, env: BookRouterEnv, executionContext?: ExecutionContext) => Promise<Response | null>;
 };
 
+const resolveBookRouterServiceName = (env: BookRouterEnv): string => {
+  if (typeof env.WORKER_SERVICE_NAME === 'string' && env.WORKER_SERVICE_NAME.trim()) {
+    return env.WORKER_SERVICE_NAME.trim();
+  }
+  if (env.FIREBASE_PROJECT_ID === 'luyentap-pdf-qa-20261021') {
+    return 'luyentap-qualification-upload-signer';
+  }
+  return 'luyentap-book-pdf-prod';
+};
+
 export const createBookRouter = (options: BookRouterOptions = {}): BookRouter => {
   const manifest = options.manifest ?? canonicalBookRouteManifest;
   const defaultHandlerResolver = createBookRouteHandlerResolver(options.routeHandlers);
   const verifier = options.firebaseVerifier ?? createFirebaseVerifier() as FirebaseVerifier;
+  const logSink = options.logSink ?? console;
   const resolveHandler = options.handlerResolver
     ?? (options.handlers !== undefined
       ? (descriptor: CanonicalBookRouteDescriptor) => options.handlers?.[descriptor.handler]
@@ -464,32 +494,79 @@ export const createBookRouter = (options: BookRouterOptions = {}): BookRouter =>
   ): Promise<Response | null> => {
     const url = new URL(request.url);
     if (!isBookPath(url.pathname)) return null;
-    const corsFailure = failCors(request, env);
-    if (corsFailure) return corsFailure;
-    if (request.method === 'OPTIONS') return preflight(request, manifest, env);
+
+    const startedAt = Date.now();
+    const correlation = extractRequestCorrelation(request);
+    const service = resolveBookRouterServiceName(env);
+    const environment = resolveWorkerEnvironment(env);
+    const logOutcome = (
+      action: string,
+      response: Response,
+      details: { readonly actorHash?: string; readonly errorCode?: string } = {},
+    ): Response => {
+      emitWorkerStructuredLog({
+        service,
+        environment,
+        requestId: correlation.requestId,
+        cfRay: correlation.cfRay,
+        actorHash: details.actorHash,
+        action,
+        outcome: response.status >= 500 ? 'failure' : response.status >= 400 ? 'rejected' : 'success',
+        status: response.status,
+        durationMs: Math.max(0, Date.now() - startedAt),
+        errorCode: details.errorCode,
+      }, logSink);
+      return response;
+    };
+
+    const corsFailure = failCors(request, env, correlation.requestId);
+    if (corsFailure) return logOutcome('book.cors', corsFailure, { errorCode: 'cors_origin_denied' });
+    if (request.method === 'OPTIONS') return preflight(request, manifest, env, correlation.requestId);
 
     const candidates = routeForPath(request, manifest);
     if (candidates.length === 0) {
-      return jsonResponse(request, { code: 'book_route_not_found' }, 404, [], env);
+      return logOutcome(
+        'book.route',
+        jsonResponse(request, { code: 'book_route_not_found' }, 404, [], env, correlation.requestId),
+        { errorCode: 'book_route_not_found' },
+      );
     }
     const descriptor = candidates.find((candidate) =>
       methodList(candidate).includes(request.method.toUpperCase()));
     if (!descriptor) {
       const allowed = [...new Set(candidates.flatMap(methodList))];
-      return jsonResponse(request, { code: 'method_not_allowed' }, 405, allowed, env);
+      return logOutcome(
+        'book.route',
+        jsonResponse(request, { code: 'method_not_allowed' }, 405, allowed, env, correlation.requestId),
+        { errorCode: 'method_not_allowed' },
+      );
     }
     const matched = matchCanonicalBookRoute(request, [descriptor]);
-    if (!matched) return jsonResponse(request, { code: 'book_route_not_found' }, 404, [], env);
+    if (!matched) {
+      return logOutcome(
+        descriptor.id,
+        jsonResponse(request, { code: 'book_route_not_found' }, 404, [], env, correlation.requestId),
+        { errorCode: 'book_route_not_found' },
+      );
+    }
     const { params } = matched;
     const methods = methodList(descriptor);
 
     const uid = await authorized(request, env, verifier);
-    if (!uid) return jsonResponse(request, { code: 'unauthorized' }, 401, methods, env);
+    if (!uid) {
+      return logOutcome(
+        descriptor.id,
+        jsonResponse(request, { code: 'unauthorized' }, 401, methods, env, correlation.requestId),
+        { errorCode: 'unauthorized' },
+      );
+    }
+    const actorHash = await computeActorHash(uid, getTelemetryHmacSecret(env));
     const sourceOrigin = sourceOriginFailure(request, env, descriptor);
     if (sourceOrigin) {
-      return sourceOrigin.code === 'cors_origin_denied'
+      const response = sourceOrigin.code === 'cors_origin_denied'
         ? corsDeniedJsonResponse({ code: sourceOrigin.code }, sourceOrigin.status)
-        : jsonResponse(request, { code: sourceOrigin.code }, sourceOrigin.status, methods, env);
+        : jsonResponse(request, { code: sourceOrigin.code }, sourceOrigin.status, methods, env, correlation.requestId);
+      return logOutcome(descriptor.id, response, { actorHash, errorCode: sourceOrigin.code });
     }
     try {
       await enforceRateLimit(request, env, uid, descriptor);
@@ -499,30 +576,64 @@ export const createBookRouter = (options: BookRouterOptions = {}): BookRouter =>
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       if (message === 'book_limited' || message === 'book_rate_limited') {
-        return jsonResponse(request, { code: 'rate_limited' }, 429, methods, env);
+        return logOutcome(
+          descriptor.id,
+          jsonResponse(request, { code: 'rate_limited' }, 429, methods, env, correlation.requestId),
+          { actorHash, errorCode: 'rate_limited' },
+        );
       }
       if (message === 'book_route_disabled') {
-        return jsonResponse(request, { code: 'book_route_disabled' }, 503, methods, env);
+        return logOutcome(
+          descriptor.id,
+          jsonResponse(request, { code: 'book_route_disabled' }, 503, methods, env, correlation.requestId),
+          { actorHash, errorCode: 'book_route_disabled' },
+        );
       }
       if (message === 'book_request_body_too_large') {
-        return jsonResponse(request, { code: 'body_too_large' }, 413, methods, env);
+        return logOutcome(
+          descriptor.id,
+          jsonResponse(request, { code: 'body_too_large' }, 413, methods, env, correlation.requestId),
+          { actorHash, errorCode: 'body_too_large' },
+        );
       }
-      return jsonResponse(request, { code: 'book_route_unavailable' }, 503, methods, env);
+      return logOutcome(
+        descriptor.id,
+        jsonResponse(request, { code: 'book_route_unavailable' }, 503, methods, env, correlation.requestId),
+        { actorHash, errorCode: 'book_route_unavailable' },
+      );
     }
 
     const handler = resolveHandler(descriptor);
-    if (!handler) return jsonResponse(request, { code: 'book_route_unavailable' }, 501, methods, env);
+    if (!handler) {
+      return logOutcome(
+        descriptor.id,
+        jsonResponse(request, { code: 'book_route_unavailable' }, 501, methods, env, correlation.requestId),
+        { actorHash, errorCode: 'book_route_unavailable' },
+      );
+    }
     try {
-      return await handleResult(await handler({
+      const response = await handleResult(await handler({
         request,
         env,
         uid,
         params,
         descriptor,
         ...(executionContext === undefined ? {} : { executionContext }),
-      }), request, descriptor, env);
-    } catch (error) {
-      return jsonResponse(request, { code: 'book_route_failed' }, 500, methods, env);
+      }), request, descriptor, env, correlation.requestId);
+      return logOutcome(descriptor.id, response, {
+        actorHash,
+        errorCode: response.status === 502
+          ? 'book_response_too_large'
+          : response.status >= 400
+            ? `http_${response.status}`
+            : undefined,
+      });
+    } catch {
+      return logOutcome(
+        descriptor.id,
+        jsonResponse(request, { code: 'book_route_failed' }, 500, methods, env, correlation.requestId),
+        { actorHash, errorCode: 'book_route_failed' },
+      );
     }
   };
 

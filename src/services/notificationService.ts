@@ -9,15 +9,19 @@ import { ref, set, get, query, onValue, onChildAdded, limitToLast, endBefore, st
 import { database } from './firebase';
 import type { Notification } from '../types/notification.types';
 import { adaptStoredNotification } from './notificationMetadata';
-import { reportingService } from './reportingService';
+import { FEATURE_IDS } from '../config/featureRegistry';
+import { telemetryAdapter } from './telemetryAdapter';
 
 export interface NotificationCursor { createdAt: number; id: string }
 const newestFirst = (a: Notification, b: Notification) =>
     b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 const reportInboxFailure = (operation: string, error: unknown) => {
-    reportingService.reportError(error instanceof Error ? error : new Error(String(error)), {
-        source: 'notification_inbox', operation,
-    });
+    telemetryAdapter.recordTelemetryError(
+        'notification_dispatch',
+        FEATURE_IDS.notifications,
+        error instanceof Error ? error : new Error(String(error)),
+        { source: 'notification_inbox', operation },
+    );
 };
 
 const NOTIFICATIONS_REF = 'notifications';

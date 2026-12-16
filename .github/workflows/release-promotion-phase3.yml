@@ -287,6 +287,7 @@ jobs:
         env:
           LUYENTAP_PRODUCTION_ENV_FILE: ${{ runner.temp }}/.env.production
           LUYENTAP_RELEASE_ASSESSMENT_FILE: tmp/release-receipts/ci-${{ github.run_id }}.json
+          LUYENTAP_SAVE_SOURCEMAPS_DIR: ${{ runner.temp }}/sourcemaps
         run: npm run build:production
       - name: Test and validate the exact production artifact over localhost HTTP
         id: artifact
@@ -313,6 +314,27 @@ jobs:
             `sha256=${readback.manifestSha256}\nmanifest_file_sha256=${readback.manifestFileSha256}\n`,
           );
           NODE
+      - name: Upload hidden source maps to Sentry when configured
+        continue-on-error: true
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+          SOURCEMAPS_DIR: ${{ runner.temp }}/sourcemaps
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          trap 'rm -rf "$SOURCEMAPS_DIR"' EXIT
+          if [ -n "$SENTRY_AUTH_TOKEN" ] && [ -n "$SENTRY_ORG" ] && [ -n "$SENTRY_PROJECT" ]; then
+            if ! npx --yes @sentry/cli@2.43.0 sourcemaps upload --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" --release "$RELEASE_SHA" "$SOURCEMAPS_DIR"; then
+              echo "::warning::Sentry sourcemap upload failed; continuing Hosting publication."
+            fi
+          else
+            echo '[Sentry] Skipping sourcemap upload because SENTRY_AUTH_TOKEN/SENTRY_ORG/SENTRY_PROJECT are not configured.'
+          fi
+      - name: Clean up temporary source maps
+        if: ${{ always() }}
+        run: rm -rf "${{ runner.temp }}/sourcemaps"
       - name: Publish the verified artifact
         env:
           LUYENTAP_PRODUCTION_ENV_FILE: ${{ runner.temp }}/.env.production

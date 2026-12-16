@@ -16,6 +16,12 @@ import {
   redactTelemetryObject,
   redactTelemetryString,
 } from './telemetryRedaction';
+import {
+  isSentryEnabled,
+  onSentryUnavailable,
+  setSentryTelemetryMode,
+  setSentryUserContext,
+} from './sentryClient';
 
 export const LEGACY_DIAGNOSTIC_STORAGE_KEY = 'diagnostic_logs';
 
@@ -234,6 +240,9 @@ export class ReportingService {
   private roleUnsubscribe: (() => void) | null = null;
   private modeUnsubscribe: (() => void) | null = null;
   private beforeUnloadHandler: (() => void) | null = null;
+  private windowErrorHandler: ((event: ErrorEvent) => void) | null = null;
+  private unhandledRejectionHandler: ((event: PromiseRejectionEvent) => void) | null = null;
+  private sentryUnavailableUnsubscribe: (() => void) | null = null;
 
   private eventQueue: QueuedErrorEvent[] = [];
   private _flushIntervalId: ReturnType<typeof setInterval> | null = null;
@@ -332,6 +341,83 @@ export class ReportingService {
     }
   }
 
+  private applyTelemetryMode(mode: 'full' | 'errors-only' | 'off'): void {
+    const previousMode = this.currentMode;
+    this.currentMode = mode;
+    if (mode === 'off' && previousMode !== 'off') {
+      this.eventQueue = [];
+    }
+    setSentryTelemetryMode(mode);
+  }
+
+  private syncSentryUserContext(): void {
+    const uid = this.currentUser?.uid ?? null;
+    if (!uid || uid === 'guest' || this.currentUserRole === 'guest') {
+      setSentryUserContext(
+        null,
+        this.currentUserRole === 'guest' ? 'guest' : null,
+        this.getKnownUserNames(),
+      );
+      return;
+    }
+
+    setSentryUserContext(uid, this.currentUserRole, this.getKnownUserNames());
+  }
+
+  private detachGlobalFallbackHandlers(): void {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    if (this.windowErrorHandler) {
+      window.removeEventListener('error', this.windowErrorHandler);
+      this.windowErrorHandler = null;
+    }
+    if (this.unhandledRejectionHandler) {
+      window.removeEventListener('unhandledrejection', this.unhandledRejectionHandler);
+      this.unhandledRejectionHandler = null;
+    }
+  }
+
+  private setupGlobalFallbackHandlers(): void {
+    if (typeof window === 'undefined' || isSentryEnabled()) {
+      return;
+    }
+    this.detachGlobalFallbackHandlers();
+
+    this.windowErrorHandler = (event: ErrorEvent) => {
+      if (isSentryEnabled()) return;
+      try {
+        const err =
+          event.error instanceof Error
+            ? event.error
+            : new Error(String(event.message || 'Window error'));
+        this.reportError(err, {
+          source: event.filename,
+          lineno: event.lineno,
+          colno: event.colno,
+        });
+      } catch (handlerError) {
+        console.warn('[ReportingService] window error fallback failed:', handlerError);
+      }
+    };
+
+    this.unhandledRejectionHandler = (event: PromiseRejectionEvent) => {
+      if (isSentryEnabled()) return;
+      try {
+        const err =
+          event.reason instanceof Error
+            ? event.reason
+            : new Error(String(event.reason ?? 'Unhandled promise rejection'));
+        this.reportError(err, { type: 'unhandledPromiseRejection' });
+      } catch (handlerError) {
+        console.warn('[ReportingService] unhandledrejection fallback failed:', handlerError);
+      }
+    };
+
+    window.addEventListener('error', this.windowErrorHandler);
+    window.addEventListener('unhandledrejection', this.unhandledRejectionHandler);
+  }
+
   initCore(): void {
     try {
       if (this.isCoreInitialized) {
@@ -339,7 +425,11 @@ export class ReportingService {
       }
 
       this.clearLegacyDiagnosticStorage();
-      this.setupGlobalErrorHandlers();
+      this.setupGlobalFallbackHandlers();
+      this.sentryUnavailableUnsubscribe?.();
+      this.sentryUnavailableUnsubscribe = onSentryUnavailable(() => {
+        this.setupGlobalFallbackHandlers();
+      });
 
       if (typeof window !== 'undefined') {
         this.beforeUnloadHandler = () => {
@@ -379,6 +469,7 @@ export class ReportingService {
       this.auth = auth;
       this.database = database;
       this.currentUser = auth?.currentUser ?? null;
+      this.syncSentryUserContext();
 
       this.authUnsubscribe?.();
       this.roleUnsubscribe?.();
@@ -391,9 +482,11 @@ export class ReportingService {
           roleRef,
           (snapshot) => {
             this.currentUserRole = snapshot.val() || 'unknown';
+            this.syncSentryUserContext();
           },
           () => {
             this.currentUserRole = 'unknown';
+            this.syncSentryUserContext();
           },
         );
 
@@ -403,17 +496,13 @@ export class ReportingService {
           (snapshot) => {
             const value = snapshot.val();
             if (value === 'full' || value === 'errors-only' || value === 'off') {
-              const previousMode = this.currentMode;
-              this.currentMode = value;
-              if (value === 'off' && previousMode !== 'off') {
-                this.eventQueue = [];
-              }
+              this.applyTelemetryMode(value);
             } else {
-              this.currentMode = 'errors-only';
+              this.applyTelemetryMode('errors-only');
             }
           },
           () => {
-            this.currentMode = 'errors-only';
+            this.applyTelemetryMode('errors-only');
           },
         );
       };
@@ -421,16 +510,18 @@ export class ReportingService {
       this.authUnsubscribe = runtime.onAuthStateChanged(auth, (user) => {
         try {
           this.currentUser = user;
+          this.currentUserRole = 'unknown';
           this.roleUnsubscribe?.();
           this.roleUnsubscribe = null;
           this.detachConfigListeners();
 
           if (user) {
+            this.syncSentryUserContext();
             attachAuthenticatedListeners(user);
             this.flush();
           } else {
-            this.currentUserRole = 'unknown';
-            this.currentMode = 'errors-only';
+            this.applyTelemetryMode('errors-only');
+            this.syncSentryUserContext();
           }
         } catch (e) {
           console.warn('[ReportingService] Auth state handler error:', e);
@@ -450,46 +541,6 @@ export class ReportingService {
       console.log('[ReportingService] Authenticated reporting initialized');
     } catch (e) {
       console.warn('[ReportingService] Authenticated init error:', e);
-    }
-  }
-
-  private setupGlobalErrorHandlers(): void {
-    try {
-      if (typeof window === 'undefined') return;
-
-      const previousOnError = window.onerror;
-      window.onerror = (message, source, lineno, colno, error) => {
-        try {
-          this.reportError(error || new Error(String(message)), {
-            source,
-            lineno,
-            colno,
-          });
-        } catch (handlerError) {
-          console.warn('[ReportingService] onerror handler error:', handlerError);
-        }
-
-        if (previousOnError) {
-          previousOnError.call(window, message, source, lineno, colno, error);
-        }
-      };
-
-      window.addEventListener('unhandledrejection', (event) => {
-        try {
-          const error =
-            event.reason instanceof Error
-              ? event.reason
-              : new Error(String(event.reason));
-          this.reportError(error, { type: 'unhandledPromiseRejection' });
-        } catch (handlerError) {
-          console.warn(
-            '[ReportingService] unhandledrejection handler error:',
-            handlerError,
-          );
-        }
-      });
-    } catch (e) {
-      console.warn('[ReportingService] setupGlobalErrorHandlers error:', e);
     }
   }
 

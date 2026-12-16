@@ -1,7 +1,13 @@
 // Reading V2 runtime submission client: sends projection-bound answers to a trusted endpoint only.
 // The browser must not fetch canonical snapshots, answer keys, or write scored results directly.
 import { auth } from '../firebase';
+import { FEATURE_IDS } from '../../config/featureRegistry';
 import { READING_V2_ENGINE } from '../../config/readingV2FeatureFlags';
+import {
+  createTelemetryRequestId,
+  telemetryAdapter,
+  withCorrelatedRequestHeaders,
+} from '../telemetryAdapter';
 import type { ReadingV2LaunchSurface } from './readingV2LaunchIntegration.service';
 import type { IntegrityReport } from '../../types/integrity.types';
 
@@ -157,6 +163,9 @@ const parseSubmissionResponse = (body: unknown): ReadingV2RuntimeSubmissionResul
   };
 };
 
+const isBrowserOffline = (): boolean =>
+  typeof navigator !== 'undefined' && navigator.onLine === false;
+
 export const submitReadingV2RuntimeAttempt = async (input: {
   readonly payload: ReadingV2RuntimeSubmissionPayload;
   readonly context: ReadingV2RuntimeSubmissionContext;
@@ -181,22 +190,110 @@ export const submitReadingV2RuntimeAttempt = async (input: {
   }
 
   const fetchImpl = input.fetchImpl ?? fetch;
-  const response = await fetchImpl(endpoint, {
-    method: 'POST',
-    headers: {
+  const requestId = createTelemetryRequestId('reading-v2');
+  const startedAtMs = Date.now();
+  const wasOfflineBeforeSend = isBrowserOffline();
+
+  telemetryAdapter.recordAttemptSubmitStarted({
+    engine: 'reading-v2',
+    feature: FEATURE_IDS.testTaking,
+    requestId,
+    attributes: {
+      surface: input.context.surface,
+      answerCount: input.payload.answers.length,
+    },
+  });
+
+  const headers = withCorrelatedRequestHeaders(
+    endpoint,
+    {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(buildReadingV2TrustedSubmissionRequest(input)),
-  });
+    requestId,
+  );
+
+  let response: Response;
+  try {
+    response = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(buildReadingV2TrustedSubmissionRequest(input)),
+    });
+  } catch (error) {
+    if (!wasOfflineBeforeSend && !isBrowserOffline()) {
+      telemetryAdapter.recordAttemptSubmitFailure({
+        engine: 'reading-v2',
+        feature: FEATURE_IDS.testTaking,
+        requestId,
+        error,
+        code: 'transport_failure',
+        durationMs: Date.now() - startedAtMs,
+        attributes: {
+          surface: input.context.surface,
+        },
+      });
+    }
+    throw error;
+  }
+
   const body = await readResponseBody(response);
 
   if (!response.ok) {
     const message = body && typeof body === 'object' && 'message' in body
       ? String((body as { message?: unknown }).message)
       : 'Trusted Reading V2 submission failed.';
-    throw new Error(message);
+    const failureError = new Error(message);
+    const status = typeof response.status === 'number' ? response.status : undefined;
+    const isExpectedClientRejection = status !== undefined && status >= 400 && status < 500;
+    if (!isExpectedClientRejection && !wasOfflineBeforeSend && !isBrowserOffline()) {
+      const responseCode =
+        body && typeof body === 'object' && 'code' in body && typeof (body as { code?: unknown }).code === 'string'
+          ? (body as { code: string }).code
+          : `http_${status ?? 'unknown'}`;
+      telemetryAdapter.recordAttemptSubmitFailure({
+        engine: 'reading-v2',
+        feature: FEATURE_IDS.testTaking,
+        requestId,
+        error: failureError,
+        code: responseCode,
+        status,
+        durationMs: Date.now() - startedAtMs,
+        attributes: {
+          surface: input.context.surface,
+        },
+      });
+    }
+    throw failureError;
   }
 
-  return parseSubmissionResponse(body);
+  try {
+    const result = parseSubmissionResponse(body);
+    telemetryAdapter.recordAttemptSubmitSuccess({
+      engine: 'reading-v2',
+      feature: FEATURE_IDS.testTaking,
+      requestId,
+      durationMs: Date.now() - startedAtMs,
+      attributes: {
+        surface: input.context.surface,
+      },
+    });
+    return result;
+  } catch (error) {
+    if (!wasOfflineBeforeSend && !isBrowserOffline()) {
+      telemetryAdapter.recordAttemptSubmitFailure({
+        engine: 'reading-v2',
+        feature: FEATURE_IDS.testTaking,
+        requestId,
+        error,
+        code: 'invalid_response',
+        status: typeof response.status === 'number' ? response.status : 502,
+        durationMs: Date.now() - startedAtMs,
+        attributes: {
+          surface: input.context.surface,
+        },
+      });
+    }
+    throw error;
+  }
 };

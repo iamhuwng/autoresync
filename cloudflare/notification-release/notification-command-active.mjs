@@ -4018,7 +4018,7 @@ var init_notification_firestore_bridge = __esm({
       if (origin && ORIGINS.has(origin)) {
         headers2.set("Access-Control-Allow-Origin", origin);
         headers2.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-        headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
+        headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Request-Id");
       }
       return new Response(JSON.stringify({ status: statusText, ...extra ?? {} }), { status, headers: headers2 });
     }, "json");
@@ -7201,18 +7201,111 @@ var performClassAction = /* @__PURE__ */ __name2(async (input) => {
     notificationStatus: delivery.delivered ? "delivered" : suppressedFailure ? "failed" : "retry_due"
   } };
 }, "performClassAction");
+var SAFE_TRACE_HEADER_RE = /^[A-Za-z0-9_.:-]{1,128}$/u;
+var CORRELATION_ID_RE = /^[A-Za-z0-9_:-]{1,256}$/u;
+var LEGACY_ISSUE_PATH_RE = /^reports\/errors\/\d{4}-\d{2}-\d{2}\/[A-Za-z0-9_:-]{1,256}$/u;
+var FORBIDDEN_LOG_KEYS = /* @__PURE__ */ new Set([
+  "userid",
+  "actorid",
+  "actoruid",
+  "studentid",
+  "teacherid",
+  "recipientid",
+  "failedrecipientids",
+  "username",
+  "playername",
+  "studentname",
+  "displayname",
+  "email",
+  "phone",
+  "diagnosticurl",
+  "authorization",
+  "token",
+  "cookie",
+  "secret",
+  "password",
+  "searchparams"
+]);
+var sanitizeTraceHeader = /* @__PURE__ */ __name2((value) => {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return SAFE_TRACE_HEADER_RE.test(trimmed) ? trimmed : null;
+}, "sanitizeTraceHeader");
+var extractRequestTrace = /* @__PURE__ */ __name2((request) => ({
+  requestId: sanitizeTraceHeader(request?.headers?.get?.("X-Request-Id") ?? request?.headers?.get?.("x-request-id")),
+  cfRay: sanitizeTraceHeader(request?.headers?.get?.("cf-ray") ?? request?.headers?.get?.("CF-Ray"))
+}), "extractRequestTrace");
+var sanitizeLogDetails = /* @__PURE__ */ __name2((details) => {
+  if (!details || typeof details !== "object" || Array.isArray(details)) return void 0;
+  const clean = {};
+  for (const [key, value] of Object.entries(details)) {
+    if (FORBIDDEN_LOG_KEYS.has(key.toLowerCase())) continue;
+    if (typeof value === "number" && Number.isFinite(value)) {
+      clean[key] = value;
+    } else if (typeof value === "boolean") {
+      clean[key] = value;
+    } else if (typeof value === "string" && value.length <= 128 && !value.includes("@") && !/^Bearer\s+/iu.test(value) && !/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/u.test(value)) {
+      clean[key] = value;
+    }
+  }
+  return Object.keys(clean).length > 0 ? clean : void 0;
+}, "sanitizeLogDetails");
+var scrubCorrelationIdForLog = /* @__PURE__ */ __name2((value) => {
+  if (typeof value !== "string" || !value) return null;
+  // Mask any Firebase UID-length mixed alphanumeric token embedded inside composite IDs
+  // before emitting to persisted Worker logs (raw correlationId stays only in RTDB gate state).
+  return value.replace(/(?<![A-Za-z0-9])[A-Za-z0-9]{24,36}(?![A-Za-z0-9])/gu, "[REDACTED_UID]");
+}, "scrubCorrelationIdForLog");
+var emitNotificationStructuredLog = /* @__PURE__ */ __name2((input) => {
+  const category = input?.category === "notification_recovery" ? "notification_recovery" : "notification_failure";
+  const trace = input?.request ? extractRequestTrace(input.request) : { requestId: null, cfRay: null };
+  const details = sanitizeLogDetails(input?.details);
+  const entry = {
+    schemaVersion: 1,
+    timestamp: typeof input?.timestamp === "string" ? input.timestamp : new Date(Number.isSafeInteger(input?.at) ? input.at : Date.now()).toISOString(),
+    service: typeof input?.service === "string" && input.service ? input.service : "luyentap-notification-command",
+    category,
+    ...typeof input?.environment === "string" && input.environment ? { environment: input.environment } : {},
+    requestId: sanitizeTraceHeader(input?.requestId) ?? trace.requestId ?? null,
+    cfRay: sanitizeTraceHeader(input?.cfRay) ?? trace.cfRay ?? null,
+    family: typeof input?.family === "string" && input.family ? input.family : "unknown",
+    correlationId: scrubCorrelationIdForLog(input?.correlationId),
+    action: typeof input?.action === "string" && input.action ? input.action : "notification_delivery",
+    outcome: typeof input?.outcome === "string" && input.outcome ? input.outcome : category === "notification_recovery" ? "recovered" : "failed",
+    errorCode: typeof input?.errorCode === "string" && input.errorCode ? input.errorCode : null,
+    ...Number.isSafeInteger(input?.status) ? { status: input.status } : {},
+    ...Number.isSafeInteger(input?.recoveredAt) ? { recoveredAt: input.recoveredAt } : {},
+    ...details ? { details } : {}
+  };
+  const line = JSON.stringify(entry);
+  if (category === "notification_recovery") {
+    console.log(line);
+  } else {
+    console.error(line);
+  }
+  return entry;
+}, "emitNotificationStructuredLog");
+var isValidIssueRef = /* @__PURE__ */ __name2((value) => (
+  typeof value === "string" && (CORRELATION_ID_RE.test(value) || LEGACY_ISSUE_PATH_RE.test(value))
+), "isValidIssueRef");
+var notificationCorrelationId = /* @__PURE__ */ __name2((family, issueId) => {
+  const safeFamily = typeof family === "string" && family.trim() ? family.trim().replace(/[^A-Za-z0-9_-]/gu, "-") : "unknown";
+  const safeIssueId = typeof issueId === "string" && issueId.trim() ? issueId.trim().replace(/[^A-Za-z0-9_:-]/gu, "-") : "";
+  if (!safeIssueId) {
+    throw new Error("notification_issue_identity_invalid");
+  }
+  const correlationId = `notif:${safeFamily}:${safeIssueId}`.slice(0, 256);
+  if (!CORRELATION_ID_RE.test(correlationId)) {
+    throw new Error("notification_issue_identity_invalid");
+  }
+  return correlationId;
+}, "notificationCorrelationId");
 var initialState = { consecutiveFailures: 0, retrySuppressed: false };
 var validState = /* @__PURE__ */ __name2((value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const row9 = value;
-  return Number.isSafeInteger(row9.consecutiveFailures) && Number(row9.consecutiveFailures) >= 0 && Number(row9.consecutiveFailures) <= 3 && typeof row9.retrySuppressed === "boolean" && (row9.failedActionIds === void 0 || Array.isArray(row9.failedActionIds) && row9.failedActionIds.length <= 3 && row9.failedActionIds.every((id) => typeof id === "string")) && (row9.lastSuccessAt === void 0 || Number.isSafeInteger(row9.lastSuccessAt)) && (row9.lastFailureAt === void 0 || Number.isSafeInteger(row9.lastFailureAt)) && (row9.lastIssuePath === void 0 || /^reports\/errors\/\d{4}-\d{2}-\d{2}\/[A-Za-z0-9_:-]{1,256}$/u.test(String(row9.lastIssuePath)));
+  return Number.isSafeInteger(row9.consecutiveFailures) && Number(row9.consecutiveFailures) >= 0 && Number(row9.consecutiveFailures) <= 3 && typeof row9.retrySuppressed === "boolean" && (row9.failedActionIds === void 0 || Array.isArray(row9.failedActionIds) && row9.failedActionIds.length <= 3 && row9.failedActionIds.every((id) => typeof id === "string")) && (row9.lastSuccessAt === void 0 || Number.isSafeInteger(row9.lastSuccessAt)) && (row9.lastFailureAt === void 0 || Number.isSafeInteger(row9.lastFailureAt)) && (row9.lastIssuePath === void 0 || typeof row9.lastIssuePath === "string" && isValidIssueRef(row9.lastIssuePath));
 }, "validState");
-var notificationIssuePath = /* @__PURE__ */ __name2((issueId, occurredAt) => {
-  if (!/^[A-Za-z0-9_:-]{1,256}$/u.test(issueId) || !Number.isSafeInteger(occurredAt) || occurredAt <= 0) {
-    throw new Error("notification_issue_identity_invalid");
-  }
-  return `reports/errors/${new Date(occurredAt).toISOString().slice(0, 10)}/${issueId}`;
-}, "notificationIssuePath");
 var afterTerminalFailure = /* @__PURE__ */ __name2((state, actionId, at, issuePath) => state.failedActionIds?.includes(actionId) ? state : {
   ...state,
   consecutiveFailures: Math.min(3, state.consecutiveFailures + 1),
@@ -7247,31 +7340,35 @@ var RetryFamilyGate = class {
     if (state !== null && !validState(state)) throw new Error("notification_family_gate_invalid");
     return state?.retrySuppressed === true;
   }
-  async recordTerminalFailure(family, actionId, issuePath) {
+  async recordTerminalFailure(family, actionId, issueId) {
     if (!/^[A-Za-z0-9_:-]{1,256}$/u.test(actionId)) throw new Error("notification_action_id_invalid");
-    if (issuePath && !/^reports\/errors\/\d{4}-\d{2}-\d{2}\/[A-Za-z0-9_:-]{1,256}$/u.test(issuePath)) {
+    if (issueId !== void 0 && !isValidIssueRef(issueId)) {
       throw new Error("notification_issue_path_invalid");
     }
     const at = Date.now();
-    await this.change(family, (state) => afterTerminalFailure(state, actionId, at, issuePath));
+    await this.change(family, (state) => afterTerminalFailure(state, actionId, at, issueId));
   }
   async recordSuccess(family, at) {
     const state = await this.change(family, (current) => (current.consecutiveFailures > 0 || current.lastIssuePath) && (current.lastFailureAt === void 0 || at <= current.lastFailureAt) || current.consecutiveFailures === 0 && !current.lastIssuePath || current.retrySuppressed && !current.lastIssuePath && current.lastSuccessAt !== void 0 ? current : afterSuccess(current, at));
     const issuePath = state.lastIssuePath;
     if (!issuePath || state.lastFailureAt === void 0 || at <= state.lastFailureAt) return;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const issue = await this.client.readWithEtag(issuePath);
-      const context = issue.data?.contextData && typeof issue.data.contextData === "object" && !Array.isArray(issue.data.contextData) ? issue.data.contextData : {};
-      if (!issue.data || Number.isSafeInteger(context.lastSuccessAt) && Number(context.lastSuccessAt) > state.lastFailureAt || await this.client.writeIfMatch(
-        issuePath,
-        { ...issue.data, contextData: { ...context, lastSuccessAt: at } },
-        issue.etag
-      )) {
-        await this.change(family, (current) => current.lastIssuePath === issuePath ? { ...current, lastIssuePath: void 0 } : current);
-        return;
+    emitNotificationStructuredLog({
+      category: "notification_recovery",
+      family,
+      correlationId: issuePath,
+      action: "retry_family_recovery",
+      outcome: "recovered",
+      at,
+      recoveredAt: at,
+      details: {
+        retrySuppressed: state.retrySuppressed
       }
-    }
-    throw new Error("notification_success_report_cas_failed");
+    });
+    await this.change(family, (current) => {
+      if (current.lastIssuePath !== issuePath) return current;
+      const { lastIssuePath: _cleared, ...rest } = current;
+      return rest;
+    });
   }
   async change(family, next) {
     const path = this.path(family);
@@ -7406,30 +7503,22 @@ var FirebaseClassActionStorage = class {
   }
   async reportFailure(intent, failedRecipientCount, reasonCode) {
     const now = Date.now();
-    const path = notificationIssuePath(intent.actionId, intent.occurredAt);
-    const existing = await this.admin.readWithEtag(path);
-    if (existing.data !== null) return;
-    if (await this.admin.writeIfMatch(path, {
-      id: intent.actionId,
-      timestamp: now,
-      feature: "classes",
-      severity: "error",
-      message: `Class notification delivery failed for ${intent.kind}; ${failedRecipientCount} recipient(s) remain (${reasonCode}).`,
-      userId: intent.actorUid,
-      userName: "Notification Worker",
-      userRole: "service",
-      duplicateCount: 1,
-      contextData: {
-        actionId: intent.actionId,
-        classId: intent.classId,
+    const correlationId = notificationCorrelationId("class-membership", intent.actionId);
+    emitNotificationStructuredLog({
+      category: "notification_failure",
+      family: "class-membership",
+      correlationId,
+      action: intent.kind || "class_notification",
+      outcome: "failed",
+      errorCode: reasonCode,
+      at: now,
+      details: {
+        feature: "classes",
         kind: intent.kind,
-        reasonCode,
-        failedRecipientCount,
-        ...intent.kind === "join-pending" && failedRecipientCount === 1 ? {} : {
-          failedRecipientIds: intent.kind === "join-pending" ? [intent.studentId, intent.teacherId] : [intent.studentId]
-        }
+        failedRecipientCount
       }
-    }, existing.etag)) await this.gate.recordTerminalFailure("class-membership", intent.actionId, path);
+    });
+    await this.gate.recordTerminalFailure("class-membership", intent.actionId, correlationId);
   }
 };
 var COLLECTION = "homework_submissions";
@@ -7523,29 +7612,22 @@ var trustedIntent = /* @__PURE__ */ __name2((intent, value) => {
   if (!result || !context || !visibility || result.resultId !== intent.resultId || result.studentId !== intent.studentId || context.type !== "homework" || visibility.ownershipResolved !== true || visibility.visibilityOwnerTeacherId !== intent.teacherId || visibility.homeworkId !== intent.homeworkId) return false;
   return true;
 }, "trustedIntent");
-var reportFailure = /* @__PURE__ */ __name2(async (admin, gate, intent, now, reasonCode) => {
-  const issueId = `homework-notification-${intent.eventId}`;
-  const path = notificationIssuePath(issueId, intent.submittedAt);
-  const existing = await admin.readWithEtag(path);
-  if (existing.data !== null) return;
-  if (await admin.writeIfMatch(path, {
-    id: issueId,
-    timestamp: now,
-    feature: "homework",
-    severity: "error",
-    message: `Homework submission notification delivery failed (${reasonCode}).`,
-    userId: intent.studentId,
-    userName: "Notification Worker",
-    userRole: "service",
-    duplicateCount: 1,
-    contextData: {
-      eventId: intent.eventId,
-      resultId: intent.resultId,
-      homeworkId: intent.homeworkId,
-      recipientId: intent.teacherId,
-      reasonCode
+var reportFailure = /* @__PURE__ */ __name2(async (_admin, gate, intent, now, reasonCode) => {
+  const correlationId = notificationCorrelationId("homework-submitted", intent.eventId);
+  emitNotificationStructuredLog({
+    category: "notification_failure",
+    family: "homework-submitted",
+    correlationId,
+    action: "homework_submitted",
+    outcome: "failed",
+    errorCode: reasonCode,
+    at: now,
+    details: {
+      feature: "homework",
+      failedRecipientCount: 1
     }
-  }, existing.etag)) await gate.recordTerminalFailure("homework-submitted", intent.eventId, path);
+  });
+  await gate.recordTerminalFailure("homework-submitted", intent.eventId, correlationId);
 }, "reportFailure");
 var hasCommittedHomeworkNotification = /* @__PURE__ */ __name2(async (env, input, fetchImpl = globalThis.fetch) => {
   if (![input.resultId, input.studentId, input.teacherId, input.homeworkId].every((id) => ID32.test(id))) return false;
@@ -7804,30 +7886,23 @@ var FirebaseCourseTypeDecisionStorage = class {
     if (!rows || typeof rows !== "object" || Array.isArray(rows)) return [];
     return Object.values(rows).map(record32).filter((row9) => Boolean(row9));
   }
-  async reportFailure(request, intent) {
+  async reportFailure(_request, intent) {
     const now = Date.now();
-    const day22 = new Date(now).toISOString().slice(0, 10);
-    const path = `reports/errors/${day22}/${intent.occurrenceId}`;
-    const existing = await this.admin.readWithEtag(path);
-    if (existing.data !== null) return;
-    const actorId = intent.eventKind === "course-type-approved" ? request.approvedBy : request.handledBy;
-    await this.admin.writeIfMatch(path, {
-      id: intent.occurrenceId,
-      timestamp: now,
-      feature: "courses",
-      severity: "error",
-      message: `Course type notification delivery failed; 1 recipient remains.`,
-      userId: typeof actorId === "string" ? actorId : "notification-worker",
-      userName: "Notification Worker",
-      userRole: "service",
-      duplicateCount: 1,
-      contextData: {
-        actionId: intent.occurrenceId,
-        requestId: request.id,
+    const correlationId = notificationCorrelationId("course-type-decision", intent.occurrenceId);
+    emitNotificationStructuredLog({
+      category: "notification_failure",
+      family: "course-type-decision",
+      correlationId,
+      action: intent.eventKind || "course_type_decision",
+      outcome: "failed",
+      errorCode: "delivery_failed",
+      at: now,
+      details: {
+        feature: "courses",
         eventKind: intent.eventKind,
         failedRecipientCount: 1
       }
-    }, existing.etag);
+    });
   }
 };
 var COURSE_TYPE_DECISION_DONE_DUE_AT = DONE_DUE_AT2;
@@ -8279,26 +8354,21 @@ var FirebaseDeadlineNotificationStorage = class {
     return row9?.id === id && row9.type === "homework_reminder";
   }
   async reportFailure(intent, now, reasonCode) {
-    const path = notificationIssuePath(intent.eventId, intent.occurredAt);
-    const existing = await this.rtdb.readWithEtag(path);
-    if (existing.data !== null) return;
-    if (await this.rtdb.writeIfMatch(path, {
-      id: intent.eventId,
-      timestamp: now,
-      feature: "homework",
-      severity: "error",
-      message: `Teacher homework reminder notification delivery failed (${reasonCode}).`,
-      userId: intent.actorUid,
-      userName: "Notification Worker",
-      userRole: "service",
-      duplicateCount: 1,
-      contextData: {
-        eventId: intent.eventId,
-        homeworkId: intent.homeworkId,
-        recipientId: intent.studentId,
-        reasonCode
+    const correlationId = notificationCorrelationId("homework-reminder", intent.eventId);
+    emitNotificationStructuredLog({
+      category: "notification_failure",
+      family: "homework-reminder",
+      correlationId,
+      action: "homework_reminder",
+      outcome: "failed",
+      errorCode: reasonCode,
+      at: now,
+      details: {
+        feature: "homework",
+        failedRecipientCount: 1
       }
-    }, existing.etag)) await this.gate.recordTerminalFailure("homework-reminder", intent.eventId, path);
+    });
+    await this.gate.recordTerminalFailure("homework-reminder", intent.eventId, correlationId);
   }
 };
 var createHandlers = /* @__PURE__ */ __name2((env) => createDeadlineNotificationHandlers({
@@ -8543,24 +8613,22 @@ var FirebaseCourseRequestNotificationStorage = class {
       return [{ requestId, intent }];
     });
   }
-  async reportFailure(requestId, intent) {
+  async reportFailure(_requestId, intent) {
     const now = Date.now();
-    const date = new Date(now).toISOString().slice(0, 10);
-    const path = `reports/errors/${date}/${intent.actionId}`;
-    const current = await this.rtdb.readWithEtag(path);
-    if (current.data !== null) return;
-    await this.rtdb.writeIfMatch(path, {
-      id: intent.actionId,
-      timestamp: now,
-      feature: "courses",
-      severity: "error",
-      message: "Course request notification delivery failed after one retry.",
-      userId: requestId,
-      userName: "Notification Worker",
-      userRole: "service",
-      duplicateCount: 1,
-      contextData: { actionId: intent.actionId, requestId, failedRecipientCount: 1 }
-    }, current.etag);
+    const correlationId = notificationCorrelationId("course-request", intent.actionId);
+    emitNotificationStructuredLog({
+      category: "notification_failure",
+      family: "course-request",
+      correlationId,
+      action: "course_request_notification",
+      outcome: "failed",
+      errorCode: "delivery_failed_after_retry",
+      at: now,
+      details: {
+        feature: "courses",
+        failedRecipientCount: 1
+      }
+    });
   }
 };
 var ID6 = /^[A-Za-z0-9_-]{1,128}$/u;
@@ -8766,24 +8834,22 @@ var FirebaseAssignmentNotificationStorage = class {
     ]);
     return studentNotice?.id === assignmentNotificationId(intent.actionId, request.studentId) && teacherNotice?.id === assignmentNotificationId(intent.actionId, request.teacherId);
   }
-  async reportFailure(id, intent) {
+  async reportFailure(_id, intent) {
     const now = Date.now();
-    const date = new Date(now).toISOString().slice(0, 10);
-    const path = `reports/errors/${date}/${intent.actionId}`;
-    const current = await this.rtdb.readWithEtag(path);
-    if (current.data !== null) return;
-    await this.rtdb.writeIfMatch(path, {
-      id: intent.actionId,
-      timestamp: now,
-      feature: "assignments",
-      severity: "error",
-      message: "Assignment approval notifications failed after one retry.",
-      userId: id,
-      userName: "Notification Worker",
-      userRole: "service",
-      duplicateCount: 1,
-      contextData: { actionId: intent.actionId, requestId: id, failedRecipientCount: 2 }
-    }, current.etag);
+    const correlationId = notificationCorrelationId("assignment-approval", intent.actionId);
+    emitNotificationStructuredLog({
+      category: "notification_failure",
+      family: "assignment-approval",
+      correlationId,
+      action: "assignment_approval_notification",
+      outcome: "failed",
+      errorCode: "delivery_failed_after_retry",
+      at: now,
+      details: {
+        feature: "assignments",
+        failedRecipientCount: 2
+      }
+    });
   }
 };
 var COMMAND_PATH = "/book-notifications/commands";
@@ -8814,7 +8880,7 @@ var corsHeaders = /* @__PURE__ */ __name2((request) => {
     headers2.set("Access-Control-Allow-Methods", "POST, OPTIONS");
     headers2.set(
       "Access-Control-Allow-Headers",
-      "Authorization, Content-Type, Idempotency-Key"
+      "Authorization, Content-Type, Idempotency-Key, X-Request-Id"
     );
   }
   return headers2;
@@ -9114,7 +9180,7 @@ var bridgeCandidate = /* @__PURE__ */ __name((importPKCS83, SignJWT3, buildRoute
     if (origin && ORIGINS2.has(origin)) {
       headers2.set("Access-Control-Allow-Origin", origin);
       headers2.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-      headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
+      headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Request-Id");
     }
     return new Response(JSON.stringify({ status: statusText }), { status, headers: headers2 });
   }, "json");
@@ -9459,30 +9525,21 @@ var trustedReview = /* @__PURE__ */ __name2(async (intent, read) => {
   const authorized = actor.role === "super_admin" || (visibility ? visibility.ownershipResolved === true && visibility.visibilityOwnerTeacherId === intent.actorUid : result.teacherId === intent.actorUid || course?.createdBy === intent.actorUid);
   return authorized ? { result, actor } : null;
 }, "trustedReview");
-var reportFailure2 = /* @__PURE__ */ __name2(async (env, intent, now) => {
-  const admin = new FirebaseRtdbRestClient({
-    env: {
-      FIREBASE_DB_URL: required8(env, "FIREBASE_DB_URL"),
-      FIREBASE_PROJECT_ID: required8(env, "FIREBASE_PROJECT_ID"),
-      GOOGLE_SA_KEY: required8(env, "NOTIFICATION_COMMAND_GOOGLE_SA_KEY")
+var reportFailure2 = /* @__PURE__ */ __name2(async (_env, intent, now) => {
+  const correlationId = notificationCorrelationId("result-review", intent.eventId);
+  emitNotificationStructuredLog({
+    category: "notification_failure",
+    family: "result-review",
+    correlationId,
+    action: "result_review_notification",
+    outcome: "failed",
+    errorCode: "delivery_failed_after_retry",
+    at: now,
+    details: {
+      feature: "results",
+      failedRecipientCount: 1
     }
   });
-  const date = new Date(now).toISOString().slice(0, 10);
-  const path = `reports/errors/${date}/result-notification-${intent.eventId}`;
-  const existing = await admin.readWithEtag(path);
-  if (existing.data !== null) return;
-  await admin.writeIfMatch(path, {
-    id: `result-notification-${intent.eventId}`,
-    timestamp: now,
-    feature: "results",
-    severity: "error",
-    message: "Reviewed result notification delivery failed after its retry.",
-    userId: intent.actorUid,
-    userName: "Notification Worker",
-    userRole: "service",
-    duplicateCount: 1,
-    contextData: { eventId: intent.eventId, resultId: intent.resultId, failedRecipientCount: 1 }
-  }, existing.etag);
 }, "reportFailure");
 var retryDueResultReviewNotifications = /* @__PURE__ */ __name2(async (env, now = Date.now(), dependencies = {}) => {
   const storage = dependencies.storage ?? new FirebaseResultReviewActionStorage(env);
@@ -9561,7 +9618,7 @@ var response = /* @__PURE__ */ __name2((request, body, status) => {
   if (origin && ALLOWED_ORIGINS2.has(origin)) {
     headers2.set("Access-Control-Allow-Origin", origin);
     headers2.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key");
+    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-Request-Id");
   }
   return new Response(JSON.stringify(body), { status, headers: headers2 });
 }, "response");
@@ -9897,28 +9954,21 @@ var trustedFeedbackSource = /* @__PURE__ */ __name2(async (intent, read) => {
   }
   return { result, actor };
 }, "trustedFeedbackSource");
-var reportFailure3 = /* @__PURE__ */ __name2(async (env, intent, now) => {
-  const admin = new FirebaseRtdbRestClient({ env: {
-    FIREBASE_DB_URL: required10(env, "FIREBASE_DB_URL"),
-    FIREBASE_PROJECT_ID: required10(env, "FIREBASE_PROJECT_ID"),
-    GOOGLE_SA_KEY: required10(env, "NOTIFICATION_COMMAND_GOOGLE_SA_KEY")
-  } });
-  const issueId = `feedback-notification-${intent.eventId}`;
-  const path = `reports/errors/${new Date(now).toISOString().slice(0, 10)}/${issueId}`;
-  const existing = await admin.readWithEtag(path);
-  if (existing.data !== null) return;
-  await admin.writeIfMatch(path, {
-    id: issueId,
-    timestamp: now,
-    feature: "results",
-    severity: "error",
-    message: "Feedback notification delivery failed after its retry.",
-    userId: intent.actorUid,
-    userName: "Notification Worker",
-    userRole: "service",
-    duplicateCount: 1,
-    contextData: { eventId: intent.eventId, resultId: intent.resultId, failedRecipientCount: 1 }
-  }, existing.etag);
+var reportFailure3 = /* @__PURE__ */ __name2(async (_env, intent, now) => {
+  const correlationId = notificationCorrelationId("feedback", intent.eventId);
+  emitNotificationStructuredLog({
+    category: "notification_failure",
+    family: "feedback",
+    correlationId,
+    action: "feedback_notification",
+    outcome: "failed",
+    errorCode: "delivery_failed_after_retry",
+    at: now,
+    details: {
+      feature: "results",
+      failedRecipientCount: 1
+    }
+  });
 }, "reportFailure");
 var retryDueFeedbackNotifications = /* @__PURE__ */ __name2(async (env, now = Date.now(), dependencies = {}) => {
   const storage = dependencies.storage ?? new FirebaseFeedbackActionStorage(env);
@@ -9978,7 +10028,7 @@ var response2 = /* @__PURE__ */ __name2((request, body, status) => {
   if (origin && ALLOWED_ORIGINS3.has(origin)) {
     headers2.set("Access-Control-Allow-Origin", origin);
     headers2.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key");
+    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-Request-Id");
   }
   return new Response(JSON.stringify(body), { status, headers: headers2 });
 }, "response");
@@ -10236,29 +10286,22 @@ var FirebaseCourseAnnouncementActionStorage = class {
     if (!rows || typeof rows !== "object" || Array.isArray(rows)) return [];
     return Object.values(rows).map(record11).filter((row9) => Boolean(row9));
   }
-  async reportFailure(announcement, intent, failedRecipientCount) {
+  async reportFailure(_announcement, intent, failedRecipientCount) {
     const now = Date.now();
-    const day22 = new Date(now).toISOString().slice(0, 10);
-    const path = `reports/errors/${day22}/course-announcement-${intent.eventId}`;
-    const current = await this.admin.readWithEtag(path);
-    if (current.data !== null) return;
-    await this.admin.writeIfMatch(path, {
-      id: `course-announcement-${intent.eventId}`,
-      timestamp: now,
-      feature: "courses",
-      severity: "error",
-      message: `Course announcement notification delivery failed; ${failedRecipientCount} recipient(s) remain.`,
-      userId: intent.actorUid,
-      userName: "Notification Worker",
-      userRole: "service",
-      duplicateCount: 1,
-      contextData: {
-        actionId: intent.eventId,
-        announcementId: announcement.id,
-        courseId: intent.courseId,
+    const correlationId = notificationCorrelationId("course-announcement", intent.eventId);
+    emitNotificationStructuredLog({
+      category: "notification_failure",
+      family: "course-announcement",
+      correlationId,
+      action: "course_announcement_notification",
+      outcome: "failed",
+      errorCode: "delivery_failed",
+      at: now,
+      details: {
+        feature: "courses",
         failedRecipientCount
       }
-    }, current.etag);
+    });
   }
 };
 var ACTION_PATH3 = "/course-announcements/actions";
@@ -10287,7 +10330,7 @@ var response3 = /* @__PURE__ */ __name2((request, body, status) => {
   if (origin && ALLOWED_ORIGINS4.has(origin)) {
     headers2.set("Access-Control-Allow-Origin", origin);
     headers2.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key");
+    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-Request-Id");
   }
   return new Response(JSON.stringify(body), { status, headers: headers2 });
 }, "response");
@@ -10924,27 +10967,21 @@ var FirebaseHomeworkResetNotificationStorage = class {
     return notification?.id === id;
   }
   async reportFailure(intent, now, reasonCode) {
-    const issueId = `homework-reset-notification-${intent.eventId}`;
-    const path = notificationIssuePath(issueId, intent.occurredAt);
-    const existing = await this.rtdb.readWithEtag(path);
-    if (existing.data !== null) return;
-    if (await this.rtdb.writeIfMatch(path, {
-      id: issueId,
-      timestamp: now,
-      feature: "homework",
-      severity: "error",
-      message: `Homework reset notification delivery failed (${reasonCode}).`,
-      userId: intent.actorUid,
-      userName: "Notification Worker",
-      userRole: "service",
-      duplicateCount: 1,
-      contextData: {
-        eventId: intent.eventId,
-        homeworkId: intent.homeworkId,
-        recipientId: intent.studentId,
-        reasonCode
+    const correlationId = notificationCorrelationId("homework-reset", intent.eventId);
+    emitNotificationStructuredLog({
+      category: "notification_failure",
+      family: "homework-reset",
+      correlationId,
+      action: "homework_reset",
+      outcome: "failed",
+      errorCode: reasonCode,
+      at: now,
+      details: {
+        feature: "homework",
+        failedRecipientCount: 1
       }
-    }, existing.etag)) await this.gate.recordTerminalFailure("homework-reset", intent.eventId, path);
+    });
+    await this.gate.recordTerminalFailure("homework-reset", intent.eventId, correlationId);
   }
 };
 var ACTION_PATH4 = "/homework-reset-notifications/actions";
@@ -10960,7 +10997,7 @@ var headers = /* @__PURE__ */ __name2((request) => {
   if (origin && ALLOWED_ORIGINS5.has(origin)) {
     value.set("Access-Control-Allow-Origin", origin);
     value.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-    value.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key");
+    value.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-Request-Id");
   }
   return value;
 }, "headers");
@@ -11392,23 +11429,22 @@ var FirebaseThcsNotificationStorage = class {
   async reportFailure(kind, recordId, intent) {
     const now = Date.now();
     const eventId = `${kind}:${recordId}`;
-    const path = `reports/errors/${new Date(now).toISOString().slice(0, 10)}/${thcsNotificationId(eventId, "report")}`;
-    const current = await this.rtdb.readWithEtag(path);
-    if (current.data !== null) return;
+    const correlationId = notificationCorrelationId("thcs", thcsNotificationId(eventId, "report"));
     const recipientCount = intent.recipientIds?.length ?? 1;
     const deliveredCount = intent.deliveredRecipientIds?.length ?? 0;
-    await this.rtdb.writeIfMatch(path, {
-      id: eventId,
-      timestamp: now,
-      feature: "thcs",
-      severity: "error",
-      message: "THCS notification delivery failed after its retry.",
-      userId: "notification-worker",
-      userName: "Notification Worker",
-      userRole: "service",
-      duplicateCount: 1,
-      contextData: { eventId, authorityRecordId: recordId, failedRecipientCount: recipientCount - deliveredCount }
-    }, current.etag);
+    emitNotificationStructuredLog({
+      category: "notification_failure",
+      family: "thcs",
+      correlationId,
+      action: kind || "thcs_notification",
+      outcome: "failed",
+      errorCode: "delivery_failed_after_retry",
+      at: now,
+      details: {
+        feature: "thcs",
+        failedRecipientCount: Math.max(0, recipientCount - deliveredCount)
+      }
+    });
   }
 };
 var ACTION_PATH5 = "/thcs-notifications/actions";
@@ -11433,7 +11469,7 @@ var response5 = /* @__PURE__ */ __name2((request, body, status) => {
   if (origin && ALLOWED_ORIGINS6.has(origin)) {
     headers2.set("Access-Control-Allow-Origin", origin);
     headers2.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key");
+    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-Request-Id");
   }
   return new Response(JSON.stringify(body), { status, headers: headers2 });
 }, "response");
@@ -11544,28 +11580,21 @@ var FirebaseSessionNotificationActionStorage = class {
     return await this.admin.writeIfMatch(path, claimed, current.etag) ? claimed : null;
   }
   async reportFailure(event, failedRecipientCount, now) {
-    const day22 = new Date(now).toISOString().slice(0, 10);
-    const path = `reports/errors/${day22}/session-notification-${event.eventId}`;
-    const current = await this.admin.readWithEtag(path);
-    if (current.data !== null) return;
-    await this.admin.writeIfMatch(path, {
-      id: `session-notification-${event.eventId}`,
-      timestamp: now,
-      feature: "sessions",
-      severity: "error",
-      message: `Session notification delivery failed for ${event.kind}; ${failedRecipientCount} recipient(s) remain.`,
-      userId: event.actorUid,
-      userName: "Notification Worker",
-      userRole: "service",
-      duplicateCount: 1,
-      contextData: {
-        eventId: event.eventId,
-        sessionCode: event.sessionCode,
-        classId: event.classId,
+    const correlationId = notificationCorrelationId("session-notification", event.eventId);
+    emitNotificationStructuredLog({
+      category: "notification_failure",
+      family: "session-notification",
+      correlationId,
+      action: event.kind || "session_notification",
+      outcome: "failed",
+      errorCode: "delivery_failed",
+      at: now,
+      details: {
+        feature: "sessions",
         kind: event.kind,
         failedRecipientCount
       }
-    }, current.etag);
+    });
   }
 };
 var ID14 = /^[A-Za-z0-9_-]{1,128}$/u;
@@ -11725,7 +11754,7 @@ var response6 = /* @__PURE__ */ __name2((request, body, status) => {
   if (origin && ALLOWED_ORIGINS7.has(origin)) {
     headers2.set("Access-Control-Allow-Origin", origin);
     headers2.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key");
+    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-Request-Id");
   }
   return new Response(JSON.stringify(body), { status, headers: headers2 });
 }, "response");
@@ -12145,22 +12174,20 @@ var FirebaseWritingGradeNotificationStorage = class {
     return writing.submitted === true && writing.resultId === resultId && (actorUid === studentId || row9.createdByUserId === actorUid);
   }
   async reportFailure(intent, now) {
-    const date = new Date(now).toISOString().slice(0, 10);
-    const path = `reports/errors/${date}/writing-notification-${intent.eventId}`;
-    const current = await this.rtdb.readWithEtag(path);
-    if (current.data !== null) return;
-    await this.rtdb.writeIfMatch(path, {
-      id: `writing-notification-${intent.eventId}`,
-      timestamp: now,
-      feature: "writing",
-      severity: "error",
-      message: "Writing notification delivery failed after its retry.",
-      userId: intent.actorUid,
-      userName: "Notification Worker",
-      userRole: "service",
-      duplicateCount: 1,
-      contextData: { eventId: intent.eventId, authorityRecordId: intent.authorityRecordId }
-    }, current.etag);
+    const correlationId = notificationCorrelationId("writing-notification", intent.eventId);
+    emitNotificationStructuredLog({
+      category: "notification_failure",
+      family: "writing-notification",
+      correlationId,
+      action: "writing_notification",
+      outcome: "failed",
+      errorCode: "delivery_failed_after_retry",
+      at: now,
+      details: {
+        feature: "writing",
+        failedRecipientCount: 1
+      }
+    });
   }
   async updateIntent(intent) {
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -12231,7 +12258,7 @@ var response7 = /* @__PURE__ */ __name2((request, body, status) => {
   if (origin && ALLOWED_ORIGINS8.has(origin)) {
     headers2.set("Access-Control-Allow-Origin", origin);
     headers2.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key");
+    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-Request-Id");
   }
   return new Response(JSON.stringify(body), { status, headers: headers2 });
 }, "response");
@@ -12483,24 +12510,22 @@ var FirebaseTestCompleteNotificationStorage = class {
       return intent && intent.kind === "test-completed" && intent.actionId === resultId && typeof intent.dueAt === "number" && intent.dueAt <= now && (intent.state === "retry_due" && intent.attempts === 1 || intent.state === "sending" && intent.attempts === 0) ? [{ resultId, intent }] : [];
     });
   }
-  async reportFailure(resultId, intent) {
+  async reportFailure(resultId, _intent) {
     const now = Date.now();
-    const day22 = new Date(now).toISOString().slice(0, 10);
-    const path = `reports/errors/${day22}/test-complete-${resultId}`;
-    const current = await this.admin.readWithEtag(path);
-    if (current.data !== null) return;
-    await this.admin.writeIfMatch(path, {
-      id: `test-complete:${resultId}`,
-      timestamp: now,
-      feature: "test-results",
-      severity: "error",
-      message: "Test completion notification delivery failed after its retry.",
-      userId: "notification-worker",
-      userName: "Notification Worker",
-      userRole: "service",
-      duplicateCount: 1,
-      contextData: { resultId, studentId: String(row7(await this.readResult(resultId))?.studentId ?? "") }
-    }, current.etag);
+    const correlationId = notificationCorrelationId("test-complete", resultId);
+    emitNotificationStructuredLog({
+      category: "notification_failure",
+      family: "test-complete",
+      correlationId,
+      action: "test_complete_notification",
+      outcome: "failed",
+      errorCode: "delivery_failed_after_retry",
+      at: now,
+      details: {
+        feature: "test-results",
+        failedRecipientCount: 1
+      }
+    });
   }
 };
 var ACTION_PATH8 = "/test-complete-notifications/actions";
@@ -12520,7 +12545,7 @@ var response8 = /* @__PURE__ */ __name2((request, body, status) => {
   if (origin && ALLOWED_ORIGINS9.has(origin)) {
     headers2.set("Access-Control-Allow-Origin", origin);
     headers2.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key");
+    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-Request-Id");
   }
   return new Response(JSON.stringify(body), { status, headers: headers2 });
 }, "response");
@@ -12825,27 +12850,21 @@ var FirebaseGradeNotificationStorage = class {
     return await this.admin.writeIfMatch(path, claimed, current.etag) ? claimed : null;
   }
   async reportFailure(intent, now) {
-    const id = `grade-notification-${intent.eventId}`;
-    const path = `reports/errors/${new Date(now).toISOString().slice(0, 10)}/${id}`;
-    const current = await this.admin.readWithEtag(path);
-    if (current.data !== null) return;
-    await this.admin.writeIfMatch(path, {
-      id,
-      timestamp: now,
-      feature: "thcs-grading",
-      severity: "error",
-      message: "Individual THCS question grade notification failed after its retry.",
-      userId: intent.actorUid,
-      userName: "Notification Worker",
-      userRole: "service",
-      duplicateCount: 1,
-      contextData: {
-        eventId: intent.eventId,
-        sessionCode: intent.sessionCode,
-        studentId: intent.studentId,
-        questionNumber: intent.questionNumber
+    const correlationId = notificationCorrelationId("manual-grade", intent.eventId);
+    emitNotificationStructuredLog({
+      category: "notification_failure",
+      family: "manual-grade",
+      correlationId,
+      action: "manual_grade_notification",
+      outcome: "failed",
+      errorCode: "delivery_failed_after_retry",
+      at: now,
+      details: {
+        feature: "thcs-grading",
+        failedRecipientCount: 1,
+        ...Number.isSafeInteger(intent.questionNumber) ? { questionNumber: intent.questionNumber } : {}
       }
-    }, current.etag);
+    });
   }
 };
 var ACTION_PATH9 = "/grading-notifications/manual";
@@ -12865,7 +12884,7 @@ var response9 = /* @__PURE__ */ __name2((request, body, status) => {
   if (origin && ALLOWED_ORIGINS10.has(origin)) {
     headers2.set("Access-Control-Allow-Origin", origin);
     headers2.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key");
+    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-Request-Id");
   }
   return new Response(JSON.stringify(body), { status, headers: headers2 });
 }, "response");
@@ -13002,7 +13021,7 @@ var gatedActionResponse = /* @__PURE__ */ __name2((request) => {
   if (origin && allowedOrigins.has(origin)) {
     headers2.set("Access-Control-Allow-Origin", origin);
     headers2.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key");
+    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-Request-Id");
   }
   return new Response(JSON.stringify({ code: "notification_action_batch_inactive" }), { status: 503, headers: headers2 });
 }, "gatedActionResponse");
@@ -13075,7 +13094,14 @@ var NotificationBridgeObject = class {
   }
 };
 export {
+  FirebaseClassActionStorage,
   NotificationBridgeObject,
+  RetryFamilyGate,
+  emitNotificationStructuredLog,
+  extractRequestTrace,
+  isValidIssueRef,
+  notificationCorrelationId,
+  validState,
   notification_command_worker_default as default
 };
 //# sourceMappingURL=notification-command-qualified.js.map

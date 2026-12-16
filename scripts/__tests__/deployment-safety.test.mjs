@@ -11,7 +11,9 @@ import {
   assertBuiltArtifact,
   assertCleanWorkingTree,
   assertHostingProtectedMain,
+  assertProductionBundle,
   assertQualificationFirebaseValues,
+  buildProductionBundle,
   cleanParentEnv,
   deployHosting,
   findForbiddenBundleMarker,
@@ -1014,4 +1016,128 @@ test('missing production environment is rejected before build and duplicate --bu
   });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /missing .*production-env/u);
+});
+
+test('assertProductionBundle rejects any .map file inside dist/ and passes once removed', async t => {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'luyentap-prod-bundle-map-'));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const assetsDir = path.join(tempDir, 'dist', 'assets');
+  await mkdir(assetsDir, { recursive: true });
+  await writeFile(path.join(tempDir, 'dist', 'index.html'), '<!doctype html><html><body>ok</body></html>');
+  await writeFile(path.join(assetsDir, 'index-abc.js'), 'console.log("ok");\n');
+  const mapPath = path.join(assetsDir, 'index-abc.js.map');
+  await writeFile(mapPath, '{"version":3,"sources":["src/main.tsx"],"mappings":""}');
+
+  await assert.rejects(() => assertProductionBundle(tempDir), /source map/u);
+
+  await unlink(mapPath);
+  await assert.doesNotReject(() => assertProductionBundle(tempDir));
+});
+
+test('buildProductionBundle fails non-vacuously when build emits zero .map files', async t => {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'luyentap-prod-no-maps-'));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const releaseSha = 'a'.repeat(40);
+
+  await assert.rejects(
+    () => buildProductionBundle({
+      cwd: tempDir,
+      env: { NODE_ENV: 'production' },
+      releaseSha,
+      envFingerprint: 'e'.repeat(64),
+      buildInputFingerprint: 'f'.repeat(64),
+      saveSourcemapsDir: '',
+      runCommand: async args => {
+        if (args.includes('vite')) {
+          await mkdir(path.join(tempDir, 'dist', 'assets'), { recursive: true });
+          await writeFile(path.join(tempDir, 'dist', 'index.html'), '<!doctype html>ok');
+          await writeFile(path.join(tempDir, 'dist', 'assets', 'index-abc.js'), 'console.log(1);');
+        }
+      },
+      writeManifest: async () => { throw new Error('writeManifest must not run without source maps'); },
+      assertArtifact: async () => { throw new Error('assertArtifact must not run without source maps'); },
+    }),
+    /did not emit any hidden source maps/u,
+  );
+});
+
+test('buildProductionBundle injects release env, saves hidden maps, deletes dist maps before assertion, and returns manifest', async t => {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'luyentap-prod-maps-flow-'));
+  const saveDir = await mkdtemp(path.join(os.tmpdir(), 'luyentap-saved-maps-'));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  t.after(() => rm(saveDir, { recursive: true, force: true }));
+
+  const releaseSha = 'b'.repeat(40);
+  const envFingerprint = 'c'.repeat(64);
+  const buildInputFingerprint = 'd'.repeat(64);
+  const calls = [];
+  let buildEnvCaptured = null;
+  let mapCountAtBudgetCheck = null;
+  let mapCountAtAssertBundle = null;
+  const stubManifest = {
+    schemaVersion: 1,
+    environment: 'production',
+    project: 'temp-a1437',
+    site: 'kahut1',
+    revision: releaseSha,
+    tree: '1'.repeat(40),
+    envFingerprint,
+    buildInputFingerprint,
+    files: [{ path: '/index.html', sha256: '2'.repeat(64) }],
+  };
+  const mapContent = '{"version":3,"file":"index-abc.js","sources":["src/main.tsx"],"mappings":""}';
+
+  const manifest = await buildProductionBundle({
+    cwd: tempDir,
+    env: { NODE_ENV: 'production', VITE_FIREBASE_PROJECT_ID: 'temp-a1437' },
+    releaseSha,
+    hotfixes: [],
+    envFingerprint,
+    buildInputFingerprint,
+    saveSourcemapsDir: saveDir,
+    runCommand: async (args, cmdEnv) => {
+      if (args.includes('vite')) {
+        calls.push('vite-build');
+        buildEnvCaptured = cmdEnv;
+        await mkdir(path.join(tempDir, 'dist', 'assets'), { recursive: true });
+        await writeFile(path.join(tempDir, 'dist', 'index.html'), '<!doctype html>ok');
+        await writeFile(path.join(tempDir, 'dist', 'assets', 'index-abc.js'), 'console.log("prod");');
+        await writeFile(path.join(tempDir, 'dist', 'assets', 'index-abc.js.map'), mapContent);
+      } else if (args.some(arg => arg.endsWith('check-bundle-budget.mjs'))) {
+        calls.push('budget');
+        mapCountAtBudgetCheck = await access(path.join(tempDir, 'dist', 'assets', 'index-abc.js.map')).then(() => 1, () => 0);
+      }
+    },
+    assertBundle: async cwd => {
+      calls.push('assert-bundle');
+      mapCountAtAssertBundle = await access(path.join(cwd, 'dist', 'assets', 'index-abc.js.map')).then(() => 1, () => 0);
+      await assertProductionBundle(cwd);
+    },
+    writeManifest: async options => {
+      calls.push('write-manifest');
+      assert.equal(options.envFingerprint, envFingerprint);
+      assert.equal(options.buildInputFingerprint, buildInputFingerprint);
+      return stubManifest;
+    },
+    assertArtifact: async (_cwd, receivedManifest) => {
+      calls.push('assert-artifact');
+      assert.deepEqual(receivedManifest, stubManifest);
+      return receivedManifest;
+    },
+  });
+
+  assert.deepEqual(manifest, stubManifest);
+  assert.deepEqual(calls, ['vite-build', 'budget', 'assert-bundle', 'write-manifest', 'assert-artifact']);
+  assert.equal(buildEnvCaptured.LUYENTAP_BUILD_SOURCEMAPS, 'hidden');
+  assert.equal(buildEnvCaptured.VITE_RELEASE_SHA, releaseSha);
+  assert.equal(buildEnvCaptured.VITE_APP_ENV, 'production');
+  assert.equal(mapCountAtBudgetCheck, 0);
+  assert.equal(mapCountAtAssertBundle, 0);
+  const builtJs = await readFile(path.join(tempDir, 'dist', 'assets', 'index-abc.js'), 'utf8');
+  const savedMap = JSON.parse(await readFile(path.join(saveDir, 'assets', 'index-abc.js.map'), 'utf8'));
+  assert.match(savedMap.debugId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
+  assert.equal(builtJs.includes(`//# debugId=${savedMap.debugId}`), true);
+  assert.equal(builtJs.includes(`_sentryDebugIds[n]=${JSON.stringify(savedMap.debugId)}`), true);
+  assert.equal(builtJs.includes('sourceMappingURL'), false);
+  await assert.rejects(() => access(path.join(tempDir, 'dist', 'assets', 'index-abc.js.map')), { code: 'ENOENT' });
 });
