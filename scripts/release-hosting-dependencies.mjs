@@ -29,6 +29,7 @@ export function selectHostingDependencyScope(files) {
     const agendaChange = /^cloudflare\/(?:wrangler\.student-agenda(?:-spare)?\.jsonc|student-agenda-(?:worker|object|engine)\.ts)$/u.test(file);
     if (agendaChange && file !== 'cloudflare/wrangler.student-agenda-spare.jsonc') workers.add('luyentap-student-agenda');
     if (/^cloudflare\/(?:wrangler\.jsonc|worker\.js|src\/upload-worker\/|src\/book-rollout-)/u.test(file)) workers.add('r2-upload-signer');
+    if (/^cloudflare\/(?:worker\.js|src\/upload-worker\/)/u.test(file)) workers.add('luyentap-book-pdf-prod');
     if (/^cloudflare\//u.test(file) && !agendaChange && !scheduleChange && !/^cloudflare\/r2-lifecycle\.listening-private\.json$/u.test(file)
       && !/^cloudflare\/(?:__tests__|test|scripts)\//u.test(file) && !/^cloudflare\/vitest[^/]*\.mjs$/u.test(file)
       && !/^cloudflare\/wrangler\.(?:qualification|remote-dev|canary|ticket[^/]*|book-source[^/]*)\.jsonc$/u.test(file)

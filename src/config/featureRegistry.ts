@@ -115,6 +115,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
     name: 'Test Taking',
     routes: [
       '/student-test/:sessionCode',
+      '/student-quiz/:gameSessionId',
       '/student/practice/:materialId',
       '/student/solo-test/:materialId',
       '/student/homework/:homeworkId/test',
@@ -208,6 +209,8 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
     id: FEATURE_IDS.testCreation,
     name: 'Test Creation',
     routes: [
+      '/lobby',
+      '/teacher-lobby/:sessionCode',
       '/create-test',
       '/teacher/test/create',
       '/teacher/thcs-test/create',
@@ -811,7 +814,9 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
     name: 'Homework',
     routes: [
       '/teacher/homework',
+      '/teacher/homework/create',
       '/teacher/homework/:homeworkId',
+      '/teacher/homework/:homeworkId/edit',
       '/teacher/homework/student/:studentId',
       '/student/homework',
       '/student/homework/:homeworkId',
@@ -1017,6 +1022,8 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
     name: 'Live Sessions',
     routes: [
       '/teacher-test/:sessionCode',
+      '/teacher-wait/:gameSessionId',
+      '/teacher-quiz/:gameSessionId',
       '/student-wait/:gameSessionId',
     ],
     actions: [
@@ -1339,7 +1346,9 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
       ROUTES.TEACHER_RESULTS_DASHBOARD,
       '/teacher/student/:studentId/history',
       '/teacher-test-results/:sessionCode',
+      '/teacher-results/:gameSessionId',
       '/student-test-results/:sessionCode',
+      '/student-results/:gameSessionId',
       '/student/results/:sessionCode',
       '/submission-complete',
       '/result/:resultId',
@@ -1394,7 +1403,10 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.feedback,
     name: 'Feedback',
-    routes: [],
+    routes: [
+      '/teacher-feedback/:gameSessionId',
+      '/student-feedback/:gameSessionId',
+    ],
     actions: [
       'viewFeedback',
       'submitFeedback',
@@ -1508,18 +1520,101 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   // 3. Add trackAction calls for user-facing actions
 ];
 
+// ─── Critical-Journey Action Catalog (<= 30 canonical actions across 7 journeys) ──
+
+export const MAX_CRITICAL_JOURNEY_ACTIONS = 30;
+
+export const CRITICAL_JOURNEYS = [
+  'shell_bootstrap',
+  'auth_login',
+  'test_launch',
+  'answer_save',
+  'attempt_submit',
+  'result_readback',
+  'notification_dispatch',
+] as const;
+
+export type CriticalJourneyId = (typeof CRITICAL_JOURNEYS)[number];
+
+export const CRITICAL_JOURNEY_ACTION_CATALOG: Readonly<
+  Record<CriticalJourneyId, readonly string[]>
+> = {
+  shell_bootstrap: [
+    'shell_bootstrap.started',
+    'shell_bootstrap.ready',
+    'shell_bootstrap.failed',
+  ],
+  auth_login: [
+    'auth_login.started',
+    'auth_login.succeeded',
+    'auth_login.failed',
+    'auth_login.blocked',
+  ],
+  test_launch: [
+    'test_launch.requested',
+    'test_launch.started',
+    'test_launch.blocked',
+    'test_launch.failed',
+  ],
+  answer_save: [
+    'answer_save.queued',
+    'answer_save.succeeded',
+    'answer_save.retrying',
+    'answer_save.failed',
+  ],
+  attempt_submit: [
+    'attempt_submit.requested',
+    'attempt_submit.succeeded',
+    'attempt_submit.failed',
+    'attempt_submit.timed_out',
+  ],
+  result_readback: [
+    'result_readback.requested',
+    'result_readback.loaded',
+    'result_readback.empty',
+    'result_readback.failed',
+  ],
+  notification_dispatch: [
+    'notification_dispatch.queued',
+    'notification_dispatch.delivered',
+    'notification_dispatch.partial',
+    'notification_dispatch.failed',
+  ],
+} as const;
+
+export const CRITICAL_JOURNEY_ACTIONS: readonly string[] = Object.values(
+  CRITICAL_JOURNEY_ACTION_CATALOG,
+).flat();
+
+const CRITICAL_JOURNEY_ACTION_SET: ReadonlySet<string> = new Set(CRITICAL_JOURNEY_ACTIONS);
+
+export function isCriticalJourneyAction(action: string): boolean {
+  return CRITICAL_JOURNEY_ACTION_SET.has(action);
+}
+
 // ─── Route Resolution ─────────────────────────────────────────────────────
+
+const normalizeRoutePathname = (rawPathname: string): string => {
+  const withoutHash = String(rawPathname || '').split('#')[0] ?? '';
+  const withoutQuery = withoutHash.split('?')[0] ?? '';
+  if (withoutQuery.length > 1) {
+    return withoutQuery.replace(/\/+$/u, '');
+  }
+  return withoutQuery || '/';
+};
 
 /**
  * Resolve a pathname to a feature ID from the registry.
  * Returns null if no match found.
  */
-export function resolveFeatureFromRoute(pathname: string): string | null {
+export function resolveFeatureFromRoute(pathname: string): FeatureId | null {
+  const normalizedPath = normalizeRoutePathname(pathname);
+
   for (const feature of FEATURE_REGISTRY) {
     for (const route of feature.routes) {
       // Special case for /admin/* wildcard
       if (route === '/admin/*') {
-        if (pathname.startsWith('/admin/')) {
+        if (normalizedPath.startsWith('/admin/')) {
           return feature.id;
         }
         continue;
@@ -1529,7 +1624,7 @@ export function resolveFeatureFromRoute(pathname: string): string | null {
       const regexStr = '^' + route.replace(/:[^/]+/g, '[^/]+') + '$';
       try {
         const regex = new RegExp(regexStr);
-        if (regex.test(pathname)) {
+        if (regex.test(normalizedPath)) {
           return feature.id;
         }
       } catch {

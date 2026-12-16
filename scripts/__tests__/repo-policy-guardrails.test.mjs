@@ -102,3 +102,126 @@ test('studentWorkspace.css enforces global prefers-reduced-motion across .studen
     'src/styles/studentWorkspace.css must enforce prefers-reduced-motion globally across .student-view-root',
   );
 });
+
+test('every production route in ROUTES maps to a registered FeatureId (including /lobby, zero unregistered)', () => {
+  const routesSource = read('src/constants/routes.ts');
+  const routesBlock = routesSource.match(/export const ROUTES = \{([\s\S]*?)\} as const;/)?.[1] ?? '';
+  const routeEntries = [...routesBlock.matchAll(/^\s*([A-Z0-9_]+):\s*'([^']+)'/gm)]
+    .map((m) => ({ name: m[1], path: m[2] }));
+  const routeValueByName = new Map(routeEntries.map((entry) => [entry.name, entry.path]));
+
+  const registrySource = read('src/config/featureRegistry.ts');
+  const idsBlock = registrySource.match(/export const FEATURE_IDS = \{([\s\S]*?)\} as const;/)?.[1] ?? '';
+  const declaredFeatureIds = new Set(
+    [...idsBlock.matchAll(/^\s*([a-zA-Z0-9_]+):\s*'([^']+)'/gm)].map((m) => m[2]),
+  );
+
+  // Extract each feature's id and routes array from FEATURE_REGISTRY
+  const featureRouteRules = [];
+  const featureEntryPattern = /id:\s*FEATURE_IDS\.([a-zA-Z0-9_]+),[\s\S]*?routes:\s*\[([\s\S]*?)\],/g;
+  for (const match of registrySource.matchAll(featureEntryPattern)) {
+    const featureId = match[1];
+    const routesListBody = match[2];
+    const patterns = [];
+
+    for (const token of routesListBody.matchAll(/'([^']+)'|ROUTES\.([A-Z0-9_]+)/g)) {
+      if (token[1]) {
+        patterns.push(token[1]);
+      } else if (token[2] && routeValueByName.has(token[2])) {
+        patterns.push(routeValueByName.get(token[2]));
+      }
+    }
+    featureRouteRules.push({ featureId, patterns });
+  }
+
+  assert.ok(featureRouteRules.length >= 20, 'expected FEATURE_REGISTRY route rules');
+
+  const resolveFeature = (rawPath) => {
+    // Substitute sample values for :param placeholders in ROUTES definitions
+    const concretePath = rawPath.replace(/:[^/]+/g, 'sample-id');
+    for (const { featureId, patterns } of featureRouteRules) {
+      for (const pattern of patterns) {
+        if (pattern === '/admin/*') {
+          if (concretePath.startsWith('/admin/')) return featureId;
+          continue;
+        }
+        const regex = new RegExp('^' + pattern.replace(/:[^/]+/g, '[^/]+') + '$');
+        if (regex.test(concretePath)) {
+          return featureId;
+        }
+      }
+    }
+    return null;
+  };
+
+  // Same dev/test-only smoke routes excluded from production route policy checks
+  const smokeOnly = new Set([
+    '/__smoke/book-runtime',
+    '/__smoke/book-homework-completion',
+    '/__smoke/book-activity-evaluation',
+  ]);
+
+  const lobbyFeature = resolveFeature('/lobby');
+  assert.ok(
+    lobbyFeature && lobbyFeature !== 'unregistered' && declaredFeatureIds.has(lobbyFeature),
+    `expected /lobby to resolve to a valid registered FeatureId, got: ${String(lobbyFeature)}`,
+  );
+
+  const unmapped = routeEntries
+    .filter((entry) => !smokeOnly.has(entry.path))
+    .filter((entry) => {
+      const resolved = resolveFeature(entry.path);
+      return !resolved || resolved === 'unregistered' || !declaredFeatureIds.has(resolved);
+    })
+    .map((entry) => `${entry.name} (${entry.path})`);
+
+  assert.deepEqual(
+    unmapped,
+    [],
+    `Production ROUTES missing from FEATURE_REGISTRY: ${unmapped.join(', ')}`,
+  );
+});
+
+test('CRITICAL_JOURNEY_ACTION_CATALOG covers all 7 journeys with <= 30 unique canonical actions', () => {
+  const registrySource = read('src/config/featureRegistry.ts');
+  const catalogMatch = registrySource.match(
+    /export const CRITICAL_JOURNEY_ACTION_CATALOG[\s\S]*?=\s*\{([\s\S]*?)\}\s*as const;/,
+  );
+  assert.ok(catalogMatch, 'CRITICAL_JOURNEY_ACTION_CATALOG export missing in src/config/featureRegistry.ts');
+
+  const expectedJourneys = [
+    'shell_bootstrap',
+    'auth_login',
+    'test_launch',
+    'answer_save',
+    'attempt_submit',
+    'result_readback',
+    'notification_dispatch',
+  ];
+
+  const catalogBody = catalogMatch[1];
+  const journeyEntries = [...catalogBody.matchAll(/^\s*([a-z_]+):\s*\[([\s\S]*?)\],/gm)];
+  const journeyMap = new Map();
+
+  for (const [, journeyId, listBody] of journeyEntries) {
+    const actions = [...listBody.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    journeyMap.set(journeyId, actions);
+  }
+
+  for (const journey of expectedJourneys) {
+    assert.ok(journeyMap.has(journey), `Missing critical journey in catalog: ${journey}`);
+    assert.ok(
+      journeyMap.get(journey).length >= 1,
+      `Critical journey ${journey} must declare at least 1 canonical action`,
+    );
+  }
+
+  const allActions = [...journeyMap.values()].flat();
+  const uniqueActions = new Set(allActions);
+
+  assert.equal(uniqueActions.size, allActions.length, 'Duplicate actions found in CRITICAL_JOURNEY_ACTION_CATALOG');
+  assert.ok(
+    uniqueActions.size > 0 && uniqueActions.size <= 30,
+    `Expected between 1 and 30 unique critical-journey actions, found ${uniqueActions.size}`,
+  );
+});

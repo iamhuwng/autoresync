@@ -84,6 +84,9 @@ export interface TextareaProps {
 export const Textarea: React.FC<TextareaProps>;
 
 export interface NativeSelectProps {
+  id?: string;
+  name?: string;
+  'aria-label'?: string;
   value?: string;
   onChange?: (value: string) => void;
   options?: Array<{ value: string; label: string }>;

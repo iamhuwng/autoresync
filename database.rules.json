@@ -12,9 +12,9 @@
       ".read": "root.child('users').child(auth.uid).child('role').val() === 'super_admin'",
       "$uid": {
         ".read": "auth != null",
-        ".write": "root.child('users').child(auth.uid).child('role').val() === 'super_admin' || ($uid === auth.uid && !data.exists() && newData.child('role').val() === 'student' && newData.child('status').val() === 'active' && !newData.child('roles').exists())",
+        ".write": "root.child('users').child(auth.uid).child('role').val() === 'super_admin' || ($uid === auth.uid && !data.exists() && newData.child('role').val() === 'student' && newData.child('status').val() === 'active' && !newData.child('roles').exists() && !newData.child('isSyntheticProbe').exists())",
         "$field": {
-          ".write": "$uid === auth.uid && data.parent().exists() && $field !== 'role' && $field !== 'roles' && $field !== 'status' && $field !== 'teacherStudentDone'"
+          ".write": "$uid === auth.uid && data.parent().exists() && $field !== 'role' && $field !== 'roles' && $field !== 'status' && $field !== 'teacherStudentDone' && $field !== 'isSyntheticProbe'"
         }
       },
       ".indexOn": [
@@ -420,13 +420,43 @@
     },
     "audit_logs": {
       ".read": "root.child('users').child(auth.uid).child('role').val() === 'super_admin'",
-      ".write": "auth != null",
       ".indexOn": [
         "userId",
         "action",
         "timestamp",
         "target"
-      ]
+      ],
+      "$auditId": {
+        ".write": "auth != null && !data.exists() && newData.exists()",
+        ".validate": "newData.hasChildren(['action', 'userId', 'userRole', 'target', 'timestamp']) && newData.child('action').isString() && newData.child('action').val().length <= 80 && newData.child('userId').isString() && newData.child('userId').val().length <= 128 && newData.child('userId').val() === auth.uid && newData.child('userRole').isString() && newData.child('userRole').val().length <= 40 && newData.child('target').isString() && newData.child('target').val().length <= 120 && (!newData.child('targetId').exists() || (newData.child('targetId').isString() && newData.child('targetId').val().length <= 128)) && newData.child('timestamp').isString() && newData.child('timestamp').val().length <= 64 && (!newData.child('serverTime').exists() || newData.child('serverTime').isNumber()) && !newData.child('email').exists() && !newData.child('details').child('email').exists() && !newData.child('details').child('userName').exists() && !newData.child('details').child('studentName').exists()",
+        "action": {
+          ".validate": "newData.isString() && newData.val().length <= 80"
+        },
+        "userId": {
+          ".validate": "newData.isString() && newData.val().length <= 128 && newData.val() === auth.uid"
+        },
+        "userRole": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "target": {
+          ".validate": "newData.isString() && newData.val().length <= 120"
+        },
+        "targetId": {
+          ".validate": "newData.isString() && newData.val().length <= 128"
+        },
+        "timestamp": {
+          ".validate": "newData.isString() && newData.val().length <= 64"
+        },
+        "serverTime": {
+          ".validate": "newData.isNumber()"
+        },
+        "details": {
+          ".validate": "!newData.child('email').exists() && !newData.child('userName').exists() && !newData.child('studentName').exists()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
     },
     "courses": {
       ".read": "auth != null",
@@ -2919,17 +2949,71 @@
       "errors": {
         "$date": {
           ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'super_admin'",
-          ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() !== 'guest'",
           "$errorId": {
-            ".validate": "newData.hasChildren(['timestamp', 'message', 'feature', 'severity', 'userId'])"
+            ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() !== 'guest' && !data.exists() && newData.exists()",
+            ".validate": "newData.hasChildren(['timestamp', 'message', 'feature', 'severity', 'userId']) && newData.child('userId').isString() && newData.child('userId').val().length <= 128 && newData.child('userId').val() === auth.uid && newData.child('timestamp').isNumber() && newData.child('feature').isString() && newData.child('feature').val().length <= 100 && newData.child('severity').isString() && (newData.child('severity').val() === 'crash' || newData.child('severity').val() === 'error' || newData.child('severity').val() === 'warning') && newData.child('message').isString() && newData.child('message').val().length <= 1000 && !newData.child('userName').exists() && !newData.child('searchParams').exists() && !newData.child('diagnosticUrl').exists() && (!newData.child('id').exists() || (newData.child('id').isString() && newData.child('id').val().length <= 128)) && (!newData.child('stack').exists() || (newData.child('stack').isString() && newData.child('stack').val().length <= 8000)) && (!newData.child('page').exists() || (newData.child('page').isString() && newData.child('page').val().length <= 300)) && (!newData.child('userRole').exists() || (newData.child('userRole').isString() && newData.child('userRole').val().length <= 40)) && (!newData.child('browser').exists() || (newData.child('browser').isString() && newData.child('browser').val().length <= 120)) && (!newData.child('screenSize').exists() || (newData.child('screenSize').isString() && newData.child('screenSize').val().length <= 40)) && (!newData.child('componentStack').exists() || (newData.child('componentStack').isString() && newData.child('componentStack').val().length <= 8000)) && (!newData.child('isBoundary').exists() || newData.child('isBoundary').isBoolean()) && (!newData.child('duplicateCount').exists() || newData.child('duplicateCount').isNumber())",
+            "id": {
+              ".validate": "newData.isString() && newData.val().length <= 128"
+            },
+            "timestamp": {
+              ".validate": "newData.isNumber()"
+            },
+            "feature": {
+              ".validate": "newData.isString() && newData.val().length <= 100"
+            },
+            "severity": {
+              ".validate": "newData.isString() && (newData.val() === 'crash' || newData.val() === 'error' || newData.val() === 'warning')"
+            },
+            "message": {
+              ".validate": "newData.isString() && newData.val().length <= 1000"
+            },
+            "userId": {
+              ".validate": "newData.isString() && newData.val().length <= 128 && newData.val() === auth.uid"
+            },
+            "stack": {
+              ".validate": "newData.isString() && newData.val().length <= 8000"
+            },
+            "page": {
+              ".validate": "newData.isString() && newData.val().length <= 300"
+            },
+            "userRole": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            },
+            "browser": {
+              ".validate": "newData.isString() && newData.val().length <= 120"
+            },
+            "screenSize": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            },
+            "componentStack": {
+              ".validate": "newData.isString() && newData.val().length <= 8000"
+            },
+            "isBoundary": {
+              ".validate": "newData.isBoolean()"
+            },
+            "duplicateCount": {
+              ".validate": "newData.isNumber()"
+            },
+            "contextData": {
+              ".validate": "!newData.child('searchParams').exists()"
+            },
+            "breadcrumbs": {
+              ".validate": "true"
+            },
+            "$other": {
+              ".validate": false
+            }
           }
         }
       },
       "events": {
         "$date": {
-          ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'super_admin'",
-          ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() !== 'guest'"
+          ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'super_admin'"
         }
+      },
+      "synthetic_status": {
+        ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'super_admin'",
+        ".write": false
       },
       "result_visibility": {
         "unresolved": {
@@ -3276,15 +3360,15 @@
         }
       },
       "attempts": {
+        ".indexOn": [
+          "studentId",
+          "materialId",
+          "sessionCode"
+        ],
         "$attemptId": {
           ".read": "auth != null && (data.child('studentId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'super_admin')",
           ".write": "auth != null && (!data.exists()) && (newData.child('studentId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'super_admin')",
-          ".validate": "!newData.exists() || (newData.hasChildren(['attemptId', 'studentId']) && newData.child('attemptId').val() === $attemptId)",
-          ".indexOn": [
-            "studentId",
-            "materialId",
-            "sessionCode"
-          ]
+          ".validate": "!newData.exists() || (newData.hasChildren(['attemptId', 'studentId']) && newData.child('attemptId').val() === $attemptId)"
         }
       },
       "results": {

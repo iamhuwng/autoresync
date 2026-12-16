@@ -25,7 +25,6 @@ const localConfig = `{
     "BACKUP_RETENTION_COUNT": "10",
     "MEDIA_CHECKPOINT_INTERVAL": "6",
     "GOOGLE_SA_KEY": "",
-    "DIAGNOSTIC_TOKEN": "local-diagnostic-token",
     "BACKUP_R2_ACCESS_KEY_ID": "local",
     "BACKUP_R2_SECRET_ACCESS_KEY": "local",
     "BACKUP_R2_BUCKET_NAME": "local",

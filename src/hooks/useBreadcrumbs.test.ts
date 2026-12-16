@@ -33,12 +33,14 @@ describe('useBreadcrumbs', () => {
     expect(breadcrumbs[9]?.target).toBe('button-11');
   });
 
-  it('captures delegated click and submit events only once after init', async () => {
+  it('captures delegated click and submit events using role and data-testid ONLY without raw DOM text', async () => {
     const { getBreadcrumbs, initBreadcrumbs } = await loadBreadcrumbModule();
 
     document.body.innerHTML = `
-      <button id="save-button">Save changes</button>
-      <form id="profile-form"></form>
+      <button id="save-button" data-testid="save-changes-btn">Save Nguyen Van An (an@school.edu)</button>
+      <a id="plain-link" href="/student/courses/course-42?token=secret">Click student@school.edu</a>
+      <form id="profile-form" name="Secret Profile Form" data-testid="profile-form"></form>
+      <form id="plain-form" name="Another Raw Name"></form>
     `;
 
     initBreadcrumbs();
@@ -48,43 +50,77 @@ describe('useBreadcrumbs', () => {
       .getElementById('save-button')
       ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     document
+      .getElementById('plain-link')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    document
       .getElementById('profile-form')
+      ?.dispatchEvent(new Event('submit', { bubbles: true }));
+    document
+      .getElementById('plain-form')
       ?.dispatchEvent(new Event('submit', { bubbles: true }));
 
     const breadcrumbs = getBreadcrumbs();
 
-    expect(breadcrumbs).toHaveLength(2);
+    expect(breadcrumbs).toHaveLength(4);
     expect(breadcrumbs[0]).toMatchObject({
       type: 'click',
-      target: 'Save changes',
+      target: 'button[data-testid="save-changes-btn"]',
     });
     expect(breadcrumbs[1]).toMatchObject({
-      type: 'submit',
-      target: 'profile-form',
+      type: 'click',
+      target: 'link',
     });
+    expect(breadcrumbs[2]).toMatchObject({
+      type: 'submit',
+      target: 'form[data-testid="profile-form"]',
+    });
+    expect(breadcrumbs[3]).toMatchObject({
+      type: 'submit',
+      target: 'form',
+    });
+
+    const serialized = JSON.stringify(breadcrumbs);
+    expect(serialized).not.toContain('Nguyen Van An');
+    expect(serialized).not.toContain('an@school.edu');
+    expect(serialized).not.toContain('student@school.edu');
+    expect(serialized).not.toContain('Secret Profile Form');
+    expect(serialized).not.toContain('Another Raw Name');
+    expect(serialized).not.toContain('token=secret');
   });
 
-  it('resets the page-load timer after a navigation breadcrumb', async () => {
+  it('parameterizes navigation routes, strips query/hash, scrubs PII/tokens, and resets the page-load timer', async () => {
     const { addBreadcrumb, addNavigationBreadcrumb, getBreadcrumbs } =
       await loadBreadcrumbModule();
 
+    const fakeJwt = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1MSJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c';
+
     vi.advanceTimersByTime(500);
-    addNavigationBreadcrumb('/student-test/ABC123');
+    addNavigationBreadcrumb('/student-test/ABC123?token=secret123&email=kid@test.com#q3');
 
     vi.advanceTimersByTime(250);
-    addBreadcrumb('click', 'Next');
+    addBreadcrumb('click', 'Click Save for kid@test.com');
+    addBreadcrumb('click', `Bearer ${fakeJwt}`);
+    addBreadcrumb('click', 'button[data-testid="next-question"]');
 
     const breadcrumbs = getBreadcrumbs();
 
     expect(breadcrumbs[0]).toMatchObject({
       type: 'navigation',
-      target: '/student-test/ABC123',
+      target: '/student-test/:id',
       timeSincePageLoad: 500,
     });
     expect(breadcrumbs[1]).toMatchObject({
       type: 'click',
-      target: 'Next',
+      target: 'element',
       timeSincePageLoad: 250,
+    });
+    expect(breadcrumbs[2]).toMatchObject({
+      type: 'click',
+      target: 'element',
+    });
+    expect(breadcrumbs[3]).toMatchObject({
+      type: 'click',
+      target: 'button[data-testid="next-question"]',
     });
   });
 });
