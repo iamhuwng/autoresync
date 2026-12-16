@@ -44,7 +44,18 @@ const AUDIOSCRIPT_HEADING_RE =
   /^[ \t]*(?:#{1,6}[ \t]*)?(?:IELTS[ \t]+LISTENING[ \t]+)?(?:AUDIO[ \t]*SCRIPTS?|TAPE[ \t]*SCRIPTS?|TRANSCRIPTS?|LISTENING[ \t]+SCRIPT)[ \t]*:?[ \t]*$/i;
 
 const PART_HEADING_RE =
-  /^[ \t]*(?:#{1,6}[ \t]*)?(?:IELTS[ \t]+LISTENING[ \t]+)?(?:PART|SECTION)[ \t]+([1-4])\b[^\r\n]*$/i;
+  /^[ \t]*(?:#{1,6}[ \t]*)?(?:IELTS[ \t]+LISTENING[ \t]+)?(?:PART|SECTION)[ \t]+(1|2|3|4|ONE|TWO|THREE|FOUR)\b[^\r\n]*$/i;
+
+const WORD_TO_PART_NUMBER: Readonly<Record<string, ListeningV2PartNumber>> = {
+  '1': 1,
+  '2': 2,
+  '3': 3,
+  '4': 4,
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+};
 
 const NUMBERED_ANSWER_LINE_RE =
   /^[ \t]*(?:Q\.?[ \t]*)?(\d{1,2})(?:[ \t]*(?:-|–|—|&|and|to)[ \t]*(\d{1,2}))?[ \t]*(?:[.):\-–—][ \t]*|[ \t]+)\S/i;
@@ -59,7 +70,12 @@ const VISUAL_LABELLING_CUE_RE =
   /\blabel\s+the\s+(?:map|plan|diagram)\b/i;
 
 function sourceTextForMatching(text: string): string {
-  return text.replace(/<\/?(?:strong|em|u|s)>/gi, '').replace(/&amp;/gi, '&');
+  return text
+    .replace(/<\/?(?:strong|em|u|s)>/gi, '')
+    .replace(/&amp;/gi, '&')
+    .replace(/(?:\*\*|__)(.*?)(?:\*\*|__)/g, '$1')
+    .replace(/^\s*(?:\*|`|_)+\s*/g, '')
+    .replace(/\s*(?:\*|`|_)+\s*$/g, '');
 }
 
 /** Advisory IELTS standard 10-questions-per-Part prior (warning-only when no range heading is printed). */
@@ -244,7 +260,7 @@ export function computePartCapabilityRouting(
       reason: 'PDF text extraction flattens tables/flow-charts. Pre-marked Use External AI (attach the PDF).',
     };
   }
-  if (VISUAL_LABELLING_CUE_RE.test(plainPartText)) {
+  if (channel !== 'pdf-ocr' && VISUAL_LABELLING_CUE_RE.test(plainPartText)) {
     return {
       route: 'external-ai',
       code: 'visual_labelling_image_required',
@@ -294,19 +310,41 @@ export function analyzeListeningV2Source(
   questionLines.forEach((line, lineIndex) => {
     const match = PART_HEADING_RE.exec(sourceTextForMatching(line));
     if (!match) return;
-    const partNum = Number(match[1]) as ListeningV2PartNumber;
+    const partNum = WORD_TO_PART_NUMBER[match[1]!.toLowerCase()];
+    if (!partNum) return;
     if (!seenParts.has(partNum)) {
       seenParts.add(partNum);
       headings.push({ partNumber: partNum, lineIndex });
     }
   });
 
+  // Fallback: when explicit PART/SECTION headings are omitted on a multi-part test,
+  // split cleanly on standard IELTS 10-question band transitions (Q1-10, Q11-20, Q21-30, Q31-40).
+  let splitMarkers = headings;
+  if (splitMarkers.length === 0) {
+    const ledger = extractQuestionRangeLedger(zones.questionZone);
+    if (ledger && ledger.ranges.length >= 2) {
+      const bandMarkers: Array<{ partNumber: ListeningV2PartNumber; lineIndex: number }> = [];
+      const seenBands = new Set<ListeningV2PartNumber>();
+      for (const entry of ledger.ranges) {
+        const band = (Math.min(4, Math.floor((entry.start - 1) / 10) + 1)) as ListeningV2PartNumber;
+        if (!seenBands.has(band)) {
+          seenBands.add(band);
+          bandMarkers.push({ partNumber: band, lineIndex: entry.lineIndex });
+        }
+      }
+      if (bandMarkers.length >= 2) {
+        splitMarkers = bandMarkers;
+      }
+    }
+  }
+
   const rawParts: Array<{ partNumber: ListeningV2PartNumber; text: string }> =
-    headings.length === 0
+    splitMarkers.length === 0
       ? [{ partNumber: defaultPartNumber, text: zones.questionZone }]
-      : headings.map((heading, idx) => {
+      : splitMarkers.map((heading, idx) => {
           const preamble = idx === 0 ? questionLines.slice(0, heading.lineIndex).join('\n').trim() : '';
-          const end = headings[idx + 1]?.lineIndex ?? questionLines.length;
+          const end = splitMarkers[idx + 1]?.lineIndex ?? questionLines.length;
           const slice = questionLines.slice(heading.lineIndex, end).join('\n').trim();
           return { partNumber: heading.partNumber, text: preamble ? `${preamble}\n\n${slice}` : slice };
         });
@@ -339,7 +377,7 @@ export function analyzeListeningV2Source(
     ...(zones.answerKeyZone ? { answerKeyZone: zones.answerKeyZone } : {}),
     ...(zones.audioscriptZone ? { audioscriptZone: zones.audioscriptZone } : {}),
     parts,
-    usedExplicitHeadings: headings.length > 0,
+    usedExplicitHeadings: splitMarkers.length > 0,
     sourceChannel,
   };
 }

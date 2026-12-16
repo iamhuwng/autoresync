@@ -640,11 +640,29 @@ describe('Listening V2 Phase 2H Sequential Runner, Repair & Quota Halt', () => {
     expect(mixedResult.text.indexOf('PART 1')).toBeLessThan(mixedResult.text.indexOf('PART 2'));
     expect(mixedResult.text.indexOf('PART 2')).toBeLessThan(mixedResult.text.indexOf('PART 3'));
 
-    // pdf-ocr channel must NOT trigger pdf_flattened_grid, while visual labelling still routes external-ai
+    // pdf-ocr channel must NOT trigger pdf_flattened_grid or lock out scanned maps/diagrams
     const analyzedOcr = analyzeListeningV2Source(mixedResult.text, { sourceChannel: 'pdf-ocr' });
     expect(analyzedOcr.parts[1]?.routingHint.route).toBe('in-app');
-    const ocrMap = analyzeListeningV2Source('PART 2\nQuestions 11-15\nLabel the map below.\n[Visual diagram/map present]', { sourceChannel: 'pdf-ocr' });
-    expect(ocrMap.parts[0]?.routingHint.code).toBe('visual_labelling_image_required');
+    const ocrMap = analyzeListeningV2Source('**PART 2**\n**Questions 11-15**\nLabel the map below.\n[Visual diagram/map present]', { sourceChannel: 'pdf-ocr' });
+    expect(ocrMap.parts[0]?.partNumber).toBe(2);
+    expect(ocrMap.parts[0]?.expectedRange).toMatchObject({ start: 11, end: 15 });
+    expect(ocrMap.parts[0]?.routingHint.route).toBe('in-app');
+
+    // Markdown-bold headings, word-form PART numbers, and headingless multi-band IELTS tests all split cleanly
+    const mdAndWordSplit = analyzeListeningV2Source(
+      '**PART ONE**\nQuestions 1-10\n1 ___\n## **SECTION TWO**\nQuestions 11-20\n11 ___\n**ANSWER KEY**\n1. Alpha\n11. Beta',
+      { sourceChannel: 'pdf-ocr' },
+    );
+    expect(mdAndWordSplit.parts.map((p) => p.partNumber)).toEqual([1, 2]);
+    expect(mdAndWordSplit.parts[0]?.filteredAnswerKey).toBe('1. Alpha');
+    expect(mdAndWordSplit.parts[1]?.filteredAnswerKey).toBe('11. Beta');
+
+    const bandFallback = analyzeListeningV2Source(
+      'Questions 1-10\n1. Name: ___\nQuestions 11-15\n11. Stop: ___\nQuestions 21-30\n21. Topic: ___',
+      { sourceChannel: 'pdf-ocr' },
+    );
+    expect(bandFallback.parts.map((p) => p.partNumber)).toEqual([1, 2, 3]);
+    expect(bandFallback.parts[1]?.expectedRange).toMatchObject({ start: 11, end: 15 });
 
     // Enforces 20-page scan cap honestly
     const tooManyPages = await ocrScannedPdfPages(

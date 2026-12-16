@@ -897,4 +897,72 @@ describe('Worker shell boundaries, /ai/run, admin routes, and legacy ledger wiri
     expect(textResp.status).toBe(413);
     expect(await textResp.json()).toEqual({ error: 'too_large', meta: { attempts: [] } });
   });
+
+  it('falls back from Workers AI to Gemini for listening.import in production when Workers AI hits 3036 quota exhaustion', async () => {
+    const ledgerBinding = makeIsolatedLedgerBinding();
+    const ledgerStub = ledgerBinding.get(ledgerBinding.idFromName('global'));
+    const createdKey = await ledgerStub.createKey({
+      provider: 'gemini',
+      label: 'Primary Gemini',
+      key: 'gemini-secret-key-123456',
+      createdBy: 'admin-1',
+    });
+    await cfEnv.AI_KEYS.put(`ai-key:${createdKey.key.id}`, JSON.stringify({
+      provider: 'gemini',
+      key: 'gemini-secret-key-123456',
+      isActive: true,
+    }));
+
+    const aiRun = vi.fn().mockRejectedValue(Object.assign(new Error('3036: daily free allocation exceeded'), { code: 3036 }));
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/users/')) {
+        return Response.json({ role: 'teacher', status: 'active' });
+      }
+      return Response.json({
+        candidates: [{
+          finishReason: 'STOP',
+          content: { parts: [{ text: '{"schema":"lisv2-import-v1","parts":[],"answerKey":{}}' }] },
+        }],
+      });
+    }));
+
+    const defaultRegistryWorker = createThcsGemmaWorker({
+      firebaseVerifier: {
+        verifyAuthorizationHeader: async (header: string | null) =>
+          header === 'Bearer valid-token' ? { valid: true, uid: 'user-1' } : { valid: false },
+      },
+    });
+    const res = await defaultRegistryWorker.fetch(
+      new Request('https://worker.example/ai/run', {
+        method: 'POST',
+        headers: baseHeaders,
+        body: JSON.stringify({
+          taskId: 'listening.import',
+          input: { partNumber: 1, sourceText: 'PART 1\nQuestions 1-10\n1. Name: ___' },
+        }),
+      }),
+      {
+        FIREBASE_DB_URL: 'https://test.firebaseio.com',
+        AI_KEYS: cfEnv.AI_KEYS,
+        GEMINI_RELAY_TOKEN: 'relay-secret',
+        AI: { run: aiRun },
+        THCS_RATE_LIMITER: { limit: async () => ({ success: true }) },
+        AI_QUOTA_LEDGER: ledgerBinding,
+      },
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      text: '{"schema":"lisv2-import-v1","parts":[],"answerKey":{}}',
+      meta: {
+        provider: 'gemini',
+        model: 'gemini/gemini-3.5-flash-lite',
+        attempts: [
+          { model: 'cf/gemma-4-26b-a4b-it', outcome: 'daily_exhausted' },
+          { model: 'gemini/gemini-3.5-flash-lite', outcome: 'ok' },
+        ],
+      },
+    });
+  });
 });
