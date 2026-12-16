@@ -76,12 +76,15 @@ interface ReportingSettingsSectionProps {
 
 type ReportingMode = 'full' | 'errors-only' | 'off';
 
-interface ReportingCategories {
-    errors: boolean;
-    events: boolean;
-    performance: boolean;
-    diagnostics: boolean;
-}
+const REPORTING_MODE_OPTIONS: ReadonlyArray<{
+    key: ReportingMode;
+    label: string;
+    detail: string;
+}> = [
+    { key: 'full', label: 'Full', detail: 'Errors now; traces once Phase 1+ enabled' },
+    { key: 'errors-only', label: 'Errors Only', detail: 'Interim error capture (default)' },
+    { key: 'off', label: 'Off', detail: 'Kill switch active' },
+];
 
 type AdminSettingsSection = 'api_keys' | 'tags' | 'reporting' | 'test_types' | 'public_book_reviews' | 'external_audio' | 'external_notifications';
 
@@ -464,292 +467,194 @@ const ReportingSettingsSection: React.FC<ReportingSettingsSectionProps> = ({
     onOpenReports,
     onTrackAction,
 }) => {
-    const [mode, setModeState] = useState<ReportingMode>('full');
-    const [categories, setCategoriesState] = useState<ReportingCategories>({
-        errors: true,
-        events: true,
-        performance: true,
-        diagnostics: true,
-    });
-    const [advancedOpen, setAdvancedOpen] = useState(true);
-    const [retentionInput, setRetentionInput] = useState('');
-    const [savedRetentionDays, setSavedRetentionDays] = useState(30);
+    const [mode, setModeState] = useState<ReportingMode>('errors-only');
+    const [savingMode, setSavingMode] = useState(false);
+    const [readError, setReadError] = useState<string | null>(null);
 
     useEffect(() => {
         const modeRef = ref(database, '/reports/config/mode');
-        const categoriesRef = ref(database, '/reports/config/categories');
-        const retentionRef = ref(database, '/reports/config/retention/autoPurgeDays');
 
-        const unsubscribeMode = onValue(modeRef, (snapshot) => {
-            const value = snapshot.val();
-            if (value === 'full' || value === 'errors-only' || value === 'off') {
-                setModeState(value);
-                return;
+        const unsubscribeMode = onValue(
+            modeRef,
+            (snapshot) => {
+                const value = snapshot.val();
+                setReadError(null);
+                if (value === 'full' || value === 'errors-only' || value === 'off') {
+                    setModeState(value);
+                    return;
+                }
+
+                setModeState('errors-only');
+            },
+            (error) => {
+                setReadError(
+                    error instanceof Error
+                        ? error.message
+                        : 'Unable to read /reports/config/mode.'
+                );
             }
-
-            setModeState('full');
-        });
-
-        const unsubscribeCategories = onValue(categoriesRef, (snapshot) => {
-            const value = snapshot.val();
-            if (value && typeof value === 'object') {
-                setCategoriesState({
-                    errors: value.errors !== false,
-                    events: value.events !== false,
-                    performance: value.performance !== false,
-                    diagnostics: value.diagnostics !== false,
-                });
-                return;
-            }
-
-            setCategoriesState({
-                errors: true,
-                events: true,
-                performance: true,
-                diagnostics: true,
-            });
-        });
-
-        const unsubscribeRetention = onValue(retentionRef, (snapshot) => {
-            const value = snapshot.val();
-            if (typeof value === 'number' && Number.isFinite(value)) {
-                setSavedRetentionDays(value);
-                return;
-            }
-
-            setSavedRetentionDays(30);
-        });
+        );
 
         return () => {
             if (typeof unsubscribeMode === 'function') unsubscribeMode();
-            if (typeof unsubscribeCategories === 'function') unsubscribeCategories();
-            if (typeof unsubscribeRetention === 'function') unsubscribeRetention();
         };
     }, []);
 
     const handleModeChange = async (nextMode: ReportingMode) => {
-        await set(ref(database, '/reports/config/mode'), nextMode);
-        onTrackAction('updateReportingMode', { mode: nextMode });
-    };
-
-    const handleCategoryToggle = async (
-        category: keyof ReportingCategories,
-        enabled: boolean
-    ) => {
-        await set(ref(database, `/reports/config/categories/${category}`), enabled);
-        onTrackAction('toggleReportingCategory', { category, enabled });
-    };
-
-    const handleSaveRetention = async () => {
-        const parsed = Number(retentionInput || savedRetentionDays || 30);
-        if (!Number.isFinite(parsed) || parsed <= 0) {
+        if (savingMode || nextMode === mode) {
             return;
         }
 
-        await set(ref(database, '/reports/config/retention/autoPurgeDays'), parsed);
-        setRetentionInput('');
-        onTrackAction('saveReportingRetention', { days: parsed });
-    };
-
-    const handleAdvancedPanelToggle = () => {
-        const nextExpanded = !advancedOpen;
-        setAdvancedOpen(nextExpanded);
-        onTrackAction('toggleReportingAdvancedPanel', {
-            expanded: nextExpanded,
-        });
+        setSavingMode(true);
+        try {
+            await set(ref(database, '/reports/config/mode'), nextMode);
+            setModeState(nextMode);
+            setReadError(null);
+            onTrackAction('updateReportingMode', { mode: nextMode });
+            const label =
+                REPORTING_MODE_OPTIONS.find((option) => option.key === nextMode)?.label ||
+                nextMode;
+            toast.success(`Reporting mode set to ${label}.`);
+        } catch (error) {
+            const message =
+                error instanceof Error
+                    ? error.message
+                    : 'Failed to update reporting mode.';
+            toast.error(message);
+        } finally {
+            setSavingMode(false);
+        }
     };
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-            <Card variant="glass" style={{ padding: '1.5rem' }}>
-                <h2 style={{ fontSize: '1.1rem', fontWeight: '600', color: '#1e293b', marginTop: 0 }}>
-                    Reporting & Observability
+        <Card
+            hover={false}
+            style={{
+                padding: '1.5rem',
+                background: '#FFFEFA',
+                border: '1px solid #E1DBCF',
+                boxShadow: 'none',
+            }}
+        >
+            <div
+                style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '1rem',
+                    flexWrap: 'wrap',
+                    marginBottom: '1rem',
+                }}
+            >
+                <h2
+                    style={{
+                        fontSize: '1.15rem',
+                        fontWeight: 400,
+                        fontFamily: 'Georgia, serif',
+                        color: '#384A3B',
+                        margin: 0,
+                    }}
+                >
+                    Reporting &amp; Observability
                 </h2>
-                <p style={{ color: '#64748b', lineHeight: 1.6, margin: '0.5rem 0 1rem' }}>
-                    Control the reporting pipeline, telemetry categories, and data retention policy.
-                </p>
+                <Button
+                    variant="outline"
+                    style={{ minHeight: '44px' }}
+                    onClick={() => {
+                        onTrackAction('viewReports', { source: 'admin_settings' });
+                        onOpenReports();
+                    }}
+                >
+                    Open Reports Workspace
+                </Button>
+            </div>
 
-                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                    {[
-                        { key: 'full', label: 'Full', detail: 'Errors, events, diagnostics' },
-                        { key: 'errors-only', label: 'Errors Only', detail: 'Disable event tracking' },
-                        { key: 'off', label: 'Off', detail: 'Stop collecting reports' },
-                    ].map((option) => (
+            {readError && (
+                <div
+                    role="alert"
+                    style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.5rem',
+                        padding: '0.75rem 0.9rem',
+                        marginBottom: '1rem',
+                        borderRadius: '8px',
+                        background: '#FBEAE5',
+                        border: '1px solid #E5B9AC',
+                        color: '#6E3524',
+                        fontSize: '0.9rem',
+                    }}
+                >
+                    <IconAlertCircle size={18} aria-hidden="true" />
+                    <span>Reporting config unavailable: {readError}</span>
+                </div>
+            )}
+
+            <div
+                role="radiogroup"
+                aria-label="Runtime reporting mode"
+                style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                    gap: '0.75rem',
+                }}
+            >
+                {REPORTING_MODE_OPTIONS.map((option) => {
+                    const isSelected = mode === option.key;
+                    return (
                         <button
                             key={option.key}
                             type="button"
-                            onClick={() => void handleModeChange(option.key as ReportingMode)}
+                            role="radio"
+                            aria-checked={isSelected}
+                            disabled={savingMode}
+                            onClick={() => void handleModeChange(option.key)}
                             style={{
-                                border: 'none',
-                                borderRadius: '16px',
-                                padding: '0.95rem 1rem',
-                                background: mode === option.key
-                                    ? 'linear-gradient(135deg, rgba(37, 99, 235, 0.12), rgba(59, 130, 246, 0.18))'
-                                    : 'rgba(255, 255, 255, 0.75)',
-                                color: mode === option.key ? '#1d4ed8' : '#334155',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                                minWidth: '180px',
+                                minHeight: '44px',
+                                borderRadius: '10px',
+                                padding: '0.9rem 1rem',
+                                border: isSelected
+                                    ? '1.5px solid #3F6A58'
+                                    : '1px solid #E1DBCF',
+                                background: isSelected ? '#EEF4F0' : '#FAF8F3',
+                                color: '#384A3B',
+                                cursor: savingMode ? 'wait' : 'pointer',
                                 textAlign: 'left',
-                                boxShadow: mode === option.key
-                                    ? '0 10px 25px rgba(37, 99, 235, 0.12)'
-                                    : 'inset 0 0 0 1px rgba(226, 232, 240, 0.8)',
+                                transition: 'border-color 0.15s ease, background 0.15s ease',
                             }}
                         >
-                            <div>{option.label}</div>
-                            <div style={{ marginTop: '0.35rem', fontSize: '0.82rem', fontWeight: 600, color: '#64748b' }}>
+                            <div
+                                style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: '0.5rem',
+                                    fontWeight: 600,
+                                }}
+                            >
+                                <span>{option.label}</span>
+                                {isSelected && (
+                                    <IconCheck
+                                        size={16}
+                                        aria-hidden="true"
+                                        style={{ color: '#3F6A58', flexShrink: 0 }}
+                                    />
+                                )}
+                            </div>
+                            <div
+                                style={{
+                                    marginTop: '0.3rem',
+                                    fontSize: '0.84rem',
+                                    color: '#5C665E',
+                                }}
+                            >
                                 {option.detail}
                             </div>
                         </button>
-                    ))}
-                </div>
-            </Card>
-
-            {mode === 'full' && (
-                <Card variant="glass" style={{ padding: '1.5rem' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
-                        <div>
-                            <h2 style={{ fontSize: '1.1rem', fontWeight: '600', color: '#1e293b', marginTop: 0, marginBottom: '0.4rem' }}>
-                                Advanced Categories
-                            </h2>
-                            <p style={{ color: '#64748b', lineHeight: 1.6, margin: 0 }}>
-                                Fine-tune which reporting categories stay active in Full mode.
-                            </p>
-                        </div>
-                        <Button
-                            variant="glass"
-                            onClick={handleAdvancedPanelToggle}
-                        >
-                            {advancedOpen ? 'Hide Advanced Panel' : 'Show Advanced Panel'}
-                        </Button>
-                    </div>
-
-                    {advancedOpen && (
-                        <div
-                            style={{
-                                display: 'grid',
-                                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                                gap: '1rem',
-                                marginTop: '1rem',
-                            }}
-                        >
-                            {([
-                                ['errors', 'Errors', 'Capture application failures and crash reports'],
-                                ['events', 'Events', 'Track feature usage and user actions'],
-                                ['performance', 'Performance', 'Reserve a toggle for future performance telemetry'],
-                                ['diagnostics', 'Diagnostics', 'Upload diagnostic bundles for deep inspection'],
-                            ] as Array<[keyof ReportingCategories, string, string]>).map(([key, label, detail]) => (
-                                <label
-                                    key={key}
-                                    style={{
-                                        display: 'flex',
-                                        alignItems: 'flex-start',
-                                        gap: '0.75rem',
-                                        padding: '1rem',
-                                        borderRadius: '14px',
-                                        background: categories[key]
-                                            ? 'rgba(16, 185, 129, 0.08)'
-                                            : 'rgba(148, 163, 184, 0.08)',
-                                        cursor: 'pointer',
-                                    }}
-                                >
-                                    <input
-                                        type="checkbox"
-                                        checked={categories[key]}
-                                        onChange={(event) =>
-                                            void handleCategoryToggle(key, event.target.checked)
-                                        }
-                                    />
-                                    <div>
-                                        <div style={{ fontWeight: 700, color: '#1e293b' }}>{label}</div>
-                                        <div style={{ marginTop: '0.35rem', fontSize: '0.85rem', color: '#64748b', lineHeight: 1.5 }}>
-                                            {detail}
-                                        </div>
-                                    </div>
-                                </label>
-                            ))}
-                        </div>
-                    )}
-                </Card>
-            )}
-
-            <Card variant="glass" style={{ padding: '1.5rem' }}>
-                <h2 style={{ fontSize: '1.1rem', fontWeight: '600', color: '#1e293b', marginTop: 0 }}>
-                    Data Retention
-                </h2>
-                <p style={{ color: '#64748b', lineHeight: 1.6, margin: '0.5rem 0 1rem' }}>
-                    Set the auto-purge threshold used by the reporting admin tools.
-                </p>
-
-                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                    <div style={{ minWidth: '240px', flex: 1 }}>
-                        <Input
-                            type="number"
-                            label="Auto-Purge Days"
-                            value={retentionInput}
-                            onChange={(event) => setRetentionInput(event.target.value)}
-                            placeholder={String(savedRetentionDays || 30)}
-                            min={1}
-                            fullWidth
-                        />
-                    </div>
-                    <Button variant="primary" onClick={() => void handleSaveRetention()}>
-                        Save Retention
-                    </Button>
-                </div>
-
-                <p style={{ margin: '0.85rem 0 0', fontSize: '0.85rem', color: '#64748b' }}>
-                    Current saved retention: <strong>{savedRetentionDays} days</strong>
-                </p>
-            </Card>
-
-            <Card
-                variant="glass"
-                style={{
-                    padding: '1.5rem',
-                    background:
-                        'linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(37, 99, 235, 0.88))',
-                    color: '#e2e8f0',
-                }}
-            >
-                <div
-                    style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'flex-start',
-                        gap: '1rem',
-                        flexWrap: 'wrap',
-                    }}
-                >
-                    <div style={{ maxWidth: '640px' }}>
-                        <h2
-                            style={{
-                                fontSize: '1.1rem',
-                                fontWeight: '600',
-                                color: '#f8fafc',
-                                marginTop: 0,
-                                marginBottom: '0.45rem',
-                            }}
-                        >
-                            Manage Reporting Data
-                        </h2>
-                        <p style={{ color: '#cbd5e1', lineHeight: 1.6, margin: 0 }}>
-                            Review retention warnings, inspect diagnostic bundles, and run
-                            the purge workflow from the dedicated Reports workspace.
-                        </p>
-                    </div>
-                    <Button
-                        variant="primary"
-                        onClick={() => {
-                            onTrackAction('viewReports', { source: 'admin_settings' });
-                            onOpenReports();
-                        }}
-                    >
-                        Open Reports Workspace
-                    </Button>
-                </div>
-            </Card>
-        </div>
+                    );
+                })}
+            </div>
+        </Card>
     );
 };
 

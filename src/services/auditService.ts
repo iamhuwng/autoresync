@@ -21,6 +21,7 @@ import {
     isRecoveryEffectSuppressed,
     type RecoveryEffectContext,
 } from './recoveryEffectGuard';
+import { redactTelemetryObject } from './telemetryRedaction';
 
 // =============================================================================
 // TYPES
@@ -88,11 +89,9 @@ export const logAuditEvent = (
     });
 };
 
-const stripUndefinedEntries = (
+const sanitizeAuditDetails = (
     details: Record<string, unknown>
-): Record<string, unknown> => Object.fromEntries(
-    Object.entries(details).filter(([, value]) => value !== undefined)
-);
+): Record<string, unknown> => redactTelemetryObject(details);
 
 const getCurrentAuth = (): { currentUser?: { uid?: string } | null } | undefined => {
     try {
@@ -137,7 +136,7 @@ const logAuditEventAsync = async (
         target: params.target,
         targetId: params.targetId,
         timestamp: new Date().toISOString(),
-        details: stripUndefinedEntries({
+        details: sanitizeAuditDetails({
             ...params.details,
             activeRole: authContext?.activeRole,
         }),
@@ -154,15 +153,15 @@ const logAuditEventAsync = async (
  */
 export const logSecurityEvent = {
     /**
-     * Log a user login event
+     * Log a user login event (privacy-hardened: never stores raw email)
      */
-    login: (userId: string, userRole: UserRole, email?: string): void => {
+    login: (userId: string, userRole: UserRole): void => {
         logAuditEvent(
             {
                 action: 'LOGIN',
                 target: 'session',
                 targetId: userId,
-                details: { email },
+                details: {},
             },
             { userId, userRole, activeRole: userRole, roles: [userRole], isActive: true }
         );

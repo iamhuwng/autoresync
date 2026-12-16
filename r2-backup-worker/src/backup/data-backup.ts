@@ -36,6 +36,9 @@ import type { BookMetadataBackupInventory } from '../types';
 
 const RTDB_EXCLUDE = ['system_flags'];
 const RTDB_REQUIRED_NODES = ['listening_authoring', 'listening_v2', 'book_activity', 'student_agenda', 'teacher_student_done', 'teacher_schedules'];
+const RTDB_SELECTIVE_CHILD_NODES: Readonly<Record<string, readonly string[]>> = {
+    reports: ['config', 'result_visibility'],
+};
 const FIRESTORE_EXCLUDE = ['parsingCache'];
 
 const SPECIAL_HANDLERS: Record<string, (data: Record<string, unknown>) => Record<string, unknown>> = {
@@ -153,6 +156,33 @@ export async function executeStep1_RTDB(
 
             const currentToken = await tokenCache.getToken();
             const results = await Promise.all(batch.map(async (nodeName) => {
+                const selectiveChildren = RTDB_SELECTIVE_CHILD_NODES[nodeName];
+                if (selectiveChildren) {
+                    const selectedData: Record<string, unknown> = {};
+                    let bytes = 0;
+                    const childResults = await Promise.all(selectiveChildren.map(async (childKey) => {
+                        const res = await fetch(`${env.FIREBASE_DB_URL}/${nodeName}/${childKey}.json`, {
+                            headers: { 'Authorization': `Bearer ${currentToken}` },
+                        });
+                        if (!res.ok) return { childKey, data: null as unknown, bytes: 0 };
+                        const childData = await res.json() as unknown;
+                        const cl = res.headers.get('Content-Length');
+                        const childBytes = cl ? parseInt(cl, 10) : (childData != null ? JSON.stringify(childData).length : 0);
+                        return { childKey, data: childData, bytes: childBytes };
+                    }));
+                    for (const child of childResults) {
+                        bytes += child.bytes;
+                        if (child.data !== null && child.data !== undefined) {
+                            selectedData[child.childKey] = child.data;
+                        }
+                    }
+                    return {
+                        nodeName,
+                        data: selectedData,
+                        bytes,
+                        count: Object.keys(selectedData).length,
+                    };
+                }
                 const res = await fetch(`${env.FIREBASE_DB_URL}/${nodeName}.json`, {
                     headers: { 'Authorization': `Bearer ${currentToken}` },
                 });

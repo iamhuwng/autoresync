@@ -1,8 +1,8 @@
 /**
- * TrackedRoute — Wrapper component for automatic page view tracking
- * PRD-0037: Production Reporting & Observability System (FR-13)
+ * TrackedRoute — Single owner wrapper component for automatic page view tracking
+ * PRD-0037 / Phase 0A Single Page-View Owner
  *
- * Usage in App.jsx:
+ * Usage in route tables:
  *   <TrackedRoute>
  *     <SomePage />
  *   </TrackedRoute>
@@ -21,6 +21,6 @@ interface TrackedRouteProps {
 }
 
 export function TrackedRoute({ children, featureName }: TrackedRouteProps) {
-  useFeatureTracking(featureName);
+  useFeatureTracking(featureName, { trackPageView: true });
   return <>{children}</>;
 }

@@ -45,7 +45,6 @@ export class TestErrorBoundary extends Component<Props, State> {
     const errorContext = {
       sessionCode: this.props.sessionCode,
       playerId: sessionService.getPlayerId(),
-      playerName: sessionService.getPlayerName(),
       timestamp: new Date().toISOString(),
       error: error.toString(),
       stack: errorInfo.componentStack,
