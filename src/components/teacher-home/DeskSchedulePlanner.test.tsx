@@ -108,13 +108,25 @@ describe('DeskSchedulePlanner', () => {
         expect(container.querySelector('[data-day-key="2026-11-30"]')).toBeNull();
         expect(container.querySelector('[data-day-key="2027-01-01"]')).toBeNull();
 
-        // Keyboard arrow navigation within the grid moves focus across days
+        // Roving tabindex: exactly one tabbable day button in the month grid (initially selectedDay)
+        const allDayButtons = Array.from(container.querySelectorAll<HTMLButtonElement>('button.desk-cal-day'));
+        expect(allDayButtons.filter((btn) => btn.tabIndex === 0)).toHaveLength(1);
+        expect(allDayButtons.find((btn) => btn.tabIndex === 0)?.getAttribute('data-day-key')).toBe('2026-12-17');
+
+        // Keyboard arrow, Home/End, and PageDown navigation within the grid moves focus and updates roving tabIndex
         const dec17 = container.querySelector<HTMLButtonElement>('[data-day-key="2026-12-17"]')!;
-        dec17.focus();
+        act(() => {
+            dec17.focus();
+        });
         fireEvent.keyDown(dec17, { key: 'ArrowRight' });
         expect(document.activeElement?.getAttribute('data-day-key')).toBe('2026-12-18');
+        expect(document.activeElement?.getAttribute('tabindex')).toBe('0');
         fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
         expect(document.activeElement?.getAttribute('data-day-key')).toBe('2026-12-25');
+        fireEvent.keyDown(document.activeElement!, { key: 'Home' });
+        expect(document.activeElement?.getAttribute('data-day-key')).toBe('2026-12-21');
+        fireEvent.keyDown(document.activeElement!, { key: 'End' });
+        expect(document.activeElement?.getAttribute('data-day-key')).toBe('2026-12-27');
 
         // 3 notes -> 2 slides (Slide 1 has 2 notes: IELTS Reading + Review writing; Slide 2 has Speaking practice)
         expect(screen.getByTestId('desk-notes-heading').textContent).toBe('NOTES FOR THE 17TH');
@@ -126,8 +138,15 @@ describe('DeskSchedulePlanner', () => {
         expect(dotButtons).toHaveLength(2);
         expect(dotButtons[0].getAttribute('aria-current')).toBe('step');
 
-        // Wheel scroll down cycles to Slide 2 (Speaking practice + whisper filler); wheel scroll up returns to Slide 1
+        // Wheel UP at Slide 0 passes through to page scroll (does NOT trap scroll)
         const stackShell = screen.getByTestId('desk-notes-stack');
+        const wheelUpAtTop = new WheelEvent('wheel', { deltaY: -80, bubbles: true, cancelable: true });
+        act(() => {
+            stackShell.dispatchEvent(wheelUpAtTop);
+        });
+        expect(wheelUpAtTop.defaultPrevented).toBe(false);
+
+        // Wheel DOWN from Slide 0 cycles to Slide 2 (Speaking practice + whisper filler)
         const wheelDown = new WheelEvent('wheel', { deltaY: 80, bubbles: true, cancelable: true });
         act(() => {
             stackShell.dispatchEvent(wheelDown);
@@ -137,6 +156,15 @@ describe('DeskSchedulePlanner', () => {
         expect(screen.getByTestId('desk-note-front').textContent).toContain('Remember to prepare materials.');
         expect(dotsRail.querySelectorAll('button.desk-notes-dot')[1].getAttribute('aria-current')).toBe('step');
 
+        // Wheel DOWN at Last Slide passes through to page scroll (does NOT trap scroll)
+        nowCursor += 300;
+        const wheelDownAtBottom = new WheelEvent('wheel', { deltaY: 80, bubbles: true, cancelable: true });
+        act(() => {
+            stackShell.dispatchEvent(wheelDownAtBottom);
+        });
+        expect(wheelDownAtBottom.defaultPrevented).toBe(false);
+
+        // Wheel UP from Slide 2 returns to Slide 1
         nowCursor += 300;
         const wheelUp = new WheelEvent('wheel', { deltaY: -80, bubbles: true, cancelable: true });
         act(() => {
@@ -329,5 +357,96 @@ describe('DeskSchedulePlanner', () => {
 
         fireEvent.click(screen.getByText('Add an event for the 17th'));
         expect(onAddEvent).toHaveBeenCalledTimes(1);
+    });
+
+    it('supports cross-month ArrowRight and PageDown keyboard focus continuity', () => {
+        const nowMs = new Date('2026-12-31T08:00:00+07:00').getTime();
+        const emptyAgenda = buildDeskDayAgenda({
+            selectedDay: '2026-12-31',
+            todayKey: '2026-12-31',
+            nowMs,
+            occurrences: [],
+            deadlines: [],
+            homeworkRows: [],
+            classes: [],
+        });
+
+        const onSelectDay = vi.fn();
+        const onShiftMonth = vi.fn();
+
+        const { container, rerender } = render(
+            <DeskSchedulePlanner
+                monthAnchor="2026-12-01"
+                todayKey="2026-12-31"
+                selectedDay="2026-12-31"
+                agenda={emptyAgenda}
+                occurrencesByDay={new Map()}
+                deadlinesByDay={new Map()}
+                scheduleStatus="ready"
+                hasSchedulePayload
+                onShiftMonth={onShiftMonth}
+                onSelectDay={onSelectDay}
+                onRunAction={vi.fn()}
+                onAddEvent={vi.fn()}
+                onOpenFullSchedule={vi.fn()}
+                onRetrySchedule={vi.fn()}
+            />,
+        );
+
+        const dec31 = container.querySelector<HTMLButtonElement>('[data-day-key="2026-12-31"]')!;
+        act(() => {
+            dec31.focus();
+        });
+        fireEvent.keyDown(dec31, { key: 'ArrowRight' });
+        expect(onSelectDay).toHaveBeenCalledWith('2027-01-01');
+
+        // Parent shifts monthAnchor in response -> focus transfers cleanly to 2027-01-01
+        rerender(
+            <DeskSchedulePlanner
+                monthAnchor="2027-01-01"
+                todayKey="2026-12-31"
+                selectedDay="2027-01-01"
+                agenda={{ ...emptyAgenda, selectedDay: '2027-01-01' }}
+                occurrencesByDay={new Map()}
+                deadlinesByDay={new Map()}
+                scheduleStatus="ready"
+                hasSchedulePayload
+                onShiftMonth={onShiftMonth}
+                onSelectDay={onSelectDay}
+                onRunAction={vi.fn()}
+                onAddEvent={vi.fn()}
+                onOpenFullSchedule={vi.fn()}
+                onRetrySchedule={vi.fn()}
+            />,
+        );
+        expect(document.activeElement?.getAttribute('data-day-key')).toBe('2027-01-01');
+
+        // PageDown from Jan 31 clamps cleanly to Feb 28
+        const jan31 = container.querySelector<HTMLButtonElement>('[data-day-key="2027-01-31"]')!;
+        act(() => {
+            jan31.focus();
+        });
+        fireEvent.keyDown(jan31, { key: 'PageDown' });
+        expect(onShiftMonth).toHaveBeenCalledWith(1);
+
+        rerender(
+            <DeskSchedulePlanner
+                monthAnchor="2027-02-01"
+                todayKey="2026-12-31"
+                selectedDay="2027-01-01"
+                agenda={{ ...emptyAgenda, selectedDay: '2027-01-01' }}
+                occurrencesByDay={new Map()}
+                deadlinesByDay={new Map()}
+                scheduleStatus="ready"
+                hasSchedulePayload
+                onShiftMonth={onShiftMonth}
+                onSelectDay={onSelectDay}
+                onRunAction={vi.fn()}
+                onAddEvent={vi.fn()}
+                onOpenFullSchedule={vi.fn()}
+                onRetrySchedule={vi.fn()}
+            />,
+        );
+        expect(document.activeElement?.getAttribute('data-day-key')).toBe('2027-02-28');
     });
 });

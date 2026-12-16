@@ -20,6 +20,7 @@ import {
     formatMonthHeading,
     formatVietnamDate,
     getFirstOfVietnamMonth,
+    shiftVietnamMonth,
     type HomeScheduleDeadline,
     type MonthCalendarCell,
 } from '../teacher-schedule/scheduleUtils';
@@ -78,11 +79,17 @@ export function DeskCalendarCard({
     onOpenFullSchedule,
 }: DeskCalendarCardProps) {
     const gridRef = useRef<HTMLDivElement>(null);
+    const pendingFocusDayRef = useRef<string | null>(null);
     const monthHeading = useMemo(() => formatMonthHeading(monthAnchor), [monthAnchor]);
     const cells = useMemo(
         () => buildVietnamMonthGrid(monthAnchor, todayKey),
         [monthAnchor, todayKey],
     );
+    const inMonthDays = useMemo(
+        () => cells.filter((cell) => cell.isCurrentMonth).map((cell) => cell.dayKey),
+        [cells],
+    );
+    const inMonthDaySet = useMemo(() => new Set(inMonthDays), [inMonthDays]);
     const weeks = useMemo(() => {
         const rows: MonthCalendarCell[][] = [];
         for (let i = 0; i < cells.length; i += 7) {
@@ -94,22 +101,84 @@ export function DeskCalendarCard({
     const todayMonthAnchor = useMemo(() => getFirstOfVietnamMonth(todayKey), [todayKey]);
     const showTodayJump = selectedDay !== todayKey || monthAnchor !== todayMonthAnchor;
 
-    const handleDayKeyDown = (event: KeyboardEvent<HTMLButtonElement>, dayKey: string) => {
-        let deltaDays = 0;
-        if (event.key === 'ArrowLeft') deltaDays = -1;
-        else if (event.key === 'ArrowRight') deltaDays = 1;
-        else if (event.key === 'ArrowUp') deltaDays = -7;
-        else if (event.key === 'ArrowDown') deltaDays = 7;
-        else return;
+    const [focusedDay, setFocusedDay] = useState<string | null>(null);
+    const tabbableDayKey = useMemo(() => {
+        if (focusedDay && inMonthDaySet.has(focusedDay)) return focusedDay;
+        if (inMonthDaySet.has(selectedDay)) return selectedDay;
+        if (inMonthDaySet.has(todayKey)) return todayKey;
+        return inMonthDays[0] ?? selectedDay;
+    }, [focusedDay, inMonthDaySet, inMonthDays, selectedDay, todayKey]);
 
-        const targetDayKey = addVietnamDays(dayKey, deltaDays);
+    useEffect(() => {
+        const pending = pendingFocusDayRef.current;
+        if (!pending) return;
+
+        let targetKey: string | null = null;
+        if (inMonthDaySet.has(pending)) {
+            targetKey = pending;
+        } else if (pending.startsWith(monthAnchor.slice(0, 7)) && inMonthDays.length > 0) {
+            // Clamp day-of-month when PageUp/PageDown lands on a shorter month (e.g. Jan 31 -> Feb 28).
+            targetKey = inMonthDays[inMonthDays.length - 1];
+        }
+
+        if (!targetKey) return;
+        pendingFocusDayRef.current = null;
+        setFocusedDay(targetKey);
+        const btn = gridRef.current?.querySelector<HTMLButtonElement>(
+            `button.desk-cal-day[data-day-key="${targetKey}"]`,
+        );
+        btn?.focus();
+    }, [monthAnchor, inMonthDaySet, inMonthDays]);
+
+    const handleDayKeyDown = (
+        event: KeyboardEvent<HTMLButtonElement>,
+        dayKey: string,
+        week: readonly MonthCalendarCell[],
+    ) => {
+        if (event.key === 'PageUp' || event.key === 'PageDown') {
+            event.preventDefault();
+            const deltaMonths = event.key === 'PageUp' ? -1 : 1;
+            const nextMonthAnchor = shiftVietnamMonth(monthAnchor, deltaMonths);
+            const dayPart = dayKey.slice(8, 10);
+            pendingFocusDayRef.current = `${nextMonthAnchor.slice(0, 7)}-${dayPart}`;
+            onShiftMonth(deltaMonths);
+            return;
+        }
+
+        let targetDayKey: string | null = null;
+        if (event.key === 'ArrowLeft') targetDayKey = addVietnamDays(dayKey, -1);
+        else if (event.key === 'ArrowRight') targetDayKey = addVietnamDays(dayKey, 1);
+        else if (event.key === 'ArrowUp') targetDayKey = addVietnamDays(dayKey, -7);
+        else if (event.key === 'ArrowDown') targetDayKey = addVietnamDays(dayKey, 7);
+        else if (event.key === 'Home') {
+            targetDayKey = week.find((cell) => cell.isCurrentMonth)?.dayKey ?? null;
+        } else if (event.key === 'End') {
+            for (let i = week.length - 1; i >= 0; i -= 1) {
+                if (week[i].isCurrentMonth) {
+                    targetDayKey = week[i].dayKey;
+                    break;
+                }
+            }
+        } else {
+            return;
+        }
+
+        if (!targetDayKey) return;
+        event.preventDefault();
+
         const targetBtn = gridRef.current?.querySelector<HTMLButtonElement>(
             `button.desk-cal-day[data-day-key="${targetDayKey}"]`,
         );
         if (targetBtn) {
-            event.preventDefault();
+            setFocusedDay(targetDayKey);
             targetBtn.focus();
+            return;
         }
+
+        // Cross-month arrow navigation: select target day (parent updates monthAnchor) and focus once mounted.
+        pendingFocusDayRef.current = targetDayKey;
+        setFocusedDay(targetDayKey);
+        onSelectDay(targetDayKey);
     };
 
     return (
@@ -263,12 +332,17 @@ export function DeskCalendarCard({
                                             <button
                                                 type="button"
                                                 className={classNames}
+                                                tabIndex={cell.dayKey === tabbableDayKey ? 0 : -1}
                                                 aria-pressed={isSelected}
                                                 aria-current={cell.isToday ? 'date' : undefined}
                                                 aria-label={ariaLabel}
                                                 data-day-key={cell.dayKey}
-                                                onClick={() => onSelectDay(cell.dayKey)}
-                                                onKeyDown={(e) => handleDayKeyDown(e, cell.dayKey)}
+                                                onFocus={() => setFocusedDay(cell.dayKey)}
+                                                onClick={() => {
+                                                    setFocusedDay(cell.dayKey);
+                                                    onSelectDay(cell.dayKey);
+                                                }}
+                                                onKeyDown={(e) => handleDayKeyDown(e, cell.dayKey, week)}
                                             >
                                                 <span className="desk-cal-num">
                                                     {cell.dayNumber}
@@ -339,14 +413,16 @@ export function DeskNotesDeck({
     });
     const activeIndex =
         slideCount > 0 && activeState.key === stackKey
-            ? ((activeState.index % slideCount) + slideCount) % slideCount
+            ? Math.max(0, Math.min(slideCount - 1, activeState.index))
             : 0;
+    const activeIndexRef = useRef(activeIndex);
+    activeIndexRef.current = activeIndex;
 
     const selectSlideIndex = useCallback(
         (nextIndex: number) => {
             if (slideCount <= 1) return;
-            const normalized = ((nextIndex % slideCount) + slideCount) % slideCount;
-            setActiveState({ key: stackKey, index: normalized });
+            const clamped = Math.max(0, Math.min(slideCount - 1, nextIndex));
+            setActiveState({ key: stackKey, index: clamped });
         },
         [slideCount, stackKey],
     );
@@ -356,14 +432,16 @@ export function DeskNotesDeck({
             if (slideCount <= 1) return;
             setActiveState((prev) => {
                 const base = prev.key === stackKey ? prev.index : 0;
-                const next = ((base + delta) % slideCount + slideCount) % slideCount;
+                const next = Math.max(0, Math.min(slideCount - 1, base + delta));
+                if (next === base && prev.key === stackKey) return prev;
                 return { key: stackKey, index: next };
             });
         },
         [slideCount, stackKey],
     );
 
-    // Non-passive native wheel listener so hovering the note stack flips slides without scrolling the page.
+    // Non-passive native wheel listener: consume vertical wheel gestures only when another slide
+    // exists in the scroll direction; at the first/last slide boundaries let page scroll pass through.
     useEffect(() => {
         const el = noteStackRef.current;
         if (!el || slideCount <= 1) return;
@@ -371,6 +449,16 @@ export function DeskNotesDeck({
         const handleWheel = (event: WheelEvent) => {
             if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
             if (event.deltaY === 0) return;
+
+            const direction: 1 | -1 = event.deltaY > 0 ? 1 : -1;
+            const canStep =
+                direction > 0
+                    ? activeIndexRef.current < slideCount - 1
+                    : activeIndexRef.current > 0;
+            if (!canStep) {
+                wheelAccumRef.current = 0;
+                return;
+            }
 
             event.preventDefault();
 
@@ -386,10 +474,10 @@ export function DeskNotesDeck({
 
             wheelAccumRef.current += event.deltaY;
             if (Math.abs(wheelAccumRef.current) >= WHEEL_STEP_THRESHOLD) {
-                const direction: 1 | -1 = wheelAccumRef.current > 0 ? 1 : -1;
+                const stepDirection: 1 | -1 = wheelAccumRef.current > 0 ? 1 : -1;
                 wheelAccumRef.current = 0;
                 lastWheelStepAtRef.current = now;
-                stepSlide(direction);
+                stepSlide(stepDirection);
             }
         };
 

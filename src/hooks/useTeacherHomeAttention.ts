@@ -26,7 +26,12 @@ export function useTeacherHomeAttention(teacherId: string, request: number) {
 
     useEffect(() => {
         let current = true;
-        if (!teacherId) return;
+        if (!teacherId) {
+            setWriting({ status: 'ready', rows: [] });
+            setWritingOverview({ status: 'ready', gradedCount: 0, totalCount: 0, activityEntries: [] });
+            setHomework({ status: 'ready', rows: [] });
+            return;
+        }
         setWriting({ status: 'loading', rows: [] });
         setWritingOverview({ status: 'loading', gradedCount: 0, totalCount: 0, activityEntries: [] });
         setHomework({ status: 'loading', rows: [] });

@@ -2103,9 +2103,20 @@
         min-block-size: 44px;
     }
 
-    .desk-notes-dot {
-        inline-size: 32px;
-        min-block-size: 32px;
+    .desk-notes-dots {
+        right: 4px;
+        gap: 0;
+    }
+
+    .desk-notes-dot,
+    .desk-notes-dot.is-active {
+        inline-size: 44px;
+        min-block-size: 44px;
+    }
+
+    .desk-note-sheet.has-dots {
+        padding-inline-end: 52px;
+        min-block-size: 196px;
     }
 
     .tactile-btn,
@@ -2165,9 +2176,20 @@
         min-block-size: 44px;
     }
 
-:where(:root[data-input-mode='touch']) .desk-notes-dot {
-        inline-size: 36px;
-        min-block-size: 36px;
+:where(:root[data-input-mode='touch']) .desk-notes-dots {
+        right: 4px;
+        gap: 0;
+    }
+
+:where(:root[data-input-mode='touch']) .desk-notes-dot,
+    :where(:root[data-input-mode='touch']) .desk-notes-dot.is-active {
+        inline-size: 44px;
+        min-block-size: 44px;
+    }
+
+:where(:root[data-input-mode='touch']) .desk-note-sheet.has-dots {
+        padding-inline-end: 52px;
+        min-block-size: 196px;
     }
 
 :where(:root[data-input-mode='touch']) .tactile-icon-btn {
