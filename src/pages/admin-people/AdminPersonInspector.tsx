@@ -161,6 +161,7 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
     }
 
     const isBlocked = person.status === 'blocked';
+    const isSyntheticProbe = person.isSyntheticProbe === true;
     const roleMeta = getRolePillMeta(person.role);
     const statusMeta = getStatusPillMeta(person.status);
     const confirmationTarget = person.email || person.uid;
@@ -180,7 +181,7 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
         event.preventDefault();
         const trimmedName = displayName.trim();
         const nameChanged = trimmedName !== (person.displayName || '').trim();
-        const roleChanged = selectedRole !== person.role;
+        const roleChanged = !isSyntheticProbe && selectedRole !== person.role;
         if (!nameChanged && !roleChanged) {
             return;
         }
@@ -219,6 +220,11 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
     };
 
     const handleConfirmToggleBlock = async () => {
+        if (isSyntheticProbe) {
+            toast.error('Synthetic probe accounts cannot be blocked from People & Access.');
+            setBlockDialogOpen(false);
+            return;
+        }
         const nextStatus: 'active' | 'blocked' = isBlocked ? 'active' : 'blocked';
         setBlockBusy(true);
         try {
@@ -254,6 +260,10 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
     };
 
     const handleAssignTeacher = async () => {
+        if (isSyntheticProbe) {
+            toast.error('Synthetic probe accounts cannot be assigned to teachers.');
+            return;
+        }
         if (!selectedTeacherId) return;
         const adminUid = user?.uid || authContext?.userId;
         if (!adminUid) {
@@ -286,6 +296,10 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
     };
 
     const handleReleaseAssignment = async (assignment: StudentTeacherAssignment) => {
+        if (isSyntheticProbe) {
+            toast.error('Synthetic probe account assignments are locked.');
+            return;
+        }
         setAssignmentBusy(true);
         try {
             const result = await removeAssignment(assignment.id, 'Released by administrator');
@@ -311,6 +325,10 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
     };
 
     const handleAddToClass = async () => {
+        if (isSyntheticProbe) {
+            toast.error('Synthetic probe accounts cannot be enrolled in classes.');
+            return;
+        }
         if (!selectedClassId) return;
         setClassBusy(true);
         try {
@@ -343,6 +361,11 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
     };
 
     const handleScheduleDeletion = async () => {
+        if (isSyntheticProbe) {
+            toast.error('Synthetic probe accounts cannot be scheduled for deletion.');
+            setDeleteDialogOpen(false);
+            return;
+        }
         setDeleteBusy(true);
         try {
             await requestDeletion(person.uid, 'Scheduled by administrator');
@@ -389,7 +412,20 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
                         <div className="admin-wm-group" style={{ gap: '8px' }}>
                             <AdminStatusPill tone={roleMeta.tone} label={roleMeta.label} />
                             <AdminStatusPill tone={statusMeta.tone} label={statusMeta.label} />
+                            {isSyntheticProbe && (
+                                <AdminStatusPill tone="info" label="Synthetic Probe" />
+                            )}
                         </div>
+                        {isSyntheticProbe && (
+                            <p
+                                className="admin-wm-muted"
+                                role="status"
+                                data-testid="synthetic-probe-guard-notice"
+                                style={{ margin: 0 }}
+                            >
+                                Managed observability probe account (<code>isSyntheticProbe: true</code>). Role changes, teacher/class linking, blocking, and deletion are locked to protect live Check 2/3 monitoring.
+                            </p>
+                        )}
 
                         <dl className="admin-kv-grid">
                             <div>
@@ -454,7 +490,7 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
                                 onChange={(event) =>
                                     setSelectedRole(event.target.value as UserProfile['role'])
                                 }
-                                disabled={profileBusy}
+                                disabled={profileBusy || isSyntheticProbe}
                             >
                                 <option value="student">Student</option>
                                 <option value="teacher">Teacher</option>
@@ -477,8 +513,8 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
                         </div>
                     </form>
 
-                    {/* Teacher Oversight & Add to Class (Students) */}
-                    {person.role === 'student' && (
+                    {/* Teacher Oversight & Add to Class (Students — locked for synthetic probes) */}
+                    {person.role === 'student' && !isSyntheticProbe && (
                         <>
                             <hr className="admin-wm-divider" />
                             <section className="admin-wm-stack">
@@ -599,6 +635,7 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
                                         ? 'admin-wm-btn admin-wm-btn--primary'
                                         : 'admin-wm-btn admin-wm-btn--danger'
                                 }
+                                disabled={isSyntheticProbe}
                                 onClick={() => setBlockDialogOpen(true)}
                             >
                                 {isBlocked ? (
@@ -612,6 +649,7 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
                             <button
                                 type="button"
                                 className="admin-wm-btn admin-wm-btn--danger"
+                                disabled={isSyntheticProbe}
                                 onClick={() => setDeleteDialogOpen(true)}
                             >
                                 <IconTrash size={15} stroke={1.85} aria-hidden="true" />

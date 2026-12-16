@@ -20,6 +20,8 @@ const mockGetRecentAuditLogs = vi.fn();
 const mockLogAuditEvent = vi.fn();
 const mockApplyReindexPlan = vi.fn();
 const mockGetAiGatewayHealth = vi.fn();
+const mockIsSentryEnabled = vi.fn(() => false);
+let sentryUnavailableListener: (() => void) | null = null;
 
 type SnapshotCallback = (snapshot: { val: () => unknown }) => void;
 type ErrorCallback = (error: Error) => void;
@@ -84,6 +86,18 @@ vi.mock('../services/resultVisibilityReindex.service', async () => {
 vi.mock('../services/ai-port', () => ({
   aiPort: {
     getAiGatewayHealth: (...args: unknown[]) => mockGetAiGatewayHealth(...args),
+  },
+}));
+
+vi.mock('../services/sentryClient', () => ({
+  isSentryEnabled: () => mockIsSentryEnabled(),
+  onSentryUnavailable: (listener: () => void) => {
+    sentryUnavailableListener = listener;
+    return () => {
+      if (sentryUnavailableListener === listener) {
+        sentryUnavailableListener = null;
+      }
+    };
   },
 }));
 
@@ -283,6 +297,8 @@ describe('AdminReportsPage', () => {
     mockSet.mockResolvedValue(undefined);
     mockGet.mockResolvedValue({ exists: () => false, val: () => null });
     mockGetRecentAuditLogs.mockResolvedValue([]);
+    mockIsSentryEnabled.mockReturnValue(false);
+    sentryUnavailableListener = null;
     mockApplyReindexPlan.mockImplementation(async (plan) => plan);
     mockGetAiGatewayHealth.mockResolvedValue({
       keys: { gemini: { active: 2, total: 2 }, groq: { active: 1, total: 1 } },
@@ -614,5 +630,31 @@ describe('AdminReportsPage', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('displays synthetic check latency (including 0 ms), 0-orphan cleanup status, and live Sentry fallback updates', () => {
+    const now = Date.now();
+    mockIsSentryEnabled.mockReturnValue(true);
+    rtdbValues.set('/reports/config/mode', 'errors-only');
+    rtdbValues.set('/reports/synthetic_status', {
+      check2: { checkedAt: now - 60_000, status: 'passing', durationMs: 0 },
+      check3: { checkedAt: now - 60_000, status: 'passing', durationMs: 4629, cleanupVerified: true },
+    });
+
+    render(<AdminReportsPage />);
+
+    expect(screen.getByTestId('synthetic-check2-status')).toHaveTextContent('0 ms');
+    expect(screen.getByTestId('synthetic-check3-status')).toHaveTextContent('4,629 ms');
+    expect(screen.getByTestId('synthetic-check3-status')).toHaveTextContent('0-orphan cleanup verified');
+    expect(screen.getByTestId('sentry-capture-status')).toHaveTextContent('Error capture: Sentry SDK active');
+
+    // Async Sentry SDK init failure invokes onSentryUnavailable and updates UI live
+    act(() => {
+      mockIsSentryEnabled.mockReturnValue(false);
+      sentryUnavailableListener?.();
+    });
+    expect(screen.getByTestId('sentry-capture-status')).toHaveTextContent(
+      'Error capture: Interim RTDB fallback (VITE_SENTRY_DSN unset)',
+    );
   });
 });

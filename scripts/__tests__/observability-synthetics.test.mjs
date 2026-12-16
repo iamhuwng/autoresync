@@ -971,19 +971,22 @@ test('buildGcpMonitoringPlan encodes exact SLO math, 3-region checks, conditionA
   assert.throws(() => parseSyntheticsArgs(['--check', '9']), /Unsupported --check/u);
 });
 
-test('synthetics-shadow workflow enforces workflow_dispatch, job-scoped OIDC permissions, origin allowlist, failure output preservation, and zero hardcoded credentials', () => {
+test('synthetics-shadow workflow enforces scheduled 10m soak, workflow_dispatch, job-scoped OIDC permissions, origin allowlist, failure output preservation, and zero hardcoded credentials', () => {
   const workflowPath = path.join(repoRoot, '.github/workflows/synthetics-shadow.yml');
   const yaml = readFileSync(workflowPath, 'utf8');
 
   assert.match(yaml, /^name: Synthetics Shadow Probe$/mu);
-  assert.match(yaml, /^on:\r?\n  workflow_dispatch:/mu);
+  assert.match(yaml, /^on:\r?\n  schedule:\r?\n[\s\S]*?- cron: '\*\/10 \* \* \* \*'\r?\n  workflow_dispatch:/mu);
   assert.match(yaml, /^permissions:\r?\n  contents: read\r?\n\r?\nconcurrency:/mu);
+  assert.match(yaml, /authenticated-shadow-probe:[\s\S]*?github\.event_name == 'schedule' && github\.ref == 'refs\/heads\/main'/u);
   assert.match(yaml, /authenticated-shadow-probe:[\s\S]*?runs-on: ubuntu-24\.04/u);
   assert.match(yaml, /authenticated-shadow-probe:[\s\S]*?permissions:\r?\n      contents: read\r?\n      id-token: write/u);
   assert.match(yaml, /target_origin:[\s\S]*?type: choice\r?\n        options:\r?\n          - 'https:\/\/kahut1\.web\.app'\r?\n          - 'https:\/\/hocthem\.net'/u);
   assert.match(yaml, /group: luyentap-synthetics-shadow/u);
   assert.match(yaml, /cancel-in-progress: false/u);
   assert.match(yaml, /node scripts\/observability\/synthetics\.mjs --check "\$CHECK" --origin "\$ORIGIN" > "\$out_file" \|\| status=\$\?/u);
+  assert.match(yaml, /node scripts\/observability\/synthetics\.mjs --check "\$target_check" --origin "\$ORIGIN" > "\$out_file" \|\| probe_status=\$\?/u);
+  assert.match(yaml, /for probe in 1 2 3; do/u);
   assert.match(yaml, /name: production-maintenance/u);
   assert.match(yaml, /google-github-actions\/auth@v2/u);
   assert.match(yaml, /secrets\.SYNTHETIC_STUDENT_EMAIL/u);

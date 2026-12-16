@@ -349,4 +349,70 @@ describe('AdminPeopleWorkspace (People & Access)', () => {
             );
         });
     });
+
+    it('badges synthetic probe accounts and locks role changes, teacher/class linking, blocking, deletion, and bulk teacher assignment', async () => {
+        const probeUser: UserProfile = {
+            uid: 'probe-uid-1',
+            email: 'synthetic-probe@hocthem.net',
+            displayName: 'Synthetic Probe',
+            role: 'student',
+            status: 'active',
+            isSyntheticProbe: true,
+            createdAt: 1760000000000,
+        };
+        mockGetAllUsersSecure.mockResolvedValue([...SAMPLE_USERS, probeUser]);
+        const probeAssignment = {
+            id: 'asgn-probe',
+            studentId: 'probe-uid-1',
+            teacherId: 'teacher-1',
+            assignedBy: 'admin-1',
+            assignedAt: 1760000000000,
+            unassignedAt: null,
+            coursesEnrolled: [],
+            status: 'active' as const,
+        };
+        mockGetAllAssignments.mockResolvedValue({
+            all: [probeAssignment],
+            byStudent: { 'probe-uid-1': [probeAssignment] },
+            byTeacher: { 'teacher-1': [probeAssignment] },
+        });
+
+        renderWorkspace('/admin/people');
+
+        const probeLink = await screen.findByRole('button', { name: 'Synthetic Probe' });
+        const probeRow = probeLink.closest('tr')!;
+        expect(within(probeRow).getByText('Synthetic Probe', { selector: 'span' })).toBeInTheDocument();
+
+        // Bulk assign and bulk release both skip synthetic probes even when selected
+        fireEvent.click(screen.getByLabelText('Select Synthetic Probe'));
+        const bulkDock = screen.getByRole('region', { name: /Bulk actions/i });
+        fireEvent.click(within(bulkDock).getByRole('button', { name: 'Release Assignment' }));
+        await waitFor(() => {
+            expect(mockRemoveAssignment).not.toHaveBeenCalled();
+        });
+
+        fireEvent.click(screen.getByLabelText('Select Synthetic Probe'));
+        const bulkDockAssign = screen.getByRole('region', { name: /Bulk actions/i });
+        fireEvent.click(within(bulkDockAssign).getByRole('button', { name: 'Assign Teacher' }));
+        fireEvent.change(screen.getByLabelText(/^Teacher$/i), {
+            target: { value: 'teacher-1' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: /Assign Selected/i }));
+        await waitFor(() => {
+            expect(mockCreateAssignment).not.toHaveBeenCalled();
+            expect(screen.queryByRole('button', { name: /Assign Selected/i })).not.toBeInTheDocument();
+        });
+
+        // Open inspector for synthetic probe and verify lifecycle locks
+        fireEvent.click(probeLink);
+        const inspector = await screen.findByRole('dialog');
+        expect(within(inspector).getByTestId('synthetic-probe-guard-notice')).toHaveTextContent(
+            /isSyntheticProbe: true/i
+        );
+        expect(within(inspector).getByLabelText('Role')).toBeDisabled();
+        expect(within(inspector).getByRole('button', { name: /Block Account/i })).toBeDisabled();
+        expect(within(inspector).getByRole('button', { name: /Schedule Account Deletion/i })).toBeDisabled();
+        expect(within(inspector).queryByText('Teacher Oversight')).not.toBeInTheDocument();
+        expect(within(inspector).queryByText('Add to Class')).not.toBeInTheDocument();
+    });
 });

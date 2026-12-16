@@ -1,14 +1,18 @@
 name: Synthetics Shadow Probe
 
 on:
+  schedule:
+    # Continuous $0/mo 7-day shadow soak (keeps Check 2 <=15m and Check 3 <=30m fresh for Admin Health & Audit).
+    - cron: '*/10 * * * *'
   workflow_dispatch:
     inputs:
       check:
-        description: 'Synthetic probe check to execute (1 = 1a+1b HTTP, 2 = Check 2 launch, 3 = Check 3 submit+cleanup)'
+        description: 'Synthetic probe check to execute (all = 1+2+3, 1 = 1a+1b HTTP, 2 = Check 2 launch, 3 = Check 3 submit+cleanup)'
         required: true
-        default: '1'
+        default: 'all'
         type: choice
         options:
+          - 'all'
           - '1'
           - '1a'
           - '1b'
@@ -32,7 +36,7 @@ concurrency:
 
 jobs:
   http-probe:
-    if: ${{ inputs.check == '1' || inputs.check == '1a' || inputs.check == '1b' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.check == '1' || inputs.check == '1a' || inputs.check == '1b') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -65,7 +69,7 @@ jobs:
           exit "$status"
 
   authenticated-shadow-probe:
-    if: ${{ github.repository == 'iamhuwng/autoresync' && (inputs.check == '2' || inputs.check == '3') }}
+    if: ${{ github.repository == 'iamhuwng/autoresync' && ((github.event_name == 'schedule' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.check == 'all' || inputs.check == '2' || inputs.check == '3'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -76,7 +80,7 @@ jobs:
     steps:
       - name: Validate synthetic probe prerequisites
         env:
-          CHECK: ${{ inputs.check }}
+          CHECK: ${{ github.event_name == 'schedule' && 'all' || inputs.check }}
           SYNTHETIC_STUDENT_EMAIL: ${{ secrets.SYNTHETIC_STUDENT_EMAIL }}
           SYNTHETIC_STUDENT_PASSWORD: ${{ secrets.SYNTHETIC_STUDENT_PASSWORD }}
           SYNTHETIC_MATERIAL_ID: ${{ vars.LUYENTAP_SYNTHETIC_MATERIAL_ID }}
@@ -91,8 +95,8 @@ jobs:
           [ -n "${SYNTHETIC_MATERIAL_ID:-}" ] || missing+=("vars.LUYENTAP_SYNTHETIC_MATERIAL_ID")
           [ -n "${WORKLOAD_IDENTITY_PROVIDER:-}" ] || missing+=("vars.LUYENTAP_PRODUCTION_MAINTENANCE_GOOGLE_WORKLOAD_IDENTITY_PROVIDER")
           [ -n "${SERVICE_ACCOUNT:-}" ] || missing+=("vars.LUYENTAP_PRODUCTION_MAINTENANCE_GOOGLE_SERVICE_ACCOUNT")
-          if [ "$CHECK" = "3" ] && [ -z "${SYNTHETIC_PROBE_UID:-}" ]; then
-            missing+=("vars.LUYENTAP_SYNTHETIC_PROBE_UID")
+          if [ "$CHECK" = "3" ] || [ "$CHECK" = "all" ]; then
+            [ -n "${SYNTHETIC_PROBE_UID:-}" ] || missing+=("vars.LUYENTAP_SYNTHETIC_PROBE_UID")
           fi
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "Shadow Check $CHECK cannot run yet — provision these production-maintenance secrets/vars first:" >&2
@@ -141,8 +145,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Run authenticated shadow probe (writes only /reports/synthetic_status/{check2,check3})
         env:
-          CHECK: ${{ inputs.check }}
-          ORIGIN: ${{ inputs.target_origin }}
+          CHECK: ${{ github.event_name == 'schedule' && 'all' || inputs.check }}
+          ORIGIN: ${{ github.event_name == 'schedule' && 'https://kahut1.web.app' || inputs.target_origin }}
           SYNTHETIC_STUDENT_EMAIL: ${{ secrets.SYNTHETIC_STUDENT_EMAIL }}
           SYNTHETIC_STUDENT_PASSWORD: ${{ secrets.SYNTHETIC_STUDENT_PASSWORD }}
           SYNTHETIC_MATERIAL_ID: ${{ vars.LUYENTAP_SYNTHETIC_MATERIAL_ID }}
@@ -153,16 +157,29 @@ jobs:
           SYNTHETIC_CHECK3_ID: ${{ vars.LUYENTAP_SYNTHETIC_CHECK3_ID }}
         run: |
           set -uo pipefail
-          out_file="$RUNNER_TEMP/synthetic-shadow-result.json"
-          status=0
-          node scripts/observability/synthetics.mjs --check "$CHECK" --origin "$ORIGIN" > "$out_file" || status=$?
-          cat "$out_file" || true
-          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -s "$out_file" ]; then
-            {
-              echo "## Synthetics Shadow Probe (Check $CHECK)"
-              echo '```json'
-              cat "$out_file"
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
+          run_single_probe() {
+            local target_check="$1"
+            local out_file="$RUNNER_TEMP/synthetic-shadow-result-${target_check}.json"
+            local probe_status=0
+            node scripts/observability/synthetics.mjs --check "$target_check" --origin "$ORIGIN" > "$out_file" || probe_status=$?
+            cat "$out_file" || true
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -s "$out_file" ]; then
+              {
+                echo "## Synthetics Shadow Probe (Check $target_check)"
+                echo '```json'
+                cat "$out_file"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+            return "$probe_status"
+          }
+
+          overall_status=0
+          if [ "$CHECK" = "all" ]; then
+            for probe in 1 2 3; do
+              run_single_probe "$probe" || overall_status=1
+            done
+          else
+            run_single_probe "$CHECK" || overall_status=1
           fi
-          exit "$status"
+          exit "$overall_status"

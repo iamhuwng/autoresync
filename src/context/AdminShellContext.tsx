@@ -87,16 +87,16 @@ interface SyntheticStatusSnapshot {
   check3?: SyntheticCheckRecord;
 }
 
-function evaluateShellPipelineHealth(
+export function evaluateShellPipelineHealth(
   mode: string | null,
   synthetic: SyntheticStatusSnapshot | null,
   hasReadError: boolean,
+  now: number = Date.now(),
 ): AdminShellPipelineHealth {
   const effectiveMode = mode === 'full' || mode === 'off' || mode === 'errors-only' ? mode : 'errors-only';
   if (effectiveMode === 'off' || hasReadError) {
     return { state: 'reporting_unavailable', label: 'Reporting unavailable' };
   }
-  const now = Date.now();
   const c2 = synthetic?.check2;
   const c3 = synthetic?.check3;
   const c2Bad = Boolean(c2?.status && c2.status !== 'passing');
@@ -131,9 +131,19 @@ export const AdminShellProvider = ({ children }: { children: React.ReactNode }) 
 
   const [reportMode, setReportMode] = useState<string | null>(null);
   const [syntheticStatus, setSyntheticStatus] = useState<SyntheticStatusSnapshot | null>(null);
-  const [reportReadError, setReportReadError] = useState(false);
+  const [modeReadError, setModeReadError] = useState(false);
+  const [synthReadError, setSynthReadError] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const loadedAtRef = useRef(0);
+
+  // Re-evaluate freshness thresholds every 60s so stale synthetic checks never remain falsely green
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Truthful ambient pipeline subscription (never falsely green when probes are absent/stale)
   useEffect(() => {
@@ -143,22 +153,24 @@ export const AdminShellProvider = ({ children }: { children: React.ReactNode }) 
       ref(database, '/reports/config/mode'),
       (snap) => {
         if (!active) return;
+        setModeReadError(false);
         const val = snap.val();
         setReportMode(typeof val === 'string' ? val : null);
       },
       () => {
-        if (active) setReportReadError(true);
+        if (active) setModeReadError(true);
       },
     );
     const unsubSynth = onValue(
       ref(database, '/reports/synthetic_status'),
       (snap) => {
         if (!active) return;
+        setSynthReadError(false);
         const val = snap.val();
         setSyntheticStatus(val && typeof val === 'object' ? (val as SyntheticStatusSnapshot) : null);
       },
       () => {
-        if (active) setReportReadError(true);
+        if (active) setSynthReadError(true);
       },
     );
     return () => {
@@ -169,8 +181,8 @@ export const AdminShellProvider = ({ children }: { children: React.ReactNode }) 
   }, []);
 
   const pipelineHealth = useMemo(
-    () => evaluateShellPipelineHealth(reportMode, syntheticStatus, reportReadError),
-    [reportMode, syntheticStatus, reportReadError],
+    () => evaluateShellPipelineHealth(reportMode, syntheticStatus, modeReadError || synthReadError, nowMs),
+    [reportMode, syntheticStatus, modeReadError, synthReadError, nowMs],
   );
 
   const toggleSidebarCollapsed = useCallback(() => {
@@ -219,7 +231,7 @@ export const AdminShellProvider = ({ children }: { children: React.ReactNode }) 
           kind: 'user',
           title: user.displayName || user.email || user.uid,
           subtitle: user.email || user.uid,
-          badge: user.role,
+          badge: user.isSyntheticProbe ? 'synthetic probe' : user.role,
           path: `${ROUTES.ADMIN_PEOPLE}?inspect=${encodeURIComponent(user.uid)}`,
           state: user.status,
         });

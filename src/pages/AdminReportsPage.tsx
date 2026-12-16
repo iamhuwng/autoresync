@@ -68,6 +68,7 @@ import {
 import { externalNotificationClient } from '../services/externalNotifications';
 import { database } from '../services/firebase';
 import { withRestoreGuard } from '../services/restoreGuard';
+import { isSentryEnabled, onSentryUnavailable } from '../services/sentryClient';
 import {
   applyTeacherResultReindexPlan,
   buildTeacherResultReindexPlan,
@@ -97,6 +98,8 @@ export interface SyntheticCheckEntry {
   checkedAt?: number;
   status?: 'passing' | 'failing' | string;
   checkId?: string;
+  durationMs?: number;
+  cleanupVerified?: boolean;
 }
 
 export interface SyntheticStatusSnapshot {
@@ -432,6 +435,12 @@ function parseSyntheticCheck(value: unknown): SyntheticCheckEntry | null {
     checkedAt: typeof record.checkedAt === 'number' ? record.checkedAt : undefined,
     status: typeof record.status === 'string' ? record.status : undefined,
     checkId: typeof record.checkId === 'string' ? record.checkId : undefined,
+    durationMs:
+      typeof record.durationMs === 'number' && Number.isFinite(record.durationMs)
+        ? Math.max(0, Math.round(record.durationMs))
+        : undefined,
+    cleanupVerified:
+      typeof record.cleanupVerified === 'boolean' ? record.cleanupVerified : undefined,
   };
 }
 
@@ -555,21 +564,34 @@ function renderSyntheticCheckSummary(
   entry: SyntheticCheckEntry | null | undefined,
   isFresh: boolean,
   thresholdLabel: string,
-): { badgeClass: string; badgeText: string; timeText: string } {
+): { badgeClass: string; badgeText: string; timeText: string; detailText: string | null } {
   if (!entry) {
     return {
       badgeClass: 'pill-neutral',
       badgeText: `${label}: Missing`,
       timeText: `Expected ${thresholdLabel}`,
+      detailText: null,
     };
   }
 
   const timeText = formatVietnamTimestamp(entry.checkedAt);
+  const detailParts: string[] = [];
+  if (typeof entry.durationMs === 'number' && entry.durationMs >= 0) {
+    detailParts.push(`${entry.durationMs.toLocaleString('en-US')} ms`);
+  }
+  if (entry.cleanupVerified === true) {
+    detailParts.push('0-orphan cleanup verified');
+  } else if (entry.cleanupVerified === false) {
+    detailParts.push('Cleanup verification failed');
+  }
+  const detailText = detailParts.length > 0 ? detailParts.join(' · ') : null;
+
   if (entry.status !== 'passing') {
     return {
       badgeClass: 'pill-crash',
       badgeText: `${label}: ${entry.status || 'Failing'}`,
       timeText,
+      detailText,
     };
   }
 
@@ -578,6 +600,7 @@ function renderSyntheticCheckSummary(
       badgeClass: 'pill-neutral',
       badgeText: `${label}: Stale (${thresholdLabel})`,
       timeText,
+      detailText,
     };
   }
 
@@ -585,6 +608,7 @@ function renderSyntheticCheckSummary(
     badgeClass: 'state-healthy',
     badgeText: `${label}: Passing`,
     timeText,
+    detailText,
   };
 }
 
@@ -727,6 +751,14 @@ const AdminReportsPage: React.FC = () => {
   });
   const [expandedErrorId, setExpandedErrorId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [sentryActive, setSentryActive] = useState<boolean>(() => isSentryEnabled());
+
+  useEffect(() => {
+    setSentryActive(isSentryEnabled());
+    return onSentryUnavailable(() => {
+      setSentryActive(false);
+    });
+  }, []);
   const [disableReportingOpen, setDisableReportingOpen] = useState(false);
 
   // Ownership Reindex workflow state
@@ -1549,6 +1581,9 @@ const AdminReportsPage: React.FC = () => {
                     </span>
                   </div>
                   <span className="admin-reports-ledger-meta">{check2Summary.timeText}</span>
+                  {check2Summary.detailText && (
+                    <span className="admin-reports-ledger-meta">{check2Summary.detailText}</span>
+                  )}
                 </div>
 
                 <div className="admin-reports-ledger-item" data-testid="synthetic-check3-status">
@@ -1559,6 +1594,9 @@ const AdminReportsPage: React.FC = () => {
                     </span>
                   </div>
                   <span className="admin-reports-ledger-meta">{check3Summary.timeText}</span>
+                  {check3Summary.detailText && (
+                    <span className="admin-reports-ledger-meta">{check3Summary.detailText}</span>
+                  )}
                 </div>
               </div>
 
@@ -1568,6 +1606,12 @@ const AdminReportsPage: React.FC = () => {
                   <div className="admin-reports-ledger-meta">
                     <code>/reports/config/mode</code> · Active:{' '}
                     <strong data-testid="active-reporting-mode">{reportingMode}</strong>
+                    {' · '}
+                    <span data-testid="sentry-capture-status">
+                      {sentryActive
+                        ? 'Error capture: Sentry SDK active'
+                        : 'Error capture: Interim RTDB fallback (VITE_SENTRY_DSN unset)'}
+                    </span>
                   </div>
                 </div>
 
