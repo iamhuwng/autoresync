@@ -33,7 +33,7 @@
     "FIREBASE_PROJECT_ID": "luyentap-pdf-qa-20261021",
     "FIREBASE_DB_URL": "https://luyentap-pdf-qa-20261021-default-rtdb.asia-southeast1.firebasedatabase.app",
     "STUDENT_AGENDA_SERVICE_IDENTITY": "student-agenda-runtime@luyentap-pdf-qa-20261021.iam.gserviceaccount.com",
-    "STUDENT_AGENDA_ALLOWED_ORIGINS": "https://luyentap-pdf-qa-20261021.web.app",
+    "STUDENT_AGENDA_ALLOWED_ORIGINS": "https://luyentap-pdf-qa-20261021.web.app,https://next.hocthem.net",
     "AGENDA_ALLOW_INTERNAL_DISPATCH": "false",
     "AGENDA_ALLOW_TEST_CLOCK": "false"
   }

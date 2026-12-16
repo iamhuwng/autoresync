@@ -134,20 +134,41 @@ describe('spare localhost CORS policy', () => {
     }
   });
 
-  it('approves hosted spare QA origin only when spare project and localhost port binding are active', async () => {
-    const hostedOrigin = 'https://luyentap-pdf-qa-20261021.web.app';
+  it('approves hosted spare QA origins (including next.hocthem.net) only when spare project and localhost port binding are active', async () => {
+    const spareHostedOrigins = [
+      'https://luyentap-pdf-qa-20261021.web.app',
+      'https://next.hocthem.net',
+    ];
     const spareHostedEnv = { ...spareEnv, FIREBASE_PROJECT_ID: 'luyentap-pdf-qa-20261021' };
+    const spareExternalAudioEnv = {
+      ...uploadEnv,
+      FIREBASE_PROJECT_ID: 'luyentap-pdf-qa-20261021',
+      EXTERNAL_AUDIO_ENVIRONMENT: 'qualification',
+      EXTERNAL_AUDIO_ROUTES_ENABLED: 'enabled',
+    };
+    const prodExternalAudioEnv = {
+      FIREBASE_PROJECT_ID: 'temp-a1437',
+      EXTERNAL_AUDIO_ENVIRONMENT: 'production',
+      EXTERNAL_AUDIO_ROUTES_ENABLED: 'enabled',
+    };
 
-    expect((await bookRouter(bookPreflight(hostedOrigin), spareHostedEnv))?.status).toBe(204);
-    expect((await documentWorker.fetch(preflight(hostedOrigin, '/document', 'GET', 'authorization'), spareHostedEnv)).status).toBe(204);
+    for (const hostedOrigin of spareHostedOrigins) {
+      expect((await bookRouter(bookPreflight(hostedOrigin), spareHostedEnv))?.status).toBe(204);
+      expect((await documentWorker.fetch(preflight(hostedOrigin, '/document', 'GET', 'authorization'), spareHostedEnv)).status).toBe(204);
+      expect((await uploadWorker.fetch(preflight(hostedOrigin), { ...uploadEnv, FIREBASE_PROJECT_ID: 'luyentap-pdf-qa-20261021' })).status).toBe(204);
+      expect((await uploadWorker.fetch(preflight(hostedOrigin, '/external-audio/content', 'GET', 'range'), spareExternalAudioEnv)).status).toBe(204);
+      expect(isApprovedLocalAppOrigin(hostedOrigin, spareHostedEnv)).toBe(false);
 
-    for (const rejectedEnv of [
-      productionEnv,
-      { FIREBASE_PROJECT_ID: 'temp-a1437', ...spareEnv },
-      { FIREBASE_PROJECT_ID: 'luyentap-pdf-qa-20261021' },
-    ]) {
-      expect((await bookRouter(bookPreflight(hostedOrigin), rejectedEnv))?.status).toBe(403);
-      expect((await documentWorker.fetch(preflight(hostedOrigin, '/document', 'GET', 'authorization'), rejectedEnv)).status).toBe(403);
+      for (const rejectedEnv of [
+        productionEnv,
+        { FIREBASE_PROJECT_ID: 'temp-a1437' },
+        { FIREBASE_PROJECT_ID: 'temp-a1437', ...spareEnv },
+        { FIREBASE_PROJECT_ID: 'luyentap-pdf-qa-20261021' },
+      ]) {
+        expect((await bookRouter(bookPreflight(hostedOrigin), rejectedEnv))?.status).toBe(403);
+        expect((await documentWorker.fetch(preflight(hostedOrigin, '/document', 'GET', 'authorization'), rejectedEnv)).status).toBe(403);
+      }
+      expect((await uploadWorker.fetch(preflight(hostedOrigin, '/external-audio/content', 'GET', 'range'), prodExternalAudioEnv)).status).toBe(403);
     }
 
     for (const lookalike of [
@@ -155,17 +176,19 @@ describe('spare localhost CORS policy', () => {
       'https://luyentap-pdf-qa-20261021.web.app/',
       'http://luyentap-pdf-qa-20261021.web.app',
       'https://luyentap-pdf-qa-20261021--qualification.web.app',
+      'https://next.hocthem.net.evil.com',
+      'https://next.hocthem.net/',
+      'http://next.hocthem.net',
     ]) {
       expect((await bookRouter(bookPreflight(lookalike), spareHostedEnv))?.status).toBe(403);
       expect((await documentWorker.fetch(preflight(lookalike, '/document', 'GET', 'authorization'), spareHostedEnv)).status).toBe(403);
     }
 
-    expect(isApprovedLocalAppOrigin(hostedOrigin, spareHostedEnv)).toBe(false);
-
     for (const prodOrigin of ['https://kahut1.web.app', 'https://hocthem.net', 'https://www.hocthem.net']) {
       expect(isApprovedOrigin(prodOrigin, spareHostedEnv)).toBe(false);
       expect((await bookRouter(bookPreflight(prodOrigin), spareHostedEnv))?.status).toBe(403);
       expect((await uploadWorker.fetch(preflight(prodOrigin), { ...uploadEnv, FIREBASE_PROJECT_ID: 'luyentap-pdf-qa-20261021' })).status).toBe(403);
+      expect((await uploadWorker.fetch(preflight(prodOrigin, '/external-audio/content', 'GET', 'range'), spareExternalAudioEnv)).status).toBe(403);
     }
   });
 

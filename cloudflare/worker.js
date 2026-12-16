@@ -5,6 +5,7 @@ import {
   handleCorsPreflight,
   isApprovedLocalAppOrigin,
   isApprovedProductionAppOrigin,
+  isApprovedSpareHostedOrigin,
   rejectDisallowedActualOrigin,
 } from './src/upload-worker/cors-policy.js';
 import {
@@ -196,7 +197,7 @@ export function createUploadWorker({
         const originAllowed = env.EXTERNAL_AUDIO_ENVIRONMENT === 'production' && env.FIREBASE_PROJECT_ID === 'temp-a1437'
           ? isApprovedProductionAppOrigin(origin)
           : env.EXTERNAL_AUDIO_ENVIRONMENT === 'qualification' && env.FIREBASE_PROJECT_ID === 'luyentap-pdf-qa-20261021'
-            ? (origin === 'https://luyentap-pdf-qa-20261021.web.app' || isApprovedLocalAppOrigin(origin, env))
+            ? (isApprovedSpareHostedOrigin(origin) || isApprovedLocalAppOrigin(origin, env))
             : isApprovedLocalAppOrigin(origin, env);
         if (origin && !originAllowed) {
           return new Response(null, { status: 403, headers: { Vary: 'Origin' } });
@@ -232,7 +233,7 @@ export function createUploadWorker({
         const originAllowed = env.EXTERNAL_AUDIO_ENVIRONMENT === 'production' && env.FIREBASE_PROJECT_ID === 'temp-a1437'
           ? isApprovedProductionAppOrigin(origin)
           : env.EXTERNAL_AUDIO_ENVIRONMENT === 'qualification' && env.FIREBASE_PROJECT_ID === 'luyentap-pdf-qa-20261021'
-            ? (origin === 'https://luyentap-pdf-qa-20261021.web.app' || isApprovedLocalAppOrigin(origin, env))
+            ? (isApprovedSpareHostedOrigin(origin) || isApprovedLocalAppOrigin(origin, env))
             : isApprovedLocalAppOrigin(origin, env);
         if (origin && !originAllowed) {
           return new Response(null, { status: 403, headers: { Vary: 'Origin' } });

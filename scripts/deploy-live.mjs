@@ -299,13 +299,11 @@ const runCapture = (commandArgs, env, cwd = repoRoot) => {
   return { stdout: result.stdout || '', stderr: result.stderr || '' };
 };
 
-export const buildWranglerWebDeployEnv = (baseEnv = {}) => {
+export const buildWranglerWebDeployEnv = (baseEnv = process.env) => {
   const deployEnv = { ...baseEnv };
   delete deployEnv.LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN;
-  const webDeployToken = deployEnv.LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN?.trim()
-    || process.env.LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN?.trim()
-    || '';
-  if ((deployEnv.GITHUB_ACTIONS || process.env.GITHUB_ACTIONS) === 'true' && !webDeployToken) {
+  const webDeployToken = deployEnv.LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN?.trim() || '';
+  if (deployEnv.GITHUB_ACTIONS === 'true' && !webDeployToken) {
     fail('Production Hosting publication requires the LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN secret.');
   }
   deployEnv.CLOUDFLARE_ACCOUNT_ID = CLOUDFLARE_ACCOUNT_ID;

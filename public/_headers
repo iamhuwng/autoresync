@@ -6,8 +6,12 @@
 /*
   Cache-Control: no-cache, must-revalidate
 
-# Tier 4: Release manifest and 404 page are strictly no-store.
+# Tier 4: Release manifest, spare preview identity, and 404 page are strictly no-store.
 /.well-known/luyentap-release.json
+  ! Cache-Control
+  Cache-Control: no-store
+
+/__spare-preview-identity.json
   ! Cache-Control
   Cache-Control: no-store
 

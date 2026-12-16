@@ -622,12 +622,25 @@ test('built artifact binds revision, tree, environment, and digest and rejects u
   await assert.rejects(() => assertBuiltArtifact({ cwd: f.cwd, artifactSha256, source: f.source, envFingerprint: f.envFingerprint }), /artifact hash|hash differs/u);
 });
 
-test('buildWranglerWebDeployEnv separates write deploy token from read-only token and fails closed in GitHub Actions', () => {
+test('buildWranglerWebDeployEnv separates write deploy token from read-only token, honors explicit baseEnv isolation, and fails closed in GitHub Actions', async t => {
   const prevGha = process.env.GITHUB_ACTIONS;
   const prevDeploy = process.env.LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN;
   try {
-    delete process.env.GITHUB_ACTIONS;
+    process.env.GITHUB_ACTIONS = 'true';
     delete process.env.LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN;
+
+    // Explicit baseEnv isolation: passing {} does not leak ambient process.env.GITHUB_ACTIONS.
+    const isolatedEnv = buildWranglerWebDeployEnv({});
+    assert.equal(isolatedEnv.CLOUDFLARE_API_TOKEN, undefined);
+    assert.equal(isolatedEnv.CLOUDFLARE_ACCOUNT_ID, 'e41db829dabe9993f03674afdfd56510');
+    assert.equal(isolatedEnv.WRANGLER_SEND_METRICS, 'false');
+
+    // Default call (using process.env) fails closed under GitHub Actions without the write token.
+    assert.throws(
+      () => buildWranglerWebDeployEnv(),
+      /LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN/u,
+    );
+
     const deployedEnv = buildWranglerWebDeployEnv({
       LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN: 'read-only-secret',
       LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN: 'web-write-secret',
@@ -642,6 +655,19 @@ test('buildWranglerWebDeployEnv separates write deploy token from read-only toke
       () => buildWranglerWebDeployEnv({ GITHUB_ACTIONS: 'true', LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN: 'read-only-only' }),
       /LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN/u,
     );
+
+    const f = await fixture(); t.after(f.cleanup);
+    let deployCalls = 0;
+    await assert.rejects(() => deployHosting({
+      cwd: f.cwd, base: f.base,
+      env: { GITHUB_ACTIONS: 'true', LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN: 'read-only-only' },
+      assessment: { schemaVersion: 1, mode: 'release', target: 'hosting', decision: 'PASS', source: f.source, observed: f.observation, productionEnvFingerprint: f.envFingerprint },
+      observeSource: async () => f.observation,
+      readLiveManifest: async () => ({ revision: f.observation.revision, tree: f.observation.tree, fingerprint: f.observation.fingerprint, hotfixes: [] }),
+      observeProvider: () => provider(OLD_VERSION_UUID),
+      runDeploy: () => { deployCalls += 1; },
+    }), /LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN/u);
+    assert.equal(deployCalls, 0);
   } finally {
     if (prevGha === undefined) delete process.env.GITHUB_ACTIONS;
     else process.env.GITHUB_ACTIONS = prevGha;

@@ -426,21 +426,49 @@ test('localhost production-build readback checks served bytes without creating p
   await assert.rejects(observeHosting({ originOverride: localOrigin }), /restricted to localhost acceptance/u);
   await assert.rejects(readLocalProductionBuild({ cwd, localOrigin: 'https://hocthem.net' }), /requires an http:\/\/localhost/u);
   await assert.rejects(readStagingHostingBuild({ cwd, origin: 'https://hocthem.net' }), /requires exact origin https:\/\/next\.hocthem\.net/u);
+  const spareIndex = '<!doctype html><title>Spare staging</title>';
+  const spareIdentity = {
+    worktree: cwd,
+    revision: manifest.revision,
+    tree: manifest.tree,
+    clean: true,
+    buildId: '44444444-4444-4444-8444-444444444444',
+    environmentSha256: 'c'.repeat(64),
+    firebaseProject: 'luyentap-pdf-qa-20261021',
+    workerOrigin: 'https://luyentap-qualification-upload-signer.iamhuwng.workers.dev',
+    publicMediaOrigin: 'https://pub-5cdccfd403e74446a08888b417cac680.r2.dev',
+  };
+  const spareIdentityJson = `${JSON.stringify(spareIdentity)}\n`;
+  await mkdir(path.join(cwd, 'dist-spare'), { recursive: true });
+  await writeFile(path.join(cwd, 'dist-spare', 'index.html'), spareIndex);
+  await writeFile(path.join(cwd, 'dist-spare', '__spare-preview-identity.json'), spareIdentityJson);
   const staging = await readStagingHostingBuild({
     cwd,
     fetchImpl: async url => new Response(
       {
-        [`https://next.hocthem.net${manifestPath}`]: servedManifest,
-        'https://next.hocthem.net/': entry,
-        'https://next.hocthem.net/index.html': entry,
-        'https://next.hocthem.net/app.js': servedScript,
+        'https://next.hocthem.net/__spare-preview-identity.json': spareIdentityJson,
+        'https://next.hocthem.net/': spareIndex,
+        'https://next.hocthem.net/index.html': spareIndex,
       }[url],
       { status: 200 },
     ),
   });
   assert.equal(staging.scope, 'staging-hosting-build');
-  assert.equal(staging.manifestSha256, digest(JSON.stringify(manifest)));
+  assert.equal(staging.firebaseProject, 'luyentap-pdf-qa-20261021');
+  assert.equal(staging.identitySha256, digest(spareIdentityJson));
+  assert.equal(staging.indexSha256, digest(spareIndex));
   assert.equal(isObserved(staging), false);
+  await assert.rejects(readStagingHostingBuild({
+    cwd,
+    fetchImpl: async url => new Response(
+      {
+        'https://next.hocthem.net/__spare-preview-identity.json': JSON.stringify({ ...spareIdentity, firebaseProject: 'temp-a1437' }),
+        'https://next.hocthem.net/': spareIndex,
+        'https://next.hocthem.net/index.html': spareIndex,
+      }[url],
+      { status: 200 },
+    ),
+  }), /non-spare Firebase project identity/u);
 
   servedHome = '<!doctype html><title>Unexpected home</title>';
   await assert.rejects(readLocalProductionBuild({ cwd, localOrigin }), /home page differs/u);

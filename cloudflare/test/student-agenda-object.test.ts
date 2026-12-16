@@ -1261,6 +1261,35 @@ describe('student-agenda-worker — CORS, auth, role enforcement, anti-spoofing 
       fullEnv,
     )).status).toBe(403);
 
+    // Spare vs production CORS isolation: spare accepts next.hocthem.net + spare web.app and rejects prod origins;
+    // production accepts hocthem.net + kahut1.web.app and rejects next.hocthem.net + spare web.app.
+    const spareAgendaEnv: StudentAgendaEnv = {
+      ...fullEnv,
+      FIREBASE_PROJECT_ID: 'luyentap-pdf-qa-20261021',
+      STUDENT_AGENDA_ALLOWED_ORIGINS: 'https://luyentap-pdf-qa-20261021.web.app,https://next.hocthem.net',
+    };
+    const prodAgendaEnv: StudentAgendaEnv = {
+      ...fullEnv,
+      FIREBASE_PROJECT_ID: 'temp-a1437',
+      STUDENT_AGENDA_ALLOWED_ORIGINS: undefined,
+    };
+    for (const origin of ['https://next.hocthem.net', 'https://luyentap-pdf-qa-20261021.web.app']) {
+      const spareRes = await worker.fetch(new Request('https://agenda.worker.test/agenda', { method: 'OPTIONS', headers: { Origin: origin } }), spareAgendaEnv);
+      expect(spareRes.status).toBe(204);
+      expect(spareRes.headers.get('Access-Control-Allow-Origin')).toBe(origin);
+      const prodRes = await worker.fetch(new Request('https://agenda.worker.test/agenda', { method: 'OPTIONS', headers: { Origin: origin } }), prodAgendaEnv);
+      expect(prodRes.status).toBe(403);
+      expect(prodRes.headers.get('Access-Control-Allow-Origin')).toBeNull();
+    }
+    for (const origin of ['https://hocthem.net', 'https://kahut1.web.app']) {
+      const spareRes = await worker.fetch(new Request('https://agenda.worker.test/agenda', { method: 'OPTIONS', headers: { Origin: origin } }), spareAgendaEnv);
+      expect(spareRes.status).toBe(403);
+      expect(spareRes.headers.get('Access-Control-Allow-Origin')).toBeNull();
+      const prodRes = await worker.fetch(new Request('https://agenda.worker.test/agenda', { method: 'OPTIONS', headers: { Origin: origin } }), prodAgendaEnv);
+      expect(prodRes.status).toBe(204);
+      expect(prodRes.headers.get('Access-Control-Allow-Origin')).toBe(origin);
+    }
+
     // Unauth -> 401; Teacher -> 403
     expect((await worker.fetch(new Request('https://agenda.worker.test/agenda', { method: 'GET' }), fullEnv)).status).toBe(401);
     expect((await worker.fetch(

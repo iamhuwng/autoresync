@@ -88,18 +88,36 @@ it('allows browser preflight for AI key management methods', async () => {
   }
 });
 
-it('allows AI preflight from the production custom domain', async () => {
-  const response = await makeWorker().fetch(new Request('https://worker.example/ai/keys', {
+it('allows AI preflight from the production custom domain and isolates spare origins to qualification env', async () => {
+  const preflight = (origin: string) => new Request('https://worker.example/ai/run', {
     method: 'OPTIONS',
     headers: {
-      Origin: 'https://hocthem.net',
-      'Access-Control-Request-Method': 'GET',
-      'Access-Control-Request-Headers': 'authorization',
+      Origin: origin,
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'authorization,content-type',
     },
-  }), env);
+  });
+  const prodEnv = { ...env, FIREBASE_PROJECT_ID: 'temp-a1437' };
+  const spareEnv = { ...env, FIREBASE_PROJECT_ID: 'luyentap-pdf-qa-20261021', AI_LISTENING_ONLY: 'true' };
 
-  expect(response.status).toBe(204);
-  expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://hocthem.net');
+  const prodOk = await makeWorker().fetch(preflight('https://hocthem.net'), prodEnv);
+  expect(prodOk.status).toBe(204);
+  expect(prodOk.headers.get('Access-Control-Allow-Origin')).toBe('https://hocthem.net');
+
+  for (const spareOrigin of ['https://next.hocthem.net', 'https://luyentap-pdf-qa-20261021.web.app']) {
+    const spareOk = await makeWorker().fetch(preflight(spareOrigin), spareEnv);
+    expect(spareOk.status).toBe(204);
+    expect(spareOk.headers.get('Access-Control-Allow-Origin')).toBe(spareOrigin);
+
+    const prodDenied = await makeWorker().fetch(preflight(spareOrigin), prodEnv);
+    expect(prodDenied.status).toBe(403);
+    expect(prodDenied.headers.get('Access-Control-Allow-Origin')).toBeNull();
+  }
+  for (const prodOrigin of ['https://hocthem.net', 'https://kahut1.web.app']) {
+    const spareDenied = await makeWorker().fetch(preflight(prodOrigin), spareEnv);
+    expect(spareDenied.status).toBe(403);
+    expect(spareDenied.headers.get('Access-Control-Allow-Origin')).toBeNull();
+  }
 });
 
 it('allows a teacher and sends a bounded, non-thinking Gemma request', async () => {

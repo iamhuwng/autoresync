@@ -10,7 +10,8 @@
   "preview_urls": false,
   "vars": {
     "FIREBASE_PROJECT_ID": "luyentap-pdf-qa-20261021",
-    "FIREBASE_DB_URL": "https://luyentap-pdf-qa-20261021-default-rtdb.asia-southeast1.firebasedatabase.app"
+    "FIREBASE_DB_URL": "https://luyentap-pdf-qa-20261021-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "TEACHER_SCHEDULE_ALLOWED_ORIGINS": "https://luyentap-pdf-qa-20261021.web.app,https://next.hocthem.net"
   },
   "secrets": {
     "required": [
