@@ -51,6 +51,36 @@ describe('resolveSavedGroupAudience', () => {
 });
 
 describe('resolveNotificationPlan privacy and targets', () => {
+    it('disables deadline reminders for homework updates without a disabled reason', () => {
+        const plan = resolveNotificationPlan({
+            eventKind: 'homework_updated',
+            audience: { kind: 'class', classId: 'c1', studentIds: ['s1'] },
+            overrides: { deliveryMode: 'group', send24hReminder: true },
+            dueAt: IN_48H,
+            now: NOW,
+        });
+        expect(plan.send24hReminder).toBe(false);
+        expect(plan.reminderDisabledReason).toBeUndefined();
+    });
+
+    it('keeps homework updates opt-in by default despite saved assignment preferences', () => {
+        const plan = resolveNotificationPlan({
+            eventKind: 'homework_updated',
+            audience: { kind: 'class', classId: 'c1', studentIds: ['s1'] },
+            teacherDefaults: { deliveryMode: 'group', sendOnAssignment: true },
+            now: NOW,
+        });
+        expect(plan.effectiveDeliveryMode).toBe('group');
+        // The panel supplies the update-specific default of none when no explicit update choice exists.
+        expect(resolveNotificationPlan({
+            eventKind: 'homework_updated',
+            audience: { kind: 'class', classId: 'c1', studentIds: ['s1'] },
+            overrides: { deliveryMode: 'none' },
+            teacherDefaults: { deliveryMode: 'group' },
+            now: NOW,
+        }).effectiveDeliveryMode).toBe('none');
+    });
+
     it('rejects course homework targets explicitly', () => {
         expect(() =>
             resolveNotificationPlan({

@@ -223,6 +223,16 @@ describe('TeacherHomeworkDeliveryPanel', () => {
     ).not.toBeInTheDocument();
     expect(getSpy).toHaveBeenCalledTimes(2);
   });
+
+  it('labels update runs as Assignment update', async () => {
+    vi.spyOn(externalNotificationClient, 'isEnabled').mockReturnValue(true);
+    const run = buildSampleRun({ runType: 'update', eventKind: 'homework_updated' });
+    vi.spyOn(externalNotificationClient, 'getDeliveriesResult').mockResolvedValue({ status: 'ok', data: [run] });
+
+    render(<TeacherHomeworkDeliveryPanel homeworkId="hw-1" />);
+
+    expect(await screen.findByText('Assignment update')).toBeInTheDocument();
+  });
 });
 
 it('keeps both the failed attempt and accepted retry for the same destination', async () => {

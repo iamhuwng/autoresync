@@ -10,6 +10,7 @@ import {
   type DestinationKind,
   type ExternalDeliveryMode,
   type HomeworkFlowKind,
+  type HomeworkNotificationEventKind,
   type NotificationAudience,
   type NotificationAudienceInput,
   type ResolvedNotificationPlan,
@@ -195,6 +196,7 @@ export function buildTemplateValuesForPlan(params: {
   readonly homeworkTitle: string;
   readonly audience: NotificationAudience;
   readonly effectiveDeadlineAt: number | null;
+  readonly changeSummary?: string;
 }): TemplateValues {
   return {
     className: params.audience.kind === 'class' ? params.audience.className || params.audience.classId : undefined,
@@ -202,6 +204,7 @@ export function buildTemplateValuesForPlan(params: {
     homeworkTitle: params.homeworkTitle.trim() || 'Untitled Homework',
     dueDate: formatExternalDueDate(params.effectiveDeadlineAt),
     homeworkLink: resolveSafeHomeworkLink(params.homeworkId || 'preview-assignment'),
+    changeSummary: params.changeSummary,
   };
 }
 
@@ -246,24 +249,28 @@ export function getDestinationKindLabel(kind: DestinationKind): string {
   }
 }
 
-export function announceExternalDispatchResult(result: ClientDispatchResponse): void {
+export function announceExternalDispatchResult(
+  result: ClientDispatchResponse,
+  eventKind: HomeworkNotificationEventKind = 'homework_assigned',
+): void {
   const { status, truthfulNote } = result.summary;
+  const subject = eventKind === 'homework_updated' ? 'Homework update notification' : 'External notification';
   if (status === 'completed') {
-    toast.success(`External notification accepted: ${truthfulNote}`);
+    toast.success(`${subject} accepted: ${truthfulNote}`);
     return;
   }
   if (status === 'partial') {
-    toast.warning(`External notification partially accepted: ${truthfulNote}`);
+    toast.warning(`${subject} partially accepted: ${truthfulNote}`);
     return;
   }
   if (status === 'failed') {
     toast.warning(
-      `Homework assigned, but external notification failed: ${result.error || truthfulNote}`,
+      `${eventKind === 'homework_updated' ? 'Homework saved' : 'Homework assigned'}, but ${subject.toLowerCase()} failed: ${result.error || truthfulNote}`,
     );
     return;
   }
   if (result.degraded || result.error) {
-    toast.info(`External notification skipped: ${result.error || truthfulNote}`);
+    toast.info(`${subject} skipped: ${result.error || truthfulNote}`);
   }
 }
 
@@ -272,10 +279,16 @@ export interface SafeExternalDispatchInput {
   readonly homeworkTitle: string;
   readonly plan: ResolvedNotificationPlan | null;
   readonly homeworkFlow?: HomeworkFlowKind;
+  readonly eventKind?: HomeworkNotificationEventKind;
+  readonly eventId?: string;
+  readonly runType?: 'assignment' | 'deadline_reminder' | 'update';
+  readonly changeSummary?: string;
 }
 
 const SCHEDULED_NOTIFICATION_MESSAGE =
   'Homework scheduled — automated release-time Zalo notifications are not enabled yet.';
+const SCHEDULED_UPDATE_NOTIFICATION_MESSAGE =
+  'Homework saved — update notifications cannot be sent before the scheduled start time.';
 
 /**
  * Dispatches external notifications after homework creation succeeds.
@@ -293,21 +306,32 @@ export async function dispatchExternalNotificationSafely(
   if (!input.plan.sendOnAssignment && !input.plan.send24hReminder) {
     return null;
   }
+  const eventKind: HomeworkNotificationEventKind = input.eventKind ?? (
+    input.plan.eventKind === 'homework_updated' ||
+    input.plan.eventKind === 'homework_deadline_reminder'
+      ? input.plan.eventKind
+      : 'homework_assigned'
+  );
+  const scheduledMsg = eventKind === 'homework_updated'
+    ? SCHEDULED_UPDATE_NOTIFICATION_MESSAGE
+    : SCHEDULED_NOTIFICATION_MESSAGE;
   if (input.plan.scheduledAvailableFrom !== undefined && Date.now() < input.plan.scheduledAvailableFrom) {
-    toast.info(SCHEDULED_NOTIFICATION_MESSAGE);
+    toast.info(scheduledMsg);
     return null;
   }
-
   try {
     const templateValues = buildTemplateValuesForPlan({
       homeworkId: input.homeworkId,
       homeworkTitle: input.homeworkTitle,
       audience: input.plan.audience,
       effectiveDeadlineAt: input.plan.effectiveDeadlineAt,
+      changeSummary: input.changeSummary,
     });
     const result = await externalNotificationClient.dispatch({
-      eventId: `hw-assign_${input.homeworkId}`.slice(0, 128),
-      eventKind: input.plan.eventKind,
+      eventId: (input.eventId ?? (eventKind === 'homework_updated'
+        ? `hw-update_${input.homeworkId}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+        : `hw-assign_${input.homeworkId}`)).slice(0, 128),
+      eventKind,
       entityId: input.homeworkId,
       homeworkTitle: input.homeworkTitle,
       plan: input.plan,
@@ -315,9 +339,10 @@ export async function dispatchExternalNotificationSafely(
       recipients: [],
       requestedAt: Date.now(),
       templateValues,
+      ...(input.runType ? { runType: input.runType } : {}),
     });
-    if (result.code === 'NOT_YET_AVAILABLE') toast.info(SCHEDULED_NOTIFICATION_MESSAGE);
-    else announceExternalDispatchResult(result);
+    if (result.code === 'NOT_YET_AVAILABLE') toast.info(scheduledMsg);
+    else announceExternalDispatchResult(result, eventKind);
     return result;
   } catch (err) {
     const reason =
@@ -325,7 +350,7 @@ export async function dispatchExternalNotificationSafely(
         ? err.message
         : 'External notification service is currently unavailable.';
     toast.warning(
-      `Homework assigned, but external notification could not be sent: ${reason}`,
+      `${eventKind === 'homework_updated' ? 'Homework saved' : 'Homework assigned'}, but external notification could not be sent: ${reason}`,
     );
     return null;
   }

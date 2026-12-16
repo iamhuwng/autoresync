@@ -10,7 +10,7 @@
  * @security Critical for protecting user data at the component level
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSecureService } from './useSecureService';
 import { validateOwnership, ValidationResult } from '../services/securityMiddleware';
 import { subscribeToAssignments } from '../services/assignmentManager';
@@ -73,6 +73,10 @@ export const useOwnershipCheck = (
     const [error, setError] = useState<string | null>(null);
     const [checkId, setCheckId] = useState(0);
     const [liveAssignmentAllowed, setLiveAssignmentAllowed] = useState<boolean | null>(null);
+    const requestKey = `${resourceType}:${resourceOwnerId ?? ''}:${Boolean(options?.skip)}`;
+    const previousRequestKeyRef = useRef(requestKey);
+    const checkSeqRef = useRef(0);
+    const requestChanged = previousRequestKeyRef.current !== requestKey;
 
     const shouldMonitorLiveAssignments = Boolean(
         authContext?.userRole === 'teacher'
@@ -87,6 +91,8 @@ export const useOwnershipCheck = (
 
     // Function to perform the check
     const performCheck = useCallback(async () => {
+        const reqSeq = ++checkSeqRef.current;
+
         // Skip if explicitly requested or no owner ID yet
         if (options?.skip || !resourceOwnerId) {
             setLoading(false);
@@ -134,8 +140,10 @@ export const useOwnershipCheck = (
                 resourceOwnerId,
                 options?.resourceDetails
             );
+            if (checkSeqRef.current !== reqSeq) return;
             setCheckResult(result);
         } catch (err) {
+            if (checkSeqRef.current !== reqSeq) return;
             console.error('[useOwnershipCheck] Validation failed:', err);
             setError(err instanceof Error ? err.message : 'Ownership check failed');
             setCheckResult({
@@ -144,7 +152,9 @@ export const useOwnershipCheck = (
                 message: 'Failed to verify access',
             });
         } finally {
-            setLoading(false);
+            if (checkSeqRef.current === reqSeq) {
+                setLoading(false);
+            }
         }
     }, [
         authContext,
@@ -185,7 +195,14 @@ export const useOwnershipCheck = (
     // Run the check when dependencies change
     useEffect(() => {
         performCheck();
+        return () => {
+            checkSeqRef.current += 1;
+        };
     }, [performCheck]);
+
+    useEffect(() => {
+        previousRequestKeyRef.current = requestKey;
+    }, [requestKey]);
 
     // Function to manually recheck
     const recheck = useCallback(() => {
@@ -210,8 +227,8 @@ export const useOwnershipCheck = (
 
     return {
         allowed: checkResult?.allowed ?? false,
-        loading: loading || authLoading,
-        error,
+        loading: loading || authLoading || requestChanged,
+        error: requestChanged ? null : error,
         denialReason: getDenialReason(),
         recheck,
     };

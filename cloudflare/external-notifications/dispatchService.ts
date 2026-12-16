@@ -36,6 +36,11 @@ function nonEmptyTemplateText(value: unknown): string | undefined {
     return raw && !EMPTY_PLACEHOLDER_ONLY.test(raw) ? raw : undefined;
 }
 
+function safeChangeSummary(value: unknown): string | undefined {
+    const text = nonEmptyTemplateText(value);
+    return text ? text.slice(0, 280).trim() : undefined;
+}
+
 export function renderMessages(
     plan: ResolvedNotificationPlan,
     input: Pick<DispatchServiceInput, 'homeworkTitle' | 'templateValues'>,
@@ -43,8 +48,8 @@ export function renderMessages(
     appOrigin: string,
 ) {
     const { eventKind, audience, effectiveDeliveryMode } = plan;
-    if (eventKind !== 'homework_assigned' && eventKind !== 'homework_deadline_reminder') {
-        throw new ServiceHttpError(400, 'INVALID_EVENT_KIND', 'Only homework assignments and deadline reminders are supported.');
+    if (eventKind !== 'homework_assigned' && eventKind !== 'homework_deadline_reminder' && eventKind !== 'homework_updated') {
+        throw new ServiceHttpError(400, 'INVALID_EVENT_KIND', 'Unsupported homework notification event.');
     }
     if (input.templateValues !== undefined &&
         (!input.templateValues || typeof input.templateValues !== 'object' || Array.isArray(input.templateValues))) {
@@ -63,6 +68,7 @@ export function renderMessages(
             ?? nonEmptyTemplateText(input.homeworkTitle),
         dueDate: dueDate ? dueDate.toISOString() : 'No deadline',
         homeworkLink: buildHomeworkAppUrl(homeworkId, appOrigin),
+        changeSummary: safeChangeSummary(input.templateValues?.changeSummary),
     };
     const customTemplate = templateText(plan.customTemplate);
     const render = (scope: 'group_class' | 'group_saved' | 'individual') => {
@@ -97,6 +103,12 @@ async function loadOrCreateRun(
     now: number,
 ): Promise<{ readonly run: StoredDeliveryRun; readonly created: boolean }> {
     const { store } = deps;
+    if (input.runType !== undefined && !['assignment', 'deadline_reminder', 'update'].includes(input.runType)) {
+        throw new ServiceHttpError(400, 'INVALID_RUN_TYPE', 'Unsupported notification delivery run type.');
+    }
+    if (input.eventKind === 'homework_updated' && input.runType !== undefined && input.runType !== 'update') {
+        throw new ServiceHttpError(400, 'INVALID_RUN_TYPE', 'Homework updates require an update delivery run type.');
+    }
     const existing = await store.getDeliveryRun(homeworkId, runId);
     if (existing) return { run: existing, created: false };
     const { customTemplate, ...deliveryOverrides } = input.overrides ?? {};
@@ -131,7 +143,9 @@ async function loadOrCreateRun(
     );
     await assertHomeworkAudienceAuthorized(store, caller, homework, plan.audience);
 
-    const skipped = plan.effectiveDeliveryMode === 'none' || (plan.eventKind === 'homework_assigned' && !plan.sendOnAssignment);
+    const skipped =
+        plan.effectiveDeliveryMode === 'none' ||
+        ((plan.eventKind === 'homework_assigned' || plan.eventKind === 'homework_updated') && !plan.sendOnAssignment);
     if (!skipped || plan.eventKind === 'homework_assigned') {
         assertCommittedTimingReady(
             homework,
@@ -151,15 +165,17 @@ async function loadOrCreateRun(
     const classNameVal = nonEmptyTemplateText(input.templateValues?.className);
     const groupNameVal = nonEmptyTemplateText(input.templateValues?.groupName);
     const titleVal = nonEmptyTemplateText(input.templateValues?.homeworkTitle);
+    const changeSummaryVal = safeChangeSummary(input.templateValues?.changeSummary);
     const sanitizedTemplateValues = {
         ...(classNameVal !== undefined ? { className: classNameVal } : {}),
         ...(groupNameVal !== undefined ? { groupName: groupNameVal } : {}),
         ...(titleVal !== undefined ? { homeworkTitle: titleVal } : {}),
+        ...(changeSummaryVal !== undefined ? { changeSummary: changeSummaryVal } : {}),
     };
     const hasTemplateValues = Object.keys(sanitizedTemplateValues).length > 0;
     const run: StoredDeliveryRun = {
         runId, eventId: runId, eventKind: plan.eventKind,
-        runType: input.runType ?? (plan.eventKind === 'homework_deadline_reminder' ? 'deadline_reminder' : 'assignment'),
+        runType: input.runType ?? (plan.eventKind === 'homework_deadline_reminder' ? 'deadline_reminder' : plan.eventKind === 'homework_updated' ? 'update' : 'assignment'),
         homeworkId, homeworkTitle: nonEmptyTemplateText(input.homeworkTitle) || homeworkId, teacherId, plan,
         templateValuesCaptured: true,
         ...(hasTemplateValues ? { templateValues: sanitizedTemplateValues } : {}),
@@ -189,7 +205,7 @@ export function refreshRunForCommittedDeadline(
             : { ...run.plan, effectiveDeadlineAt: nextDeadline };
     const skipped =
         updatedPlan.effectiveDeliveryMode === 'none' ||
-        (updatedPlan.eventKind === 'homework_assigned' && !updatedPlan.sendOnAssignment);
+        ((updatedPlan.eventKind === 'homework_assigned' || updatedPlan.eventKind === 'homework_updated') && !updatedPlan.sendOnAssignment);
     if (skipped) {
         return updatedPlan === run.plan ? run : { ...run, plan: updatedPlan };
     }

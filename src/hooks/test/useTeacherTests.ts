@@ -144,6 +144,7 @@ export function useTeacherTests(options: UseTeacherTestsOptions = {}) {
   const scopeKey = `${enabled}:${listScope}:${ownerId ?? ''}:${testTypeId ?? ''}`;
   const activeScope = useRef(scopeKey);
   activeScope.current = scopeKey;
+  const renderedScope = useRef(scopeKey);
   const requestVersion = useRef(0);
   const moreInFlight = useRef(false);
   const loadedPageCount = useRef(1);
@@ -169,6 +170,7 @@ export function useTeacherTests(options: UseTeacherTestsOptions = {}) {
     readMaterialSummaries(buildQuery(), pageCursor), [buildQuery]);
 
   useEffect(() => {
+    renderedScope.current = scopeKey;
     let isSubscribed = true;
     let unsubscribe: (() => void) | undefined;
     let initialSnapshot = true;
@@ -536,8 +538,8 @@ export function useTeacherTests(options: UseTeacherTestsOptions = {}) {
 
   return {
     tests,
-    loading,
-    error,
+    loading: loading || renderedScope.current !== scopeKey,
+    error: renderedScope.current === scopeKey ? error : null,
     loadedScope,
     hasMore,
     hasLoadedMore,

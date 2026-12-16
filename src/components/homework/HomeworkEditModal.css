@@ -1,7 +1,89 @@
 /* ============================================================================
- * HomeworkEditModal.css — Minimal edit-specific styles layered on HomeworkModalShell
+ * HomeworkEditModal.css — Simplified Warm-Matte Edit Modal Styles
+ * Layered on HomeworkModalShell (.hw-sd-opt, .hw-badge, .hw-field-grid)
  * ============================================================================ */
 
-.hw-edit-modal .hw-context-strip-title {
-  overflow-wrap: anywhere;
+.hw-edit-header-badges {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.hw-edit-target-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 15rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 5px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--hw-text-secondary);
+  background: var(--hw-bg-subtle);
+  border: 1px solid var(--hw-border);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hw-edit-core {
+  padding: 1rem 1.375rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.hw-edit-schedule {
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--hw-border);
+}
+
+.hw-edit-opt-preview {
+  font-variant-numeric: tabular-nums;
+}
+
+.hw-edit-changes-wrap {
+  padding: 0.75rem 1.375rem;
+  border-top: 1px solid var(--hw-border);
+  background: var(--hw-bg-canvas);
+}
+
+.hw-edit-modal .ext-notif-bar {
+  padding-inline: 1.375rem;
+}
+
+.hw-edit-modal .ext-notif-tray__body {
+  padding-inline: 1.375rem;
+}
+
+@media (max-width: 768px) {
+  .hw-edit-core {
+    padding: 0.9rem 1rem;
+  }
+
+  .hw-edit-changes-wrap {
+    padding: 0.7rem 1rem;
+  }
+
+  .hw-edit-modal .hw-sd-opt > summary,
+  .hw-edit-modal .hw-sd-opt__body,
+  .hw-edit-modal .ext-notif-bar,
+  .hw-edit-modal .ext-notif-tray__body {
+    padding-inline: 1rem;
+  }
+
+  .hw-edit-target-chip {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 768px), (any-pointer: coarse) {
+  .hw-edit-modal .hw-sd-opt > summary,
+  .hw-edit-modal .ext-notif-bar__toggle,
+  .hw-edit-modal .ext-notif-seg__item {
+    min-height: 44px;
+  }
 }

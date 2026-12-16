@@ -11,6 +11,50 @@ import {
 } from '../index';
 
 describe('templates and authenticated links', () => {
+    it.each(['group_class', 'group_saved', 'individual'] as const)(
+        'renders sanitized, bounded homework update summaries for %s',
+        (scope) => {
+            const rendered = renderNotificationTemplate({
+                eventKind: 'homework_updated',
+                scope,
+                values: {
+                    className: '10A',
+                    groupName: 'Study group',
+                    homeworkTitle: 'Reading',
+                    changeSummary: `  Added\u0000   two questions\n\n${'x'.repeat(400)}  `,
+                    homeworkLink: '/student/homework/hw-update',
+                },
+                includesGroupDestination: scope !== 'individual',
+            });
+
+            expect(rendered.isValid).toBe(true);
+            expect(rendered.text).toContain('Changes: Added two questions');
+            expect(rendered.text).not.toMatch(/[\u0000-\u001F]/u);
+            expect(rendered.text).not.toContain('  ');
+            expect(rendered.text).toContain('x'.repeat(280 - 'Added two questions'.length - 1));
+        },
+    );
+
+    it('removes the empty Changes clause when an update summary is absent', () => {
+        for (const changeSummary of [undefined, ' \n\t ']) {
+            const rendered = renderNotificationTemplate({
+                eventKind: 'homework_updated',
+                scope: 'individual',
+                values: {
+                    homeworkTitle: 'Reading',
+                    changeSummary,
+                    homeworkLink: '/student/homework/hw-update',
+                },
+                includesGroupDestination: false,
+            });
+
+            expect(rendered.isValid).toBe(true);
+            expect(rendered.text).not.toContain('Changes:');
+            expect(rendered.text).not.toMatch(/\.\s*\./u);
+            expect(rendered.text).not.toMatch(/\s{2,}/u);
+        }
+    });
+
     it('builds standard role-authenticated homework links via buildRoute without tokens', () => {
         expect(buildHomeworkAppUrl('hw_123')).toBe('/student/homework/hw_123');
         expect(buildHomeworkAppUrl('hw_123', 'https://kahut1.web.app/')).toBe(
@@ -166,6 +210,23 @@ describe('outcomes and safe idempotent retry', () => {
 });
 
 describe('buildTeacherFailureAlert', () => {
+    it('uses update-specific title and dedupe key for homework update failures', () => {
+        const summary = summarizeDeliveryOutcomes([
+            { destinationKey: 'student:s1', destinationKind: 'zalo_private', status: 'failed', attemptedAt: 1 },
+        ]);
+        const alert = buildTeacherFailureAlert({
+            homeworkId: 'hw-update',
+            homeworkTitle: 'Reading',
+            runType: 'update',
+            runId: 'run-9',
+            summary,
+        });
+        expect(alert).toMatchObject({
+            title: 'Homework update notification delivery issue',
+            dedupeKey: 'ext-notif-alert:hw-update:update:run-9',
+        });
+    });
+
     it('emits at most one alert with Teacher Homework Detail link and skips non-failure runs', () => {
         const partialFailure = summarizeDeliveryOutcomes([
             {

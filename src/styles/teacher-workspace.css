@@ -16,6 +16,7 @@
     block-size: 100dvh;
     overflow: auto;
     scrollbar-gutter: stable;
+    scroll-padding-block-start: calc(72px + env(safe-area-inset-top, 0px));
     color: var(--teacher-ink);
     background: radial-gradient(ellipse 64% 48% at 92% 4%, rgba(222,235,217,.48), transparent 65%),
         radial-gradient(ellipse 56% 44% at 8% 12%, rgba(244,234,216,.38), transparent 66%), var(--teacher-canvas);
@@ -60,3 +61,8 @@
     .teacher-workspace-layout { --teacher-control-size: 44px; --teacher-page-inline: 14px; }
 }
 @media (pointer: coarse) { .teacher-workspace-layout { --teacher-control-size: 44px; } }
+.teacher-workspace-route-loading {
+    max-inline-size: 1300px;
+    margin-inline: auto;
+    padding: 36px var(--teacher-page-inline);
+}

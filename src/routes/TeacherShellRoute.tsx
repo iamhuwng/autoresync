@@ -1,8 +1,9 @@
-import React, { useCallback } from 'react';
+import React, { Suspense, useCallback } from 'react';
 import { Outlet } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
 import { TeacherHeader } from '../components/navigation';
+import { TeacherStateBlock } from '../components/teacher-ui';
 import { toast } from '../components/modern/ToastNotification';
 import { TeacherShellProvider, useTeacherShellContext } from '../context/TeacherShellContext';
 import '../styles/teacher-workspace.css';
@@ -76,7 +77,15 @@ const TeacherShellFrame: React.FC = () => {
                         beforeNavigate={shell?.runNavigationGuard}
                     />
                 )}
-                <Outlet />
+                <Suspense
+                    fallback={
+                        <div className="teacher-workspace-route-loading" aria-live="polite">
+                            <TeacherStateBlock variant="loading" title="Loading workspace…" />
+                        </div>
+                    }
+                >
+                    <Outlet />
+                </Suspense>
             </div>
         </div>
     );
