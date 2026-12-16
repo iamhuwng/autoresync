@@ -978,6 +978,7 @@ test('synthetics-shadow workflow enforces workflow_dispatch, job-scoped OIDC per
   assert.match(yaml, /^name: Synthetics Shadow Probe$/mu);
   assert.match(yaml, /^on:\r?\n  workflow_dispatch:/mu);
   assert.match(yaml, /^permissions:\r?\n  contents: read\r?\n\r?\nconcurrency:/mu);
+  assert.match(yaml, /authenticated-shadow-probe:[\s\S]*?runs-on: ubuntu-24\.04/u);
   assert.match(yaml, /authenticated-shadow-probe:[\s\S]*?permissions:\r?\n      contents: read\r?\n      id-token: write/u);
   assert.match(yaml, /target_origin:[\s\S]*?type: choice\r?\n        options:\r?\n          - 'https:\/\/kahut1\.web\.app'\r?\n          - 'https:\/\/hocthem\.net'/u);
   assert.match(yaml, /group: luyentap-synthetics-shadow/u);
