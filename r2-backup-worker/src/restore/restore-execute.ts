@@ -18,6 +18,7 @@ import type {
 } from '../types';
 import type { BackupR2Client } from '../utils/r2-client';
 import type { StatusTracker } from '../backup/status-tracker';
+import { RTDB_SELECTIVE_CHILD_NODES, readSelectiveRtdbNode } from '../backup/data-backup';
 import { TokenCache } from '../auth/google-oauth';
 import { extractBackupZip } from '../utils/zip';
 import { createBackupZip } from '../utils/zip';
@@ -713,6 +714,20 @@ async function createPreRestoreSnapshot(
 
     for (const nodeName of nodesToBackup) {
         const currentToken = await tokenCache.getToken();
+        const selectiveChildren = Object.prototype.hasOwnProperty.call(RTDB_SELECTIVE_CHILD_NODES, nodeName)
+            ? RTDB_SELECTIVE_CHILD_NODES[nodeName]
+            : undefined;
+        if (selectiveChildren) {
+            const selected = await readSelectiveRtdbNode(
+                env.FIREBASE_DB_URL,
+                nodeName,
+                selectiveChildren,
+                currentToken,
+            );
+            rtdbData[nodeName] = selected.data;
+            entityCounts[nodeName] = selected.count;
+            continue;
+        }
         const nodeUrl = `${env.FIREBASE_DB_URL}/${nodeName}.json?access_token=${currentToken}`;
         const res = await fetch(nodeUrl);
         if (res.ok) {

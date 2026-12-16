@@ -1,0 +1,251 @@
+name: RTDB Retention Purge
+# Weekly unattended maintenance (production-maintenance) and manual approval-gated purge/scrub (production).
+
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'Count-only snapshot, dry-run plan, or live retention purge + historical audit email scrub'
+        required: true
+        default: snapshot-counts
+        type: choice
+        options:
+          - snapshot-counts
+          - dry-run
+          - live-purge-and-scrub
+      confirm_production_purge:
+        description: 'Required for live-purge-and-scrub: type PURGE_PRODUCTION_RETENTION'
+        required: false
+        type: string
+      synthetic_uid:
+        description: 'Optional Reading V2 synthetic probe student UID for orphaned solo_practice cleanup'
+        required: false
+        type: string
+
+concurrency:
+  group: luyentap-rtdb-retention-purge
+  cancel-in-progress: false
+
+jobs:
+  weekly-maintenance:
+    if: ${{ github.repository == 'iamhuwng/autoresync' && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production-maintenance
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Require maintenance Firebase federation configuration
+        env:
+          WORKLOAD_IDENTITY_PROVIDER: ${{ vars.LUYENTAP_PRODUCTION_MAINTENANCE_GOOGLE_WORKLOAD_IDENTITY_PROVIDER || vars.LUYENTAP_PRODUCTION_GOOGLE_WORKLOAD_IDENTITY_PROVIDER }}
+          SERVICE_ACCOUNT: ${{ vars.LUYENTAP_PRODUCTION_MAINTENANCE_GOOGLE_SERVICE_ACCOUNT || vars.LUYENTAP_PRODUCTION_GOOGLE_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          test -n "$WORKLOAD_IDENTITY_PROVIDER"
+          test -n "$SERVICE_ACCOUNT"
+      - uses: ./.github/actions/assert-oidc-cleanup
+        with:
+          path: ${{ runner.temp }}/gha-creds.json
+      - id: google-auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.LUYENTAP_PRODUCTION_MAINTENANCE_GOOGLE_WORKLOAD_IDENTITY_PROVIDER || vars.LUYENTAP_PRODUCTION_GOOGLE_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.LUYENTAP_PRODUCTION_MAINTENANCE_GOOGLE_SERVICE_ACCOUNT || vars.LUYENTAP_PRODUCTION_GOOGLE_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: |
+            https://www.googleapis.com/auth/cloud-platform
+            https://www.googleapis.com/auth/firebase.database
+            https://www.googleapis.com/auth/userinfo.email
+          create_credentials_file: true
+          export_environment_variables: true
+          cleanup_credentials: true
+      - name: Export scoped Firebase REST token
+        env:
+          GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.google-auth.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          test -n "$GOOGLE_OAUTH_ACCESS_TOKEN"
+          printf 'GOOGLE_OAUTH_ACCESS_TOKEN=%s\n' "$GOOGLE_OAUTH_ACCESS_TOKEN" >> "$GITHUB_ENV"
+      - name: Keep federation credentials outside the checkout
+        run: node scripts/relocate-oidc-credentials.mjs
+      - name: Run weekly RTDB retention purge
+        env:
+          SYNTHETIC_PROBE_UID: ${{ vars.LUYENTAP_SYNTHETIC_PROBE_UID }}
+        run: |
+          set -euo pipefail
+          args=(--project temp-a1437 --confirm-production-purge --json)
+          if [ -n "${SYNTHETIC_PROBE_UID:-}" ]; then
+            args+=(--synthetic-uid "$SYNTHETIC_PROBE_UID")
+          fi
+          node scripts/purge-rtdb-retention.mjs "${args[@]}" > "$RUNNER_TEMP/weekly-purge-result.json"
+          cat "$RUNNER_TEMP/weekly-purge-result.json"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "## Weekly RTDB Retention Purge"
+              echo '```json'
+              cat "$RUNNER_TEMP/weekly-purge-result.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  manual-purge:
+    if: ${{ github.repository == 'iamhuwng/autoresync' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Validate manual confirmation gate
+        env:
+          OPERATION: ${{ inputs.operation }}
+          CONFIRM_PRODUCTION_PURGE: ${{ inputs.confirm_production_purge }}
+        run: |
+          set -euo pipefail
+          if [ "$OPERATION" = "live-purge-and-scrub" ] && [ "$CONFIRM_PRODUCTION_PURGE" != "PURGE_PRODUCTION_RETENTION" ]; then
+            echo "Refusing live-purge-and-scrub: confirm_production_purge must equal PURGE_PRODUCTION_RETENTION." >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Require production Firebase federation configuration
+        env:
+          WORKLOAD_IDENTITY_PROVIDER: ${{ vars.LUYENTAP_PRODUCTION_GOOGLE_WORKLOAD_IDENTITY_PROVIDER }}
+          SERVICE_ACCOUNT: ${{ vars.LUYENTAP_PRODUCTION_MAINTENANCE_GOOGLE_SERVICE_ACCOUNT || vars.LUYENTAP_PRODUCTION_GOOGLE_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          test -n "$WORKLOAD_IDENTITY_PROVIDER"
+          test -n "$SERVICE_ACCOUNT"
+      - uses: ./.github/actions/assert-oidc-cleanup
+        with:
+          path: ${{ runner.temp }}/gha-creds.json
+      - id: google-auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.LUYENTAP_PRODUCTION_GOOGLE_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.LUYENTAP_PRODUCTION_MAINTENANCE_GOOGLE_SERVICE_ACCOUNT || vars.LUYENTAP_PRODUCTION_GOOGLE_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: |
+            https://www.googleapis.com/auth/cloud-platform
+            https://www.googleapis.com/auth/firebase.database
+            https://www.googleapis.com/auth/userinfo.email
+          create_credentials_file: true
+          export_environment_variables: true
+          cleanup_credentials: true
+      - name: Export scoped Firebase REST token
+        env:
+          GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.google-auth.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          test -n "$GOOGLE_OAUTH_ACCESS_TOKEN"
+          printf 'GOOGLE_OAUTH_ACCESS_TOKEN=%s\n' "$GOOGLE_OAUTH_ACCESS_TOKEN" >> "$GITHUB_ENV"
+      - name: Keep federation credentials outside the checkout
+        run: node scripts/relocate-oidc-credentials.mjs
+      - name: Capture pre-operation count-only snapshot
+        if: ${{ inputs.operation == 'snapshot-counts' || inputs.operation == 'live-purge-and-scrub' }}
+        env:
+          SYNTHETIC_UID: ${{ inputs.synthetic_uid }}
+        run: |
+          set -euo pipefail
+          args=(--project temp-a1437 --snapshot-counts --json)
+          if [ -n "${SYNTHETIC_UID:-}" ]; then
+            args+=(--synthetic-uid "$SYNTHETIC_UID")
+          fi
+          node scripts/purge-rtdb-retention.mjs "${args[@]}" > "$RUNNER_TEMP/pre-snapshot.json"
+          cat "$RUNNER_TEMP/pre-snapshot.json"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "## Pre-Operation Snapshot Counts"
+              echo '```json'
+              cat "$RUNNER_TEMP/pre-snapshot.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Run dry-run retention plan and email scrub preview
+        if: ${{ inputs.operation == 'dry-run' }}
+        env:
+          SYNTHETIC_UID: ${{ inputs.synthetic_uid }}
+        run: |
+          set -euo pipefail
+          args=(--project temp-a1437 --dry-run --scrub-audit-emails --json)
+          if [ -n "${SYNTHETIC_UID:-}" ]; then
+            args+=(--synthetic-uid "$SYNTHETIC_UID")
+          fi
+          node scripts/purge-rtdb-retention.mjs "${args[@]}" > "$RUNNER_TEMP/dry-run-result.json"
+          cat "$RUNNER_TEMP/dry-run-result.json"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "## RTDB Retention Dry-Run Plan"
+              echo '```json'
+              cat "$RUNNER_TEMP/dry-run-result.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Execute live retention purge and historical audit email scrub
+        if: ${{ inputs.operation == 'live-purge-and-scrub' }}
+        env:
+          CONFIRM_PRODUCTION_PURGE: ${{ inputs.confirm_production_purge }}
+          SYNTHETIC_UID: ${{ inputs.synthetic_uid }}
+        run: |
+          set -euo pipefail
+          test "$CONFIRM_PRODUCTION_PURGE" = "PURGE_PRODUCTION_RETENTION"
+          args=(--project temp-a1437 --confirm-production-purge --scrub-audit-emails --json)
+          if [ -n "${SYNTHETIC_UID:-}" ]; then
+            args+=(--synthetic-uid "$SYNTHETIC_UID")
+          fi
+          node scripts/purge-rtdb-retention.mjs "${args[@]}" > "$RUNNER_TEMP/live-purge-result.json"
+          cat "$RUNNER_TEMP/live-purge-result.json"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "## Live RTDB Retention Purge & Email Scrub"
+              echo '```json'
+              cat "$RUNNER_TEMP/live-purge-result.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Capture and verify post-purge count-only readback
+        if: ${{ inputs.operation == 'live-purge-and-scrub' }}
+        env:
+          SYNTHETIC_UID: ${{ inputs.synthetic_uid }}
+        run: |
+          set -euo pipefail
+          args=(--project temp-a1437 --snapshot-counts --json)
+          if [ -n "${SYNTHETIC_UID:-}" ]; then
+            args+=(--synthetic-uid "$SYNTHETIC_UID")
+          fi
+          node scripts/purge-rtdb-retention.mjs "${args[@]}" > "$RUNNER_TEMP/post-snapshot.json"
+          cat "$RUNNER_TEMP/post-snapshot.json"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "## Post-Purge Snapshot Counts"
+              echo '```json'
+              cat "$RUNNER_TEMP/post-snapshot.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          jq -e '
+            .counts.reportsEvents.topLevelKeys == 0
+            and .counts.reportsErrors.expiredDateBuckets == 0
+            and .counts.auditLogs.entriesWithAnyEmail == 0
+            and .counts.auditLogs.truncated == false
+          ' "$RUNNER_TEMP/post-snapshot.json" > /dev/null

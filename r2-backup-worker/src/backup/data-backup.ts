@@ -36,7 +36,7 @@ import type { BookMetadataBackupInventory } from '../types';
 
 const RTDB_EXCLUDE = ['system_flags'];
 const RTDB_REQUIRED_NODES = ['listening_authoring', 'listening_v2', 'book_activity', 'student_agenda', 'teacher_student_done', 'teacher_schedules'];
-const RTDB_SELECTIVE_CHILD_NODES: Readonly<Record<string, readonly string[]>> = {
+export const RTDB_SELECTIVE_CHILD_NODES: Readonly<Record<string, readonly string[]>> = {
     reports: ['config', 'result_visibility'],
 };
 const FIRESTORE_EXCLUDE = ['parsingCache'];
@@ -68,6 +68,49 @@ interface StepMeta {
     firestoreSkipReason: string | null;
     firestoreCollectionsIncluded: string[];
     firestoreDocsRead: number;
+}
+
+export interface SelectiveRtdbNodeResult {
+    readonly data: Record<string, unknown>;
+    readonly bytes: number;
+    readonly count: number;
+}
+
+/**
+ * Read only allowlisted child subtrees of a selective RTDB node (e.g.
+ * `/reports/config` and `/reports/result_visibility`), never fetching the
+ * parent root or excluded telemetry children.
+ */
+export async function readSelectiveRtdbNode(
+    firebaseDbUrl: string,
+    nodeName: string,
+    childKeys: readonly string[],
+    token: string,
+    fetchImpl: typeof fetch = fetch,
+): Promise<SelectiveRtdbNodeResult> {
+    const selectedData: Record<string, unknown> = {};
+    let bytes = 0;
+    const childResults = await Promise.all(childKeys.map(async (childKey) => {
+        const res = await fetchImpl(`${firebaseDbUrl}/${nodeName}/${childKey}.json`, {
+            headers: { 'Authorization': `Bearer ${token}` },
+        });
+        if (!res.ok) return { childKey, data: null as unknown, bytes: 0 };
+        const childData = await res.json() as unknown;
+        const cl = res.headers.get('Content-Length');
+        const childBytes = cl ? parseInt(cl, 10) : (childData != null ? JSON.stringify(childData).length : 0);
+        return { childKey, data: childData, bytes: childBytes };
+    }));
+    for (const child of childResults) {
+        bytes += child.bytes;
+        if (child.data !== null && child.data !== undefined) {
+            selectedData[child.childKey] = child.data;
+        }
+    }
+    return {
+        data: selectedData,
+        bytes,
+        count: Object.keys(selectedData).length,
+    };
 }
 
 /**
@@ -156,31 +199,21 @@ export async function executeStep1_RTDB(
 
             const currentToken = await tokenCache.getToken();
             const results = await Promise.all(batch.map(async (nodeName) => {
-                const selectiveChildren = RTDB_SELECTIVE_CHILD_NODES[nodeName];
+                const selectiveChildren = Object.prototype.hasOwnProperty.call(RTDB_SELECTIVE_CHILD_NODES, nodeName)
+                    ? RTDB_SELECTIVE_CHILD_NODES[nodeName]
+                    : undefined;
                 if (selectiveChildren) {
-                    const selectedData: Record<string, unknown> = {};
-                    let bytes = 0;
-                    const childResults = await Promise.all(selectiveChildren.map(async (childKey) => {
-                        const res = await fetch(`${env.FIREBASE_DB_URL}/${nodeName}/${childKey}.json`, {
-                            headers: { 'Authorization': `Bearer ${currentToken}` },
-                        });
-                        if (!res.ok) return { childKey, data: null as unknown, bytes: 0 };
-                        const childData = await res.json() as unknown;
-                        const cl = res.headers.get('Content-Length');
-                        const childBytes = cl ? parseInt(cl, 10) : (childData != null ? JSON.stringify(childData).length : 0);
-                        return { childKey, data: childData, bytes: childBytes };
-                    }));
-                    for (const child of childResults) {
-                        bytes += child.bytes;
-                        if (child.data !== null && child.data !== undefined) {
-                            selectedData[child.childKey] = child.data;
-                        }
-                    }
+                    const selected = await readSelectiveRtdbNode(
+                        env.FIREBASE_DB_URL,
+                        nodeName,
+                        selectiveChildren,
+                        currentToken,
+                    );
                     return {
                         nodeName,
-                        data: selectedData,
-                        bytes,
-                        count: Object.keys(selectedData).length,
+                        data: selected.data,
+                        bytes: selected.bytes,
+                        count: selected.count,
                     };
                 }
                 const res = await fetch(`${env.FIREBASE_DB_URL}/${nodeName}.json`, {
