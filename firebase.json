@@ -98,7 +98,7 @@
           ]
         },
         {
-          "source": "/@(vite.svg|plant-cell.png)",
+          "source": "/vite.svg",
           "headers": [
             {
               "key": "Cache-Control",

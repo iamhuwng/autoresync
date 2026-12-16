@@ -6,12 +6,13 @@ External cloud infrastructure, project boundaries, quota limits, and operational
 
 | Environment | Firebase Project | Hosting / URL | Purpose |
 |---|---|---|---|
-| **Production** | `temp-a1437` | `https://kahut1.web.app` · custom domain `https://hocthem.net` | Live service — never target from feature branches or local dev; both origins serve the same Hosting site (canonical probe origin in [`observability-and-privacy.md`](observability-and-privacy.md)) |
-| **Spare QA** | `luyentap-pdf-qa-20261021` | `http://localhost:5173–5182` | Default `npm.cmd run dev` & `preview:spare` target; avoids headless Google OAuth blocks (no hosted Spare site, no Spare `luyentap-release.json`, and no Spare `r2-backup-worker`) |
+| **Production** | `temp-a1437` | `https://kahut1.web.app` · custom domain `https://hocthem.net` | Live service on Firebase Hosting (tiered caching active; Cloudflare Workers Static Assets migration staged on Spare QA) — never target from feature branches or local dev; both origins serve the same Hosting site (canonical probe origin in [`observability-and-privacy.md`](observability-and-privacy.md)) |
+| **Spare QA** | `luyentap-pdf-qa-20261021` | `http://localhost:5173–5182` · edge preview `https://next.hocthem.net` (`luyentap-web-staging`) | Default `npm.cmd run dev` & `preview:spare` target plus Cloudflare Workers Static Assets spare preview locked to `dist-spare/` (no Spare `luyentap-release.json` and no Spare `r2-backup-worker`) |
 | **Emulators** | Disposable local | `npm.cmd run dev:emulators` | Fully offline RTDB/Firestore/Auth emulator run (`npm.cmd run firebase:bootstrap-local`) |
 
 - **Localhost URL policy:** Always use `http://localhost:<port>/login` (never `127.0.0.1`). Teacher default is `5173`; student default is `5174`; `npm.cmd run dev -- --port auto` selects a free port in the whitelisted `5173–5182` CORS pool supported by `luyentap-qualification-upload-signer`.
 - **Dev Quick Login recovery:** `npm.cmd run spare:sync-from-live --only auth` intentionally strips `passwordHash` and `salt`. After any confirmed Spare sync, run `npm.cmd run spare:provision-dev-accounts` to restore `teacher@test.com` / `student@test.com` credentials and `/users/{uid}` profiles (the helper hard-refuses `temp-a1437`). Never copy R2/B2 media objects during Spare sync.
+- **Spare edge isolation (`next.hocthem.net`):** `luyentap-web-staging` serves only `dist-spare/` bound to `luyentap-pdf-qa-20261021`. Allow `https://next.hocthem.net` ONLY in spare Firebase Auth `authorizedDomains` and spare Workers (`luyentap-qualification-upload-signer`, `luyentap-student-agenda-spare`, `luyentap-teacher-schedule-spare`) — never add it to `temp-a1437` or production Workers.
 
 ## 2. Hosting, Workers & Rules Promotion Boundaries
 
@@ -22,6 +23,7 @@ External cloud infrastructure, project boundaries, quota limits, and operational
     - *Remaining deployable production Workers (4):* `luyentap-external-notifications`, `luyentap-student-agenda`, `luyentap-teacher-schedule`, `thcs-gemma`.
     - *Non-deployable production proxy (1):* **`luyentap-notification-firestore-qa`** (`deployable: false`, external-DO public-entry proxy bound to Production `VITE_HOMEWORK_NOTIFICATION_URL`, `VITE_WRITING_NOTIFICATION_URL`, `VITE_HOMEWORK_RESULT_AUTHORITY_URL`, and `VITE_COURSE_ENROLLMENT_APPROVAL_URL` in `scripts/deploy-live.mjs`) — never overwrite via generic deploys and never send custom `X-Request-Id` HTTP headers to it.
     - *Registered `workers_dev` spare Workers (3):* `luyentap-qualification-upload-signer`, `luyentap-student-agenda-spare`, `luyentap-teacher-schedule-spare`.
+    - *Spare static-assets preview Worker (1):* `luyentap-web-staging` (`https://next.hocthem.net`, Cloudflare Workers Static Assets serving `dist-spare/` against `luyentap-pdf-qa-20261021`).
     - *Unregistered `workers_dev: false` configs (2):* `luyentap-notification-command-spare` (`cloudflare/wrangler.notifications-spare.jsonc`) and `thcs-gemma-qualification` (`cloudflare/wrangler.thcs-gemma.jsonc` `env.qualification`).
   - **New Durable Object migrations** (`--apply-do-migration <tag>`) establish an irreversible `rollbackFloorVersionId`. Never roll a Worker back past its DO migration floor (for `thcs-gemma` `v1-ai-quota-ledger`, never restore pre-migration versions prior to `f0148437-f752-45d2-b83d-b797b3c0e827`; on rollback/return run authenticated `POST /ai/keys/reconcile`).
   - **Rollback order:** Roll Hosting back first and verify readback before rolling back any Worker.
@@ -35,7 +37,27 @@ External cloud infrastructure, project boundaries, quota limits, and operational
   - Do not add session-expiration crons or cleanup jobs to `r2-backup-worker`—session expiry is derived from `game_sessions/{code}.expiresAt` plus RTDB server-time rules.
 - **Deno Deploy sunset (~April 2027):** `deno/gemini-relay` must be replaced or retired after the AI Gateway One-Port bake completes.
 
-## 4. Diagnostics, Harness & Remote-State Proof
+## 4. Storage & Static Asset Hosting Boundaries
+
+- **Strict R2 metering boundary (no hard stop):** Cloudflare R2 bills overage past free allowances (`10 GB` storage, `1M` Class A writes, `10M` Class B reads/month) with no hard stop (even with `$0` egress).
+  - **NEVER place frontend bundles, fonts, icons, or repo-shipped UI/3D assets in R2.**
+  - Reserve R2 strictly for low-volume dynamic user-uploaded images (`avatars/`, `images/`, `book-covers/`, `announcements/`) in bucket `kahoot-media` via custom domain `https://media.hocthem.net` (keep legacy `https://pub-9785039d4a7e4f76b2446f9fae6b2ca1.r2.dev` enabled until legacy stored links are normalized/migrated), plus scoped private listening audio (`luyentap-listening-audio-private`) and scheduled backups (`r2-backup-worker`).
+  - Keep heavy dynamic teacher-uploaded Book PDFs and external audio in OCI Object Storage / Backblaze B2 (`audio.hocthem.net` proxy).
+- **Static asset hosting & quotas (`dist/`):**
+  - Ship all frontend code and repo-shipped UI/3D assets in `dist/` (live on Firebase Hosting for production; Cloudflare Workers Static Assets target, live on Spare QA `https://next.hocthem.net`).
+  - Cloudflare Workers Static Assets Free provides unlimited static requests and bandwidth with hard platform limits of **`25 MiB` per file**, `20,000` files per version, and `100` retained versions (keep release footprints within `2,000` files / `256 MiB` total for manifest & readback budgets).
+  - Omit `run_worker_first` for static frontend assets so existing assets and `Sec-Fetch-Mode: navigate` SPA routes serve directly from Cloudflare's edge with **`0` Worker compute invocations**.
+- **Caching, immutability & missing-asset `404` invariants:**
+  - **Missing `/assets/*` and `/fonts/*` MUST return HTTP `404` + `Cache-Control: no-store`:** Never rewrite missing assets to `200 OK` `/index.html` or let a fallback inherit an `immutable` cache header.
+  - **Tiered `Cache-Control` (never mark overwritable or unhashed paths `immutable`):**
+    - HTML / SPA routes (`index.html`, `/`, app routes): `no-cache, must-revalidate`.
+    - Content-hashed Vite bundles (`/assets/*.js`, `/assets/*.mjs`, `/assets/*.css`) and explicitly versioned immutable asset packs (e.g., `/assets/student-world/<version>/*` — never overwrite a shipped versioned path in place): `public, max-age=31536000, immutable`.
+    - Unhashed repo static assets (`/fonts/**`, `/assets/material-test-types/**`, `/vite.svg`): `public, max-age=86400, stale-while-revalidate=604800`.
+    - Overwritable R2 singletons (e.g., `avatars/{uid}/avatar`): `public, max-age=300, must-revalidate`.
+    - Release manifest (`/.well-known/luyentap-release.json`) and `404.html`: `no-store`.
+  - **Cloudflare `_headers` rule:** Always emit `! Cache-Control` before overriding `Cache-Control` on more-specific paths (Cloudflare appends rather than replaces headers by default), and exclude `_headers` from `/.well-known/luyentap-release.json`.
+
+## 5. Diagnostics, Harness & Remote-State Proof
 
 - **Google Cloud CLI first:** For GCP, Gemini, Vertex, API-key restrictions, IAM, or service enablement issues, diagnose with `gcloud` before editing code or rotating keys: `gcloud auth list`, `gcloud config get-value project`, `gcloud services api-keys list/describe`, `gcloud services list --enabled`.
 - **Windows x64 / `workerd` runtime proof:** On Wrangler, `workerd`, or Miniflare startup/binary errors, inspect `npm.cmd run tooling:doctor` and `node -p "process.arch + ' ' + process.execPath"` before modifying Worker application code.

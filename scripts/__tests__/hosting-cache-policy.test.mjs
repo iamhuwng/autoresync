@@ -113,7 +113,6 @@ test('firebase.json enforces tiered Cache-Control without marking unhashed files
     '/fonts/fredoka/fredoka-latin.woff2',
     '/fonts/fredoka/fredoka-latin-ext.woff2',
     '/vite.svg',
-    '/plant-cell.png',
   ]) {
     const headers = resolveHeaders(staticPath);
     assert.equal(
@@ -123,6 +122,12 @@ test('firebase.json enforces tiered Cache-Control without marking unhashed files
     );
     assert.doesNotMatch(headers['cache-control'], /immutable/iu, `${staticPath} must not be immutable`);
   }
+
+  assert.doesNotMatch(
+    JSON.stringify(hostingEntry.headers || []),
+    /plant-cell\.png/u,
+    'firebase.json must not retain stale header rules for deleted plant-cell.png',
+  );
 
   // Tier 4: Release manifest and 404.html are strictly no-store.
   const manifestHeaders = resolveHeaders('/.well-known/luyentap-release.json');
